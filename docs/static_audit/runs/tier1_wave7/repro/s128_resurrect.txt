@@ -1,0 +1,12 @@
+@repro S-128 Actor::Resurrect abGetupResurect null GetCharController deref
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+player.moveto 00185FE1
+@wait 0.5s
+prid 00185FE1
+resurrect
+resurrect 1
+@wait 0.5s
+@echo Done: S-128 did not crash.

@@ -14,11 +14,11 @@
 
 | Bucket | Count | Details |
 | --- | ---: | --- |
-| **Open / investigating game issues** | **57** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
+| **Open / investigating game issues** | **63** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
 | **Game issues covered by open upstream PRs** | **22** | [#115](https://github.com/new-coke/viblivion/pull/115) (20), [#126](https://github.com/new-coke/viblivion/pull/126) (G-104), [#131](https://github.com/new-coke/viblivion/pull/131) (G-149) |
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
-| **Static Audit Candidates (`S-*`)** | **89** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
+| **Static Audit Candidates (`S-*`)** | **126** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **120** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (57)
+## Open Game Issues (63)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -93,6 +93,12 @@
 | **[G-181](issues/G-181/README.md)** | Game Issue (`viblivion`) / Save Corruption | **OPEN — confirmed binary `.ess` truncation on `81c0ecd` (`#355`, `vib_run_13850`, promoted from `S-73`); `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT`.** | `TESSaveLoadGame::SaveHeader` `UInt8` `pcLocation` wraparound (`b'\x05AAAAA'`, no NUL terminator). |
 | **[G-182](issues/G-182/README.md)** | Game Issue (`viblivion`) / Use-After-Free | **OPEN — confirmed `0xC0000005` UAF on `81c0ecd` (`#355`, `vib_run_13856`, promoted from `S-107`); `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT`.** | Unscrubbed `ExtraAction::pActionRef` read AV in `Script::GetActionRefFunction` (`TESScriptFunctions.cpp:3419`). |
 | **[G-183](issues/G-183/README.md)** | Game Issue (`viblivion`) / Use-After-Free & OBSE | **OPEN — confirmed `0xC0000005` UAF on `81c0ecd` (`#355`, `vib_run_13857`, promoted from `S-106`); `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT`.** | Unscrubbed `ExtraTravelHorse::pHorse` read AV in `Cmd_GetTravelHorse_Execute` (`Commands_MiscReference.cpp:91`). |
+| **[G-184](issues/G-184/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overflow & Plugin Loading | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_10`, promoted from `S-117`).** | `TESForm::LoadData` `UInt16` truncation (`_alloca(0)`) 64 KB stack smash (`TESForm.cpp:1651`). |
+| **[G-185](issues/G-185/README.md)** | Game Issue (`viblivion`) / Save Deserialization Heap Overflow | **OPEN — confirmed `0xC0000005` write AV on `81c0ecd` (`#1`, `vib_run_14`, promoted from `S-137`).** | `PlayerCharacter::LoadGame` unchecked `pchargenskilluses` `ccount` 936-byte heap write overflow (`memcpy.asm:345`). |
+| **[G-186](issues/G-186/README.md)** | Game Issue (`viblivion`) / Plugin Loading Stack Overflow | **OPEN — confirmed `0xC00000FD` on `81c0ecd` (`#1`, `vib_run_11`, promoted from `S-113`).** | `TESPackage::Load` `'DIDE'` unbounded `_alloca(0x01000000)` stack overflow (`chkstk.asm:109`). |
+| **[G-187](issues/G-187/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_2`, promoted from `S-112`).** | `TES::SaveWorld` `char[0x104]` `strcpy`/`strcat` stack overrun from `0x200`-byte script argument (`TES.cpp:1764`). |
+| **[G-188](issues/G-188/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_3`, promoted from `S-130`).** | `PrintActorInfo` (`sdt 9`) `char[200]` `sprintf` stack overrun via `SetActorFullName`. |
+| **[G-189](issues/G-189/README.md)** | Game Issue (`viblivion`) / Null-Pointer Dereference | **OPEN — confirmed `0xC0000005` on `81c0ecd` (`#1`, `vib_run_8`, promoted from `S-131`).** | `Actor::DropAddOnObjects` null `GetTorchBone` read AV (`offset 0xa8`) on unarmed Creature (`Actor.cpp:9828`). |
 
 ---
 
@@ -270,6 +276,49 @@
 | ~~**[S-106](issues/S-106/README.md)**~~ | PB-001 (`HIGH`) | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` | Unscrubbed ExtraTravelHorse::pHorse UAF after dynamic horse/ref teardown and unchecked null dereference in OBSE GetTravelHorse/SetTravelHorse | `AU-1C-1d` | *(Status: PROMOTED -> [G-183](issues/G-183/README.md))*
 | ~~**[S-107](issues/S-107/README.md)**~~ | PB-001 (`CRITICAL`) | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` | ExtraAction::pActionRef persists after Activate / TESTrapListener and is never scrubbed on reference destruction, causing UAF in GetActionRef and Activate | `AU-1C-1d` | *(Status: PROMOTED -> [G-182](issues/G-182/README.md))*
 | **[S-108](issues/S-108/README.md)** | PB-002 (`CRITICAL`) | `OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT` | ProcessLists::ReferDestructorNullOut and ~TESObjectREFR skip scrubbing ExtraPackage::pTarg and ExtraFollower::pActorlist on processless/unlinked actors, pPlayer, and untargeted refs | `AU-1C-1d` |
+| **[S-109](issues/S-109/README.md)** | PB-002 (`CRITICAL`) | `NONE` | TES::RunScripts detached pRunScriptOnceRefList defeats ~TESObjectREFR unregistration, causing UAF on sibling ref deletion | `AU-1B-4-1` |
+| **[S-110](issues/S-110/README.md)** | PB-001 (`CRITICAL`) | `NONE` | TES::DeadCount dangling TESActorBase* UAF on SaveGame after DeleteFullActorCopy and UInt16 TES::GetSaveSize overflow | `AU-1B-4-1` |
+| **[S-111](issues/S-111/README.md)** | PB-004 (`HIGH`) | `NONE` | TES::LoadGame trusts unchecked UInt32 DeadCount icount over UInt16 block isize, causing multi-GB heap out-of-bounds read | `AU-1B-4-1` |
+| ~~**[S-112](issues/S-112/README.md)**~~ | PB-004 (`HIGH`) | `NONE` | Stack buffer overruns in TES::PreloadTemporaryParticleEffects (sprintf MAX_PATH) and TES::SaveWorld (strcpy/strcat 0x104 from 0x200 script param) | `AU-1B-4-1` | *(Status: PROMOTED -> [G-187](issues/G-187/README.md))*
+| ~~**[S-113](issues/S-113/README.md)**~~ | PB-004 (`HIGH`) | `NONE` | TESPackage::Load 'DIDE' (EDID) handler passes unbounded apFile->GetChunkSize() to _alloca(), causing deterministic stack overflow (0xC00000FD) on 'XXXX' extended or repeated EDID subrecords | `AU-1B-4-1` | *(Status: PROMOTED -> [G-186](issues/G-186/README.md))*
+| **[S-114](issues/S-114/README.md)** | PB-012 (`HIGH`) | `NONE` | TESPackage::IsTargetAnActor() dereferences null PackageTarget::GetTargObject() in case PTT_OBJECT on unresolved .esp FormID or missing savegame plugin | `AU-1B-4-1` |
+| **[S-115](issues/S-115/README.md)** | PB-012 (`MEDIUM`) | `NONE` | TES::UpdateCellLOD() checks non-null GridCell* slot address instead of pgridcell->pCell, crashing (0xC0000005) when LOD terrain updates at Main Menu or with unpopulated grid slots | `AU-1B-4-1` |
+| **[S-116](issues/S-116/README.md)** | PB-004, PB-012 (`HIGH`) | `NONE` | Unvalidated signed char PKDT.cPackType indexes char* PackageTypeNames[33] out-of-bounds (-1024..+1016 bytes on x64) across 10 live callers into sprintf("%s") | `AU-1B-4-1` |
+| ~~**[S-117](issues/S-117/README.md)**~~ | PB-004 (`CRITICAL`) | `NONE` | TESForm::LoadData truncates 32-bit GetChunkSize() to UInt16 causing 64 KB _alloca(0) stack overflow on 'XXXX'-prefixed 'DATA' and OOB stack reads on undersized 'DATA' chunks | `AU-1B-4-2` | *(Status: PROMOTED -> [G-184](issues/G-184/README.md))*
+| **[S-118](issues/S-118/README.md)** | PB-006 (`MEDIUM`) | `COVERED_BY_OPEN_PR(#71)` | TESForm::AddCompileIndex rewrites null FormID 0 to (compileIndex << 24), corrupting null plugin references and hanging TESObjectDOOR::InitItem | `AU-1B-4-2` |
+| **[S-119](issues/S-119/README.md)** | PB-008 (`HIGH`) | `NONE` | Unsynchronized function-local static cache in TESForm::GetFormTypeFromFormString causes data race and torn ENUM_FORM_ID returns during background cell streaming | `AU-1B-4-2` |
+| **[S-120](issues/S-120/README.md)** | PB-004 (`HIGH`) | `NONE` | GetFormTypeName and TESForm::GetFormTypeString index formEnumString[69] without bounds check, passing OOB .data words from .ess cFormType (0x45..0xFF) to Warning/sprintf %s | `AU-1B-4-2` |
+| **[S-121](issues/S-121/README.md)** | PB-012 (`HIGH`) | `NONE` | Null ExtraDataList* dereference in Actor::DropObject when dropping unmodified cheap or dead-actor items in an owned cell | `AU-1C-2-1` |
+| **[S-122](issues/S-122/README.md)** | PB-004 (`HIGH`) | `NONE` | Missing `reflected` float vararg in `Actor::AttackHandling` `Interface::PrintLine` causes x64 stack-garbage pointer dereference (`0xC0000005`) under `ToggleVerbose`, plus uncapped `sprintf` buffer | `AU-1C-2-1` |
+| **[S-123](issues/S-123/README.md)** | PB-012 (`HIGH`) | `NONE` | Unconditional null `NiAVObject* node` dereference in `Actor::DamageEquipment` when broken weapon/shield owner lacks loaded 3D or bone | `AU-1C-2-1` |
+| **[S-124](issues/S-124/README.md)** | PB-012 (`HIGH`) | `NONE` | Null `hkWorldObject::getWorld()` dereference on ternary `0` branch, wrong `this` (`horse` vs `prider`) passed to `riderProcess->SetSitSleepState`, and unguarded `GetCurrentAmmo(1)` in `Actor::FinishInitLoadGame` | `AU-1C-2-1` |
+| **[S-125](issues/S-125/README.md)** | PB-012 (`HIGH`) | `NONE` | Actor::MovetoLow (and sibling process-transition methods) dereference nulled pCurrentProcess after synchronous Disable in MagicTarget::Dispel or RunScript | `AU-1C-2-1` |
+| **[S-126](issues/S-126/README.md)** | PB-001 (`HIGH`) | `NONE` | Dangling Actor::pMyKiller, pDialogueItemTarget, and pTemplateActorBase pointers on disabled/reverted actors cause UAF in Actor::SaveGame | `AU-1C-2-1` |
+| **[S-127](issues/S-127/README.md)** | PB-012 (`HIGH`) | `NONE` | Reversed null check on pCurrentProcess in Actor::UpdateTimedSystems crashes after UpdateMagic script callback calls Disable | `AU-1C-2-1` |
+| **[S-128](issues/S-128/README.md)** | PB-012 (`HIGH`) | `OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT` | Actor::Resurrect (abGetupResurect) dereferences null GetCharController() and unguarded pCurrentProcess before InitHavok() | `AU-1C-2-1` |
+| **[S-129](issues/S-129/README.md)** | PB-004 (`HIGH`) | `NONE` | Actor::AddDeathItems uses stale head ContainerObject*, leaks/drops multi-count scripted items, and hangs/OOMs on SInt32 MultiplyContainerCounts overflow | `AU-1C-2-1` |
+| ~~**[S-130](issues/S-130/README.md)**~~ | PB-004 (`HIGH`) | `NONE` | Unbounded sprintf/strcpy stack buffer overflows in PrintActorInfo (acBuffer[200]), Actor::Kill essential message (acBuffer[200]), and Actor::SpeakSoundFunction (wavFileName[512]) | `AU-1C-2-1` | *(Status: PROMOTED -> [G-188](issues/G-188/README.md))*
+| ~~**[S-131](issues/S-131/README.md)**~~ | PB-012 (`HIGH`) | `NONE` | Actor::DropAddOnObjects dereferences null GetShieldBone/GetTorchBone pnode on unarmed Creatures or actors without BipedAnim | `AU-1C-2-1` | *(Status: PROMOTED -> [G-189](issues/G-189/README.md))*
+| **[S-132](issues/S-132/README.md)** | PB-012 (`HIGH`) | `NONE` | Null pCurrentProcess and null Animation* dereferences in Actor::MoveActorAndFollowers for disabled or unloaded sitting/sleeping actors | `AU-1C-2-1` |
+| **[S-133](issues/S-133/README.md)** | PB-001 (`HIGH`) | `NONE` | Untracked raw TESObjectREFR* in Actor::pAddMovementBlocked causes UAF on SaveGame (and post-combat package resume) after blocking door destruction | `AU-1C-2-2` |
+| **[S-134](issues/S-134/README.md)** | PB-012 (`MEDIUM`) | `NONE` | Unchecked null EffectItem* from GetCostliestEffect crashes Actor::FindASpellToUse across 9 spell-type switch cases | `AU-1C-2-1` |
+| **[S-135](issues/S-135/README.md)** | PB-001 (`CRITICAL`) | `NONE` | PlayerCharacter::pGrabbedObject unscrubbed raw TESObjectREFR* UAF in UpdateDropSpring/CreateMouseSpring and SaveGame plus null-deref-before-check in CreateMouseSpring | `AU-1C-3-2` |
+| **[S-136](issues/S-136/README.md)** | PB-001 (`CRITICAL`) | `OVERLAPS_OPEN_PR(#115, fork#16)_STILL_PRESENT` | Unscrubbed global pHorseAlpha and PlayerCharacter raw pointers (pLastRiddenHorse, pLastDoorActivated, pForceActivateRef) UAF across ~Actor/pcb/Revert/SaveGame | `AU-1C-3-2` |
+| ~~**[S-137](issues/S-137/README.md)**~~ | PB-004 (`CRITICAL`) | `NONE` | PlayerCharacter::LoadGame unchecked UInt8 ccount overwrites pre-allocated float[0x15] pchargenskilluses by up to 936 bytes | `AU-1C-3-1` | *(Status: PROMOTED -> [G-185](issues/G-185/README.md))*
+| **[S-138](issues/S-138/README.md)** | PB-004 (`CRITICAL`) | `NONE` | PlayerCharacter::GetSaveSize UInt16 accumulator/return wraparound (plus UInt8 pfullname length wrap) causes ~64 KB CreateBuffer heap overflow on save | `AU-1C-3-1` |
+| **[S-139](issues/S-139/README.md)** | PB-008 (`CRITICAL`) | `NONE` | PlayerCharacter::RestoreInitialState mutates global TESSaveLoadGame buffer/flags and runs LoadQueuedData(0) without SaveGameCriticalSection or pausing IOManager | `AU-1C-3-1` |
+| **[S-140](issues/S-140/README.md)** | PB-004 (`HIGH`) | `NONE` | PlayerCharacter::SaveGame truncates player full-name length to UInt8 and LoadGame passes non-NUL-terminated stack buffer pfullname[260] to SetFullName | `AU-1C-3-1` |
+| **[S-141](issues/S-141/README.md)** | PB-004 (`HIGH`) | `NONE` | PlayerCharacter::CleanOrphanedMagicModifiers omits lower-bound >= 0 check on signed SInt32 actorValue before writing stack array RebuiltList[0x48] | `AU-1C-3-1` |
+| **[S-142](issues/S-142/README.md)** | PB-004 (`HIGH`) | `NONE` | PlayerCharacter::SetSelectedSpell null-effect dereference & stack overflow + Preload1stPersonAnimsFileList strcpy stack overflow | `AU-1C-3-1` |
+| **[S-143](issues/S-143/README.md)** | PB-002 (`MEDIUM`) | `NONE` | PlayerCharacter::Resurrect destroys live player HighProcess and leaks active CameraCaster Havok phantoms | `AU-1C-3-1` |
+| **[S-144](issues/S-144/README.md)** | PB-012 (`HIGH`) | `NONE` | PlayerCharacter::IsActorFollowingEscortingPlayer null TESPackage* dereference when packageless actor targets player | `AU-1C-3-1` |
+| **[S-145](issues/S-145/README.md)** | PB-001 (`CRITICAL`) | `NONE` | PlayerCharacter::FastTravel stale stack pointer pHorsetoBring bypasses dead/disabled/deleted check and dangles across multi-hour ChangeProcessLevelTempList simulation | `AU-1C-3-1` |
+| **[S-146](issues/S-146/README.md)** | PB-004 (`HIGH`) | `NONE` | PlayerCharacter.cpp unbounded fixed-buffer sprintf overflows (stack + FormHeap_Allocate(260)) and overlapping sprintf(buf, ..., buf) UB across 7 functions | `AU-1C-3-1` |
+| **[S-147](issues/S-147/README.md)** | PB-012 (`HIGH`) | `NONE` | PlayerCharacter::CreateMouseSpring inverted null check on apObject->IsActor() and UpdateMouseSpring null Get3D()/pCell/pWorld dereferences | `AU-1C-3-1` |
+| **[S-148](issues/S-148/README.md)** | PB-012 (`HIGH`) | `NONE` | PlayerCharacter::PositionPlayer dereferences apCell before null guards (:10639) and after GetCellFromCellCoord cell-grid mismatch returns nullptr (:10716) | `AU-1C-3-1` |
+| **[S-149](issues/S-149/README.md)** | PB-012 (`HIGH`) | `OVERLAPS_OPEN_PR(#115, gnarlyman/viblivion#16)_STILL_PRESENT` | PlayerCharacter::UpdateCamera dereferences null p1stPersonCamera before guard (:10883) and UpdateChaseCamera / CameraCaster dereference null pCameraCaster and phantom (:8808, :568) | `AU-1C-3-1` |
+| **[S-150](issues/S-150/README.md)** | PB-012 (`HIGH`) | `NONE` | PlayerCharacter::AdvanceSkill dereferences null phudMainMenu before HUD creation (:8314,:8354) and CloneInventory3D / RecloneInventory3D dereference null 3D/sequence pointers (:9070,:7011) | `AU-1C-3-1` |
+| **[S-151](issues/S-151/README.md)** | PB-006 (`MEDIUM`) | `NONE` | PlayerCharacter::LevelUp off-by-one wrap (aiSpecial > 3) indexes OOB iSpecializationCount[3] (pad5BB) twice per level-up and skews specialization decay | `AU-1C-3-1` |
 
 ---
 

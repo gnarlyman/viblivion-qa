@@ -1,0 +1,8 @@
+### Unscrubbed `pHorseAlpha`, `pLastRiddenHorse`, `pLastDoorActivated`, and `pForceActivateRef` Raw Pointer UAFs (`PB-001`)
+- **Classification:** Game Issue — Raw Pointer Lifetime / Use-After-Free & `Revert()` Asymmetry (Vanilla C++ Engine Bug)
+- **Severity:** `CRITICAL` | **PR Relation:** `OVERLAPS_OPEN_PR(#115, fork#16)_STILL_PRESENT` (note: consolidate `pHorseAlpha` with `PKT-w71c3b-01`)
+- **Root Cause:** Global `Actor* pHorseAlpha` (`PlayerCharacter.h:1949`) and `PlayerCharacter` members `pLastRiddenHorse` (`:1489`), `pLastDoorActivated` (`:1509`), and `pForceActivateRef` (`:1553`) lack cleanup in `PlayerCharacter::Revert()` (`PlayerCharacter.cpp:1794-1858`), `Actor::~Actor()` (`Actor.cpp:11041-11072`), and `~TESObjectREFR`. Loading a save while `pHorseAlpha` is faded triggers immediate UAF at `PlayerCharacter.cpp:8862` (`pHorseAlpha->UpdateAlpha()`), and purging cells (`pcb`) after dismounting/using dynamic `0xFF` horses or doors leaves dangling pointers dereferenced in `SaveGame` (`:2433`, `:2476`), `FastTravel` (`:7907`), `Actor.cpp:4629,4758,6332`, and `PlayerCharacter::Update` (`:4935`).
+- **Standalone Repro:** Run `Oblivion64.exe --guard-heap 1`, execute `player.placeatme 00032BF5 1`, mount, dismount, `coc TestingHall`, `pcb`, `save test_horse_uaf` -> `0xC0000005` AV at `PlayerCharacter.cpp:2433`.
+
+- **Audit Unit / Packet:** `AU-1C-3-2` / `PKT-w71c3a-02` (`origin/main` @ `81c0ecd`, Wave 7 `Helium -> Neon -> Carbon`, Playbook `v1.5`)
+- **Cross-Reference:** Consolidated with `PKT-w71c3b-01` (`PlayerCharacter::UpdateChaseCamera:8830,8848,8853-8864` global `Actor* pHorseAlpha` UAF; PR `#115` / `fork#16` widens the window by freezing `fChaseStepDt == 0` outside sim ticks).

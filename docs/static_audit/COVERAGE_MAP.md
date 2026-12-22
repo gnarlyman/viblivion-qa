@@ -7,7 +7,7 @@
 | Tier | Units | Files | Size (MB) | `S-n` Minted | `G-n` Promoted |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **Tier 0** | 7 | 31 | 1.33 | 31 | 3 |
-| **Tier 1** | 27 | 186 | 7.33 | 78 | 15 |
+| **Tier 1** | 27 | 186 | 7.33 | 121 | 21 |
 | **Tier 2** | 46 | 812 | 14.32 | 0 | 0 |
 | **Tier 3** | 28 | 609 | 8.06 | 0 | 0 |
 | **SKIP** | 3 | 1,940 | 14.92 | 0 | 0 |
@@ -17,8 +17,8 @@
 | Stage | Units |
 | --- | ---: |
 | `SKIPPED` | 3 |
-| `STAGE4_PENDING` | 17 |
-| `UNSCANNED` | 91 |
+| `STAGE4_PENDING` | 23 |
+| `UNSCANNED` | 85 |
 
 ## Open-PR Overlap Breakdown
 
@@ -52,12 +52,12 @@
 | `AU-1B-1` | Tier 1 | `STAGE4_PENDING` | 2 | 338.4 | `HEAVY_IN_FLIGHT` (#144) | 15 (4/0) | S-84, S-85, S-86, S-87, S-88, S-89, S-90, S-91, S-92, S-93 / - | InventoryChanges serialization & item ownership |
 | `AU-1B-2` | Tier 1 | `STAGE4_PENDING` | 2 | 363.2 | `HEAVY_IN_FLIGHT` (fork#15, #71) | 15 (8/0) | S-94, S-95, S-96, S-97, S-98, S-99 / - | TESObjectREFR lifecycle & teardown |
 | `AU-1B-3` | Tier 1 | `STAGE4_PENDING` | 2 | 318.8 | `HEAVY_IN_FLIGHT` (fork#15, #71, #105) | 15 (9/0) | S-100, S-101, S-102, S-103, S-104 / G-180 | TESObjectCELL unload/respawn & refs |
-| `AU-1B-4-1` | Tier 1 | `UNSCANNED` | 4 | 343.5 | `HEAVY_IN_FLIGHT` (#105) | 0 (0/0) | - / - | TES world state, TESForm & Package (part 1/2) |
-| `AU-1B-4-2` | Tier 1 | `UNSCANNED` | 2 | 91.3 | `HEAVY_IN_FLIGHT` (#71) | 0 (0/0) | - / - | TES world state, TESForm & Package (part 2/2) |
-| `AU-1C-2-1` | Tier 1 | `UNSCANNED` | 1 | 671.5 | `HEAVY_IN_FLIGHT` (fork#16, fork#41, fork#43, #115) | 0 (0/0) | - / - | Actor core lifecycle & AI hooks (part 1/2) |
-| `AU-1C-2-2` | Tier 1 | `UNSCANNED` | 1 | 109.6 | NONE | 0 (0/0) | - / - | Actor core lifecycle & AI hooks (part 2/2) |
-| `AU-1C-3-1` | Tier 1 | `UNSCANNED` | 1 | 480.3 | `HEAVY_IN_FLIGHT` (fork#16, #105, #115) | 0 (0/0) | - / - | PlayerCharacter state & save/load (part 1/2) |
-| `AU-1C-3-2` | Tier 1 | `UNSCANNED` | 1 | 105.1 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 0 (0/0) | - / - | PlayerCharacter state & save/load (part 2/2) |
+| `AU-1B-4-1` | Tier 1 | `STAGE4_PENDING` | 4 | 343.5 | `HEAVY_IN_FLIGHT` (#105) | 15 (7/0) | S-109, S-110, S-111, S-112, S-113, S-114, S-115, S-116 / G-186, G-187 | TES world state, TESForm & Package (part 1/2) |
+| `AU-1B-4-2` | Tier 1 | `STAGE4_PENDING` | 2 | 91.3 | `HEAVY_IN_FLIGHT` (#71) | 15 (10/0) | S-117, S-118, S-119, S-120 / G-184 | TES world state, TESForm & Package (part 2/2) |
+| `AU-1C-2-1` | Tier 1 | `STAGE4_PENDING` | 1 | 671.5 | `HEAVY_IN_FLIGHT` (fork#16, fork#41, fork#43, #115) | 29 (14/0) | S-121, S-122, S-123, S-124, S-125, S-126, S-127, S-128, S-129, S-130, S-131, S-132, S-134 / G-188, G-189 | Actor core lifecycle & AI hooks (part 1/2) |
+| `AU-1C-2-2` | Tier 1 | `STAGE4_PENDING` | 1 | 109.6 | NONE | 1 (0/0) | S-133 / - | Actor core lifecycle & AI hooks (part 2/2) |
+| `AU-1C-3-1` | Tier 1 | `STAGE4_PENDING` | 1 | 480.3 | `HEAVY_IN_FLIGHT` (fork#16, #105, #115) | 27 (8/0) | S-137, S-138, S-139, S-140, S-141, S-142, S-143, S-144, S-145, S-146, S-147, S-148, S-149, S-150, S-151 / G-185 | PlayerCharacter state & save/load (part 1/2) |
+| `AU-1C-3-2` | Tier 1 | `STAGE4_PENDING` | 1 | 105.1 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 3 (1/0) | S-135, S-136 / - | PlayerCharacter state & save/load (part 2/2) |
 | `AU-1C-4-1` | Tier 1 | `UNSCANNED` | 1 | 347.5 | NONE | 0 (0/0) | - / - | HighProcess & CombatController (part 1/4) |
 | `AU-1C-4-2` | Tier 1 | `UNSCANNED` | 1 | 58.0 | NONE | 0 (0/0) | - / - | HighProcess & CombatController (part 2/4) |
 | `AU-1C-4-3` | Tier 1 | `UNSCANNED` | 1 | 487.0 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 0 (0/0) | - / - | HighProcess & CombatController (part 3/4) |
