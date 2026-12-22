@@ -22,7 +22,7 @@
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **120** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
-| **~~Resolved Harness / QA / Oracle Items~~** | **134** | Includes H-116, H-187, H-450, H-501 and H-506. |
+| **~~Resolved Harness / QA / Oracle Items~~** | **135** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
 
 ---
@@ -615,10 +615,11 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 
 ---
 
-## Resolved Harness / QA / Oracle Items (134)
+## Resolved Harness / QA / Oracle Items (135)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[H-510](issues/H-510/README.md)**~~ | Harness / QA Runner & Scripts | **Fixed locally** in `97b93bd`. | Restored 36 scripts and index entries reverted by `5442c4d`, including quest dismissal, barter, persuasion and death/load. | [217 hashes verified, 3,165 tests passed](issues/H-510/README.md) |
 | ~~**[H-500](issues/H-500/README.md)**~~ | Harness / QA Runner & Scripts | **Merged in [#26](https://github.com/gnarlyman/viblivion-qa/pull/26) (`f6449ab`).** | Runtime weather pins interrupted `@repro` waits. V#10951 finished with weather sync and V#10952 (`s_walk`) kept its pin. | [Evidence](issues/H-500/README.md) |
 | ~~**[H-280](issues/H-280/README.md)**~~ | Harness / QA Shim (frame clock) | ~~**FIXED IN QA ([#23](https://github.com/gnarlyman/viblivion-qa/pull/23), `0062ce7`), 2026-12-16.**~~ | On #113 builds (render-thread present) the shim ended frames at every present. Two symptoms: `@fps` repros stalled at about 0.2 frames per real second (V#9954, V#10018, V#10020), and state samples and screenshots were one frame off, so state-track scores fell to 25–50 % and #16 sweeps showed false regressions (`s_console_world_cmds` V#10105 50 % vs V#8947 100 %). The shim now ends gameplay frames at the main loop's `SDL_PumpEvents` and pairs each screenshot with its frame. 175: track 25–84 % → 98–100 %, `s_look_around` visual 71 → 97.7 % (V#10231–10236 vs V#10259–10269); stall fixed (V#10281 ok vs V#10282 stalled); `main` 151 unchanged (V#10273–10280). | [README](issues/H-280/README.md) |
 | ~~**[H-433](issues/H-433/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 fell out of the latest 100 after registration of 235. Direct lookup restored launches with the same binary. | [Evidence](issues/H-433/README.md) | — |
