@@ -7,7 +7,7 @@
 | Tier | Units | Files | Size (MB) | `S-n` Minted | `G-n` Promoted |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **Tier 0** | 7 | 31 | 1.33 | 31 | 3 |
-| **Tier 1** | 27 | 186 | 7.33 | 182 | 25 |
+| **Tier 1** | 27 | 186 | 7.33 | 182 | 26 |
 | **Tier 2** | 46 | 812 | 14.32 | 0 | 0 |
 | **Tier 3** | 28 | 609 | 8.06 | 0 | 0 |
 | **SKIP** | 3 | 1,940 | 14.92 | 0 | 0 |
@@ -68,7 +68,7 @@
 | `AU-1C-6-1` | Tier 1 | `STAGE4_PENDING` | 25 | 378.7 | `PARTIAL` (fork#16, #115) | 29 (16/0) | S-190, S-191, S-192, S-193, S-194, S-196, S-197, S-198 / - | Remaining Oblivion/AI units (part 1/2) |
 | `AU-1C-6-2` | Tier 1 | `STAGE4_PENDING` | 6 | 63.3 | NONE | 0 (0/0) | S-199 / - | Remaining Oblivion/AI units (part 2/2) |
 | `AU-1D-2-1` | Tier 1 | `STAGE4_PENDING` | 31 | 372.6 | `HEAVY_IN_FLIGHT` (#71, #144) | 15 (7/0) | S-200, S-201, S-202, S-203, S-204, S-205 / G-191 | Remaining OBSE core (non-Commands) (part 1/2) |
-| `AU-1D-2-2` | Tier 1 | `STAGE4_PENDING` | 29 | 230.4 | `HEAVY_IN_FLIGHT` (#71, #144) | 15 (8/0) | S-206, S-207, S-208, S-209, S-210, S-211, S-212 / G-192, G-193, G-194 | Remaining OBSE core (non-Commands) (part 2/2) |
+| `AU-1D-2-2` | Tier 1 | `STAGE4_PENDING` | 29 | 230.4 | `HEAVY_IN_FLIGHT` (#71, #144) | 15 (8/0) | S-206, S-207, S-208, S-209, S-210, S-211, S-212 / G-192, G-193, G-194, G-195 | Remaining OBSE core (non-Commands) (part 2/2) |
 | `AU-2A-1-1` | Tier 2 | `UNSCANNED` | 4 | 368.6 | NONE | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 1/3) |
 | `AU-2A-1-2` | Tier 2 | `UNSCANNED` | 1 | 582.6 | `HEAVY_IN_FLIGHT` (fork#9) | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 2/3) |
 | `AU-2A-1-3` | Tier 2 | `UNSCANNED` | 7 | 44.8 | NONE | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 3/3) |

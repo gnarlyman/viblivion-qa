@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Stack Buffer Overrun & OBSE Runtime (`PB-004`) |
 | **Severity** | `CRITICAL` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#46`](https://github.com/gnarlyman/viblivion/pull/46)) — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
 | **Root Cause** | `src/OBSE/GameAPI.cpp:929` (`ExtractFormattedString`), `src/OBSE/Commands_Console.cpp:34-46` (`PrintToConsole`) |
 
 ## Evidence
