@@ -1,4 +1,4 @@
-# NPC brawl: god mode in Weye, six hostile bandit/marauder NPCs are spawned one after another in front of the player and punched, so NPC combat, AI and body code run; shots before the first spawn and after each fight.
+# NPC brawl: god mode in Weye, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref) and Aelwin (00185fe1) disabled so the fights are repeatable. The six hostile bandit/marauder NPCs (00069ad1, 00069ad8, 00069ad4, 00069ad3, 00069ad6, 00069ad5) are placed up front while the console is open (refs FF0008FD..FF000902, consecutive because nothing else creates refs before the first punch) and each is disabled right after it is placed; then, one at a time, each is enabled and pinned with SetPos/SetAngle 80 units in front of the player (placeatme's own landing spot depends on thread timing), punched twice, shot frozen after the fight, and disabled before the next. NPC load, body, animation, hit reaction and combat-hit code run; trade-off: the NPCs do not fight back (with AI on each engine played a different melee, H-81 / G-43). Shots before the first fight and after each fight; the last NPC's state is probed (GetAV Health, GetPos X/Y) with a console shot; the console is closed before the end save.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -17,72 +17,271 @@
 834 key_up 0x29
 856 text tgm
 885 key_down 0x1C
-889 key_up 0x1C
-941 key_down 0x29
-945 key_up 0x29
-997 key_down 0x29
-1001 key_up 0x29
-1023 text player.placeatme 00069ad1 1 90 0
-1139 key_down 0x1C
-1143 key_up 0x1C
-1195 key_down 0x29
-1199 key_up 0x29
-1281 mouse_button 0 down
-1285 mouse_button 0 up
-1321 mouse_button 0 down
-1325 mouse_button 0 up
-1421 key_down 0x29
-1425 key_up 0x29
-1447 text player.placeatme 00069ad8 1 90 0
-1563 key_down 0x1C
-1567 key_up 0x1C
-1619 key_down 0x29
-1623 key_up 0x29
-1705 mouse_button 0 down
-1709 mouse_button 0 up
-1745 mouse_button 0 down
-1749 mouse_button 0 up
-1845 key_down 0x29
-1849 key_up 0x29
-1871 text player.placeatme 00069ad4 1 90 0
-1987 key_down 0x1C
-1991 key_up 0x1C
-2043 key_down 0x29
-2047 key_up 0x29
-2129 mouse_button 0 down
-2133 mouse_button 0 up
-2169 mouse_button 0 down
-2173 mouse_button 0 up
-2269 key_down 0x29
-2273 key_up 0x29
-2295 text player.placeatme 00069ad3 1 90 0
-2411 key_down 0x1C
-2415 key_up 0x1C
-2467 key_down 0x29
-2471 key_up 0x29
-2553 mouse_button 0 down
-2557 mouse_button 0 up
-2593 mouse_button 0 down
-2597 mouse_button 0 up
-2693 key_down 0x29
-2697 key_up 0x29
-2719 text player.placeatme 00069ad6 1 90 0
-2835 key_down 0x1C
-2839 key_up 0x1C
-2891 key_down 0x29
-2895 key_up 0x29
-2977 mouse_button 0 down
-2981 mouse_button 0 up
-3017 mouse_button 0 down
-3021 mouse_button 0 up
-3117 key_down 0x29
-3121 key_up 0x29
-3143 text player.placeatme 00069ad5 1 90 0
-3259 key_down 0x1C
-3263 key_up 0x1C
-3315 key_down 0x29
-3319 key_up 0x29
-3401 mouse_button 0 down
-3405 mouse_button 0 up
-3441 mouse_button 0 down
-3445 mouse_button 0 up
+888 key_up 0x1C
+899 text tai
+927 key_down 0x1C
+930 key_up 0x1C
+940 text prid 00185fe1
+982 key_down 0x1C
+985 key_up 0x1C
+995 text disable
+1025 key_down 0x1C
+1028 key_up 0x1C
+1038 text player.placeatme 00069ad1 1 90 0
+1118 key_down 0x1C
+1121 key_up 0x1C
+1131 text prid FF0008FD
+1173 key_down 0x1C
+1176 key_up 0x1C
+1186 text disable
+1216 key_down 0x1C
+1219 key_up 0x1C
+1229 text player.placeatme 00069ad8 1 90 0
+1309 key_down 0x1C
+1312 key_up 0x1C
+1322 text prid FF0008FE
+1364 key_down 0x1C
+1367 key_up 0x1C
+1377 text disable
+1407 key_down 0x1C
+1410 key_up 0x1C
+1420 text player.placeatme 00069ad4 1 90 0
+1500 key_down 0x1C
+1503 key_up 0x1C
+1513 text prid FF0008FF
+1555 key_down 0x1C
+1558 key_up 0x1C
+1568 text disable
+1598 key_down 0x1C
+1601 key_up 0x1C
+1611 text player.placeatme 00069ad3 1 90 0
+1691 key_down 0x1C
+1694 key_up 0x1C
+1704 text prid FF000900
+1746 key_down 0x1C
+1749 key_up 0x1C
+1759 text disable
+1789 key_down 0x1C
+1792 key_up 0x1C
+1802 text player.placeatme 00069ad6 1 90 0
+1882 key_down 0x1C
+1885 key_up 0x1C
+1895 text prid FF000901
+1937 key_down 0x1C
+1940 key_up 0x1C
+1950 text disable
+1980 key_down 0x1C
+1983 key_up 0x1C
+1993 text player.placeatme 00069ad5 1 90 0
+2073 key_down 0x1C
+2076 key_up 0x1C
+2086 text prid FF000902
+2128 key_down 0x1C
+2131 key_up 0x1C
+2141 text disable
+2171 key_down 0x1C
+2174 key_up 0x1C
+2191 key_down 0x29
+2195 key_up 0x29
+2251 key_down 0x29
+2255 key_up 0x29
+2375 text prid FF0008FD
+2417 key_down 0x1C
+2420 key_up 0x1C
+2430 text enable
+2458 key_down 0x1C
+2461 key_up 0x1C
+2471 text SetPos X -5.5
+2513 key_down 0x1C
+2516 key_up 0x1C
+2526 text SetPos Y -67
+2566 key_down 0x1C
+2569 key_up 0x1C
+2579 text SetPos Z -79.3
+2623 key_down 0x1C
+2626 key_up 0x1C
+2636 text SetAngle Z 178
+2680 key_down 0x1C
+2683 key_up 0x1C
+2713 key_down 0x29
+2717 key_up 0x29
+2753 mouse_button 0 down
+2757 mouse_button 0 up
+2793 mouse_button 0 down
+2797 mouse_button 0 up
+2863 key_down 0x29
+2867 key_up 0x29
+2889 text prid FF0008FD
+2931 key_down 0x1C
+2934 key_up 0x1C
+2944 text disable
+2974 key_down 0x1C
+2977 key_up 0x1C
+2987 text prid FF0008FE
+3029 key_down 0x1C
+3032 key_up 0x1C
+3042 text enable
+3070 key_down 0x1C
+3073 key_up 0x1C
+3083 text SetPos X -5.5
+3125 key_down 0x1C
+3128 key_up 0x1C
+3138 text SetPos Y -67
+3178 key_down 0x1C
+3181 key_up 0x1C
+3191 text SetPos Z -79.3
+3235 key_down 0x1C
+3238 key_up 0x1C
+3248 text SetAngle Z 178
+3292 key_down 0x1C
+3295 key_up 0x1C
+3325 key_down 0x29
+3329 key_up 0x29
+3365 mouse_button 0 down
+3369 mouse_button 0 up
+3405 mouse_button 0 down
+3409 mouse_button 0 up
+3475 key_down 0x29
+3479 key_up 0x29
+3501 text prid FF0008FE
+3543 key_down 0x1C
+3546 key_up 0x1C
+3556 text disable
+3586 key_down 0x1C
+3589 key_up 0x1C
+3599 text prid FF0008FF
+3641 key_down 0x1C
+3644 key_up 0x1C
+3654 text enable
+3682 key_down 0x1C
+3685 key_up 0x1C
+3695 text SetPos X -5.5
+3737 key_down 0x1C
+3740 key_up 0x1C
+3750 text SetPos Y -67
+3790 key_down 0x1C
+3793 key_up 0x1C
+3803 text SetPos Z -79.3
+3847 key_down 0x1C
+3850 key_up 0x1C
+3860 text SetAngle Z 178
+3904 key_down 0x1C
+3907 key_up 0x1C
+3937 key_down 0x29
+3941 key_up 0x29
+3977 mouse_button 0 down
+3981 mouse_button 0 up
+4017 mouse_button 0 down
+4021 mouse_button 0 up
+4087 key_down 0x29
+4091 key_up 0x29
+4113 text prid FF0008FF
+4155 key_down 0x1C
+4158 key_up 0x1C
+4168 text disable
+4198 key_down 0x1C
+4201 key_up 0x1C
+4211 text prid FF000900
+4253 key_down 0x1C
+4256 key_up 0x1C
+4266 text enable
+4294 key_down 0x1C
+4297 key_up 0x1C
+4307 text SetPos X -5.5
+4349 key_down 0x1C
+4352 key_up 0x1C
+4362 text SetPos Y -67
+4402 key_down 0x1C
+4405 key_up 0x1C
+4415 text SetPos Z -79.3
+4459 key_down 0x1C
+4462 key_up 0x1C
+4472 text SetAngle Z 178
+4516 key_down 0x1C
+4519 key_up 0x1C
+4549 key_down 0x29
+4553 key_up 0x29
+4589 mouse_button 0 down
+4593 mouse_button 0 up
+4629 mouse_button 0 down
+4633 mouse_button 0 up
+4699 key_down 0x29
+4703 key_up 0x29
+4725 text prid FF000900
+4767 key_down 0x1C
+4770 key_up 0x1C
+4780 text disable
+4810 key_down 0x1C
+4813 key_up 0x1C
+4823 text prid FF000901
+4865 key_down 0x1C
+4868 key_up 0x1C
+4878 text enable
+4906 key_down 0x1C
+4909 key_up 0x1C
+4919 text SetPos X -5.5
+4961 key_down 0x1C
+4964 key_up 0x1C
+4974 text SetPos Y -67
+5014 key_down 0x1C
+5017 key_up 0x1C
+5027 text SetPos Z -79.3
+5071 key_down 0x1C
+5074 key_up 0x1C
+5084 text SetAngle Z 178
+5128 key_down 0x1C
+5131 key_up 0x1C
+5161 key_down 0x29
+5165 key_up 0x29
+5201 mouse_button 0 down
+5205 mouse_button 0 up
+5241 mouse_button 0 down
+5245 mouse_button 0 up
+5311 key_down 0x29
+5315 key_up 0x29
+5337 text prid FF000901
+5379 key_down 0x1C
+5382 key_up 0x1C
+5392 text disable
+5422 key_down 0x1C
+5425 key_up 0x1C
+5435 text prid FF000902
+5477 key_down 0x1C
+5480 key_up 0x1C
+5490 text enable
+5518 key_down 0x1C
+5521 key_up 0x1C
+5531 text SetPos X -5.5
+5573 key_down 0x1C
+5576 key_up 0x1C
+5586 text SetPos Y -67
+5626 key_down 0x1C
+5629 key_up 0x1C
+5639 text SetPos Z -79.3
+5683 key_down 0x1C
+5686 key_up 0x1C
+5696 text SetAngle Z 178
+5740 key_down 0x1C
+5743 key_up 0x1C
+5773 key_down 0x29
+5777 key_up 0x29
+5813 mouse_button 0 down
+5817 mouse_button 0 up
+5853 mouse_button 0 down
+5857 mouse_button 0 up
+5923 key_down 0x29
+5927 key_up 0x29
+5949 text prid FF000902
+5991 key_down 0x1C
+5994 key_up 0x1C
+6004 text GetAV Health
+6044 key_down 0x1C
+6047 key_up 0x1C
+6057 text GetPos X
+6089 key_down 0x1C
+6092 key_up 0x1C
+6102 text GetPos Y
+6134 key_down 0x1C
+6137 key_up 0x1C
+6184 key_down 0x29
+6188 key_up 0x29

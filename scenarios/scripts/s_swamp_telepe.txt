@@ -1,4 +1,4 @@
-# UNCONFIRMED candidate (swamp): TelepeExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). Intent: an exterior of this theme that loads.
+# UNCONFIRMED candidate (swamp): TelepeExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). AI is frozen by a global tai (no ref selected) typed just before the coc, so no actor moves or enters combat after the load: on build 39 a hostile actor knocked the player down mid-walk. Intent: an exterior of this theme that loads.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -13,6 +13,9 @@
 622 mouse_button 0 up
 1076 key_down 0x29
 1080 key_up 0x29
+1088 text tai
+1100 key_down 0x1C
+1103 key_up 0x1C
 1112 text coc TelepeExterior
 1174 key_down 0x1C
 1178 key_up 0x1C

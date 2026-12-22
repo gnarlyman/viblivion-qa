@@ -1,4 +1,4 @@
-# Inn: Roxey Inn common room (8 NPCs, tables, fire), walk forward and look around.
+# Inn: Roxey Inn common room (tables, fire), walk forward and look around. Determinism: AI is off (global tai before the coc), and before the coc five persistent NPCs are disabled with prid + disable: the Imperial Legion soldier 0018BA8D and the four NPCs placed near the player's start (Claude Maric 0002C8D0, Brucetus Festinius 0002C8D1, Rigmor 0002C8D2, S'razirr 0002C8D3). Where NPCs stand when the cell loads differed between engines at some clock phases (H-109): the soldier stood closer behind the player on viblivion, a woman stood at the right edge, and at the last turn the third-person camera pushed in on the soldier. Malene, Pranal and Baurion stay.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -13,25 +13,58 @@
 622 mouse_button 0 up
 1076 key_down 0x29
 1080 key_up 0x29
-1112 text coc RoxeyInn
-1166 key_down 0x1C
-1170 key_up 0x1C
-1212 key_down 0x29
-1216 key_up 0x29
-1608 key_down 0x29
-1612 key_up 0x29
-1644 text tgm
-1680 key_down 0x1C
-1684 key_up 0x1C
-1726 key_down 0x29
-1730 key_up 0x29
-1882 key_down 0x11
-2122 key_up 0x11
-2142 mouse_move 150 0
-2148 mouse_move 150 0
-2154 mouse_move 150 0
-2190 key_down 0x11
-2310 key_up 0x11
-2330 mouse_move -300 0
-2336 mouse_move -300 0
-2342 mouse_move -300 0
+1112 text tai
+1140 key_down 0x1C
+1144 key_up 0x1C
+1152 text prid 0002C8D0
+1188 key_down 0x1C
+1191 key_up 0x1C
+1201 text disable
+1233 key_down 0x1C
+1236 key_up 0x1C
+1246 text prid 0002C8D1
+1282 key_down 0x1C
+1285 key_up 0x1C
+1295 text disable
+1327 key_down 0x1C
+1330 key_up 0x1C
+1340 text prid 0002C8D2
+1376 key_down 0x1C
+1379 key_up 0x1C
+1389 text disable
+1421 key_down 0x1C
+1424 key_up 0x1C
+1434 text prid 0002C8D3
+1470 key_down 0x1C
+1473 key_up 0x1C
+1483 text disable
+1515 key_down 0x1C
+1518 key_up 0x1C
+1528 text prid 0018BA8D
+1564 key_down 0x1C
+1567 key_up 0x1C
+1577 text disable
+1609 key_down 0x1C
+1612 key_up 0x1C
+1622 text coc RoxeyInn
+1666 key_down 0x1C
+1670 key_up 0x1C
+1682 key_down 0x29
+1686 key_up 0x29
+2078 key_down 0x29
+2082 key_up 0x29
+2114 text tgm
+2150 key_down 0x1C
+2154 key_up 0x1C
+2196 key_down 0x29
+2200 key_up 0x29
+2352 key_down 0x11
+2382 key_up 0x11
+2612 mouse_move 150 0
+2618 mouse_move 150 0
+2624 mouse_move 150 0
+2660 key_down 0x11
+2780 key_up 0x11
+2800 mouse_move -300 0
+2806 mouse_move -300 0
+2812 mouse_move -300 0
