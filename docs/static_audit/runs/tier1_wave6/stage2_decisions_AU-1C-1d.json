@@ -1,0 +1,92 @@
+{
+  "cluster_id": "au1c1d",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1C-1d-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:3510-3519 & src/TESShared/ExtraDataObjects.cpp:1257-1260 \u2014 sole caller of new ExtraRunOncePacks is SetRunOnceExtraPackage, which immediately invokes AddRunOncePack allocating pPackageList = new BSSimpleList<RunOncePackage*>; pPackageList is never nulled before ~ExtraRunOncePacks(). Separately, src/SDK/BSMemory/MemoryHeap.h:8 & MemoryHeap.cpp:955-1012 prove global operator delete routes to g_formHeap/GuardHeap/CanaryHeap/free, matching FormHeap_Allocate for POD RunOncePackage."
+    },
+    {
+      "lead_id": "AU-1C-1d-L04",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/Actor.cpp:6413-6415 & 6429-6431 \u2014 exhaustive cross-tree grep proves ExtraDataList::AddFriendHit has only two runtime callers, both strictly gated on apAttacker == pPlayer (immortal 0x14 player ref until WinMain exit). ExtraDataList::InitLoadGame (src/TESShared/ExtraDataList.cpp:6092-6111) resolves and prunes missing saved IDs on load."
+    },
+    {
+      "lead_id": "AU-1C-1d-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/Actor.cpp:6413-6431 & src/TESShared/ExtraDataObjects.cpp:366-383, 407-449 \u2014 because AddFriendHit is only ever called with apAttacker == pPlayer and deduplicates by pRef, pListHits holds at most 1 entry in gameplay, so IncrementTimers' reset-then-advance (lines 444-447) terminates cleanly after emptying the single node (dormant for >=2 entries). RemoveFriendHit (line 416) does leak 16 B sizeof(FriendHit) without delete pelm on hostile transition, a non-crashing tiny leak outside PB-001..PB-012."
+    },
+    {
+      "lead_id": "AU-1C-1d-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:2062, 1423, 2345-2354 & src/TESShared/TESObjectCELL.cpp:5380 \u2014 ExtraXTarget::pTarget is populated only from .esp/.esm XTRG records (resolved/pruned in InitItem) and AddExtraCopy; not written by scripts/OBSE and not serialized to .ess (line 1868 is CS Save()). Plugin-loaded TESObjectREFRs remain allocated until TESDataHandler::ClearData()."
+    },
+    {
+      "lead_id": "AU-1C-1d-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:1998, 2320-2329 & src/OBSE/Commands_Actor.cpp:358-360 \u2014 ExtraMerchantContainer::pContainer is populated only from .esp/.esm XMRC records and TESObjectREFR::Copy; OBSE Cmd_SetMerchantContainer_Execute casts TESObjectREFR* thisObj to TESNPC* via dynamic_cast which always fails and returns early. Plugin refs live until ClearData()."
+    },
+    {
+      "lead_id": "AU-1C-1d-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Bidirectional TESObjectREFR::~TESObjectREFR scrub clears both ExtraItemDropper and ExtraDroppedItemList.",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:3226-3235 \u2014 TESObjectREFR::~TESObjectREFR unconditionally calls pdropper->m_Extra.RemoveDroppedItem(this) and clears pItem->m_Extra.SetItemDropper(0) for every entry in DroppedItemList; mirrored in TESObjectCELL.cpp:2220-2224, 5393-5426, ProcessLists.cpp:1885-1891, and ExtraDataList.cpp:4052, 4060-4069."
+    },
+    {
+      "lead_id": "AU-1C-1d-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Bidirectional TESObjectREFR::~TESObjectREFR scrub clears both ExtraEnableStateParent and ExtraEnableStateChildren.",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:3216-3225 \u2014 TESObjectREFR::~TESObjectREFR unconditionally calls pparent->m_Extra.RemoveEnableStateChild(this) and clears pchildref->SetEnableStateParent(0) for every entry in ChildList; InitItem (ExtraDataList.cpp:2287-2308) validates parent resolution and loop freedom."
+    },
+    {
+      "lead_id": "AU-1C-1d-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:2639-2667, 3457-3469, 4203-4204, 4273, 4283, 4462, 4594-4596, 4703-4707, 4941-4955 \u2014 SetStartingWorldOrCell(0)/SetOwnership(0)/SetGlobal(0)/SetPersistentCell(0) all remove the extra node; LoadGame validates non-null dynamic_cast before storing (so line 1155 pStartingWorldOrCell->GetFormID() is always non-null); all 6 fields reference .esm/.esp base forms/cells/worldspaces that live until TESDataHandler::ClearData()."
+    },
+    {
+      "lead_id": "AU-1C-1d-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:3867-3875 \u2014 sole caller of new ExtraLastFinishedSequence is SetLastFinishedSequence, which checks if (apSequenceName) before construction; pLastSequenceName is therefore always a valid non-null heap string."
+    },
+    {
+      "lead_id": "AU-1C-1d-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:1897, 2605-2622, 4982-4996, 5002-5025, 1313, 4221; src/TESShared/TESObjectREFR.cpp:1978; src/OBSE/Commands_MiscReference.cpp:152 \u2014 SetTeleportPtr and SetMapMarkerPtr remove the extra on null; all 4 callers of SetLockPtr and ExtraDataList.cpp:1897 unconditionally pass a newly allocated non-null REFR_LOCK*."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1c1d-01",
+    "PKT-au1c1d-02",
+    "PKT-au1c1d-03",
+    "PKT-au1c1d-04",
+    "PKT-au1c1d-05"
+  ]
+}

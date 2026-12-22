@@ -1,0 +1,18 @@
+@repro Slow clock in game seconds
+@fps 60
+set gamehour to 20
+set timescale to 0.1
+@let start = GameHour
+@wait 2s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.2 +- 0.02
+set timescale to 1
+@let second = GameHour
+@wait 2s
+@print (GameHour - $second) * 3600
+@expect (GameHour - $second) * 3600 == 2 +- 0.05
+set timescale to 30
+@let third = GameHour
+@wait 2s
+@print (GameHour - $third) * 3600
+@expect (GameHour - $third) * 3600 == 60 +- 0.3

@@ -1,0 +1,19 @@
+@repro S-106 ExtraTravelHorse::pHorse UAF after temp ref teardown
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+player.moveto 00185FE1
+@wait 0.5s
+@ref dyn = player.PlaceAtMe 00033568 1 0 0
+@wait 0.2s
+00185FE1.SetTravelHorse $dyn
+00185FE1.GetTravelHorse
+prid $dyn
+Disable
+coc TestingHall
+pcb
+@wait 0.5s
+00185FE1.GetTravelHorse
+@wait 0.5s
+@echo Done: S-106 did not crash.

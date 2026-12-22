@@ -19,7 +19,7 @@ The primary Codex agent is the orchestrator. Use high reasoning for planning, in
 
 - Pin each repository, base SHA and PR head SHA. Define an expected result or failing control for each claim. Test each PR against its base independently. Isolate builds by revision and keep captures in separate run directories.
 - Match inputs, settings and test-only patches across builds. Verify effective runtime settings. For vanilla parity, compare actual captures with Retail. Follow sections 2 and 3 for repros, repeat runs and regression checks.
-- Report each claim as **passed**, **failed** or **unverified** with scenario, build and run IDs, measurements, artifact references and limitations. A successful job alone cannot prove a visual fix. Leave the PR unchanged unless the user requests edits.
+- Report each claim as **passed**, **failed** or **unverified** with scenario, build and run IDs, measurements, artifact references and limitations. Keep PR validation comments terse and succinct—lead with the verdict, metrics, and artifact links with no filler prose. A successful job alone cannot prove a visual fix. Leave the PR unchanged unless the user requests edits.
 
 ## 1. Issue Triage, Classification & Report Maintenance
 - **Maintainable backlog:** Keep `docs/ISSUE_TRACKER.md` as short, scannable 1-line rows linked to per-issue folders under `docs/issues/<ID>/README.md` (housing full details and co-located visual assets). Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
@@ -49,7 +49,7 @@ The primary Codex agent is the orchestrator. Use high reasoning for planning, in
   - **Use a "Reproduced by" section,** for example:
     > **Reproduced by (viblivion-qa):** [`s_triangle_pick_distance_scaling`](https://github.com/gnarlyman/viblivion-qa/blob/<sha>/scenarios/scripts/s_triangle_pick_distance_scaling.txt), `R#597` vs `V#738`
   - **Existing PRs:** when updating an existing upstream PR, add this section if it is missing.
-- **Upstream PR authoring standard:** When creating or updating PRs against `new-coke/viblivion`, follow [`.agents/skills/viblivion-pr-authoring/SKILL.md`](.agents/skills/viblivion-pr-authoring/SKILL.md):
+- **Upstream PR authoring standard:** When creating or updating PRs or PR comments against `new-coke/viblivion`, keep all verbiage terse and succinct (short sentences, scannable bullets, zero filler or repetition) and follow [`.agents/skills/viblivion-pr-authoring/SKILL.md`](.agents/skills/viblivion-pr-authoring/SKILL.md):
   - **Jargon-free player-perspective opening (`### What This Fixes` at the top of the PR):** Explain simply from a player's perspective what was broken in-game and what players can expect from the change, with **zero technical jargon** (no C++ symbols, addresses, INI variable names, buffer/shader/Vulkan/RHI terms, or engine internals — save those for `### Root Cause` and below) and **zero meta text** announcing the style (never write `(Plain English)`, *"In basic terms"*, *"From a player's perspective"*, etc.).
   - Follow with inline Before/After/Retail blink GIFs, technical `### Root Cause` & `### What Changed`, verified standalone `Oblivion64.exe` repro steps, `viblivion-qa` scenario/perf/sweep verification, and mandatory `gh pr view` + HTTP `200` read-back.
 

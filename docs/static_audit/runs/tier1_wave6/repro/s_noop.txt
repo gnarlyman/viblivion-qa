@@ -1,0 +1,5 @@
+@repro Wave 6 startup plugin probe
+@fps 60
+@keep
+@wait 1.0s
+@echo Reached world without startup crash.

@@ -1,0 +1,661 @@
+// Core Object Teardown, Process-List & Cell-Eviction Context Pack (origin/main)
+// Neutral alphabetical listing of lifecycle sinks referenced by raw-pointer audits.
+
+// === src/Oblivion/AI/Actor.cpp (\bActor::Resurrect\s*\() ===
+10526: void Actor::Resurrect(bool abResetInventory, bool abAttach3D, bool abGetupResurect)
+10527: {
+10528:     SetDelete(false);
+10529:     m_Extra.RemoveSavedMovementData();
+10530:     bSetOnDeath = 0;
+10531: #if OBLIVION_VERSION < OBLIVION_1_2_0214
+10532:     if (abGetupResurect && Get3D())
+10533: #else
+10534:     if (abGetupResurect && Get3D() && GetParentCell() && tes->IsCellLoaded(GetParentCell(), true))
+10535: #endif
+10536:     {
+10537:         SetLifeState(ACTOR_LIFE_STATE_ALIVE);
+10538:         float currentvalue = GetActorFloatValue(ActorValue::HEALTH);
+10539:         float fadd = GetBaseActorValue(ActorValue::HEALTH) - currentvalue;
+10540:         GameModActorValue(ActorValue::HEALTH, fadd, 0);
+10541:         GetCharController()->SetPosition(GetLocationOnReference());
+10542:         pCurrentProcess->SetCharController(0);
+10543:         InitHavok();
+10544:         if (pCurrentProcess)
+10545:             pCurrentProcess->SetKnockState(KNOCK_STATE_OUT);
+10546: #if OBLIVION_VERSION >= OBLIVION_1_2_0214
+10547:         Animation* panim = GetAnimation();
+10548:         if (panim)
+10549:             panim->ZeroGlobalTransform();
+10550: #endif
+10551:         return;
+10552:     }
+10553:     pScriptModifiers.DeleteAllModifiers();
+10554:     SetLifeState(ACTOR_LIFE_STATE_ALIVE);
+10555:     bDeadFlag = 0;
+10556:     if (this != pPlayer)
+10557:     {
+10558:         if (pCurrentProcess)
+10559:             g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel());
+10560:         delete pCurrentProcess;
+10561:         pCurrentProcess = new LowProcess;
+10562:     }
+10563:     if (abResetInventory)
+10564:         ResetInventory(false);
+10565:     if (this == pPlayer)
+10566:         return;
+10567:     TESObjectCELL* pcell = GetParentCell();
+10568:     if (pcell && tes->IsCellLoaded(pcell, false) && abAttach3D)
+10569:     {
+10570:         pModelLoader->QueueReference(this, tes->GetCellPriority(pcell, 0));
+10571:         if (pcell->GetAttached())
+10572:             MovetoHigh();
+10573:         else
+10574:             MovetoMiddleHigh();
+10575:         return;
+10576:     }
+10577:     switch (GetDesiredProcessLevel())
+10578:     {
+10579:     case PROCESS_TYPE_HIGH:
+10580:         MovetoHigh();
+10581:         break;
+10582:     case PROCESS_TYPE_MIDDLE_HIGH:
+10583:         MovetoMiddleHigh();
+10584:         break;
+10585:     case PROCESS_TYPE_MIDDLE_LOW:
+10586:         MovetoMiddleLow();
+10587:         break;
+10588:     case PROCESS_TYPE_LOW:
+10589:         g_processManager.AddReference(this, PROCESS_TYPE_LOW, 0, 0, 0);
+10590:         break;
+10591:     }
+10592: }
+
+// === src/Oblivion/AI/Actor.cpp (\bActor::~Actor\s*\() ===
+11041: Actor::~Actor()
+11042: {
+11043:     if (!GetTemporary())
+11044:     {
+11045:         pPlayer->RemoveActorFromPlayercombatList(this);
+11046:         if (GetCurrentAIProcess())
+11047:         {
+11048:             WadingWaterData* pwaterdat = pCurrentProcess->GetWadingWaterData();
+11049:             if (pwaterdat)
+11050:                 pwaterdat->bRemoveMe = true;
+11051:         }
+11052:         BSSimpleList<DispositionModifier*>* plist = &DispModifierList;
+11053:         while (plist)
+11054:         {
+11055:             if (!plist->GetItem())
+11056:                 break;
+11057:             operator delete(plist->m_item);
+11058:                     plist = plist->m_pkNext;
+11059:         }
+11060:         this->DispModifierList.RemoveAll();
+11061:         g_processManager.LipBackgroundManager.CancelLipFile(this);
+11062:         Actor::EndInterruptPackage();
+11063:         bool unloading = pDataHandler->GetClearingData();
+11064:         if (!unloading)
+11065:         {
+11066:             if (pPathBuilder)
+11067:                 pPathBuilder->RemovePathForActor(this);
+11068:             CleanUpOtherMobileObjects(true);
+11069:             g_processManager.ReferDestructorNullOut(this);
+11070:             SpectatorEventsRunning.RemoveActor(this);
+11071:             g_processManager.NullOutActorInCrimeList(this);
+11072:             if (GetCurrentAIProcess())
+11073:             {
+11074:                 if (pCurrentProcess->GetProcessLevel() == PROCESS_TYPE_MIDDLE_HIGH || !pCurrentProcess->GetProcessLevel())
+11075:                 {
+11076:                     BSShaderAccumulator* result = BSShaderManager::GetAccumulator();
+11077:                     if (result)
+11078:                         result->RemoveBoundVolume(GetFormID());
+11079:                     UnloadPermanentMagic();
+11080:                 }
+11081:                 CheckSummonedActor();
+11082:             }
+11083:         }
+11084:         g_processManager.RemoveActorFromTempChangeList(this);
+11085:         DeleteCastPowers();
+11086:         pScriptModifiers.DeleteAllModifiers();
+11087:         Set3D(0);
+11088:     }
+11089: }
+
+// === src/Oblivion/AI/LowProcess.cpp (\bLowProcess::CreateFollowforEscort\s*\() ===
+ 1808: void LowProcess::CreateFollowforEscort(Actor* apActor, TESPackage* apEscort, bool abCheck)
+ 1809: {
+ 1810:     TESPackage* ppack = 0;
+ 1811:     Actor* pactor = dynamic_cast<Actor*>(pTarget);
+ 1812: #if OBLIVION_VERSION < OBLIVION_1_2_0214
+ 1813:     if (pactor == apActor || !pactor)
+ 1814: #else
+ 1815:     if (pactor == apActor || !pactor || !pactor->GetCurrentAIProcess()) // 1.2 addition
+ 1816: #endif
+ 1817:         return;
+ 1818:     if (!apActor->GetHorse() && apActor->GetSitSleepState())
+ 1819:         apActor->InitiateGetUpPackage();
+ 1820:     ppack = new TESPackage;
+ 1821:     ppack->SetPackType(PTYPE_FOLLOW);
+ 1822:     ppack->SetMustReachLocation(true);
+ 1823:     ppack->SetMustComplete(true);
+ 1824:     ppack->SetPackageLocation(pCurrentPackage->GetPackageLocation());
+ 1825:     ppack->SetPackageTarget(this->pCurrentPackage->GetPackageTarget());
+ 1826:     ppack->ePROCEDURE_TYPE = PACKAGE_PROCEDURE_FOLLOW_WITH_ESCORT;
+ 1827:     ppack->GetPackageTarget()->SetTargType(PTT_REFERENCE);
+ 1828:     ppack->GetPackageTarget()->SetTargReference(apActor);
+ 1829:     PackageTarget* followTarget = ppack->GetPackageTarget();
+ 1830:     followTarget->SetTargValue(apEscort->GetPackageTarget()->GetTargValue());
+ 1831:     if (apEscort->GetAllowFalls())
+ 1832:         ppack->PackData.iPackFlags |= 0x80000;
+ 1833:     else
+ 1834:         ppack->PackData.iPackFlags &= ~0x80000;
+ 1835:     if ((apEscort->GetAllowsSwim()) ? true : false)
+ 1836:         ppack->PackData.iPackFlags |= 0x40000;
+ 1837:     else
+ 1838:         ppack->PackData.iPackFlags &= ~0x40000;
+ 1839:     if ((apEscort->GetAlwaysRun()) ? true : false)
+ 1840:         ppack->PackData.iPackFlags |= 0x2000;
+ 1841:     else
+ 1842:         ppack->PackData.iPackFlags &= ~0x2000;
+ 1843:     if ((apEscort->GetAlwaysSneak()) ? true : false)
+ 1844:         ppack->PackData.iPackFlags |= 0x20000;
+ 1845:     else
+ 1846:         ppack->PackData.iPackFlags &= ~0x20000;
+ 1847:     if (apEscort->GetSkipFalloutBehavior())
+ 1848:         ppack->PackData.iPackFlags |= 0x1000;
+ 1849:     else
+ 1850:         ppack->PackData.iPackFlags &= ~0x1000;
+ 1851:     pactor->GetCurrentAIProcess()->ComputeLastTimeProcessed();
+ 1852:     if (pactor->GetCurrentPackage())
+ 1853:     {
+ 1854:         BaseProcess* ptargetAIProc = pactor->GetCurrentAIProcess();
+ 1855:         pactor->GetExtra()->SetPackageExtra(pactor->GetCurrentPackage(), ptargetAIProc->GetProcedureIndexPackingRunning(), ptargetAIProc->GetTarget(), ptargetAIProc->GetCurrentActionComplete(), ptargetAIProc->IsTargetActivated());
+ 1856:     }
+ 1857:     apActor->GetExtra()->AddFollower(pactor);
+ 1858:     pactor->PutCreatedPackage(ppack, false, true);
+ 1859: }
+
+// === src/Oblivion/AI/LowProcess.cpp (\bLowProcess::~LowProcess\s*\() ===
+ 3700: LowProcess::~LowProcess()
+ 3701: {
+ 3702:     if (pPathSystem)
+ 3703:         delete pPathSystem;
+ 3704:     if (pCurrentPackage && pCurrentPackage->GetIsCreated())
+ 3705:     {
+ 3706:         if (pSaveLoadGame->GetLoading())
+ 3707:             pSaveLoadGame->DeleteForm(this->pCurrentPackage);
+ 3708:         else if (pCurrentPackage)
+ 3709:             delete pCurrentPackage;
+ 3710:     }
+ 3711:     pCurrentPackage = 0;
+ 3712:     if (pAquireObject)
+ 3713:     {
+ 3714:         if (pSavedAquireObject == pAquireObject)
+ 3715:             pSavedAquireObject = 0;
+ 3716:         operator delete((void*)pAquireObject);
+ 3717:         pAquireObject = 0;
+ 3718:     }
+ 3719:     if (pSavedAquireObject)
+ 3720:     {
+ 3721:         operator delete((void*)pSavedAquireObject);
+ 3722:         pSavedAquireObject = 0;
+ 3723:     }
+ 3724:     while (!ObjectList.IsEmpty())
+ 3725:     {
+ 3726:         ObjectstoAquire* pobj = ObjectList.m_item;
+ 3727:         ObjectList.Remove(pobj);
+ 3728:         if (pobj)
+ 3729:             delete pobj;
+ 3730:     }
+ 3731:     GenericLocationsList.RemoveAll();
+ 3732:     pGenericLocation = 0;
+ 3733:     while (!TempObjectList.IsEmpty())
+ 3734:     {
+ 3735:         ObjectstoAquire* pobj = TempObjectList.m_item;
+ 3736:         TempObjectList.Remove(pobj);
+ 3737:         if (pobj)
+ 3738:             delete pobj;
+ 3739:     }
+ 3740:     TempLocList.RemoveAll();
+ 3741:     if (pObjecttoAquire)
+ 3742:         delete (TESForm*)pObjecttoAquire;
+ 3743: }
+
+// === src/Oblivion/AI/ProcessLists.cpp (\bProcessLists::NullOutActorsPackage\s*\() ===
+  800: void ProcessLists::NullOutActorsPackage(TESPackage* apPackage)
+  801: {
+  802:     for (SInt32 i = 0; i < 4; i++)
+  803:     {
+  804:         BSSimpleList<MobileObject*>* plist;
+  805:         if (i == 0)
+  806:             plist = GetReferenceProcessList(PROCESS_TYPE_HIGH)->GetHead();
+  807:         else if (i == 1)
+  808:             plist = GetReferenceProcessList(PROCESS_TYPE_MIDDLE_HIGH)->GetHead();
+  809:         else if (i == 2)
+  810:             plist = GetReferenceProcessList(PROCESS_TYPE_MIDDLE_LOW)->GetHead();
+  811:         else
+  812:             plist = GetReferenceProcessList(PROCESS_TYPE_LOW)->GetHead();
+  813:         while (plist)
+  814:         {
+  815:             if (plist->IsEmpty())
+  816:                 break;
+  817:             Actor* pactor = 0;
+  818:             if (plist->m_item->IsActor())
+  819:                 pactor = (Actor*)plist->m_item;
+  820:             BSSimpleList<Actor*>* ptemp = 0;
+  821:             while (pactor)
+  822:             {
+  823:                 TESPackage* pPackageRunning = 0;
+  824:                 if (pactor->GetCurrentAIProcess())
+  825:                     pPackageRunning = pactor->GetCurrentAIProcess()->GetPackageThatIsRunning();
+  826:                 if (pactor->GetCurrentAIProcess() && pPackageRunning != pactor->GetCurrentAIProcess()->pCurrentPackage)
+  827:                 {
+  828:                     MiddleHighProcess* pProcess = 0;
+  829:                     PROCESS_TYPE eLevel = pactor->GetCurrentAIProcess()->GetProcessLevel();
+  830:                     if (eLevel >= PROCESS_TYPE_HIGH && eLevel <= PROCESS_TYPE_MIDDLE_HIGH)
+  831:                         pProcess = (MiddleHighProcess*)pactor->GetCurrentAIProcess();
+  832:                     if (pPackageRunning == apPackage && pProcess)
+  833:                         pProcess->pRunOncePackage = 0;
+  834:                 }
+  835:                 if (pactor->GetCurrentAIProcess() && pactor->GetCurrentAIProcess()->pCurrentPackage == apPackage)
+  836:                 {
+  837:                     pactor->GetCurrentAIProcess()->pCurrentPackage = 0;
+  838:                     if (apPackage->IsInterruptPackage())
+  839:                         pactor->RemoveChange(CHANGE_ACTOR_NONSAVED_PACKAGE | CHANGE_ACTOR_INTERRUPT_PACKAGE);
+  840:                     if (!pSaveLoadGame->GetLoading())
+  841:                         pactor->GetCurrentAIProcess()->CheckforNewPackage(pactor, 1);
+  842:                 }
+  843:                 if (pactor->GetExtra()->GetPackageExtra() == apPackage)
+  844:                     pactor->GetExtra()->SetPackageExtra(0, 0, 0, 0, 0);
+  845:                 if (!ptemp || !ptemp->GetItem())
+  846:                     break;
+  847:                 pactor = 0;
+  848:                 if (ptemp->m_item->IsActor())
+  849:                     pactor = ptemp->m_item;
+  850:                 ptemp = ptemp->m_pkNext;
+  851:             }
+  852:             plist = plist->m_pkNext;
+  853:         }
+  854:     }
+  855: }
+
+// === src/Oblivion/AI/ProcessLists.cpp (\bProcessLists::ReferDestructorNullOut\s*\() ===
+ 3492: void ProcessLists::ReferDestructorNullOut(TESObjectREFR* apActor)
+ 3493: {
+ 3494:     if (apActor->IsActor())
+ 3495:     {
+ 3496:         if (pPlayer->GetExtra()->GetFollowerExtra() && pPlayer->GetExtra()->GetFollowerExtra()->pActorlist)
+ 3497:             pPlayer->GetExtra()->GetFollowerExtra()->pActorlist->Remove((Actor*)apActor);
+ 3498:         if (pPlayer->GetCurrentAIProcess())
+ 3499:         {
+ 3500:             pPlayer->GetCurrentAIProcess()->RemoveDetectionActor((Actor*)apActor);
+ 3501: #if OBLIVION_VERSION >= OBLIVION_1_2_0214  // 1.2 also forgets the actor in dead-detection lists
+ 3502:             pPlayer->GetCurrentAIProcess()->RemoveActorFromDeadList((Actor*)apActor);
+ 3503: #endif
+ 3504:         }
+ 3505:         if (pPlayer->GetDialogueItemTarget() == apActor)
+ 3506:             pPlayer->SetDialogueItemTarget(0);
+ 3507:     }
+ 3508:     for (SInt32 i = 0; i < 5; i++)
+ 3509:     {
+ 3510:         BSSimpleList<MobileObject*>* plist;
+ 3511:         if (i == 0)
+ 3512:             plist = GetReferenceProcessList(PROCESS_TYPE_HIGH)->GetHead();
+ 3513:         else if (i == 1)
+ 3514:             plist = GetReferenceProcessList(PROCESS_TYPE_MIDDLE_HIGH)->GetHead();
+ 3515:         else if (i == 2)
+ 3516:             plist = GetReferenceProcessList(PROCESS_TYPE_MIDDLE_LOW)->GetHead();
+ 3517:         else if (i == 3)
+ 3518:             plist = GetReferenceProcessList(PROCESS_TYPE_LOW)->GetHead();
+ 3519:         else
+ 3520:             plist = (BSSimpleList<MobileObject*>*)&TempShouldMoveList;
+ 3521:         for (; plist && !plist->IsEmpty(); plist = plist->m_pkNext)
+ 3522:         {
+ 3523:             if (!plist->m_item->IsActor())
+ 3524:                 continue;
+ 3525:             Actor* pactor = (Actor*)plist->m_item;
+ 3526:             if (!pactor)
+ 3527:                 continue;
+ 3528:             BaseProcess* pproc = pactor->GetCurrentAIProcess();
+ 3529:             if (pactor->GetDialogueItemTarget() == apActor)
+ 3530:             {
+ 3531:                 pactor->SetDialogueItemTarget(0);
+ 3532:                 if (pproc)
+ 3533:                 {
+ 3534:                     pproc->SetGreetingFlag(0);
+ 3535:                     pproc->ClearMovementStoped();
+ 3536:                 }
+ 3537:             }
+ 3538:             if (apActor->IsActor())
+ 3539:             {
+ 3540:                 pactor->RemoveDispostionModifierForActor((Actor*)apActor);
+ 3541:                 if (!pproc)
+ 3542:                     continue;
+ 3543: #if OBLIVION_VERSION >= OBLIVION_1_2_0214
+ 3544:                 pproc->RemoveActorFromDeadList((Actor*)apActor);
+ 3545: #endif
+ 3546:             }
+ 3547:             if (!pproc)
+ 3548:                 continue;
+ 3549:             TESPackage* pCurrentrunning = pactor->GetCurrentAIProcess()->GetPackageThatIsRunning();
+ 3550:             TESPackage* pbasepack = pactor->GetPackageSetAsPcurrent();
+ 3551:             ClearPackageReference(pCurrentrunning, apActor, pactor);
+ 3552:             ClearPackageReference(pbasepack, apActor, pactor);
+ 3553:             if (i < 2)
+ 3554:             {
+ 3555:                 pproc->RemoveDetectionActor((Actor*)apActor);
+ 3556:                 SpectatorPackage* pspecpack = dynamic_cast<SpectatorPackage*>(pactor->GetCurrentAIProcess()->GetPackageThatIsRunning());
+ 3557:                 if (pspecpack && pspecpack->pSpecEvent && pspecpack->pSpecEvent->GetLookAtActor() == (TESForm*)apActor)
+ 3558:                     pspecpack->pSpecEvent->SetLookAtActor(0);
+ 3559:                 if (pactor->GetCurrentPackageTarget() == apActor
+ 3560:                     || (pproc->GetRunOncePackage() && ((TESPackage*)pproc->GetRunOncePackage())->pPackTarg
+ 3561:                         && ((TESPackage*)pproc->GetRunOncePackage())->GetPackageTarget()->GetTargReference() == apActor))
+ 3562:                 {
+ 3563:                     if (pactor->IsinDialogue())
+ 3564:                         pactor->EndDialogue();
+ 3565:                     else if (pactor->GetCurrentPackage()->GetIsCreated())
+ 3566:                         pactor->EndInterruptPackage();
+ 3567:                     else
+ 3568:                     {
+ 3569:                         pproc->pCurrentPackage = 0;
+ 3570:                         pproc->SetRunOncePackage(0);
+ 3571:                     }
+ 3572:                 }
+ 3573:                 pactor->CheckDeletedCaster(apActor->GetMagicCaster());
+ 3574:                 if (i < 1)
+ 3575:                     pproc->RemoveHeadTrackTarget(apActor);
+ 3576:             }
+ 3577:             pproc->ClearObjectFromAquireList(apActor);
+ 3578:             ExtraPackage* pextrapack = (ExtraPackage*)pactor->GetExtra()->GetExtraData(EXTRA_PACKAGE);
+ 3579:             if (pextrapack && pextrapack->pTarg == apActor)
+ 3580:                 pextrapack->pTarg = 0;
+ 3581:             if (pactor->pMyKiller == apActor)
+ 3582:                 pactor->pMyKiller = 0;
+ 3583:             if (pactor->IsFleeing(false))
+ 3584:             {
+ 3585:                 TESPackage* pcurrentpack = pactor->GetCurrentPackage();
+ 3586:                 if (pcurrentpack && pcurrentpack->GetPackType() == PTYPE_FLEE && ((FleePackage*)pcurrentpack)->pActorRunTo == apActor)
+ 3587:                     ((FleePackage*)pcurrentpack)->pActorRunTo = 0;
+ 3588:                 pactor->RemoveFleeTarget((Actor*)apActor);
+ 3589:             }
+ 3590:             if (pactor->IsInCombat(true))
+ 3591:             {
+ 3592:                 CombatController* pcombat = pactor->GetCombatController();
+ 3593:                 if (pcombat)
+ 3594:                 {
+ 3595:                     pcombat->RemoveTarget((Actor*)apActor);
+ 3596:                     pcombat->CheckRemoveAlly((Actor*)apActor);
+ 3597:                 }
+ 3598:             }
+ 3599:             pactor->GetExtra()->RemoveFollower((Actor*)apActor);
+ 3600:             if (pproc->GetTarget() == apActor)
+ 3601:                 pproc->SetTarget(0);
+ 3602:             if (pactor->GetCurrentTarget() == apActor)
+ 3603:                 pactor->SetCurrentTarget(0);
+ 3604:             if (pactor->GetHorse() == apActor)
+ 3605:                 pactor->SetHorse(0);
+ 3606:             if (pactor->GetCurrentAIProcess() && apActor->IsActor())
+ 3607:             {
+ 3608:                 if (pactor->GetCurrentAIProcess()->GetDesiredTarget() == static_cast<MagicTarget*>((Actor*)apActor))
+ 3609:                     pactor->GetCurrentAIProcess()->SetDesiredTarget(0);
+ 3610:                 if (!pactor->GetCurrentAIProcess()->GetProcessLevel() && ((HighProcess*)pactor->GetCurrentAIProcess())->GetDialogTarget() == (Actor*)apActor)
+ 3611:                     ((HighProcess*)pactor->GetCurrentAIProcess())->pDialogTarget = 0;
+ 3612:             }
+
+// === src/Oblivion/AI/ProcessLists.cpp (\bProcessLists::RemoveReference\s*\() ===
+ 2717: void ProcessLists::RemoveReference(MobileObject* apActor, PROCESS_TYPE aWhichList)
+ 2718: {
+ 2719:     Interface::GetTargetREFR();
+ 2720:     ReferenceProcessList* pList = GetReferenceProcessList((PROCESS_TYPE)aWhichList);
+ 2721:     ReferenceProcessList* pHigh = &HighReferenceProcessList;
+ 2722:     if (pprevmoblist && (Actor*)apActor == pprevmoblist->m_item)
+ 2723:         pprevmoblist = 0;
+ 2724:     if (pmoblist && (Actor*)apActor == pmoblist->m_item)
+ 2725:         pmoblist = 0;
+ 2726:     if (pList)
+ 2727:         pList->RemoveReference((Actor*)apActor, 0);
+ 2728: }
+
+// === src/TESShared/Package.cpp (\bTESPackage::~TESPackage\s*\() ===
+  339: TESPackage::~TESPackage()
+  340: {
+  341:     bool closing = pDataHandler->GetClearingData();
+  342:     if (!closing)
+  343:         g_processManager.NullOutActorsPackage(this);
+  344:     UInt32 formID = GetFormID();
+  345:     if (pDataHandler->IsFormIDCreated(formID))
+  346:         PackData.iPackFlags &= ~0x800;
+  347:     delete pPackLoc;
+  348:     delete pPackTarg;
+  349:     packConditions.ClearAllConditionItems();
+  350:     TESForm::ClearData();
+  351: }
+
+// === src/TESShared/TESObjectCELL.cpp (\bTESObjectCELL::HandleExpiredReferences\s*\() ===
+ 5352: void TESObjectCELL::HandleExpiredReferences()
+ 5353: {
+ 5354: #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition: nothing respawns while a save game is loading.
+ 5355:     if (pSaveLoadGame->GetSaveGameLoading())
+ 5356:         return;
+ 5357: #endif
+ 5358:     UInt32 idetachtime = ExtraData.GetDetachTime();
+ 5359:     if (!idetachtime)
+ 5360:         return;
+ 5361:     bool bforced = false;
+ 5362:     bool bRespawn = true;
+ 5363:     if (idetachtime == 0xFFFFFFFF)
+ 5364:         bforced = true;
+ 5365:     else
+ 5366:     {
+ 5367:         UInt32 itime = appCalendar.GetDaysPassed() * 24;
+ 5368:         itime += (UInt32)appCalendar.GetHour();
+ 5369:         if (itime - idetachtime <= TESObjectCELL::iHoursToRespawnCell.uValue.u)
+ 5370:             bRespawn = false;
+ 5371:     }
+ 5372:     if (bRespawn)
+ 5373:     {
+ 5374:         ClearLeveledCreatures();
+ 5375:         TESObjectCELL::CellRefObjectThreadLock.LockEnter(this);
+ 5376:         BSSimpleList<TESObjectREFR*>* plist = &listReferences;
+ 5377:         while (plist && !(plist->m_pkNext == 0 && plist->m_item == 0))
+ 5378:         {
+ 5379:             TESObjectREFR* pref = plist->m_item;
+ 5380:             if (bforced && pDataHandler->IsFormIDCreated(pref->GetFormID()))
+ 5381:             {
+ 5382:                 if (!pref->GetQuestObject() && !pref->HasQuestObject())
+ 5383:                     pref->SetDelete(true);
+ 5384:                 plist = plist->m_pkNext;
+ 5385:                 continue;
+ 5386:             }
+ 5387:             Actor* pactor = dynamic_cast<Actor*>(pref);
+ 5388:             if (pactor)
+ 5389:             {
+ 5390:                 if (pactor->GetRespawn())
+ 5391:                 {
+ 5392:                     pactor->Resurrect(true, false, false);
+ 5393:                     BSSimpleList<TESObjectREFR*>* pdroplist = pactor->GetExtra()->GetDroppedItemList();
+ 5394:                     while (pdroplist && !pdroplist->IsEmpty())
+ 5395:                     {
+ 5396:                         TESObjectREFR* pdropref = pdroplist->m_item;
+ 5397:                         pdropref->GetExtra()->SetItemDropper(0);
+ 5398:                         if (!pdropref->GetQuestObject())
+ 5399:                             pdropref->MarkAsDeleted();
+ 5400:                         pdroplist->RemoveHead();
+ 5401:                     }
+ 5402:                     if (pdroplist)
+ 5403:                         pactor->GetExtra()->RemoveDroppedItemList();
+ 5404:                     NiPoint3 startpos = pactor->GetStartingLocation();
+ 5405:                     if (pactor->GetEditorLocationInteriorCell() == this
+ 5406:                         || (pactor->GetEditorLocationWorld() == GetWorldSpace() && IsPointInCellExterior(startpos)))
+ 5407:                     {
+ 5408:                         pactor->SetLocationOnReference(startpos);
+ 5409:                         pactor->SetAngleOnReference(pactor->GetStartingAngle());
+ 5410:                     }
+ 5411:                 }
+ 5412:                 else if (pactor->IsDead(false))
+ 5413:                 {
+ 5414:                     if (!pactor->GetQuestObject() && !pactor->HasQuestObject())
+ 5415:                         pactor->MarkAsDeleted();
+ 5416:                     BSSimpleList<TESObjectREFR*>* pdroplist = pactor->GetExtra()->GetDroppedItemList();
+ 5417:                     while (pdroplist && !pdroplist->IsEmpty())
+ 5418:                     {
+ 5419:                         TESObjectREFR* pdropref = pdroplist->m_item;
+ 5420:                         pdropref->GetExtra()->SetItemDropper(0);
+ 5421:                         if (!pdropref->GetQuestObject())
+ 5422:                             pdropref->MarkAsDeleted();
+ 5423:                         pdroplist->RemoveHead();
+ 5424:                     }
+ 5425:                     if (pdroplist)
+ 5426:                         pactor->GetExtra()->RemoveDroppedItemList();
+ 5427:                 }
+ 5428:             }
+ 5429:             else
+ 5430:             {
+ 5431:                 switch (pref->GetObjectReference()->GetFormType())
+ 5432:                 {
+ 5433:                 case INGR_ID:
+ 5434:                     if (((UInt8)(pref->GetFormFlags() >> 5) & 1) && !pref->TESForm::GetQuestObject() && !pref->GetQuestObject())
+ 5435:                     {
+ 5436:                         IngredientItem* pingr = dynamic_cast<IngredientItem*>(pref->GetObjectReference());
+ 5437:                         if (pingr && pingr->IsFood())
+ 5438:                             pref->SetDelete(false);
+ 5439:                     }
+ 5440:                     break;
+ 5441:                 case CONT_ID:
+ 5442:                     if (pref->GetRespawn())
+
+// === src/TESShared/TESObjectCELL.cpp (\bTESObjectCELL::UnLoadAllTempData\s*\() ===
+ 1657: void TESObjectCELL::UnLoadAllTempData()
+ 1658: {
+ 1659:     CellRefLockEnter();
+ 1660:     BSSimpleList<TESObjectREFR*>* plastlist = 0;
+ 1661:     BSSimpleList<TESObjectREFR*>* plist = &listReferences;
+ 1662:     if (plist)
+ 1663:     {
+ 1664:         do
+ 1665:         {
+ 1666:             if (plist->IsEmpty())
+ 1667:                 break;
+ 1668:             TESObjectREFR* pref = plist->m_item;
+ 1669:             if (!pref->GetRefPersists() && (!pref->GetFile(-1) || pref->GetFile(-1)->GetMaster()))
+ 1670:             {
+ 1671:                 if (plastlist)
+ 1672:                 {
+ 1673:                     plastlist->Remove(pref);
+ 1674:                     plist = plastlist->m_pkNext;
+ 1675:                 }
+ 1676:                 else
+ 1677:                     plist->RemoveHead();
+ 1678:                 pSaveLoadGame->UnloadForm(pref);
+ 1679:                 pref->SetParentCell(0);
+ 1680:                 if (pref != pPlayer)
+ 1681:                     delete pref;
+ 1682:             }
+ 1683:             else
+ 1684:             {
+ 1685:                 plastlist = plist;
+ 1686:                 plist = plist->m_pkNext;
+ 1687:             }
+ 1688:         } while (plist);
+ 1689:     }
+ 1690:     CellRefLockLeave();
+ 1691:     if (pCellGrid)
+ 1692:     {
+ 1693:         TESFile* pFile = pCellGrid->GetFile(-1);
+ 1694:         if ((!pFile || pFile->GetMaster()) && pCellGrid)
+ 1695:         {
+ 1696:             delete pCellGrid;
+ 1697:             pCellGrid = 0;
+ 1698:         }
+ 1699:     }
+ 1700:     TESObjectLAND* pland = GetLand();
+ 1701:     if (pland)
+ 1702:     {
+ 1703:         TESFile* pFile = pland->GetFile(-1);
+ 1704:         if ((!pFile || pFile->GetMaster()) && !GetInterior() && pCellLand)
+ 1705:         {
+ 1706:             delete pCellLand;
+ 1707:             pCellLand = 0;
+ 1708:         }
+ 1709:     }
+ 1710:     cCellFlags &= ~0x10;
+ 1711: }
+
+// === src/TESShared/TESObjectREFR.cpp (\bTESObjectREFR::~TESObjectREFR\s*\() ===
+ 3196: TESObjectREFR::~TESObjectREFR()
+ 3197: {
+ 3198: #if OBLIVION_VERSION < OBLIVION_1_2_0214 // 1.0/1.1: flag in the save manager, not per thread
+ 3199:     UInt8 ballow = pSaveLoadGame->m_bAllowChanges;
+ 3200: #else
+ 3201:     UInt8 ballow = TLS_BYTE(0x185);
+ 3202: #endif
+ 3203: #if OBLIVION_VERSION < OBLIVION_1_2_0214 // 1.0/1.1: flag in the save manager, not per thread
+ 3204:     pSaveLoadGame->m_bAllowChanges = 0;
+ 3205: #else
+ 3206:     TLS_BYTE(0x185) = 0;
+ 3207: #endif
+ 3208:     if (!GetTemporary())
+ 3209:     {
+ 3210:         CleanUpTraps();
+ 3211: #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
+ 3212:         g_processManager.NullOutReferenceInCrimeList(this);
+ 3213: #endif
+ 3214:         BSDoorHavokController::ReleaseDoor(this);
+ 3215:         pSaveLoadGame->RemoveFormFromInitFormArray(this);
+ 3216:         TESObjectREFR* pparent = GetEnableStateParent();
+ 3217:         if (pparent)
+ 3218:             pparent->m_Extra.RemoveEnableStateChild(this);
+ 3219:         BSSimpleList<TESObjectREFR*>* plist = GetEnableStateChildList();
+ 3220:         while (plist && !plist->IsEmpty())
+ 3221:         {
+ 3222:             TESObjectREFR* pchildref = plist->m_item;
+ 3223:             pchildref->SetEnableStateParent(0);
+ 3224:             plist = plist->m_pkNext;
+ 3225:         }
+ 3226:         TESObjectREFR* pdropper = m_Extra.GetItemDropper();
+ 3227:         if (pdropper)
+ 3228:             pdropper->m_Extra.RemoveDroppedItem(this);
+ 3229:         BSSimpleList<TESObjectREFR*>* pdroplist = m_Extra.GetDroppedItemList();
+ 3230:         while (pdroplist && (pdroplist->m_pkNext || pdroplist->m_item))
+ 3231:         {
+ 3232:             TESObjectREFR* pItem = pdroplist->m_item;
+ 3233:             pItem->m_Extra.SetItemDropper(0);
+ 3234:             pdroplist = pdroplist->m_pkNext;
+ 3235:         }
+ 3236:         Script::RemovePendingDisabledReference(this);
+ 3237:         tes->RemoveRunScriptOnceRef(this);
+ 3238:         if (!pDataHandler->GetClearingData())
+ 3239:         {
+ 3240:             if (GetTargeted())
+ 3241:                 g_processManager.ReferDestructorNullOut(this);
+ 3242:             g_processManager.FinishMagicHitEffect(this);
+ 3243:         }
+ 3244:         if (IsRecentPCDrop())
+ 3245:             pPlayer->ClearDroppedReference(this);
+ 3246:         if (!pDataHandler->GetClearingData() && IsFurniture())
+ 3247:             tes->ListofBedsAndChairs.Remove(this);
+ 3248:     }
+ 3249:     SetDelete(true);
+ 3250:     ClearData();
+ 3251:     if (pParentCell)
+ 3252:         this->pParentCell->RemoveReference(this);
+ 3253:     if (GetRefPersists() && pDataHandler && !pDataHandler->GetClearingData())
+ 3254:     {
+ 3255:         TESObjectCELL* pSaveCell = GetSaveParentCell();
+ 3256:         if (pSaveCell)
+ 3257:             pSaveCell->RemoveReference(this);
+ 3258:     }
+ 3259:     if (InterfaceManager::Instance(0, 1))
+ 3260:         InterfaceManager::Instance(0, 1)->ClearReferencePointers(this);
+ 3261:     if (Main::pDebugTextReference == this)
+ 3262:         Main::pDebugTextReference = 0;
+ 3263:     if (HUDReticle::pCurrentEnemy == this)
+ 3264:         HUDReticle::SetEnemyActor(0);
+ 3265:     if (pPlayer)
+ 3266:         pPlayer->RemoveConflictingObject(this);
+ 3267: #if OBLIVION_VERSION < OBLIVION_1_2_0214 // 1.0/1.1: flag in the save manager, not per thread
+ 3268:     pSaveLoadGame->m_bAllowChanges = ballow;
+ 3269: #else
+ 3270:     TLS_BYTE(0x185) = ballow;
+ 3271: #endif
+ 3272: }

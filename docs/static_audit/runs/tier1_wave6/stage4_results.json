@@ -1,0 +1,182 @@
+{
+  "build_under_test": {
+    "build_id": 355,
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "E:\\ViblivionQA\\builds\\static-audit-81c0ecd\\Oblivion64.exe"
+  },
+  "results": [
+    {
+      "s_id": "S-76",
+      "audit_unit": "AU-1A-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-176",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 13846,
+      "build_id": 355,
+      "guard_heap": 0,
+      "frames_run": 0,
+      "wall_seconds": 23.24,
+      "exit_code": "3221225477 (0xC0000005, params=['0x0', '0xffffffffffffffff'])",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe(1).7896.dmp",
+      "symbolized_fault": "rva+0xcee12 [TESFile.cpp:1399]",
+      "notes": "Unchecked W6S76Xxxx.esp (319 B, not in Plugins.txt) with 256-byte 'XXXX' subrecord in TES4 crashed startup with non-canonical 0xC0000005 right after TESFile::NextChunk's ReadChunkHeader() call at :1397."
+    },
+    {
+      "s_id": "S-75",
+      "audit_unit": "AU-1A-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-177",
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13847,
+        13853
+      ],
+      "run_id": 13853,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 0,
+      "wall_seconds": 63.66,
+      "exit_code": "3221225477 (0xC0000005, params=['0x1', '0x1bd72d34000'])",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.20432.dmp",
+      "symbolized_fault": "rva+0x8e5f68 [memcpy.asm:408]",
+      "notes": "Checked W6S75Decomp.esp (194 B, compressed MISC length=0xFFFFFFFF + 64 trailing bytes). Attempt 1 (13847, timeout 45s) cut off dump 21576.dmp; Attempt 2 (13853, timeout 90s) captured full write AV onto page-heap guard page 0x1bd72d34000."
+    },
+    {
+      "s_id": "S-80",
+      "audit_unit": "AU-1A-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-178",
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13848,
+        13851
+      ],
+      "run_id": 13851,
+      "build_id": 355,
+      "guard_heap": 0,
+      "frames_run": 0,
+      "wall_seconds": 35.82,
+      "exit_code": "timeout (35.82 s startup infinite loop)",
+      "dump": "",
+      "symbolized_fault": "",
+      "notes": "Attempt 1 (13848) used non-master .esp and exited 0 because FormGroupLoadsInGame returns true for non-masters (TESDataHandler.cpp:3365). Attempt 2 (13851) used 77-byte master W6S80ZeroGrup.esm (flag 0x01, GRUP length=0, groupType=9) and hung deterministically at frames_run=0."
+    },
+    {
+      "s_id": "S-81",
+      "audit_unit": "AU-1A-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-179",
+      "pr_relation": "OVERLAPS_OPEN_PR(#147, #148)_STILL_PRESENT",
+      "attempts": 1,
+      "run_id": 13849,
+      "build_id": 355,
+      "guard_heap": 0,
+      "frames_run": 0,
+      "wall_seconds": 35.67,
+      "exit_code": "timeout (35.67 s startup infinite loop)",
+      "dump": "",
+      "symbolized_fault": "",
+      "notes": "Unchecked disabled W6S81SelfMaster.esm (97 B, flag 0x01, MAST=W6S81SelfMaster.esm, NOT in Plugins.txt) hung deterministically in BuildFileList before main menu (frames_run=0)."
+    },
+    {
+      "s_id": "S-101",
+      "audit_unit": "AU-1B-3",
+      "status": "CONFIRMED",
+      "promoted_to": "G-180",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 13850,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 600,
+      "wall_seconds": 24.28,
+      "exit_code": "0 (verified binary .ess corruption)",
+      "dump": "",
+      "symbolized_fault": "",
+      "notes": "s101_cell_fullname.ess (977,814 B): TestingHall CELL (000231AD, type 0x30) change record at offset 613975 has changeFlags=0x10000010, dataSize=331, seen_bytes=70, written name prefix=b'\\x04AAAA' (5 B instead of 261 B), followed by 256 zeroed/uninitialized tail bytes (70 + 1 + 260 = 331; next record 0007587B at 614318)."
+    },
+    {
+      "s_id": "S-73",
+      "audit_unit": "AU-1A-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-181",
+      "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+      "attempts": 1,
+      "run_id": 13850,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 600,
+      "wall_seconds": 24.28,
+      "exit_code": "0 (verified binary .ess header truncation)",
+      "dump": "",
+      "symbolized_fault": "",
+      "notes": "Same s101_cell_fullname.ess: SaveHeader pcLocation bytes 55..68 show b'\\x00\\x01\\x00\\x05AAAAA\\x18\\xe5\\xdd?' \u2014 UInt8 length (260 + 1) mod 256 = 5, truncating 260 'A's to 5 bytes with NO NUL terminator."
+    },
+    {
+      "s_id": "S-107",
+      "audit_unit": "AU-1C-1d",
+      "status": "CONFIRMED",
+      "promoted_to": "G-182",
+      "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+      "attempts": 2,
+      "run_ids": [
+        13852,
+        13856
+      ],
+      "run_id": 13856,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 307,
+      "wall_seconds": 97.75,
+      "exit_code": "3221225477 (0xC0000005, params=['0x0', '0x13231fccf80'])",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.9628.dmp",
+      "symbolized_fault": "rva+0x19e038 [TESScriptFunctions.cpp:3419]",
+      "notes": "Zero-mod ExtraAction::pActionRef UAF via 0005B32E.Activate $tmp 1 -> coc TestingHall -> pcb -> 0005B32E.GetActionRef. Attempt 1 (13852, timeout 60s) crashed on exact GetActionRef line; Attempt 2 (13856, timeout 120s) produced full dump 9628.dmp (5884.4 MB) symbolizing to Script::GetActionRefFunction (TESScriptFunctions.cpp:3419)."
+    },
+    {
+      "s_id": "S-106",
+      "audit_unit": "AU-1C-1d",
+      "status": "CONFIRMED",
+      "promoted_to": "G-183",
+      "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+      "attempts": 2,
+      "run_ids": [
+        13854,
+        13857
+      ],
+      "run_id": 13857,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 277,
+      "wall_seconds": 99.61,
+      "exit_code": "3221225477 (0xC0000005, params=['0x0', '0x2d9a5008f80'])",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.17368.dmp",
+      "symbolized_fault": "rva+0x473aab [Commands_MiscReference.cpp:91]",
+      "notes": "Zero-mod ExtraTravelHorse::pHorse UAF via 00185FE1.SetTravelHorse $dyn -> coc TestingHall -> pcb -> 00185FE1.GetTravelHorse. Attempt 1 (13854, timeout 60s) crashed on exact GetTravelHorse line; Attempt 2 (13857, timeout 120s) produced full dump 17368.dmp (5996.7 MB) symbolizing to Cmd_GetTravelHorse_Execute (Commands_MiscReference.cpp:91)."
+    },
+    {
+      "s_id": "S-61",
+      "audit_unit": "AU-1A-1",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+      "attempts": 1,
+      "run_id": 13855,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 601,
+      "wall_seconds": 22.13,
+      "exit_code": "0",
+      "notes": "Repro script did not execute because `@tap esc` is not a supported Repro.cpp input directive (`unknown input: @tap esc`). Needs manual/GUI Pause->Load/Save menu open or harness menu trigger."
+    }
+  ],
+  "summary": {
+    "confirmed_promoted": 8,
+    "refuted": 0,
+    "open_repro_deferred": 1
+  }
+}

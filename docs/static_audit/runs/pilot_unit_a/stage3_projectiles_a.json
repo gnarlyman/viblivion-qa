@@ -1,0 +1,70 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-projectiles-01",
+      "merged_leads": [
+        "AU-1C-1a-L02"
+      ],
+      "rule": "PB-001",
+      "categories": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_location": "MagicProjectile.cpp:139-145,173-182",
+      "pr_relation": "OVERLAPS_OPEN_PR(#43)_STILL_PRESENT",
+      "phase_a_defense": "Tested three engine defenses: (1) Could CheckDeletedCaster immediately destroy the MagicProjectile and remove it from ProcessLists and TESSaveLoadGame::m_pChanges so no subsequent tick or SaveGame touches it? Refuted by MagicProjectile.cpp:173-182, which only executes pCaster = 0 and SetDelete(true) (deferred deletion), while TESSaveLoadGame.cpp:1004-1029 iterates m_pChanges calling pform->SaveGame(...) without checking pform->GetDelete(). (2) Does GetDelete() prevent intra-frame Update/Collide dereferences before deferred GC sweeps the projectile? Refuted by MagicFogProjectile.cpp:336-339,383, which checks GetDelete() only when !eState (FOG_STATE_SHOOTING) and falls through in FOG_STATE_PERSISTANT to GetCaster()->FindTargets(...) with pCaster == nullptr, and by MagicBallProjectile::Collide:571, MagicBoltProjectile::Collide:586, and MagicFogProjectile::Collide:96, which unconditionally call GetCaster()->FindTargets(...). (3) Does Actor::~Actor always notify active projectiles via CheckDeletedCaster? Refuted for temporary actors by Actor.cpp:11043,11068, which gates CleanUpOtherMobileObjects(true) on !GetTemporary(), while ProcessLists.cpp:3523 (ReferDestructorNullOut) skips all !IsActor() MobileObjects, leaving pCaster as a non-null dangling pointer when a temporary caster is freed.",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "HIGH",
+      "domain": "Game Issue",
+      "subcategory": "AI/Combat/Physics & Save/Load Lifetime (Vanilla defect)",
+      "root_cause": "MagicProjectile::pCaster is dereferenced unconditionally in MagicProjectile::SaveGame (pCaster->GetMagicCasterFormID()), in Collide callbacks across MagicBall/MagicBolt/MagicFog, and in MagicFogProjectile persistent-state Update (GetCaster()->FindTargets(...)). When a non-temporary caster dies/unloads, CheckDeletedCaster sets pCaster = 0 and SetDelete(true) without removing the projectile before deferred GC, causing deterministic 0xC0000005 null dereferences if Update (FOG_STATE_PERSISTANT), Collide, or SaveGame runs first; when a GetTemporary() Actor caster is destroyed, CleanUpOtherMobileObjects(true) is skipped entirely, leaving pCaster dangling to freed heap memory.",
+      "guard_heap_observability": "Null-deref path (after CheckDeletedCaster sets pCaster = 0) faults with immediate 0xC0000005 on standard builds without guard-heap. Temporary-actor dangling-pCaster UAF path faults immediately with 0xC0000005 on freed read/vtable dispatch under --guard-heap 1 (page heap); --guard-heap 2 does NOT fault on freed reads.",
+      "standalone_repro": "Launch Oblivion64.exe (with --guard-heap 1 to also catch the temporary-caster UAF path). Have a summoned/temporary NPC or trap cast a persistent fog or slow magic projectile, trigger caster deletion/cleanup while the projectile remains active (in FOG_STATE_PERSISTANT or mid-flight before deferred deletion sweeps), and either let persistent fog Update/Collide tick or save via console/menu -> 0xC0000005 in GetCaster()->FindTargets(...) or MagicProjectile::SaveGame.",
+      "fix_direction": "Null-guard pCaster (and pSpell) in MagicProjectile::SaveGame (writing 0 FormID when null); guard FOG_STATE_PERSISTANT Update and MagicBall/MagicBolt/MagicFog Collide on if (GetDelete() || !GetCaster()) return; and ensure temporary Actor teardown scrubs pCaster on active MagicProjectiles."
+    },
+    {
+      "packet_id": "PKT-projectiles-02",
+      "merged_leads": [
+        "AU-1C-1a-L04"
+      ],
+      "rule": "PB-012",
+      "categories": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_location": "MagicProjectile.cpp:205-219",
+      "pr_relation": "NONE",
+      "phase_a_defense": "Tested two engine defenses: (1) Could TESSaveLoadGame skip loading or skip calling InitLoadGame on a MagicProjectile when the mod .esp defining its spell is disabled? Refuted because the projectile reference's base object lives in Oblivion.esm while the mod spell FormID is serialized solely as a payload ID inside MagicProjectile::SaveGame/LoadGame; LoadNumericID maps the missing plugin index to 0, MagicItem::GetMagicItemByNumericID(0) returns nullptr (MagicItem.cpp:73-86), and TESSaveLoadGame.cpp:7029 calls InitLoadGame unconditionally on every loaded projectile. (2) Is pSpell guaranteed non-null by design in InitLoadGame? Refuted by line 217 of the very same function (if (!pCaster || !pSpell) pSaveLoadGame->AddFormToDeferredDeletionsList(this);), proving pSpell == nullptr is an explicitly anticipated post-load state that was simply checked 6 lines too late.",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "HIGH",
+      "domain": "Game Issue",
+      "subcategory": "Save/Load Serialization Null-Safety (Vanilla defect)",
+      "root_cause": "MagicProjectile::InitLoadGame (lines 210-218) resolves pSpell via MagicItem::GetMagicItemByNumericID(itemID) and immediately dereferences pSpell->GetCostliestEffect(...) and pSpell->GetAVEffect(...) on lines 211-212 (followed by Load3D() on line 213) before reaching the existing if (!pCaster || !pSpell) deferred-deletion check on line 217. All three subclasses (MagicBallProjectile, MagicBoltProjectile, MagicFogProjectile) invoke MagicProjectile::InitLoadGame first.",
+      "guard_heap_observability": "Deterministic 0xC0000005 null-pointer dereference at MagicProjectile.cpp:211 on standard builds without --guard-heap.",
+      "standalone_repro": "In Oblivion64.exe with any mod .esp adding a projectile spell enabled, cast the mod spell, save the game while the projectile is mid-flight, exit, disable the mod .esp, and load that save in Oblivion64.exe -> immediate 0xC0000005 in MagicProjectile::InitLoadGame.",
+      "fix_direction": "Guard pSpell != nullptr before calling pSpell->GetCostliestEffect(...), pSpell->GetAVEffect(...), and Load3D() (setting pDominantEffect = nullptr and pAVEffect = nullptr when !pSpell), while preserving MobileObject::InitLoadGame and pSaveLoadGame->AddFormToDeferredDeletionsList(this) when !pCaster || !pSpell."
+    },
+    {
+      "packet_id": "PKT-projectiles-03",
+      "merged_leads": [
+        "AU-1C-1a-L05"
+      ],
+      "rule": "PB-001",
+      "categories": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_location": "MagicFogProjectile.cpp:115-130,154-169",
+      "pr_relation": "NONE",
+      "phase_a_defense": "Tested three engine defenses: (1) Does target teardown scrub MagicFogProjectile::pTargetList when a hit Actor/TESObjectREFR is destroyed? Refuted: zero scrubs exist in Actor::~Actor, TESObjectREFR::~TESObjectREFR, or CleanUpOtherMobileObjects (which only notifies caster ownership via CheckDeletedCaster), ReferDestructorNullOut (ProcessLists.cpp:3523) skips all !IsActor() MobileObjects, and ClearTargetList runs only in LoadGame:193 and ~MagicFogProjectile:398. (2) Can a hit target actually be heap-freed while the MagicFogProjectile remains alive? Yes: when a player- or trap-cast persistent/slow MagicFogProjectile hits a dynamic FFxxxxxx summoned Actor (not the fog's caster) and that summon expires, is dispelled, or is replaced by a new summon, deferred deletion frees the summoned Actor at end-of-frame while the MagicFogProjectile remains alive across subsequent frames. (3) Does if (plist->pTarget) at MagicFogProjectile.cpp:159 guard against freed targets? No: SpellTarget::pTarget is a raw unowned TESObjectREFR* (unlike MagicBoltProjectile::AreaBolt::spTarget which uses NiPointer<NiAVObject> + FindReferenceFor3D), so plist->pTarget remains non-null after the pointee is freed.",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "HIGH",
+      "domain": "Game Issue",
+      "subcategory": "AI/Combat/Physics & Save/Load Lifetime (Vanilla defect)",
+      "root_cause": "MagicFogProjectile::CheckAddTarget stores raw unowned TESObjectREFR* pointers in pTargetList for the lifetime of the fog projectile with no destructor/teardown scrub or weak handle. When a hit dynamic reference/Actor (e.g., an expired or dispelled summon) is deleted while the fog persists, MagicFogProjectile::SaveGame (lines 159-161) executes plist->pTarget->GetFormID() on freed heap memory (heap Use-After-Free read, plus potential pointer-reuse ABA in CheckAddTarget).",
+      "guard_heap_observability": "Requires --guard-heap 1 (page heap) for immediate deterministic 0xC0000005 AV on the freed read plist->pTarget->GetFormID() during SaveGame. Per Refinement A, --guard-heap 2 (canaries + quarantine + GuardHeap.log) does NOT fault on freed reads and instead serializes quarantine/stale FormID bytes into the .ess save.",
+      "standalone_repro": "Launch Oblivion64.exe --guard-heap 1. Cast a Summon Creature spell, cast a persistent/lingering fog projectile so it hits the summon (recording it in pTargetList), dispel or replace/expire the summon while the fog cloud is still active so deferred deletion frees the summon Actor, then save the game before the fog expires -> 0xC0000005 at MagicFogProjectile.cpp:160 in MagicFogProjectile::SaveGame.",
+      "fix_direction": "Track hit targets in MagicFogProjectile::SpellTarget by FormID (resolving via GetFormByNumericID when needed) or scrub/invalidate pTarget entries on TESObjectREFR teardown so freed TESObjectREFR* pointers are never dereferenced in SaveGame or matched by stale address in CheckAddTarget."
+    }
+  ]
+}

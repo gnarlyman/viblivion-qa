@@ -1,0 +1,28 @@
+== 2006-04-20 03:48:33  Aryarie walks to her room  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\arywalk.txt)
+   Aryarie walks to her room: 52 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\arywalk.txt
+   Recovery save: .\Saves\Repro_00006760_62831365\Restore.ess (load "Repro_00006760_62831365\Restore")
+   fixed step 1/60 s
+   PASS  player.GetPos X = -102.9138  (expected < -60)
+   PASS  0002EE73.GetPos X = 11.8533  (expected < 65)
+   PASS  0005101A.GetOpenState = 3.0000  (expected == 3)
+   screenshot Repro_closed.png
+   0005101A.GetOpenState = 3.0000
+   0002EE73.GetPos X = 22.0314
+   FAIL  0005101A.GetOpenState = 3.0000  (expected == 2)
+   screenshot Repro_leaving.png
+   0005101A.GetOpenState = 2.0000
+   0002EE73.GetPos X = 94.6144
+   screenshot Repro_moving.png
+   0005101A.GetOpenState = 1.0000
+   0002EE73.GetPos X = 351.5916
+   PASS  0002EE73.GetPos X = 351.5916  (expected > 160)
+   screenshot Repro_doorway.png
+   PASS  0005101A.GetOpenState = 1.0000  (expected == 1)
+   0002EE73.GetPos Y = 308.0692
+   screenshot Repro_return.png
+   0005101A.GetOpenState = 1.0000
+   0002EE73.GetPos X = -17.0304
+   0002EE73.GetPos Y = -335.3040
+   screenshot Repro_late.png
+   Aryarie walks to her room: FAIL (5 passed, 1 failed, 0 errors)
+

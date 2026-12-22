@@ -1,0 +1,76 @@
+@repro Dismount camera on Talos Bridge
+@fps 120
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 1
+stopquest Tutorials
+stopquest MQ01
+tgm
+coc ICTalosBridge03
+@wait load
+@wait 0.5s
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 0
+prid 0004e28f
+enable
+moveto player
+SetRestrained 1
+SetPos X 6125
+SetPos Y 63424
+SetPos Z 1030
+SetAngle Z 180
+@wait 0.5s
+player.SetAngle Z 270
+player.SetAngle X 0
+@view third
+@expect player.GetPos X == 6200 +- 3
+@expect 0004e28f.GetPos X == 6125 +- 10
+@screenshot before
+prid 0004e28f
+SetRestrained 0
+Activate player 1
+@wait 3.2s
+@print player.GetAngle Z
+@print player.GetPos X
+@screenshot riding
+@hold forward 0.4s
+@wait 0.2s
+@hold activate 0.08s
+@wait 1.65s
+@let pre = player.GetPos Y
+@screenshot stepping
+@wait 0.12s
+@screenshot exit0
+@screenshot exit1
+@screenshot exit2
+@screenshot exit3
+@screenshot exit4
+@screenshot exit5
+@screenshot exit6
+@screenshot exit7
+@screenshot exit8
+@screenshot exit9
+@screenshot exit10
+@screenshot exit11
+@screenshot exit12
+@screenshot exit13
+@screenshot exit14
+@screenshot exit15
+@screenshot exit16
+@screenshot exit17
+@screenshot exit18
+@screenshot exit19
+@screenshot exit20
+@screenshot exit21
+@screenshot exit22
+@screenshot exit23
+@screenshot exit24
+@wait 0.15s
+@print player.GetPos Y - $pre
+@expect player.GetPos Y - $pre > 45
+@screenshot after
+@wait 1s
+@screenshot settled

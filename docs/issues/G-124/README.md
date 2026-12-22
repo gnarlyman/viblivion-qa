@@ -1,6 +1,6 @@
-# G-124: tree bark flashes a wrong blue-white texture above 60 FPS (open PRs #113 / #115)
+# G-124: tree bark flashes a wrong blue-white texture above 60 FPS (early builds of #113 / #115)
 
-**Status:** Root-caused and fixed in a prototype. It is a #113 render-thread race. #115 makes it much more frequent, but **#113 alone also shows it** in a night thunderstorm (8 of 120 frames in each of 2 runs; see [Follow-up checks](#follow-up-checks-2026-12-15-wind-sway-leaves-113-alone)). The fix (`86372c4` / `dadda4b` / `2676659`) removes it on all three stacks and leaves wind sway unchanged. The bisect below came from clear weather, where #113 alone looked clean.
+**Status** — **Merged** [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). Publish SpeedTree wind matrices before drawing to prevent blue-white bark flashes. Strong wind triggered 8/120 bad frames twice and 0/120 twice with the prototype. The bisect below predates the merge.
 
 ## Bisect at 100 FPS (16 runs, 2026-12-15)
 
@@ -15,7 +15,7 @@
 - **Same frame on three builds:** frame 6300 on 154 shows the blue-white trunk (V#9549), while 143 (V#9550) and 155 (V#9555) are clean.
 - **Invalid runs:** V#9541, V#9542, V#9544 and V#9546 never reached the tree. The console dropped the first letter of `cow`, so the game received `ow BravilWorld`. Runs with `--drain-workers` reached the tree. The scenario should wait longer between opening the console and pasting.
 
-**Classification:** Game candidate / Rendering / Vulkan / Shader. Seen only on builds with the open upstream PRs [new-coke/viblivion#113](https://github.com/new-coke/viblivion/pull/113) (threaded rendering, texture pass cache) and [#115](https://github.com/new-coke/viblivion/pull/115) (fixed 60 Hz simulation, render interpolation). Not on `main`.
+**Classification** — Game Issue / Rendering / Vulkan / Shader. The original #113 and #115 stack amplified a race also reproduced on #113 alone during a night thunderstorm. The control was pre-merge main.
 
 ## What the player sees
 
@@ -270,4 +270,3 @@ The harness runs used `s_repro_idle_long` with `--shim-fps 100` and `sHarnessCon
 - **Repro.log:** each run ends `DONE (0 passed, 0 failed, 0 errors)`. The script has no `@expect`, so the screenshots are the verdict.
 
 **Final head check (2026-12-15):** fork PR #16 at `10386f2` (build 175, which also carries the G-126 and G-119 fixes): V#9783 and V#9784 both 0 of 33 glitched; Repro.log DONE; screenshot checked by eye.
-

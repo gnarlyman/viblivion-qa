@@ -1,0 +1,16 @@
+@repro S-22 v4 ExpressionEvaluator::ExtractArgs 24-arg overflow overwrites m_parent via SetNthFactionRankNameEX (PlayerFaction)
+; m_args[20]=m_params, m_args[21]=m_numArgsExtracted+m_expectedReturnType,
+; m_args[22]=m_baseOffset, m_args[23]=m_parent (24th arg!).
+; Uses real vanilla faction PlayerFaction (backup FightersGuild).
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 0.5s
+@echo Testing S-22 v4a: 24-arg SetNthFactionRankNameEX via Print (PlayerFaction)
+Print (SetNthFactionRankNameEX "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 PlayerFaction 0 0)
+@wait 0.5s
+@echo Testing S-22 v4b: 24-arg SetNthFactionRankNameEX via eval (FightersGuild)
+eval SetNthFactionRankNameEX "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 FightersGuild 0 0
+@wait 1s
+@echo Done: S-22 v4 did not crash.

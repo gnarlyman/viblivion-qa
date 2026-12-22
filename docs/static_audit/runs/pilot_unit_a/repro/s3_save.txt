@@ -1,0 +1,15 @@
+@repro S-3 Phase 1: apply S3MissingPoison.esp poison to Iron Dagger and save
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+player.additem 00019171 1
+player.equipitem 00019171
+player.additem 0B000800 1
+@wait 0.5s
+player.SetEquippedWeaponPoison 0B000800
+@wait 0.5s
+@print player.GetEquippedWeaponPoison
+save s3_poison
+@wait 1s
+@echo saved s3_poison

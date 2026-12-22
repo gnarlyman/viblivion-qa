@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | `G-125` |
 | **Domain** | Game Issue / Stability (teardown use-after-free; same class as [`G-53`](../G-53/README.md)) |
-| **Status** | **OPEN — fix proposed in fork PR [`gnarlyman/viblivion#15`](https://github.com/gnarlyman/viblivion/pull/15) (`49559b7`); not verified by `viblivion-qa`** |
+| **Status** | **Open** [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (`b5dc6f4`). macOS crash on quit from a loaded world. #127 and #129 fix specific duplicate references. The general teardown fix remains unverified on macOS. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary
@@ -18,5 +18,4 @@ Logged 2026-12-15 during the tracker refresh, from the fork PR description. Not 
 
 ## Next steps
 
-- Look for a Windows repro: quit from a loaded world with `--guard-heap 2`.
-- Validate fork PR `#15` against `main` `04cedf5`.
+- Compare the original macOS reports with a fresh quit from a loaded world after [#127](https://github.com/new-coke/viblivion/pull/127) and [#129](https://github.com/new-coke/viblivion/pull/129). The Windows reproduction in [G-146](../G-146/README.md) shares a stack but does not establish the macOS cause.

@@ -5,7 +5,7 @@
 | **ID** | `H-116` |
 | **Domain** | Harness / QA Shim (clock) or Game (candidate) |
 | **Category / Title** | `s_wave2_magic_vampire_shrine`: the Vampire Feed Message Box Opens 7 Frames Early on the Retail Clock |
-| **Status** | ~~**FIXED (scenario script) on the Retail clock; exact clock still open**~~ |
+| **Status** | **Fixed** on the Retail clock (`333c533`). The scenario pins the vampire quest poll. Exact-clock timing remains open under [H-121](../H-121/README.md). |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

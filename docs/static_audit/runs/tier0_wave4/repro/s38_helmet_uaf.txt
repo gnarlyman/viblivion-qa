@@ -1,0 +1,23 @@
+@repro S-38 Un-canceled QueuedHelmet raw BipedAnim* UAF on loaded NPC Disable
+@fps 60
+@keep
+player.moveto 00185FE1
+@wait 1s
+prid 00185FE1
+AddItem 000229A0 1
+EquipItem 000229A0
+Disable
+@wait 0.5s
+Enable
+@wait 0.5s
+AddItem 0001C6CE 1
+EquipItem 0001C6CE
+Disable
+@wait 0.5s
+Enable
+@wait 0.5s
+AddItem 0002319B 1
+EquipItem 0002319B
+Disable
+@wait 1s
+@echo Done: S-38 attempt 1 did not crash.

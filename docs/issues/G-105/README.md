@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | **ID** | `G-105` |
-| **Domain** | Game Issue (candidate) / UI / Menu (Loading Screen) |
+| **Domain** | Game Issue / UI / Loading screen |
 | **Category / Title** | Loading Screen Stays Up After a Teleport at 240 FPS (Intermittent) |
-| **Status** | **FORK PR OPEN (see "Cause and fix" below). Root cause found 2026-12-16: an original-game bug in the post-load black frames.** |
+| **Status** | **Merged** [#125](https://github.com/new-coke/viblivion/pull/125) (`e4a1ef2`). Close a second loading screen opened while the previous teleport is still fading. Stuck in 6/6 controls and 0/16 on build 226. |
 | **Found by** | [`H-187`](../H-187/README.md) repro scripts |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 

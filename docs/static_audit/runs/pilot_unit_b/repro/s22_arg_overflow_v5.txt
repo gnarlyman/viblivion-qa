@@ -1,0 +1,15 @@
+@repro S-22 v5 ExpressionEvaluator::ExtractArgs 24-arg overflow overwrites m_parent (verified faction FormIDs)
+; Uses verified vanilla faction FormIDs 0002228F (FightersGuild) and 00022296 (MagesGuild).
+; SetNthFactionRankNameEX declares SIZEOF_FMT_STRING_PARAMS + 3 = 24 params; slot [23] overwrites m_parent.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 0.5s
+@echo Testing S-22 v5a: 24-arg SetNthFactionRankNameEX via Print (0002228F)
+Print (SetNthFactionRankNameEX "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 0002228F 0 0)
+@wait 0.5s
+@echo Testing S-22 v5b: 24-arg SetNthFactionRankNameEX via eval (00022296)
+eval SetNthFactionRankNameEX "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 00022296 0 0
+@wait 1s
+@echo Done: S-22 v5 did not crash.

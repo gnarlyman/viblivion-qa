@@ -1,0 +1,11 @@
+@repro S-3 Phase 2: load s3_poison without S3MissingPoison.esp and save
+@fps 60
+@keep
+@wait 1s
+load s3_poison
+@wait load
+@wait 1s
+@echo About to save s3_poison_after (expect 0xC0000005 at ExtraDataList.cpp:1048)
+save s3_poison_after
+@wait 1s
+@echo Done: S-3 did not crash.

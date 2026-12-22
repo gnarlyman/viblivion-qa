@@ -1,0 +1,274 @@
+{
+  "slice_id": "AU-1B-4-2",
+  "audit_unit_id": "AU-1B-4-2",
+  "leads": [
+    {
+      "lead_id": "L-w7-1b42-01",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1603-1609",
+      "symbol": "TESForm::LoadData",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`UInt16 sSize = apFile->GetChunkSize();` truncates `UInt32 m_actualChunkSize` on `XXXX`-prefixed `DATA` subrecords >= 64 KB (e.g. `0x10000 -> 0`), passing `maxSize = 0` to `TESFile::GetChunkData` (`TESFile.cpp:837`), which skips the `if (maxSize && ...)` bound check and reads the full chunk into `_alloca(0)` (stack buffer overflow; large `< 64 KB` chunks also risk stack exhaustion via unclamped `_alloca`).",
+      "drill_down_questions": [
+        "Can any form type calling `TESForm::LoadData` (e.g. `TESNPC.cpp:759`, `TESEffectShader.cpp:430`, `TESLight.cpp:444`) reach `LoadData` with an `XXXX`-prefixed `DATA` chunk in a crafted `.esp`?",
+        "Does `TESFile::GetChunkData` handle `maxSize == 0` when reading compressed vs uncompressed `DATA` chunks?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-02",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1619-1660",
+      "symbol": "TESForm::LoadData",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Component reads after the fixed `asSize` prefix only test `sOffset < sSize` (omitting `+ 4` / `+ 2` width checks) for `TESValueForm`, `TESHealthForm`, `TESWeightForm`, `TESQualityForm`, and `TESAttackDamageForm`, and invoke `pAttributes->UpdateComponentValues(pData + sOffset)` (`TESAttributes.cpp:88`, unconditional 8-byte `memcpy`) with no bounds check at all\u2014causing stack OOB reads past `_alloca(sSize)` and uninitialized stack bytes written into form fields on truncated `DATA` records.",
+      "drill_down_questions": [
+        "Which `TESAttributes`-bearing form types (`TESNPC`, `TESClass`, etc.) call `TESForm::LoadData` with short or truncated `DATA` subrecords?",
+        "Can `asSize` plus trailing component sizes exceed `0xFFFF` on any caller, wrapping `UInt16 sOffset`?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-03",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1079-1135",
+      "symbol": "TESForm::RemoveFromDataStructures",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Forms inserted into `TESForm::allFormsByEditorID` (`TESDataHandler.cpp:697`, `FpsUnlock.cpp:320`, `TESSound.cpp:210`, `TESTopic.cpp:995`) are never removed by `RemoveFromDataStructures()`, `SetTemporary()`, or `~TESForm()`, and `TESDataHandler::ClearData()` (`TESDataHandler.cpp:733`) only clears `TESForm::allForms`. Even though `TES4_PTR64` copies key strings (`TESForm.cpp:1845`), the map retains dangling `TESForm*` value pointers after form deletion or world reset (`bResetGame`).",
+      "drill_down_questions": [
+        "Does `TESDataHandler::ClearData` or Exit-to-Main-Menu (`bResetGame`) ever clear `TESForm::allFormsByEditorID`, or can `GetFormByEditorID` return a freed `TESForm*` after reset/reload?",
+        "Are any dynamic/overridden forms with editor IDs deleted during normal gameplay while remaining in `allFormsByEditorID`?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-04",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1140-1146",
+      "symbol": "TESForm::SetTemporary",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`TESForm::SetTemporary()` marks `iFormFlags |= 0x4000` (`kFormFlags_Temporary`) and calls `RemoveChanges(this, false)` without calling `pSaveLoadGame->RemoveFormFromDeferredDeletionList(this)`. When `~TESForm()` later runs (`TESForm.cpp:1083-1087`), `if (!GetTemporary() && pSaveLoadGame)` is skipped, leaving a dangling `TESForm*` in `TESSaveLoadGame`'s deferred deletion list if `SetTemporary()` was called on a queued form.",
+      "drill_down_questions": [
+        "Can any `SetTemporary()` caller (e.g. `InventoryChanges.cpp:700-1477`, `TESContainer.cpp:652`, `PathBuilder.cpp:374`) run on a `TESForm*` already inserted into `TESSaveLoadGame`'s deferred deletion list?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-05",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1092-1105",
+      "symbol": "TESForm::GetFormByNumericID",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-171",
+      "summary": "`TESForm::allForms` (`NiTPointerMap<unsigned int, TESForm*>`, `TESForm.h:135`) has no locking on `81c0ecd` (`ScopedAllFormsLock` does not exist yet). Worker threads (`ModelLoader.cpp:1495,2619,4573-4575`) call `GetFormByNumericID` concurrently with main-thread `SetAt`/`RemoveAt`/`RemoveAll` mutations in `TESForm::TESForm()` (`:1586`), `SetFormID()` (`:1416,1420`), `RemoveFromDataStructures()` (`:1104`), and `TESDataHandler::ClearData()` (`:733`), risking hash-bucket node UAF and torn chain traversal.",
+      "drill_down_questions": [
+        "Which `ModelLoader` / `BackgroundCloneThread` paths invoke `GetFormByNumericID` while the main thread executes `TESForm` creation, deletion, or `ClearData`?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-06",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1576-1586",
+      "symbol": "TESForm::TESForm",
+      "rule_id": "PB-006",
+      "invariant_axes": [
+        "MOD_LIMITS",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-171",
+      "summary": "`TESForm::TESForm()` calls `pDataHandler->GetNextID()` (which spins infinitely under `0xFFxxxxxx` exhaustion per `S-82` / `RIP-171`). Its fallback `if (iFormID <= 0x7FF) SetFormID(0x800, true);` also removes any existing default form (`0x001..0x7FF`) matching a low returned ID from `allForms` and unconditionally overwrites FormID `0x800` in `allForms`, leaving displaced forms orphaned.",
+      "drill_down_questions": [
+        "Can `AdvanceCreatedRefIDInline` in `TESDataHandler::GetNextID()` ever yield `iRetID <= 0x7FF` during normal load, wraparound, or `EffectSetting`/`TESSaveLoadGame` ID allocation?",
+        "Are any `TESForm` instances constructed while `pDataHandler` is non-null before `allForms` holds default forms, or colliding at `0x800`?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-07",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1734-1776",
+      "symbol": "TESForm::CompressSaveBuffer",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`icompbuffsize = ioriginalsize * 2` is smaller than zlib's worst-case deflate expansion (`n + 13` bytes) whenever `ioriginalsize < 13` (and wraps `UInt32` at `>= 0x80000000`), while line 1756 only checks `deflate(&zstream, Z_FINISH) == Z_STREAM_ERROR`\u2014ignoring `Z_OK` (truncated stream) and writing corrupt compressed data. The error path also omits `deflateEnd(&zstream)`, and both `FormHeap_Allocate` returns (`pbuffer`, `pNew`) are dereferenced unchecked.",
+      "drill_down_questions": [
+        "Can `TESLand::Save` (`TESLand.cpp:1108`) or `TESPathGrid::Save` (`TESPathGrid.cpp:507`) invoke `CompressSaveBuffer()` on a record with `ioriginalsize < 13` bytes?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-08",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1325-1357",
+      "symbol": "NiTLargeArray<TESForm*>::SetSize",
+      "rule_id": "PB-005",
+      "invariant_axes": [
+        "X64_PORT_ABI",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`NiTLargeArray<TESForm*>::SetSize` allocates the backing array with `m_pBase = new TESForm*[m_uiMaxSize];` (`:1346`) but releases the previous buffer with scalar `delete pSaveBase;` (`:1356`) instead of `delete[] pSaveBase;`, risking allocator/canary mismatch and UB whenever `TESForm::alteredForms` grows (or under `--guard-heap`).",
+      "drill_down_questions": [
+        "Under `viblivion` x64 `MemoryHeap`/global `operator new[]`/`delete` overrides, does scalar `delete` on a `new TESForm*[]` allocation trigger a cookie/size mismatch under `--guard-heap 1` or `--guard-heap 2`?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-09",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1427-1441",
+      "symbol": "TESForm::AddCompileIndex",
+      "rule_id": "PB-006",
+      "invariant_axes": [
+        "MOD_LIMITS"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+      "ripple_ref": null,
+      "summary": "`if ((aiID == 0 || aiID > 0x7FF) && apFile)` erroneously remaps null FormID `0` to `(masterOrFileCompileIndex << 24)` instead of preserving `0`, and relies on 8-bit `compileIndex << 24` packing with `GetIndexFile((aiID >> 24) + 1)`, which breaks beyond 255 plugins / `0xFF` slot indices. Also dereferences `pSaveLoadGame` unchecked.",
+      "drill_down_questions": [
+        "Confirm PR #71's `aiID > 0x7FF` and `apFile->ResolveFileFormID(aiID)` change preserves `0` across all callers (`ExtraDataList.cpp`, `EffectSetting.cpp`, `TESRegion.cpp`) and guards `pSaveLoadGame` if callable early."
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-10",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "464-490",
+      "symbol": "TESForm::AddChunk",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "CONCURRENCY_LOCKFREE"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`TESForm::iBufferSize += aiSize + 6` can overflow `UInt32` for large `aiSize`, `g_formHeap.Reallocate` return value is unchecked before dereferencing `pChunk`/`pChunkData`, `AddChunk(CHUNK_ID)` (`:535`) calls `memcpy(pChunkData, NULL, 0)` (UB), and static globals `pFormBuffer`/`iBufferSize` (`:457-460`) lack any lock or TLS isolation across concurrent record writes.",
+      "drill_down_questions": [
+        "Are `StartForm`/`AddChunk`/`CloseForm`/`FreeFormBuffer` reachable only from the main thread in `Oblivion64.exe` (single-threaded save/CS path), or can any runtime/OBSE command invoke them concurrently?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-11",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1510-1525",
+      "symbol": "TESForm::GetFormTypeFromFormString",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "The non-atomic single-entry static cache (`lasttype` and `ilastformstring`) suffers a torn-read race under concurrent calls: thread A can update `lasttype` while thread B matches the stale `ilastformstring` and returns the wrong `ENUM_FORM_ID`. Initialization of `formEnumString[m].iFormString` in `TESForm::TESForm()` (`:1545`) also uses a non-atomic `static bool bEnumStringsChecked`.",
+      "drill_down_questions": [
+        "Can `GetFormTypeFromFormString` be invoked concurrently from IO/plugin/save workers and main thread?",
+        "Can any caller invoke `GetFormTypeFromFormString` before the first `TESForm` constructor runs (when all `iFormString` entries are still `0`)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-12",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1488-1504",
+      "symbol": "TESForm::CreateDuplicateForm",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`CreateDuplicateForm` initializes `BSStringT<char> tempstr(\"\");` instead of saving `GetFormEditorID()`, clears `this->SetFormEditorID(\"\")`, calls `pdupform->Copy(this)`, and restores `\"\"`\u2014permanently wiping the source form's editor ID on every duplication call (and ignoring `abCreateEditorID`).",
+      "drill_down_questions": [
+        "Do any runtime/OBSE callers reach `TESForm::CreateDuplicateForm` (via `TESObjectREFR`, `TESObjectCELL`, or `TESWorldSpace::CreateDuplicateForm`) on forms whose `SetFormEditorID` mutates or frees heap-backed editor ID strings?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-13",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1400-1405",
+      "symbol": "TESForm::FormIDMatchesWithoutIndex",
+      "rule_id": "PB-006",
+      "invariant_axes": [
+        "MOD_LIMITS"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+      "ripple_ref": null,
+      "summary": "`FormIDMatchesWithoutIndex` masks off the top byte (`(iFormID ^ aiID) & 0xFFFFFF`), causing cross-plugin FormID collisions when multiple plugins share the same lower 24-bit ID. Paired with `TESForm::GetModIndex()` (`TESForm.h:352`, `UInt8`) and `IsCloned()` (`TESForm.h:353`, `== 0xFF`) under `#ifdef TES4_OBSE`, slot indices above `0xFF` truncate and collide with runtime-created `0xFFxxxxxx` forms.",
+      "drill_down_questions": [
+        "Verify whether `TES4_OBSE` is active in `81c0ecd` builds and confirm all callers of `FormIDMatchesWithoutIndex`, `GetModIndex`, and `IsCloned` handle PR #71's `PluginFormID` 20-bit slot return type."
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-14",
+      "file": "src/TESShared/TESForm.cpp",
+      "lines": "1409-1423",
+      "symbol": "TESForm::SetFormID",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "`TESForm::SetFormID` calls `pDataHandler->RemoveIDFromDataHandler(GetFormID())` without checking `if (pDataHandler)` (contrast `RemoveFromDataStructures` at `:1133`), and inserts `TESForm::allForms.SetAt(aiID, this)` without checking for an existing form at `aiID`\u2014silently overwriting and orphaning the previous owner in `allForms`.",
+      "drill_down_questions": [
+        "Can any caller invoke `SetFormID(id, true)` during early init/teardown when `pDataHandler` is null, or pass a colliding `aiID` that orphans a live form?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b42-15",
+      "file": "src/TESShared/TESForm.h",
+      "lines": "480-496",
+      "symbol": "TESForm::GetFormEditorIDLength",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Global non-atomic, non-TLS `bool g_bInGetFormEditorID` guards recursion into `GetFormEditorID()`, so concurrent calls race and can falsely return `0` (breaking `CompareComponent` length checks at `TESForm.cpp:1377-1380`). Additionally, `GetFormTypeString(UInt32 aeType)` (`TESForm.h:151`) and `GetFormTypeName(UInt32 type)` (`TESForm.h:56`) index `formEnumString[69]` without bounds checks.",
+      "drill_down_questions": [
+        "Are any callers of `GetFormEditorIDLength` reachable off the main thread, and can corrupt plugin/save data or OBSE scripts pass `aeType >= 69` into `GetFormTypeString` / `GetFormTypeName`?"
+      ]
+    }
+  ]
+}

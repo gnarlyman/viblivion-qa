@@ -1,0 +1,246 @@
+{
+  "audit_unit_id": "AU-1B-1",
+  "scanned_files": [
+    "src/TESShared/InventoryChanges.h",
+    "src/TESShared/InventoryChanges.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 4,
+    "FP-004": 0,
+    "FP-005": 1,
+    "FP-006": 3,
+    "FP-007": 0,
+    "FP-008": 2,
+    "FP-009": 0,
+    "FP-010": 0,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1B-1-L01",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "1357-1465",
+      "symbol": "InventoryChanges::InitScripts",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Unclamped signed tmpcount decrements negative across unscripted ExtraDataList entries, then converts to UInt32 in the creation loop causing ~4.29 billion allocations and script runs until hang or OOM.",
+      "suspected_mechanism": "In both the base-container pass (tmpcount = abs(pcont->i_count) at line 1357, tmpcount-- at line 1386, for (UInt32 i = tmpcount; i; i--) at line 1389) and the pListofChanges pass (tmpcount = abs(pchange->iNumber) at line 1428, tmpcount-- at line 1450, for (UInt32 i = tmpcount; i; i--) at line 1453), whenever pchange->pExtraObjectList holds more unscripted ExtraDataList* nodes than tmpcount, tmpcount underflows below 0. Assigning negative SInt32 to UInt32 i wraps to 0xFFFFFFFF.. and allocates ExtraDataList, ScriptLocals, and temporary TESObjectREFR objects in a loop calling pScript->Run until exhaustion. Note: overlaps PR #155 area; still present at 81c0ecd.",
+      "needed_hops_for_stage2": [
+        "Verify whether upstream PR #155 covers both the container loop (1357-1389) and the pListofChanges loop (1428-1453).",
+        "Check reachable paths that create more ExtraDataList entries than abs(pcont->i_count) or abs(pchange->iNumber) without EXTRA_SCRIPT (e.g., LoadGame, CleanUpBadData, RemoveItem, worn/stolen/health splits)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L02",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "2788-2820,3027-3037,3736-3752",
+      "symbol": "InventoryChanges::GetSaveSize / ItemChange::GetSaveSize / InventoryChanges::SaveGame",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "RIP-001 confirmed: both InventoryChanges::GetSaveSize and ItemChange::GetSaveSize accumulate byte counts in UInt16 (wrapping mod 65,536), and InventoryChanges::SaveGame truncates the ItemChange entry count to UInt16.",
+      "suspected_mechanism": "ItemChange::GetSaveSize() (3027-3037) sums ExtraDataList::GetSaveSize(0x20, 0) into UInt16 isize and returns UInt16. InventoryChanges::GetSaveSize() (3736-3752) sums pchange->GetSaveSize() into UInt16 isize and returns UInt16. Any container/actor whose serialized inventory exceeds 65,535 bytes wraps the size passed to TESSaveLoadGame::CreateBuffer and block headers. Separately, InventoryChanges::SaveGame() line 2808 writes *pcount = (UInt16)icount (matching UInt16 icount in LoadGame() line 2818), wrapping entry counts >= 65,536. (FP-008 applied: pcount itself does not dangle.)",
+      "needed_hops_for_stage2": [
+        "Inspect callers of InventoryChanges::GetSaveSize and ExtraContainerChanges::GetSaveSize to check whether the UInt16 return truncates total actor/container record allocation and block-size headers.",
+        "Confirm dedup/ripple relationship with S-1 (ExtraDataList::GetSaveSize UInt16 ceiling) and PR #144."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L03",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "865-891,1114-1141",
+      "symbol": "InventoryChanges::CleanUpBadData",
+      "impact": "UAF_CRASH",
+      "summary": "Both passes of CleanUpBadData (called unconditionally by LoadGame) delete pInventoryItem->pExtraObjectList when empty without clearing local pNode, then immediately dereference freed pNode->m_item in the next loop.",
+      "suspected_mechanism": "In the base-container pass (865-872), after merging surplus ExtraDataList nodes, if pNode->IsEmpty() is true, line 867 executes delete pInventoryItem->pExtraObjectList and line 868 sets pInventoryItem->pExtraObjectList = 0, but local pNode is NOT reset to 0; line 872 then executes for (; pNode && pNode->m_item;), reading m_item from the freed BSSimpleList node. Identical bug occurs in the pListofChanges pass at lines 1114-1124 (while (pNode) { if (!pNode->m_item) break; }). Under --guard-heap 1 this faults immediately on LoadGame whenever the surplus-merge loop empties pExtraObjectList.",
+      "needed_hops_for_stage2": [
+        "Verify BSSimpleList::IsEmpty and RemoveHead behavior in src/TESShared/BSSimpleList.h when deleting the final item inside the while ((UInt32)iTotal < pNode->CountItems()) loop.",
+        "Check whether PR #144 already fixes lines 865-872 and 1114-1124."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L04",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "5600-5622",
+      "symbol": "InventoryChanges::RemoveWorn",
+      "impact": "UAF_CRASH",
+      "summary": "When unequipping merges pExtra into an identical pCurrent whose IsExtraListEmpty() becomes true, pCurrent is removed and deleted while pExtra is deleted without being removed from pchangeItem->pExtraObjectList.",
+      "suspected_mechanism": "In RemoveWorn (5606-5618), when !pExtra->CompareListForContainer(pCurrent) && pExtra != pCurrent, pCurrent->SetCount(pCurrent->GetCount() + (SInt16)aiNumber) is called. If pCurrent->IsExtraListEmpty() is true (e.g., count wrapped or became 0), lines 5611-5612 remove and delete pCurrent and skip the else branch (line 5615 Remove(pExtra)). Line 5616 then unconditionally calls delete pExtra, leaving the freed ExtraDataList* linked inside pchangeItem->pExtraObjectList for subsequent tick/UI/save traversal.",
+      "needed_hops_for_stage2": [
+        "Verify ExtraDataList::IsExtraListEmpty() and SetCount(0) semantics in src/TESShared/ExtraDataList.cpp to confirm reachable conditions where pCurrent becomes empty after adding (SInt16)aiNumber (including aiNumber <= 0 or SInt16 wraparound).",
+        "Check whether BaseProcess still references pExtra when this branch executes."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L05",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "2171-2189",
+      "symbol": "InventoryChanges::RemoveAllItems",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "When abRemoveOwnership is true on a base-container item with ownership-only (or ownership+count) extra data, RemoveAllItems sets pextra = 0 and immediately dereferences pextra->GetCount().",
+      "suspected_mechanism": "In the first loop of RemoveAllItems (2171-2183), if pextra->GetOwner() && ((pextra->GetCount() > 1 && iExtraItems <= 2) || iExtraItems <= 1), line 2176 calls pextra->RemoveOwnership() and line 2177 sets pextra = 0. Lines 2182-2183 then unconditionally call pextra->GetCount() twice (unlike the second loop at line 2266 which guards with if (pextra)), causing a deterministic null dereference. Additionally, line 2187 reads pitem->pExtraObjectList after RemoveItem without re-fetching pitem via GetObjectInList (UAF if RemoveItem destroyed pitem).",
+      "needed_hops_for_stage2": [
+        "Inspect callers of InventoryChanges::RemoveAllItems (and TESObjectREFR::RemoveAllItems) passing abRemoveOwnership=true (e.g., jail/confiscation/script RemoveAllItems).",
+        "Verify RemoveItem deletion condition (6763+) for base-container items with pitem->iNumber reaching 0."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L06",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "2344-2399",
+      "symbol": "InventoryChanges::RunScripts",
+      "impact": "UAF_CRASH",
+      "summary": "RunScripts lacks null guard on pitem->pExtraObjectList, aliases a single static pTempRef across re-entrant script::Run calls, and can UAF freed ItemChange/list nodes when list count stays equal after mutation.",
+      "suspected_mechanism": "Line 2363 dereferences pitem->pExtraObjectList->ItemsInList() without checking pitem->pExtraObjectList != nullptr (can be null after ItemChange default ctor, CleanUpBadData, or RemoveQuickKeyItem). Line 2375-2377 runs arbitrary item scripts on shared static InventoryChanges::pTempRef (one global across all inventories); if a script triggers RemoveItem+AddItem keeping pListofChanges->ItemsInList() unchanged (itempnumber == inumber), line 2381 reads freed pitem->pExtraObjectList. If a script triggers a nested RunScripts call, pTempRef's parent cell, base object, and ExtraDataList are clobbered before lines 2382-2383 call SetScriptLocals(0) and RemoveAllCopyableExtra(1) on pTempRef->GetExtra().",
+      "needed_hops_for_stage2": [
+        "Verify TESObjectREFR::SetExtra / RemoveAllCopyableExtra semantics to determine whether pTempRef->GetExtra() aliases or copies pextra.",
+        "Check whether scripts invoked during RunScripts can synchronously trigger another RunScripts, RemoveItem, or Delete on pOwner."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L07",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "789-810",
+      "symbol": "InventoryChanges::CleanUpBadData",
+      "impact": "UAF_CRASH",
+      "summary": "Enchanted-ammo merge loop in CleanUpBadData calls pInventoryItem->pExtraObjectList->RemoveAll() mid-iteration while pNode still points into the freed list tail.",
+      "suspected_mechanism": "Inside for (BSSimpleList<ExtraDataList*>* pNode = pInventoryItem->pExtraObjectList; pNode;), line 794 advances pNode = pNode->m_pkNext. When a non-worn node is seen after pWorn is captured, lines 808-809 execute pInventoryItem->pExtraObjectList->RemoveAll() followed by AddHead(pWorn). RemoveAll() frees all chained BSSimpleList nodes including the node referenced by pNode; the next loop iteration immediately reads pNode->m_item (line 791), causing a UAF whenever >= 3 ammo extra lists exist (or >= 2 after pWorn is set if there is a trailing node).",
+      "needed_hops_for_stage2": [
+        "Confirm BSSimpleList::RemoveAll() implementation frees chained m_pkNext nodes.",
+        "Check whether PR #144 addresses CleanUpBadData ammo merging."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L08",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "2472-2483,2510-2589",
+      "symbol": "InventoryChanges::CreateCopyofList",
+      "impact": "UAF_CRASH",
+      "summary": "CreateCopyofList aliases raw ExtraDataList* pointers between source and copy inventories without cloning and stores raw TESObjectREFR* apRef in ExtraOriginalReference; it also writes SetCount(0) before assigning preturnitem->iNumber.",
+      "suspected_mechanism": "For scripted base-container items (2472-2483) and changed items (2514-2518, 2571-2572), CreateCopyofList appends raw ExtraDataList* pointers from this->pListofChanges directly into apCopy->pListofChanges and writes raw TESObjectREFR* apRef into ExtraOriginalReference. ClearAllChangeItems (4725-4755) only checks whether pextra is still present in pref or pPlayer before calling delete pextra, so a third container or either inventory's DeleteAllExtra() can double-free/UAF shared ExtraDataList* nodes. Separately, line 2585 calls pNewExtra->SetCount(preturnitem->iNumber) while preturnitem->iNumber is still 0 (assigned at line 2589), and lines 2528 and 2577 truncate counts to UInt16.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of CreateCopyofList and ClearAllChangeItems across var/audit_tree (e.g., vendor/merchant/container menus, barter undo).",
+        "Grep all scrubbers of ExtraOriginalReference across var/audit_tree to verify whether deleting or pcb-evicting apRef clears ExtraOriginalReference inside other inventories (PB-001)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L09",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "7381-7435",
+      "symbol": "InventoryChanges::RemoveNonStolenItems",
+      "impact": "UAF_CRASH",
+      "summary": "RemoveNonStolenItems mutates pInventoryItem->pExtraObjectList mid-walk via GetAmountNonDefaultExtra() and RemoveItem(), then dereferences stale plistextra->m_pkNext or potentially freed pInventoryItem->pExtraObjectList.",
+      "suspected_mechanism": "While walking plistextra over pInventoryItem->pExtraObjectList (7401-7433), the owned-item branch calls pInventoryItem->GetAmountNonDefaultExtra() (line 7409), which deletes count-only ExtraDataList* nodes and mutates pExtraObjectList (lines 445-451), then calls RemoveItem(...) (line 7411) without checking whether pInventoryItem or plistextra survived. Line 7429 then reads plistextra->m_pkNext from the potentially freed node. In the else branch with uiStacks > 1 (bReset = true), line 7426 reads pInventoryItem->pExtraObjectList without re-fetching pInventoryItem after RemoveItem.",
+      "needed_hops_for_stage2": [
+        "Inspect callers of RemoveNonStolenItems (e.g., jail/arrest inventory split) and verify whether RemoveItem at lines 7411/7418 can delete pInventoryItem.",
+        "Confirm whether GetAmountNonDefaultExtra deleting a node frees the BSSimpleList node held by plistextra."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L10",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "7487-7506",
+      "symbol": "InventoryChanges::RemoveStolenItems",
+      "impact": "UAF_CRASH",
+      "summary": "RemoveStolenItems dereferences pInventoryItem->pExtraObjectList after RemoveItem in the bMore branch without re-fetching pInventoryItem via GetObjectInList.",
+      "suspected_mechanism": "When uiCount > 1 (bMore = true), line 7487 calls RemoveItem(apRef, pObj, 0, pextra->GetCount(), pextra, ...) and line 7488 resets pListInv = this->pListofChanges, but line 7496 directly reads pInventoryItem->pExtraObjectList without verifying pInventoryItem is still in pListofChanges. If RemoveItem freed pInventoryItem (e.g., pInventoryItem->iNumber dropped to 0 with iBase == 0, or via recursive unequip of a worn stolen item), line 7496 (and line 7505 when falling through) reads freed ItemChange* / BSSimpleList node memory.",
+      "needed_hops_for_stage2": [
+        "Verify whether an ItemChange with >= 2 ExtraDataList entries can have iNumber == pextra->GetCount() and iBase == 0 (or trigger RemoveItem deletion during RemoveStolenItems).",
+        "Check callers of RemoveStolenItems (crime/arrest/guard seizure)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-1-L11",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "1263-1279",
+      "symbol": "InventoryChanges::SetBestSoulGem",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "SetBestSoulGem hangs forever if a soul gem's pExtraObjectList contains a null m_item node, and dereferences null pitem when soul-trapping an NPC with an unmodified base-container soul gem.",
+      "suspected_mechanism": "At lines 1264-1273, while (pextralist) checks if (ExtraDataList* pextra = pextralist->m_item) and only advances pextralist = pextralist->m_pkNext inside the if body; an empty head node (m_item == nullptr) loops infinitely. At line 1277, if (pNpc && pitem->GetContainerObject() != pBlackSoulGem) dereferences pitem without a null check; a base-container soul gem with no ItemChange entry (pitem == nullptr) and positive i_count crashes deterministically when soul-trapping an NPC.",
+      "needed_hops_for_stage2": [
+        "Verify whether any base-container NPC/player soul gem can have no ItemChange entry while SetBestSoulGem runs on an NPC target (e.g., player holding Azura's Star or empty gem added to base container via mod).",
+        "Check callers of SetBestSoulGem (SoulTrapEffect)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-1-L12",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "3208-3247,6085-6189",
+      "symbol": "InventoryChanges::RemoveAllObjectsWorn",
+      "impact": "UAF_CRASH",
+      "summary": "RemoveAllObjectsWorn deletes worn ExtraDataList and empty ItemChange objects without clearing BaseProcess raw ExtraDataList* aliases installed by AddWorn.",
+      "suspected_mechanism": "AddWorn (6087-6185) stores the raw ExtraDataList* pTarget owned by InventoryChanges::pListofChanges inside BaseProcess's CurrentWeapon, CurrentTorch, CurrentShield, and CurrentAmmo ItemChange caches. RemoveAllObjectsWorn (3208-3247) strips EXTRA_WORN, calls delete pextra (3227), and deletes emptied ItemChange* pitem (3241) without calling BaseProcess::SetCurrentWeapon(0,0), SetCurrentTorch(0), SetCurrentShield(0), or SetCurrentAmmo(0), leaving dangling ExtraDataList* pointers in the actor's process.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of RemoveAllObjectsWorn across var/audit_tree to check whether they clear BaseProcess CurrentWeapon/Torch/Shield/Ammo before or immediately after calling it (FP-004 check)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-1-L13",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "6766-6774",
+      "symbol": "InventoryChanges::RemoveItem",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RemoveItem calls pitem->pExtraObjectList->RemoveAll() without checking pitem->pExtraObjectList for null when iBase + pitem->iNumber equals 0.",
+      "suspected_mechanism": "At lines 6766-6774, when (!pitem || bPartial) && iBase is true, pitem can be non-null (when bPartial is true). Line 6769 computes iBase += pitem->iNumber; if the sum equals 0, line 6772 calls pitem->pExtraObjectList->RemoveAll() without checking pitem->pExtraObjectList != nullptr (which is commonly null after default construction, LoadGame with 0 extras, CleanUpBadData, or RemoveQuickKeyItem).",
+      "needed_hops_for_stage2": [
+        "Trace whether bPartial can be set to true while pitem->pExtraObjectList is freed/nulled or empty, or when base count equals -pitem->iNumber after the while loop."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-1-L14",
+      "rule_id": "PB-005",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "5299-5300,7483-7484",
+      "symbol": "InventoryChanges::RemoveStolenItems / InventoryChanges::SetQuickKeyItem",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf writes mod-supplied texture paths and game-setting strings into fixed 260-byte stack buffers, with no null check on TESTexture::GetTextureName.",
+      "suspected_mechanism": "RemoveStolenItems (7483-7484) runs sprintf(icon, \"%s\\\\%s\", \"Icons\", TESTexture::GetTextureName(pObj, pPlayer)) into char icon[260]; any icon path >= 254 bytes overflows the stack buffer (and a null return from GetTextureName dereferences null in CRT strlen/sprintf). SetQuickKeyItem (5299-5300) runs sprintf(message, \"%s\", sQuickKeyCantEquipBound.uValue.str) into char message[0x104] with no length clamp.",
+      "needed_hops_for_stage2": [
+        "Check whether TESTexture::GetTextureName can return nullptr or strings >= 254 bytes (e.g., mod assets / missing icon).",
+        "Check maximum length enforced on GMST string sQuickKeyCantEquipBound."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-1-L15",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/InventoryChanges.cpp",
+      "lines": "3823-3834",
+      "symbol": "InventoryChanges::RemoveItemByType",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "RemoveItemByType loops with iRemaining -= iCount without checking whether GetObjectbyType found an item or returned iCount > 0, hanging forever when fewer than count matching items exist.",
+      "suspected_mechanism": "Lines 3826-3833 initialize SInt32 iCount = 0 and loop for (SInt32 iRemaining = count; iRemaining > 0; iRemaining -= iCount). If GetObjectbyType((ENUM_FORM_ID)formType, iCount) returns nullptr (no items of formType remaining), iCount stays 0 on the first iteration (or retains the previous item's count on later iterations) and line 3832 calls RemoveItem(0, nullptr, ...). On iCount == 0 the loop never terminates; on stale iCount > 0 it silently passes nullptr/wrong count to RemoveItem. Also note GetObjectbyType line 3337 dereferences (pRef ? pRef->HasContainer() : 0)->HasObject(pObj) without checking HasContainer().",
+      "needed_hops_for_stage2": [
+        "Grep all callers of InventoryChanges::RemoveItemByType across var/audit_tree to verify reachability and whether callers guarantee count <= actual matching item total (FP-004 check)."
+      ],
+      "confidence": "HIGH"
+    }
+  ]
+}

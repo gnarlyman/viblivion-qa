@@ -1,0 +1,249 @@
+{
+  "batch": "au1b2_a",
+  "conversation_id": "c5e1fc69-e559-45fe-ab83-828e0f9df2ed",
+  "results": [
+    {
+      "packet_id": "PKT-au1b2-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Precondition defense (FP-004): Vanilla non-OBSE Oblivion64.exe has 0 callers of TESObjectREFR::Copy / CreateDuplicateForm, and OBSE's CloneForm declares kParamType_InventoryObject, which at script compile time rejects literal placed-reference editor IDs.",
+          "2. Execution-path interference defense: Calling TESObjectREFR::Copy on a loaded 3D reference could fault earlier inside Copy (PKT-au1b2-04) before returning a live cloned TESObjectREFR with a dangling ExtraEnableStateParent::pParent.",
+          "3. Lifecycle/Ordering defense: In vanilla Oblivion.esm, most enable-state parents (XMarker) are persistent references that survive cell eviction (pcb), so pParent would only die during full world teardown (ClearData), where clone might be deleted before pParent."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by OBSE/GameAPI.cpp:457-497 and OBSE/Commands_Inventory.cpp:3144-3159: case kParamType_InventoryObject and case kParamType_ObjectRef execute the identical ResolveForm block, which resolves any untyped script ref variable holding a TESObjectREFR* without stripping to base form, and Cmd_CloneForm_Execute omits TryGetREFRParent(form) before calling CloneForm(form) -> clone->Copy(formToClone) (386). 2. Refuted by TESObjectREFR.cpp:5141,5167-5168: whenever pCopy->Get3D() == nullptr (disabled ref or unloaded cell), TESObjectREFR::Copy takes the clean else Set3D(0) branch and returns a live clone stored in pSaveLoadGame->AddCreatedBaseObject(clone) (388). 3. Refuted by ExtraDataList.cpp:1409-1412,5478-5496 and TESObjectREFR.cpp:3216-3225: SetEnableStateParent stores raw pParent without calling pParent->m_Extra.AddEnableStateChild(this); for any non-persistent parent ref P in an evicted cell, pcb destroys P (which is in the cell ref list) while leaving clone C alive in CreatedBaseObjects, so P::~TESObjectREFR misses C and subsequent C::~TESObjectREFR (3218, on Revert/LoadGame/qqq) or OBSE GetParentRef dereferences freed P."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ExtraDataList::AddExtraCopy / SetEnableStateParent copies raw ExtraEnableStateParent::pParent without registering ExtraEnableStateChildren back-link, causing UAF on parent destruction via OBSE CloneForm",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "OBSE_RUNTIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ExtraDataList.cpp:2299-2301): Placed reference R (with R->Get3D() == nullptr, e.g. initially disabled or unloaded) is linked via ExtraEnableStateParent::pParent to non-persistent cell reference P; InitItem registers R in P's ExtraEnableStateChildren.",
+          "T1 (src/OBSE/Commands_Inventory.cpp:3149-3153 & src/OBSE/GameAPI.cpp:457-497): An OBSE script holds R in a ref variable and executes CloneForm r; ExtractArgsEx/ResolveForm resolves R as TESObjectREFR* and Cmd_CloneForm_Execute passes R to CloneForm without TryGetREFRParent.",
+          "T2 (src/OBSE/Commands_Inventory.cpp:384-389 & src/TESShared/TESObjectREFR.cpp:5139,5168): CloneForm allocates C = new TESObjectREFR(), invokes C->Copy(R) (which takes Set3D(0) because R->Get3D() == nullptr), and registers C in pDataHandler and pSaveLoadGame->AddCreatedBaseObject(C) (outside any cell ref list).",
+          "T3 (src/TESShared/ExtraDataList.cpp:1409-1412,5478-5496): Inside C->Copy(R), CopyList -> AddExtraCopy calls C->m_Extra.SetEnableStateParent(P), storing raw TESObjectREFR* P without calling P->m_Extra.AddEnableStateChild(C).",
+          "T4 (src/TESShared/TESObjectREFR.cpp:3219-3225): Player leaves P's cell and runs pcb; non-persistent cell ref P is destroyed. P::~TESObjectREFR walks P->GetEnableStateChildList() and scrubs R, but misses unregistered C (still alive in CreatedBaseObjects).",
+          "T5 (src/TESShared/TESObjectREFR.cpp:3216-3218): On subsequent LoadGame/NewGame/qqq (or OBSE GetParentRef on C), C::~TESObjectREFR reads pparent = GetEnableStateParent() (non-null dangling P) and calls pparent->m_Extra.RemoveEnableStateChild(C) on unmapped page P -> 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (interior cell containing non-persistent XMarker P, initially-disabled child ref R with XESP pointing to P, and a quest script storing R in a ref var and calling let c := CloneForm r)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with --guard-heap 1 and the minimal .esp active.",
+            "Enter the fixture cell via console `coc <FixtureCell>` so P and R initialize and the quest script executes `let c := CloneForm r` (creating dynamic 0xFFxxxxxx clone C with unregistered pParent = P).",
+            "Run console `coc TestingHall` followed by `pcb` to evict `<FixtureCell>` and free non-persistent parent P.",
+            "Run `qqq` (or load any save / call OBSE `GetParentRef c`) so C::~TESObjectREFR executes `pparent->m_Extra.RemoveEnableStateChild(C)`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in TESObjectREFR::~TESObjectREFR / BaseExtraList::RemoveEnableStateChild (or Cmd_GetParentRef_Execute) reading freed page P under --guard-heap 1.",
+          "falsifying_oracle": "Clean cell eviction and clean exit/reload (exit code 0, zero access violations across 5/5 --guard-heap 1 runs) with C's ExtraEnableStateParent nulled or CloneForm rejecting/unwrapping TESObjectREFR*."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:1413-1425 (ExtraDataList::AddExtraCopy)",
+            "reason": "Sibling raw-pointer BSExtraData cases (EXTRA_TELEPORTMARKER, EXTRA_MERCHANTCONTAINER, EXTRA_TRAVELHORSE, EXTRA_XTARGET, EXTRA_REFERENCE_POINTER) also raw-copy TESObjectREFR*/Actor* pointers without back-link registration."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:5024-5040 (TESObjectREFR::PostDuplicateProcess) & src/OBSE/Commands_Inventory.cpp:3144-3159 (Cmd_CloneForm_Execute)",
+            "reason": "PostDuplicateProcess similarly calls SetEnableStateParent without AddEnableStateChild, and Cmd_CloneForm_Execute omits TryGetREFRParent unlike adjacent Cmd_IsClonedForm_Execute (3133) and Cmd_CompareNames_Execute (3168)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unregistered `ExtraEnableStateParent` Back-Link in `ExtraDataList::AddExtraCopy` / `TESObjectREFR::Copy` Causes UAF via OBSE `CloneForm`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `OBSE_RUNTIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectREFR::~TESObjectREFR()` (`src/TESShared/TESObjectREFR.cpp:3219-3225`) relies on bidirectional registration in `ExtraEnableStateChildren` to null `pchildref->SetEnableStateParent(0)` when an enable-state parent dies. However, `ExtraDataList::AddExtraCopy` (`src/TESShared/ExtraDataList.cpp:1409-1412`) copies `EXTRA_ENABLESTATEPARENT` via `SetEnableStateParent(pParent)` (`5478-5496`) without registering the owning reference in `pParent->m_Extra`'s `ExtraEnableStateChildren` list (which is only populated at startup in `ExtraDataList::InitItem:2299-2301`).\n\nAt runtime, OBSE `Cmd_CloneForm_Execute` (`src/OBSE/Commands_Inventory.cpp:3144-3159`) omits `TryGetREFRParent(form)` and passes any `TESObjectREFR*` resolved from a `ref` variable (`src/OBSE/GameAPI.cpp:457-497`) into `CloneForm` -> `TESObjectREFR::Copy` (`5139`). When `pParent` is later evicted/destroyed before the clone (e.g., `pcb` freeing a non-persistent parent ref while the clone persists in `CreatedBaseObjects`), the clone retains a dangling `pParent` pointer and faults with `0xC0000005` in `TESObjectREFR::~TESObjectREFR` (`3216-3218`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`ExtraDataList.cpp:2299-2301`):** Disabled/unloaded child ref `R` initializes `ExtraEnableStateParent::pParent = P` (non-persistent cell ref `P`).\n- **T1 (`Commands_Inventory.cpp:3149-3153`, `GameAPI.cpp:457-497`):** OBSE script executes `CloneForm r` on `ref` variable `r = R`; `Cmd_CloneForm_Execute` passes `TESObjectREFR* R` to `CloneForm`.\n- **T2 (`Commands_Inventory.cpp:384-389`, `TESObjectREFR.cpp:5139`, `ExtraDataList.cpp:1409-1412`):** `C = new TESObjectREFR()` copies `R->m_Extra`, storing raw `pParent = P` without calling `P->m_Extra.AddEnableStateChild(C)`, and is stored in `CreatedBaseObjects`.\n- **T3 (`TESObjectREFR.cpp:3219-3225`):** Leaving the cell and running `pcb` frees `P`; `P::~TESObjectREFR` scrubs `R` but misses `C`.\n- **T4 (`TESObjectREFR.cpp:3216-3218`):** On `LoadGame`/`Revert`/`qqq` (or OBSE `GetParentRef`), `C::~TESObjectREFR` dereferences freed `P` (`pparent->m_Extra.RemoveEnableStateChild(C)`) -> `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` containing `<FixtureCell>` with non-persistent parent `P`, disabled child `R` (`XESP -> P`), and an OBSE script running `let c := CloneForm r`.\n- **Steps:** `coc <FixtureCell>` -> wait 1 frame for clone creation -> `coc TestingHall` -> `pcb` -> `qqq` (or `GetParentRef`).\n- **Oracle:** Confirm `0xC0000005` AV reading freed `P` in `~TESObjectREFR` / `RemoveEnableStateChild`; falsified if `pParent` is scrubbed or `CloneForm` refuses `TESObjectREFR*`.\n\n## Proposed Fix & Ripple Surface\n1. In `Cmd_CloneForm_Execute` (`OBSE/Commands_Inventory.cpp:3150`), resolve `form = TryGetREFRParent(form)` (matching `Cmd_IsClonedForm_Execute:3133` and `Cmd_CompareNames_Execute:3168`) so world `TESObjectREFR` instances are never cloned into `CreatedBaseObjects`.\n2. In `TESObjectREFR::Copy` (`TESObjectREFR.cpp:5139`, plus `PostDuplicateProcess:5024-5040`), register `pParent->m_Extra.AddEnableStateChild(this)` whenever `GetEnableStateParent()` is non-null after `CopyList` (and audit sibling raw-pointer copies in `ExtraDataList::AddExtraCopy:1413-1425`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b2-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Input Precondition defense: Vanilla GetHavokDataSaveSize initializes uiBase = 3 (TESObjectREFR.cpp:2672), so an uncorrupted non-wrapped vanilla save never writes isize == 1 or 2.",
+          "2. Buffer-restoration defense: Although AdvanceBuffer(aiSaveSize - 3) wraps negative int to +4 GB (0xFFFFFFFD..0xFFFFFFFE), both callers (TESSaveLoadGame.cpp:4228, 4766) immediately overwrite m_pBuffer = pSaved after LoadHavokData returns, preventing subsequent records from reading at m_pBuffer + 4 GB.",
+          "3. Guard-heap alignment defense: If --guard-heap 1 aligns AllocateMemory(usSize + 2, 1) to 8 or 16 bytes, a 1-2 byte over-read on usSize == 1 (5 bytes read from a 3-byte request) might fall inside trailing alignment slack rather than crossing into the unmapped guard page."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by PB-004 and TESObjectREFR.cpp:5367-5377: LoadGame accepts any untrusted non-zero UInt16 isize >= 1 from .ess files (reachable via truncated/malformed .ess saves or UInt16 modulo-65536 wrap of >64 KB modded Havok blocks). 2. Upholding m_pBuffer restoration does not rescue the defect: before AdvanceBuffer runs at line 7425 (or 7736), LoadHavokData (7403-7404) unconditionally reads 3 header bytes past the usSize + 2 slab allocated at TESSaveLoadGame.cpp:4260, and AdvanceBuffer(aiSaveSize - 3) corrupts m_pBuffer to trip the buffer-empty assertion at line 4765. 3. Refuted even under 16-byte alignment: when aiSaveSize >= 3 (e.g. aiSaveSize == 3, allocating 5 bytes <= 16-byte slab) and sboneCount == scurrentBoneCount >= 1, LoadHavokData skips the mismatch early-return (7416) and reads 28-53+ bytes per bone with zero aiSaveSize bounds check, deterministically crossing any 8/16-byte alignment slack into the PAGE_NOACCESS guard page."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectREFR::LoadHavokData and LoadHavokDataPreVersion81 omit aiSaveSize bounds checks, causing heap OOB reads and unsigned AdvanceBuffer(aiSaveSize - 3) underflow on truncated/wrapped .ess Havok chunks",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESObjectREFR.cpp:5367-5373): TESObjectREFR::LoadGame reads CHANGE_REFR_HAVOK_MOVE subrecord length UInt16 isize (e.g. isize = 1, or isize = 3 with sboneCount = scurrentBoneCount >= 1 and 0 bone bytes) and passes any non-zero isize to QueueHavokDataLoad.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:4257-4264): QueueHavokDataLoad allocates exact usSize + 2 bytes via g_formHeap.AllocateMemory(usSize + 2, 1) (3 bytes for isize = 1; 5 bytes for isize = 3) and copies usSize payload bytes.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:4758-4763): TESSaveLoadGame::LoadHavokData (or LoadAttachedAnimationForReference at 4219-4229) reads the 2-byte usSize prefix and calls pref->LoadHavokData(usSize) with m_pBuffer pointing to the remaining usSize bytes.",
+          "T3a (src/TESShared/TESObjectREFR.cpp:7403-7404,7425): For isize = 1, LoadHavokData unconditionally reads 1 + 2 = 3 bytes (2 bytes OOB past the 3-byte allocation) and on bone-count mismatch calls AdvanceBuffer(1 - 3) -> AdvanceBuffer(0xFFFFFFFE), wrapping m_pBuffer by +4 GB (and LoadHavokDataPreVersion81:7736 wraps (UInt16)1 - 2 -> 0xFFFFFFFF).",
+          "T3b (src/TESShared/TESObjectREFR.cpp:7416-7429): For isize = 3 with matching sboneCount >= 1 (e.g. 1 clutter bone or 15-bone actor ragdoll), LoadHavokData proceeds into per-bone deserialization with 0 bytes remaining in the 5-byte slab, reading 28-53+ bytes per bone across the --guard-heap 1 guard page -> deterministic 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (sandbox .ess save fixture generated from a vanilla save with 1 HAVOK_MOVE clutter/ragdoll REFR record whose Havok sub-block length isize is patched to 3 [preserving the 3-byte header with matching sboneCount >= 1 and adjusting the outer change-record size] and a second fixture with isize = 1)",
+          "standalone_repro_steps": [
+            "Save a clean vanilla game in front of a moved Havok clutter item or knocked-down actor (producing a REFR change record with CHANGE_REFR_HAVOK_MOVE).",
+            "Create boundary save fixture A (trimming the REFR Havok payload after its 3-byte header so isize = 3 while sboneCount == scurrentBoneCount >= 1, updating the enclosing change-record dataSize) and fixture B (isize = 1).",
+            "Launch Oblivion64.exe --guard-heap 1 and load fixture A (and fixture B) from the console or load menu."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 heap OOB read crash under --guard-heap 1 inside LoadGameData called from TESObjectREFR::LoadHavokData / LoadHavokDataForCollisionObject on fixture A (and OOB read / 'LoadHavokData() call did not properly empty buffer' mismatch on fixture B).",
+          "falsifying_oracle": "Both boundary fixtures load cleanly under --guard-heap 1 without OOB page-heap fault or AdvanceBuffer underflow because an upstream caller rejects or clamps short Havok buffers."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:7703-7741 (TESObjectREFR::LoadHavokDataPreVersion81)",
+            "reason": "Legacy pre-v81 reader shares the identical unchecked header/per-bone reads and signed subtraction underflow AdvanceBuffer((UInt16)aiSaveSize - 2) when aiSaveSize == 1."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:4219-4229 (LoadAttachedAnimationForReference) & 4754-4767 (TESSaveLoadGame::LoadHavokData)",
+            "reason": "Both deferred Havok buffer dispatchers invoke LoadHavokData(usSize) without validating minimum header size or passing an end-of-buffer bound."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Heap OOB Read & `AdvanceBuffer` Unsigned Underflow in `TESObjectREFR::LoadHavokData`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectREFR::LoadGame` (`src/TESShared/TESObjectREFR.cpp:5367-5377`) queues any non-zero `UInt16 isize` into `TESSaveLoadGame::QueueHavokDataLoad` (`src/TESShared/TESSaveLoadGame.cpp:4252-4265`), which allocates `usSize + 2` bytes on `g_formHeap`. Neither `TESObjectREFR::LoadHavokData` (`7389-7429`) nor `LoadHavokDataPreVersion81` (`7703-7741`) validates `aiSaveSize` against the 3-byte (or 2-byte) header or the per-bone transform payload (`28\u201353` bytes/bone):\n1. When `aiSaveSize < 3` (e.g. `1` or `2` from a truncated save or `UInt16` wrap past 64 KB), `LoadHavokData` reads 3 header bytes past the `usSize + 2` heap allocation and executes `pSaveLoadGame->AdvanceBuffer(aiSaveSize - 3)` (`7425`), wrapping negative `int` to `0xFFFFFFFE..0xFFFFFFFF` (`+4 GB`).\n2. When `aiSaveSize >= 3` but smaller than `3 + sboneCount * boneEntryBytes` while `sboneCount == scurrentBoneCount`, `LoadHavokData` reads `28\u201353+` bytes per bone directly past the heap slab -> deterministic `0xC0000005` under `--guard-heap 1`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESObjectREFR.cpp:5370-5373`):** `LoadGame` reads `isize = 1` (or `isize = 3` with truncated bone payload) and calls `QueueHavokDataLoad(this, isize)`.\n- **T1 (`TESSaveLoadGame.cpp:4260`):** `QueueHavokDataLoad` allocates `usSize + 2` bytes (`3` or `5` bytes) on `g_formHeap`.\n- **T2 (`TESSaveLoadGame.cpp:4761-4763`):** `TESSaveLoadGame::LoadHavokData` reads `usSize` and calls `pref->LoadHavokData(usSize)`.\n- **T3 (`TESObjectREFR.cpp:7403-7404, 7425`):** `LoadHavokData` over-reads `sboneCount` past the `3`-byte slab (and wraps `AdvanceBuffer(aiSaveSize - 3)` to `0xFFFFFFFE`), or for `isize = 3` with matching `sboneCount >= 1` over-reads `28\u201353+` bone bytes across the guard page -> `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + boundary `.ess` save fixture patching one `CHANGE_REFR_HAVOK_MOVE` sub-block to `isize = 3` (header intact, `sboneCount == scurrentBoneCount >= 1`, 0 bone bytes) and `isize = 1`.\n- **Steps:** Load the boundary `.ess` fixture in `Oblivion64.exe --guard-heap 1`.\n- **Oracle:** Confirm `0xC0000005` page-heap OOB read inside `TESObjectREFR::LoadHavokData` / `LoadHavokDataForCollisionObject`; falsified if short `aiSaveSize` blocks are rejected cleanly.\n\n## Proposed Fix & Ripple Surface\nValidate `aiSaveSize >= 3` at the top of `TESObjectREFR::LoadHavokData` (`>= 2` / `>= 1` in `LoadHavokDataPreVersion81`, advancing by `aiSaveSize` and returning early when short or `!pNode`), and track remaining byte budget across every per-bone read in `LoadHavokDataForCollisionObject` / `LoadHavokDataForCollisionObjectPreVersion81` so truncated records abort cleanly and consume exact `aiSaveSize` bytes."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b2-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Upstream Deduplication defense (S-45): S-45 already tracks FlameNode suffix lookup crashes in ModelLoader::LoadFlames when GetFormByNumericID returns nullptr, and async NIF loading executes ModelLoader::LoadFlames before TESObjectREFR::AddFlames.",
+          "2. Asset Precondition defense: Vanilla Oblivion.esm NIF meshes only use FlameNode0..9 and FlameNodeA..K (FormIDs 0x1E..0x32, all valid TESObjectSTAT forms) and named child nodes, so vanilla assets never hit non-STAT built-in FormIDs or null child names.",
+          "3. Bounds-check defense on DetachChildAt: NiNode::DetachChildAt(n) checks i < m_kChildren.GetSize(), preventing a direct array OOB crash at line 6164."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted on both root cause and reachability: S-45 only covers null GetFormByNumericID dereference in ModelLoader::LoadFlames, whereas TESObjectREFR::AddFlames (6166) and RemoveFlames (4055) DO check if (pflameObj) / if (pForm) yet C-cast non-null non-STAT forms (0x35..0x3A TESGlobal*, 0x3C TESWorldSpace* Tamriel, 0x3D..0x41 TESSkill* for suffixes 'n'..'s', 'u', 'v'..'z') to TESObjectSTAT*/TESObject*; furthermore, unnamed child NiNodes under valid FlameNode0 pass ModelLoader::LoadFlames cleanly and crash exclusively at AddFlames:6163 strncmp(pobj->GetName(), \"BASE\", 4), and script/console AddFlames (TESScriptFunctions.cpp:1581) on a NIF with BSXFlags QFlame == 0 bypasses ModelLoader::LoadFlames completely. 2. Refuted by Playbook MOD_LIMITS and S-45 precedent: modded NIFs are first-class inputs in Oblivion64.exe, and ordinary suffix names like FlameNodeSmall ('S' -> 0x3A TimeScale) or unnamed child NiNodes under FlameNode0 are valid NIF constructs. 3. While DetachChildAt(n) is bounds-checked, calling ((NiNode*)pobj)->DetachChildAt(n) instead of apNode->DetachChildAt(n) leaves the BASE placeholder attached and erroneously mutates pobj's children."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectREFR::AddFlames and RemoveFlames C-cast non-STAT built-in forms (TESGlobal/TESWorldSpace/TESSkill) to TESObjectSTAT* on FlameNode<N..Z> suffixes and pass nullable NiNode::GetName() to strncmp",
+        "domain_classification": "Game Issue (viblivion) / Rendering / Vulkan / Shader",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "MOD_LIMITS",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:2478-2484,2714-2765): Engine startup populates built-in non-STAT forms at low numeric FormIDs 0x35..0x3A (TESGlobal GameYear..TimeScale), 0x3C (TESWorldSpace Tamriel), and 0x3D..0x41 (TESSkill).",
+          "T1 (src/TESShared/TESObjectREFR.cpp:3844 or src/TESShared/TESScriptFunctions.cpp:1581): Oblivion64.exe attaches 3D or runs console/script AddFlames on a modded NIF containing either (a) a NiNode named \"FlameNodeSmall\" ('S') / \"FlameNodeUpper\" ('U') or (b) a \"FlameNode0\" node with an unnamed child NiNode (m_pcName == nullptr).",
+          "T2a (src/TESShared/TESObjectREFR.cpp:6161-6163): In case (b), AddFlames iterates apNode children and calls strncmp(pobj->GetName(), \"BASE\", 4) with pobj->GetName() == nullptr -> immediate 0xC0000005 null dereference in strncmp.",
+          "T2b (src/TESShared/TESObjectREFR.cpp:6156-6158,6166-6168 & 4049-4058): In case (a), tolower('S') - 0x39 == 0x3A resolves non-null TESGlobal* TimeScale (or 'U' -> 0x3C TESWorldSpace* Tamriel) and C-casts it to TESObjectSTAT*; line 6166 reads pflameObj->cModel.Length() OOB past sizeof(TESGlobal) (0xC0000005 under --guard-heap 1) or aliases TESWorldSpace fields and invokes out-of-hierarchy virtual Clone3D / UnClone3D -> 0xC0000005 type-confusion crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp / loose .nif fixture (two test NIFs: nif_A with BSXFlags=4 and FlameNode0 containing an unnamed child NiNode; nif_B with BSXFlags=0 and a child NiNode named \"FlameNodeSmall\" or \"FlameNodeUpper\")",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 with the loose .nif / minimal .esp fixture installed.",
+            "Sub-test A (null strncmp): Spawn the reference using nif_A via console `player.placeatme <FormID_A> 1` so Load3D invokes TESObjectREFR::AddFlames.",
+            "Sub-test B (TESGlobal/TESWorldSpace type confusion): Spawn the reference using nif_B via `player.placeatme <FormID_B> 1`, select or reference it, and run console `<refB>.AddFlames` (hitting TESObjectREFR::AddFlames directly without ModelLoader::LoadFlames)."
+          ],
+          "confirming_oracle": "Sub-test A faults with 0xC0000005 passing RSI/RCX == 0x0 to strncmp at TESObjectREFR::AddFlames (6163); Sub-test B faults with 0xC0000005 under --guard-heap 1 reading OOB cModel past TESGlobal (FlameNodeSmall) or dispatching bogus Clone3D vtable slot on TESWorldSpace (FlameNodeUpper).",
+          "falsifying_oracle": "Both NIFs spawn and execute AddFlames/RemoveFlames without crashing because non-STAT forms and null child names are safely filtered."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:4594-4599 (ModelLoader::LoadFlames \u2014 companion to S-45)",
+            "reason": "ModelLoader::LoadFlames uses the identical tolower(pname[9]) - 0x39 C-cast to TESObjectSTAT* and signed-char ctype calls; fixing S-45 with only if (pflameObj) without checking GetFormType() == STAT_ID would leave the same TESGlobal/TESWorldSpace type-confusion crash in LoadFlames."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:4037-4073 (TESObjectREFR::RemoveFlames) & 6164 (AddFlames DetachChildAt)",
+            "reason": "RemoveFlames shares the identical unchecked C-cast to TESObjectSTAT*/TESObject* and signed-char ctype UB, while AddFlames:6164 calls ((NiNode*)pobj)->DetachChildAt(n) instead of apNode->DetachChildAt(n)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Non-`STAT` Type Confusion, Null `strncmp`, and Wrong `DetachChildAt` Receiver in `TESObjectREFR::AddFlames` / `RemoveFlames`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `MOD_LIMITS`, `RENDER_RESOURCE`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nDistinct from `S-45` (null dereference in `ModelLoader::LoadFlames` when `GetFormByNumericID` returns `nullptr`), `TESObjectREFR::AddFlames` (`src/TESShared/TESObjectREFR.cpp:6145-6190`) and `TESObjectREFR::RemoveFlames` (`4037-4073`) contain four defects:\n1. **Non-`TESObjectSTAT` Type Confusion (`6156-6168`, `4049-4058`):** `FlameNode<c>` maps alphabetic `c` via `tolower(c) - 0x39`. For `'n'..'s'` (`0x35..0x3A` = built-in `TESGlobal*`), `'u'` (`0x3C` = `TESWorldSpace* Tamriel`), and `'v'..'z'` (`0x3D..0x41` = `TESSkill*`), `GetFormByNumericID` returns a **non-null** form outside the `TESObject`/`TESModel`/`TESObjectSTAT` hierarchy. C-casting it to `TESObjectSTAT*` reads `cModel` out-of-bounds past `TESGlobal` (`0xC0000005` under `--guard-heap 1`) or calls a non-existent `Clone3D`/`UnClone3D` vtable slot on `TESWorldSpace`/`TESSkill`.\n2. **Unchecked `strncmp(nullptr, \"BASE\", 4)` (`6163`):** If any child `NiNode` of a `FlameNode*` has `GetName() == nullptr`, `strncmp` crashes immediately (`0xC0000005`).\n3. **Wrong `DetachChildAt` Receiver (`6164`):** Calls `((NiNode*)pobj)->DetachChildAt(n)` instead of `apNode->DetachChildAt(n)`.\n4. **Signed `char` CRT `ctype` UB (`4048-4051`, `6155-6158`):** Passes signed `char` without `(unsigned char)` cast to `isdigit`/`isalpha`/`tolower`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESDataHandler.cpp:2478,2714-2765`):** Built-in `TESGlobal` (`0x35..0x3A`) and `TESWorldSpace` (`0x3C`) forms exist in every session.\n- **T1 (`TESObjectREFR.cpp:3844` / `TESScriptFunctions.cpp:1581`):** `Load3D` or console `AddFlames` runs on a NIF with `FlameNode0` + unnamed child `NiNode`, or `FlameNodeSmall` (`'S' -> 0x3A`) / `FlameNodeUpper` (`'U' -> 0x3C`).\n- **T2 (`TESObjectREFR.cpp:6163, 6166-6168`):** `strncmp(nullptr, \"BASE\", 4)` faults immediately, or `pflameObj->cModel.Length()` / `pflameObj->Clone3D(0)` faults via OOB read / wild vtable call (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp`/loose `.nif` fixtures (`nif_A`: `FlameNode0` with unnamed child `NiNode`; `nif_B`: `BSXFlags=0` with `FlameNodeSmall` / `FlameNodeUpper`).\n- **Steps:** `player.placeatme <FormID_A> 1` (Sub-test A); `player.placeatme <FormID_B> 1` then `<refB>.AddFlames` (Sub-test B).\n- **Oracle:** Confirm `0xC0000005` in `strncmp` (Sub-test A) and in `TESObjectREFR::AddFlames` OOB/vtable dispatch (Sub-test B).\n\n## Proposed Fix & Ripple Surface\nCast `pname[9]` to `(unsigned char)` for ctype checks, validate `pForm && pForm->GetFormType() == STAT_ID` (via `DYNAMIC_CAST` / form-type check) in `TESObjectREFR::AddFlames`, `TESObjectREFR::RemoveFlames`, **and** `ModelLoader::LoadFlames` (`S-45`), guard `pobj->GetName()` before `strncmp`, and call `apNode->DetachChildAt(n)`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b2-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Precondition defense (FP-004): TESForm::CreateDuplicateForm has 0 callers in Oblivion64.exe, and OBSE CloneForm is documented for base inventory/magic forms rather than placed world references (TESObjectREFR).",
+          "2. Loaded-3D defense: For a normal loaded static/clutter TESObjectREFR in the active cell, pCopy->Get3D() != nullptr causes AttachModel or Load3D() to create a non-null NiNode, so pNode (5150) and Get3D() (5164) would be non-null.",
+          "3. Fresh-instance defense for line 5134: CloneForm allocates a brand-new TESObjectREFR whose m_Extra is initially empty, so this->m_Extra.GetTeleport() (5127) is nullptr and line 5134 (pLinked->m_Extra) cannot be reached via CloneForm."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by OBSE/Commands_Inventory.cpp:3144-3159 and OBSE/GameAPI.cpp:457-497: unlike Cmd_IsClonedForm_Execute (3133) and Cmd_CompareNames_Execute (3168), Cmd_CloneForm_Execute omits TryGetREFRParent(form), and ExtractArgsEx resolves any ref variable holding a TESObjectREFR* directly into form, invoking CloneForm -> TESDataHandler::CreateFormOfType(0x31) -> TESObjectREFR::Copy. 2. Refuted regardless of whether pParentCell is copied: for any placed TREE_ID reference R whose 3D is currently cached/loaded (R->Get3D() != nullptr) while GetTemporary() is false and pParentCell is either nullptr or not IsCellLoaded(pParentCell, false) (e.g. after coc TestingHall without pcb), TESObjectREFR::Copy skips line 5143 (!GetTemporary()), skips line 5145 (!pParentCell || !IsCellLoaded), AND skips line 5147 (GetFormType() == TREE_ID), leaving clone->Get3D() == nullptr and crashing deterministically at line 5163-5164 (Get3D()->Update(0.0f, true)); likewise, any non-tree ref whose Load3D() returns nullptr (e.g. marker/meshless ref with runtime-attached 3D node) crashes at line 5150 (pNode->SetTranslate). 3. Upholding that line 5134 is unreachable on a fresh CloneForm allocation does not rescue lines 5150 and 5164 (nor polluting CreatedBaseObjects with a TESObjectREFR at Commands_Inventory.cpp:388)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE Cmd_CloneForm_Execute omits TryGetREFRParent and dispatches TESObjectREFR* into TESObjectREFR::Copy, triggering null 3D dereference at Load3D() / Get3D()->Update()",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESObjectREFR.cpp:5141): Player loads an exterior cell containing a placed vanilla TREE_ID reference R (e.g. in Weye) so R->Get3D() != nullptr, then transitions via coc TestingHall (without pcb) so R's 3D remains cached while IsCellLoaded(..., false) is false.",
+          "T1 (src/OBSE/Commands_Inventory.cpp:3149-3153 & src/OBSE/GameAPI.cpp:457-497): An OBSE script stores R in a ref variable and calls CloneForm r; ExtractArgsEx resolves TESObjectREFR* R and Cmd_CloneForm_Execute passes R to CloneForm without TryGetREFRParent.",
+          "T2 (src/OBSE/Commands_Inventory.cpp:384-386): CloneForm calls TESDataHandler::CreateFormOfType(0x31) -> clone = new TESObjectREFR() and invokes clone->Copy(R).",
+          "T3 (src/TESShared/TESObjectREFR.cpp:5141-5157): Inside TESObjectREFR::Copy, pCopy->Get3D() is non-null (5141), GetTemporary() is false (5143), pParentCell && tes->IsCellLoaded(pParentCell, false) is false (5145), and data.pObjectReference->GetFormType() != TREE_ID is false (5147), leaving clone->Get3D() == nullptr (acknowledged by line 5157's if (Get3D()) check).",
+          "T4 (src/TESShared/TESObjectREFR.cpp:5163-5164): TESObjectREFR::Copy unconditionally executes Get3D()->Update(0.0f, true) on nullptr -> deterministic 0xC0000005 null pointer dereference."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (a 5-line OBSE quest script holding a vanilla placed TREE_ID reference in Weye in a ref variable and executing let c := CloneForm treeRef when triggered)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 with the minimal .esp active.",
+            "Run console `coc Weye` so the target vanilla placed TREE_ID reference loads its 3D (treeRef->Get3D() != nullptr).",
+            "Run console `coc TestingHall` (do NOT run pcb, keeping treeRef's 3D cached while its exterior cell is no longer active) and trigger the quest script (`startquest <CloneTreeQuest>`)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null pointer dereference in TESObjectREFR::Copy (lines 5163-5164, Get3D()->Update) or Load3D() dereference (line 5150).",
+          "falsifying_oracle": "CloneForm unwraps treeRef via TryGetREFRParent to clone the base TESObjectTREE (or TESObjectREFR::Copy guards null Get3D()/pNode) with zero crash."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Commands_Inventory.cpp:3133 (Cmd_IsClonedForm_Execute) & 3168 (Cmd_CompareNames_Execute)",
+            "reason": "Adjacent OBSE inventory/clone commands call TryGetREFRParent(form) to unwrap TESObjectREFR* arguments to their base TESForm*; Cmd_CloneForm_Execute (3150) is the sibling outlier omitting TryGetREFRParent (and passing a REFR to AddCreatedBaseObject at 388)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:5108, 5134, 5149-5156, 5163-5166 (TESObjectREFR::Copy)",
+            "reason": "All four unchecked dereference sites inside TESObjectREFR::Copy (GetObjectReference(), pTel->GetLinkedDoor(), pNode = Load3D(), and Get3D()->Update/UpdateProperties/UpdateEffects) lack null guards."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `CloneForm` Missing `TryGetREFRParent` + Unchecked Null `Load3D()` / `Get3D()` Dereferences in `TESObjectREFR::Copy`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-011` (`OBSE_RUNTIME`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nUnlike sibling handlers `Cmd_IsClonedForm_Execute` (`src/OBSE/Commands_Inventory.cpp:3133`) and `Cmd_CompareNames_Execute` (`3168`), `Cmd_CloneForm_Execute` (`3144-3159`) omits `TryGetREFRParent(form)`. Because `ExtractArgsEx` (`src/OBSE/GameAPI.cpp:457-497`) resolves any `ref` variable holding a placed `TESObjectREFR*` without type filtering, `CloneForm` (`380-391`) allocates a raw `TESObjectREFR` (`CreateFormOfType(0x31)`), invokes `TESObjectREFR::Copy` (`src/TESShared/TESObjectREFR.cpp:5094-5168`), and inserts the `TESObjectREFR` into `pSaveLoadGame->AddCreatedBaseObject(clone)`.\n\nInside `TESObjectREFR::Copy`, when `pCopy->Get3D() != nullptr` (`5141`): (1) for any non-temporary `TREE_ID` ref whose cell is unloaded/absent (`5143-5147`) or whenever `TES::AttachModel` returns early (`!CanAttach3D` / null `Load3D` at `src/TESShared/TES.cpp:3803-3815`), `Get3D()` remains `nullptr` (acknowledged by `if (Get3D())` at `5157`), yet lines `5164-5166` unconditionally call `Get3D()->Update(0.0f, true)` -> `0xC0000005`; (2) line `5150` unconditionally dereferences `pNode = (NiNode*)Load3D()`; and (3) lines `5108` (`GetObjectReference()`) and `5134` (`pTel->GetLinkedDoor()`) omit null checks.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESObjectREFR.cpp:5141`):** Visit `Weye` so a placed vanilla `TREE_ID` ref `R` loads 3D (`R->Get3D() != nullptr`), then `coc TestingHall` (without `pcb`).\n- **T1 (`Commands_Inventory.cpp:3149-3153`):** OBSE script executes `CloneForm r` (`r = R`); `Cmd_CloneForm_Execute` passes `TESObjectREFR* R` to `CloneForm`.\n- **T2 (`TESObjectREFR.cpp:5143-5156`):** `TESObjectREFR::Copy` skips all three 3D-creation branches on the new clone, leaving `clone->Get3D() == nullptr`.\n- **T3 (`TESObjectREFR.cpp:5163-5164`):** `Get3D()->Update(0.0f, true)` dereferences `nullptr` -> `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` containing an OBSE quest script calling `let c := CloneForm treeRef` on a vanilla `Weye` tree reference.\n- **Steps:** `coc Weye` -> `coc TestingHall` -> `startquest <CloneTreeQuest>`.\n- **Oracle:** Confirm `0xC0000005` null dereference in `TESObjectREFR::Copy`; falsified if `CloneForm` unwraps `treeRef` to its base `TESObjectTREE` without crashing.\n\n## Proposed Fix & Ripple Surface\n1. Call `form = TryGetREFRParent(form)` in `Cmd_CloneForm_Execute` (`OBSE/Commands_Inventory.cpp:3150`) and reject `TESObjectREFR`/`Actor` form types in `CloneForm` (`383`) before `AddCreatedBaseObject`.\n2. Guard `GetObjectReference()` (`5108`), `pLinked` (`5134`), `pNode` (`5150`), and `Get3D()` (`5163-5166`) against `nullptr` in `TESObjectREFR::Copy`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

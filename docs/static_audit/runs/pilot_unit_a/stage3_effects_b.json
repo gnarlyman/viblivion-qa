@@ -1,0 +1,63 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-effects-04",
+      "merged_leads": [
+        "AU-1C-1c-L04"
+      ],
+      "rule": "PB-001",
+      "primary": "src/Oblivion/Magic/TelekinesisEffect.h:71, src/Oblivion/Magic/TelekinesisEffect.cpp:39-45,72-77,126-139,170-179,223",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "phase_a_defense": "Zero IncRefCount/DecRefCount or ~TelekinesisEffect; ~TESObjectREFR clears InterfaceManager::pTelekinesisRef but never TelekinesisEffect::pRef; Finish() does not clear pRef; SaveGame/Update read raw pRef.",
+      "guard_heap_mode": "`--guard-heap 1` (page heap) required for immediate `0xC0000005` AV on freed-memory READ (`((TESForm*)this->pRef)->GetFormID()`).",
+      "domain_classification": "Game Issue \u2014 Vanilla decompilation / Raw pointer lifetime UAF in `TelekinesisEffect::SaveGame` & `Update`",
+      "witness": [
+        "T0: Launch `Oblivion64.exe --guard-heap 1`, add Telekinesis spell, drop non-persistent ref `R`.",
+        "T1: Cast Telekinesis on `R` (`Start:42` stores raw `pRef = R`).",
+        "T2: Destroy `R` while `TelekinesisEffect` remains on `ActiveEffectList` (`~TESObjectREFR` clears `InterfaceManager::pTelekinesisRef` only).",
+        "T3: Run `save tele_uaf` (or step into `Update:223`) before effect prune.",
+        "T4: `TelekinesisEffect::SaveGame:131` reads freed `pRef->GetFormID()` -> `0xC0000005`."
+      ],
+      "fix_sketch": "Clear `TelekinesisEffect::pRef` on `~TESObjectREFR`/`ReferDestructorNullOut` and set `pRef = nullptr` in `Finish()`, or switch to `NiPointer`/FormID."
+    },
+    {
+      "packet_id": "PKT-effects-05",
+      "merged_leads": [
+        "AU-1C-1c-L05"
+      ],
+      "rule": "PB-003",
+      "primary": "src/Oblivion/Magic/MagicModelHitEffect.cpp:121-186",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "guard_heap_mode": "`--guard-heap 1` faults immediately with `0xC0000005` AV on the heap OOB read in `ModelMap::GetAt` when `isize >= 257`, `(isize & 0xFF) != 0`, and the payload contains no `0x00` byte (`--guard-heap 2` logs deterministic `pfileName` / `buffer` heap leaks in `GuardHeap.log`).",
+      "domain_classification": "Game Issue \u2014 Vanilla decompilation / Save-Load type confusion, heap OOB read, and memory leak (`MagicModelHitEffect`)",
+      "witness": [
+        "T0: Launch `Oblivion64.exe --guard-heap 1` and load a save containing a `MagicModelHitEffect` temp effect in `ProcessLists` whose target reference is unattached or missing (`bvalid == false`) and whose serialized controller state has `isize >= 257` with `(isize & 0xFF) != 0` and non-zero payload bytes.",
+        "T1: `ProcessLists::LoadGame` invokes `MagicModelHitEffect::LoadGame()`, which sets `bvalid = false`, allocates `pfileName`, sets `bOwnPath = 1`, and calls `LoadGame(0, pTarget)`, writing the unterminated `isize + 2` binary allocation into `this->pFilename`.",
+        "T2: `MagicModelHitEffect::LoadGame()` skips `FinishInitLoadGame`, leaks `pfileName`, and returns `false`.",
+        "T3: `ProcessLists::LoadGame` executes `delete ptempeffect` -> `~MagicModelHitEffect()` sees `pFilename && *pFilename` and passes `pFilename` to `ModelLoader::ReleaseModel` -> `ModelMap::GetAt` scans past the `isize + 2` heap buffer (`0xC0000005` read AV under `--guard-heap 1`)."
+      ],
+      "fix_sketch": "Separate the temporary serialized controller blob pointer from `const char* pFilename`, free `pfileName` and controller buffer on `!bvalid`, and align `GetSaveSize()` with `UInt8` `clength` in `SaveGame()`."
+    },
+    {
+      "packet_id": "PKT-effects-06",
+      "merged_leads": [
+        "AU-1C-1c-L06"
+      ],
+      "rule": "PB-004",
+      "primary": "src/Oblivion/Magic/MagicShaderHitEffect.cpp:202-211,288-289,341-342",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "guard_heap_mode": "Stack buffer overflow in `char path[260]` triggers immediate `/GS` security cookie fast-fail (`0xC0000409` `STATUS_STACK_BUFFER_OVERRUN`) under normal `Oblivion64.exe` without `--guard-heap`.",
+      "domain_classification": "Game Issue \u2014 Stack buffer overflow & unbounded `_alloca` on plugin subrecord (`MagicShaderHitEffect` / `TESTexture::LoadTextureChunk`)",
+      "witness": [
+        "T0: Place a minimal `.esp` in `Data\\` defining or overriding an `EFSH` record whose `ICON` or `ICO2` subrecord contains a NUL-terminated relative path of 255 characters.",
+        "T1: Launch `Oblivion64.exe` with that `.esp` enabled.",
+        "T2: Run `player.pms <EFSH_FormID_or_EditorID>` (or cast a spell using that effect shader).",
+        "T3: `sprintf(path, \"%s\\\\%s\", \"Textures\", name)` writes 265 bytes into `char path[260]`, crashing with `0xC0000409`."
+      ],
+      "fix_sketch": "Replace all four `sprintf` calls in `MagicShaderHitEffect::Init` and `~MagicShaderHitEffect` with `snprintf`, and harden `TESTexture::LoadTextureChunk` to heap-allocate/cap and explicitly NUL-terminate."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+== 2006-04-20 03:48:32  Slow clock in game seconds  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\clock60.txt)
+   Slow clock in game seconds: 17 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\clock60.txt
+   Recovery save: .\Saves\Repro_000016C8_627DBF10\Restore.ess (load "Repro_000016C8_627DBF10\Restore")
+   fixed step 1/60 s
+   $start = 20.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.0000
+   FAIL  (GameHour - $start) * 3600 = 0.0000  (expected == 0.2 +- 0.02)
+   $second = 20.0000  (GameHour)
+   (GameHour - $second) * 3600 = 1.6479
+   FAIL  (GameHour - $second) * 3600 = 1.6479  (expected == 2 +- 0.05)
+   $third = 20.0005  (GameHour)
+   (GameHour - $third) * 3600 = 60.1502
+   PASS  (GameHour - $third) * 3600 = 60.1502  (expected == 60 +- 0.3)
+   Slow clock in game seconds: FAIL (1 passed, 2 failed, 0 errors)
+

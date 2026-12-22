@@ -5,7 +5,7 @@
 | **ID** | `G-84` |
 | **Domain** | Game Issue (Decompilation mismatch) / Rendering / Shader |
 | **Category / Title** | `SetLight3x`/`SetLight1x2x` Point-Light Black-Out Tests `fShadowLODDimmer > 1.0` Instead of Retail's `afScale < 1.0` |
-| **Status** | **FORK PR OPEN — [`gnarlyman/viblivion#25`](https://github.com/gnarlyman/viblivion/pull/25) (`058436c`, 2026-12-16). Not player-visible without a mod.** |
+| **Status** | **Merged** [#123](https://github.com/new-coke/viblivion/pull/123) (`baf50ca`). Darkened objects now lose point lighting when `afScale < 1`, matching Retail. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

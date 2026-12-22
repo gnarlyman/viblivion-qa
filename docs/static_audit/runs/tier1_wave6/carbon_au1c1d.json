@@ -1,0 +1,303 @@
+{
+  "batch": "au1c1d",
+  "conversation_id": "51ec9e52-1c68-47c4-9629-b87806c854c0",
+  "results": [
+    {
+      "packet_id": "PKT-au1c1d-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Precondition defense (FP-004): EXTRA_TRESPASS_PACKAGE is only ever attached to Actor instances (ACHR 0x32 / ACRE 0x33 via HighProcess.cpp:11069-11070 or ExtraDataList::LoadGame under CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE), and 100% of reachable ExtraDataList::CopyList / AddExtraCopy callers in Oblivion64.exe operate exclusively on inventory items, cells, base forms, or non-actor TESObjectREFR (0x31) objects.",
+          "2. Lifecycle/Ordering defense: Locally, ExtraTresPassPackage::~ExtraTresPassPackage (ExtraDataObjects.cpp:920-930) and RemoveTrespassPackage (ExtraDataList.cpp:3269-3281) unconditionally delete pPack without NullOutActorsPackage scrubbing sibling ExtraTresPassPackage nodes.",
+          "3. ABI/Cast defense: The (DialoguePackage*) cast in DeleteForm (ExtraDataObjects.cpp:926) is benign single-inheritance TESForm* upcasting."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Caller defense UPHELD (FP-004 -> DORMANT_BY_CALLERS): While ExtraDataList::AddExtraCopy (src/TESShared/ExtraDataList.cpp:1394-1396) shallow-copies an exclusively owned TrespassPackage*, exhaustive transitive caller closure proves no reachable runtime path in Oblivion64.exe ever passes an Actor's ExtraDataList to CopyList/AddExtraCopy: (1) OBSE Cmd_CloneForm_Execute -> CloneForm (src/OBSE/Commands_Inventory.cpp:380-392, 3142-3159) calls TESDataHandler::CreateFormOfType (src/TESShared/TESDataHandler.cpp:2057-2243), which handles case 0x31 (TESObjectREFR) only and has no case 0x32 (ACHR) or case 0x33 (ACRE), returning nullptr for all Actors; (2) TESForm::CreateDuplicateForm has 0 runtime callers in Oblivion64.exe; (3) TESObjectREFR::SetExtra (TESObjectREFR.cpp:923) is called solely on inventory-item ExtraDataLists at src/TESShared/InventoryChanges.cpp:2375; (4) TESObjectREFR::Copy (:5088) is otherwise reached only for base inventory objects (InventoryChanges.cpp:1964, 2022) and TESActorBase* (TESScriptFunctions.cpp:8490); and (5) all direct CopyList callers (OBSE/InventoryReference.cpp:214-474, InventoryChanges.cpp:6019, TESObjectCELL.cpp:1122, RechargeMenu.cpp:338, RepairMenu.cpp:600) copy item or cell ExtraDataLists that never carry EXTRA_TRESPASS_PACKAGE."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/ExtraDataList.cpp",
+        "lines": "1394-1396",
+        "symbol": "ExtraDataList::AddExtraCopy",
+        "rule_id": "PB-001",
+        "hazard": "case EXTRA_TRESPASS_PACKAGE shallow-copies raw owning TrespassPackage* pPack via SetTrespassPackageExtra(((ExtraTresPassPackage*)apCopy)->pPack), which would cause UAF and double-free in ~ExtraTresPassPackage (ExtraDataObjects.cpp:920-930) / RemoveTrespassPackage (ExtraDataList.cpp:3269-3281) if two ExtraDataLists ever shared it.",
+        "protecting_callers": [
+          "src/TESShared/TESDataHandler.cpp:2057-2243 (TESDataHandler::CreateFormOfType returns nullptr for Actor form types 0x32 ACHR and 0x33 ACRE, blocking OBSE CloneForm at src/OBSE/Commands_Inventory.cpp:380-392, 3142-3159 from calling TESObjectREFR::Copy on Actors)",
+          "src/TESShared/TESForm.cpp:1515-1531 (TESForm::CreateDuplicateForm and overrides have 0 runtime callers in Oblivion64.exe)",
+          "src/TESShared/InventoryChanges.cpp:1964, 2022, 2375, 6019 & src/OBSE/InventoryReference.cpp:214, 215, 231, 243, 409, 451, 474 & src/Oblivion/Interface/Menus/RechargeMenu.cpp:338 & RepairMenu.cpp:600 (copy inventory-item ExtraDataLists only, never Actor::m_Extra)",
+          "src/TESShared/TESScriptFunctions.cpp:8490 (CreateFullActorCopy copies TESActorBase*, not Actor*)",
+          "src/TESShared/TESObjectCELL.cpp:1122 (copies TESObjectCELL ExtraDataList only)"
+        ],
+        "arming_condition": "Any future OBSE command, CreateFormOfType extension for 0x32/0x33, or engine path invoking ExtraDataList::CopyList / AddExtraCopy / TESObjectREFR::Copy on a live Actor reference (or attaching EXTRA_TRESPASS_PACKAGE to a non-actor 0x31 TESObjectREFR)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1c1d-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps MenuTopic::~MenuTopic unlinks itself from pSpeaker's ExtraInfoGeneralTopic when deleted on MenuTopic.cpp:466, or MenuTopicManager::ClearTopicList deletes general topics anyway so ExtraInfoGeneralTopic is non-owning.",
+          "2. Caller/Precondition defense (FP-004): Perhaps MenuTopic::FirstResponse() can never return false after GetMatchingInfo() returns a non-null TESTopicInfo* on Rumors topic 0xD7.",
+          "3. Deduplication defense: Check overlap against G-154..G-175, S-2..S-5, S-15, and open PR #144."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense refuted: MenuTopic::~MenuTopic (src/Oblivion/Dialogue/MenuTopic.cpp:48-59) holds no back-pointer to ExtraDataList and does not clear ExtraInfoGeneralTopic; MenuTopicManager::ClearTopicList (:261-262) skips delete when bGeneralTopic == true specifically because ExtraInfoGeneralTopic::~ExtraInfoGeneralTopic (src/TESShared/ExtraDataObjects.cpp:208-217) is the sole owner. 2. Precondition defense refuted: MenuTopicManager::FillTopicList (MenuTopic.cpp:461-466) stores pMenuTopic via SetInfoGeneralTopic(pMenuTopic) BEFORE testing pMenuTopic->FirstResponse() on line 463; any matching non-SayOnce 0xD7 TESTopicInfo with zero/empty responses causes FirstResponse() (:223-227) to return false and line 466 to execute delete pMenuTopic immediately while ExtraInfoGeneralTopic::pInfoGen retains the freed pointer (ExtraDataList::GetInfoGeneralTopic at ExtraDataList.cpp:6166 even checks GetResponseListEmpty(), confirming empty-response MenuTopics are expected by callers). 3. Deduplication refuted: Not covered by G-154..G-175 or S-2..S-15; PR #144 touches ExtraDataList.cpp save fixes, not MenuTopic.cpp:461-466."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MenuTopicManager::FillTopicList stores Rumors MenuTopic* in ExtraInfoGeneralTopic then immediately deletes it when FirstResponse() is false",
+        "domain_classification": "Game Issue (viblivion) / UI / Menu / Input",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Dialogue/MenuTopic.cpp:445-456): For Rumors topic 0xD7 on an NPC without existing ExtraInfoGeneralTopic (!bGreeting && !pactor->HasNoRumors()), GetMatchingInfo returns a non-SayOnce TESTopicInfo* with zero/empty responses, setting bStore = true and bAdd = true.",
+          "T1 (src/Oblivion/Dialogue/MenuTopic.cpp:459-460, 92-96): pMenuTopic = new MenuTopic(...) constructs a MenuTopic with bGeneralTopic = true and empty lResponses.",
+          "T2 (src/Oblivion/Dialogue/MenuTopic.cpp:461-462 & src/TESShared/ExtraDataList.cpp:6148-6155): SetInfoGeneralTopic(pMenuTopic) attaches ExtraInfoGeneralTopic(pMenuTopic) to pSpeaker->m_Extra.",
+          "T3 (src/Oblivion/Dialogue/MenuTopic.cpp:463-466 & 223-227): pMenuTopic->FirstResponse() returns false (lResponses.m_item == 0), falling into else if (pMenuTopic) delete pMenuTopic; freeing pMenuTopic while pSpeaker's ExtraInfoGeneralTopic::pInfoGen still points to it.",
+          "T4 (src/TESShared/ExtraDataList.cpp:701, 1173, 6166 & src/TESShared/ExtraDataObjects.cpp:210-216): Subsequent save (pInfoGen->GetSaveSize() / SaveGame()), dialogue reopen (pItem->GetResponseListEmpty()), or Revert/actor destruction (~ExtraInfoGeneralTopic writing pInfoGen->bGeneralTopic = false and double-deleting owned) faults with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp adding one high-priority non-SayOnce INFO record under Topic 0x000000D7 (INFOGENERAL / Rumors) with zero NAM1/TRDT response subrecords (or empty response text)",
+          "standalone_repro_steps": [
+            "Load minimal empty-rumor .esp in Oblivion64.exe under --guard-heap 1.",
+            "Start or load any game next to a rumor-capable NPC (e.g. coc ICWaterfront and activate a citizen to open DialogueMenu, triggering MenuTopicManager::FillTopicList on topic 0x000000D7).",
+            "Exit dialogue and open console (`~`), then execute `save s_rumor_uaf` (or re-activate the same NPC to reopen dialogue)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 reading freed MenuTopic page inside ExtraDataList::GetSaveSize (ExtraDataList.cpp:701), ExtraDataList::GetInfoGeneralTopic (ExtraDataList.cpp:6166), or ExtraInfoGeneralTopic::~ExtraInfoGeneralTopic (ExtraDataObjects.cpp:210).",
+          "falsifying_oracle": "MenuTopic::MenuTopic synthesizes a non-null DialogueResponse for 0-subrecord/empty INFO records so FirstResponse() returns true (or SetInfoGeneralTopic is skipped/cleared), resulting in 0 crashes across dialogue reopen, save, and Revert/load."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::SetInfoGeneralTopic",
+            "reason": "Lines 6153-6154 overwrite pextra->pInfoGen = apItem without deleting the prior owned MenuTopic* (and without removing the extra if apItem == nullptr)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataObjects.cpp:ExtraInfoGeneralTopic::~ExtraInfoGeneralTopic",
+            "reason": "Line 210 dereferences pInfoGen->bGeneralTopic = false before checking if (owned) on line 212."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::LoadGame",
+            "reason": "Lines 4734-4747 load EXTRA_INFO_GENERAL_TOPIC and call SetInfoGeneralTopic; verify symmetric cleanup if EXTRA_INFO_GENERAL_TOPIC already exists on the target ExtraDataList."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `MenuTopicManager::FillTopicList` Stores Rumors `MenuTopic*` in `ExtraInfoGeneralTopic` Then Immediately Frees It\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `UI / Menu / Input` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ExtraInfoGeneralTopic::pInfoGen` is the sole owner of a speaker's cached Rumors (`0x000000D7`) `MenuTopic*`. In `MenuTopicManager::FillTopicList` (`src/Oblivion/Dialogue/MenuTopic.cpp:458-466`), `SetInfoGeneralTopic(pMenuTopic)` attaches `pMenuTopic` to `pSpeaker->m_Extra` **before** checking `pMenuTopic->FirstResponse()`. When a matching non-`SayOnce` Rumors `TESTopicInfo` yields an empty `lResponses` list (`FirstResponse() == false`), line 466 immediately executes `delete pMenuTopic`, leaving `ExtraInfoGeneralTopic::pInfoGen` dangling on `pSpeaker`.\n\n## Chronological Witness (`T0..T4`)\n- **T0** (`src/Oblivion/Dialogue/MenuTopic.cpp:445-456`): Rumors topic `0xD7` matches a non-`SayOnce` `TESTopicInfo*` with empty responses (`bStore = true`, `bAdd = true`).\n- **T1** (`src/Oblivion/Dialogue/MenuTopic.cpp:459-460`): `pMenuTopic = new MenuTopic(...)` allocates `MenuTopic` with `bGeneralTopic = true` and `lResponses.m_item == 0`.\n- **T2** (`src/Oblivion/Dialogue/MenuTopic.cpp:461-462`): `SetInfoGeneralTopic(pMenuTopic)` stores `pMenuTopic` in `pSpeaker`'s `ExtraInfoGeneralTopic`.\n- **T3** (`src/Oblivion/Dialogue/MenuTopic.cpp:463-466`): `pMenuTopic->FirstResponse()` returns `false`; line 466 executes `delete pMenuTopic` without removing `EXTRA_INFO_GENERAL_TOPIC`.\n- **T4** (`src/TESShared/ExtraDataList.cpp:701, 1173, 6166`, `src/TESShared/ExtraDataObjects.cpp:210-216`): Saving, reopening dialogue with `pSpeaker`, or tearing down `ExtraInfoGeneralTopic` reads/writes/double-frees the unmapped `MenuTopic` allocation (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` defining a matching non-`SayOnce` `INFO` under `0x000000D7` with zero response subrecords.\n- **Steps:** Launch `Oblivion64.exe`, talk to any rumor-capable NPC once, close dialogue, and run `save s_rumor_uaf` (or talk to the NPC a second time).\n- **Oracle:** Confirm `0xC0000005` AV at `ExtraDataList.cpp:701` / `:6166` / `ExtraDataObjects.cpp:210`; falsified if `FirstResponse()` cannot return `false` and `save` + dialogue reopen + `load` succeed cleanly.\n\n## Proposed Fix & Ripple Surface\n- Only call `SetInfoGeneralTopic(pMenuTopic)` inside the `if (bAdd && pMenuTopic->FirstResponse() && !lTopics.IsInList(pMenuTopic))` branch after ownership transfer is confirmed.\n- Fix `ExtraDataList::SetInfoGeneralTopic` (`ExtraDataList.cpp:6148-6155`) to delete any displaced `pextra->pInfoGen` (or remove the extra when `apItem == nullptr`), and guard `if (owned)` before `owned->bGeneralTopic = false` in `~ExtraInfoGeneralTopic` (`ExtraDataObjects.cpp:210`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1c1d-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Precondition defense (FP-004): In vanilla .esm/.esp files without OBSE commands, ExtraTravelHorse::pHorse is loaded from XHRS subrecords pointing to persistent plugin horse references that live until TESDataHandler::ClearData().",
+          "2. Lifecycle/Ordering defense: Perhaps Actor::~Actor -> ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3604-3605) clears ExtraTravelHorse::pHorse when calling pactor->SetHorse(0).",
+          "3. Deduplication defense: Check overlap against G-154..G-175, S-2..S-5, S-15, and open PR #71."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Precondition defense refuted: Native x64 OBSE is built directly into Oblivion64.exe (PB-011), and Cmd_SetTravelHorse_Execute (src/OBSE/Commands_MiscReference.cpp:95-119) is directly callable from console/scripts, accepting any TESObjectREFR* (including 0xFFxxxxxx summoned/PlaceAtMe actors or non-actor temp refs, and even NULL via a zeroed ref variable) without checking IsHorse() or persistence. 2. Lifecycle defense refuted: ProcessLists::ReferDestructorNullOut (src/Oblivion/AI/ProcessLists.cpp:3604-3605) only calls Character::SetHorse(0) (src/Oblivion/AI/Character.cpp:624-629), which zeroes Character::pHorseRider and never scrubs ExtraTravelHorse::pHorse; TESObjectREFR::~TESObjectREFR (src/TESShared/TESObjectREFR.cpp:3208-3260) also never scrubs EXTRA_TRAVELHORSE. Furthermore, Cmd_SetTravelHorse_Execute (:108, :113) stores NULL directly instead of calling ExtraDataList::SetTravelHorse(0), arming an immediate null dereference at Commands_MiscReference.cpp:91 and :108. 3. Deduplication refuted: Distinct from G-154..G-175 and S-2..S-15; PR #71 touches Commands_MiscReference.cpp only for plugin limits."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unscrubbed ExtraTravelHorse::pHorse UAF after dynamic horse/ref teardown and unchecked null dereference in OBSE GetTravelHorse/SetTravelHorse",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/Commands_MiscReference.cpp:101-116): Console/script executes `<npcRef>.SetTravelHorse <tempOrSummonedRef>`, allocating ExtraTravelHorse with raw pointer `xHorse->pHorse = objectRef` on persistent NPC `npcRef` (or storing `xHorse->pHorse = NULL` when passed a null script ref variable, bypassing ExtraDataList::SetTravelHorse).",
+          "T1 (src/Oblivion/AI/Actor.cpp:11069 & src/Oblivion/AI/ProcessLists.cpp:3604-3605 & src/Oblivion/AI/Character.cpp:624-629): `objectRef` is destroyed (e.g. summoned creature expires/dispels or `0xFFxxxxxx` temp ref is purged by `pcb` / `UnLoadAllTempData`); `ReferDestructorNullOut` calls `SetHorse(0)` which clears only `Character::pHorseRider`, leaving `ExtraTravelHorse::pHorse` dangling.",
+          "T2 (src/OBSE/Commands_MiscReference.cpp:91, 108 & src/Oblivion/AI/LowProcess.cpp:2281 & src/Oblivion/AI/FleePackage.cpp:404): Subsequent `<npcRef>.GetTravelHorse`, `<npcRef>.SetTravelHorse`, or NPC AI tick (`ptravelhorse->IsActor()` / `dynamic_cast<Actor*>(ptravelhorse)`) dereferences the freed (or null) `pHorse` pointer, faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 and start/load a game near any persistent NPC `<npcRef>` (e.g. coc TestingHall or ICMarketDistrict).",
+            "Summon a temporary creature (e.g. `player.addspell 000A9828` Summon Scamp and cast it, or spawn a non-persistent `0xFFxxxxxx` temp object via `player.placeatme 00033568 1`) and note its `0xFFxxxxxx` RefID `<dynRef>`.",
+            "In console, execute `<npcRef>.SetTravelHorse <dynRef>` and verify `<npcRef>.GetTravelHorse` succeeds while `<dynRef>` is alive.",
+            "Destroy `<dynRef>` (wait for summon expiry / `player.DispelAllSpells` for a summon, or `coc AnvilBay` + `pcb` to purge the unloaded temp ref), then execute `<npcRef>.GetTravelHorse` in console."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at Cmd_GetTravelHorse_Execute (src/OBSE/Commands_MiscReference.cpp:91) reading `xHorse->pHorse->GetFormID()` from the unmapped page (or in LowProcess.cpp:2281 / FleePackage.cpp:404 on NPC AI update).",
+          "falsifying_oracle": "Teardown scrubs or removes EXTRA_TRAVELHORSE on `<npcRef>` before `<dynRef>` is freed so `<npcRef>.GetTravelHorse` returns 0 with zero access violations."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::SetTravelHorse",
+            "reason": "Lines 5671-5687 already remove EXTRA_TRAVELHORSE when apRef == 0; Cmd_SetTravelHorse_Execute should delegate to SetTravelHorse and guard xHorse->pHorse != nullptr before GetFormID()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+            "reason": "Lines 3604-3605 scrub Character::pHorseRider via SetHorse(0) but omit scrubbing pactor->GetExtra()->SetTravelHorse(0) when pactor->GetTravelHorse() == apActor (including processless/unlinked actors)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::~TESObjectREFR",
+            "reason": "If Cmd_SetTravelHorse_Execute permits non-actor TESObjectREFR* targets without SetTargeted(true), ~TESObjectREFR (:3240) skips ReferDestructorNullOut unless Cmd_SetTravelHorse_Execute enforces IsActor()/IsHorse() or calls SetTargeted(true)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unscrubbed `ExtraTravelHorse::pHorse` UAF on Dynamic Horse/Ref Teardown & Null Deref in OBSE `GetTravelHorse`/`SetTravelHorse`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-001`, `PB-011` (`RAW_PTR_LIFETIME`, `OBSE_RUNTIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ExtraTravelHorse::pHorse` (`src/TESShared/ExtraDataObjects.h:1339`) stores a raw, non-refcounted `TESObjectREFR*`. Built-in x64 OBSE `Cmd_SetTravelHorse_Execute` (`src/OBSE/Commands_MiscReference.cpp:95-119`) writes any `TESObjectREFR*` (including `0xFFxxxxxx` summoned/temp references or `NULL`) directly into `xHorse->pHorse` without calling `ExtraDataList::SetTravelHorse` or validating `IsHorse()`. Neither `ProcessLists::ReferDestructorNullOut` (`src/Oblivion/AI/ProcessLists.cpp:3604-3605`, which only clears `Character::pHorseRider` via `SetHorse(0)`) nor `TESObjectREFR::~TESObjectREFR` ever scrubs `EXTRA_TRAVELHORSE`, leaving `pHorse` dangling once a `0xFFxxxxxx` reference is freed\u2014and `Cmd_GetTravelHorse_Execute` (`:91`) / `Cmd_SetTravelHorse_Execute` (`:108`) unconditionally dereference `xHorse->pHorse->GetFormID()` without a null check.\n\n## Chronological Witness (`T0..T2`)\n- **T0** (`src/OBSE/Commands_MiscReference.cpp:105-116`): `<npcRef>.SetTravelHorse <dynRef>` stores raw `0xFFxxxxxx` `TESObjectREFR*` (or `NULL` via a null script `ref` var) in `ExtraTravelHorse::pHorse`.\n- **T1** (`src/Oblivion/AI/Actor.cpp:11069`, `src/Oblivion/AI/ProcessLists.cpp:3604-3605`): `<dynRef>` is freed on summon expiry or `pcb` / `UnLoadAllTempData`; `ReferDestructorNullOut` leaves `ExtraTravelHorse::pHorse` pointing to freed memory.\n- **T2** (`src/OBSE/Commands_MiscReference.cpp:91, 108`, `src/Oblivion/AI/LowProcess.cpp:2281`, `src/Oblivion/AI/FleePackage.cpp:404`): `GetTravelHorse`, `SetTravelHorse`, or NPC AI horse checks dereference freed/null `pHorse` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1`, zero mods (`NONE`).\n- **Steps:** Summon a creature (or `placeatme` a temp item `<dynRef>`), run `<npcRef>.SetTravelHorse <dynRef>` on a persistent NPC, let the summon expire (or `coc` away + `pcb`), and run `<npcRef>.GetTravelHorse`.\n- **Oracle:** Confirm `0xC0000005` AV at `Commands_MiscReference.cpp:91` (or `LowProcess.cpp:2281`); falsified if `EXTRA_TRAVELHORSE` is scrubbed prior to free.\n\n## Proposed Fix & Ripple Surface\n- Guard `xHorse->pHorse` for non-null before `GetFormID()` in `Cmd_GetTravelHorse_Execute` / `Cmd_SetTravelHorse_Execute`, validate horse/actor target (or mark `SetTargeted(true)`), and delegate mutations to `ExtraDataList::SetTravelHorse` so `NULL` removes `EXTRA_TRAVELHORSE`.\n- Scrub `ExtraTravelHorse` (`if (pactor->GetTravelHorse() == apActor) pactor->GetExtra()->SetTravelHorse(0);`) during reference destruction."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1c1d-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps TESObjectREFR::Activate clears ExtraAction::pActionRef after RunScript() returns, or ExtraDataList::Revert / cell detach clears EXTRA_ACTION, or TESObjectREFR::~TESObjectREFR / ReferDestructorNullOut scrubs ExtraAction::pActionRef when the activator reference is deleted.",
+          "2. Caller/Precondition defense (FP-004): Perhaps only persistent references (like pPlayer) can ever become apActionRef in TESObjectREFR::Activate or ptriggeredRef in TESTrapListener.",
+          "3. Deduplication defense: Check overlap against G-154..G-175, S-2..S-5, S-15, and open PR #144."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense refuted: TESObjectREFR::Activate (src/TESShared/TESObjectREFR.cpp:7804-7812) calls m_Extra.SetActionRef(apActionRef), runs RunScript(), and immediately returns g_bActivateResult without clearing pActionRef; TESTrapListener (src/TESShared/Havok/TESTrapListener.cpp:608-611) likewise calls QReference()->SetActionRef(ptriggeredRef) and never clears it. Neither TESObjectREFR::~TESObjectREFR (:3208-3248) nor ProcessLists::ReferDestructorNullOut scrubs EXTRA_ACTION on any reference, and persistent/loaded references retain m_Extra across summon expiry and pcb. 2. Precondition defense refuted: Any 0xFFxxxxxx summoned creature, PlaceAtMe actor, or dropped temporary object colliding with a Havok trap triggers TESTrapListener.cpp:610 (and any script/console Activate(activatorRef, 1) hits TESObjectREFR.cpp:7805). 3. Deduplication refuted: Distinct from G-154..G-175 and S-2..S-15; PR #144 does not touch ExtraAction::pActionRef."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ExtraAction::pActionRef persists after Activate / TESTrapListener and is never scrubbed on reference destruction, causing UAF in GetActionRef and Activate",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESObjectREFR.cpp:7804-7805 or src/TESShared/Havok/TESTrapListener.cpp:608-611): A temporary `0xFFxxxxxx` actor/object `A` (e.g. a summoned creature or dropped/spawned temp ref) activates a scripted object `T` with RunOnActivateBlock=1 or overlaps a Havok trap `T`, storing raw pointer `ExtraAction::pActionRef = A` on `T->m_Extra`.",
+          "T1 (src/TESShared/TESObjectREFR.cpp:7812): `RunScript()` finishes and `Activate` returns without clearing `pActionRef` (or `TESTrapListener` exits leaving `pActionRef == A`).",
+          "T2 (src/TESShared/TESObjectREFR.cpp:3208-3248 & src/Oblivion/AI/Actor.cpp:11069): `A` expires (summon duration ends) or is purged via `pcb` / `UnLoadAllTempData`; `~Actor` and `~TESObjectREFR` destroy `A` without scrubbing `T->m_Extra`'s `ExtraAction::pActionRef`.",
+          "T3 (src/TESShared/TESScriptFunctions.cpp:3416-3418 or 470): `T`'s `GameMode` script or console `<T>.GetActionRef` (or `<T>.Activate` using default action ref) dereferences freed `apRefObject->GetActionRef()->GetFormID()`, faulting immediately with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 and enter a cell with a vanilla Havok pressure-plate trap or scripted switch/gate `<T>` whose OnActivate block does not recursively default-activate itself (e.g. Vilverin floor plate `00008EC5` via `coc Vilverin01`).",
+            "Summon a creature `<A>` onto trap `<T>` (or spawn temp ref `<A>` and run `<T>.Activate <A> 1` in console) and run `<T>.GetActionRef` to confirm `GetActionRef >> (ff......)` is cached on `<T>`.",
+            "Wait for summoned creature `<A>` to expire (or run `player.DispelAllSpells`, or for a non-persistent temp ref `coc TestingHall` + `pcb`) so `<A>` is deleted.",
+            "Execute `<T>.GetActionRef` in console (or let `<T>`'s script execute `GetActionRef`)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at Script::GetActionRefFunction (src/TESShared/TESScriptFunctions.cpp:3418) reading `GetFormID()` from the freed `TESObjectREFR` page.",
+          "falsifying_oracle": "`ExtraAction::pActionRef` is observed nulled on `<T>` after `Activate` returns or upon `<A>`'s destruction so `<T>.GetActionRef` prints `(00000000)` with zero crashes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:Script::ActivateFunction",
+            "reason": "Line 470 fetches `pTargRef = apRefObject->GetActionRef()` and passes the same dangling pointer directly into `TESObjectREFR::Activate`."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::SetOriginalReferenceExtra",
+            "reason": "Lines 4810-4816 omit `else` after `if (pExtra) pExtra->pReference = apRef;`, unconditionally calling `AddExtra(new ExtraOriginalReference(apRef))` and appending duplicate `EXTRA_ORIGINALREFERENCE` nodes."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::~TESObjectREFR",
+            "reason": "Lines 3208-3248 scrub enable-state parents, item droppers, crime lists, and `ReferDestructorNullOut`, but have no registry or FormID validation for `ExtraAction::pActionRef` written by `TESObjectREFR::Activate` (:7805) and `TESTrapListener` (TESTrapListener.cpp:610)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unscrubbed `ExtraAction::pActionRef` Dangles After Activator/Trap-Trigger Teardown (`GetActionRef` / `Activate` UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ExtraAction::pActionRef` (`src/TESShared/ExtraDataObjects.h:20`) caches a raw, non-refcounted `TESObjectREFR*` whenever a reference activates a scripted object (`TESObjectREFR::Activate`, `src/TESShared/TESObjectREFR.cpp:7805`) or triggers a Havok trap (`TESTrapListener`, `src/TESShared/Havok/TESTrapListener.cpp:610`). `SetActionRef(0)` is never called after `RunScript()` or overlap exit, and no destructor sink (`~TESObjectREFR`, `~Actor`, `ReferDestructorNullOut`) scrubs `ExtraAction::pActionRef`. When a `0xFFxxxxxx` summoned creature or temporary reference triggers a trap/scripted activator and is subsequently freed (summon expiry or `pcb`), `pActionRef` dangles permanently on the target reference.\n\n## Chronological Witness (`T0..T3`)\n- **T0** (`src/TESShared/TESObjectREFR.cpp:7804-7805`, `src/TESShared/Havok/TESTrapListener.cpp:608-611`): Dynamic `0xFFxxxxxx` ref `A` triggers trap or scripted activator `T`, setting `T`'s `ExtraAction::pActionRef = A`.\n- **T1** (`src/TESShared/TESObjectREFR.cpp:7812`): `Activate` / `TESTrapListener` returns leaving `pActionRef == A`.\n- **T2** (`src/TESShared/TESObjectREFR.cpp:3208-3248`): `A` expires or is purged by `pcb`; `~TESObjectREFR` frees `A` without clearing `T`'s `ExtraAction::pActionRef`.\n- **T3** (`src/TESShared/TESScriptFunctions.cpp:3418, 470`): `GetActionRef` or `Activate` on `T` dereferences freed `A` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1`, zero mods (`NONE`).\n- **Steps:** `coc Vilverin01`, summon a creature `<A>` onto pressure plate `<T>` (or run `<T>.Activate <A> 1` on a non-self-activating scripted object), verify `<T>.GetActionRef` prints `<A>`, let the summon expire, and run `<T>.GetActionRef`.\n- **Oracle:** Confirm `0xC0000005` AV at `Script::GetActionRefFunction` (`TESScriptFunctions.cpp:3418`); falsified if `pActionRef` is cleared before `T3`.\n\n## Proposed Fix & Ripple Surface\n- Track `ExtraAction` holders (or store/validate `FormID` via `TESForm::GetFormByNumericID` in `ExtraAction`, or scrub active `ExtraAction::pActionRef` holders during `~TESObjectREFR`), ensuring both `GetActionRefFunction` (`:3418`) and `ActivateFunction` (`:470`) cannot dereference a freed `TESObjectREFR*`.\n- Audit sibling `ExtraDataList::SetOriginalReferenceExtra` (`ExtraDataList.cpp:4810-4816`) for missing `else` duplicate-node insertion."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1c1d-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps every actor holding ExtraPackage::pTarg or ExtraFollower::pActorlist is guaranteed to remain in ProcessLists 0..4 with a non-null pCurrentProcess whenever a target/follower reference is destroyed, and ExtraDataList::SaveGame filters out disabled/processless actors.",
+          "2. Caller/Precondition defense (FP-004): Perhaps pPlayer never receives EXTRA_PACKAGE, and every non-actor TESObjectREFR stored in ExtraPackage::pTarg always has FORM_Targeted (GetTargeted() == true) set before insertion.",
+          "3. Deduplication defense: Check whether G-156 / fork PR #41 already covers ReferDestructorNullOut."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense refuted: ProcessLists::ReferDestructorNullOut (src/Oblivion/AI/ProcessLists.cpp:3511-3600) scans only process lists 0..4 and executes `if (!pproc) continue;` on lines 3541 and 3547 BEFORE scrubbing `ExtraPackage::pTarg` (:3578-3580) and `ExtraFollower::pActorlist` (:3599), even though both live on `pactor->m_Extra` rather than `pproc`. Any persistent actor unlinked from ProcessLists or lacking `pCurrentProcess` (e.g. disabled, unloaded without process, or unlinked prior to child teardown) retains stale pointers, and `ExtraDataList::SaveGame` (:874-885, :962-976) unconditionally dereferences `ppackage->pTarg->GetFormID()` (:881) and `((TESForm*)pactor)->GetFormID()` (:974) with no `aiFlags` or process filter. 2. Precondition defense refuted: `PlayerCharacter.cpp:1683` writes `ExtraPackage` onto `pPlayer`, yet the `pPlayer` scrub block (`ProcessLists.cpp:3494-3507`) omits `EXTRA_PACKAGE` (and is gated by `if (apActor->IsActor())`); `TESObjectREFR::~TESObjectREFR` (`TESObjectREFR.cpp:3240`) gates `ReferDestructorNullOut(this)` on `if (GetTargeted())`. 3. Deduplication refuted: G-156 / fork#41 only fixes `Actor::Resurrect` unlinking `this` before `NullOutActorsPackage` scrubs `ExtraPackage::pPack`; it does not fix `ReferDestructorNullOut` or `~TESObjectREFR` for `ExtraPackage::pTarg` and `ExtraFollower::pActorlist`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::ReferDestructorNullOut and ~TESObjectREFR skip scrubbing ExtraPackage::pTarg and ExtraFollower::pActorlist on processless/unlinked actors, pPlayer, and untargeted refs",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/Package.cpp:1372 or src/Oblivion/AI/LowProcess.cpp:1855-1857 or src/Oblivion/PlayerCharacter.cpp:1683): Persistent NPC `L` (or `pPlayer`) records raw `0xFFxxxxxx` follower/target `F` in `L->m_Extra`'s `ExtraFollower::pActorlist` or `ExtraPackage::pTarg`.",
+          "T1 (Actor disable / process teardown / pPlayer state): `L` is disabled (`L.disable`) or loses `pCurrentProcess` / process-list `0..4` membership while retaining `L->m_Extra` in the modified-form table (or `pPlayer` holds `ExtraPackage::pTarg == F`).",
+          "T2 (src/Oblivion/AI/Actor.cpp:11069 or src/TESShared/TESObjectREFR.cpp:3240): `F` is destroyed via summon expiry or `pcb` / `UnLoadAllTempData` (`~Actor` / `~TESObjectREFR`).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:3494-3507, 3541, 3547, 3578-3599): `ReferDestructorNullOut(F)` omits `pPlayer`'s `EXTRA_PACKAGE`, skips every actor not in lists `0..4` or with `!pproc` (`:3541, :3547`), and is not even called if `F` is a non-actor ref with `!GetTargeted()` (`TESObjectREFR.cpp:3240`), leaving `ExtraFollower::pActorlist` / `ExtraPackage::pTarg` dangling.",
+          "T4 (src/TESShared/ExtraDataList.cpp:881, 974): Next `.ess` save serializes `L` (or `pPlayer`) and executes `ppackage->pTarg->GetFormID()` (:881) or `((TESForm*)pactor)->GetFormID()` (:974) on freed `F`, faulting with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (or vanilla follower NPC setup) giving a spawned/summoned 0xFFxxxxxx actor F an active Follow/Accompany package targeting persistent NPC L (populating L's ExtraFollower::pActorlist) or interrupting L's package targeting F (populating L's ExtraPackage::pTarg)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe under --guard-heap 1 with a persistent leader NPC `<L>` followed by a `0xFFxxxxxx` spawned/summoned follower `<F>` so `<L>`'s `ExtraFollower::pActorlist` contains `<F>`.",
+            "In console, execute `<L>.disable` so `<L>` loses active AI process / process-list membership while remaining a modified persistent form.",
+            "Destroy `<F>` (let summoned `<F>` expire, or kill non-persistent `0xFFxxxxxx` `<F>`, `coc TestingHall`, and execute `pcb` so `UnLoadAllTempData` deletes `<F>`).",
+            "Execute `save s_follower_scrub_uaf` in console to serialize modified persistent form `<L>`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 inside ExtraDataList::SaveGame at src/TESShared/ExtraDataList.cpp:974 (`((TESForm*)pactor)->GetFormID()`) or :881 (`ppackage->pTarg->GetFormID()`), or stale unresolvable 0xFFxxxxxx FormID flagged by savescan.",
+          "falsifying_oracle": "`<L>.disable` clears `EXTRA_FOLLOWER` and `EXTRA_PACKAGE` (or `ReferDestructorNullOut` reaches `<L>` and `pPlayer`), producing 0 crashes under --guard-heap 1 and clean `savescan` output."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::SaveGame (EXTRA_REFERENCE_POINTER)",
+            "reason": "Lines 913 and 3146 store and dereference raw `ExtraReferencePointer::pRef->GetFormID()`, which is likewise never scrubbed in `ReferDestructorNullOut` if a `0xFFxxxxxx` persistent-flagged created reference is deleted."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:Actor::Resurrect",
+            "reason": "Lines 10558-10561 exhibit the sibling unlink-before-scrub hazard on `ExtraPackage::pPack` (tracked by G-156 / fork#41)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::NullOutActorsPackage",
+            "reason": "Lines 800-855 scan only process lists 0..3, sharing the exact omission of `pPlayer` and unlinked/processless actors holding `ExtraPackage::pPack`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::~TESObjectREFR",
+            "reason": "Line 3240 gates `ReferDestructorNullOut(this)` on `if (GetTargeted())`; verify every setter of `ExtraPackage::pTarg` calls `SetTargeted(true)` on non-actor targets."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ProcessLists::ReferDestructorNullOut` & `~TESObjectREFR` Miss `ExtraPackage::pTarg` and `ExtraFollower::pActorlist` Scrubbing (`SaveGame` UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-002`, `PB-001` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::ReferDestructorNullOut(TESObjectREFR* apActor)` (`src/Oblivion/AI/ProcessLists.cpp:3492-3629`) fails to scrub `ExtraPackage::pTarg` and `ExtraFollower::pActorlist` across three gaps:\n1. **Unlinked / `!pproc` actors skipped:** `ReferDestructorNullOut` only walks process lists `0..4` and executes `if (!pproc) continue;` (`:3541, :3547`) *before* scrubbing `ExtraPackage::pTarg` (`:3578-3580`) and `ExtraFollower::pActorlist` (`:3599`), skipping every disabled, unloaded-processless, or already-unlinked actor.\n2. **`pPlayer` `ExtraPackage::pTarg` omitted:** The `pPlayer` scrub block (`:3494-3507`) never clears `pPlayer`'s `EXTRA_PACKAGE` (written at `PlayerCharacter.cpp:1683`) and is skipped completely when `!apActor->IsActor()`.\n3. **`~TESObjectREFR` `GetTargeted()` gate:** `TESObjectREFR::~TESObjectREFR` (`src/TESShared/TESObjectREFR.cpp:3240`) only calls `ReferDestructorNullOut(this)` if `GetTargeted()` is set.\nOn `.ess` save, `ExtraDataList::SaveGame` (`src/TESShared/ExtraDataList.cpp:881, 974`) dereferences freed `ppackage->pTarg->GetFormID()` and `((TESForm*)pactor)->GetFormID()`.\n\n## Chronological Witness (`T0..T4`)\n- **T0** (`src/TESShared/Package.cpp:1372`, `src/Oblivion/AI/LowProcess.cpp:1855-1857`, `src/Oblivion/PlayerCharacter.cpp:1683`): Persistent actor `L` (or `pPlayer`) stores dynamic `0xFFxxxxxx` actor/ref `F` in `ExtraFollower::pActorlist` or `ExtraPackage::pTarg`.\n- **T1**: `L` is disabled (`L.disable`) or unlinked from `ProcessLists` / loses `pCurrentProcess` while `L->m_Extra` persists.\n- **T2** (`src/Oblivion/AI/Actor.cpp:11069`, `src/TESShared/TESObjectREFR.cpp:3240`): `F` expires or is deleted by `pcb` / `UnLoadAllTempData`.\n- **T3** (`src/Oblivion/AI/ProcessLists.cpp:3494-3507, 3541, 3547`): `ReferDestructorNullOut(F)` misses `L` / `pPlayer`.\n- **T4** (`src/TESShared/ExtraDataList.cpp:881, 974`): `save` dereferences freed `F` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` (or vanilla follower setup) attaching `0xFFxxxxxx` follower `F` to persistent NPC `L`.\n- **Steps:** Confirm `F` follows `L`, run `<L>.disable`, destroy `F` (summon expiry or kill + `coc TestingHall` + `pcb`), and execute `save s_follower_scrub_uaf`.\n- **Oracle:** Confirm `0xC0000005` AV at `ExtraDataList.cpp:974` / `:881`; falsified if `ReferDestructorNullOut` or `disable` clears all stale pointers and `save` + `savescan` pass cleanly.\n\n## Proposed Fix & Ripple Surface\n- Move `ExtraPackage::pTarg` and `ExtraFollower` scrubs above `if (!pproc) continue;` in `ReferDestructorNullOut`, scrub `pPlayer`'s `EXTRA_PACKAGE` unconditionally (for both actor and non-actor `apActor`), ensure every `ExtraPackage::pTarg` writer calls `SetTargeted(true)` on non-actor targets, and scrub or register processless/unlinked holders (alongside sibling `ProcessLists::NullOutActorsPackage` at `ProcessLists.cpp:800-855`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

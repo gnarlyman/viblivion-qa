@@ -1,0 +1,144 @@
+@repro Talos Bridge - actor load
+@fps 90
+@view first
+coc ICTalosBridge03
+@wait load
+@wait 0.5s
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 4900
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 90
+player.SetAngle X 0
+@wait 2s
+@expect player.GetPos X == 4900 +- 8
+@expect player.GetPos Y == 63424 +- 8
+@expect player.GetPos Z == 1024 +- 10
+@screenshot empty
+@wait 2.5s
+@screenshot zero
+@ref g1 = player.PlaceAtMe 0002937E 1 500 0
+$g1.SetRestrained 1
+$g1.SetPos X 5350
+$g1.SetPos Y 63244
+$g1.SetPos Z 1030
+$g1.SetAngle Z 270
+@ref g2 = player.PlaceAtMe 0002937E 1 500 0
+$g2.SetRestrained 1
+$g2.SetPos X 5350
+$g2.SetPos Y 63364
+$g2.SetPos Z 1030
+$g2.SetAngle Z 270
+@ref g3 = player.PlaceAtMe 0002937E 1 500 0
+$g3.SetRestrained 1
+$g3.SetPos X 5350
+$g3.SetPos Y 63484
+$g3.SetPos Z 1030
+$g3.SetAngle Z 270
+@ref g4 = player.PlaceAtMe 0002937E 1 500 0
+$g4.SetRestrained 1
+$g4.SetPos X 5350
+$g4.SetPos Y 63604
+$g4.SetPos Z 1030
+$g4.SetAngle Z 270
+@wait 1s
+@expect $g4.GetPos X == 5350 +- 25
+@screenshot guards4
+@wait 2.5s
+@screenshot hold4
+@ref g5 = player.PlaceAtMe 0002937E 1 500 0
+$g5.SetRestrained 1
+$g5.SetPos X 5470
+$g5.SetPos Y 63244
+$g5.SetPos Z 1030
+$g5.SetAngle Z 270
+@ref g6 = player.PlaceAtMe 0002937E 1 500 0
+$g6.SetRestrained 1
+$g6.SetPos X 5470
+$g6.SetPos Y 63364
+$g6.SetPos Z 1030
+$g6.SetAngle Z 270
+@ref g7 = player.PlaceAtMe 0002937E 1 500 0
+$g7.SetRestrained 1
+$g7.SetPos X 5470
+$g7.SetPos Y 63484
+$g7.SetPos Z 1030
+$g7.SetAngle Z 270
+@ref g8 = player.PlaceAtMe 0002937E 1 500 0
+$g8.SetRestrained 1
+$g8.SetPos X 5470
+$g8.SetPos Y 63604
+$g8.SetPos Z 1030
+$g8.SetAngle Z 270
+@wait 1s
+@expect $g8.GetPos X == 5470 +- 25
+@screenshot guards8
+@wait 2.5s
+@screenshot hold8
+@ref g9 = player.PlaceAtMe 0002937E 1 500 0
+$g9.SetRestrained 1
+$g9.SetPos X 5590
+$g9.SetPos Y 63244
+$g9.SetPos Z 1030
+$g9.SetAngle Z 270
+@ref g10 = player.PlaceAtMe 0002937E 1 500 0
+$g10.SetRestrained 1
+$g10.SetPos X 5590
+$g10.SetPos Y 63364
+$g10.SetPos Z 1030
+$g10.SetAngle Z 270
+@ref g11 = player.PlaceAtMe 0002937E 1 500 0
+$g11.SetRestrained 1
+$g11.SetPos X 5590
+$g11.SetPos Y 63484
+$g11.SetPos Z 1030
+$g11.SetAngle Z 270
+@ref g12 = player.PlaceAtMe 0002937E 1 500 0
+$g12.SetRestrained 1
+$g12.SetPos X 5590
+$g12.SetPos Y 63604
+$g12.SetPos Z 1030
+$g12.SetAngle Z 270
+@wait 1s
+@expect $g12.GetPos X == 5590 +- 25
+@screenshot guards12
+@wait 2.5s
+@screenshot hold12
+@ref g13 = player.PlaceAtMe 0002937E 1 500 0
+$g13.SetRestrained 1
+$g13.SetPos X 5710
+$g13.SetPos Y 63244
+$g13.SetPos Z 1030
+$g13.SetAngle Z 270
+@ref g14 = player.PlaceAtMe 0002937E 1 500 0
+$g14.SetRestrained 1
+$g14.SetPos X 5710
+$g14.SetPos Y 63364
+$g14.SetPos Z 1030
+$g14.SetAngle Z 270
+@ref g15 = player.PlaceAtMe 0002937E 1 500 0
+$g15.SetRestrained 1
+$g15.SetPos X 5710
+$g15.SetPos Y 63484
+$g15.SetPos Z 1030
+$g15.SetAngle Z 270
+@ref g16 = player.PlaceAtMe 0002937E 1 500 0
+$g16.SetRestrained 1
+$g16.SetPos X 5710
+$g16.SetPos Y 63604
+$g16.SetPos Z 1030
+$g16.SetAngle Z 270
+@wait 1s
+@expect $g16.GetPos X == 5710 +- 25
+@screenshot guards16
+@wait 2.5s
+@screenshot hold16
+player.SetAngle Z 270
+@wait 2.5s
+@screenshot away
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 0
+@wait 2.5s
+@screenshot awayOff
+@expect player.GetPos X == 4900 +- 12
+@expect player.GetPos Y == 63424 +- 12

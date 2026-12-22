@@ -1,11 +1,11 @@
-# G-104: Crash While Loading a Save — Shadow Light With No Light in `BSShaderLightingProperty::IsAttachedToLight`
+# G-104 — Light-list race while loading a save
 
 | Field | Value |
 |---|---|
 | **ID** | `G-104` |
 | **Domain** | Game Issue (`viblivion`) / Rendering / Shader |
-| **Category / Title** | Crash While Loading a Save — Shadow Light With No Light in `BSShaderLightingProperty::IsAttachedToLight` |
-| **Status** | **FORK PR OPEN (see "Cause and fix"). Cause found 2026-12-16: an unlocked light-list race during save loads (original engine).** |
+| **Category / Title** | Save-load crash in `BSShaderLightingProperty::IsAttachedToLight` |
+| **Status** | **Open PR** [#126](https://github.com/new-coke/viblivion/pull/126) (`d4e3657`). Keep the light-list lock enabled through save loading and exterior streaming. The detector saw 10/36 overlaps before the fix and 0/36 after. Crash rate unverified. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

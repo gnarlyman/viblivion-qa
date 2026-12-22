@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | **ID** | `H-187` |
-| **Domain** | QA tooling, built into the game: the fork feature `gnarlyman/viblivion` `feat/console-repro` (not for upstream until the user decides) |
+| **Domain** | QA tooling / In-engine console |
 | **Category / Title** | In-Engine Repro Scripts (Paste a PR's Reproduction Into the Console) |
-| **Status** | **WORKING on the fork — all 9 PR `#92` repros run; review fixes in; open items below** |
+| **Status** | **Merged** [#104](https://github.com/new-coke/viblivion/pull/104) (`5a9f1a0`). The console now runs fixed-step reproduction scripts. The issue notes document remaining script and platform limits. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary
@@ -76,7 +76,7 @@ Reproducing a PR by hand was a lot of work and needed the harness: timed key pre
 5. **Screenshots are large:** the RHI writes uncompressed PNGs (about 6 MB at 1904×1041).
 6. **Cosmetic toggles are not torn down:** `tfow`, `twf`, `ts`, `tg`, `tt`, `twr`, and `fov`. Each needs a getter before it can join the toggle table. Until then, a script that uses one should undo it on its own last line.
 7. **Expected values don't hold on Mac (2026-12-11, user report):** G-54 from the same `weye.ess` lands at `1511.47, 2500.42` on Mac (first run, other save: `1510.90, 2498.45`), about 25 u from both Windows values (`1522.71, 2473.63` without #92, `1523.76, 2477.12` with). Repeatable on Mac: two runs from `weye` gave bit-identical `1511.4702, 2500.4202` (10:02 and 10:05). G-68 on the same Mac build (with #92), halfway-point check `> 548`: PASS at `566.4479`, within 0.003 u of Windows (`566.45`), so the platform gap is not general; it is large in G-54's wall push-out. G-86 on the same Mac build: the arrow sticks in the top of the upper beam at the same spot as Windows with #92 (`runs\after_7_g86`); without #92 it hangs below the beam (`runs\base_7_g86`). (That run's `@echo Z = player.GetPos Z` printed literally: `@echo` fills in `$variables` only.) A third run with the Windows run's exact `Oblivion.ini`, `Plugins.txt` and `DLCList.txt` gave the same bits, so settings and load order are ruled out. Whether #92 changes the Mac result is not yet known. Suspects (unproven): clang on arm64 fuses `a*b+c` into FMA by default (`-ffp-contract=on`; the macOS build sets no `-ffp-contract=off`), while MSVC x64 `/fp:precise` doesn't; the aarch64 build's SSE→NEON layer (`src/Port/Posix/include-aarch64`, `SSE2NEON_PRECISE_SQRT/DIV` make `rsqrt`/`rcp` exact where x86 uses 12-bit approximations, used in `hkSseVector4.inl`), or Havok code that is x86 asm on Windows (`hkGsk.asm`) and a C path elsewhere. If so, absolute Retail coordinates can only be checked on x64, and the scripts need a platform-neutral check.
-8. **Upstreaming:** not proposed upstream. That is the user's call, and Gemini or the user own `new-coke/viblivion` PRs. The user asked for PR `#99`'s description to carry its scripts (2026-12-11); done.
+8. **Upstreaming completed.** [#104](https://github.com/new-coke/viblivion/pull/104) merged as `5a9f1a0`. The original PR #99 scripts remain historical examples.
 9. **G-90 (PR `#99`) can't be reproduced reliably:** the fling needs Aelwin in combat, and combat AI timing differs between runs even under `@fps` with the physics phase lined up. Seeding the game's RNG (`Random(seed)` at script start) did not help, so it was taken out again. Without combat (`SetAlert 1`) or with AI off, no build flings. Base flung in 2 of 7 runs, `#99` in 0 of 7. `1_g90.txt` is a screenshot script that says so. A numeric check would need the ragdoll's position: `GetPos` does not follow a ragdoll.
 
 **Added 2026-12-11 for PR `#99`** (fork `feat/console-repro`, on top of the user's squashed `e46e868`):

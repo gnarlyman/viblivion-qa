@@ -1,0 +1,443 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-au032-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "WinMain calls RenderThreadSync() at Main.cpp:5252 before entering the if (appMain->bResetGame) block, joining any in-flight RenderThread frame.",
+          "TES::ClearAllCells(false, false) detaches the active grid and calls FreeExteriorBuffer(false, 0) / FreeInteriorBuffer(false) before RevertCurrentChanges(false) and PerformDeferredDeletions() execute."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. RenderThreadSync() (Main.cpp:5252) only synchronizes g_kRtThread (the render thread); it does NOT pause IOManager worker tasks or ModelLoader::BackgroundCloneThread. By contrast, TESSaveLoadGame::LoadGame (TESSaveLoadGame.cpp:1427) explicitly calls pIOManager->Pause() (which suspends both BSTaskManager tasks and pModelLoader->PauseBackgroundCloning() at IOManager.cpp:1054-1057), and WinMain shutdown (Main.cpp:5312) calls pModelLoader->CancelAllFiles(). WinMain's bResetGame path (Main.cpp:5260-5295) calls neither. 2. Inside tes->ClearAllCells(false, false) -> TES::FreeExteriorBuffer(false, 0) (TES.cpp:840), any buffered exterior cell with GetRefListLocked() == true (locked by an active background ExteriorCellLoaderTask) is silently skipped and left in pExteriorBuffer[i] without unloading. 3. Immediately afterward, pSaveLoadGame->RevertCurrentChanges(false) (Main.cpp:5271) and pSaveLoadGame->PerformDeferredDeletions() (Main.cpp:5282) revert and delete dynamic TESObjectREFR/Actor instances (0xFF......) on the Main thread while: (a) unpaused IOManager / BackgroundCloneThread tasks (QueuedReference, QueuedCharacter, QueuedHead, ExteriorCellLoaderTask) concurrently dereference those raw TESObjectREFR*/TESObjectCELL* pointers, and (b) ModelLoader::kQueuedFiles retains dangling QUEUED_FILE::pRef pointers to the deleted dynamic Actors, which ModelLoader::CancelAllFiles() later dereferences at ModelLoader.cpp:2372 (pRef->GetObjectReference()->GetFormType()) on quit or load."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "WinMain Exit-to-Main-Menu (bResetGame) unloads cells, reverts forms, and deletes dynamic references without pausing IOManager or canceling ModelLoader queued files",
+        "domain_classification": "Game Issue -> Concurrency / Lifetime & Teardown Order (Async Streaming Race & UAF)",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_ORDERING",
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Main thread, exterior gameplay): Player spawns dynamic actors or crosses an exterior cell boundary; ModelLoader queues QUEUED_FILE entries holding raw TESObjectREFR* pFile->pRef in pModelLoader->kQueuedFiles and IOManager dispatches ExteriorCellLoaderTask / QueuedCharacter / BackgroundCloneTask on worker threads (setting TESObjectCELL::GetRefListLocked() == true on streaming cells).",
+          "T1 (Main thread, PauseMenu.cpp:159): Player selects Esc -> Exit -> Main Menu; PauseMenu sets appMain->bResetGame = true.",
+          "T2 (Main thread, Main.cpp:5252-5268): WinMain runs RenderThreadSync() and enters the bResetGame block WITHOUT calling pIOManager->Pause() (compare TESSaveLoadGame.cpp:1427) or pModelLoader->CancelAllFiles() (compare Main.cpp:5312). tes->ClearAllCells(false, false) -> TES::FreeExteriorBuffer(false, 0) (TES.cpp:840) skips any exterior buffer cell whose GetRefListLocked() is true due to an active ExteriorCellLoaderTask, leaving stale cell pointers in pExteriorBuffer[].",
+          "T3 (Main thread vs IOManager/BackgroundCloneThread, Main.cpp:5271-5282): Main thread executes pSaveLoadGame->RevertCurrentChanges(false) and pSaveLoadGame->PerformDeferredDeletions(), freeing dynamic TESObjectREFR/Actor allocations while background IOManager/BackgroundCloneThread tasks concurrently access them and while pModelLoader->kQueuedFiles still holds raw QUEUED_FILE::pRef pointers to the freed dynamic Actors.",
+          "T4 (Main thread, Main.cpp:5312 or subsequent LoadGame): Calling pModelLoader->CancelAllFiles() walks kQueuedFiles and executes pFile->pRef->GetObjectReference()->GetFormType() (ModelLoader.cpp:2372) on the already-deleted dynamic Actor*, triggering a deterministic Use-After-Free crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and start a new game or load an exterior save (or run `coc WeynonPrioryExterior` from the Main Menu console).",
+            "Open the console, spawn a batch of dynamic uncached NPCs to populate ModelLoader::kQueuedFiles and IOManager background tasks (e.g. `player.PlaceAtMe 00023F2A 24` and `player.PlaceAtMe 0001EE1D 24`), close the console, and immediately sprint across the exterior cell border while pressing Esc -> Exit -> Main Menu.",
+            "Once MainMenu appears, click Exit Game (or load a save) so ModelLoader::CancelAllFiles() drains kQueuedFiles."
+          ],
+          "confirming_oracle": "GuardHeap poisons the dynamic Actor/TESObjectREFR blocks freed during PerformDeferredDeletions() at Main.cpp:5282; either an in-flight IOManager/BackgroundCloneThread worker immediately faults reading poisoned memory during bResetGame, or ModelLoader::CancelAllFiles() (ModelLoader.cpp:2372) faults with 0xC0000005 reading pFile->pRef->GetObjectReference() on Exit Game.",
+          "falsifying_oracle": "Repeated bResetGame transitions under `--guard-heap 1` while ExteriorCellLoaderTask, BackgroundCloneThread, and dynamic-actor QUEUED_FILE entries are in flight complete cleanly with zero poisoned-memory accesses and zero locked cells left in TES::pExteriorBuffer."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:6490-6502 (HandleOutOfMemory pass 5)",
+            "reason": "Pass 5 of HandleOutOfMemory calls tes->FreeExteriorBuffer(true, 0) and tes->FreeInteriorBuffer(true) from arbitrary allocation failure sites without pausing IOManager first."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:2362-2387 (ModelLoader::CancelAllFiles)",
+            "reason": "CancelAllFiles dereferences pFile->pRef->GetObjectReference() assuming kQueuedFiles was drained before dynamic references were deleted."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: WinMain Exit-to-Main-Menu (`bResetGame`) Tears Down Cells and Dynamic Forms Without Pausing `IOManager` or Canceling `ModelLoader`\n\n- **Domain:** Game Issue -> Concurrency / Lifetime & Teardown Order (`PB-008`)\n- **Severity:** HIGH\n- **Location:** `src/Oblivion/Misc/Main.cpp:5260-5295`\n\n## Root Cause\nUnlike `TESSaveLoadGame::LoadGame` (`TESSaveLoadGame.cpp:1427`, which calls `pIOManager->Pause()`) and `WinMain` process shutdown (`Main.cpp:5312`, which calls `pModelLoader->CancelAllFiles()`), `WinMain`'s exit-to-main-menu handler (`if (appMain->bResetGame)`) unloads cells (`tes->ClearAllCells(false, false)`), reverts forms (`RevertCurrentChanges(false)`), and frees dynamic references (`PerformDeferredDeletions()`) while `IOManager` worker threads, `BackgroundCloneThread`, and `ModelLoader::kQueuedFiles` remain active.\n\n## Impact\n1. `TES::FreeExteriorBuffer(false, 0)` (`TES.cpp:840`) skips exterior cells locked by active `ExteriorCellLoaderTask` workers (`GetRefListLocked() == true`), leaving stale cell pointers in `pExteriorBuffer` across world reset.\n2. `PerformDeferredDeletions()` frees dynamic `Actor`/`TESObjectREFR` objects still referenced by in-flight `IOManager` tasks and `ModelLoader::kQueuedFiles` (`QUEUED_FILE::pRef`), causing Use-After-Free crashes during reset or subsequent `ModelLoader::CancelAllFiles()` (`ModelLoader.cpp:2372`).\n\n## Proposed Fix\nPause `pIOManager`, cancel pending `pModelLoader` files (`pModelLoader->CancelAllFiles()`), and resume `pIOManager` after `bResetGame` completes world teardown."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "OBSEHooks::PreLoadGame and OBSEHooks::NewGame in src/OBSE/obse.cpp call InventoryReference::Clean() and reset OBSE state when the player subsequently starts a new game or loads a save from the Main Menu.",
+          "Native VIBLIVION_OBSE intentionally replaced x86 binary patches with direct C++ calls in OBSE/Hooks.h."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Exhaustive search across var/audit_tree/src/OBSE and the entire codebase confirms that EventManager.cpp:289-295 and 898-900 register the three standard OBSE lifecycle script events (\"exitgame\" -> kEventID_ExitGame, \"mainmenu\" -> kEventID_ExitToMainMenu, \"qqq\" -> kEventID_QQQ) and PluginAPI.h:94,95,100 declares kMessage_ExitGame, kMessage_ExitToMainMenu, and kMessage_ExitGame_Console, yet ZERO dispatch callsites exist anywhere in Oblivion64.exe. When VIBLIVION_OBSE replaced OBSE's x86 trampoline hooks with OBSEHooks::* calls (OBSE/Hooks.h), WinMain's bResetGame block (Main.cpp:5260-5295), WinMain's bQuitGame exits (Main.cpp:5223-5229, 5251-5259, 5298), and Script::QuitGame (TESScriptFunctions.cpp:5611) omitted all three hooks. 2. During bResetGame (Main.cpp:5260-5295), PerformDeferredDeletions() at line 5282 deletes dynamic temporary TESObjectREFR containers while OBSE's static s_invReferences map in InventoryReference.cpp still holds raw container/item pointers until a later PreLoadGame/NewGame, and g_gameLoaded (obse.cpp:25) is not cleared when returning to Main Menu (where MainMenu game-mode scripts still run OBSEMainLoopHook every frame at Main.cpp:3443)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "WinMain omits native OBSE lifecycle hooks on Exit-to-Main-Menu (bResetGame) and game exit (bQuitGame), breaking MainMenu/ExitGame/QQQ events and leaving InventoryReference uncleaned across world reset",
+        "domain_classification": "Game Issue -> OBSE Runtime Integration & Lifecycle Dispatch (Port Regression)",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Startup, EventManager.cpp:898-900): OBSE initializes EventManager tables registering script event handlers for \"exitgame\" (kEventID_ExitGame), \"mainmenu\" (kEventID_ExitToMainMenu), and \"qqq\" (kEventID_QQQ), mapped from OBSEMessagingInterface::kMessage_ExitGame, kMessage_ExitToMainMenu, and kMessage_ExitGame_Console (EventManager.cpp:289-295).",
+          "T1 (In-game): An OBSE mod script registers SetEventHandler \"MainMenu\" MyMainMenuUDF and SetEventHandler \"ExitGame\" MyExitUDF (and/or creates ephemeral InventoryReference objects or registers an OBSE plugin messaging listener).",
+          "T2 (Main thread, Main.cpp:5260-5295): Player exits to Main Menu (appMain->bResetGame == true). WinMain tears down all cells and runs pSaveLoadGame->PerformDeferredDeletions() (line 5282) without invoking any OBSE ExitToMainMenu hook: \"mainmenu\" UDF handlers and kMessage_ExitToMainMenu plugin callbacks never fire, InventoryReference::Clean() is not called before PerformDeferredDeletions() frees temporary dynamic TESObjectREFR containers, and g_gameLoaded remains stale during Main Menu script ticks (OBSEHooks::MainLoopHook() at Main.cpp:3443).",
+          "T3 (Main thread, Main.cpp:5223-5229, 5254-5258, 5298 or TESScriptFunctions.cpp:5611): Player exits the game via menu, window close, or console qqq. WinMain exits the main loop and destroys tes without dispatching kMessage_ExitGame (\"exitgame\") or kMessage_ExitGame_Console (\"qqq\"), preventing OBSE mods/plugins from flushing persistent INI/cosave/external state on shutdown."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "Minimal standalone .esp with a quest script registering OBSE SetEventHandler \"MainMenu\", \"ExitGame\", and \"QQQ\" UDFs that call PrintToConsole and con_SaveINI.",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with a minimal OBSE test .esp whose quest script registers SetEventHandler \"MainMenu\" OnMainMenuUDF, SetEventHandler \"ExitGame\" OnExitGameUDF, and SetEventHandler \"QQQ\" OnQQQUDF.",
+            "Start a new game or load any save, confirm the quest script initialized in console, then press Esc -> Exit -> Main Menu.",
+            "Observe console/log output on Main Menu entry, then open console and execute `qqq` (and repeat once exiting via Main Menu -> Exit)."
+          ],
+          "confirming_oracle": "Zero invocations of OnMainMenuUDF, OnExitGameUDF, or OnQQQUDF occur on Exit-to-Main-Menu, normal Exit Game, or `qqq`.",
+          "falsifying_oracle": "OnMainMenuUDF fires on bResetGame, OnExitGameUDF fires on normal quit, and OnQQQUDF fires on console `qqq` prior to world teardown."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:5608-5616 (Script::QuitGame / `qqq`)",
+            "reason": "Vanilla OBSE hooks console `qqq` specifically to dispatch kMessage_ExitGame_Console / kEventID_QQQ before setting appMain->bQuitGame = true."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/Hooks.h:1-22 & src/OBSE/obse.cpp:63-156 (OBSEHooks namespace)",
+            "reason": "OBSEHooks declares Init/MainLoop/Load/Save/New/Delete/Rename hooks but lacks ExitToMainMenu, ExitGame, and ExitGameConsole entry points."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: WinMain Omits Native OBSE Exit-to-Main-Menu and Game-Exit Lifecycle Hooks\n\n- **Domain:** Game Issue -> OBSE Runtime Integration (`PB-011`)\n- **Severity:** MEDIUM\n- **Location:** `src/Oblivion/Misc/Main.cpp:5223-5229, 5251-5299`, `src/OBSE/Hooks.h`, `src/OBSE/obse.cpp`\n\n## Root Cause\n`EventManager.cpp:289-295, 898-900` and `PluginAPI.h:94-100` define OBSE's `\"exitgame\"` (`kMessage_ExitGame`), `\"mainmenu\"` (`kMessage_ExitToMainMenu`), and `\"qqq\"` (`kMessage_ExitGame_Console`) lifecycle events, but `WinMain` (`Main.cpp`) and `Script::QuitGame` (`TESScriptFunctions.cpp:5611`) never dispatch them when `VIBLIVION_OBSE` replaced OBSE's x86 hooks with direct C++ calls. In addition, `WinMain`'s `bResetGame` block does not call `InventoryReference::Clean()` before `PerformDeferredDeletions()` frees temporary dynamic `TESObjectREFR` containers.\n\n## Proposed Fix\nAdd `OBSEHooks::ExitToMainMenu()`, `OBSEHooks::ExitGame()`, and `OBSEHooks::ExitGameConsole()` in `src/OBSE/Hooks.h` / `obse.cpp` (dispatching `PluginManager::Dispatch_Message` + `EventManager::HandleOBSEMessage` and cleaning `InventoryReference` / `g_gameLoaded` on `bResetGame`), and invoke them from `WinMain` and `Script::QuitGame`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "g_bPendingFirstFrame is false by default and only becomes true when the user executes the `srp` (ShowRenderPasses) console command.",
+          "Stage-0 flagged `(UInt32)(uintptr_t)GetWindow()` at Main.cpp:3784 as a 64-bit HWND truncation, which is harmless if NiTreeCtrl ignores uiParentWindow."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. While NiTreeCtrl::uiParentWindow is indeed unused dead storage (NiTreeCtrl.cpp:587 passes hWndParent = 0 to CreateWindowExA), inspecting Main.cpp:3780-3787 uncovers a real concurrency and Win32 thread-affinity bug at the exact same lines. 2. FpsUnlock::bOptRenderThread defaults to true (FpsUnlock.cpp:592), meaning Main::Swap() -> Main::DrawWorld(0) runs on g_kRtThread (RenderThreadMain, Main.cpp:842-875). Inside DrawWorld(0), ShadowSceneNode::OnVisible calls RenderThreadRelease(), waking the Main thread to execute the next frame concurrently while RenderThread finishes DrawWorld(0) and hits if (g_bPendingFirstFrame) at Main.cpp:3780-3787. 3. `srp` (ShowRenderPasses, TESScriptFunctions.cpp:4580) is a standard compiled-in console command in unmodified Oblivion64.exe. When g_bPendingFirstFrame is true on RenderThread: (a) `new NiTreeCtrl(...)` creates top-level Win32 HWND \"Render Passes\" and child \"SysTreeView32\" on RenderThread, which NEVER pumps a Win32 message queue (blocking strictly on g_kRtCv at Main.cpp:849), permanently freezing the \"Render Passes\" window as (Not Responding); (b) if g_pkCaptureTarget was created on Main thread via console `ssg` (ShowScenegraph, TESScriptFunctions.cpp:11005) \u2014 or when `ssg` runs after `srp` \u2014 `delete (NiTreeCtrl*)g_pkCaptureTarget` calls DestroyWindow(hTree) and DestroyWindow(hWindow) (NiTreeCtrl.cpp:49-50) from the non-owning thread, which Win32 rejects with ERROR_ACCESS_DENIED, leaving a live HWND whose GWLP_USERDATA points to the freed NiTreeCtrl* (UAF in NiTreeCtrl::WndProc at NiTreeCtrl.cpp:691); (c) g_pkCaptureTarget is read/deleted/written concurrently by Main thread (ShowScenegraphFunction) and RenderThread (DrawWorld) with zero synchronization."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Main::DrawWorld (srp / g_bPendingFirstFrame) creates and destroys Win32 NiTreeCtrl windows on unpumped RenderThread and races main-thread g_pkCaptureTarget (ssg)",
+        "domain_classification": "Game Issue -> Concurrency / Win32 Thread Affinity & UAF (64-bit RenderThread Modernization Bug)",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_ORDERING",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (Startup, FpsUnlock.cpp:592 & Main.cpp:884): Oblivion64.exe starts with FpsUnlock::bOptRenderThread == true and spawns g_kRtThread (RenderThreadMain, Main.cpp:842-875), which blocks on g_kRtCv and has no Win32 PeekMessage/GetMessage loop.",
+          "T1 (Main thread, TESScriptFunctions.cpp:11005 & 4580): User runs console `ssg` (creating g_pkCaptureTarget = new NiTreeCtrl(...) with HWNDs owned by Main thread) and/or runs console `srp` (g_bPendingFirstFrame = true).",
+          "T2 (RenderThread, Main.cpp:3646 -> 3780-3786): RenderThread runs Main::DrawWorld(0), releases Main thread via RenderThreadRelease(), and reaches if (g_bPendingFirstFrame) while Main thread runs concurrently.",
+          "T3 (RenderThread, Main.cpp:3783 & NiTreeCtrl.cpp:48-51): `delete (NiTreeCtrl*)g_pkCaptureTarget` calls Win32 DestroyWindow from RenderThread on Main-thread-owned HWNDs (DestroyWindow fails with ERROR_ACCESS_DENIED), freeing the NiTreeCtrl C++ allocation while the undead Main-thread HWND still stores the freed NiTreeCtrl* in GWLP_USERDATA (NiTreeCtrl::WndProc, NiTreeCtrl.cpp:691 -> Use-After-Free on next message dispatch).",
+          "T4 (RenderThread, Main.cpp:3784-3785 & NiTreeCtrl.cpp:587-600): `new NiTreeCtrl(..., \"Render Passes\", ...)` creates top-level Win32 HWNDs owned by RenderThread. Because RenderThread never pumps Win32 messages, the \"Render Passes\" window immediately hangs in (Not Responding) state, and any subsequent main-thread `ssg` deletion likewise fails cross-thread DestroyWindow."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe (default bOptRenderThread = true, optionally in windowed mode with --guard-heap 1) and load any save or run `coc TestingHall`.",
+            "Open the console (`~`), run `srp`, and close the console (`~`) so one world frame renders.",
+            "Observe the \"Render Passes\" popup window freeze (Not Responding) when clicked/dragged; or run `ssg` first, close console, then open console and run `srp`, then interact with the undead \"Scenegraph\" window to trigger UAF on its freed GWLP_USERDATA NiTreeCtrl*."
+          ],
+          "confirming_oracle": "Running `srp` produces an unpumped (Not Responding) \"Render Passes\" HWND owned by g_kRtThreadId, and sequencing `ssg` -> `srp` (or `srp` -> `ssg`) leaves an undead HWND whose DestroyWindow failed (GetLastError() == ERROR_ACCESS_DENIED) and crashes with 0xC0000005 under --guard-heap 1 when NiTreeCtrl::WndProc reads freed GWLP_USERDATA.",
+          "falsifying_oracle": "`srp` and `ssg` -> `srp` create and destroy NiTreeCtrl exclusively on the Win32 message-pumping Main thread while synchronized with RenderThread, keeping the \"Render Passes\" window responsive and cleanly destroyed."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:10997-11023 (Script::ShowScenegraphFunction / `ssg`)",
+            "reason": "Deletes and overwrites g_pkCaptureTarget and walks spWorldRoot on Main thread without calling RenderThreadSync() first."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/BSShader/BSShaderAccumulator.cpp:2659, 2674 (BSShaderAccumulator::CreateRenderPassTree) & src/Gamebryo2.0/CORELIBS/NiMain/Win32/NiTreeCtrl.cpp:604-612",
+            "reason": "CreateRenderPassTree truncates 64-bit NiGeometry* via (UInt32)(uintptr_t)pGeometry and sprintfs unbounded pGeometry->GetName() into char acName[0x100], while NiTreeCtrl::AddObject sprintf+strcats node names into char acText[260]."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `Main::DrawWorld` (`srp`) Creates/Destroys Win32 `NiTreeCtrl` Windows on Unpumped `RenderThread` and Races `g_pkCaptureTarget`\n\n- **Domain:** Game Issue -> Concurrency / Win32 Thread Affinity & UAF (`PB-008`)\n- **Severity:** MEDIUM\n- **Location:** `src/Oblivion/Misc/Main.cpp:3780-3787`\n- **PR Relation:** Overlaps open PR `#115` (still present)\n\n## Root Cause\nWith `FpsUnlock::bOptRenderThread` enabled (default), `Main::DrawWorld(0)` runs on `RenderThread` (`g_kRtThread`). Executing `if (g_bPendingFirstFrame)` (`srp` console command) inside `DrawWorld(0)` after `RenderThreadRelease()` creates Win32 `NiTreeCtrl` HWNDs on `RenderThread` (which has no Win32 message pump, permanently hanging the `\"Render Passes\"` window) and attempts cross-thread `DestroyWindow` on Main-thread `ssg` windows (which fails with `ERROR_ACCESS_DENIED`, leaving `GWLP_USERDATA` pointing to freed `NiTreeCtrl` memory) while racing unsynchronized Main-thread accesses to `g_pkCaptureTarget`.\n\n## Proposed Fix\nSnapshot the render-pass tree data on `RenderThread` (or build it under `RenderThreadSync()`) and construct/destroy all `NiTreeCtrl` Win32 windows strictly on the Main thread."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "Main::DisplayDebugText() runs on the Main thread inside Main::OnIdle() (Main.cpp:3378), and render-target textures are mostly created on the Main thread.",
+          "The texture debug pages (`sdt 14` through `sdt 23`) only read metadata (`GetFormatedSize`, `GetFilename`) and do not mutate the `NiTexture` list."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Main.cpp ITSELF proves that background threads concurrently mutate NiTexture::ms_pkHead and destroy NiTexture objects while Main thread runs: Main::ReloadFileTextures() at Main.cpp:6757-6761 explicitly locks NiTexture::ms_kTextureListCriticalSection, skips textures with p->GetRefCount() == 0 with the comment `// a texture at 0 is being destroyed on another thread`, and retains NiPointer<NiTexture> before unlocking! 2. NiTexture::AddTextureToList() (NiTexture.cpp:324-338) and NiTexture::RemoveTextureFromList() (NiTexture.cpp:346-355) lock ms_kTextureListCriticalSection because IOManager / QueuedTexture / QueuedModel / BSStream background threads continuously construct and destroy NiSourceTexture objects during cell and actor streaming while Main::OnIdle() runs DisplayDebugText() at Main.cpp:3378. 3. At Main.cpp:2401-2449 (case 14..23), DisplayDebugText() iterates `for (NiTexture* pTexture = NiTexture::GetListHead(); pTexture; pTexture = pTexture->GetListNext())` WITHOUT ms_kTextureListCriticalSection, stores raw un-refcounted NiTexture* pointers in apTextures[200] without checking GetRefCount() > 0, and then invokes virtual pTexture->GetFilename() (line 2441) and reads pTexture->m_pkRendererData (line 2436) on raw pointers that an IOManager thread can concurrently unlink and delete."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Main::DisplayDebugText (sdt 14..23) walks NiTexture::GetListHead() without ms_kTextureListCriticalSection or refcount retention while background threads destroy textures",
+        "domain_classification": "Game Issue -> Concurrency / Intrusive List Race & Use-After-Free (Vanilla Multi-Threading Bug)",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_ORDERING",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Main thread, Main.cpp:3378 -> 2401-2430): With texture debug text enabled (`tdt` + `sdt 14`), Main::OnIdle() enters Main::DisplayDebugText() case 14: and walks NiTexture::GetListHead() -> GetListNext() without locking NiTexture::ms_kTextureListCriticalSection, storing raw NiTexture* pointers into apTextures[200] without IncRefCount() or GetRefCount() != 0 filtering.",
+          "T1 (IOManager / BSStream background worker, NiTexture.cpp:346-355): Concurrently during exterior cell streaming or model eviction, a background thread drops the last NiPointer on an NiSourceTexture, entering ~NiTexture() -> RemoveTextureFromList() (acquiring ms_kTextureListCriticalSection, unlinking m_pkPrev/m_pkNext) and freeing the NiSourceTexture heap block.",
+          "T2 (Main thread, Main.cpp:2403 or 2436-2441): Main thread either follows a concurrently mutated m_pkNext pointer during the unlocked list traversal or dereferences apTextures[i] at line 2436/2441 (pTexture->GetFilename() virtual call) after T1 freed pTexture, causing an immediate Use-After-Free / vtable crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and start or load an exterior game (e.g. `coc AnvilExterior01` or `coc WeynonPrioryExterior`).",
+            "Open the console (`~`), run `sdt 14` followed by `tdt`, and close the console.",
+            "Move rapidly across exterior cell boundaries (`player.setav speed 250` or fast-travel / `pcb` while background textures stream) while DisplayDebugText continuously scans NiTexture::GetListHead() every frame."
+          ],
+          "confirming_oracle": "Under --guard-heap 1, Main::DisplayDebugText() (Main.cpp:2403-2441) crashes with 0xC0000005 reading poisoned memory from a freed NiSourceTexture (GetListNext(), m_pkRendererData, or GetFilename() vtable).",
+          "falsifying_oracle": "Continuous exterior cell streaming and `pcb` purges with `sdt 14` + `tdt` active under --guard-heap 1 execute without any unlocked access or freed-texture read."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9TextureData.cpp:359 (NiDX9TextureData::ClearTextureData)",
+            "reason": "Also walks NiTexture::GetListHead() -> GetListNext() without acquiring NiTexture::ms_kTextureListCriticalSection."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:6757-6761 (Main::ReloadFileTextures)",
+            "reason": "Reference safe pattern in the same file (ms_kTextureListCriticalSection.Lock() + if (p->GetRefCount()) + NiPointer<NiTexture> vector) that DisplayDebugText failed to use."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `Main::DisplayDebugText` (`sdt 14..23`) Walks `NiTexture::GetListHead()` Without `ms_kTextureListCriticalSection` or RefCount Retention\n\n- **Domain:** Game Issue -> Concurrency / Use-After-Free (`PB-008`)\n- **Severity:** HIGH\n- **Location:** `src/Oblivion/Misc/Main.cpp:2401-2449`\n\n## Root Cause\nUnlike `Main::ReloadFileTextures()` (`Main.cpp:6757-6761`), which acquires `NiTexture::ms_kTextureListCriticalSection`, skips textures with `GetRefCount() == 0` (already being destroyed on another thread), and holds `NiPointer<NiTexture>`, `Main::DisplayDebugText()` (`case 14..23`) traverses `NiTexture::GetListHead() -> GetListNext()` unlocked and caches raw `NiTexture*` pointers in `apTextures[200]` while `IOManager` background threads concurrently allocate and destroy `NiSourceTexture` instances.\n\n## Proposed Fix\nAcquire `NiTexture::ms_kTextureListCriticalSection` during list traversal in `DisplayDebugText()` `case 14..23`, skip any `NiTexture` with `GetRefCount() == 0`, and store `NiPointer<NiTexture>` in `apTextures` until formatting completes."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "Vanilla ESM cell and actor names are typically short (< 40 characters), fitting inside char acText[200].",
+          "iDebugTextFont:Display defaults to 3 (valid 0-based index 2 in FontManager::pFont[5])."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Vanilla script/console commands SetCellFullName (TESScriptFunctions.cpp:7298) and SetActorFullName (TESScriptFunctions.cpp:7314) explicitly parse char pMessage[0x200] (up to 511 bytes), OBSE SetName accepts arbitrary-length strings, and .esp FULL subrecords have a UInt16 length up to 65535 bytes \u2014 no upstream caller enforces a < 180-byte invariant on cell or actor FULL names. 2. Unlike case 31: in the same function (which uses _snprintf(acText, 200, ...) at Main.cpp:2773), case 0: (`sdt 0`, the default `tdt` page!) executes unbounded `sprintf(acText, \"Map Name: %s \", kName.m_data)` into char acText[200] at Main.cpp:2019 (overflowing at strlen >= 189) and `sprintf(acText, \"Heading Target: %s (%08X), (%s)\", pActor->GetHeadingTarget()->GetFullName(), ...)` at Main.cpp:2106 (overflowing at strlen >= 168), while case 1: (`sdt 1`, Main.cpp:2128-2150) chains unbounded `strcat(acText, pActor->GetHorse()->GetFullName())` + movement/action strings into acText[200] AND dereferences pActor->GetHorse()->GetCurrentAIProcess() without a null check at line 2135. 3. At Main.cpp:1733-1736, `SInt32 iFontIndex = iDebugTextFont.uValue.i - 1; Font* pFont = FontManager::Instance()->pFont[iFontIndex]; pFont->GetBaseLine();` performs zero bounds check (0 <= iFontIndex < 5) and zero null check on pFont, so any out-of-range `[Display] iDebugTextFont` in Oblivion.ini or `setini \"iDebugTextFont:Display\" 0` + `tdt` faults immediately."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Main::DisplayDebugText overflows char acText[200] on long cell/actor/horse names (sdt 0 / sdt 1) and indexes FontManager::pFont without bounds or null check on iDebugTextFont",
+        "domain_classification": "Game Issue -> Stack Buffer Overflow & Unchecked Array Index (Vanilla C String / Bounds Bug)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Main thread, TESScriptFunctions.cpp:7298 / 7314 or modded .esp): A script, console command (`SetCellFullName TestingHall \"<220-char name>\"` or `player.SetActorFullName \"<190-char name>\"`), or .esp FULL subrecord assigns a 220-byte cell or actor name; or iDebugTextFont:Display is set outside 1..5.",
+          "T1 (Main thread, Main.cpp:3378 -> 1733-1736): User toggles debug text (`tdt`, default page `sdt 0`). If iDebugTextFont is < 1 or > 5 (e.g. 0 -> iFontIndex = -1), FontManager::Instance()->pFont[iFontIndex]->GetBaseLine() reads out-of-bounds and crashes immediately with 0xC0000005.",
+          "T2 (Main thread, Main.cpp:1765, 2019, 2106, 2128-2150): Main::DisplayDebugText() allocates char acText[200] on the stack and executes sprintf(acText, \"Map Name: %s \", kName.m_data) (line 2019) or sprintf(acText, \"Heading Target: %s ...\", ...) (line 2106) or strcat(acText, pActor->GetHorse()->GetFullName()) (line 2131), writing past byte 200 and overwriting the stack canary.",
+          "T3 (Main thread, Main::DisplayDebugText epilogue): /GS stack cookie check fails and terminates Oblivion64.exe with STATUS_STACK_BUFFER_OVERRUN (0xC0000409)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe, open the console (`~`) from Main Menu or any save, and enter an interior cell: `coc TestingHall`.",
+            "In the console, set a 220-character cell full name via vanilla script command: `SetCellFullName TestingHall \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"`.",
+            "Run `sdt 0` and `tdt`, then close the console (`~`) so Main::DisplayDebugText() renders one frame (and separately test `setini \"iDebugTextFont:Display\" 0` + `tdt`)."
+          ],
+          "confirming_oracle": "Oblivion64.exe immediately terminates with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) inside Main::DisplayDebugText() on the long cell/actor name (and with 0xC0000005 at Main.cpp:1735-1736 when iDebugTextFont is 0 or 6).",
+          "falsifying_oracle": "DisplayDebugText() safely truncates arbitrary-length cell/actor/horse/animation strings within sizeof(acText) and clamps/validates iFontIndex into 0..4 with a non-null pFont check."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:2084, 2116, 2327, 2383, 2504 (other sprintf/strcat sites into acText[200] in Main::DisplayDebugText)",
+            "reason": "Format actor names, package target names, animation sequence names, sound file paths, and region names into char acText[200] via unbounded sprintf/strcat."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:2135 (pActor->GetHorse()->GetCurrentAIProcess()->GetMovementFlags())",
+            "reason": "Calls DEBUGTEXT_APPEND_MOVEMENT on pActor->GetHorse()->GetCurrentAIProcess() without checking GetCurrentAIProcess() != NULL (unlike line 2124)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `Main::DisplayDebugText` Stack Buffer Overflows (`char acText[200]`) and Unchecked `iDebugTextFont` Array Index\n\n- **Domain:** Game Issue -> Stack Buffer Overflow & OOB Read (`PB-004`)\n- **Severity:** HIGH\n- **Location:** `src/Oblivion/Misc/Main.cpp:1733-1736, 1765, 2019, 2106, 2128-2150`\n\n## Root Cause\n1. `Main::DisplayDebugText()` indexes `FontManager::Instance()->pFont[iDebugTextFont.uValue.i - 1]` and dereferences `pFont->GetBaseLine()` without clamping `iFontIndex` to `[0, 4]` or checking `pFont != NULL`.\n2. `DisplayDebugText()` formats unbounded cell, actor, horse, sequence, and file names into `char acText[200]` via `sprintf` and `strcat` (`Main.cpp:2019, 2106, 2128-2150`), whereas `SetCellFullName`, `SetActorFullName`, OBSE `SetName`, and `.esp` `FULL` records permit 511+ byte names.\n\n## Proposed Fix\nClamp `iFontIndex` to `[0, 4]` (returning early if `!pFont`), null-check `GetHorse()->GetCurrentAIProcess()`, enlarge `acText` (e.g. `char acText[1024]`), and replace all `sprintf`/`strcat` writes into `acText` with `snprintf`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "INISettingCollection::ReadSetting (XINISetting.cpp:147) caps non-sArchiveList string INI reads from Oblivion.ini to 0x100 bytes (255 chars + NUL), which fits inside MAX_PATH (260 bytes) before suffixes are appended.",
+          "SHGetFolderPathA returns a base folder path shorter than MAX_PATH (up to 259 characters)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Even when ReadSetting caps an INI string at 255 characters, appending fixed suffixes overflows 260-byte MAX_PATH buffers: in Main::Swap() (Main.cpp:3816, 3967), `sprintf(acBuffer, \"%s%03d\", sCameraPathDir.uValue.str, iCameraPathTake.uValue.u)` writes 255 + 6 + 1 = 262 bytes into char acBuffer[260] when iTake >= 100000 from Oblivion.ini alone \u2014 AND via vanilla console `setini \"sDirectoryName:CameraPath\" \"<260..511 chars>\"`, Script::SetINISettingFunction (TESScriptFunctions.cpp:6184-6208) reads char settingValue[0x200] (511 chars) and assigns sCameraPathDir directly on the heap with NO 255-char cap, so pressing RightCtrl + PrintScreen writes up to 515 bytes into char acBuffer[260]! (And horizontal sibling ScreenShot::TakeScreenShot at ScreenShot.cpp:105-108 overflows char acName[260] with `sprintf(acName, \"%s%d.bmp\", ...)` on a 255-char `[Display] sScreenShotBaseName` from Oblivion.ini + PrintScreen alone: 255 + 1 + 4 + 1 = 261 > 260!) 2. In WinMain (Main.cpp:4806-4831), SHGetFolderPathA(0, CSIDL_PERSONAL, ..., acPath) lawfully writes up to 259 characters into char acPath[0x104] (common on Windows 10/11 enterprise OneDrive Known Folder Move paths `C:\\Users\\<user>\\OneDrive - <Org>\\Documents`), and lines 4822-4831 unconditionally execute `strcat(acPath, \"\\\\My Games\\\\Oblivion\\\\\")` (+19 chars), `strcpy(BSUtilities::pPersonalPath, acPath)` (into char pPersonalPath[260]), and `strcat(acIniPath, \"Oblivion.ini\")` (+31 chars total over CSIDL_PERSONAL), deterministically overflowing acIniPath[0x104] at strlen(CSIDL_PERSONAL) >= 229 (and acPath / pPersonalPath at >= 241), while Main::LoadPluginsFromFile (Main.cpp:7031-7035) similarly strcpy+strcats pLocalAppDataPath + \"Plugins.txt\" (+21 chars over CSIDL_LOCAL_APPDATA) into char acPath[0x104]."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Main::Swap, WinMain, and Main::LoadPluginsFromFile overflow fixed MAX_PATH (char[260]) buffers on CameraPath INI strings and long Windows Documents/LocalAppData paths",
+        "domain_classification": "Game Issue -> Stack & Global Buffer Overflow (Vanilla Fixed MAX_PATH Concatenation Bug)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71, #146, #147, #148)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0a (Startup path overflow, Main.cpp:4806-4831 & 7030-7036): On a Windows profile where CSIDL_PERSONAL (Documents) is 229..259 characters (e.g. OneDrive folder redirection), SHGetFolderPathA fills acPath, and WinMain unconditionally runs strcat(acPath, \"\\\\My Games\\\\Oblivion\\\\\"), strcpy(BSUtilities::pPersonalPath, acPath), strcpy(acIniPath, BSUtilities::pPersonalPath), and strcat(acIniPath, \"Oblivion.ini\"), writing up to 291 bytes into 260-byte acPath / pPersonalPath / acIniPath buffers (0xC0000409 /GS crash at startup).",
+          "T0b (In-game CameraPath overflow, TESScriptFunctions.cpp:6184-6208): User or script executes `setini \"sDirectoryName:CameraPath\" \"<270-char string>\"` (or sets a 255-char `[CameraPath] sDirectoryName` + `iTake=100000` in Oblivion.ini).",
+          "T1b (Main or RenderThread, Main.cpp:3816, 3962-3967): User presses RightCtrl + PrintScreen (UACTN_SCREENSHOT with 0x9D held); Main::Swap() executes `sprintf(acBuffer, \"%s%03d\", sCameraPathDir.uValue.str, iCameraPathTake.uValue.u)` into char acBuffer[MAX_PATH] (260 bytes), overflowing acBuffer by up to 255 bytes and crashing with 0xC0000409."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe and load any save or enter an active world cell (`coc TestingHall`).",
+            "Open the console (`~`), run `setini \"sDirectoryName:CameraPath\" \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"` (268 chars), and close the console.",
+            "Hold RightCtrl and press PrintScreen (SysRq) to trigger camera-path capture directory creation in Main::Swap() at Main.cpp:3967."
+          ],
+          "confirming_oracle": "Oblivion64.exe immediately terminates with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) in Main::Swap() when formatting acBuffer.",
+          "falsifying_oracle": "Main::Swap(), WinMain, and Main::LoadPluginsFromFile bound all path concatenations with snprintf and reject or safely truncate overlong paths without overflowing MAX_PATH buffers."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/ScreenShot.cpp:105-108 (ScreenShot::TakeScreenShot)",
+            "reason": "sprintf(acName, \"%s%d.bmp\", ini_sScreenShotBaseName_Display.uValue.str, ini_iScreenShotIndex_Display.uValue.i) into char acName[260] overflows on a 255-char [Display] sScreenShotBaseName from Oblivion.ini (255 + 1 + 4 + 1 = 261 > 260) on a single PrintScreen keypress."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:2535, 4865, 5783, 7354 & PR #148 Main::LoadPluginsByOrder",
+            "reason": "Concatenate BSUtilities::pPersonalPath + sLocalSavePath + save filename (or pLocalAppDataPath + \"Loadorder.ini\" in PR #148) into fixed char[260] stack buffers via strcpy/strcat/sprintf."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Fixed `MAX_PATH` (`char[260]`) Stack/Global Buffer Overflows in `Main::Swap`, `WinMain`, and `Main::LoadPluginsFromFile`\n\n- **Domain:** Game Issue -> Stack & Global Buffer Overflow (`PB-004`)\n- **Severity:** HIGH\n- **Location:** `src/Oblivion/Misc/Main.cpp:3816, 3967, 4806-4831, 7030-7036`\n- **PR Relation:** Overlaps open PRs `#71`, `#146`, `#147`, `#148` (still present)\n\n## Root Cause\n1. `Main::Swap()` (`Main.cpp:3967`) runs unbounded `sprintf(acBuffer, \"%s%03d\", sCameraPathDir.uValue.str, iCameraPathTake.uValue.u)` into `char acBuffer[MAX_PATH]` (260 B), while `setini` (`TESScriptFunctions.cpp:6186`) allows 511-char INI strings and `Oblivion.ini` allows 255-char strings.\n2. `WinMain` (`Main.cpp:4814-4831`) and `Main::LoadPluginsFromFile` (`Main.cpp:7031-7035`) `strcat` `\"\\\\My Games\\\\Oblivion\\\\Oblivion.ini\"` (+31 B) and `\"\\\\Oblivion\\\\Plugins.txt\"` (+21 B) onto `SHGetFolderPathA` outputs inside 260-byte `char[0x104]` buffers.\n\n## Proposed Fix\nReplace `sprintf`/`strcpy`/`strcat` on path buffers in `Main::Swap`, `WinMain`, `Main::LoadPluginsFromFile` (and sibling `ScreenShot::TakeScreenShot`) with `snprintf` checks that fail gracefully when the combined path exceeds buffer capacity."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "Under #ifdef VIBLIVION, ShaderErrorWarning(const char* apMessage, NiAVObject* apObject) is only ever called from ShaderLogVarArgs (Main.cpp:1218-1221), which hardcodes apObject = 0.",
+          "Because apObject is always 0, if (apObject) at Main.cpp:1196 is never entered in any compiled build of Oblivion64.exe."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Defense upheld on global caller invariant (FP-004): exhaustive search of var/audit_tree/src confirms ShaderErrorWarning has internal/TU-only callers in Main.cpp, and under #ifdef VIBLIVION its sole caller is ShaderLogVarArgs (Main.cpp:1220, assigned to g_pfnShaderLog at Main.cpp:4976), which unconditionally passes apObject = 0. Locally, however, the if (apObject) branch (Main.cpp:1196-1211) contains a latent double-append stack buffer overflow: BSShaderManagerAssert (BSShader.cpp:1196) is a no-op `return 0;` that does not abort, and lines 1207-1208 execute `sprintf(acBuffer, \"%s :: %s\", pRef->GetFormEditorID(), apMessage);` immediately followed by a duplicate `strcat(acBuffer, apMessage);` into char acBuffer[0x100], which overflows whenever strlen(editorID) + 4 + 2 * strlen(apMessage) >= 256 even though line 1203 only checked single strlen(apMessage). Recorded as DORMANT_BY_CALLERS."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Oblivion/Misc/Main.cpp",
+        "lines": "1193-1215",
+        "symbol": "ShaderErrorWarning",
+        "rule_id": "PB-004",
+        "hazard": "If called with non-null apObject whose TESObjectREFR::GetFormEditorID() is non-null, BSShaderManagerAssert (BSShader.cpp:1196) is a no-op and lines 1207-1208 format apMessage twice (sprintf(acBuffer, \"%s :: %s\", editorID, apMessage) + duplicate strcat(acBuffer, apMessage)) into char acBuffer[0x100], overflowing the 256-byte stack buffer.",
+        "protecting_callers": [
+          "src/Oblivion/Misc/Main.cpp:1218-1221 (ShaderLogVarArgs \u2014 sole live caller under #ifdef VIBLIVION, unconditionally passes apObject = 0)"
+        ],
+        "arming_condition": "Any caller invoking ShaderErrorWarning(msg, obj) with a non-null NiAVObject* attached to a reference with an EditorID (e.g. if per-object shader error reporting is wired up)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "All 10 classes using NEW_DELETE_ALIGNED16 (src/SDK/BSMemory/AlignedNew16.h:9-11) are allocated exclusively via scalar new and freed via virtual NiRefObject destructors, concrete derived pointers (TrapEntry*, WaterEntry*), or overridden KillCinfo(bool) virtual methods.",
+          "For bhkPlaneShape (whose ~bhkPlaneShape() at bhkPlaneShape.cpp:174 omits bhkSerializable::Kill()), normal NiStream::LoadStream(), CopyMembers(), and SaveBinary() all free pInfo via bhkPlaneShape::KillCinfo(true) before destruction."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Defense upheld on live normal callers (FP-004): inspecting every NEW_DELETE_ALIGNED16 user across src/ (hkAabbPhantomCinfo, hkBoxShapeCinfo, hkConvexTransformShapeCinfo, hkCylinderShapeCinfo, hkPlaneShapeCinfo, bhkSimpleShapePhantom, bhkCachingShapePhantom, bhkAvoidBox, TESTrapListener::TrapEntry, TESWaterListener::WaterEntry) confirms: (1) zero `new T[]` array allocations exist; (2) the 3 NiObject subclasses have virtual destructors via NiRefObject, dispatching class-scope operator delete -> ourMemalignFree; (3) TrapEntry and WaterEntry are deleted exclusively through derived pointers, never base TTNode*; (4) 4 of the 5 bhk* cinfo owners (bhkAabbPhantom, bhkBoxShape, bhkConvexTransformShape, bhkCylinderShape) explicitly call bhkSerializable::Kill() in their derived destructors prior to vptr decay; and (5) although bhkPlaneShape::~bhkPlaneShape() (bhkPlaneShape.cpp:174) omits bhkSerializable::Kill() (causing base ~bhkHeightFieldShape() -> bhkSerializable::Kill() -> bhkSerializable::KillCinfo(true) at bhkSerializable.cpp:190 to pass the +16 ourMemalign interior pointer pRaw + 16 to ::operator delete), normal NiStream::LoadStream() always runs LinkObject -> Init -> PostInit -> bhkPlaneShape::KillCinfo(true) (pInfo = 0) prior to destruction. Recorded as DORMANT_BY_CALLERS."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/SDK/BSMemory/AlignedNew16.h",
+        "lines": "9-11",
+        "symbol": "NEW_DELETE_ALIGNED16",
+        "rule_id": "PB-005",
+        "hazard": "NEW_DELETE_ALIGNED16 overrides only scalar operator new/operator delete using ourMemalign/ourMemalignFree (MemoryHeap.h:306-321), which shifts already-16-byte-aligned x64 g_formHeap pointers by +16 bytes (pRaw[-1] = 16). Base classes hkSerializableCinfo (bhkSerializable.h:26) and TTNode (TESTrapListener.h:19) lack virtual destructors, operator new[]/delete[] are not overridden, and bhkPlaneShape::~bhkPlaneShape() (bhkPlaneShape.cpp:174) omits bhkSerializable::Kill(), so if bhkPlaneShape is ever destroyed while pInfo != 0, base ~bhkHeightFieldShape() invokes bhkSerializable::KillCinfo(true) -> ::operator delete(pRaw + 16), corrupting the heap / faulting GuardHeap::Free.",
+        "protecting_callers": [
+          "src/Gamebryo2.0/CORELIBS/NiMain/NiStream.cpp:865 (NiStream::LoadStream runs LinkObject -> bhkPlaneShape::Init -> PostInit -> KillCinfo(true) before destruction)",
+          "src/BSHavok/bhkSerializable.cpp:52, 161 (CopyMembers and SaveBinary call virtual KillCinfo while derived bhkPlaneShape vptr is active)",
+          "src/TESShared/Havok/TESTrapListener.cpp & TESWaterListener.cpp (only delete concrete TrapEntry* / WaterEntry*, never base TTNode* or new[])"
+        ],
+        "arming_condition": "A .nif containing a bhkPlaneShape whose NiStream::LoadStream() cancels or aborts (NiStream.cpp:844, 856) after bhkPlaneShape::LoadBinary (CreateCinfo) and before LinkObject, any caller invoking QCinfoPtr() on bhkPlaneShape without KillCinfo(true), or any new T[] / base-pointer delete on a NEW_DELETE_ALIGNED16 class."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "BSCriticalSection (CriticalSection.h:15-39, CriticalSection.cpp:5-35) wraps a standard recursive Win32 CRITICAL_SECTION, and its x64 size (0x28 + 0x68 = 0x90, padded by __declspec(align(128)) to 0x100) is seen identically by every C++ TU.",
+          "BSCriticalSection::operator new allocates via FormHeap_Allocate (g_formHeap.Allocate, 16-byte aligned on x64, satisfying RTL_CRITICAL_SECTION's 8-byte alignment), matching global ::operator delete (g_formHeap.Free), and all 3 heap allocations (AudioManager.cpp:3087, BSThread.cpp:19, ModelLoader.cpp:5476) are scalar new BSCriticalSection.",
+          "The raw byte-offset pointer g_pFaceGenCS = (CRITICAL_SECTION*)g_kRaw_00B39C00 at Main.cpp:6264 is an unreferenced internal-linkage static const leftover, while live FaceGen code uses BSFaceGenModelMap::DeleteCrit (BSFaceGenManager.cpp:862); static locks g_kHeapLock/g_kMemoryProblemLock are uncontended at atexit (FP-012)."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "All defense arguments verified line-by-line across CriticalSection.h, CriticalSection.cpp, MemoryHeap.cpp, and all BSCriticalSection instantiation sites: (1) Win32 InitializeCriticalSection / EnterCriticalSection natively supports same-thread recursion; (2) FormHeap_Allocate returns 16-byte-aligned blocks on x64 (malloc / GuardHeap::Allocate), which satisfies Win32 CRITICAL_SECTION alignment even though __declspec(align(128)) is a cache-line false-sharing hint rather than an SIMD 128-byte hardware alignment requirement (MSVC emits scalar/16-byte accesses only), and ::operator delete routes back to g_formHeap.Free without header mismatch; (3) g_pFaceGenCS (Main.cpp:6264) has 0 xrefs anywhere in the repository; (4) FP-012 applies to g_kHeapLock / g_kMemoryProblemLock during static destruction."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "BSCriticalSection (src/SDK/BSMemory/CriticalSection.h:15-39, CriticalSection.cpp:5-35) has consistent x64 layout across all TUs (sizeof == 0x100), matched g_formHeap scalar operator new/::operator delete across all 3 heap callsites (AudioManager.cpp:3087, BSThread.cpp:19, ModelLoader.cpp:5476), zero references to dead g_pFaceGenCS (Main.cpp:6264), and uncontended atexit lifetime (FP-012).",
+        "fp_filter_candidate": "FP-012 (MemoryHeap & static BSCriticalSection atexit lock lifetime; cache-line __declspec(align(128)) without over-aligned SIMD instructions)"
+      },
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au032-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "All static NiPointer scene roots flagged by Stage-0 in Main.h (spWorldRoot, spMenuRoot, sp3DMenuRoot, spSkyRoot, spWeatherRoot, spWireframe, spFog, spMenuBGTexture, spMenuBGGeometry) are explicitly assigned 0 in WinMain shutdown (Main.cpp:5319-5320) and Main::~Main() (Main.cpp:4510-4516, invoked via delete appMain at Main.cpp:5338) strictly BEFORE Renderer::Kill(true) (Main.cpp:5349) and NiStaticDataManager::Shutdown() (Main.cpp:5352) destroy NiD3DPass / NiD3DShader pools.",
+          "Raw static pointer Main::pDebugTextReference (Main.h:162, Main.cpp:1700-1715) is unconditionally scrubbed to 0 inside TESObjectREFR::~TESObjectREFR() (TESObjectREFR.cpp:3261-3262)."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense upheld on all Stage-0 STATIC_NIPTR_ARRAY and pDebugTextReference hits in Main.h / Main.cpp: (1) Main::FreeMenuRootNode() and Main::FreeMenuRootNode3D() (Main.cpp:5319-5320) release spMenuRoot and sp3DMenuRoot, and delete appMain (Main.cpp:5338 -> Main::~Main at Main.cpp:4510-4516) zeroes spWorldRoot, spSkyRoot, spWeatherRoot, spWireframe, spFog, spMenuBGTexture, and spMenuBGGeometry prior to Renderer::Kill(true) (Main.cpp:5349) and NiStaticDataManager::Shutdown() (Main.cpp:5352); spcameraPath (Main.h:107) is null unless CLI -camerapath debug mode is active and holds no NiD3DPass pool objects (note: the separate static NiD3DPassPtr shader-array quit crash and /Od WriteBlendSettings null-setting crash are already tracked as G-154 and G-160, Main.cpp:1389 GetAvailablePhysicalMemory SIZE_T -> UInt32 truncation is already tracked under S-27 / RIP-039, and WinMain delete tes vs ModelLoader shutdown order is already tracked under S-30 / RIP-048). (2) TESObjectREFR::~TESObjectREFR() (src/TESShared/TESObjectREFR.cpp:3261-3262) executes `if (Main::pDebugTextReference == this) Main::pDebugTextReference = 0;` on every reference destruction path."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "WinMain (Main.cpp:5319-5320, 5338) and Main::~Main() (Main.cpp:4510-4516) explicitly zero Main's static NiPointer scenegraph roots before Renderer::Kill(true) (Main.cpp:5349) and NiStaticDataManager::Shutdown() (Main.cpp:5352), and TESObjectREFR::~TESObjectREFR() (TESObjectREFR.cpp:3261-3262) scrubs Main::pDebugTextReference on destruction.",
+        "fp_filter_candidate": "FP-005 / Stage-0 STATIC_NIPTR_ARRAY filter: exclude static NiPointers explicitly assigned 0 in WinMain / Main::~Main prior to Renderer::Kill and NiStaticDataManager::Shutdown"
+      },
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-3-2",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "b10dbd0f-3ba7-4638-989b-1b571c30ad1b"
+}

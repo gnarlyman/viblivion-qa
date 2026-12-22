@@ -1,0 +1,67 @@
+@repro Hand to Hand at a fixed distance
+@fps 60
+@view first
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 5970 63424 1030 4.7124 Tamriel
+@wait 1.5s
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 5970
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 90
+player.SetAngle X 0
+prid 00185fe1
+enable
+SetRestrained 1
+moveto player
+SetPos X 6040
+SetPos Y 63424
+SetPos Z 1024
+SetAngle Z 270
+@wait 0.75s
+@expect player.GetPos X == 5970 +- 4
+@expect 00185FE1.GetPos X == 6040 +- 4
+@wait 1s
+@screenshot ready
+00185FE1.SetPos X 6040
+00185FE1.SetPos Y 63424
+@wait 0.25s
+@print player.GetDistance 00185FE1
+@let before = 00185FE1.GetAV Health
+@press attack
+@wait 0.133333s
+@release attack
+@wait 0.35s
+@screenshot punch0
+@wait 1s
+@print $before - 00185FE1.GetAV Health
+@expect $before - 00185FE1.GetAV Health > 0
+00185FE1.SetPos X 6040
+00185FE1.SetPos Y 63424
+@wait 0.25s
+@print player.GetDistance 00185FE1
+@let before = 00185FE1.GetAV Health
+@press attack
+@wait 0.133333s
+@release attack
+@wait 0.35s
+@screenshot punch1
+@wait 1s
+@print $before - 00185FE1.GetAV Health
+@expect $before - 00185FE1.GetAV Health > 0
+00185FE1.SetPos X 6040
+00185FE1.SetPos Y 63424
+@wait 0.25s
+@print player.GetDistance 00185FE1
+@let before = 00185FE1.GetAV Health
+@press attack
+@wait 0.133333s
+@release attack
+@wait 0.35s
+@screenshot punch2
+@wait 1s
+@print $before - 00185FE1.GetAV Health
+@expect $before - 00185FE1.GetAV Health > 0

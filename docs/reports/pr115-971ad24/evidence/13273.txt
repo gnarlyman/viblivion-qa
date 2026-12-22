@@ -1,0 +1,24 @@
+== 2006-04-20 03:48:23  Hand to Hand at a fixed distance  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\fixed240.txt)
+   Hand to Hand at a fixed distance: 68 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\fixed240.txt
+   Recovery save: .\Saves\Repro_00001D7C_62C4BB8D\Restore.ess (load "Repro_00001D7C_62C4BB8D\Restore")
+   fixed step 1/240 s
+   PASS  player.GetPos X = 5970.3984  (expected == 5970 +- 4)
+   PASS  00185FE1.GetPos X = 6039.9639  (expected == 6040 +- 4)
+   screenshot Repro_ready.png
+   player.GetDistance 00185FE1 = 69.6119
+   $before = 5000.0000  (00185FE1.GetAV Health)
+   screenshot Repro_punch0.png
+   $before - 00185FE1.GetAV Health = 0.0000
+   FAIL  $before - 00185FE1.GetAV Health = 0.0000  (expected > 0)
+   player.GetDistance 00185FE1 = 69.6119
+   $before = 5000.0000  (00185FE1.GetAV Health)
+   screenshot Repro_punch1.png
+   $before - 00185FE1.GetAV Health = 4986.0000
+   PASS  $before - 00185FE1.GetAV Health = 4986.0000  (expected > 0)
+   player.GetDistance 00185FE1 = 71.4334
+   $before = 14.0000  (00185FE1.GetAV Health)
+   screenshot Repro_punch2.png
+   $before - 00185FE1.GetAV Health = 1.2100
+   PASS  $before - 00185FE1.GetAV Health = 1.2100  (expected > 0)
+   Hand to Hand at a fixed distance: FAIL (4 passed, 1 failed, 0 errors)
+

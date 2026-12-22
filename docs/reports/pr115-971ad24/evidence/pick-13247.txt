@@ -1,0 +1,21 @@
+== 2006-04-20 03:48:23  Which door activates after a turn  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\target.txt)
+   Which door activates after a turn: 30 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\target.txt
+   Recovery save: .\Saves\Repro_00004AD8_62BAB65D\Restore.ess (load "Repro_00004AD8_62BAB65D\Restore")
+   fixed step 1/240 s
+   $north = FF0008FD  (player.PlaceAtMe 000853C5 1 100 0)
+   $east = FF0008FE  (player.PlaceAtMe 000853C5 1 100 0)
+   PASS  player.GetPos X = -2.2292  (expected == -2 +- 3)
+   PASS  player.GetPos Y = -147.0476  (expected == -147 +- 3)
+   PASS  $north.GetOpenState = 3.0000  (expected == 3)
+   PASS  $east.GetOpenState = 3.0000  (expected == 3)
+   player.GetAngle Z = 0.0000
+   screenshot Repro_north.png
+   player.GetAngle Z = 89.9544
+   $north.GetOpenState = 2.0000
+   $east.GetOpenState = 3.0000
+   screenshot Repro_after.png
+   $north.GetOpenState = 1.0000
+   $east.GetOpenState = 3.0000
+   screenshot Repro_end.png
+   Which door activates after a turn: PASS (4 passed, 0 failed, 0 errors)
+

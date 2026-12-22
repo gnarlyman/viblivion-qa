@@ -1,0 +1,24 @@
+== 2006-04-20 03:48:23  Clock rate and view taps  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\probe.txt)
+   Clock rate and view taps: 55 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\probe.txt
+   Recovery save: .\Saves\Repro_000044F0_626AC17B\Restore.ess (load "Repro_000044F0_626AC17B\Restore")
+   fixed step 1/240 s
+   $start = 20.0000  (GameHour)
+   GameHour = 20.0000
+   FAIL  GameHour - $start = 0.0000  (expected > 3e-05)
+   $second = 20.0000  (GameHour)
+   GameHour - $second = 0.0005
+   FAIL  GameHour - $second = 0.0005  (expected == 0.00055556 +- 2e-05)
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   screenshot Repro_start.png
+   FAIL  player.IsThirdPerson = 0.0000  (expected == 1)
+   screenshot Repro_tap1.png
+   FAIL  player.IsThirdPerson = 0.0000  (expected == 1)
+   screenshot Repro_tap2.png
+   FAIL  player.IsThirdPerson = 0.0000  (expected == 1)
+   screenshot Repro_tap3.png
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_tap4.png
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_control.png
+   Clock rate and view taps: FAIL (3 passed, 5 failed, 0 errors)
+

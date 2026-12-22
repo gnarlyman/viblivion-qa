@@ -1,0 +1,11 @@
+@repro S-14 MagicShaderHitEffect unbounded sprintf stack buffer overflow
+; Requires S14EfshOverflow.esp defining EFSH 01000800 (0B000800 with 10 DLC plugins before it).
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 1s
+@echo Triggering player.pms 0B000800 (expect 0xC0000409 STATUS_STACK_BUFFER_OVERRUN)
+player.pms 0B000800
+@wait 2s
+@echo Done: S-14 did not crash.

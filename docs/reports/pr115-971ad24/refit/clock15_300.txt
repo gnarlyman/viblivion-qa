@@ -1,0 +1,10 @@
+@repro Resume after console pauses
+@fps 60
+set gamehour to 20
+set timescale to 30
+@let t = GameHour
+@wait 6s
+@print (GameHour - $t) * 3600
+@print GameHour
+@expect (GameHour - $t) * 3600 == 180 +- 0.012
+@screenshot end

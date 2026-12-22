@@ -1,0 +1,307 @@
+{
+  "batch": "au1b1_b",
+  "conversation_id": "4a7c3394-f008-4913-9b6e-40dbb0205477",
+  "results": [
+    {
+      "packet_id": "PKT-au1b1-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps BSSimpleList<ExtraDataList*>::RemoveAll() only clears node items in place without freeing chained m_pkNext heap nodes, or the loop terminates immediately after RemoveAll() + AddHead(pWorn).",
+          "2. Caller/Precondition defense: Perhaps InventoryChanges::LoadGame merges duplicate ExtraDataList stacks before CleanUpBadData(), or pPlayer's RemoveOwnership() loop (766-775) collapses extra stacks so GetAmountNonDefaultExtra() <= 1.",
+          "3. Thread/ABI/Swizzle defense: Perhaps ItemChange::IsEnChanted() or base-container AMMO_ID lookup prevents normal saves from reaching lines 787-810, or freed BSSimpleList nodes remain mapped in a static MemoryPool.",
+          "4. Upstream deduplication defense: Check overlap with G-154..G-175, S-1..S-56, and open PRs #144/#155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. BSSimpleList.inl:73-83 proves RemoveAll() executes `delete m_pkNext` for every tail node (`N1..Nk`), while InventoryChanges.cpp:792 (`pNode = pNode->m_pkNext`) pre-fetches `N1`/`N2` and lines 806-807 lack a `break;`, so the next loop iteration at line 789 (`pNode->m_item`) reads freed heap memory. 2. InventoryChanges.cpp:2815-2834 calls CleanUpBadData() unconditionally on unmodified loaded ItemChange lists; furthermore, lines 766-775 pollute `pWorn` with the last ExtraDataList* on pPlayer without resetting `pWorn = 0`, causing RemoveAll() to fire on iteration 1 with just 2 non-default stacks (e.g., EXTRA_WORN + EXTRA_LEVELITEM, neither of which RemoveOwnership() strips). 3. FP-012 confirms MemoryPool is bypassed under VIBLIVION (`bNoPools = 1`), so `delete m_pkNext` frees directly to FormHeap/page-heap (`--guard-heap 1` unmaps immediately). 4. No overlap with G-154..G-175, S-1..S-56, or PRs #144/#155."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::CleanUpBadData Freed BSSimpleList Node UAF & Stale pWorn Pollution During LoadGame",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:2832): InventoryChanges::LoadGame finishes loading an actor's ItemChange records and unconditionally calls CleanUpBadData().",
+          "T1 (src/TESShared/InventoryChanges.cpp:762-775): For a base-container AMMO_ID item on pPlayer with 2 non-default ExtraDataList nodes [N0(EXTRA_WORN), N1(EXTRA_LEVELITEM)], the ownership-strip loop leaves local `pWorn = E1` (non-null) without resetting `pWorn = 0` before line 787 (or on an NPC with 3 nodes [N0(worn), N1, N2], Iter 1 sets `pWorn = E0` and advances `pNode = N1`).",
+          "T2 (src/TESShared/InventoryChanges.cpp:785-792): `GetAmountNonDefaultExtra() > 1` holds; the merge loop reads `pExtraList = pNode->m_item` and advances `pNode = pNode->m_pkNext` (`N1` on pPlayer; `N2` on NPC).",
+          "T3 (src/TESShared/InventoryChanges.cpp:806-807 & src/TESShared/BSSimpleList.inl:76-80): Because `pWorn` is already non-null, execution calls `pInventoryItem->pExtraObjectList->RemoveAll()`, executing `delete m_pkNext` (freeing `N1` and `N2` while leaking unmerged `ExtraDataList` payloads), and does not `break`.",
+          "T4 (src/TESShared/InventoryChanges.cpp:789): Next loop iteration dereferences freed `pNode->m_item`, causing a deterministic `0xC0000005` UAF under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp that adds both an enchanted TESAmmo (e.g. `0x0003BF9E`, count 10) and a TESLevItem resolving to `0x0003BF9E` (count 10, creating an `EXTRA_LEVELITEM` stack) into Player (`0x00000007`) base TESContainer.",
+            "Launch `Oblivion64.exe --guard-heap 1`, start a new game, equip the loose `0x0003BF9E` stack (`player.equipitem 0003BF9E` so `[E_worn, E_leveled]` coexist as 2 non-default ExtraDataList nodes), and run console `save ammo_cleanup_uaf`.",
+            "Run console `load ammo_cleanup_uaf` to invoke `InventoryChanges::LoadGame` -> `CleanUpBadData()`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation inside `InventoryChanges::CleanUpBadData` (`src/TESShared/InventoryChanges.cpp:789-791`) reading `pNode->m_item` from the page-heap-freed `BSSimpleList<ExtraDataList*>` node.",
+          "falsifying_oracle": "`load ammo_cleanup_uaf` completes cleanly across 10/10 `--guard-heap 1` runs with >= 2 non-default ExtraDataList nodes verified present in `ammo_cleanup_uaf.ess` prior to load."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:910-1140 (InventoryChanges::CleanUpBadData Pass 2) & src/TESShared/InventoryChanges.cpp:7381-7512 (RemoveNonStolenItems / RemoveStolenItems)",
+            "reason": "Sibling `BSSimpleList<ExtraDataList*>` traversal loops in `InventoryChanges` that mutate or clear `pExtraObjectList` while holding a pre-fetched node pointer."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:2832 (InventoryChanges::LoadGame -> CleanUpBadData)",
+            "reason": "Primary deserialization sink invoking `CleanUpBadData()` on every loaded `CHANGE_REFR_INVENTORY` form before gameplay resumes."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::CleanUpBadData` Freed `BSSimpleList` Node UAF & Stale `pWorn` Pollution During `LoadGame`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `InventoryChanges::CleanUpBadData()` (`src/TESShared/InventoryChanges.cpp:762-812`), invoked unconditionally by `InventoryChanges::LoadGame()` (`2832`), the worn enchanted/leveled `AMMO_ID` merge loop (`787-810`) pre-fetches `pNode = pNode->m_pkNext` (`792`) and then calls `pInventoryItem->pExtraObjectList->RemoveAll()` (`806`) without breaking out of the `for` loop. `BSSimpleList<T>::RemoveAll()` (`src/TESShared/BSSimpleList.inl:73-83`) deletes all `m_pkNext` tail nodes, so the next iteration dereferences freed `pNode->m_item` (`789`). Compounding this, the `pPlayer` ownership-strip loop (`766-775`) reuses `ExtraDataList* pWorn` and never resets `pWorn = 0`, causing `RemoveAll()` to fire on iteration 1 on `pPlayer` with only 2 non-default `ExtraDataList` nodes (and on iteration 2 on NPCs with >= 3 nodes), while also leaking unmerged `ExtraDataList` instances.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/InventoryChanges.cpp:2832`):** `InventoryChanges::LoadGame` loads an actor's `ItemChange` entries and calls `CleanUpBadData()`.\n- **T1 (`src/TESShared/InventoryChanges.cpp:766-775`):** On `pPlayer` with 2 non-default `ExtraDataList*` nodes `[N0(worn), N1(leveled)]` for a base-container `AMMO_ID`, the ownership loop leaves `pWorn = E1` (non-null).\n- **T2 (`src/TESShared/InventoryChanges.cpp:787-792`):** Iter 1 reads `E0` from `N0` and advances `pNode = N1`.\n- **T3 (`src/TESShared/InventoryChanges.cpp:806` & `BSSimpleList.inl:78`):** Non-null `pWorn` causes `pExtraObjectList->RemoveAll()` to execute `delete N1` (or `delete N2` on an NPC's 3-node list) without `break;`.\n- **T4 (`src/TESShared/InventoryChanges.cpp:789`):** Iter 2 reads `pNode->m_item` from freed `N1` -> deterministic `0xC0000005` UAF.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Enable a minimal `.esp` adding `0x0003BF9E` (count 10) and a `TESLevItem` resolving to `0x0003BF9E` (count 10) to `Player` (`0x00000007`) base `TESContainer`.\n2. Launch `Oblivion64.exe --guard-heap 1`, start a new game, run `player.equipitem 0003BF9E`, and run `save ammo_cleanup_uaf`.\n3. Run `load ammo_cleanup_uaf`.\n- **Confirming Oracle:** Immediate `0xC0000005` access violation at `InventoryChanges::CleanUpBadData` (`InventoryChanges.cpp:789-791`).\n- **Falsifying Oracle:** Clean load across 10/10 `--guard-heap 1` runs when `.ess` contains >= 2 non-default `ExtraDataList` nodes on the worn base-container ammo.\n\n## Proposed Fix & Ripple Surface\n- Reset `pWorn = 0;` after line `776` before line `781`, delete discarded `ExtraDataList*` instances other than `pWorn` before `RemoveAll()`, and `break;` (or merge all extra lists first, then collapse `pExtraObjectList` once outside the loop).\n- Audit sibling `BSSimpleList<ExtraDataList*>` mutation loops in `CleanUpBadData` Pass 2 (`910-1140`), `RemoveNonStolenItems` (`7381-7435`), and `RemoveStolenItems` (`7441-7512`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps ContainerMenu::~ContainerMenu() always calls ClearBarterContainer(), which checks whether aliased ExtraDataList* pointers still live in an inventory before deleting them, and ~TESObjectREFR scrubs ExtraOriginalReference.",
+          "2. Caller/Precondition defense: Perhaps while ContainerMenu (barter) is open, no inventory transfer to a 3rd container or cell eviction of loose shop items can occur prior to ClearBarterContainer().",
+          "3. Thread/ABI/Swizzle defense: Perhaps ExtraOriginalReference stores a safe numeric FormID or refcounted smart pointer rather than a raw TESObjectREFR*.",
+          "4. Upstream deduplication defense: Check overlap with G-154..G-175, S-1..S-56, and open PRs #144/#155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. InventoryChanges.cpp:2472-2483, 2512-2520, and 2571-2572 alias live merchant `ExtraDataList*` nodes directly into `TESDataHandler::pBarterContainer` and attach raw `TESObjectREFR* apRef` via `SetOriginalReferenceExtra`. Whole-tree sink audit confirms `ClearBarterContainer()` is never called in `~TESObjectREFR`, `UnLoadAllTempData` (`pcb`), `Revert`, or `TESDataHandler::~TESDataHandler()` (`TESDataHandler.cpp:730`, which instead calls `delete pBarterContainer` -> `~InventoryChanges` -> `DeleteAllExtra()` at `InventoryChanges.cpp:556`). Furthermore, `ClearAllChangeItems()` (`InventoryChanges.cpp:4723-4766`) only checks `pref` and `pPlayer` before calling `delete pextra;` (`4766`), freeing `pextra` while still owned by any 3rd container. 2. Console commands (`~` overlaps `ContainerMenu`) and `MenuMode 1008` scripts can transfer merchant items to a 3rd container (`RemoveAllItems`) or run `coc` + `pcb` (freeing temporary `0xFFxxxxxx` merchant/loose shop refs) while barter is open; additionally, `CreateCopyofList:2585` (`SetCount(preturnitem->iNumber)` while `preturnitem->iNumber == 0` prior to `2589`) executes unconditionally in normal barter. 3. `GetOriginalReference()` returns an unswizzled raw `TESObjectREFR*` dereferenced at `InventoryChanges.cpp:4716` (`pref->HasContainer()`). 4. No overlap with G-154..G-175, S-1..S-56, or PRs #144/#155."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::pBarterContainer Raw ExtraDataList* Aliasing & Unscrubbed ExtraOriginalReference UAF / Double-Free",
+        "domain_classification": "Game Issue (viblivion) / UI / Menu / Input",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:2927-2950 & src/TESShared/InventoryChanges.cpp:2472-2573): Player opens barter with a merchant holding an item with a non-default `ExtraDataList* E0` (e.g., damaged weapon with `ExtraHealth`, or loose `0xFFxxxxxx` shop ref `pref` from `FillBarterContainer`); `CreateCopyofList` aliases `E0` directly into `pBarterContainer` and attaches raw `ExtraOriginalReference(apRef)` (while line 2585 also calls `SetCount(preturnitem->iNumber)` when `preturnitem->iNumber == 0`).",
+          "T1 (Console / MenuMode 1008 script while ContainerMenu is open): Merchant's items are transferred to a 3rd container (`<MerchantRef>.RemoveAllItems <ThirdChestRef>`), moving `E0` into `<ThirdChestRef>` (or `coc` + `pcb` evicts and frees a temporary `0xFFxxxxxx` shop item/merchant `pref`).",
+          "T2 (src/TESShared/InventoryChanges.cpp:4713-4766): Player closes barter (`ClearBarterContainer()` -> `ClearAllChangeItems()`). If `pref` was freed, line 4716 (`pref->HasContainer()`) UAF-faults immediately; if `E0` moved to `<ThirdChestRef>`, lines 4723-4758 scan only `pref` and `pPlayer`, keep `bdelete == true`, and line 4766 executes `delete pextra;` (`delete E0`) while `<ThirdChestRef>` still owns `E0`.",
+          "T3 (Save / Container inspect): Running `save` or opening `<ThirdChestRef>` traverses `<ThirdChestRef>`'s `InventoryChanges` and dereferences freed `E0`, triggering a deterministic `0xC0000005` UAF under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe --guard-heap 1`, run `coc ICMarketDistrictAFightingChance`, damage or equip/unequip a weapon (`player.additem 00019175 1`, hit a wall or set health, or sell a scripted/damaged item to Rohssan `0001C194`), close barter, and re-open Barter with Rohssan `0001C194` so `pBarterContainer` aliases `ExtraDataList* E0`.",
+            "With the Barter `ContainerMenu` still open, open the console (`~`) and transfer Rohssan's inventory (or merchant chest `00097A17`) to a 3rd container in the cell (`0001C194.RemoveAllItems <ThirdContainerRefID>`).",
+            "Close console, exit Barter `ContainerMenu` (running `ClearAllChangeItems()` -> `delete pextra`), and immediately run console `save barter_alias_uaf` (or activate `<ThirdContainerRefID>`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation under `--guard-heap 1` either inside `ClearAllChangeItems` (`InventoryChanges.cpp:4713-4766`) or during `InventoryChanges::GetSaveSize`/`SaveGame` on `<ThirdContainerRefID>` reading freed `ExtraDataList* E0`.",
+          "falsifying_oracle": "Closing barter, inspecting `<ThirdContainerRefID>`, saving, reloading, and exiting (`qqq` while barter is open) all complete cleanly with zero `--guard-heap 1` faults across 10/10 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:4295-4345 (TESDataHandler::RemoveItemBarterContainer)",
+            "reason": "Duplicates the identical raw `ExtraOriginalReference` `pref` dereference (`4302`) and `pref`/`pPlayer`-only ownership probe (`4311-4340`) as `ClearAllChangeItems`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:730 (TESDataHandler::~TESDataHandler) & src/TESShared/TESObjectCELL.cpp:5233-5249 (TESObjectCELL::FillBarterContainer)",
+            "reason": "`~TESDataHandler` calls `delete pBarterContainer` -> `DeleteAllExtra()` without `ClearAllChangeItems()`, and `FillBarterContainer` inserts loose cell `TESObjectREFR*` pointers never scrubbed on reference deletion or `pcb`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::pBarterContainer` Raw `ExtraDataList*` Aliasing & Unscrubbed `ExtraOriginalReference` UAF / Double-Free\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `UI / Menu / Input` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESDataHandler::CreateBarterContainer` (`src/TESShared/TESDataHandler.cpp:2927-2950`) populates `pBarterContainer` via `InventoryChanges::CreateCopyofList` (`src/TESShared/InventoryChanges.cpp:2472-2595`) and `TESObjectCELL::FillBarterContainer` (`TESObjectCELL.cpp:5233-5249`), aliasing live merchant `ExtraDataList*` pointers without cloning and storing raw `TESObjectREFR*` pointers in `ExtraOriginalReference`. Three lifetime hazards and one count bug result:\n1. `ClearAllChangeItems()` (`InventoryChanges.cpp:4723-4766`) and `RemoveItemBarterContainer()` (`TESDataHandler.cpp:4295-4345`) only check `pref` and `pPlayer` before `delete pextra;`, freeing `ExtraDataList*` still owned by any 3rd container.\n2. Neither `~TESObjectREFR`, `pcb`, nor `Revert`/`LoadGame` clears `pBarterContainer` or scrubs `ExtraOriginalReference`, leaving `pref->HasContainer()` (`4716`) to dereference freed `TESObjectREFR*`.\n3. `TESDataHandler::~TESDataHandler()` (`TESDataHandler.cpp:730`) executes `delete pBarterContainer` -> `~InventoryChanges` -> `DeleteAllExtra()` (`556`), double-freeing aliased `ExtraDataList*` if non-empty at teardown.\n4. `CreateCopyofList` (`2585`) calls `pNewExtra->SetCount(preturnitem->iNumber)` while `preturnitem->iNumber` is still `0` (assigned at `2589`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESDataHandler.cpp:2935`, `InventoryChanges.cpp:2515,2572`):** Opening barter aliases merchant `ExtraDataList* E0` into `pBarterContainer` with `ExtraOriginalReference(apRef)`.\n- **T1 (Console / `MenuMode 1008` script while barter is open):** `<MerchantRef>.RemoveAllItems <ThirdContainerRef>` moves `E0` into `<ThirdContainerRef>` (or `coc` + `pcb` frees temporary `0xFFxxxxxx` `pref`).\n- **T2 (`InventoryChanges.cpp:4716,4766`):** Closing barter runs `ClearAllChangeItems()`, which either dereferences freed `pref` (`4716`) or fails to find `E0` in `pref`/`pPlayer` and runs `delete E0` (`4766`).\n- **T3 (`SaveGame` / container open):** Traversing `<ThirdContainerRef>`'s `InventoryChanges` dereferences freed `E0` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, `coc ICMarketDistrictAFightingChance`, sell Rohssan (`0001C194`) a damaged weapon so she holds a non-default `ExtraDataList*`, close barter, and re-open Barter with Rohssan.\n2. While Barter `ContainerMenu` is open, run console `0001C194.RemoveAllItems <ThirdContainerRefID>` to a nearby container.\n3. Exit Barter `ContainerMenu` and run `save barter_alias_uaf`.\n- **Confirming Oracle:** Immediate `0xC0000005` UAF in `ClearAllChangeItems` or `InventoryChanges::GetSaveSize`/`SaveGame`.\n- **Falsifying Oracle:** Zero `--guard-heap 1` faults across menu close, container open, `save`/`load`, and mid-barter `qqq` across 10/10 runs.\n\n## Proposed Fix & Ripple Surface\n- Fix `CreateCopyofList:2585` to pass `pitem->iNumber`; scrub/clear `pBarterContainer` on reference destruction, cell eviction/`Revert`, and `~TESDataHandler` (calling `ClearAllChangeItems()` before `delete pBarterContainer`), and avoid freeing `pextra` in `ClearAllChangeItems` / `RemoveItemBarterContainer` when `pextra` is aliased or clone `ExtraDataList` copies cleanly for `pBarterContainer`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps RemoveItem() never deletes `ItemChange* pitem` while `pExtraObjectList` still has >= 2 nodes, and never unlinks head nodes in a way that frees `plistextra` during RemoveNonStolenItems.",
+          "2. Caller/Precondition defense: Perhaps `IsExtraDefaultforContainer(false)` evaluates false on `EXTRA_OWNERSHIP`, preventing `RemoveItem(..., iNumber - inumber, apExtra=0)` from entering the `pExtraObjectList` loop (`6578`) and avoiding `RemoveHead()`.",
+          "3. Thread/ABI/Swizzle defense: Perhaps `pPrisonContainer` always has `iBase > 0` or cannot contain owned items when `RemoveNonStolenItems` runs on jail release.",
+          "4. Upstream deduplication defense: Check overlap with G-154..G-175, S-1..S-56, and open PRs #144/#155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. InventoryChanges.cpp:6812-6821 proves `RemoveItem` deletes `pitem` whenever `(!pitem->iNumber && !iBase)` \u2014 the first disjunct of `||` \u2014 regardless of whether `pExtraObjectList` is non-empty! And ModifierList.cpp:867-868 + BSSimpleList.inl:113-124 prove `Remove(head)` -> `RemoveHead()` copies `m_pkNext->m_item` into head and executes `delete m_pkNext`. 2. Excluded-middle proof refutes the `IsExtraDefaultforContainer(false)` defense across BOTH boolean cases: (Case A) if `EXTRA_OWNERSHIP` IS default-for-container, 3 stolen stacks `[NPC_A(2), NPC_B(2), NPC_C(2)]` (`iNumber=6, iAvailable=0`) cause Iter 1 (`ainumber=3`) to `RemoveHead` (`delete N1`) and advance `plistextra` to `N2`, and Iter 2 (`ainumber=1`) to `RemoveHead` (`delete N2`), faulting at line 7429 (`plistextra = plistextra->m_pkNext` on freed `N2`); (Case B) if `EXTRA_OWNERSHIP` is NOT default-for-container, 2 stacks `[NPC_A(2), TESNPC_Player(2)]` (`iNumber=4, iBase=0, iAvailable=4`) cause Iter 1 (`ainumber=4-2=2`) to subtract `2` from `iNumber` (leaving `iNumber=2` while BOTH `N0` and `N1` remain in `pExtraObjectList`), and Iter 2 (`TESNPC_Player == apNewContainer->GetObjectReference()`) enters `else` (`uiStacks == 2` -> `bReset = true`), calls `RemoveItem(..., 2, E1)` dropping `iNumber` to `0` with `iBase == 0` -> `delete pitem` (`6821`), faulting at line 7426 (`pInventoryItem->pExtraObjectList` on freed `pInventoryItem`)! 3. `pPrisonContainer` is an empty-base prison chest (`iBase == 0`) accessible in-cell during jail/jailbreak before activating the bedroll (`PlayerCharacter.cpp:7793`). 4. No overlap with G-154..G-175, S-1..S-56, or PRs #144/#155."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::RemoveNonStolenItems & RemoveStolenItems Freed List-Node and Freed ItemChange* UAF After RemoveItem",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Mobile/PlayerCharacter.cpp:7793): On jail release, `pPrisonContainer` (`iBase == 0`) contains Item 1 (`[Owner=NPC_A(2), Owner=NPC_B(2), Owner=NPC_C(2)]`, `iNumber=6`) and Item 2 (`[Owner=NPC_A(2), Owner=TESNPC_Player(2)]`, `iNumber=4`), and invokes `RemoveNonStolenItems(pPrisonContainer, pPlayer)`.",
+          "T1 (src/TESShared/InventoryChanges.cpp:7407-7411): In the owned-stack branch, `RemoveNonStolenItems` computes node count `inumber = GetAmountNonDefaultExtra() + GetAmountDefaultExtra()` (instead of summed item count!) and calls `RemoveItem(..., pInventoryItem->iNumber - inumber, apExtra=0, ...)`.",
+          "T2a (src/TESShared/InventoryChanges.cpp:6595, 7429 & BSSimpleList.inl:113-124 \u2014 if EXTRA_OWNERSHIP is default-for-container): On Item 1, Iter 1 (`ainumber=3`) calls `RemoveHead()` (`delete N1`) and advances `plistextra` to `N2`; Iter 2 (`ainumber=1`) calls `RemoveHead()` (`delete N2`), and line 7429 reads `plistextra->m_pkNext` from freed `N2`.",
+          "T2b (src/TESShared/InventoryChanges.cpp:6812-6821, 7416-7426 \u2014 if EXTRA_OWNERSHIP is non-default-for-container): On Item 2, Iter 1 (`ainumber=2`) reduces `pInventoryItem->iNumber` from `4` to `2` while leaving both `N0` and `N1` in `pExtraObjectList`; Iter 2 (`N1`, `Owner == TESNPC_Player`) sets `bReset = true` (`uiStacks == 2`), calls `RemoveItem(..., 2, E1)` dropping `pitem->iNumber` to `0` (`!pitem->iNumber && !iBase` -> `delete pitem` at line 6821), and line 7426 reads `pInventoryItem->pExtraObjectList` from freed `pInventoryItem` (same missing `GetObjectInList` re-fetch exists in `RemoveStolenItems` at line 7496)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe --guard-heap 1`, place 3 stacks of 2 Lockpicks (`0x0000000A`) owned by 3 distinct NPC base forms via `SetOwnership`, plus 2 stacks of 2 Repair Hammers (`0x0000000C`) owned by `NPC_A` and `Player` (`0x00000007`), and have the player pick them up.",
+            "Run `player.setcrimegold 100`, talk to an Imperial Watch guard, and select `Go to Jail` so the player spawns inside the jail cell containing the Evidence Chest and Prisoner's Belongings (`pPrisonContainer`).",
+            "Before sleeping in the bedroll, run console `<EvidenceChestRefID>.RemoveAllItems <PrisonBelongingsChestRefID>` so `pPrisonContainer` holds both multi-stack items with `iBase == 0`, then activate the jail bedroll to `Serve Your Sentence`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation inside `InventoryChanges::RemoveNonStolenItems` (`src/TESShared/InventoryChanges.cpp:7426` or `7429`) reading freed `pInventoryItem` or freed `plistextra` under `--guard-heap 1`.",
+          "falsifying_oracle": "Jail release completes with zero `--guard-heap 1` faults across 10/10 runs and stolen items remain inside `pPrisonContainer` without returning to `pPlayer`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:7472-7500 (InventoryChanges::RemoveStolenItems) & src/TESShared/InventoryChanges.cpp:2180-2195 (InventoryChanges::RemoveAllItems Loop 1)",
+            "reason": "`RemoveStolenItems` (`bMore` branch at `7496`) and `RemoveAllItems` Loop 1 (`2187`) similarly dereference `pInventoryItem` after `RemoveItem` without re-fetching `GetObjectInList(pObj, true, 0)` (unlike `RemoveAllItems` Loop 2 at `2272`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Mobile/PlayerCharacter.cpp:7793, 6726 & src/Oblivion/Mobile/Process/HighProcess.cpp:2931",
+            "reason": "Jail-release, arrest, and owner-confiscation entry points invoking `RemoveNonStolenItems` and `RemoveStolenItems` on `pPrisonContainer` and `pPlayer`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::RemoveNonStolenItems` & `RemoveStolenItems` Freed List-Node and Freed `ItemChange*` UAF After `RemoveItem`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `InventoryChanges::RemoveNonStolenItems` (`src/TESShared/InventoryChanges.cpp:7381-7435`, called on jail release at `PlayerCharacter.cpp:7793`), two iterator/lifetime violations occur across `RemoveItem`:\n1. **Node-count vs item-count bug + freed `plistextra` / `pInventoryItem` UAF (`7407-7429`):** When `pextra->GetOwner()` belongs to another NPC, line `7409` computes `inumber = GetAmountNonDefaultExtra() + GetAmountDefaultExtra()` (counting *nodes*, not summed stack counts!) and calls `RemoveItem(..., iNumber - inumber, apExtra=0)` (`7411`). If `EXTRA_OWNERSHIP` is counted in `GetExtraTotalDefaultCount()`, `RemoveItem` calls `RemoveHead()` (which executes `delete m_pkNext` at `BSSimpleList.inl:120`, freeing the node `plistextra` points to on Iter 2 before line `7429` reads `plistextra->m_pkNext`). If `EXTRA_OWNERSHIP` is not counted in `GetExtraTotalDefaultCount()`, `RemoveItem` drains `pInventoryItem->iNumber` while leaving all `ExtraDataList*` nodes intact, so a subsequent non-stolen stack (`uiStacks >= 2` -> `bReset = true`) drops `pitem->iNumber` to `0` (`!pitem->iNumber && !iBase` -> `delete pitem` at `6821`) and line `7426` reads freed `pInventoryItem->pExtraObjectList`.\n2. **Sibling missing `GetObjectInList` re-fetch (`7496`):** `RemoveStolenItems` (`7496`, `bMore` branch) also reads `pInventoryItem->pExtraObjectList` after `RemoveItem` without checking whether `RemoveItem:6821` freed `pInventoryItem`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`PlayerCharacter.cpp:7793`):** Jail release runs `pPrisonContainer->GetContainerChanges()->RemoveNonStolenItems(pPrisonContainer, pPlayer)` (`iBase == 0`).\n- **T1 (`InventoryChanges.cpp:7409-7411`):** Owned stack with `count > 1` passes `iNumber - nodeCount` to `RemoveItem(..., apExtra=0)`.\n- **T2 (`InventoryChanges.cpp:6595, 6821`):** Either `RemoveHead()` frees `N2` (while `plistextra == N2`) or `iNumber` drains to `0` on the next `bReset` stack and `RemoveItem:6821` executes `delete pitem`.\n- **T3 (`InventoryChanges.cpp:7426, 7429`):** Dereferences freed `pInventoryItem->pExtraObjectList` (`7426`) or freed `plistextra->m_pkNext` (`7429`) -> deterministic `0xC0000005` UAF.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, create 3 stacks of 2 Lockpicks owned by 3 NPCs and 2 stacks of 2 Repair Hammers owned by `NPC_A` and `Player` (`0x00000007`) in player inventory.\n2. Run `player.setcrimegold 100`, submit to a guard (`Go to Jail`), run `<EvidenceChestRef>.RemoveAllItems <PrisonChestRef>` in console, and activate the jail bedroll to serve sentence.\n- **Confirming Oracle:** Immediate `0xC0000005` UAF in `InventoryChanges::RemoveNonStolenItems` (`InventoryChanges.cpp:7426` or `7429`).\n- **Falsifying Oracle:** Clean jail release across 10/10 `--guard-heap 1` runs with stolen stacks retained in `pPrisonContainer`.\n\n## Proposed Fix & Ripple Surface\n- In `RemoveNonStolenItems:7409`, sum actual extra stack counts (`GetExtraTotalCount()` / owned stack counts) when removing loose unowned count (once, not per owned node!) and re-fetch `pInventoryItem = GetObjectInList(pObj, true, 0)` after every `RemoveItem` call in `RemoveNonStolenItems` (`7411, 7419`), `RemoveStolenItems` (`7487`), and `RemoveAllItems` Loop 1 (`2187`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps `GetObjectInList(papp, true, 0)` materializes a non-null `ItemChange* pitem` whenever `papp` exists in the base container, preventing `pitem` from being `nullptr` at line 1277.",
+          "2. Caller/Precondition defense: Perhaps `SoulTrapEffect::Finish` only calls `SetBestSoulGem` when `pcaster == pPlayer` (whose vanilla base container has no soul gems) or only when `ptargetActor` is a creature (`pNpc == nullptr`).",
+          "3. Thread/ABI/Swizzle defense: Perhaps `ItemChange::GetContainerObject()` is a static/inline wrapper with a `this != nullptr` check (`FP-011`) on MSVC x64.",
+          "4. Upstream deduplication defense: Check overlap with G-154..G-175, S-1..S-56, and open PRs #144/#155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. InventoryChanges.cpp:1254 (`if (pitem)`) and 1258-1260 (`if (pitem) { if (pList->m_item->i_count >= 0) continue; ... }`) prove `GetObjectInList(papp, true, 0)` returns `nullptr` when no delta `ItemChange` exists \u2014 and worse, whenever `pitem != nullptr` and `i_count >= 0`, line 1260 executes `continue;`, meaning 100% of positive-count base soul gems reaching line 1277 have `pitem == nullptr`! Separately, when `i_count < 0` and `pitem != nullptr` has an allocated empty `BSSimpleList` head (`m_item == 0`, as constructed by `ItemChange::ItemChange` at `1629`), lines 1264-1273 never advance `pextralist`, hanging forever. 2. SoulTrapEffect.cpp:102-122 invokes `pinventory->SetBestSoulGem(ptargetActor)` for ANY actor `pcaster` (NPC or player) and ANY actor `ptargetActor` (including `TESNPC` where `pNpc != nullptr`), and even omits a null check on `pinventory` at line 122. 3. Dereferencing `pitem->GetContainerObject()` with `pitem == 0` reads member `pContainerObj` from `nullptr`, deterministically faulting (`0xC0000005`). 4. No overlap with G-154..G-175, S-1..S-56, or PRs #144/#155."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::SetBestSoulGem Guaranteed Null-Pointer Dereference on Base-Container Soul Gems & Empty-List Infinite Loop",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "ITERATOR_INVALIDATION"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Magic/SoulTrapEffect.cpp:102-122): An actor `pcaster` whose base `TESContainer` includes an empty `TESSoulGem` (`i_count > 0`, `GetSoul() == 0`) with no `ItemChange` delta in `pListofChanges` has an active Soul Trap effect on an NPC `ptargetActor` (`TESNPC`) when `ptargetActor` dies; `SoulTrapEffect::Finish` calls `pinventory->SetBestSoulGem(ptargetActor)`.",
+          "T1 (src/TESShared/InventoryChanges.cpp:1231, 1244-1257): `pNpc` resolves non-null via `dynamic_cast<TESNPC*>(apActor->GetObjectReference())`; Pass 1 finds the base-container `TESSoulGem* papp`, looks up `pitem = GetObjectInList(papp, true, 0)` -> `nullptr`, and computes `inumber = pcontainer->i_count > 0`.",
+          "T2 (src/TESShared/InventoryChanges.cpp:1258, 1275): `if (pitem)` is skipped and `inumber <= 0` is false.",
+          "T3 (src/TESShared/InventoryChanges.cpp:1277): `if (pNpc && pitem->GetContainerObject() != pBlackSoulGem)` dereferences `pitem == nullptr` (typo for `papp != pBlackSoulGem`), causing an immediate `0xC0000005` null-pointer crash (and if `i_count < 0` with an empty `pitem->pExtraObjectList` head node where `m_item == nullptr`, lines 1264-1273 spin forever without advancing `pextralist`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp adding 1 empty Petty Soul Gem (`0x00015B8E`) to `Player` (`0x00000007`) base `TESContainer` (or use any NPC whose base `TESNPC` container includes an empty `TESSoulGem` without an `ItemChange` delta).",
+            "Launch `Oblivion64.exe --guard-heap 1`, start a new game (`coc TestingHall`), spawn or approach any `TESNPC` target, cast Soul Trap (`player.cast 000A982B <TargetNPCRefID>` or spell cast), and run `<TargetNPCRefID>.kill` while Soul Trap is active."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer access violation in `InventoryChanges::SetBestSoulGem` (`src/TESShared/InventoryChanges.cpp:1277`) when `SoulTrapEffect::Finish` runs on the dying `TESNPC`.",
+          "falsifying_oracle": "`SoulTrapEffect::Finish` completes without crashing (properly rejecting non-Black Soul Gems for `TESNPC` targets and capturing into `BlackSoulGem` when present in the base container)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:1288-1315 (InventoryChanges::SetBestSoulGem Pass 2)",
+            "reason": "Pass 2 over `pListofChanges` correctly checks `if (!pextra || !pextra->GetSoul()) break;` (`1300`) and non-null `pitem`, demonstrating the exact intended check missing in Pass 1 (`1264-1277`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Magic/SoulTrapEffect.cpp:121-122 (SoulTrapEffect::Finish)",
+            "reason": "Calls `pcaster->GetExtra()->GetContainerChanges()->SetBestSoulGem(ptargetActor)` without checking `pinventory != nullptr`, risking a secondary null dereference when an uninitialized caster kills a soul-trapped actor."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::SetBestSoulGem` Guaranteed Null-Pointer Dereference on Base-Container Soul Gems & Empty-List Infinite Loop\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `ITERATOR_INVALIDATION`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`InventoryChanges::SetBestSoulGem(Actor* apActor)` (`src/TESShared/InventoryChanges.cpp:1226-1285`) contains two concrete bugs in Pass 1 over the caster's base `TESContainer` (`1244-1284`):\n1. **Guaranteed Null Dereference (`1277`):** For any positive-count (`i_count > 0`) empty soul gem `papp` in the base container, if `pitem != nullptr` line `1260` executes `continue;`, so every positive-count base soul gem reaching line `1277` has `pitem == nullptr`. Line `1277` then evaluates `if (pNpc && pitem->GetContainerObject() != pBlackSoulGem)` (dereferencing null `pitem` instead of checking `papp != pBlackSoulGem`), crashing with `0xC0000005` whenever the soul-trapped victim is a `TESNPC`.\n2. **Infinite Loop Hang (`1264-1273`):** When `i_count < 0` and `pitem != nullptr`, `while (pextralist)` only advances `pextralist` inside `if (ExtraDataList* pextra = pextralist->m_item)`, spinning forever on an allocated empty `BSSimpleList` head node (`m_item == nullptr`, as created by `ItemChange::ItemChange` at `1629`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`SoulTrapEffect.cpp:102-122`):** Caster whose base `TESContainer` has an unmodified empty `TESSoulGem` kills a soul-trapped `TESNPC`; `SoulTrapEffect::Finish` calls `pinventory->SetBestSoulGem(ptargetActor)`.\n- **T1 (`InventoryChanges.cpp:1231, 1252-1257`):** `pNpc != nullptr`; Pass 1 finds `papp` with `pitem = GetObjectInList(papp, true, 0) == nullptr` and `inumber = pcontainer->i_count > 0`.\n- **T2 (`InventoryChanges.cpp:1277`):** Evaluates `pitem->GetContainerObject()` on `pitem == nullptr` -> deterministic `0xC0000005` crash.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Enable a minimal `.esp` adding 1 empty Petty Soul Gem (`0x00015B8E`) to `Player` (`0x00000007`) base `TESContainer`.\n2. Launch `Oblivion64.exe --guard-heap 1`, start a new game, cast Soul Trap on any NPC, and kill that NPC while Soul Trap is active.\n- **Confirming Oracle:** Immediate `0xC0000005` access violation at `InventoryChanges::SetBestSoulGem` (`InventoryChanges.cpp:1277`).\n- **Falsifying Oracle:** Soul Trap expiry/death on a `TESNPC` completes cleanly without faulting.\n\n## Proposed Fix & Ripple Surface\n- Change line `1277` from `pitem->GetContainerObject() != pBlackSoulGem` to `papp != pBlackSoulGem`, add `else break;` (matching Pass 2 line `1300`) inside `while (pextralist)` at lines `1264-1273`, and add a `if (!pinventory) return;` null guard in `SoulTrapEffect::Finish` (`SoulTrapEffect.cpp:121-122`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps `TESTexture::LoadTextureChunk` or `GMST` loading truncates `.esp` `ICON` and `sQuickKeyCantEquipBound` strings to `< 254` / `< 260` characters before storing them in memory.",
+          "2. Caller/Precondition defense: Perhaps `RemoveStolenItems` is only ever called with `apOwner == nullptr` (`pFilter == 0`), making the `if (pFilter)` notification block (`7475-7486`) dead code.",
+          "3. Thread/ABI/Swizzle defense: Check whether these blocks are compiled out under `VIBLIVION` (`FP-003`) or already duplicated by `S-14`/`G-166`, `S-43`, `S-51`/`G-174`, or `S-52`.",
+          "4. Upstream deduplication defense: Check overlap with G-154..G-175, S-1..S-56, and open PRs #144/#155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESTexture.cpp:145-157 proves `LoadTextureChunk` reads arbitrary `UInt16` (`0..65535`) `ICON` subrecords via `_alloca(apFile->GetChunkSize())` and `apTexture->SetTextureName(pmessage)` with zero `MAX_PATH` length clamping (and without ensuring NUL termination), while `GMST` string settings store arbitrary-length `.esp` strings in `uValue.str`. 2. HighProcess.cpp:2931 calls `RemoveStolenItems(pPlayer, pcont, pOwner)` with non-null `pOwner` (`pFilter != nullptr`) during NPC stolen-item reclamation, reaching `sprintf(icon, \"%s\\\\%s\", \"Icons\", ...)` into `char icon[260]` (`InventoryChanges.cpp:7483-7484`), and binding any summoned bound item (`apextra->GetLeveledCreature()`) to a quick key reaches `sprintf(message, \"%s\", sQuickKeyCantEquipBound.uValue.str)` into `char message[0x104]` (`5299-5300`). 3. Active Windows x64 code (`Oblivion64.exe`), where >= 254-byte `ICON` paths or >= 260-byte `GMST` strings smash the stack (`0xC0000409` `/GS` fast-fail). 4. Distinct from `S-14`/`G-166` (`MagicShaderHitEffect`), `S-43` (`ModelLoader`), `S-51`/`G-174` (`Main::DisplayDebugText`), and `S-52` (`Main.cpp`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unbounded sprintf Stack Buffer Overflows on Mod ICON / GMST Strings in InventoryChanges (SetQuickKeyItem & RemoveStolenItems) and Siblings",
+        "domain_classification": "Game Issue (viblivion) / UI / Menu / Input",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESTexture.cpp:145-157): Engine loads a mod `.esp` containing an item with an `ICON` subrecord >= 254 bytes into `TESTexture::TextureName` (with no `MAX_PATH` clamp and using unchecked `_alloca(GetChunkSize())`) and/or a `GMST` override for `sQuickKeyCantEquipBound` >= 260 bytes.",
+          "T1a (src/Oblivion/Mobile/Process/HighProcess.cpp:2931 -> src/TESShared/InventoryChanges.cpp:7475-7485): Player steals the mod item and the NPC owner reclaims it (`RemoveStolenItems` with `pFilter = pOwner != nullptr`), executing `sprintf(icon, \"%s\\\\%s\", \"Icons\", TESTexture::GetTextureName(pObj, pPlayer))` past the end of `char icon[260]`.",
+          "T1b (src/TESShared/InventoryChanges.cpp:5297-5302): Player equips a Bound weapon/armor (`apextra->GetLeveledCreature() != nullptr`) and attempts to assign it to a quick key, executing `sprintf(message, \"%s\", sQuickKeyCantEquipBound.uValue.str)` past the end of `char message[0x104]`.",
+          "T2 (Function epilogue): Stack cookie validation detects the stack buffer overrun and terminates `Oblivion64.exe` with `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create and enable a minimal .esp overriding `GMST` `sQuickKeyCantEquipBound` with a 320-byte ASCII string and defining a stealable `TESObjectMISC` item whose `ICON` subrecord is a 300-byte path (`\"aaa...a.dds\"`).",
+            "Launch `Oblivion64.exe --guard-heap 1`, cast Bound Dagger (`player.addspell 000560C4`, cast it), open the Inventory menu, and hold `1` while clicking the equipped Bound Dagger to invoke `InventoryChanges::SetQuickKeyItem` (and in a second run, steal the 300-byte-`ICON` item in front of its owner so `HighProcess` owner confiscation invokes `RemoveStolenItems` with `pFilter != nullptr`, or run `player.additem <ModMiscFormID> 1` to test sibling `TESScriptFunctions.cpp:9367`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN` `/GS` security cookie crash) in `InventoryChanges::SetQuickKeyItem` (`InventoryChanges.cpp:5300`) and `InventoryChanges::RemoveStolenItems` (`InventoryChanges.cpp:7484`).",
+          "falsifying_oracle": "`Interface::ShowNotify` displays the truncated/formatted notification cleanly and both functions return without stack corruption or `0xC0000409`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESContainer.cpp:685 & src/TESShared/TESScriptFunctions.cpp:9367",
+            "reason": "Both execute identical unbounded `sprintf(icon, \"%s\\\\%s\", \"Icons\", TESTexture::GetTextureName(...))` writes into fixed `char icon[260]` stack arrays (whereas `BipedAnim.cpp:1431` uses dynamic `BSStringT<char>::SPrintF`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESTexture.cpp:150-153 (TESTexture::LoadTextureChunk)",
+            "reason": "Upstream `.esp` `ICON` loader uses `_alloca(apFile->GetChunkSize())` and `apFile->GetChunkData(pmessage, 0)` without ensuring NUL termination or bounded stack allocation."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unbounded `sprintf` Stack Buffer Overflows on Mod `ICON` / `GMST` Strings in `InventoryChanges` (`SetQuickKeyItem` & `RemoveStolenItems`) and Siblings\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `UI / Menu / Input` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESTexture::LoadTextureChunk` (`src/TESShared/TESTexture.cpp:145-157`) loads arbitrary-length `.esp` `ICON` subrecords (up to 65,535 bytes) into `BSStringT<char>` without clamping (and using unchecked `_alloca(GetChunkSize())` without NUL-termination enforcement), while `GMST` overrides load arbitrary-length `.esp` strings. Two `InventoryChanges` UI notification sinks copy these untrusted strings with unbounded `sprintf` into 260-byte stack arrays:\n1. `InventoryChanges::RemoveStolenItems` (`src/TESShared/InventoryChanges.cpp:7483-7484`): `sprintf(icon, \"%s\\\\%s\", \"Icons\", TESTexture::GetTextureName(pObj, pPlayer))` overflows `char icon[260]` when `strlen(ICON) >= 254` and `pFilter != nullptr` (`HighProcess.cpp:2931`).\n2. `InventoryChanges::SetQuickKeyItem` (`src/TESShared/InventoryChanges.cpp:5299-5300`): `sprintf(message, \"%s\", sQuickKeyCantEquipBound.uValue.str)` overflows `char message[0x104]` when `strlen >= 260` (actually `Interface::ShowNotify` accepts `sQuickKeyCantEquipBound.String()` directly without needing a stack copy at all).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESTexture.cpp:150-153`):** `.esp` loads a >= 254-byte `ICON` path and/or >= 260-byte `sQuickKeyCantEquipBound` `GMST`.\n- **T1 (`InventoryChanges.cpp:5300` / `7484`):** Assigning a bound item to a quick key or having an owner confiscate the stolen item (`HighProcess.cpp:2931`) runs unbounded `sprintf` into `char[260]`.\n- **T2 (Function epilogue):** MSVC `/GS` cookie check aborts with `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Enable a minimal `.esp` with a 320-byte `sQuickKeyCantEquipBound` `GMST` and a stealable `TESObjectMISC` carrying a 300-byte `ICON` path.\n2. Launch `Oblivion64.exe --guard-heap 1`, cast Bound Dagger (`000560C4`), and attempt to bind it to Quick Key `1` in Inventory; in a second run, trigger owner stolen-item confiscation of the `TESObjectMISC` item.\n- **Confirming Oracle:** Immediate `0xC0000409` stack-buffer-overrun fast-fail in `SetQuickKeyItem` and `RemoveStolenItems`.\n- **Falsifying Oracle:** Notification renders cleanly with no stack corruption.\n\n## Proposed Fix & Ripple Surface\n- Replace fixed stack buffers + `sprintf` with `snprintf(..., sizeof(buf), ...)` or `BSStringT<char>::SPrintF` (or pass `sQuickKeyCantEquipBound.String()` directly) in `InventoryChanges.cpp:5299-5300, 7483-7484` and horizontal siblings `TESContainer.cpp:685` and `TESScriptFunctions.cpp:9367`; enforce heap buffering and explicit NUL termination in `TESTexture::LoadTextureChunk` (`TESTexture.cpp:150-153`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

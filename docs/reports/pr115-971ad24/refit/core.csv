@@ -1,0 +1,17 @@
+scenario,status,run_a_id,run_b_id,direct_headline_pct,direct_visual_pct,direct_state_memory_pct,direct_save_pct,shared_samples,player_stats_diff_ok,console_assertions_diff_ok,a_shots,a_saves,a_reference_errors,a_cell,b_shots,b_saves,b_reference_errors,b_cell,prior_main_pr_headline
+s_phys_water_plunge_bob_arrow,IMPROVED_VS_RETAIL,13288,13289,85.0,75.61,91.99,99.98,1423,True,True,5,1,0,0x00007BC4,5,1,0,0x00007BC4,85.03
+s_pr16_wait_timescale_city,CHANGED,13294,13290,99.33,99.12,99.35,98.92,1485,True,True,7,1,0,0x0000084C,7,1,0,0x0000084C,99.34
+s_spell_cast,CHANGED,13291,13292,97.9,95.84,99.95,99.91,862,True,True,8,1,0,0x000313B2,8,1,0,0x000313B2,97.98
+s_weather_dawn_cloudy_overcast_audio,CHANGED,13293,13295,99.68,99.47,99.84,99.74,1329,True,True,6,1,0,0x00007BC4,6,1,0,0x00007BC4,99.69
+s_pr16_fp_equip_view_churn,REGRESSED_VS_RETAIL,13296,13297,88.98,79.57,97.69,99.99,2381,True,True,12,1,0,0x00007BC4,12,1,0,0x00007BC4,88.98
+s_g143_shock_bolt_fps,IMPROVED_VS_RETAIL,13298,13299,96.21,98.03,91.99,99.98,998,True,True,27,1,0,0x00005ECE,27,1,0,0x00005ECE,97.16
+s_g142_rain_ripples_fps,IMPROVED_VS_RETAIL,13300,13301,93.01,92.36,90.93,98.21,1612,True,True,11,1,0,0x00005ECE,11,1,0,0x00005ECE,93.06
+s_phys_bravil_mages_guild_indoor_doors,CHANGED,13302,13303,99.21,98.43,99.99,99.99,1188,True,True,9,1,0,0x0000A2BC,9,1,0,0x0000A2BC,99.13
+s_pr16_quicksave_motion,REGRESSED_VS_RETAIL,13304,13305,87.4,79.32,93.53,99.58,2068,True,True,12,1,0,0x00007BC4,12,1,0,0x00007BC4,84.95
+s_pr16_mouselook_pan,REGRESSED_VS_RETAIL,13306,13307,89.89,80.22,99.36,100.0,1546,True,True,7,1,0,0x00007BC4,7,1,0,0x00007BC4,89.89
+s_g127_fire_cadence_fps,CHANGED,13308,13309,99.74,99.48,100.0,100.0,964,True,True,16,1,0,0x0002B578,16,1,0,0x0002B578,99.59
+s_pr16_menu_midair_motion,REGRESSED_VS_RETAIL,13310,13311,89.66,79.33,99.99,99.99,1034,True,True,20,1,0,0x00007BC4,20,1,0,0x00007BC4,89.6
+s_pr16_mouselook_burst,CHANGED,13312,13313,91.72,83.9,99.35,99.99,1534,True,True,32,1,0,0x00007BC4,32,1,0,0x00007BC4,91.73
+s_g104_saveload_loop,CHANGED,13314,13315,99.22,98.44,100.0,100.0,963,True,True,5,1,0,0x000313B2,5,1,0,0x000313B2,99.22
+s_door_exit,REGRESSED_VS_RETAIL,13316,13317,95.08,90.42,99.62,99.94,1070,True,True,15,1,0,0x00007BC5,15,1,0,0x00007BC5,95.08
+s_probe_keyed_door_0002acbb_0002898f,IDENTICAL,13318,13319,99.95,99.91,100.0,,461,True,True,4,0,0,0x00028993,4,0,0,0x00028993,100.0

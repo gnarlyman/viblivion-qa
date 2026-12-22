@@ -1,0 +1,91 @@
+diff --git a/src/TESShared/DistantLODLoader.cpp b/src/TESShared/DistantLODLoader.cpp
+index 916973a1..83d0b235 100644
+--- a/src/TESShared/DistantLODLoader.cpp
++++ b/src/TESShared/DistantLODLoader.cpp
+@@ -1259,7 +1259,13 @@ bool RefMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, TESObjectREFR* aKey
+         MarkedNext.SetMark(true);
+         if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
+             continue;
++#ifdef VIBLIVION
++        // The thread that unlinks the node releases the value in DeleteNode, as in Remove. Retail also released it
++        // here, racing another thread's Find/DeleteNode on shared RefMap instances (pQueuedReferencesMap,
++        // pQueuedHelmetMap, LipMap): both dropped a reference on the same value.
++#else
+         Current.GetPointer()->Data = 0;
++#endif
+         UnmarkedCurrent.pPointer = Current.GetPointer();
+         UnmarkedCurrent.SetMark(false);
+         if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
+diff --git a/src/TESShared/ModelLoader.cpp b/src/TESShared/ModelLoader.cpp
+index dcaf4628..891941f0 100644
+--- a/src/TESShared/ModelLoader.cpp
++++ b/src/TESShared/ModelLoader.cpp
+@@ -6815,7 +6815,11 @@ bool RefMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<Qu
+ void RefMap::LockFreeMapInterface::DeleteNode(HashListNode* apNode)
+ {
+     apNode->Data = 0;
++#ifdef VIBLIVION
++    apNode->pDeletedNext = pDeleteHead;
++#else
+     *(HashListNode**)&apNode->Data = pDeleteHead;
++#endif
+     pDeleteHead = apNode;
+     iDeleteCount++;
+     if (iDeleteCount == pOwner->iDeleteBatchSize)
+@@ -6834,13 +6838,21 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
+     while (pDeleteHead)
+     {
+         HashListNode* pNode = pDeleteHead;
++#ifdef VIBLIVION
++        pDeleteHead = pNode->pDeletedNext;
++#else
+         pDeleteHead = *(HashListNode**)&pNode->Data;
++#endif
+         bool bKeep = false;
+         for (UInt32 i = 0; i < ireferencedNodeCount; i++)
+         {
+             if (pNode == ppSnapshot[i])
+             {
++#ifdef VIBLIVION
++                pNode->pDeletedNext = pKept;
++#else
+                 *(HashListNode**)&pNode->Data = pKept;
++#endif
+                 inewDeleteCount++;
+                 pKept = pNode;
+                 bKeep = true;
+@@ -6850,7 +6862,9 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
+         if (!bKeep)
+         {
+             TESObjectREFR* pKey = pNode->Key;
++#ifndef VIBLIVION
+             *(HashListNode**)&pNode->Data = 0;
++#endif
+             pOwner->DeleteKey(pKey);
+             delete pNode;
+         }
+@@ -6918,6 +6932,9 @@ bool RefMap::GetAt(TESObjectREFR* aKey, NiPointer<QueuedReference>& arData)
+ RefMapNode::HashListNode(TESObjectREFR* apKey, const NiPointer<QueuedReference>& aspValue)
+ {
+     pNext.Clear();
++#ifdef VIBLIVION
++    pDeletedNext = 0;
++#endif
+     Key = apKey;
+     Data = aspValue;
+ }
+diff --git a/src/TESShared/ThreadSafeStructures.h b/src/TESShared/ThreadSafeStructures.h
+index bc8d5447..9953e8e1 100644
+--- a/src/TESShared/ThreadSafeStructures.h
++++ b/src/TESShared/ThreadSafeStructures.h
+@@ -852,6 +852,10 @@ class LockFreeMap<TESObjectREFR *, NiPointer<QueuedReference > > : public Interf
+         TESObjectREFR* Key;                    // 00. Name src: OR PDB
+         NiPointer<QueuedReference> Data;     // 04 Links the node into the deleted list once unlinked. Name src: inferred
+         MarkedPointer<HashListNode> pNext;          // 08. Name src: OR PDB
++#ifdef VIBLIVION
++        // Link in the parking thread's deleted list. Retail stored it in Data, which other threads may still read.
++        HashListNode* pDeletedNext;
++#endif
+     };
+ 
+     // Per-thread state; the same layout as every other map's interface.

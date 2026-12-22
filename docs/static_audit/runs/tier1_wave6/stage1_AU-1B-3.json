@@ -1,0 +1,251 @@
+{
+  "audit_unit_id": "AU-1B-3",
+  "scanned_files": [
+    "src/TESShared/TESObjectCELL.h",
+    "src/TESShared/TESObjectCELL.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 1,
+    "FP-002": 0,
+    "FP-003": 25,
+    "FP-004": 1,
+    "FP-005": 0,
+    "FP-006": 2,
+    "FP-007": 0,
+    "FP-008": 0,
+    "FP-009": 0,
+    "FP-010": 2,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1B-3-L01",
+      "rule_id": "PB-002",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "4848-4886",
+      "symbol": "TESObjectCELL::ClearRefList",
+      "impact": "UAF_CRASH",
+      "summary": "ClearRefList deletes each TESObjectREFR* before calling plist->RemoveHead() and omits SetParentCell(0) on the persistent-cell (0x400) deletion branch, creating delete-before-unlink and double-delete teardown hazards.",
+      "suspected_mechanism": "At lines 4867 and 4875, `delete pref;` runs while `pref` is still stored as the head node of `this->listReferences`; `plist->RemoveHead();` executes only afterward at line 4877. If `~TESObjectREFR()` or any transitive destructor removes `pref` from `listReferences` or walks the cell's ref list, `listReferences` exposes a destroying/freed object and the trailing `RemoveHead()` drops the next reference without deleting it. Separately, when `GetFormFlags() & 0x400` and `pDataHandler->GetClearingData()` is true (lines 4862-4868), `pref` is deleted without calling `pref->SetParentCell(0)` or removing it from its exterior cell's `listReferences`, risking a dangling pointer or double-delete if the exterior cell also calls `ClearRefList()`.",
+      "needed_hops_for_stage2": [
+        "Inspect diff of gnarlyman/viblivion#15 (double-delete at teardown) to determine whether it already covers ClearRefList or only Detach/ChangeProcessLevel.",
+        "Trace `~TESObjectREFR()` / `~Actor()` / `~Character()` to verify whether any destructor removes `this` from its parent or persistent cell `listReferences` or walks `listReferences` during `ClearRefList()`.",
+        "Check `TESDataHandler::ClearData()` teardown ordering between persistent cells (0x400) and exterior cells holding refs with `GetRefPersists() == true`."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L02",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "6447-6515",
+      "symbol": "TESObjectCELL::LoadDistant3DFromExternalFile",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unchecked `icount` from a `.lod` file is multiplied by 3 and passed to `Locations.SetSize` / `Rotations.SetSize`, risking 16-bit `NiTArray` size truncation or 32-bit byte-count wrap followed by a full-length `BinaryRead` heap overflow.",
+      "suspected_mechanism": "Lines 6470-6504 read `UInt32 icount` from `apFile` with no upper bound, call `Locations.SetSize(icount * 3)`, `Rotations.SetSize(icount * 3)`, and `Colors.SetSize(icount)`, and then read `uiSize0 = icount * 3 * 4`, `uiSize1 = icount * 3 * 4`, and `uiSize2 = icount * 4` bytes via `apFile->BinaryRead`. If `DISTANT_3D_DATA::Locations`/`Rotations`/`Colors` are `NiTArray` specializations with 16-bit `m_usSize`/`m_usMaxSize` (as seen in `NiTArray<TESObjectREFR*>::Compact` at line 4997), any `icount > 21,845` truncates `m_usSize` modulo 65,536 while `BinaryRead` still writes the full `icount * 12` bytes past the heap allocation. At `icount >= 0x15555556`, `icount * 3 * 4` also wraps `UInt32`.",
+      "needed_hops_for_stage2": [
+        "Inspect the declaration of `DISTANT_3D_DATA` and the exact template type/implementation of `Locations.SetSize(unsigned int)` (check whether `m_usSize`/`m_usMaxSize` are `UInt16` or `UInt32`).",
+        "Check all callers of `TESObjectCELL::LoadDistant3DFromExternalFile` (e.g., `DistantLODLoader`) to see if `.lod` files are capped or if modded/LODGen files can exceed 21,845 instances of a single base object in one cell.",
+        "Check `pdistantdata->Locations.SetSize` / `Add` in `LoadDistant3DFromTESFile` (lines 6532-6601) for the same `UInt16` limit."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L03",
+      "rule_id": "PB-003",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "1741-1804",
+      "symbol": "TESObjectCELL::GetSaveSize / TESObjectCELL::SaveGame",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "Save size/write asymmetry on `CHANGE_CELL_FULLNAME` (full `strlen` vs `UInt8 clength`), `UInt16` return truncation in `GetSaveSize`, and unchecked `GetSeenData()` / `pCellGrid` dereferences.",
+      "suspected_mechanism": "1) Under `CHANGE_CELL_FULLNAME`, `GetSaveSize` (lines 1754-1758) adds `1 + strlen(GetFullName())`, whereas `SaveGame` (lines 1785-1792) truncates `UInt8 clength = strlen(pfullname);` and writes only `clength` bytes (at `strlen == 256`, writes 0 bytes while sizing 256), corrupting the `.ess` record size/stream boundary. 2) `GetSaveSize` accumulates into `UInt16 isize` (line 1743), wrapping modulo 65,536 if `TESForm::GetSaveSize` + `GetSeenData()->GetSaveSize(0)` + `pCellGrid->GetSaveSize()` exceeds 65,535 bytes. 3) Both `GetSaveSize` and `SaveGame` unconditionally dereference `ExtraData.GetSeenData()` (lines 1753, 1784) and `pCellGrid` (lines 1762, 1802), whereas `Revert` (line 1824) and `LoadGame` (lines 2278-2290, 2310-2318) explicitly tolerate null `pCellGrid` and null `GetSeenData()`. (Note: `CHANGE_CELL_OWNERSHIP` swizzle in `LoadGame`/`InitLoadGame` is clean and suppressed under FP-001.)",
+      "needed_hops_for_stage2": [
+        "Verify whether `TESFullName::SetFullName` or OBSE name-editing commands allow cell full names >= 256 bytes.",
+        "Check whether `CHANGE_CELL_SEENDATA` or `CHANGE_CELL_PATHGRID_MODIFIED` can remain set in `TESSaveLoadGame` when `ExtraData.GetSeenData()` or `pCellGrid` is null (e.g., after `UnLoadAllTempData` deletes `pCellGrid` at line 1696 or after `LoadGame` with a dropped plugin).",
+        "Check `TESSaveLoadGame::SaveForm` behavior when `GetSaveSize` mismatches bytes written by `SaveGame` or wraps `UInt16`."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L04",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "788-838",
+      "symbol": "TESObjectCELL::RunScripts",
+      "impact": "UAF_CRASH",
+      "summary": "RunScripts pre-fetches `pList = pList->m_pkNext` (and `VIBLIVION` look-ahead prefetches `pList->m_item`/`p2`) before invoking arbitrary script execution `pref->RunScript()`, risking iterator invalidation UAF if a script removes or deletes the next reference.",
+      "suspected_mechanism": "At lines 800-801, `pList` is advanced to `pList->m_pkNext` and prefetched (lines 804-813) before line 828 calls `pref->RunScript()`. The post-call guard only checks `poldparent != pPlayer->GetParentCell()`. If the running script (vanilla or OBSE) removes, moves (`MoveTo`), deletes, or evicts (`pcb` / `UnLoadAllTempData`) the reference stored at `pList` (or `pList`'s successor node), `BSSimpleList::Remove` deletes that heap node. On the next iteration, `pref = pList->m_item; pList = pList->m_pkNext;` dereferences freed memory (deterministic `0xC0000005` under `--guard-heap 1`).",
+      "needed_hops_for_stage2": [
+        "Inspect `TESObjectREFR::RunScript()` and script commands (`MoveTo`, `Delete`, `pcb`, `Disable`, `PlaceAtMe`, `RemoveMe`) to verify synchronous mutation/deletion of `this->listReferences` nodes.",
+        "Check `BSSimpleList::Remove` and `BSSimpleList::RemoveHead` implementation to confirm which heap node is freed when removing head vs non-head elements.",
+        "Verify whether `VIBLIVION_PREFETCH` faults on unmapped page-heap addresses under `--guard-heap 1` or only subsequent dereference does."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L05",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "5125-5148",
+      "symbol": "TESObjectCELL::AddReference / TESObjectCELL::AddReferenceSimple",
+      "impact": "UAF_CRASH",
+      "summary": "On persistent cells (`GetFormFlags() & 0x400`), both `AddReference` (line 5132) and `AddReferenceSimple` (line 4827) unconditionally `AddHead(apRef)` without checking for duplicates or removing `apRef` from a previous persistent cell, enabling double-insertion and teardown double-free.",
+      "suspected_mechanism": "When `GetFormFlags() & 0x400`, `AddReference` (lines 5129-5141) and `AddReferenceSimple` (lines 4824-4833) call `listReferences.AddHead(apRef)` without checking if `apRef` is already in `this->listReferences` or calling `RemoveReference(apRef)` on `apRef->GetExtra()->GetPersistentCell()`. Any repeated add (e.g., load/save or script/worldspace reassignment, similar to exemplar #127) puts the same `TESObjectREFR*` into `listReferences` twice; `ClearRefList()` then deletes it twice at teardown. Separately, in non-persistent `AddReference`, `CellRefLockLeave()` executes at line 5148 before lines 5149-5187 read `apRef->Get3D()` and invoke `AttachReference3DToQuad(apRef)`, `QueueReference`, and `AddLight` without holding the cell lock.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `TESObjectCELL::AddReference` and `AddReferenceSimple` on persistent cells (`GetPersistentCell()` / `0x400`), especially during `LoadGame`, `InitLoadGame`, `AssignPersistentRefsToCellsInWorld` (line 4796), and actor transfer/summoning.",
+        "Check gnarlyman/viblivion#15 and upstream #127 to verify whether persistent-cell duplicate insertion is already patched or distinct.",
+        "Verify whether `BSSimpleList::AddHead` performs any deduplication (expected: no)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L06",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "4735-4754",
+      "symbol": "TESObjectCELL::AttachSounds",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Early return when `!appMain->GetAudioManager()` leaks `CellRefObjectThreadLock` permanently on `this` cell.",
+      "suspected_mechanism": "Line 4737 calls `CellRefLockEnter()`, then lines 4738-4739 execute `if (!appMain->GetAudioManager()) return;` without calling `CellRefLockLeave()`. If `AttachSounds` is invoked when audio is disabled/uninitialized or already torn down (e.g., headless mode, `-nosound`, or shutdown `Detach()`), `CellRefObjectThreadLock`'s lock entry for `this` remains permanently held, deadlocking or failing assertions if any other thread later enters `CellRefObjectThreadLock.LockEnter(this)`.",
+      "needed_hops_for_stage2": [
+        "Inspect `ObjectThreadLock::LockEnter` / `LockLeave` behavior when a thread exits a scope without leaving (confirm per-thread recursive vs cross-thread blocking).",
+        "Check all callers of `TESObjectCELL::AttachSounds` (including `AttachToWorld` and `Detach`) and whether `appMain->GetAudioManager()` can be null during startup, `-nosound`, or `WinMain` shutdown."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L07",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "6180-6199",
+      "symbol": "TESObjectCELL::AddDecal",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded `strcpy`/`strcat` into fixed stack buffer `char ptempString[260]` overflows the stack when `apTextureFile` length >= 251 bytes.",
+      "suspected_mechanism": "Lines 6195-6198 copy `\"Textures\"` (8 bytes) and `\"\\\\\"` (1 byte) into `char ptempString[260]`, leaving only 250 bytes plus NUL for `apTextureFile`, then call unbounded `strcat(ptempString, apTextureFile)`. Any valid Windows `MAX_PATH` (255-259 char) or longer mod texture path overflows `ptempString`, smashing the stack frame (`__security_check_cookie` abort or return-address corruption). Note: `GetLocalMapTexturePath` (lines 3978-3993) also has an unchecked `_snprintf` non-NUL-termination followed by `strlen(acBuffer)` and `strcat`.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `TESObjectCELL::AddDecal` to inspect the source and maximum length of `apTextureFile` (e.g., mod-defined blood/impact decal paths from `.esp`/`.nif`/INI settings).",
+        "Check whether `GetLocalMapTexturePath` (line 3984) can hit `strlen(\".\\\\Data\\\\Textures\\\\Maps\\\\\") + strlen(filename) >= MAX_PATH` with long `.esp` filenames."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-3-L08",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "1892-1897",
+      "symbol": "TESObjectCELL::Load",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "`'DIDE'` (`EDID`) chunk loader passes unbounded `apFile->GetChunkSize()` to `_alloca()` and passes the result to `strlen()` inside `SetFormEditorID` without guaranteed NUL termination.",
+      "suspected_mechanism": "Lines 1894-1896 execute `char* pMessage = (char*)_alloca(apFile->GetChunkSize()); apFile->GetChunkData(pMessage, 0x200); SetFormEditorID(pMessage);`. A malformed/huge `EDID` chunk size in a plugin overflows the thread stack via `_alloca`. Conversely, if `GetChunkSize() == 0` or the chunk data lacks a trailing NUL byte (e.g., length == `0x200` and `GetChunkData` does not force NUL termination), `SetFormEditorID` (line 977) calls `strlen(apEditorID)`, reading past the `_alloca` buffer.",
+      "needed_hops_for_stage2": [
+        "Inspect `TESFile::GetChunkData(void*, UInt32)` to verify whether it truncates safely, writes beyond `GetChunkSize()`, and/or guarantees NUL termination.",
+        "Check `TESForm::LoadForm` / `TESFile::GetChunkSize()` for any upstream clamp on chunk size."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L09",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "4436-4475",
+      "symbol": "TESObjectCELL::RunOblivionPurge",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Loop resets `plist` to `plastlist ? plastlist->m_pkNext : &this->listReferences` after calling `pref->ReturnToOblivionEntryPoint()` without verifying `pref` was actually removed from `listReferences`.",
+      "suspected_mechanism": "At lines 4461-4465, if `pref->GetOblivionEntryGate()` is true, `pref->ReturnToOblivionEntryPoint()` runs and `continue;` resets `plist` to the node that previously pointed to `pref`. If `ReturnToOblivionEntryPoint()` ever fails or returns early without unlinking `pref` from `this->listReferences` (e.g., persistent ref, missing entry point, disabled/deleted target cell, or already moved elsewhere), the loop revisits the exact same `pref` forever while holding `CellRefObjectThreadLock`.",
+      "needed_hops_for_stage2": [
+        "Inspect `TESObjectREFR::ReturnToOblivionEntryPoint()` to check whether every execution path unconditionally removes `this` from its current cell's `listReferences` (or clears the Oblivion entry gate flag)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L10",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "4367-4421",
+      "symbol": "TESObjectCELL::ResetCell",
+      "impact": "UAF_CRASH",
+      "summary": "ResetCell copies raw `TESObjectREFR*` pointers into a local `resetlist`, unlocks `CellRefObjectThreadLock`, and then calls `ResetObject`/`InitItem`/`InitObject`/`RemoveChanges` on each entry without lifetime protection.",
+      "suspected_mechanism": "Lines 4389-4412 snapshot every `TESObjectREFR*` in `this->listReferences` into local `resetlist` and release `CellRefObjectThreadLock`. Lines 4413-4421 then iterate `resetlist` calling `pSaveLoadGame->ResetObject(pHead, 0xFFFFFFFF, 0)`, `pHead->InitItem()`, `pSaveLoadGame->InitObject(...)`, and `pSaveLoadGame->RemoveChanges(...)`. If resetting an earlier reference (or a concurrent thread) deletes or unloads a later reference in the same cell (e.g., leveled/summoned/temp actor cleanup or `RemoveChanges`/script side effects), `resetlist.m_item` becomes a dangling pointer and faults in `ResetObject`/`InitItem`. Additionally, line 4396 dereferences `pref->GetObjectReference()` without null checking and line 4406 calls `TESObjectDOOR::BreakTeleportLink(pref)` while holding the cell lock.",
+      "needed_hops_for_stage2": [
+        "Inspect `TESSaveLoadGame::ResetObject`, `TESObjectREFR::InitItem`, `TESSaveLoadGame::InitObject`, and `TESObjectDOOR::BreakTeleportLink` to verify whether resetting one ref in an Oblivion cell can delete or unlink another ref (or mutate `listReferences`) in the same cell.",
+        "Check whether `ResetCell` is called strictly on the main thread when Oblivion gates close or also during streaming/background tasks."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L11",
+      "rule_id": "PB-002",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "2984-2990",
+      "symbol": "TESObjectCELL::~TESObjectCELL / TESObjectCELL::AddDecal",
+      "impact": "UAF_CRASH",
+      "summary": "Class-static `TESObjectCELL::pDecalCaster` is allocated via `new DecalCaster(32.0f, 0)` (line 5491) but destroyed via explicit dtor + `ourMemalignFree()` whenever *any* single `TESObjectCELL` is destructed.",
+      "suspected_mechanism": "At line 5491, `AddDecal` lazily creates the process-wide static `pDecalCaster = new DecalCaster(32.0f, 0)`. At lines 2984-2990, `TESObjectCELL::~TESObjectCELL()` invokes `TESObjectCELL::pDecalCaster->~DecalCaster(); ourMemalignFree(obj); pDecalCaster = 0;` unconditionally on every cell destruction—not just final shutdown. This causes (1) allocator mismatch heap corruption if `DecalCaster` does not override `operator new` with `ourMemalignAlloc`, and (2) premature destruction of the global `pDecalCaster` if a temporary/duplicate/unloaded cell is destroyed while `AddDecal` holds or uses `pDecalCaster`.",
+      "needed_hops_for_stage2": [
+        "Inspect `class DecalCaster` (`TESShared/Havok/DecalCaster.h`/`.cpp`) to check its `operator new` / `operator delete` implementation versus `ourMemalignFree`.",
+        "Check whether any non-shutdown code path deletes a `TESObjectCELL` while `AddDecal` may be active (including `CreateDuplicateForm` failure paths or `WorldSpace::ReleaseCell`)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L12",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "359-470",
+      "symbol": "TESObjectCELL::EnumReferencesCloseToPointFromInterior",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "Recursive door-graph walk stores traversal state in unprotected static/global variables (`checkedcells`, `g_iEnumCloseRefsDepth`, `extcoord`, `g_pEnumCloseRefsWorld`, `g_fEnumCloseRefsDist`), acquires nested cell locks in door order (AB-BA risk), and pre-fetches `plist->m_pkNext` before calling `apfnEnumFunc`.",
+      "suspected_mechanism": "Lines 346-352 and 367-369 declare mutable static state with no global mutex. Concurrent calls from two threads would race on `checkedcells` (`NiTList::AddTail`/`FindPos`/`RemoveAll`), corrupt recursion depth, and overwrite `extcoord`/`g_pEnumCloseRefsWorld`. Furthermore, lines 363 and 444 hold `apStartInt`'s `CellRefObjectThreadLock` while recursing into `ptel->GetTeleportCell()`'s lock (AB-BA deadlock on bidirectional doors across two threads). Line 386 also pre-fetches `plist = plist->m_pkNext` before invoking `apfnEnumFunc(pref, aiEnumData)` (PB-009 if callback mutates `listReferences`), and line 394 dereferences `pref->GetObjectReference()` unchecked. (Single-thread confinement must be verified per FP-002.)",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `TESObjectCELL::EnumReferencesCloseToPointFromInterior` to check whether any background/AI/audio/IO thread can invoke it concurrently with the main thread (FP-002) and whether any callback mutates `listReferences`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L13",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "5963-5969",
+      "symbol": "TESObjectCELL::TakeExteriorLocalMapPicture",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Copy-paste bug checks `if (pSkyRoot)` instead of `if (pWater)` before dereferencing `pWater = Main::spWeatherRoot`.",
+      "suspected_mechanism": "Lines 5963-5969 read `NiNode* pWater = Main::spWeatherRoot; bool bWaterHidden = false; if (pSkyRoot) { bWaterHidden = pWater->GetAppCulled(); pWater->SetAppCulled(true); }` (line 5990 properly checks `if (pWater)` on restore). Whenever `Sky::GetInstance()->GetRoot()` is non-null and `Main::spWeatherRoot` is null (e.g., partial world setup/teardown or early map render), `pWater->GetAppCulled()` faults with a null dereference. Line 5900 also calls `GetLand()->GetMinMaxLandHeight()` without checking `GetLand()` for null.",
+      "needed_hops_for_stage2": [
+        "Check lifecycle of `Main::spWeatherRoot` and `Sky::GetInstance()->GetRoot()` and all callers of `TakeExteriorLocalMapPicture` (e.g., `MapMenu` / local map generation during `coc` or cell transitions) to verify reachability when `spWeatherRoot == 0`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L14",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "4090-4112",
+      "symbol": "TESObjectCELL::GetExteriorLocalMapTexture / TESObjectCELL::GetInteriorLocalMapTexture",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Both accessors unconditionally dereference `spRendered->GetTexture()` / `sprt->GetTexture()` even though `TakeExteriorLocalMapPicture` and `TakeInteriorLocalMapPicture` explicitly return null on unloaded cells or texture-creation failure.",
+      "suspected_mechanism": "`GetExteriorLocalMapTexture` (lines 4095-4096) dereferences `spRendered->GetTexture()` without null check; `GetInteriorLocalMapTexture` (lines 4108-4109) dereferences `sprt->GetTexture()` without null check. `TakeInteriorLocalMapPicture` explicitly returns `0` when `!GetInterior() || !(NiNode*)spCell3D` (line 6014), and `TakeLocalMapPicture` can return null if `CreateRenderedTexture`/`BorrowRenderedTexture` fails under memory pressure or device loss.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `GetExteriorLocalMapTexture` and `GetInteriorLocalMapTexture` to verify whether callers guarantee `spCell3D != 0` and non-null render targets (FP-004)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-3-L15",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/TESObjectCELL.cpp",
+      "lines": "5352-5469",
+      "symbol": "TESObjectCELL::HandleExpiredReferences",
+      "impact": "UAF_CRASH",
+      "summary": "Respawn loop walks `listReferences` under `CellRefObjectThreadLock` while calling `pactor->Resurrect(true, false, false)`, `ResetInventory(false)`, and clearing raw `pdroplist` pointers without guarding against list mutation or stale dropped-item pointers.",
+      "suspected_mechanism": "Lines 5376-5463 iterate `listReferences` and advance `plist = plist->m_pkNext` at line 5462 *after* calling `pactor->Resurrect(true, false, false)` (line 5392) and `pref->ResetInventory(false)` (line 5444). If `Resurrect()` removes/deletes `pref` from `this->listReferences` (or frees `plist`), line 5462 reads `m_pkNext` from a freed list node. In addition, lines 5393-5403 and 5416-5426 walk `pactor->GetExtra()->GetDroppedItemList()` and call `pdropref->GetExtra()->SetItemDropper(0)` and `MarkAsDeleted()` on raw `TESObjectREFR*` pointers; if a dropped item was previously purged by `pcb`/`UnLoadAllTempData` without clearing the actor's dropped-item list, this is a UAF. Note also line 5380 checks `pDataHandler->IsFormIDCreated(pref->GetFormID())` (NOT `GetTemporary()`, consistent with FP-010).",
+      "needed_hops_for_stage2": [
+        "Inspect `Actor::Resurrect` to verify whether it can remove `this` from `listReferences`, trigger `OnLoad`/`OnReset` scripts, or delete/replace actors.",
+        "Grep all clears of `ExtraDroppedItemList` across `var/audit_tree` (specifically `UnLoadAllTempData`, `ClearRefList`, `~TESObjectREFR`, `MarkAsDeleted`) to check whether dropped `0xFFxxxxxx` / temp refs can be freed while still referenced by an actor's dropped-item list.",
+        "Also check `TESObjectCELL::RunAnimations` (lines 524-565) for whether `UpdateAnimation()` can remove `pList` / `p2` / `p3` / `p4` nodes referenced by the `VIBLIVION_PREFETCH` look-ahead."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

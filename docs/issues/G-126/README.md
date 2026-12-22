@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | `G-126` |
 | **Domain** | Game Issue (`viblivion`): Rendering / Vulkan / Shader (threaded rendering, skinning) |
-| **Status** | **FIX ON FORK: `gnarlyman/viblivion` `codex/combined-pr113-pr115` (fork PR #16) `b016f18`.** Present in #113 `45bbd7e` (race). The fork's earlier `dadda4b` fixed the race but reused older-frame matrices. |
+| **Status** | **Merged** [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). Reuse skin matrices only for the captured frame and camera origin after refraction. Prototype counters fell from 1,083 races or 311 stale poses to zero of each. |
 | **Related** | EchoEclipseWolf's wrong-pose report on [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113) (read only), fork PR #16 `dadda4b`, [`G-119`](../G-119/README.md) |
 
 ## What goes wrong

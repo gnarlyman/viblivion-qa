@@ -1,0 +1,1527 @@
+================ PR #71 OBSE DIFFS (11 files) ================
+diff --git a/src/OBSE/ArrayVar.cpp b/src/OBSE/ArrayVar.cpp
+index 96ce4a3e..75787e08 100644
+--- a/src/OBSE/ArrayVar.cpp
++++ b/src/OBSE/ArrayVar.cpp
+@@ -1,9 +1,11 @@
+ #include "OBSE/obse_prefix.h"
++#include "OBSE/Serialization.h"
+ #include "OBSE/ScriptUtils.h"
+ #include "OBSE/ArrayVar.h"
+ #include "OBSE/GameForms.h"
+ #include <algorithm>
+ #include <format>
++#include <memory>
+ 
+ #if OBLIVION
+ #include "OBSE/GameAPI.h"
+@@ -121,7 +123,8 @@ bool ArrayElement::SetString(const std::string& str)
+ 	return true;
+ }
+ 
+-bool ArrayElement::SetArray(ArrayID arr, UInt8 modIndex)
++// <Modified from original>
++bool ArrayElement::SetArray(ArrayID arr, UInt32 modIndex)
+ {
+ 	Unset();
+ 
+@@ -476,7 +479,8 @@ void ArrayVar::Pack()
+ // ArrayVarMap
+ /////////////////////////
+ 
+-UInt8 ArrayVarMap::GetOwningModIndex(ArrayID id)
++// <Modified from original>
++UInt32 ArrayVarMap::GetOwningModIndex(ArrayID id)
+ {
+ 	if (const ArrayVar* arr = Get(id))
+ 		return arr->m_owningModIndex;
+@@ -500,7 +504,8 @@ void ArrayVarMap::Erase(ArrayID toErase)
+ 	Delete(toErase);
+ }
+ 
+-void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
++// <Modified from original>
++void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs)
+ {
+ #if _DEBUG
+ 	if (Exists(varID))
+@@ -520,7 +525,8 @@ void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
+ 	}
+ }
+ 
+-ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
++// <Modified from original>
++ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt32 modIndex)
+ {
+ 	const auto newVar = new ArrayVar(keyType, bPacked, modIndex);
+ 	const ArrayID varID = GetUnusedID();
+@@ -530,7 +536,8 @@ ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
+ 	return varID;
+ }
+ 
+-ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
++// <Modified from original>
++ArrayID ArrayVarMap::Copy(ArrayID from, UInt32 modIndex, bool bDeepCopy)
+ {
+ 	ArrayVar* src = Get(from);
+ 	if (!src)
+@@ -563,7 +570,8 @@ ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
+ 	return copyID;
+ }
+ 
+-void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIndex)
++// <Modified from original>
++void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt32 referringModIndex)
+ {
+ 	if (*ref == toRef)
+ 		return;			// already refers to this array
+@@ -579,7 +587,8 @@ void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIn
+ 	}
+ }
+ 		
+-void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
++// <Modified from original>
++void ArrayVarMap::RemoveReference(ArrayID* ref, UInt32 referringModIndex)
+ {
+ 	ArrayVar* var = Get(*ref);
+ 	if (var)
+@@ -605,21 +614,24 @@ void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
+ 	*ref = 0;
+ }
+ 
+-void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt8 referringModIndex)
++// <Modified from original>
++void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt32 referringModIndex)
+ {
+ 	ArrayID refID = *ref;
+ 	AddReference(&refID, toRef, referringModIndex);
+ 	*ref = refID;
+ }
+ 
+-void ArrayVarMap::RemoveReference(double* ref, UInt8 referringModIndex)
++// <Modified from original>
++void ArrayVarMap::RemoveReference(double* ref, UInt32 referringModIndex)
+ {
+ 	ArrayID refID = *ref;
+ 	RemoveReference(&refID, referringModIndex);
+ 	*ref = refID;
+ }
+ 
+-ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt8 modIndex)
++// <Modified from original>
++ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt32 modIndex)
+ {
+ 	// keys in slice match those in source unless array packed, in which case they must start at zero
+ 
+@@ -688,7 +700,8 @@ UInt32 ArrayVarMap::SizeOf(ArrayID id)
+ 	return var ? var->Size() : -1;
+ }
+ 
+-ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt8 modIndex)
++// <Modified from original>
++ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt32 modIndex)
+ {
+ 	// returns an array of all the keys
+ 	ArrayVar* src = Get(id);
+@@ -856,7 +869,8 @@ class SortFunctionCaller : public FunctionCaller
+ 	}
+ };
+ 
+-ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt8 modIndex, Script* comparator)
++// <Modified from original>
++ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt32 modIndex, Script* comparator)
+ {
+ 	// result is a packed integer-based array of the elements in sorted order
+ 	// if array cannot be sorted we return empty array
+@@ -1128,47 +1142,91 @@ void ArrayVarMap::DumpArray(ArrayID toDump)
+ 	}
+ }
+ 
++// <Modified from original>
+ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
+ {
+ 	Clean();
+ 
+-	intfc->OpenRecord('ARVS', kVersion);
+-
+-	std::map<UInt32, ArrayVar*> & vars = m_state->vars;
++	// Plan the record widths before writing the enclosing version markers.
++	struct Record { UInt32 id; const ArrayVar* array; UInt32 version; };
++	std::vector<Record> records;
++	UInt32 blockVersion = 1;
++	const auto& vars = m_state->vars;
+ 	for (auto iter = vars.begin(); iter != vars.end(); ++iter)
+ 	{
+ 		if (IsTemporary(iter->first))
+ 			continue;
+ 
+-		intfc->OpenRecord('ARVR', kVersion);
+-		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt8));
+-		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
+-		intfc->WriteRecordData(&iter->second->m_keyType, sizeof(UInt8));
+-		intfc->WriteRecordData(&iter->second->m_bPacked, sizeof(bool));
+-		
+-		UInt32 numRefs = iter->second->m_refs.size();
++		const ArrayVar& array = *iter->second;
++		bool wide = false;
++		uint64_t stringCount = 0;
++		uint64_t recordSize = 14; // ID, key type, packed flag, reference and element counts
++		auto countString = [&](const std::string& str) {
++			wide |= str.size() > UINT16_MAX;
++			++stringCount;
++			recordSize += str.size();
++		};
++		for (const auto& [key, element] : array.m_elements)
++		{
++			if (array.m_keyType == kDataType_String) countString(key.StringKey());
++			else recordSize += sizeof(double);
++			++recordSize; // element type
++			switch (element.DataType())
++			{
++				case kDataType_String: countString(element.Data.str); break;
++				case kDataType_Numeric: recordSize += sizeof(double); break;
++				case kDataType_Form: case kDataType_Array: recordSize += sizeof(UInt32); break;
++			}
++		}
++		const bool legacy = !wide && Serialization::FitsLegacyOwner(array.m_owningModIndex) &&
++			std::all_of(array.m_refs.begin(), array.m_refs.end(), Serialization::FitsLegacyOwner);
++		recordSize += (1ull + array.m_refs.size()) * (legacy ? 1 : 4);
++		const UInt32 lengthBytes = wide ? 4 : 2;
++		if (recordSize + stringCount * lengthBytes > UINT32_MAX)
++		{
++			_MESSAGE("Array %u exceeds the co-save record size limit", iter->first);
++			continue;
++		}
++		if (!legacy) blockVersion = 2;
++		records.push_back({iter->first, &array, legacy ? 1u : wide ? kVersion : 2u});
++	}
++
++	intfc->OpenRecord('ARVS', blockVersion);
++	for (const auto& record : records)
++	{
++		const auto& array = *record.array;
++		const bool legacy = record.version == 1;
++		const UInt32 lengthBytes = record.version >= 3 ? 4 : 2;
++		auto writeString = [&](const std::string& str) {
++			UInt32 length = static_cast<UInt32>(str.size());
++			intfc->WriteRecordData(&length, lengthBytes);
++			if (length) intfc->WriteRecordData(str.data(), length);
++		};
++		intfc->OpenRecord('ARVR', record.version);
++		Serialization::WriteOwnerIndex(intfc, array.m_owningModIndex, legacy);
++		intfc->WriteRecordData(&record.id, sizeof(record.id));
++		intfc->WriteRecordData(&array.m_keyType, sizeof(UInt8));
++		intfc->WriteRecordData(&array.m_bPacked, sizeof(bool));
++
++		const UInt32 numRefs = static_cast<UInt32>(array.m_refs.size());
+ 		intfc->WriteRecordData(&numRefs, sizeof(numRefs));
+ 		if (!numRefs)
+ 			_MESSAGE("ArrayVarMap::Save(): saving array with no references");
++		for (UInt32 ref : array.m_refs)
++			Serialization::WriteOwnerIndex(intfc, ref, legacy);
+ 
+-		for (UInt32 i = 0; i < numRefs; i++)
+-			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt8));
+-
+-		UInt32 numElements = iter->second->Size();
+-		intfc->WriteRecordData(&numElements, sizeof(UInt32));
++		const UInt32 numElements = static_cast<UInt32>(array.m_elements.size());
++		intfc->WriteRecordData(&numElements, sizeof(numElements));
+ 
+-		const UInt8 keyType = iter->second->m_keyType;
+-		for (auto elems = iter->second->m_elements.begin();
+-			elems != iter->second->m_elements.end(); ++elems)
++		const UInt8 keyType = array.m_keyType;
++		for (auto elems = array.m_elements.begin(); elems != array.m_elements.end(); ++elems)
+ 		{
+ 			ArrayType key = elems->first.Key();
+ 			if (keyType == kDataType_Numeric)
+ 				intfc->WriteRecordData(&key.num, sizeof(double));
+ 			else
+ 			{
+-				auto len = static_cast<UInt16>(key.str.length());
+-				intfc->WriteRecordData(&len, sizeof(len));
+-				intfc->WriteRecordData(key.str.c_str(), key.str.length());
++				writeString(key.str);
+ 			}
+ 
+ 			intfc->WriteRecordData(&elems->second.m_dataType, sizeof(UInt8));
+@@ -1181,9 +1239,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
+ 				}
+ 				case kDataType_String:
+ 				{
+-				auto len = static_cast<UInt16>(elems->second.Data.str.length());
+-					intfc->WriteRecordData(&len, sizeof(len));
+-					intfc->WriteRecordData(elems->second.Data.str.c_str(), elems->second.Data.str.length());
++					writeString(elems->second.Data.str);
+ 					break;
+ 				}
+ 				case kDataType_Array:
+@@ -1205,9 +1261,10 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
+ 		}
+ 	}
+ 
+-	intfc->OpenRecord('ARVE', kVersion);
++	intfc->OpenRecord('ARVE', blockVersion);
+ }
+ 
++// <Modified from original>
+ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
+ {
+ 	_MESSAGE("Loading array variables");
+@@ -1219,194 +1276,99 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
+ 			arrayID,
+ 			numElements;
+ 
+-	UInt16 strLength{};
+-	UInt8 modIndex{}, keyType{};
+-	bool bPacked{ false };
+-	std::array<char, kMaxMessageLength> buffer{};
+-	bool bContinue{ true };
+-
+ 	UInt32 lastIndexRead = 0;
+-
+-	while (bContinue && intfc->GetNextRecordInfo(&type, &version, &length))
++	while (intfc->GetNextRecordInfo(&type, &version, &length))
+ 	{
+-		switch (type)
++		if (type == 'ARVE') break;
++		if (type != 'ARVR' || version > kVersion) continue;
++		auto read = [&](void* dest, UInt32 size) {
++			if (size > length || intfc->ReadRecordData(dest, size) != size) return false;
++			length -= size;
++			return true;
++		};
++		auto readString = [&](std::string& str) {
++			UInt32 size = 0;
++			if (!read(&size, version >= 3 ? 4 : 2) || size > length) return false;
++			str.resize(size);
++			return !size || read(str.data(), size);
++		};
++
++		const UInt32 indexSize = version >= 2 ? 4 : 1;
++		UInt32 savedOwner = 0;
++		UInt8 keyType, packed;
++		if (!read(&savedOwner, indexSize) || !read(&arrayID, 4) || !read(&keyType, 1) || !read(&packed, 1) ||
++			(keyType != kDataType_Numeric && keyType != kDataType_String)) continue;
++		UInt32 owner = Serialization::ResolveOwnerIndex(savedOwner, indexSize);
++		std::vector<UInt32> refs;
++		UInt32 count = 0;
++		if (version && (!read(&count, 4) || count > length / indexSize)) continue;
++		bool valid = true;
++		for (UInt32 i = 0; i < count; ++i)
+ 		{
+-			case 'ARVE':			//end of block
++			UInt32 saved = 0;
++			if (!read(&saved, indexSize)) { valid = false; break; }
++			UInt32 current = Serialization::ResolveOwnerIndex(saved, indexSize);
++			if (current == PluginFormID::Invalid) continue;
++			refs.push_back(current);
++			if (owner == PluginFormID::Invalid) owner = current;
++		}
++		if (!valid || owner == PluginFormID::Invalid || !read(&numElements, 4)) continue;
++		if (!version) refs.push_back(owner);
++
++		// Publish the array only after the complete record has been read. Nested array
++		// reference counts are restored from their own records.
++		std::unique_ptr<ArrayVar> array(new ArrayVar(keyType, packed != 0, owner));
++		for (UInt32 i = 0; i < numElements && valid; ++i)
++		{
++			ArrayKey key;
++			if (keyType == kDataType_Numeric)
+ 			{
+-				bContinue = false;
+-				break;
++				double number;
++				if (!read(&number, sizeof(number))) { valid = false; break; }
++				key = number;
+ 			}
+-			case 'ARVR':
++			else
+ 			{
+-				bool isUnloaded{ false };
+-				UInt32 tempRefIdVal{};
+-				intfc->ReadRecordData(&modIndex, sizeof(modIndex));
+-				if (!intfc->ResolveRefID(modIndex << 24, &tempRefIdVal))
+-				{
+-					// owning mod was removed, but there may be references to it from other mods
+-					// assign ownership to the first mod which refers to it and is still loaded
+-					// if no loaded mods refer to it, discard
+-					// we handle all of that below
+-					_MESSAGE("Mod owning array was removed from load order; will attempt to assign ownership to a referring mod.");
+-					modIndex = 0;  //index 0 by itself don't indicate an unloaded mod mod. 
+-					isUnloaded = true;  
+-				}
+-				else
+-					modIndex = (tempRefIdVal >> 24);
+-
+-				intfc->ReadRecordData(&arrayID, sizeof(arrayID));
+-				intfc->ReadRecordData(&keyType, sizeof(keyType));
+-				intfc->ReadRecordData(&bPacked, sizeof(bPacked));
+-
+-				// read refs, fix up mod indexes, discard refs from unloaded mods
+-				UInt32 numRefs = 0;		// # of references to this array
+-				std::vector<UInt8> refs;
+-
+-				// reference-counting implemented in v1
+-				if (version >= 1)
+-				{
+-					intfc->ReadRecordData(&numRefs, sizeof(numRefs));
+-					if (numRefs)
+-					{
+-						refs.resize(numRefs);
+-						UInt32 tempRefID = 0;
+-						UInt8 curModIndex = 0;
+-						UInt32 refIdx = 0;
+-						for (UInt32 i = 0; i < numRefs; i++) 
+-						{
+-							intfc->ReadRecordData(&curModIndex, sizeof(curModIndex));
+-
+-							if (intfc->ResolveRefID(curModIndex << 24, &tempRefID)) 
+-							{
+-								if (isUnloaded) 
+-								{
+-									modIndex = tempRefID >> 24;
+-									_MESSAGE("ArrayID %d was owned by an unloaded mod. Assigning ownership to mod #%d", arrayID, modIndex);
+-									isUnloaded = false;
+-								}
+-								refs[refIdx++] = (tempRefID >> 24);
+-							}	
+-						}
+-
+-						numRefs = refIdx;
+-					}
+-				}
+-				else		// v0 arrays assumed to have only one reference (the owning mod)
+-				{
+-					if (!isUnloaded)		// owning mod is loaded
+-					{
+-						numRefs = 1;
+-						refs.resize(1);
+-						refs[0] = modIndex;
+-					}
+-				}
+-				
+-				if (isUnloaded && !modIndex )
+-				{
+-					_MESSAGE("Array ID %d is referred to by no loaded mods. Discarding", arrayID);
+-					refs.clear();
+-					continue;
+-				}
+-
+-				// record gaps between IDs for easy lookup later in GetUnusedID()
+-				lastIndexRead++;
+-				while (lastIndexRead < arrayID)
++				std::string str;
++				if (!readString(str)) { valid = false; break; }
++				key = str;
++			}
++			UInt8 elementType;
++			if (!read(&elementType, 1)) { valid = false; break; }
++			auto& element = array->m_elements[key];
++			element.m_owningArray = arrayID;
++			element.m_dataType = elementType;
++			switch (elementType)
++			{
++				case kDataType_Numeric: valid = read(&element.Data.num, sizeof(double)); break;
++				case kDataType_String: valid = readString(element.Data.str); break;
++				case kDataType_Array:
+ 				{
+-					SetIDAvailable(lastIndexRead);
+-					lastIndexRead++;
++					UInt32 id = 0;
++					valid = read(&id, 4);
++					element.Data.num = id;
++					break;
+ 				}
+-				
+-				// create array and add to map
+-				auto newArr = new ArrayVar(keyType, bPacked, modIndex);
+-				Add(newArr, arrayID, numRefs, refs.data());
+-				refs.clear();
+-
+-				// read the array elements			
+-				intfc->ReadRecordData(&numElements, sizeof(numElements));
+-				for (UInt32 i = 0; i < numElements; i++)
++				case kDataType_Form:
+ 				{
+-					ArrayKey newKey;
+-					if (keyType == kDataType_Numeric)
+-					{
+-						double num;
+-						intfc->ReadRecordData(&num, sizeof(double));
+-						newKey = num;
+-					}
+-					else
+-					{
+-						intfc->ReadRecordData(&strLength, sizeof(strLength));
+-						intfc->ReadRecordData(buffer.data(), strLength);
+-						buffer[strLength] = 0;
+-						newKey = std::string(buffer.data());
+-					}
+-
+-					UInt8 elemType;
+-					if (intfc->ReadRecordData(&elemType, sizeof(elemType)) == 0)
+-					{
+-						_MESSAGE("ArrayVarMap::Load() reading past end of file");
+-						return;
+-					}
+-
+-					switch (elemType)
+-					{
+-						case kDataType_Numeric:
+-						{
+-							double num;
+-							intfc->ReadRecordData(&num, sizeof(num));
+-							SetElementNumber(arrayID, newKey, num);
+-							break;
+-						}
+-						case kDataType_String:
+-						{
+-							intfc->ReadRecordData(&strLength, sizeof(strLength));
+-							intfc->ReadRecordData(buffer.data(), strLength);
+-							buffer[strLength] = 0;
+-							SetElementString(arrayID, newKey, std::string(buffer.data()));
+-							break;
+-						}
+-						case kDataType_Array:
+-						{
+-							ArrayID id;
+-							intfc->ReadRecordData(&id, sizeof(id));
+-							if (newArr)
+-							{
+-								ArrayElement* elem = newArr->Get(newKey, true);
+-								if (elem)
+-								{
+-									elem->m_dataType = kDataType_Array;
+-									elem->Data.num = id;
+-									elem->m_owningArray = arrayID;
+-								}
+-							}
+-
+-							break;
+-						}
+-						case kDataType_Form:
+-						{
+-							UInt32 formID;
+-							intfc->ReadRecordData(&formID, sizeof(formID));
+-							if (!intfc->ResolveRefID(formID, &formID))
+-								formID = 0;
+-
+-							SetElementFormID(arrayID, newKey, formID);
+-							break;
+-						}
+-						default:
+-						{
+-							_MESSAGE("Unknown element type %d encountered while loading array var, element discarded.", elemType);
+-							break;
+-						}
+-					}
++					UInt32 id = 0;
++					valid = read(&id, 4);
++					element.Data.formID = 0;
++					if (valid) intfc->ResolveRefID(id, &element.Data.formID);
++					break;
+ 				}
+-
+-				break;
+-			}
+-			default:
+-			{
+-				_MESSAGE("Error loading array var map: unexpected chunk type %d", type);
+-				break;
++				case kDataType_Invalid: break;
++				default: valid = false; break;
+ 			}
+ 		}
++		if (!valid || length)
++		{
++			array->m_elements.clear();
++			_MESSAGE("Discarding incomplete or invalid array record %u", arrayID);
++			continue;
++		}
++		while (++lastIndexRead < arrayID) SetIDAvailable(lastIndexRead);
++		Add(array.release(), arrayID, static_cast<UInt32>(refs.size()), refs.data());
+ 	}
+ }
+ 
+diff --git a/src/OBSE/ArrayVar.h b/src/OBSE/ArrayVar.h
+index 3f0cd2e8..29ebc272 100644
+--- a/src/OBSE/ArrayVar.h
++++ b/src/OBSE/ArrayVar.h
+@@ -27,18 +27,19 @@ struct ScriptToken;
+ // All array variable operations go through ArrayVarMap interface
+ 
+ /* Serialization layout
+-String	::= { UInt16 dataLen; char data[dataLen]; }
++slot    ::= UInt8 in v0/v1, UInt32 in v2/v3
++String	::= { UInt16 dataLen (UInt32 in v3); char data[dataLen]; }
+ Element ::= { double num || string str || UInt32 arrayID || UInt32 formID }
+ Key		::= { string || double }
+ 
+ 	ARVS - empty chunk indicating start of array variables
+ 		ARVR
+-			UInt8	modIndex
++			slot     modIndex
+ 			UInt32	ID
+ 			UInt8	keyType
+ 			bool	packed
+ ** v1 **	UInt32  numRefs       <- references to this array (by variables or array element)
+-** v1 **	UInt8   refs[numRefs] <- mod indexes of each reference to array; on load, fix up, discard those from unloaded mods
++** v1 **	slot    refs[numRefs] <- mod indexes of each reference to array; on load, fix up, discard those from unloaded mods
+ 			UInt32	numElements
+ 			
+ 			//for each element
+@@ -99,7 +100,7 @@ struct ArrayElement
+ 	bool SetForm(const TESForm* form);
+ 	bool SetFormID(UInt32 refID);
+ 	bool SetString(const std::string& str);
+-	bool SetArray(ArrayID arr, UInt8 modIndex);	
++	bool SetArray(ArrayID arr, UInt32 modIndex);
+ 	bool SetNumber(double num);
+ 	bool Set(const ArrayElement& elem);
+ 
+@@ -123,6 +124,7 @@ struct ArrayKey
+ 	ArrayKey(const char* _key);
+ 
+ 	ArrayType	Key() const	{	return key;	}
++	const std::string& StringKey() const { return key.str; }
+ 	UInt8		KeyType() const { return keyType; }
+ 	void		SetNumericKey(double newVal)	{	keyType = kDataType_Numeric; key.num = newVal;	}
+ 	bool		IsValid() const { return keyType != kDataType_Invalid;	}
+@@ -145,14 +147,16 @@ class ArrayVar
+ 	using AVElementMap = std::map<ArrayKey, ArrayElement>;
+ 	AVElementMap m_elements;
+ 	ArrayID				m_ID{};
+-	UInt8				m_owningModIndex;
++	UInt32				m_owningModIndex;
+ 	UInt8				m_keyType{kDataType_Invalid};
+ 	bool				m_bPacked{false};
+-	std::vector<UInt8>	m_refs;		// data is modIndex of referring object; size() is number of references
++	std::vector<UInt32>	m_refs;		// data is modIndex of referring object; size() is number of references
+ 
+ 
+-	explicit ArrayVar(UInt8 modIndex) : m_owningModIndex(modIndex) { }
+-	ArrayVar(UInt32 keyType, bool packed, UInt8 modIndex) : m_owningModIndex(modIndex), m_keyType(static_cast<UInt8>(keyType)), m_bPacked(packed) { }
++	// <Modified from original>
++	explicit ArrayVar(UInt32 modIndex) : m_owningModIndex(modIndex) { }
++	// <Modified from original>
++	ArrayVar(UInt32 keyType, bool packed, UInt32 modIndex) : m_owningModIndex(modIndex), m_keyType(static_cast<UInt8>(keyType)), m_bPacked(packed) { }
+ public:
+ 	~ArrayVar()
+ 	{
+@@ -183,9 +187,9 @@ class ArrayVar
+ class ArrayVarMap : public VarMap<ArrayVar>
+ {
+ 	// this gets incremented whenever serialization format changes
+-	static constexpr UInt32 kVersion{ 1 };
++	static constexpr UInt32 kVersion{ 3 }; // v3 uses 32-bit string lengths for large arrays.
+ 
+-	void Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs);
++	void Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs);
+ public:
+ 	enum SortOrder
+ 	{
+@@ -204,18 +208,21 @@ class ArrayVarMap : public VarMap<ArrayVar>
+ 	void Load(OBSESerializationInterface* intfc);
+ 	void Clean();
+ 
+-	ArrayID	Create(UInt32 keyType, bool bPacked, UInt8 modIndex);
+-	ArrayID CreateArray(UInt8 modIndex) { return Create(kDataType_Numeric, true, modIndex); }
+-	ArrayID CreateMap(UInt8 modIndex)	{ return Create(kDataType_Numeric, false, modIndex); }
+-	ArrayID CreateStringMap(UInt8 modIndex)	{ return Create(kDataType_String, false, modIndex); }
++	ArrayID	Create(UInt32 keyType, bool bPacked, UInt32 modIndex);
++	// <Modified from original>
++	ArrayID CreateArray(UInt32 modIndex) { return Create(kDataType_Numeric, true, modIndex); }
++	// <Modified from original>
++	ArrayID CreateMap(UInt32 modIndex)	{ return Create(kDataType_Numeric, false, modIndex); }
++	// <Modified from original>
++	ArrayID CreateStringMap(UInt32 modIndex)	{ return Create(kDataType_String, false, modIndex); }
+ 	
+ 	// operations on ArrayVars
+-	void    AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIndex);
+-	void    RemoveReference(ArrayID* ref, UInt8 referringModIndex);
+-	void    AddReference(double* ref, ArrayID toRef, UInt8 referringModIndex);
+-	void	RemoveReference(double* ref, UInt8 referringModIndex);
+-	ArrayID Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy);
+-	ArrayID MakeSlice(ArrayID src, const Slice* slice, UInt8 modIndex);
++	void    AddReference(ArrayID* ref, ArrayID toRef, UInt32 referringModIndex);
++	void    RemoveReference(ArrayID* ref, UInt32 referringModIndex);
++	void    AddReference(double* ref, ArrayID toRef, UInt32 referringModIndex);
++	void	RemoveReference(double* ref, UInt32 referringModIndex);
++	ArrayID Copy(ArrayID from, UInt32 modIndex, bool bDeepCopy);
++	ArrayID MakeSlice(ArrayID src, const Slice* slice, UInt32 modIndex);
+ 	UInt32	GetKeyType(ArrayID id);
+ 	bool	Exists(ArrayID id);
+ 	void	Erase(ArrayID toErase);
+@@ -223,11 +230,11 @@ class ArrayVarMap : public VarMap<ArrayVar>
+ 	UInt32	SizeOf(ArrayID id);
+ 	UInt32  EraseElements(ArrayID id, const ArrayKey& lo, const ArrayKey& hi);	// returns num erased
+ 	UInt32	EraseAllElements(ArrayID id);
+-	ArrayID Sort(ArrayID src, SortOrder order, SortType type, UInt8 modIndex, Script* comparator= nullptr);
++	ArrayID Sort(ArrayID src, SortOrder order, SortType type, UInt32 modIndex, Script* comparator= nullptr);
+ 	ArrayKey Find(ArrayID toSearch, const ArrayElement& toFind, const Slice* range = nullptr);
+ 	std::string GetTypeString(ArrayID arr);
+-	UInt8	GetOwningModIndex(ArrayID id);
+-	ArrayID GetKeys(ArrayID id, UInt8 modIndex);
++	UInt32	GetOwningModIndex(ArrayID id);
++	ArrayID GetKeys(ArrayID id, UInt32 modIndex);
+ 	bool	HasKey(ArrayID id, const ArrayKey& key);
+ 	bool	AsVector(ArrayID id, std::vector<const ArrayElement*> &vecOut);
+ 	bool	SetSize(ArrayID id, UInt32 newSize, const ArrayElement& padWith);
+diff --git a/src/OBSE/EventManager.cpp b/src/OBSE/EventManager.cpp
+index 185f5e8b..423c22cb 100644
+--- a/src/OBSE/EventManager.cpp
++++ b/src/OBSE/EventManager.cpp
+@@ -732,7 +732,7 @@ bool DispatchUserDefinedEvent (const char* eventName, Script* sender, UInt32 arg
+ 
+ 	// get or create args array
+ 	if (argsArrayId == 0) //Still should be avoided to be deleted. 
+-		argsArrayId = g_ArrayMap.Create (kDataType_String, false, sender ?  sender->GetModIndex () : 0xFF);
++		argsArrayId = g_ArrayMap.Create (kDataType_String, false, sender ? sender->GetModIndex() : PluginFormID::Created);
+ 	else if (!g_ArrayMap.Exists (argsArrayId) || g_ArrayMap.GetKeyType (argsArrayId) != kDataType_String)
+ 		return false;
+ 
+diff --git a/src/OBSE/InternalSerialization.cpp b/src/OBSE/InternalSerialization.cpp
+index 6a343960..6f472038 100644
+--- a/src/OBSE/InternalSerialization.cpp
++++ b/src/OBSE/InternalSerialization.cpp
+@@ -10,76 +10,60 @@
+ #include "OBSE/Script.h"
+ #include "OBSE/Hooks_Gameplay.h"
+ 
++#include "TESShared/PluginSaveMap.h"
++
++static PluginSaveMap preloadPlugins;
++static bool havePreloadPlugins = false;
++
++// <Modified from original>
+ void SaveModList(OBSESerializationInterface* obse)
+ {
+-	UInt8 modCount = (UInt8)GetActiveModCount();
+-
+-	obse->OpenRecord('MODS', 0);
+-	obse->WriteRecordData(&modCount, sizeof(modCount));
+-	for (UInt32 i = 0; i < modCount; i++)
+-	{
+-		const char* modName = GetNthModName(i);
+-		UInt16 nameLen = strlen(modName);
+-		obse->WriteRecordData(&nameLen, sizeof(nameLen));
+-		obse->WriteRecordData(modName, nameLen);
+-	}
++    const UInt32 count = GetActiveModCount();
++    const bool classic = PluginSaveMap::CanWriteOriginal(count);
++    obse->OpenRecord('MODS', classic ? 0 : 1);
++    PluginSaveMap::Write([&](const void* data, UInt32 size) {
++        obse->WriteRecordData(data, size);
++    }, classic ? PluginSaveMap::OriginalOBSE : PluginSaveMap::Extended, count, GetNthActiveModName);
+ }
+ 
+-static UInt8	s_preloadModRefIDs[0xFF];
+-static UInt8	s_numPreloadMods = 0;
+-
+-bool ReadModListFromCoSave(OBSESerializationInterface * intfc)
++// <Modified from original>
++bool ReadModListFromCoSave(OBSESerializationInterface* intfc, UInt32 version)
+ {
+-	_MESSAGE("Reading mod list from co-save");
+-
+-	char name[0x104] = { 0 };
+-	UInt16 nameLen = 0;
+-
+-	intfc->ReadRecordData(&s_numPreloadMods, sizeof(s_numPreloadMods));
+-	for (UInt32 i = 0; i < s_numPreloadMods; i++) {
+-		intfc->ReadRecordData(&nameLen, sizeof(nameLen));
+-		intfc->ReadRecordData(&name, nameLen);
+-		name[nameLen] = 0;
+-
+-		s_preloadModRefIDs[i] = GetModIndexByName(name);
+-	}
+-	return true;
++    if (version > 1) return false;
++    return preloadPlugins.Read([&](void* data, UInt32 size) {
++        return intfc->ReadRecordData(data, size) == size;
++    }, version ? PluginSaveMap::Extended : PluginSaveMap::OriginalOBSE, GetModIndexByName);
+ }
+ 
++// <Modified from original>
+ bool ReadModListFromSaveGame(const char* path)
+ {
+-	_MESSAGE("Reading mod list from savegame");
+-
+-	IFileStream savefile;
+-	if (!savefile.Open(path)) {
+-		_MESSAGE("Couldn't open .ess file when attempting to read plugin list");
+-		return false;
+-	}
+-	else {
+-		static const UInt32 kSaveHeaderSizeOffset = 34;
+-		savefile.SetOffset(kSaveHeaderSizeOffset);
+-		UInt32 headerSize = savefile.Read32();
+-		savefile.SetOffset(headerSize + kSaveHeaderSizeOffset + sizeof(UInt32));
+-
+-		s_numPreloadMods = savefile.Read8();
+-		char pluginName[0x100];
+-		for (UInt32 i = 0; i < s_numPreloadMods; i++) {
+-			UInt8 nameLen = savefile.Read8();
+-			savefile.ReadBuf(pluginName, nameLen);
+-			pluginName[nameLen] = 0;
+-			_MESSAGE("Save file contains plugin %s", pluginName);
+-			s_preloadModRefIDs[i] = GetModIndexByName(pluginName);
+-		}
+-
+-		savefile.Close();
+-	}
++    IFileStream file;
++    if (!file.Open(path) || file.GetLength() < 38) return false;
++    file.SetOffset(12);
++    UInt8 major = file.Read8();
++    UInt8 minor = file.Read8();
++    if (major > PluginSaveMap::ExtendedRegionSaveVersion) return false;
++    file.SetOffset(minor >= 0x52 ? 34 : 14);
++    UInt32 size = file.Read32();
++    if (size > file.GetRemain()) return false;
++    file.Skip(size);
++    return preloadPlugins.Read([&](void* data, UInt32 length) {
++        if (length > file.GetRemain()) return false;
++        file.ReadBuf(data, length);
++        return true;
++    }, PluginSaveMap::ESSFormat(major), GetModIndexByName);
++}
+ 
+-	return true;
++// <Modified from original>
++UInt32 ResolveModIndexForPreload(UInt32 index)
++{
++    return havePreloadPlugins ? preloadPlugins.CurrentSlot(index) : PluginFormID::Invalid;
+ }
+ 
+-UInt8 ResolveModIndexForPreload(UInt8 modIndexIn)
++UInt32 ResolveFormIDForPreload(UInt32 id)
+ {
+-	return (modIndexIn < s_numPreloadMods) ? s_preloadModRefIDs[modIndexIn] : 0xFF;
++    return havePreloadPlugins ? preloadPlugins.Resolve(id) : 0;
+ }
+ 
+ // values of obse global data which can be persisted in the co-savefc0d5400  
+@@ -218,12 +202,13 @@ void Core_PostLoadCallback(bool bLoadSucceeded)
+ 	g_StringMap.PostLoad(bLoadSucceeded);
+ }
+ 
++// <Modified from original>
+ void Core_PreloadCallback(void * reserved)
+ {
+ 	// this is invoked only if at least one other plugin registers a preload callback
+ 	
+ 	// reset refID fixup table. if save made prior to 0019, this will remain empty
+-	s_numPreloadMods = 0;	// no need to zero out table - unloaded mods will be set to 0xFF below
++	havePreloadPlugins = false;
+ 
+ 	OBSESerializationInterface* intfc = &g_OBSESerializationInterface;
+ 
+@@ -236,20 +221,20 @@ void Core_PreloadCallback(void * reserved)
+ 		switch (type) {
+ 			case 'MODS':
+ 				// as of 0019 mod list stored in co-save
+-				ReadModListFromCoSave(intfc);
++				havePreloadPlugins = ReadModListFromCoSave(intfc, version);
+ 				break;
+ 			case 'STVS':
+-				if (!s_numPreloadMods) {
++				if (!havePreloadPlugins) {
+ 					// pre-0019 co-save doesn't contain mod list, read from .ess instead
+-					ReadModListFromSaveGame((const char*)reserved);
++					havePreloadPlugins = ReadModListFromSaveGame((const char*)reserved);
+ 				}
+ 
+ 				g_StringMap.Load(intfc);
+ 				break;
+ 			case 'ARVS':
+-				if (!s_numPreloadMods) {
++				if (!havePreloadPlugins) {
+ 					// pre-0019 co-save doesn't contain mod list, read from .ess instead
+-					ReadModListFromSaveGame((const char*)reserved);
++					havePreloadPlugins = ReadModListFromSaveGame((const char*)reserved);
+ 				}
+ 
+ 				g_ArrayMap.Load(intfc);
+diff --git a/src/OBSE/InternalSerialization.h b/src/OBSE/InternalSerialization.h
+index a5d6a696..3d044c1c 100644
+--- a/src/OBSE/InternalSerialization.h
++++ b/src/OBSE/InternalSerialization.h
+@@ -5,5 +5,6 @@
+ #include "OBSE/GameObjects.h"
+ 
+ void Core_PostLoadCallback(bool bLoadSucceeded);
+-UInt8 ResolveModIndexForPreload(UInt8 modIndexIn);
++UInt32 ResolveModIndexForPreload(UInt32 index);
++UInt32 ResolveFormIDForPreload(UInt32 id);
+ void Init_CoreSerialization_Callbacks();
+\ No newline at end of file
+diff --git a/src/OBSE/ModTable.cpp b/src/OBSE/ModTable.cpp
+index e40fe6fb..c68205ce 100644
+--- a/src/OBSE/ModTable.cpp
++++ b/src/OBSE/ModTable.cpp
+@@ -15,27 +15,30 @@ ModTable& ModTable::Get ()
+ 	return s_modTable;
+ }
+ 
+-bool ModTable::SetAlias (const std::string& name, UInt8 modIndex)
++// <Modified from original>
++bool ModTable::SetAlias (const std::string& name, UInt32 modIndex)
+ {
+-	if (0xFF == modIndex 
++	if (PluginFormID::Invalid == modIndex
+ 		|| 0 == modIndex
+-		|| 0xFF != GetModIndex (name))
++		|| PluginFormID::Invalid != GetModIndex (name))
+ 		return false;
+ 
+ 	m_aliasMap[name] = modIndex;
+ 	return true;
+ }
+ 
++// <Modified from original>
+ bool ModTable::IsModLoaded (const std::string& name)
+ {
+ 	// loaded, or an alias of a loaded mod
+-	return 0xFF != GetModIndex (name);
++	return PluginFormID::Invalid != GetModIndex (name);
+ }
+ 
+-UInt8 ModTable::GetModIndex (const std::string& name)
++// <Modified from original>
++UInt32 ModTable::GetModIndex (const std::string& name)
+ {
+-	UInt8 index = GetModIndexByName (name.c_str ());
+-	if (0xFF == index)
++	UInt32 index = GetModIndexByName (name.c_str ());
++	if (PluginFormID::Invalid == index)
+ 	{
+ 		AliasMap::const_iterator iter = m_aliasMap.find (name);
+ 		if (m_aliasMap.end () != iter)
+@@ -45,10 +48,11 @@ UInt8 ModTable::GetModIndex (const std::string& name)
+ 	return index;
+ }
+ 
++// <Modified from original>
+ std::string ModTable::GetAlias (const std::string& actualName)
+ {
+-	UInt8 index = GetModIndex (actualName);
+-	if (0xFF != index)
++	UInt32 index = GetModIndex (actualName);
++	if (PluginFormID::Invalid != index)
+ 		return GetNthModName (index);
+ 	else
+ 		return "";
+diff --git a/src/OBSE/ModTable.h b/src/OBSE/ModTable.h
+index cbd9392b..9f89d403 100644
+--- a/src/OBSE/ModTable.h
++++ b/src/OBSE/ModTable.h
+@@ -20,8 +20,8 @@ class ModTable
+ {
+ public:
+ 	bool		IsModLoaded (const std::string& name);
+-	UInt8		GetModIndex (const std::string& name);
+-	bool		SetAlias (const std::string& name, UInt8 modIndex);
++	UInt32		GetModIndex (const std::string& name);
++	bool		SetAlias (const std::string& name, UInt32 modIndex);
+ 	std::string	GetAlias (const std::string& actualName);
+ 
+ 	static ModTable& Get ();
+@@ -30,7 +30,7 @@ class ModTable
+ 
+ 	ModTable ();
+ 
+-	typedef std::map <std::string, UInt8> AliasMap;
++	typedef std::map <std::string, UInt32> AliasMap;
+ 
+ 	AliasMap	m_aliasMap;
+ };
+diff --git a/src/OBSE/Serialization.cpp b/src/OBSE/Serialization.cpp
+index adf143bd..c2f4cd20 100644
+--- a/src/OBSE/Serialization.cpp
++++ b/src/OBSE/Serialization.cpp
+@@ -308,45 +308,30 @@ UInt32 ReadRecordData(void * buf, UInt32 length)
+ 	return length;
+ }
+ 
+-bool ResolveRefID(UInt32 refID, UInt32 * outRefID)
++UInt32 ResolveModIndex(UInt32 index)
+ {
+-	UInt8	modID = refID >> 24;
+-
+-	// pass dynamic ids straight through
+-	if(modID == 0xFF)
+-	{
+-		*outRefID = refID;
+-		return true;
+-	}
+-
+-	UInt8	loadedModID = 0xFF;
+-	if (s_preloading)	// game->modRefIDTable not yet processed, use data from cosave
+-	{
+-		loadedModID = ResolveModIndexForPreload(modID);
+-	}
+-	else
+-	{
+-		TESSaveLoadGame	* game = pSaveLoadGame;
+-		if(!game) 
+-			return false;	// called at a bad time?
+-
+-		if(modID >= game->GetSavedPluginCount() || !game->GetFileIndexArray())
+-		{
+-			_MESSAGE("ResolveRefID: requested ID for a mod idx higher than referenced in savegame (%02X, max %02X)",
+-				modID, game->GetSavedPluginCount());
+-			return false;
+-		}
+-
+-		loadedModID = game->GetFileIndexArray()[modID];
+-	}
+-
+-	if(loadedModID == 0xFF) 
+-		return false;	// unloaded
++    if (s_preloading) return ResolveModIndexForPreload(index);
++    return pSaveLoadGame ? pSaveLoadGame->ResolveSavedPluginIndex(index) : PluginFormID::Invalid;
++}
+ 
+-	// fixup ID, success
+-	*outRefID = (loadedModID << 24) | (refID & 0x00FFFFFF);
++// <Modified from original>
++UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth)
++{
++    // A legacy one-byte owner uses FF for dynamically created scripts even
++    // when the enclosing save's plugin list uses the experimental dense format.
++    return fieldWidth == 1 && index == 0xff ? PluginFormID::Created : ResolveModIndex(index);
++}
+ 
+-	return true;
++bool ResolveRefID(UInt32 refID, UInt32* outRefID)
++{
++    if (!outRefID) return false;
++    if (s_preloading)
++        *outRefID = ResolveFormIDForPreload(refID);
++    else if (pSaveLoadGame)
++        *outRefID = pSaveLoadGame->ConvertNumericID(refID);
++    else
++        return false;
++    return *outRefID != 0 || (refID == 0 && ResolveModIndex(0) == 0);
+ }
+ 
+ // internal event handlers
+diff --git a/src/OBSE/Serialization.h b/src/OBSE/Serialization.h
+index 3e6b8d2c..b03997f3 100644
+--- a/src/OBSE/Serialization.h
++++ b/src/OBSE/Serialization.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ 
+ #include "OBSE/PluginAPI.h"
++#include "TESShared/PluginFormID.h"
+ 
+ extern OBSESerializationInterface	g_OBSESerializationInterface;
+ 
+@@ -35,6 +36,25 @@ bool	GetNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
+ bool	PeekNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length);
+ UInt32	ReadRecordData(void * buf, UInt32 length);
+ 
++UInt32 ResolveModIndex(UInt32 index);
++// Only the original one-byte owner field uses FF for a dynamic script.
++inline bool FitsLegacyOwner(UInt32 index)
++{
++	return index < PluginFormID::FirstExtended || index == PluginFormID::Created;
++}
++
++inline void WriteOwnerIndex(OBSESerializationInterface* intfc, UInt32 index, bool legacy)
++{
++	if (legacy)
++	{
++		const UInt8 owner = index == PluginFormID::Created ? 0xff : static_cast<UInt8>(index);
++		intfc->WriteRecordData(&owner, sizeof(owner));
++	}
++	else
++		intfc->WriteRecordData(&index, sizeof(index));
++}
++
++UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth);
+ bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
+ 
+ // internal event handlers
+diff --git a/src/OBSE/StringVar.cpp b/src/OBSE/StringVar.cpp
+index 026e33f6..3bec4f15 100644
+--- a/src/OBSE/StringVar.cpp
++++ b/src/OBSE/StringVar.cpp
+@@ -1,4 +1,5 @@
+ #include "OBSE/obse_prefix.h"
++#include "OBSE/Serialization.h"
+ #include <string>
+ #include "OBSE/StringVar.h"
+ #include "OBSE/GameForms.h"
+@@ -24,12 +25,13 @@ std::tuple<char*, UInt32> ConvertToMultibyteString(const wchar_t* widestring) {
+ 	return { string, sizeMultibyteBuffer };
+ }
+ 
+-StringVar::StringVar(const char* in_data, UInt32 in_refID)
++// <Modified from original>
++StringVar::StringVar(const char* in_data, UInt32 ownerSlot)
+ {
+ 	wchar_t* widestring = ConvertToWideString(in_data);
+ 	data = std::wstring(widestring);
+ 	delete[] widestring;
+-	owningModIndex = in_refID >> 24;
++	owningModIndex = ownerSlot;
+ }
+ 
+ std::string StringVar::String() {
+@@ -37,14 +39,15 @@ std::string StringVar::String() {
+ 	return std::string(string);
+ }
+ 
+-const std::tuple<const char*, const UInt16> StringVar::GetCString()
++std::tuple<const char*, UInt32> StringVar::GetCString()
+ {
+ 	if (modified == true || multibyte_ptr.get() == nullptr) {
+ 		auto [string, size] = ConvertToMultibyteString(data.c_str());
+ 		multibyte_ptr = std::unique_ptr<const char[]>(string);
+-		multibyte_len =  size;
++		multibyte_len = size;
++		modified = false;
+ 	}
+-	return { multibyte_ptr.get(), (UInt16)multibyte_len };
++	return { multibyte_ptr.get(), multibyte_len };
+ }
+ 
+ void StringVar::Set(const char* newString)
+@@ -263,7 +266,8 @@ std::string StringVar::SubString(UInt32 startPos, UInt32 numChars)
+ 		return "";
+ }
+ 
+-UInt8 StringVar::GetOwningModIndex()
++// <Modified from original>
++UInt32 StringVar::GetOwningModIndex()
+ {
+ 	return owningModIndex;
+ }
+@@ -293,6 +297,7 @@ char StringVar::At(UInt32 charPos)
+ 		return -1;
+ }
+ 
++// <Modified from original>
+ void StringVarMap::Save(OBSESerializationInterface* intfc)
+ {
+ 	Clean();
+@@ -306,41 +311,47 @@ void StringVarMap::Save(OBSESerializationInterface* intfc)
+ 		if (IsTemporary(iter->first))	// don't save temp strings
+ 			continue;
+ 
+-		intfc->OpenRecord('STVR', 0);
+-		UInt8 modIndex = iter->second->GetOwningModIndex();
+-
+-		intfc->WriteRecordData(&modIndex, sizeof(UInt8));
+-		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
+ 		auto [string, len] = iter->second->GetCString();
+-		intfc->WriteRecordData(&len, sizeof(len));
++		const bool wide = len > UINT16_MAX;
++		const UInt32 modIndex = iter->second->GetOwningModIndex();
++		const bool legacy = !wide && Serialization::FitsLegacyOwner(modIndex);
++		intfc->OpenRecord('STVR', legacy ? 0 : wide ? 2 : 1);
++		Serialization::WriteOwnerIndex(intfc, modIndex, legacy);
++		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
++		if (wide)
++			intfc->WriteRecordData(&len, sizeof(len));
++		else
++		{
++			const UInt16 shortLen = static_cast<UInt16>(len);
++			intfc->WriteRecordData(&shortLen, sizeof(shortLen));
++		}
+ 		intfc->WriteRecordData(string, len);
+ 	}
+ 
+ 	intfc->OpenRecord('STVE', 0);
+ }
+ 
++// <Modified from original>
+ void StringVarMap::Load(OBSESerializationInterface* intfc)
+ {
+ 	_MESSAGE("Loading strings");
+-	UInt32 type, length, version, stringID, tempRefID;
+-	UInt8 modIndex;
+-	char buffer[kMaxMessageLength] = { 0 };
++	UInt32 type, length, version, stringID;
++	UInt32 modIndex;
++	std::vector<char> buffer;
+ 
+ 	Clean();
+ 
+ 	// do some basic checking to weed out potential bloat caused by scripts creating large
+ 	// numbers of string variables
+-	UInt32 modVarCounts[0x100] = {0};				// for each mod, # of string vars loaded
++	std::map<UInt32, UInt32> modVarCounts;				// for each mod, # of string vars loaded
+ 	static const UInt32 varCountThreshold = 100;	// what we'll consider a "large number" of vars; 
+ 													// obviously a few mods may require more than this without it being a problem
+-	std::set<UInt8> exceededMods;
++	std::set<UInt32> exceededMods;
+ 
+ 	bool bContinue = true;
+ 
+ 	while (bContinue && intfc->GetNextRecordInfo(&type, &version, &length))
+ 	{
+-		UInt16 strLen = 0;
+-
+ 		switch (type)
+ 		{
+ 		case 'STVE':			//end of block
+@@ -348,40 +359,38 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
+ 
+ 			if (exceededMods.size()) {
+ 				_MESSAGE("  WARNING: substantial numbers of string variables exist for the following files (may indicate savegame bloat):");
+-				for (std::set<UInt8>::iterator iter = exceededMods.begin(); iter != exceededMods.end(); ++iter) {
++				for (std::set<UInt32>::iterator iter = exceededMods.begin(); iter != exceededMods.end(); ++iter) {
+ 					_MESSAGE("    %s (%d strings)", GetNthModName(*iter), modVarCounts[*iter]);
+ 				}
+ 			}
+ 
+ 			break;
+ 		case 'STVR':
+-			intfc->ReadRecordData(&modIndex, sizeof(modIndex));
+-			if (!intfc->ResolveRefID(modIndex << 24, &tempRefID))
+-			{
+-				// owning mod is no longer loaded so discard
+-				continue;
+-			}
+-			else
+-				modIndex = tempRefID >> 24;
+-			intfc->ReadRecordData(&stringID, sizeof(stringID));
+-
+-			if (version == 0) {
+-				intfc->ReadRecordData(&strLen, sizeof(strLen));
+-			}
+-			else {
+-				_MESSAGE("Unrecognized version for STVR record. Version %u, expected max version 1", version);
+-				break;
+-			}
+-			intfc->ReadRecordData(buffer, strLen);
++		{
++			if (version > 2) break;
++			const UInt32 ownerWidth = version ? 4 : 1;
++			const UInt32 lengthWidth = version == 2 ? 4 : 2;
++			const UInt32 headerBytes = ownerWidth + sizeof(stringID) + lengthWidth;
++			if (length < headerBytes) break;
++			modIndex = 0;
++			if (intfc->ReadRecordData(&modIndex, ownerWidth) != ownerWidth) break;
++			modIndex = Serialization::ResolveOwnerIndex(modIndex, ownerWidth);
++			if (modIndex == PluginFormID::Invalid) continue;
++			UInt32 strLen = 0;
++			if (intfc->ReadRecordData(&stringID, sizeof(stringID)) != sizeof(stringID) ||
++			    intfc->ReadRecordData(&strLen, lengthWidth) != lengthWidth ||
++			    strLen > length - headerBytes) break;
++			buffer.resize(static_cast<size_t>(strLen) + 1);
++			if (intfc->ReadRecordData(buffer.data(), strLen) != strLen) break;
+ 			buffer[strLen] = 0;
+-
+-			Insert(stringID, new StringVar(buffer, tempRefID));
++			Insert(stringID, new StringVar(buffer.data(), modIndex));
+ 			modVarCounts[modIndex] += 1;
+ 			if (modVarCounts[modIndex] == varCountThreshold) {
+ 				exceededMods.insert(modIndex);
+ 			}
+ 					
+ 			break;
++		}
+ 		default:
+ 			_MESSAGE("Error loading string map: unhandled chunk type %d", type);
+ 			break;
+@@ -389,10 +398,11 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
+ 	}
+ }
+ 
+-UInt32	StringVarMap::Add(UInt8 varModIndex, const char* data, bool bTemp)
++// <Modified from original>
++UInt32	StringVarMap::Add(UInt32 varModIndex, const char* data, bool bTemp)
+ {
+ 	UInt32 varID = GetUnusedID();
+-	Insert(varID, new StringVar(data, varModIndex << 24));
++	Insert(varID, new StringVar(data, varModIndex));
+ 	if (bTemp)
+ 		MarkTemporary(varID, true);
+ 
+@@ -401,10 +411,11 @@ UInt32	StringVarMap::Add(UInt8 varModIndex, const char* data, bool bTemp)
+ 
+ StringVarMap g_StringMap;
+ 
++// <Modified from original>
+ bool AssignToStringVar(COMMAND_ARGS, const char* newValue)
+ {
+ 	double strID = 0;
+-	UInt8 modIndex = 0;
++	UInt32 modIndex = 0;
+ 	bool bTemp = ExpressionEvaluator::Active();
+ 	StringVar* strVar = NULL;
+ 
+diff --git a/src/OBSE/StringVar.h b/src/OBSE/StringVar.h
+index b6e420db..c78fa7a4 100644
+--- a/src/OBSE/StringVar.h
++++ b/src/OBSE/StringVar.h
+@@ -8,9 +8,9 @@
+ //
+ //	STVS - empty chunk indicating start of strings block
+ //		STVR
+-//			UInt8 modIndex
++//			modIndex (UInt8 in v0, UInt32 in v1 and v2)
+ //			UInt32 stringID
+-//			UInt16 length
++//			length in encoded bytes (UInt16 in v0/v1, UInt32 in v2)
+ //			char data[length]
+ //		[STVR]
+ //		...
+@@ -21,12 +21,12 @@
+ class StringVar
+ {
+ 	std::wstring data;
+-	UInt8		owningModIndex;
++	UInt32		owningModIndex;
+ 	std::unique_ptr<const char[]> multibyte_ptr;
+-	size_t	multibyte_len;
+-	bool modified;
++	UInt32	multibyte_len = 0;
++	bool modified = true;
+ public:
+-	StringVar(const char* in_data, UInt32 in_refID);
++	StringVar(const char* in_data, UInt32 ownerSlot);
+ 
+ 	void		Set(const char* newString);
+ 	SInt32		Compare(char* rhs, bool caseSensitive);
+@@ -41,9 +41,9 @@ class StringVar
+ 	static UInt32	GetCharType(char ch);
+ 
+ 	std::string String();
+-	const std::tuple<const char*, const UInt16>	GetCString();
++	std::tuple<const char*, UInt32>	GetCString();
+ 	UInt32		GetLength();
+-	UInt8		GetOwningModIndex();	
++	UInt32		GetOwningModIndex();
+ };
+ 
+ enum {
+@@ -61,7 +61,7 @@ class StringVarMap : public VarMap<StringVar>
+ 	void Load(OBSESerializationInterface* intfc);
+ 	void Clean();
+ 
+-	UInt32 Add(UInt8 varModIndex, const char* data, bool bTemp = false);
++	UInt32 Add(UInt32 varModIndex, const char* data, bool bTemp = false);
+ };
+ 
+ extern StringVarMap g_StringMap;
+@@ -74,4 +74,4 @@ namespace PluginAPI
+ 	const char* GetStringWithSize(UInt32 stringID, UInt32* len);
+ 	void SetString(UInt32 stringID, const char* newVal);
+ 	UInt32 CreateString(const char* strVal, void* owningScript);
+-}
+\ No newline at end of file
++}
+
+================ PR #144 OBSE DIFFS (4 files) ================
+diff --git a/src/OBSE/Serialization.cpp b/src/OBSE/Serialization.cpp
+index adf143bd..66eee689 100644
+--- a/src/OBSE/Serialization.cpp
++++ b/src/OBSE/Serialization.cpp
+@@ -350,6 +350,85 @@ bool ResolveRefID(UInt32 refID, UInt32 * outRefID)
+ }
+ 
+ // internal event handlers
++#ifdef VIBLIVION
++bool StageSaveGame(const char* path, const char* pendingPath)
++{
++	// pass file path to plugins registered as listeners
++	PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_SaveGame, (void*)path, strlen(path), NULL);
++	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_SaveGame, (void*)path);
++
++	if (!s_currentFile.Create(pendingPath))
++	{
++		_ERROR("Could not stage co-save: %s", pendingPath);
++		return false;
++	}
++
++	try
++	{
++		// init header
++		s_fileHeader.signature =		Header::kSignature;
++		s_fileHeader.formatVersion =	Header::kVersion;
++		s_fileHeader.obseVersion =		OBSE_VERSION_INTEGER;
++		s_fileHeader.obseMinorVersion =	OBSE_VERSION_INTEGER_MINOR;
++		s_fileHeader.oblivionVersion =  OBLIVION_VERSION_1_2_416;
++		s_fileHeader.numPlugins =		0;
++
++		s_currentFile.Skip(sizeof(s_fileHeader));
++
++		// iterate through plugins
++		for(UInt32 i = 0; i < s_pluginCallbacks.size(); i++)
++		{
++			if(s_pluginCallbacks[i].save)
++			{
++				// set up header info
++				s_currentPlugin = i;
++
++				s_pluginHeader.opcodeBase = i ? g_pluginManager.GetBaseOpcode(i - 1) : kObseOpcodeBase;
++				s_pluginHeader.numChunks = 0;
++				s_pluginHeader.length = 0;
++
++				if(!s_pluginHeader.opcodeBase)
++				{
++					_ERROR("HandleSaveGame: plugin with default opcode base registered for serialization");
++					continue;
++				}
++
++				s_chunkOpen = false;
++
++				// call the plugin
++				s_pluginCallbacks[i].save(NULL);
++
++				// flush the remaining chunk data
++				FlushWriteChunk();
++
++				if(s_pluginHeader.numChunks)
++				{
++					UInt64	curOffset = s_currentFile.GetOffset();
++
++					s_currentFile.SetOffset(s_pluginHeaderOffset);
++					s_currentFile.WriteBuf(&s_pluginHeader, sizeof(s_pluginHeader));
++
++					s_currentFile.SetOffset(curOffset);
++
++					s_fileHeader.numPlugins++;
++				}
++			}
++		}
++
++		// write header
++		s_currentFile.SetOffset(0);
++		s_currentFile.WriteBuf(&s_fileHeader, sizeof(s_fileHeader));
++	}
++	catch(...)
++	{
++		s_currentFile.Close();
++		_ERROR("HandleSaveGame: exception during save");
++		return false;
++	}
++
++	return s_currentFile.Close();
++}
++#else
+ void HandleSaveGame(const char * path)
+ {
+ 	// pass file path to plugins registered as listeners
+@@ -439,6 +518,7 @@ void HandleSaveGame(const char * path)
+ 		s_currentFile.Close();
+ 	}
+ }
++#endif
+ 
+ void HandlePreloadGame(const char * path)
+ {
+@@ -603,6 +683,7 @@ void HandleDeleteGame(const char * path)
+ 	DeleteFile(savePath.c_str());
+ }
+ 
++#ifndef VIBLIVION
+ void HandleRenameGame(const char * oldPath, const char * newPath)
+ {
+ 	std::string	oldSavePath = ConvertSaveFileName(oldPath);
+@@ -614,6 +695,7 @@ void HandleRenameGame(const char * oldPath, const char * newPath)
+ 	rename(oldSavePath.c_str(), newSavePath.c_str());
+ }
+ 
++#endif
+ void HandleNewGame(void)
+ {
+ 	// iterate through plugins
+diff --git a/src/OBSE/Serialization.h b/src/OBSE/Serialization.h
+index 3e6b8d2c..eec093a7 100644
+--- a/src/OBSE/Serialization.h
++++ b/src/OBSE/Serialization.h
+@@ -38,10 +38,16 @@ UInt32	ReadRecordData(void * buf, UInt32 length);
+ bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
+ 
+ // internal event handlers
++#ifdef VIBLIVION
++bool	StageSaveGame(const char* path, const char* pendingPath);
++#else
+ void	HandleSaveGame(const char * path);
++#endif
+ void	HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback PluginCallbacks::* callback = &PluginCallbacks::load);
+ void	HandleDeleteGame(const char * path);
++#ifndef VIBLIVION
+ void	HandleRenameGame(const char * oldPath, const char * newPath);
++#endif
+ void	HandleNewGame(void);
+ void	HandlePreloadGame(const char* path);
+ void	HandlePostLoadGame(bool bLoadSucceeded);
+diff --git a/src/OBSE/common/IFileStream.cpp b/src/OBSE/common/IFileStream.cpp
+index c423d4f7..1ea4a1fe 100644
+--- a/src/OBSE/common/IFileStream.cpp
++++ b/src/OBSE/common/IFileStream.cpp
+@@ -1,4 +1,7 @@
+ #include "IPrefix.h"  // altered: the decomp build has no forced include; Browse dialogs removed
++#ifdef VIBLIVION
++#include <stdexcept>
++#endif
+ #include "IFileStream.h"
+ #include "IDebugLog.h"
+ #include "IErrors.h"
+@@ -68,6 +71,13 @@ bool IFileStream::Create(const char * name)
+ /**
+  *	Closes the current file
+  */
++#ifdef VIBLIVION
++bool IFileStream::Close(void)
++{
++	HANDLE file = theFile;
++	theFile = NULL;
++	return !file || file == INVALID_HANDLE_VALUE || CloseHandle(file);
++#else
+ void IFileStream::Close(void)
+ {
+ 	if(theFile)
+@@ -75,6 +85,7 @@ void IFileStream::Close(void)
+ 		CloseHandle(theFile);
+ 		theFile = NULL;
+ 	}
++#endif
+ }
+ 
+ void IFileStream::ReadBuf(void * buf, UInt32 inLength)
+@@ -91,10 +102,18 @@ void IFileStream::WriteBuf(const void * buf, UInt32 inLength)
+ 	DWORD	bytesWritten;
+ 
+ 	// check for file expansion
++#ifdef VIBLIVION
++	if(streamOffset > streamLength && !SetEndOfFile(theFile))
++		throw std::runtime_error("could not extend file");
++
++	if (!WriteFile(theFile, buf, inLength, &bytesWritten, NULL) || bytesWritten != inLength)
++		throw std::runtime_error("incomplete file write");
++#else
+ 	if(streamOffset > streamLength)
+ 		SetEndOfFile(theFile);
+ 
+ 	WriteFile(theFile, buf, inLength, &bytesWritten, NULL);
++#endif
+ 
+ 	streamOffset += bytesWritten;
+ 
+diff --git a/src/OBSE/common/IFileStream.h b/src/OBSE/common/IFileStream.h
+index 81502f2a..785cb7d6 100644
+--- a/src/OBSE/common/IFileStream.h
++++ b/src/OBSE/common/IFileStream.h
+@@ -16,7 +16,11 @@ class IFileStream : public IDataStream
+ 
+ 		bool	Create(const char * name);
+ 
++#ifdef VIBLIVION
++		bool	Close(void);
++#else
+ 		void	Close(void);
++#endif
+ 
+ 		HANDLE	GetHandle(void)	{ return theFile; }
+ 

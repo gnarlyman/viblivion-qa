@@ -1,0 +1,135 @@
+@repro AI door test on a clear stretch of Talos Bridge
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 5970 63424 1030 4.7124 Tamriel
+@wait 1.5s
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 5970
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 90
+player.SetAngle X 0
+@ref slab = player.PlaceAtMe 000853C5 1 200 0
+$slab.SetAngle Z 90
+$slab.SetPos X 6170
+$slab.SetPos Y 63424
+$slab.SetPos Z 1098
+@wait 0.5s
+@expect $slab.GetPos X == 6170 +- 1
+@expect $slab.GetOpenState == 3
+@screenshot closed
+prid 00185fe1
+enable
+SetRestrained 1
+moveto player
+SetPos X 6350
+SetPos Y 63424
+SetPos Z 1024
+SetAngle Z 270
+additem 00000C0C 1
+equipitem 00000C0C
+forceav health 5000
+@wait 0.4s
+@expect 00185FE1.GetPos X > 6300
+@expect $slab.GetOpenState == 3
+00185FE1.SetRestrained 0
+00185FE1.startcombat player
+@wait 2s
+@print $slab.GetOpenState
+@screenshot opening
+@wait 1s
+@print $slab.GetOpenState
+@screenshot swing
+@wait 3s
+@expect $slab.GetOpenState == 1
+@expect 00185FE1.GetPos X < 6160
+@screenshot crossed
+00185FE1.SetRestrained 1
+@wait 4s
+@expect $slab.GetOpenState == 1
+00185FE1.StopCombat
+$slab.SetAngle Z 180
+$slab.SetPos X 6220
+$slab.SetPos Y 63474
+00185FE1.SetPos X 6350
+00185FE1.SetPos Y 63424
+00185FE1.SetPos Z 1024
+00185FE1.SetAngle Z 270
+player.SetPos X 5970
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 90
+player.SetAngle X 0
+@wait 0.5s
+@expect $slab.GetOpenState == 1
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot openleaf
+00185FE1.SetRestrained 0
+00185FE1.startcombat player
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf1
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf2
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf3
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf4
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf5
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf6
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf7
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf8
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf9
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf10
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf11
+@wait 0.5s
+@print $slab.GetOpenState
+@print 00185FE1.GetPos X
+@print 00185FE1.GetPos Y
+@screenshot leaf12
+@expect $slab.GetOpenState == 3
+@expect 00185FE1.GetPos X < 6170

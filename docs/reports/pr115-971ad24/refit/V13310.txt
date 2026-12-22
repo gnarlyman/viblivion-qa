@@ -1,0 +1,68 @@
+== 2006-04-20 03:48:23  Dismount camera on Talos Bridge  (E:\ViblivionQA\scratch\pr115-verify-fix\repros\landing240_1.txt)
+   Dismount camera on Talos Bridge: 100 steps from E:\ViblivionQA\scratch\pr115-verify-fix\repros\landing240_1.txt
+   Recovery save: .\Saves\Repro_000038D8_635DBA41\Restore.ess (load "Repro_000038D8_635DBA41\Restore")
+   fixed step 1/240 s
+   PASS  player.GetPos X = 6201.3198  (expected == 6200 +- 8)
+   PASS  0004e28f.GetPos X = 6124.5679  (expected == 6125 +- 10)
+   screenshot Repro_before.png
+   player.GetAngle Z = 180.0000
+   player.GetPos X = 6124.5679
+   screenshot Repro_riding.png
+   $pre = 6124.5679  (player.GetPos X)
+   screenshot Repro_stepping.png
+   screenshot Repro_exit0.png
+   screenshot Repro_exit1.png
+   screenshot Repro_exit2.png
+   screenshot Repro_exit3.png
+   screenshot Repro_exit4.png
+   screenshot Repro_exit5.png
+   screenshot Repro_exit6.png
+   screenshot Repro_exit7.png
+   screenshot Repro_exit8.png
+   screenshot Repro_exit9.png
+   screenshot Repro_exit10.png
+   screenshot Repro_exit11.png
+   screenshot Repro_exit12.png
+   screenshot Repro_exit13.png
+   screenshot Repro_exit14.png
+   screenshot Repro_exit15.png
+   screenshot Repro_exit16.png
+   screenshot Repro_exit17.png
+   screenshot Repro_exit18.png
+   screenshot Repro_exit19.png
+   screenshot Repro_exit20.png
+   screenshot Repro_exit21.png
+   screenshot Repro_exit22.png
+   screenshot Repro_exit23.png
+   screenshot Repro_exit24.png
+   screenshot Repro_exit25.png
+   screenshot Repro_exit26.png
+   screenshot Repro_exit27.png
+   screenshot Repro_exit28.png
+   screenshot Repro_exit29.png
+   screenshot Repro_exit30.png
+   screenshot Repro_exit31.png
+   screenshot Repro_exit32.png
+   screenshot Repro_exit33.png
+   screenshot Repro_exit34.png
+   screenshot Repro_exit35.png
+   screenshot Repro_exit36.png
+   screenshot Repro_exit37.png
+   screenshot Repro_exit38.png
+   screenshot Repro_exit39.png
+   screenshot Repro_exit40.png
+   screenshot Repro_exit41.png
+   screenshot Repro_exit42.png
+   screenshot Repro_exit43.png
+   screenshot Repro_exit44.png
+   screenshot Repro_exit45.png
+   screenshot Repro_exit46.png
+   screenshot Repro_exit47.png
+   screenshot Repro_exit48.png
+   screenshot Repro_exit49.png
+   player.GetPos X - $pre = 68.9580
+   PASS  player.GetPos X - $pre = 68.9580  (expected > 45)
+   screenshot Repro_after.png
+   screenshot Repro_settled.png
+   Dismount camera on Talos Bridge: PASS (3 passed, 0 failed, 0 errors)
+

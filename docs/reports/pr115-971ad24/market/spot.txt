@@ -1,0 +1,23 @@
+@repro Imperial City Market District - Coinpurse corner
+@fps 90
+@view first
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 12
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 5
+@expect player.GetPos Y == 69574 +- 5
+@expect player.GetPos Z == 3514 +- 6
+@expect player.GetAngle Z == 260.86 +- 1
+@screenshot coinpurse
+@wait 6s
+@screenshot market
+@expect player.GetPos X == 32659 +- 5
+@expect player.GetPos Y == 69574 +- 5

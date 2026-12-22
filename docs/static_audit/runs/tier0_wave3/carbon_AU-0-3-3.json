@@ -1,0 +1,175 @@
+{
+  "audit_unit": "AU-0-3-3",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "18716b0f-86c3-4a8d-9cf4-c7e7b682b569",
+  "results": [
+    {
+      "packet_id": "PKT-AU-0-3-3-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Platform/API defense: Win32 GlobalMemoryStatus might saturate dwTotalPhys and dwAvailPhys at 0xFFFFFFFF (4 GiB - 1) on >4 GiB machines as it did on 32-bit Windows, preventing modulo-4GiB wraparound.",
+          "2. Caller/Reachability defense (FP-004): With VIBLIVION disabling the custom slab heap and MemoryPool (uiHeapSize == 0, bNoPools == 1) and MemoryHeap::IsMemoryLow returning 0, GetAvailablePhysicalMemory() and GetStats() might have zero live callers in Oblivion64.exe.",
+          "3. Upstream PR defense: An open upstream or fork PR might already replace GlobalMemoryStatus / UInt32 stats in MemoryHeap.cpp."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted: On 64-bit Windows (_WIN64), MEMORYSTATUS::dwTotalPhys and MEMORYSTATUS::dwAvailPhys are 64-bit SIZE_T fields, and x64 kernelbase!GlobalMemoryStatus writes the full 64-bit physical byte counts (saturating only at (SIZE_T)-1, not 32-bit 0xFFFFFFFF). Returning kStatus.dwAvailPhys as UInt32 at src/SDK/BSMemory/MemoryHeap.cpp:419-424 and assigning status.dwTotalPhys / status.dwAvailPhys into UInt32 Stats::{uiTotalPhys,uiUsedPhys,uiPeakUsedPhys} at MemoryHeap.cpp:608-616 (MemoryHeap.h:127-129) truncates bits 63..32 (modulo 4 GiB). Furthermore, InitHeap's #ifdef VIBLIVION early return (MemoryHeap.cpp:434-438) zeroes uiMinFreePhys = 0 and skips line 531 (uiMinFreePhys = status2.dwAvailPhys), making line 611 `if (status.dwAvailPhys < uiMinFreePhys)` (`SIZE_T < 0`) permanently false so uiMinFreePhys stays 0 and uiPeakUsedPhys always equals truncated uiTotalPhys.\n2. Refuted: Live console command Script::WasteMemory (`WasteMemory` / `wm`) at src/TESShared/TESScriptFunctions.cpp:7685,7688 calls g_formHeap.GetAvailablePhysicalMemory() and prints free physical RAM wrapped modulo 4096.000 MB (e.g., 20.01 GiB free reports ~10.240 MB, and allocating 64 MB across a 4 GiB boundary causes reported free RAM to jump upward to ~4042 MB); Main.cpp:2499 (`sdt 26` HEAP STATS debug page) and Main.cpp:6600 (`HandleOutOfMemory`) call g_formHeap.GetStats(&kStats, true).\n3. Refuted: open_prs.json shows 0 open upstream or fork PRs touching src/SDK/BSMemory/MemoryHeap.h or MemoryHeap.cpp (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MemoryHeap::GetAvailablePhysicalMemory & GetStats truncate 64-bit MEMORYSTATUS SIZE_T physical RAM byte counts to UInt32 (modulo 4 GiB) and leave uiMinFreePhys zeroed",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-005",
+        "invariant_axes": [
+          "X64_PORT_ABI",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/SDK/BSMemory/MemoryHeap.cpp:1451 -> 434-438): g_formHeap constructor runs MemoryHeap::InitHeap under #ifdef VIBLIVION, zeroing [&iDefaultAlignment..&bDeleted] (leaving uiMinFreePhys == 0) and returning before line 531 initializes uiMinFreePhys.",
+          "T1 (src/TESShared/TESScriptFunctions.cpp:7685,7688): Player or script executes console command `WasteMemory` (`wm`), invoking g_formHeap.GetAvailablePhysicalMemory().",
+          "T2 (src/SDK/BSMemory/MemoryHeap.cpp:419-424): GlobalMemoryStatus(&kStatus) populates 64-bit SIZE_T kStatus.dwAvailPhys (e.g., > 4 GiB on modern x64 Windows), and `return kStatus.dwAvailPhys;` truncates it to UInt32 (dwAvailPhys % 4 GiB), printing wrapped < 4096 MB free memory (and inverting delta direction across 4 GiB boundaries).",
+          "T3 (src/Oblivion/Misc/Main.cpp:2499,6600 -> src/SDK/BSMemory/MemoryHeap.cpp:608-616): g_formHeap.GetStats(&kStats, true) evaluates `if (status.dwAvailPhys < uiMinFreePhys)` (`SIZE_T < 0`, always false) and truncates 64-bit dwTotalPhys, dwTotalPhys - dwAvailPhys, and dwTotalPhys - 0 into 32-bit UInt32 Stats::{uiTotalPhys, uiUsedPhys, uiPeakUsedPhys}."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe on a 64-bit Windows PC with > 4 GiB of free physical RAM (verify OS free RAM > 4096 MB).",
+            "From the main menu or any loaded game, open the console (`~`) and run: `wm 0`.",
+            "Observe the printed `Free memory [is]: <X> MB` value, then run `wm 64` repeatedly until free physical RAM crosses a 4096 MB multiple."
+          ],
+          "confirming_oracle": "`wm 0` prints a `Free memory [is]: <X> MB` value strictly < 4096.000 MB equal to `(OS_avail_phys_bytes % 4294967296) / 1048576.0f`, and crossing a 4 GiB boundary via `wm` causes `[is]` to jump upward (e.g., from < 64 MB to > 4032 MB) instead of decreasing or saturating.",
+          "falsifying_oracle": "`wm 0` reports either the true > 4096 MB available physical RAM or a monotonically non-increasing 4096.000 MB / 2048.000 MB saturated ceiling that never wraps modulo 4 GiB."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:1389 (GetAvailablePhysicalMemory) & src/TESShared/TESScriptFunctions.cpp:7684 (Script::WasteMemory)",
+            "reason": "Main.cpp:1389 defines an identical standalone `UInt32 GetAvailablePhysicalMemory()` truncating 64-bit `status.dwAvailPhys` to `UInt32`, and Script::WasteMemory:7684 truncates `fmbytes * 1048576.0f` to 32-bit `UInt32 uiBytes` before calling `DoHeapAllocation(size_t)`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:7685-7688 (Script::WasteMemory) & src/Oblivion/Misc/Main.cpp:2499,6600 (HEAP STATS / HandleOutOfMemory)",
+            "reason": "Callers consuming `GetAvailablePhysicalMemory()` and `MemoryHeap::Stats` physical-memory fields assume 32-bit byte counts and need paired `size_t` / saturated-`UInt32` handling."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `MemoryHeap::GetAvailablePhysicalMemory` & `GetStats` Truncate 64-Bit `SIZE_T` Physical RAM Counts Modulo 4 GiB\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-005` (`X64_PORT_ABI`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN — Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nOn 64-bit Windows, `MEMORYSTATUS::dwTotalPhys` and `MEMORYSTATUS::dwAvailPhys` are 64-bit `SIZE_T` values populated with full >4 GiB physical byte counts by x64 `GlobalMemoryStatus`. `MemoryHeap::GetAvailablePhysicalMemory` (`src/SDK/BSMemory/MemoryHeap.cpp:419-424`) returns `kStatus.dwAvailPhys` as `UInt32`, silently discarding bits `63..32` (`dwAvailPhys % 4 GiB`) rather than returning `size_t` or saturating. In addition, `MemoryHeap::InitHeap` (`MemoryHeap.cpp:434-438`) zeroes `uiMinFreePhys` to `0` and returns early under `#ifdef VIBLIVION` (skipping `MemoryHeap.cpp:531`), so `MemoryHeap::GetStats` (`MemoryHeap.cpp:608-616`) evaluates `if (status.dwAvailPhys < uiMinFreePhys)` (`SIZE_T < 0`, permanently false) and truncates `dwTotalPhys`, `dwTotalPhys - dwAvailPhys`, and `dwTotalPhys - uiMinFreePhys` modulo 4 GiB into `Stats::{uiTotalPhys, uiUsedPhys, uiPeakUsedPhys}`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/SDK/BSMemory/MemoryHeap.cpp:1451 -> 434-438`):** `g_formHeap` initializes under `#ifdef VIBLIVION`, zeroing `uiMinFreePhys = 0` and returning early.\n- **T1 (`src/TESShared/TESScriptFunctions.cpp:7685,7688`):** Console command `WasteMemory` (`wm`) calls `g_formHeap.GetAvailablePhysicalMemory()`.\n- **T2 (`src/SDK/BSMemory/MemoryHeap.cpp:419-424`):** 64-bit `kStatus.dwAvailPhys` truncates to `UInt32`, reporting `availPhys % 4096 MB` (and jumping upward when allocations cross a 4 GiB boundary).\n- **T3 (`src/SDK/BSMemory/MemoryHeap.cpp:608-616`):** `GetStats` leaves `uiMinFreePhys == 0` and wraps `uiTotalPhys`, `uiUsedPhys`, and `uiPeakUsedPhys` modulo 4 GiB.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` on any Windows x64 system with `> 4 GiB` available RAM.\n2. Open the console (`~`) and run `wm 0` (followed by `wm 64` steps across a 4 GiB boundary).\n3. **Confirming oracle:** Console prints `Free memory [is]: <X> MB` strictly `< 4096.000` matching `(OS_avail_phys % 4 GiB) / 1 MiB` and wrapping upward across 4 GiB boundaries.\n4. **Falsifying oracle:** Console prints true `> 4096 MB` free RAM or a non-wrapping saturated ceiling.\n\n## Proposed Fix & Ripple Surface\n- Widen `GetAvailablePhysicalMemory()` (or saturate `UInt32` callers at `0xFFFFFFFFu` if preserving 32-bit `Stats` layout, or widen `uiMinFreePhys` / `Stats` physical fields to `size_t` under `#ifdef VIBLIVION`) and initialize `uiMinFreePhys` in the `#ifdef VIBLIVION` branch of `InitHeap`.\n- **Ripple checks:** `src/Oblivion/Misc/Main.cpp:1389` (`GetAvailablePhysicalMemory`), `src/TESShared/TESScriptFunctions.cpp:7684-7688` (`Script::WasteMemory`), and `src/Oblivion/Misc/Main.cpp:2499,6600` (`GetStats` callers)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-3-3-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller Precondition defense (FP-004): All reachable callers of g_formHeap.Reallocate and g_formHeap.Size in Oblivion64.exe might pass only non-null pointers with initial allocation size >= 4 bytes and newSize << 2 GiB, never hitting _msize(nullptr), GuardHeap::Size(0-byte) -> realloc(), or 32-bit signed/alignment truncation.",
+          "2. Default-heap fallback defense: When oldSize > 0 and newSize < 2 GiB, Reallocate allocates via g_formHeap.Allocate, copies min(oldSize, newSize), and frees via g_formHeap.Free, which works across default CRT, GuardHeap, and CanaryHeap."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local flaws are real in src/SDK/BSMemory/MemoryHeap.cpp: (a) Reallocate(nullptr, size) calls Size(nullptr) -> UCRT `_msize(nullptr)` (line 870), which triggers `__fastfail` (`0xC0000409` invalid parameter) despite line 944 testing `if (ptr)`; (b) `GuardHeap::Size` (line 724, `--guard-heap 1`) returns `HeaderOf(p)->uiSize` (`0` for 0-byte blocks), lacking `CanaryHeap::Size`'s `return n ? n : 1; // 0 would send Reallocate to realloc()` guard (line 790), so reallocating a 0-byte GuardHeap block falls into `_msize(ptr)` / `realloc(ptr, size)` on a `VirtualAlloc` arena pointer (while CanaryHeap's `1` return causes `memcpy(result, ptr, 1)` to copy 1 `0xAB` canary byte); (c) `SInt32 oldSize = Size(ptr)` (line 930), `UInt32 align = iDefaultAlignment; newSize = (newSize + align) & ~(align - 1)` (lines 936-938, where `~(15u)` zero-extends to `0x00000000FFFFFFF0ULL` and masks off upper 32 bits / wraps `0xFFFFFFF1..0xFFFFFFFF` to `0`), `if (oldSize > (SInt32)newSize) oldSize = newSize; memcpy(result, ptr, oldSize);` (lines 940-942, sign-extending negative `(SInt32)newSize` >= 2 GiB to `~16 EB`), and unchecked null `result` corrupt or crash on `>= 2 GiB` buffers. However, exhaustive search of `var/audit_tree/src/` proves `MemoryHeap::Size` has 0 external callers and `Reallocate` has exactly 9 callers (`Font.cpp:652,665,688,731,776,807`, `TESAnimGroup.cpp:481`, `TESForm.cpp:479,504`), 100% of which pre-allocate a non-null buffer of `>= 4` bytes and bound `newSize` well under `2 GiB` (`FP-004`)."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/SDK/BSMemory/MemoryHeap.cpp",
+        "lines": "724, 853-871, 928-951",
+        "symbol": "MemoryHeap::Reallocate / MemoryHeap::Size / GuardHeap::Size",
+        "rule_id": "PB-005",
+        "hazard": "Reallocate(nullptr, size) crashes in UCRT _msize(nullptr); GuardHeap::Size returns 0 on 0-byte blocks, sending VirtualAlloc page-heap pointers to UCRT _msize/realloc (and CanaryHeap::Size returns 1, copying 1 0xAB canary byte); Reallocate truncates oldSize/newSize to SInt32 (sign-extending >=2 GiB newSize to ~16 EB in memcpy), masks newSize with 32-bit zero-extended ~(UInt32(15)) == 0x00000000FFFFFFF0ULL, and omits a null check on result before memcpy.",
+        "protecting_callers": [
+          "src/Oblivion/Interface/Font.cpp:583-587,652,665,688,731,776,807 (Font::PrepText pre-allocates psrc/pdest with uiCapacity = uiLength + 4 >= 4 from 16-bit BSStringT and grows by bounded glyph/entity expansion << 2 GiB)",
+          "src/TESShared/TESAnimGroup.cpp:470-481 (TESAnimGroup::SetSoundCount returns early on !aiCount and only calls Reallocate when cnt > 0, so sounds is non-null and >= sizeof(GROUP_SOUND))",
+          "src/TESShared/TESForm.cpp:470,479,504,793 (TESForm::AddChunk/ExpandChunk only run after pFormBuffer = AllocateMemory(sizeof(FORM), 1) >= 20 bytes for single-record serialization)"
+        ],
+        "arming_condition": "Any future caller passing ptr == nullptr, a 0-byte allocation (under --guard-heap 1/2), or size >= 2 GiB to g_formHeap.Reallocate(ptr, size)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-3-3-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Static-init ordering defense (FP-004): Although g_formHeap has no #pragma init_seg(lib/compiler) on Windows, every dynamic initializer currently ordered ahead of MemoryHeap.obj in Oblivion64.exe might only allocate (operator new -> non-virtual Allocate -> malloc) or use <=15-byte std::string SSO without calling operator delete(non_null) before g_formHeap's constructor sets its vptr.",
+          "2. Shutdown reverse-order defense: At process exit, CRT atexit runs static destructors in reverse construction order, and ~MemoryHeap() does not clear g_formHeap's vptr, so post-~MemoryHeap() operator delete calls still find a valid MemoryHeap vtable."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "The latent production-only startup defect in src/SDK/BSMemory/MemoryHeap.cpp is confirmed: lines 226-232 gate `FORM_HEAP_OR` (`*(void* const*)&g_formHeap != 0`) strictly under `#ifndef _WIN32`, expanding `FORM_HEAP_OR` to nothing on Windows x64 while `g_formHeap` (line 1451) is dynamically constructed in `.CRT$XCU` without `#pragma init_seg(compiler/lib)`. Before `g_formHeap`'s constructor runs, `g_formHeap` is `.bss`-zeroed (`vptr == nullptr`, `uiHeapSize == 0`): `operator new` (line 237) succeeds via non-virtual `MemoryHeap::Allocate` -> `malloc` (line 1011), but `operator delete(Ptr)` (lines 262-267) enters `MemoryHeap::Free` and at line 966 invokes **`virtual void DoSystemFree(void* ptr)`** (`MemoryHeap.h:29`) through `g_formHeap`'s null `.bss` vptr (`0xC0000005` AV) — a crash masked under `--guard-heap 1/2` because `GuardHeap::Owns` / `CanaryHeap::Is` returns early at lines 960-963 without touching the vtable. However, Defense Counsel holds for current `origin/main` callers (`FP-004`): `#pragma init_seg(lib)` units (`XGameSetting.cpp`, `XINISetting.cpp`, `XRegSetting.cpp`) and pre-`MemoryHeap.obj` `.CRT$XCU` initializers currently do not execute `operator delete` on a non-null heap block during startup, and `~MemoryHeap()` preserves `g_formHeap`'s vptr during `atexit`."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/SDK/BSMemory/MemoryHeap.cpp",
+        "lines": "226-277, 955-966, 1451",
+        "symbol": "operator delete / operator delete[] / FormHeap_Free -> MemoryHeap::Free",
+        "rule_id": "PB-010",
+        "hazard": "FORM_HEAP_OR vptr readiness check is compiled out on _WIN32 (line 231) while g_formHeap is dynamically initialized in .CRT$XCU (line 1451); any pre-g_formHeap static initializer calling operator delete(non_null) in the default production allocator (without --guard-heap 1/2) dispatches virtual MemoryHeap::DoSystemFree(ptr) (line 966) through g_formHeap's null .bss vtable pointer.",
+        "protecting_callers": [
+          "src/TESShared/Settings/XGameSetting.cpp:3, XINISetting.cpp:3, XRegSetting.cpp:3 (#pragma init_seg(lib) SettingT constructors do not free heap temporaries during dynamic init)",
+          "src/Oblivion.vcproj:2592-3280 (OBSE and engine TUs linked ahead of MemoryHeap.obj currently only call operator new or stay within 15-byte std::string SSO before WinMain)"
+        ],
+        "arming_condition": "Any future global/static constructor in a #pragma init_seg(lib) unit or TU linked ahead of MemoryHeap.obj that allocates and frees a heap temporary (e.g., >15-char temporary std::string or std::vector reallocation) before g_formHeap's .CRT$XCU constructor runs, tested without --guard-heap."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-3-3-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Single-owner precondition defense (FP-004): Well-defined C++ callers never invoke Free(p) concurrently on the exact same pointer p; for distinct pointers p1 != p2, (Header*)p1 - 1 and (Header*)p2 - 1 are disjoint, and kLock protects apQuarantine, aapFreedBy, uiQNext, uiQBytes, and Release(pold).",
+          "2. Startup init defense: CanaryHeap::Enabled() initializes kLock during the first single-threaded CRT static allocation long before WinMain spawns worker threads."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "In src/SDK/BSMemory/MemoryHeap.cpp:801-842 (`CanaryHeap::Free`, enabled by `VIBLIVION_GUARD_HEAP=2` / `--guard-heap 2`), lines 805-830 check `h->uiMagic == kDead`, scan tail canaries `pu[h->uiSize..n-1] == kFill`, write `h->uiMagic = kDead`, and execute `memset(pu, kPoison, n)` **before** `EnterCriticalSection(&kLock)` at line 831. Under a concurrent multi-threaded double-free of the same pointer `p`, both threads can bypass `h->uiMagic == kDead`, race `memset(kPoison)` against the canary scan (misreporting `overrun`), or insert the same `Header* h` twice into `apQuarantine[]` (causing a delayed double `free(h)` / false `write after free` when both quarantine slots rotate out 65,536 frees later). Because well-defined callers satisfy exclusive ownership on `delete` (`p1 != p2`) and `CanaryHeap::Enabled()` initializes `kLock` single-threaded at CRT startup, this race is dormant during valid execution (`FP-004`) and arms only when `--guard-heap 2` intercepts an active multi-threaded double-free."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/SDK/BSMemory/MemoryHeap.cpp",
+        "lines": "801-842",
+        "symbol": "CanaryHeap::Free",
+        "rule_id": "PB-007",
+        "hazard": "Under --guard-heap 2, CanaryHeap::Free reads/writes h->uiMagic, scans tail canaries, and poisons user payload prior to EnterCriticalSection(&kLock), allowing a concurrent multi-threaded double-free of the same block to misreport 'overrun' or enqueue duplicate Header* entries in apQuarantine[] that later double-free live CRT memory.",
+        "protecting_callers": [
+          "All valid single-owner operator delete / FormHeap_Free callers pass distinct pointers across threads, while lines 831-841 serialize apQuarantine/uiQNext/Release under kLock (initialized single-threaded during CRT startup)"
+        ],
+        "arming_condition": "Running Oblivion64.exe with VIBLIVION_GUARD_HEAP=2 / --guard-heap 2 while reproducing a multi-threaded double-free race on the same allocation across worker/main threads."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-3-3-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. VIBLIVION early-return bypass defense: MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0, iDefaultAlignment = 16, bNoPools = 1 and returns early, permanently disabling both the 28-bit custom Block slab allocator and all 32-bit MemoryPool instances (CreatePool returns immediately on bNoPools at line 398).",
+          "2. 16-byte SIMD alignment defense: With uiHeapSize == 0, 100% of allocations route to Windows x64 UCRT malloc (16-byte aligned), GuardHeap::Alloc (page_end - 16*k, 16-byte aligned), or CanaryHeap::Alloc (malloc + 64-byte Header, 16-byte aligned), and AlignedNew16 / ourMemalign(0x10, size) preserves 16-byte alignment.",
+          "3. Shutdown / atexit safety defense: g_formHeap::~MemoryHeap() -> DeleteHeap() (MemoryHeap.cpp:1219-1256) does not unmap UCRT, GuardHeap, or CanaryHeap memory and leaves g_formHeap's root vptr valid, so atexit static destructors running after ~MemoryHeap() cannot UAF like NiD3DPass::ShutdownPools (G-154)."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "All three defenses hold verbatim on Windows x64 (`VIBLIVION` defined): (1) `MemoryHeap::InitHeap` (`src/SDK/BSMemory/MemoryHeap.cpp:430-439`) zeroes `uiHeapSize = 0` and `pMemHeap = 0`, sets `iDefaultAlignment = 16` and `bNoPools = 1`, and returns unconditionally at line 438 (rendering lines 441-553 — including the second `#ifdef VIBLIVION` block at lines 449-473 — unreachable dead code, as `SecondaryMemoryHeap` in `Main.cpp:5373` is `#ifdef XENON`); (2) `MemoryHeap::CreatePool` (`MemoryHeap.cpp:398-399`) returns immediately on `if (bNoPools)`, leaving `MemoryPool::pMemoryPoolsBySize[0x81]` and `g_apPoolsByAddress[256]` permanently all-null, so 32-bit `address >> 24` indexing (`MemoryHeap.cpp:864,973`, `MemoryPool.cpp:148,164`), low-4GiB `(i << 24)` `VirtualAlloc` (`MemoryPool.cpp:136`), 4-byte pool alignment (`MemoryPool.cpp:130`), unsigned `if (size > 0)` in `UpdateAllocStats(UInt32)` (`MemoryHeap.cpp:307`), and `MemoryPool::FreeUnusedPagesForAllPools()` (`TES.cpp:3088` -> `MemoryPool.cpp:28-44`) never execute on live blocks; (3) `g_formHeap::~MemoryHeap()` -> `DeleteHeap()` (`MemoryHeap.cpp:1219-1256`) calls only `free(0)` / `VirtualFree(0, 0, MEM_RELEASE)`, skips `MemoryPool::DeletePools()`, and retains `MemoryHeap::'vftable'`, preventing `PB-010` `atexit` UAFs."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/SDK/BSMemory/MemoryHeap.cpp:398-399, 430-439, 955-966, 1002-1012, 1219-1256 — #ifdef VIBLIVION in InitHeap leaves uiHeapSize == 0 and sets bNoPools == 1 before returning at line 438, routing 100% of g_formHeap allocations/frees to 16-byte-aligned UCRT malloc/free (or GuardHeap/CanaryHeap), turning CreatePool and FreeUnusedPagesForAllPools into no-ops, bypassing all 32-bit MemoryPool (address >> 24) and 28-bit Block slab code, and keeping g_formHeap's vtable and backing heap intact across atexit static destruction.",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION",
+          "invariant_axes": [
+            "X64_PORT_ABI",
+            "TEARDOWN_ORDER",
+            "CONCURRENCY_LOCKFREE"
+          ],
+          "action": "DROP",
+          "rule": "On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit."
+        }
+      },
+      "slice_requests": null
+    }
+  ]
+}

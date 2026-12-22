@@ -1,0 +1,39 @@
+{
+  "audit_unit": "AU-1D-1",
+  "batch": "runtime_eval_A",
+  "results": [
+    {
+      "packet_id": "PKT-runtime_eval-01",
+      "merged_leads": ["AU-1D-1-L06"],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-004",
+      "severity": "HIGH",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/ExpressionEvaluator.cpp:257-276; src/OBSE/ScriptUtils.cpp:1742-1789",
+      "domain_classification": "Game Issue (viblivion) / OBSE Runtime / Fixed Arg-Array Overflow",
+      "summary": "ExpressionParser::ParseArgs and ExpressionEvaluator::ExtractArgs overflow fixed 20-slot argument arrays on 21..26-param format-string commands."
+    },
+    {
+      "packet_id": "PKT-runtime_eval-02",
+      "merged_leads": ["AU-1D-1-L07"],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-004",
+      "severity": "HIGH",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/ExpressionEvaluator.cpp:406-417; src/OBSE/Commands_Script.cpp:154-164",
+      "domain_classification": "Game Issue (viblivion) / OBSE Runtime / Stack Buffer Overflow",
+      "summary": "ExpressionEvaluator::ConvertDefaultArg performs unbounded strcpy into fixed 256/512-byte caller stack buffers for kParamType_String."
+    },
+    {
+      "packet_id": "PKT-runtime_eval-03",
+      "merged_leads": ["AU-1D-1-L09"],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-011",
+      "severity": "HIGH",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/InventoryReference.cpp:169-171, 264-267, 327-345, 366-376; src/OBSE/obse.cpp:64-67",
+      "domain_classification": "Game Issue (viblivion) / OBSE Runtime / InventoryReference UAF",
+      "summary": "InventoryReference synchronous removal leaves dangling sibling entry/xData pointers (double-free/UAF) and OnFrame runs Clean() after DoDeferredDelete() freeing m_containerRef."
+    }
+  ]
+}

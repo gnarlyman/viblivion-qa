@@ -1,6 +1,7 @@
 # G-149: disabling the NPC you are talking to crashes the game
 
 - **Classification:** Game Issue (`viblivion`) / Stability / UI / Menu: null dereference. It does not depend on the heap.
+- **Status** — **Open PR** [#131](https://github.com/new-coke/viblivion/pull/131) (`0a33df8`). Disabling the speaker during dialogue still crashed on main `66e2ce4` and #115 `971ad24`. Earlier fix `231e642` passed 3/3.
 - **Found:** crash hunt on upstream `main` `04cedf5` (build 164), 2026-12-16.
   - It first showed up in `s_wave2_crime_combat_havok` at 240 FPS (V#12072, dump 1340).
   - There, typed input dropped characters, so the arrest dialogue stayed open and a typed `disable` hit the speaker.

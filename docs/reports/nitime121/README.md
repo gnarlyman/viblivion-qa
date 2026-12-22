@@ -1,5 +1,7 @@
 ﻿# NiTime QA for PR #121
 
+> **Upstream status · 2026-12-20** — [#121](https://github.com/new-coke/viblivion/pull/121) closed without merging. [#139](https://github.com/new-coke/viblivion/pull/139) (`0e99f53`) superseded #121 and #138 for ~~[G-131](../../issues/G-131/README.md)~~. The ~~[G-155](../../issues/G-155/README.md)~~ stall in `s_nitime_door_aged` (V#12680/12719) belongs to #121. This report did not test #139.
+
 **Hold for save compatibility and animation fixes.** The new clock fixes the Bravil door freeze at all five tested rates. Two independent aged saves from this revision stalled the original game at the same frame. The game also lost loop position on reload and counted elapsed time twice after a rewind in compiled controls. No upstream changes were made.
 
 ## Revisions and method

@@ -1,0 +1,18 @@
+@repro S-24 v2 InventoryReference OnFrame Clean() after DoDeferredDelete() frees m_containerRef
+; Give PlaceAtMe 3s to finish all ModelLoader tasks so DoDeferredDelete() frees $box immediately on the
+; frame after DeleteReference, while the IR created by GetInvRefsForItem is still in s_refmap.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@ref box = player.PlaceAtMe 00024A62 1 80 0
+@wait 3s
+prid $box
+AddItem 00019171 1
+@wait 1s
+prid $box
+Disable
+eval GetInvRefsForItem 00019171
+DeleteReference
+@wait 1s
+@echo Done: S-24 v2 did not crash.

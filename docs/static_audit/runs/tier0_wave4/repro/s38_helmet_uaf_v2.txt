@@ -1,0 +1,25 @@
+@repro S-38 v2 Un-canceled QueuedHelmet raw BipedAnim* UAF (Update3D / @wait 1f Disable)
+@fps 60
+@keep
+player.moveto 00185FE1
+@wait 1s
+prid 00185FE1
+AddItem 000229A0 1
+AddItem 0001C6CE 1
+AddItem 0002319B 1
+@wait 0.2s
+EquipItem 000229A0
+Update3D
+@wait 0.2s
+EquipItem 0001C6CE
+@wait 1f
+Disable
+@wait 0.5s
+Enable
+@wait 0.5s
+EquipItem 0002319B
+@wait 1f
+Update3D
+Disable
+@wait 1s
+@echo Done: S-38 v2 did not crash.

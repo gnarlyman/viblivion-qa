@@ -1,0 +1,129 @@
+{
+  "slice_id": "AU-1B-4-2",
+  "audit_unit_id": "AU-1B-4-2",
+  "killed_leads": [
+    {
+      "lead_id": "L-w7-1b42-03",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "TESDataHandler::ClearData() (TESDataHandler.cpp:1813) is only called at shutdown in TES::~TES() (TES.cpp:4984) and inside TESSaveLoadGame::RevertCurrentChanges (TESSaveLoadGame.cpp:6409-6423) behind `if (appMain->GameReload())`, where `Main::bReloadContent` (Main.h:197,246,333; Main.cpp:7001) is permanently false and never set true anywhere in Oblivion64.exe (bResetGame at Main.cpp:5283 calls RevertCurrentChanges(false) taking the else branch at :6465). Every form inserted into allFormsByEditorID (TESDataHandler.cpp:702,2486,2721-2766; TESSound.cpp:210; TESTopic.cpp:995; FpsUnlock.cpp:465) lives for the entire session: .esm exterior non-persistent cells are skipped by FormGroupLoadsInGame (TESDataHandler.cpp:3470), and .esp exterior cells are never deleted by TESWorldSpace::UnLoadCell (TESWorldSpace.cpp:2077-2081: `if (pFile && !pFile->GetMaster()) { apCell->UnLoadAllTempData(); return; }`). At process exit, allFormsByEditorID's atexit destructor only frees its copied key strings (bCopy=true at TESForm.cpp:1887) and never dereferences TESForm* values."
+    },
+    {
+      "lead_id": "L-w7-1b42-04",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "All 24 call sites of TESForm::SetTemporary() (PathBuilder.cpp:374; InventoryChanges.cpp:700,743,756,956,989,999,1383,1399,1415,1447,1463,1477,3130; TESContainer.cpp:652; MenuConsole.cpp:940,960; OBSE/Commands_Console.cpp:103; TESQuestStage.cpp:181; TESTopicInfo.cpp:375; FpsUnlock.cpp:1271,1643; Repro.cpp:718,803) invoke SetTemporary() immediately upon constructing a fresh stack/member Script, scratch TESObjectREFR, or local PathBuilder Actor copy before it can ever be queued into TESSaveLoadGame::m_DeferredDeleteList (which has only 2 call sites codebase-wide: MiddleHighProcess.cpp:4696 and MagicProjectile.cpp:218)."
+    },
+    {
+      "lead_id": "L-w7-1b42-05",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "Stage-1 claim that ScopedAllFormsLock does not exist on 81c0ecd is false. Under #ifdef VIBLIVION, TESForm::ScopedAllFormsLock (backed by file-scope `static std::mutex s_kAllFormsMutex`, TESForm.h:136-144, TESForm.cpp:1093-1105) guards 100% of active accesses to TESForm::allForms across all 5 files: TESForm.cpp:1113,1126,1440,1609; TESDataHandler.cpp:739,824,837,1260,1627,2007,2695,4178; OBSE/Commands_Game.cpp:1071; TESObjectANIO.cpp:49; TESObjectREFR.cpp:4963. The unlocked #else blocks (e.g. TESForm.cpp:1617-1627) are compiled out on VIBLIVION (FP-003)."
+    },
+    {
+      "lead_id": "L-w7-1b42-06",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": "S-82",
+      "kill_proof": "The 0xFFxxxxxx exhaustion infinite spin in pDataHandler->GetNextIDUnlocked() called from TESForm::TESForm() (TESForm.cpp:1610, TESDataHandler.cpp:1606-1620) is already tracked by S-82 (COVERED_BY_OPEN_PR(#71)). In the active #ifdef VIBLIVION path (TESForm.cpp:1609-1615), ScopedAllFormsLock is held cleanly without calling SetFormID(0x800, true) (SetFormID(0x800, true) is in the dead #else branch per FP-003), and `if (uiNextID <= 0x7FF)` is mathematically unreachable because every write to TESDataHandler::iNextID is >= 0x800 or >= 0xFF000800 (TESDataHandler.cpp:394,397,461,866,1143,2090; TESSaveLoadGame.cpp:7438)."
+    },
+    {
+      "lead_id": "L-w7-1b42-07",
+      "status": "KILLED_STAGE2",
+      "reason": "DEAD_CODE",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "TESForm::CompressSaveBuffer() (TESForm.cpp:1776-1818) has only 2 callers codebase-wide: TESObjectLAND::Save() (TESLand.cpp:1108) and TESPathGrid::Save() (TESPathGrid.cpp:507). Both are Construction-Set .esp record writers unreachable in Oblivion64.exe: TESSaveLoadGame::SaveCreatedBaseObjects (TESSaveLoadGame.cpp:2255-2257) strictly filters `if (!pbound && !pspell) continue;` (neither TESObjectLAND nor TESPathGrid inherits TESBoundObject or SpellItem), and TESDataHandler::SaveForm (TESDataHandler.cpp:790) requires non-null pActiveFile (always null in game builds; only referenced by TESTopic::Save(TESFile*)). Both callers also always write >= 30 bytes before calling CompressSaveBuffer(), never < 13."
+    },
+    {
+      "lead_id": "L-w7-1b42-08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "TESForm* is a trivial pointer type with no destructor (MSVC x64 emits zero array cookie for `new TESForm*[m_uiMaxSize]` at TESForm.cpp:1373), and SDK/BSMemory/MemoryHeap.cpp:242-281 defines global `operator new[]` identically to `operator new` (`g_formHeap.Allocate(Size, 1)`) and `operator delete` identically to `operator delete[]` (`g_formHeap.Free(Ptr)`). Both `--guard-heap 1` (GuardHeap::Alloc/Free, :960,1007) and `--guard-heap 2` (CanaryHeap::Alloc/Free, :962,1009) dispatch through the same allocator with no array/scalar distinction; non-crashing on Windows x64 Oblivion64.exe (latent C++ UB only under ASan/external allocators)."
+    },
+    {
+      "lead_id": "L-w7-1b42-10",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "In Oblivion64.exe, the sole reachable caller of StartForm/AddChunk/CloseForm/FreeFormBuffer is TESSaveLoadGame::SaveCreatedBaseObjects (TESSaveLoadGame.cpp:2220-2285), which runs strictly single-threaded on the Main Thread during SaveGame (FP-002 rules out concurrency) and only serializes small fixed subrecords for player-created TESBoundObject/SpellItem/EnchantmentItem forms (cannot approach 4 GiB UInt32 wrap). All callers of 1-arg AddChunk(CHUNK_ID) (ExtraDataList.cpp:1697; TESObjectREFR.cpp:2479; TESRace.cpp:940-953) are CS-only dead code in Oblivion64.exe, and MSVC memcpy(dst, NULL, 0) is a safe no-op."
+    },
+    {
+      "lead_id": "L-w7-1b42-12",
+      "status": "KILLED_STAGE2",
+      "reason": "DEAD_CODE",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "TESForm::CreateDuplicateForm (TESForm.cpp:1515-1531) has zero external callers anywhere in Oblivion64.exe. All 27 codebase references are virtual definitions and mutual recursive calls among TESForm, TESObjectLAND, TESObjectCELL, TESObjectREFR, TESPathGrid, TESRoad, and TESWorldSpace (CS editor-only dead code). OBSE CloneForm (OBSE/Commands_Inventory.cpp:380-392) invokes TESDataHandler::CreateFormOfType + clone->Copy(formToClone) directly and never calls CreateDuplicateForm."
+    },
+    {
+      "lead_id": "L-w7-1b42-13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "On 81c0ecd, TESFile::ReadFormHeader (TESFile.cpp:803) does not remap GRUP label `flags` from file-local master index to runtime compile index, so FormIDMatchesWithoutIndex (TESForm.cpp:1424-1429) intentionally masks the top byte for BelongsInGroup group pruning; TESFile::FindForm (TESFile.cpp:1518-1525) still verifies the exact full 32-bit `m_currentform.iFormID == ifileformid` (:1523) before matching a form, so cross-plugin low-24-bit collisions cannot return the wrong record. GetModIndex()/IsCloned() (TESForm.h:358-363, under #ifdef VIBLIVION_OBSE, not TES4_OBSE) are exact for 81c0ecd's 8-bit cCompileIndex (0x00..0xFE, 0xFF created; CompileFiles rejects >= 0xFF per S-74). PR #71 updates these strictly as part of its new 20-bit PluginFormID expansion."
+    },
+    {
+      "lead_id": "L-w7-1b42-14",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "Every reachable caller of TESForm::SetFormID(aiID, true) where `this->iFormID != 0` executes while `pDataHandler != nullptr` (at TESDataHandler.cpp:486 inside TESDataHandler::TESDataHandler(), `skill[i].iFormID == 0`, so `if (abUpdateFile && this->iFormID)` at TESForm.cpp:1444 is false and skips pDataHandler->RemoveIDFromDataHandler; PathBuilder.cpp:374-375 calls SetTemporary() first so `!GetTemporary()` at :1437 is false). External-ID callers pre-check or clear collisions (TESDataHandler.cpp:1261-1275; SpectatorPackage.cpp:267; TESSaveLoadGame.cpp:6073)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w71b42-01",
+    "PKT-w71b42-02",
+    "PKT-w71b42-03",
+    "PKT-w71b42-04"
+  ],
+  "ripple_checks": [
+    {
+      "ripple_id": "RIP-171",
+      "status": "SAFE",
+      "ref": "No new defect at TESForm.cpp:1610 beyond parent S-82 (COVERED_BY_OPEN_PR(#71)): TESForm::TESForm (TESForm.cpp:1609-1615) holds ScopedAllFormsLock cleanly around GetNextIDUnlocked() without nested SetFormID recursion (SetFormID(0x800, true) is in the dead #else branch), and uiNextID <= 0x7FF is unreachable (all iNextID writes are >= 0x800 or >= 0xFF000800). Sibling callers TESSaveLoadGame.cpp:4356 and EffectSetting.cpp:209 also call GetNextID() cleanly without nested locking."
+    }
+  ],
+  "new_ripples": [
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/TESShared/TESObjectDOOR.cpp:318-335 (TESObjectDOOR::InitItem)",
+      "reason": "AddCompileIndex(tempint, GetFile(-1)) mutates tempint in-place before the unresolved else-branch calls plastlist->Remove((TESForm*)(uintptr_t)tempint); any unresolved 2nd+ TNAM entry whose top byte changed (including 0 via PKT-w71b42-02 or any non-zero unresolved FormID in a non-zero compile-index plugin) never matches plist->m_item and spins in an infinite loop at startup.",
+      "parent_pkt": "PKT-w71b42-02"
+    },
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/TESShared/TESSaveLoadGame.cpp:758,846,1717,1723 (SaveStats::PrintStats, TESSaveLoadGame::LoadForm, TESSaveLoadGame::LoadGame)",
+      "reason": "Passes unvalidated 1-byte .ess header.cFormType / bufferHeader.cFormType (0..255) directly into TESForm::GetFormTypeString() without < 0x45 validation, triggering OOB .data read and 0xC0000005 in Warning/sprintf on cFormType >= 69.",
+      "parent_pkt": "PKT-w71b42-04"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/TESShared/TESCreature.cpp:131,139; TESClass.cpp:118; TESObjectWEAP.cpp:91; TESObjectMISC.cpp:72; TESNPC.cpp:778",
+      "reason": "Unclamped `_alloca(apFile->GetChunkSize())` on plugin EDID/NAM0/NAM1 subrecords (horizontal sibling of PKT-w71b42-01 and S-104); XXXX-prefixed chunks >= 1 MB overflow thread stack immediately.",
+      "parent_pkt": "PKT-w71b42-01"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+--- a/src/Oblivion/Misc/SimInterp.h
++++ b/src/Oblivion/Misc/SimInterp.h
+@@ -63,6 +63,7 @@
+ #include <string.h>
+ #include <utility>
+ #include <vector>
++#include <unordered_map>
+ 
+ extern SettingT<GameSettingCollection> fVanityModeWheelMin;
+ extern SettingT<GameSettingCollection> fVanityModeWheelMax;
+@@ -1394,6 +1395,12 @@
+                 return;
+ 
+             m_bActive = true;
++            const char* qaMode=getenv("QA_LOOKUP");
++            qaMap = qaMode && qaMode[0]=='1';
++            LARGE_INTEGER qaStart,qaEnd;
++            ULONGLONG qaC1,qaC2;
++            QueryThreadCycleTime(GetCurrentThread(), &qaC1);
++            QueryPerformanceCounter(&qaStart);
+             m_kState = arState;
+             const detail::State& kSim = detail::GetState();
+             const bool bInterpEnabled = bhkWorld::bFixedStepInterp;
+@@ -1629,6 +1636,9 @@
+                 kRenderCam.hasFrame = false;
+                 kRenderCam.hasPrevGoal = false;
+             }
++            QueryPerformanceCounter(&qaEnd);
++            QueryThreadCycleTime(GetCurrentThread(), &qaC2);
++            fprintf(stderr,"QA_NODE %lld %lld %llu %llu %llu %llu %d %d\n",qaStart.QuadPart,qaEnd.QuadPart,qaC2-qaC1,(unsigned long long)m_savedNodes.size(),qaCalls,qaProbes,(int)qaMap,(int)bInterpEnabled);
+         }
+ 
+         void Restore(bool abRestoreShaderFOV = true)
+@@ -1663,6 +1673,7 @@
+                 }
+                 if (m_bMutatedCamera && m_kState.worldCamera)
+                     m_kState.worldCamera->Update(0.0f, false);
++                qaIndex.clear();
+                 m_savedNodes.clear();
+             }
+             if (abRestoreShaderFOV && m_bPendingShaderFOVRestore)
+@@ -1759,15 +1770,27 @@
+         {
+             if (!apObj)
+                 return;
++            ++qaCalls;
++            if (qaMap) {
++                auto r = qaIndex.emplace(apObj, m_savedNodes.size());
++                if (!r.second) {
++                    const size_t i=r.first->second;
++                    qaProbes+=i+1;
++                    if (abRestoreLocal) m_savedNodes[i].restoreLocal=true;
++                    return;
++                }
++            } else
+             for (size_t i = 0; i < m_savedNodes.size(); ++i)
+             {
+                 if (m_savedNodes[i].obj == apObj)
+                 {
++                    qaProbes+=i+1;
+                     if (abRestoreLocal)
+                         m_savedNodes[i].restoreLocal = true;
+                     return;
+                 }
+             }
++            qaProbes+=m_savedNodes.size();
+             detail::SavedNode kSaved;
+             kSaved.obj = apObj;
+             kSaved.origLocal = apObj->GetLocalTransform();
+@@ -2365,6 +2388,9 @@
+         bool m_bPendingShaderFOVRestore;
+         float m_fOrigFOV;
+         PlayerState m_kState;
++        bool qaMap=false;
++        unsigned long long qaCalls=0,qaProbes=0;
++        std::unordered_map<NiAVObject*,size_t> qaIndex;
+         std::vector<detail::SavedNode> m_savedNodes;
+         std::vector<NiAVObject*> m_walkStack;
+         std::vector<EntityWalkItem> m_entityStack;

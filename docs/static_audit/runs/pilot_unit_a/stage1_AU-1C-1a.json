@@ -1,0 +1,254 @@
+{
+  "audit_unit_id": "AU-1C-1a",
+  "scanned_files": [
+    "src/Oblivion/AI/ArrowProjectile.cpp",
+    "src/Oblivion/AI/ArrowProjectile.h",
+    "src/Oblivion/Magic/MagicBallProjectile.cpp",
+    "src/Oblivion/Magic/MagicBallProjectile.h",
+    "src/Oblivion/Magic/MagicBoltProjectile.cpp",
+    "src/Oblivion/Magic/MagicBoltProjectile.h",
+    "src/Oblivion/Magic/MagicFogProjectile.cpp",
+    "src/Oblivion/Magic/MagicFogProjectile.h",
+    "src/Oblivion/Magic/MagicProjectile.cpp",
+    "src/Oblivion/Magic/MagicProjectile.h",
+    "src/Oblivion/Magic/MagicProjectile.inl",
+    "src/Oblivion/Magic/MagicSprayProjectile.cpp",
+    "src/Oblivion/Magic/MagicSprayProjectile.h",
+    "docs/static_audit/runs/pilot_unit_a/AU-1C-1a/teardown_pack.cpp.txt"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 8,
+    "FP-002": 3,
+    "FP-003": 11,
+    "FP-004": 3,
+    "FP-005": 0,
+    "FP-006": 6
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1C-1a-L01",
+      "rule_id": "PB-002",
+      "file": "docs/static_audit/runs/pilot_unit_a/AU-1C-1a/teardown_pack.cpp.txt",
+      "lines": "10556-10562",
+      "symbol": "Actor::Resurrect",
+      "impact": "UAF_CRASH",
+      "summary": "Actor::Resurrect unlinks the actor from g_processManager before deleting pCurrentProcess, so TESPackage::~TESPackage -> NullOutActorsPackage skips the actor and leaves ExtraPackage::pPackage dangling.",
+      "suspected_mechanism": "Step 1 (Actor.cpp:10559) calls g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel()). Step 2 (Actor.cpp:10560) deletes pCurrentProcess, which invokes LowProcess::~LowProcess (LowProcess.cpp:3704-3710) -> delete pCurrentPackage -> TESPackage::~TESPackage (Package.cpp:343) -> g_processManager.NullOutActorsPackage(this). NullOutActorsPackage (ProcessLists.cpp:800-855) only scans the 4 process lists, so it misses the already-unlinked actor and fails to call pactor->GetExtra()->SetPackageExtra(0, 0, 0, 0, 0) (ProcessLists.cpp:844). Any actor whose ExtraPackage holds that created package (e.g., set by LowProcess::CreateFollowforEscort at LowProcess.cpp:1855) retains a dangling TESPackage* after Actor::Resurrect installs a new LowProcess.",
+      "needed_hops_for_stage2": [
+        "Inspect all reads and SaveGame/LoadGame walks of ExtraPackage::pPackage (and GetPackageExtra) across var/audit_tree to confirm post-Resurrect UAF crash/save corruption.",
+        "Check HighProcess::~HighProcess and MiddleHighProcess::~MiddleHighProcess for any other owned child objects (packages, attached arrows, combat controllers) whose destructors scan g_processManager lists.",
+        "Check ArrowProjectile::MovetoHigh (ArrowProjectile.cpp:718-724) and MovetoMiddleHigh (ArrowProjectile.cpp:737-743) for the same unlink-before-delete pattern via HighProcess::Copy / MiddleHighProcess::Copy.",
+        "Check ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3565) where pactor->GetCurrentPackage()->GetIsCreated() is called without checking pactor->GetCurrentPackage() for null."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/MagicProjectile.cpp",
+      "lines": "139-145, 173-182",
+      "symbol": "MagicProjectile::pCaster / MagicProjectile::CheckDeletedCaster / MagicProjectile::SaveGame",
+      "impact": "UAF_CRASH",
+      "summary": "MagicProjectile::pCaster is nulled by CheckDeletedCaster while only scheduling deferred deletion, leaving SaveGame and MagicFogProjectile::Update to null-dereference pCaster; additionally, ReferDestructorNullOut skips non-actor MobileObjects and TESObjectREFR::~TESObjectREFR never invokes CheckDeletedCaster for non-actor casters.",
+      "suspected_mechanism": "(1) CheckDeletedCaster (MagicProjectile.cpp:173-182) sets pCaster = 0 and calls SetDelete(true) without immediately deleting the projectile or removing it from process lists. MagicProjectile::SaveGame (line 142) unconditionally calls pCaster->GetMagicCasterFormID() (and pSpell->GetMagicItemFormID()), and MagicFogProjectile::Update (MagicFogProjectile.cpp:383) does not check GetDelete() in FOG_STATE_PERSISTANT before calling caster->FindTargets(...). (2) ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3523) skips every item where !IsActor(), so non-actor MobileObjects are never scrubbed there. Non-actor MagicCaster references (e.g., trap/activator casters) destroyed in TESObjectREFR::~TESObjectREFR (TESObjectREFR.cpp:3238-3243) and temporary actors where Actor::~Actor skips cleanup (Actor.cpp:11043) never call CleanUpOtherMobileObjects(true), leaving pCaster dangling.",
+      "needed_hops_for_stage2": [
+        "Inspect CleanUpOtherMobileObjects(bool) across var/audit_tree to verify whether it calls MagicProjectile::CheckDeletedCaster and clears ArrowProjectile::pShooter / pCollidee.",
+        "Grep all callers of CheckDeletedCaster and check whether non-actor MagicCaster references (e.g., ExtraScript/activator/trap casters) can be evicted by UnLoadAllTempData or delete while their projectiles are live.",
+        "Check whether TESSaveLoadGame skips GetDelete()==true projectiles during SaveGame before reaching MagicProjectile::SaveGame:142.",
+        "Check whether MagicBallProjectile::Collide (line 571), MagicBoltProjectile::Collide, and MagicFogProjectile::Collide (line 96) can execute after CheckDeletedCaster sets pCaster = 0."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L03",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/Magic/MagicBoltProjectile.cpp",
+      "lines": "164-198, 483-525, 616-703",
+      "symbol": "MagicBoltProjectile::pAreaBolts (LoadGame / ~MagicBoltProjectile / FinishInitLoadGame)",
+      "impact": "UAF_CRASH",
+      "summary": "LoadGame stores a heap BoltSavedData* inside the AreaBolt* pAreaBolts slot; if the bolt is destroyed (or saved/updated) before FinishInitLoadGame runs, ~MagicBoltProjectile type-confuses float fields as 64-bit NiPointers and reads past the allocation for pNext.",
+      "suspected_mechanism": "MagicBoltProjectile::LoadGame (line 193) assigns pAreaBolts = (AreaBolt*)ptempData, where BoltSavedData (MagicBoltProjectile.h:22-30) holds floats at +0x00..+0x1F and UInt32* pAreaBoltData at +0x20 (total 0x28 bytes on x64). AreaBolt (MagicBoltProjectile.h:89-99) holds NiPointer<BoltShaderProperty> at +0x00, NiPointer<NiNode> at +0x08, NiPointer<NiAVObject> at +0x20/+0x28, and AreaBolt* pNext at +0x30 on x64. If MagicProjectile::InitLoadGame queues deferred deletion when !pCaster (MagicProjectile.cpp:217-218), or any load abort/cell cleanup deletes the bolt before FinishInitLoadGame converts pAreaBolts, ~MagicBoltProjectile (lines 502-519) reads out-of-bounds past BoltSavedData for pNext and invokes BoltShader::Stop / NiPointer DecRef on float bit patterns cast to 64-bit pointers. Separately, FinishInitLoadGame (line 702) deletes ptempData without delete[]ing ptempData->pAreaBoltData (allocated at line 189).",
+      "needed_hops_for_stage2": [
+        "Verify TESSaveLoadGame deferred-deletion execution order relative to FinishInitLoadGame (specifically when MagicProjectile::InitLoadGame calls AddFormToDeferredDeletionsList(this) with pCaster == nullptr).",
+        "Verify LoadNumericID(&ptempData->pAreaBoltData[1], icount * 4) at MagicBoltProjectile.cpp:191 to confirm whether LoadNumericID resolves multiple FormIDs or only one 4-byte FormID.",
+        "Check whether MagicBoltProjectile::GetSaveSize, SaveGame, or Update can be invoked on a bolt whose pAreaBolts still holds BoltSavedData*."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L04",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/MagicProjectile.cpp",
+      "lines": "205-220",
+      "symbol": "MagicProjectile::InitLoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "MagicProjectile::InitLoadGame dereferences pSpell unconditionally before checking if (!pCaster || !pSpell) to defer-delete unresolved projectiles.",
+      "suspected_mechanism": "Lines 209-212 convert the saved numeric FormID via MagicItem::GetMagicItemByNumericID(itemID) and immediately call pSpell->GetCostliestEffect((MagicSystem::Range)2, 0) and pSpell->GetAVEffect((MagicSystem::Range)0). The null check if (!pCaster || !pSpell) pSaveLoadGame->AddFormToDeferredDeletionsList(this); is placed afterward at lines 217-218, making the !pSpell guard dead code. Loading a save containing an active magic projectile from a removed plugin or invalid FormID crashes immediately on nullptr.",
+      "needed_hops_for_stage2": [
+        "Confirm MagicItem::GetMagicItemByNumericID returns nullptr when a spell FormID is missing (e.g., dropped .esp) and verify no earlier filter drops projectiles with missing spells before InitLoadGame."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L05",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/MagicFogProjectile.cpp",
+      "lines": "115-130, 150-169, 398",
+      "symbol": "MagicFogProjectile::pTargetList (SpellTarget::pTarget)",
+      "impact": "UAF_CRASH",
+      "summary": "MagicFogProjectile::pTargetList stores raw non-refcounted TESObjectREFR* pointers that are only cleared on projectile destruction or LoadGame, with no teardown scrub when hit actors/refs are deleted.",
+      "suspected_mechanism": "CheckAddTarget (MagicFogProjectile.cpp:115-130) prepends a new SpellTarget holding raw TESObjectREFR* pTarget and EffectItem* pEffect for every target struck by the fog. ClearTargetList (line 178) is only called in LoadGame (line 193) and ~MagicFogProjectile (line 398). Neither TESObjectREFR::~TESObjectREFR, Actor::~Actor, nor ProcessLists::ReferDestructorNullOut scrubs active MagicFogProjectile::pTargetList entries. If a temporary/summoned/script-deleted actor hit by a persistent fog cloud is destroyed before the fog expires and the game is saved, MagicFogProjectile::SaveGame (lines 160-161) dereferences the freed plist->pTarget->GetFormID().",
+      "needed_hops_for_stage2": [
+        "Grep all references to pTargetList and SpellTarget across var/audit_tree to verify no external teardown sink (e.g., CleanUpOtherMobileObjects) scrubs destroyed TESObjectREFR* entries from MagicFogProjectile::pTargetList.",
+        "Check MagicFogProjectile::SaveGame (line 164) for SpellTarget::pEffect lifetime if a dynamic/created MagicItem is deleted while the fog persists."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L06",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ArrowProjectile.cpp",
+      "lines": "279-390, 611-645, 868-880, 993-1023, 1223-1244, 1470-1476",
+      "symbol": "ArrowProjectile::CollisionInfo::pCollidee",
+      "impact": "UAF_CRASH",
+      "summary": "Raw TESObjectREFR* psCollisionData->pCollidee is dereferenced across Update, ChangeProcessLevel, SaveGame, and ~ArrowProjectile, with incomplete clearing in FinishInitLoadGame and DeleteAttachedArrows.",
+      "suspected_mechanism": "In FinishInitLoadGame (lines 998-1006), when ref->GetDisabled() && ref->GetDelete(), the code sets SetDelete(true) and psCollisionData->pClosestObject = 0 but omits ClearAttachedRef() (unlike line 1015 for low-process actors), leaving pCollidee dangling. In DeleteAttachedArrows(TESObjectREFR*, bool) (lines 313-317), an actor at PROCESS_TYPE_HIGH sets bdoMiddleHigh = false (skipping MIDDLE_HIGH) and an actor at PROCESS_TYPE_MIDDLE_HIGH sets bLevel1 = true (skipping HIGH), so stuck arrows that have not yet matched the actor's process level or entered AttachedArrowList can be missed. Additionally, ReferDestructorNullOut (ProcessLists.cpp:3523) skips non-actor MobileObjects. Any surviving arrow dereferences freed pCollidee in SaveGame (lines 869, 878, 880), Update (lines 1228, 1240), ChangeProcessLevel (line 620), or ~ArrowProjectile (line 1474).",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of pCollidee and all callers of DeleteAttachedArrows across var/audit_tree to check UnLoadAllTempData, cell unload, actor death/disable/reset, and non-actor ref deletion.",
+        "Verify CleanUpOtherMobileObjects(bool) handles ArrowProjectile::psCollisionData->pCollidee when GetTemporary() is false or true, and when a non-actor TESObjectREFR is destroyed."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L07",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ArrowProjectile.cpp",
+      "lines": "412-450, 873-882, 1784-1820, 1886-1900",
+      "symbol": "ArrowProjectile::CollisionInfo::pClosestObject",
+      "impact": "UAF_CRASH",
+      "summary": "Raw non-refcounted NiAVObject* psCollisionData->pClosestObject is dereferenced in SaveGame, ProcessCollisionReference, and PostProcess; ClearArrowsStuckTo only scans HIGH/MIDDLE_HIGH lists, and DeleteAttachedArrows leaves pClosestObject set.",
+      "suspected_mechanism": "ArrowProjectile::CollisionInfo::pClosestObject holds an un-refcounted NiAVObject* into the hit object's scenegraph. ClearArrowsStuckTo (lines 412-450) only walks PROCESS_TYPE_HIGH and PROCESS_TYPE_MIDDLE_HIGH, and DeleteAttachedArrows(TESObjectREFR*, bool) calls ClearAttachedRef() (pCollidee = 0) without clearing pClosestObject, leaving arrows in STATE_DELETING pointing to a node that may be freed before the 3-second fade finishes. Furthermore, ArrowProjectile::SaveGame (lines 878-880) dereferences psCollisionData->pCollidee->m_spData3D without checking m_spData3D for null (possible when the collidee's 3D is unloaded).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ClearArrowsStuckTo across var/audit_tree to verify every NiAVObject / TESObjectREFR::Set3D(0) / facegen / ragdoll / equip teardown path scrubs pClosestObject before freeing the node.",
+        "Check whether GetCollisionObjectCountInSceneGraph / GetCollisionObjectIndexInSceneGraph safely handle nullptr m_spData3D when invoked from ArrowProjectile::SaveGame:878-880."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L08",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ArrowProjectile.h",
+      "lines": "205",
+      "symbol": "ArrowProjectile::pShooter",
+      "impact": "UAF_CRASH",
+      "summary": "ArrowProjectile::pShooter is a raw Actor* read in SaveGame, CheckShotBehindWall, FinishInitLoadGame, CollideTerrain, CollideActor, and CollideReference with no clear visible in ReferDestructorNullOut or this unit.",
+      "suspected_mechanism": "ArrowProjectile stores Actor* pShooter directly in the constructor (ArrowProjectile.cpp:1572) and dereferences it across ArrowProjectile.cpp:760, 839, 1025, 1383-1402, 2171-2201, and 2425-2445. ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3523) skips non-actor MobileObjects, and Actor::~Actor skips CleanUpOtherMobileObjects when GetTemporary() is true (Actor.cpp:11043). If a temporary/summoned/script-deleted actor fires an arrow and is deleted while the arrow is in flight or stuck, pShooter dangles until save/collision/load.",
+      "needed_hops_for_stage2": [
+        "Inspect CleanUpOtherMobileObjects(bool) and grep all occurrences of pShooter across var/audit_tree to confirm whether ArrowProjectile::pShooter is nulled on all Actor delete/reset/UnLoadAllTempData sinks."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1a-L09",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/ArrowProjectile.cpp",
+      "lines": "882-887, 965-982, 1033-1058",
+      "symbol": "ArrowProjectile::LoadGame / SaveGame / FinishInitLoadGame",
+      "impact": "STATE_CORRUPTION",
+      "summary": "LoadGame packs SInt16 icollisionObjectIndex via signed addition (corrupting icollisionObjectCount when index is -1), and SaveGame truncates pClosestObject to UInt32 even if a pre-0x20 save loaded a 64-bit char* into it.",
+      "suspected_mechanism": "(1) At ArrowProjectile.cpp:969, (icollisionObjectCount << 16) + icollisionObjectIndex sign-extends SInt16 icollisionObjectIndex. When icollisionObjectIndex == -1, the packed value becomes ((count - 1) << 16) | 0xFFFF instead of (count << 16) | 0xFFFF, causing FinishInitLoadGame (line 1035) to report a collision-object-count mismatch and SaveGame (lines 884-886) to persist the decremented count. (2) For save version < 0x20, LoadGame (line 977-980) stores a heap char* pstring in psCollisionData->pClosestObject; if SaveGame runs while bNeedsFinishInitLoadGame is true, line 884 casts that 64-bit pointer to UInt32 and serializes truncated pointer bits as count/index while leaking pstring.",
+      "needed_hops_for_stage2": [
+        "Verify whether SaveGame can run while bNeedsFinishInitLoadGame is true on a loaded save (version < 0x20 or >= 0x20), and check whether pre-0x20 saves are still reachable on Oblivion64.exe."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L10",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/Magic/MagicBallProjectile.cpp",
+      "lines": "299-304, 334-335, 628",
+      "symbol": "MagicBallProjectile::pLight / MagicFogProjectile::pLight",
+      "impact": "UAF_CRASH",
+      "summary": "MagicBallProjectile::LoadGame and MagicFogProjectile::LoadGame store 32-bit float fade-timer bits inside the MagicLight* pLight pointer slot; if destroyed, saved, or updated before InitLoadGame runs, delete pLight or pLight->Update/GetFadeTimer dereferences the float bit pattern.",
+      "suspected_mechanism": "MagicBallProjectile::LoadGame (lines 299-304) and MagicFogProjectile::LoadGame (MagicFogProjectile.cpp:201-206) load a 4-byte float into a UInt32 and assign pLight = (MagicLight*)(uintptr_t)val. Unlike FormID swizzles (FP-001), neither ~MagicBallProjectile (line 628: delete pLight), ~MagicFogProjectile (MagicFogProjectile.cpp:408: delete pLight), Update (pLight->Update), nor SaveGame (pLight->GetFadeTimer) can distinguish float bits from a real MagicLight*. Any error path, abort, or deferred deletion between LoadGame and InitLoadGame triggers an arbitrary-pointer delete/dereference crash.",
+      "needed_hops_for_stage2": [
+        "Check TESSaveLoadGame load/abort/cleanup paths between LoadGame and InitLoadGame for MagicBallProjectile and MagicFogProjectile to confirm whether either destructor, Update, or SaveGame can run before InitLoadGame clears pLight."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1a-L11",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/Magic/MagicBoltProjectile.cpp",
+      "lines": "136-154",
+      "symbol": "MagicBoltProjectile::SaveGame / MagicFogProjectile::SaveGame",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "MagicBoltProjectile::SaveGame and MagicFogProjectile::SaveGame cache a raw UInt16* buffer pointer before invoking SaveNumericID/SaveGameData in a loop and patch *pcount afterward, risking stale-pointer write on buffer growth; GetSaveSize and icount also use 16-bit UInt16 widths.",
+      "suspected_mechanism": "MagicBoltProjectile::SaveGame (lines 137-154) and MagicFogProjectile::SaveGame (MagicFogProjectile.cpp:154-170) store UInt16* pcount = (UInt16*)pSaveLoadGame->GetBufferPointer(), write a placeholder 0, loop calling SaveNumericID/SaveGameData per AreaBolt/SpellTarget, and finally write *pcount = icount. If the save buffer reallocates or flushes mid-loop, *pcount writes to freed/wrong memory. Additionally, GetSaveSize returns UInt16 and icount is UInt16, so large lists (>65,535 bytes total chunk size, e.g. >13,100 Fog SpellTargets or >16,375 Bolt AreaBolts) wrap silently and desync GetSaveSize vs SaveGame.",
+      "needed_hops_for_stage2": [
+        "Inspect TESSaveLoadGame::GetBufferPointer, SaveGameData, and SaveNumericID to verify whether the buffer can reallocate, grow, or flush during a single form's SaveGame call.",
+        "Check whether MagicFogProjectile::pTargetList or MagicBoltProjectile::pAreaBolts can realistically exceed ~13k/16k entries under mod/spell bloat."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1a-L12",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/MagicProjectile.cpp",
+      "lines": "418-421",
+      "symbol": "MagicProjectile::CheckShotBehindWall",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "MagicProjectile::CheckShotBehindWall dereferences pref->IsActor() without checking if TESObjectREFR::FindReferenceFor3D(pav) returned nullptr.",
+      "suspected_mechanism": "At lines 419-420: TESObjectREFR* pref = TESObjectREFR::FindReferenceFor3D(pav); if (pref == pPlayer || pref == this || pref->IsActor() || !pbody) continue;. Unlike ArrowProjectile::CheckShotBehindWall (ArrowProjectile.cpp:791: if (!pref || pref == pPlayer || pref == this)), !pref is missing. When the player casts a spell whose eye-to-origin ray intersects a collidable scenegraph object with no TESObjectExtraData (e.g., terrain/water/static geometry), pref is nullptr and pref->IsActor() crashes.",
+      "needed_hops_for_stage2": [
+        "Verify whether GetAVObjectForCollidable can return a non-null NiAVObject whose FindReferenceFor3D returns nullptr in Exterior/Interior worlds (e.g., land/water/LOD collision) during spell casting."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1a-L13",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/MagicProjectile.cpp",
+      "lines": "191-200",
+      "symbol": "MagicProjectile::pDummyObjectRef (GetObjectReference)",
+      "impact": "UAF_CRASH",
+      "summary": "Static raw pointer MagicProjectile::pDummyObjectRef caches a dynamically created TESAmmo* registered in pDataHandler with no invalidation visible in this unit.",
+      "suspected_mechanism": "On first MagicProjectile creation, GetObjectReference() allocates a TESAmmo*, registers it with pDataHandler->AddFormToDataHandler(pammoObject), and stores the raw pointer in static MagicProjectile::pDummyObjectRef (MagicProjectile.h:44). If TESDataHandler::ClearData deletes forms on game reset/reload/menu return without nulling pDummyObjectRef, subsequent MagicProjectile constructors pass a dangling TESBoundObject* to SetObjectReference().",
+      "needed_hops_for_stage2": [
+        "Grep all references to pDummyObjectRef across var/audit_tree to check whether TESDataHandler::ClearData or shutdown nulls it before deleting forms."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1a-L14",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/MagicBoltProjectile.cpp",
+      "lines": "121-125, 310-313, 370-372, 459, 582, 669, 682",
+      "symbol": "MagicBoltProjectile::AddAreaTarget / SaveGame / Update / Collide / FinishInitLoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unchecked null dereferences on MagicBoltProjectile: AddAreaTarget explicitly sets pparentNode = 0 before dereferencing it; SaveGame/Update/Collide dereference Get3D() and spBoltProperty without null checks; InitHavok dereferences (pHkObject ? pHkObject->getShapePhantom() : 0)->getWorld().",
+      "suspected_mechanism": "In MagicBoltProjectile::AddAreaTarget (lines 310-312), the else branch sets pparentNode = 0 and immediately calls pparentNode->AttachChild(pnode, true). MagicBoltProjectile::SaveGame (line 122), Update (line 371), and Collide (line 535) dereference Get3D() unconditionally (and MagicFogProjectile::Update:351 does the same). MagicBoltProjectile::Update (line 459), Collide (line 582), and FinishInitLoadGame (lines 669, 682) dereference spBoltProperty unconditionally even though Init3D checks if (!spBoltProperty) return. Separately, ArrowProjectile::InitHavok (line 1118), MagicBallProjectile::InitHavok (line 711), and MagicBoltProjectile::InitHavok (line 778) guard pHkObject in the ternary but immediately call ->getWorld() on the possibly-null ternary result.",
+      "needed_hops_for_stage2": [
+        "Verify reachability of pparentNode == 0 in AddAreaTarget (when GetParentCell()->QuadNode(quad) lacks QNC_ACTIVE, e.g. cell detaching/unloaded).",
+        "Check whether BoltShader::Start can return nullptr or Get3D() can be null on a live MagicBoltProjectile / MagicFogProjectile during SaveGame, Update, or Collide.",
+        "Check whether pcon->GethkObject() can return null inside InitHavok on any projectile."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1a-L15",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/ArrowProjectile.cpp",
+      "lines": "2171-2263, 2425-2446",
+      "symbol": "ArrowProjectile::CollideActor / ArrowProjectile::CollideReference",
+      "impact": "UAF_CRASH",
+      "summary": "CollideActor and CollideReference invoke re-entrant gameplay/script callbacks (AttackHandling, ReleaseCast) and then unconditionally dereference pShooter, apCollidee, p3d, and saved raw poldMagic/poldTarget pointers.",
+      "suspected_mechanism": "In ArrowProjectile::CollideActor (line 2173), pShooter->AttackHandling(false, this, apCollidee) can run OnHit/OnDeath scripts or combat handlers that kill, disable, delete, or unload apCollidee, pShooter, or this; lines 2176-2263 then dereference apCollidee->m_spData3D, apCollidee->Get3D(), p3d->GetWorldRotate(), and parrow3D->GetWorldTransform() (with parrow3D at line 2249 also lacking a null check). In ArrowProjectile::CollideReference (lines 2425-2446), poldMagic and poldTarget are cached as raw pointers across up to three pShooter->ReleaseCast(...) calls, then written back via pShooter->SetCurrentSpell(poldMagic) and pShooter->SetDesiredTarget(poldTarget) without validating that pShooter, poldMagic, or poldTarget survived script/spell side effects (and lines 2368-2384 lack null checks on ptargetRB/ptargetShape).",
+      "needed_hops_for_stage2": [
+        "Inspect whether AttackHandling or ReleaseCast can synchronously delete/unload apCollidee, pShooter, poldTarget, or this (e.g., via OnHit/OnDeath script calling DeleteReference, Disable, or pcb, or reflecting a fatal spell).",
+        "Check whether ptargetRB->GetShape() in CollideReference:2368 or pObject->GetSceneGraphObject() in CollideActor:2249 can return nullptr."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

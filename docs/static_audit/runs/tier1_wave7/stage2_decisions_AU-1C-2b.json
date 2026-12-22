@@ -1,0 +1,112 @@
+{
+  "slice_id": "AU-1C-2b",
+  "audit_unit_id": "AU-1C-2-2",
+  "killed_leads": [
+    {
+      "lead_id": "L-w7-1c2b-01",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "Actor.cpp:15532-15550 guarantees phorse != 0 implies pPlayer->pLastRiddenHorse != 0 whenever pActor == pPlayer (GetOffHorseQuick at Actor.cpp:8898-8935 does not clear pLastRiddenHorse); therefore once line 15627 sets bNextDoor = true (requiring phorse != 0), re-iteration always takes line 15612 or 15622 break, making lines 15623-15624 unreachable. TES::IsCellLoaded (TES.cpp:505-521) explicitly checks if (apCell). PathLow::FillReferenceListFromLowPathTargets (PathLow.cpp:615-629) emits only linked teleport doors placed into LowPathTargets by BuildLowPath."
+    },
+    {
+      "lead_id": "L-w7-1c2b-02",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "Unlike Actor::Resurrect (G-156) and TESObjectREFR::Disable (TESObjectREFR.cpp:6072-6085), Actor::Kill (Actor.cpp:14496-14503) does NOT remove this from ProcessLists before delete pCurrentProcess->pCurrentPackage (nor does DoDeathStuff at Actor.cpp:8543-8602). ~TESPackage (Package.cpp:343) calls g_processManager.NullOutActorsPackage(this), which scans PROCESS_TYPE_HIGH..LOW (ProcessLists.cpp:800-845) and clears pactor->GetExtra()->SetPackageExtra(0,0,0,0,0) on line 844 when GetPackageExtra() == apPackage. Disabled actors already have pCurrentProcess == 0 (TESObjectREFR.cpp:6085) and skip Actor.cpp:14496."
+    },
+    {
+      "lead_id": "L-w7-1c2b-04",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": "S-86",
+      "kill_proof": "Actor::RemoveWornItem (Actor.cpp:11935-11958) is a 24-line forwarding wrapper to InventoryChanges::RemoveWorn (line 11948) with no independent defect; S-86 already owns the InventoryChanges::RemoveWorn SInt16 wrap + missing unlink UAF and explicitly cites Actor::RemoveWornItem in witness step T1."
+    },
+    {
+      "lead_id": "L-w7-1c2b-09",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "Sole caller Actor::Update (Actor.cpp:15700-15705, 15813, 15835) guarantees Get3D() != 0 and GetAnimation() != 0 before calling ProcessTracking. Actor.cpp:13310 gates entry on GetFaceAnimationData(this) != 0 (TESObjectREFR.cpp:2378-2384), restricting execution to NPCs with BSFaceGenNiNode on humanoid Bip01 skeletons (never creatures). TESObjectREFR::GetDistanceFromReference (TESObjectREFR.cpp:4266-4269) null-checks apRef."
+    },
+    {
+      "lead_id": "L-w7-1c2b-10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "At Actor.cpp:14970, InventoryChanges::RemoveWorn (InventoryChanges.cpp:5585-5590) calls apActor->RemoveAmmo() before SetCurrentAmmo(0); TESObjectREFR::RemoveAmmo (TESObjectREFR.cpp:2051-2065) calls BipedAnim::RemoveBipedAmmo() (BipedAnim.cpp:1068-1071) on both 3rd- and 1st-person bipeds, detaching the quiver and 'Arrow:0' so line 14959 (!parrow) skips line 14970. At lines 15068 and 15119, all SetCurrentWeapon callers (InventoryChanges::GetWornItem(BO_WEAPON, false) at InventoryChanges.cpp:4489) only install WEAP_ID items, guaranteeing pbow/pweapon != 0."
+    },
+    {
+      "lead_id": "L-w7-1c2b-15",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": "FP-010",
+      "dormant_shunt": false,
+      "dup_of": "G-162",
+      "kill_proof": "Three sub-claims closed: (1) RIP-068 CancelLipFile under if (!GetTemporary()) (Actor.cpp:11043, 11061) is safe per FP-010 + FP-004: GetTemporary() tests FORM_Temporary (0x4000), not 0xFFxxxxxx refs, and the sole Actor SetTemporary() caller in src/ is PathBuilder::CreateLocalActorCopy (PathBuilder.cpp:364-451), a private background-pathing scratch clone never added to ProcessLists or LipBackgroundManager; (2) missing ArrowProjectile::ClearShooter(this) is DUP_EXISTING of G-162 (fork#43); (3) pDataHandler->GetClearingData() is only set during full global teardown (TESDataHandler.cpp:1815, 2818, 3314)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w71c2b-01",
+    "PKT-w71c2b-02",
+    "PKT-w71c2b-03",
+    "PKT-w71c2b-04",
+    "PKT-w71c2b-05",
+    "PKT-w71c2b-06",
+    "PKT-w71c2b-07"
+  ],
+  "ripple_checks": [
+    {
+      "ripple_id": "RIP-068",
+      "status": "SAFE",
+      "ref": "FP-010 + FP-004: GetTemporary() tests FORM_Temporary (0x4000), not 0xFFxxxxxx refs; sole Actor SetTemporary() caller PathBuilder::CreateLocalActorCopy (PathBuilder.cpp:374) is an isolated pathfinding clone never added to ProcessLists or LipBackgroundManager."
+    },
+    {
+      "ripple_id": "RIP-179",
+      "status": "DEFERRED",
+      "ref": "DUP_EXISTING of S-86: Actor::RemoveWornItem (Actor.cpp:11935-11958) has no independent bug and is already covered in S-86 witness T1; fix belongs in InventoryChanges::RemoveWorn."
+    },
+    {
+      "ripple_id": "RIP-235",
+      "status": "COVERED_BY_PKT",
+      "ref": "PKT-w71c2b-01 (lines 10556-10560 ExtraPackage UAF is DUP_EXISTING of G-156 / COVERED_BY_OPEN_PR(fork#41); PKT-w71c2b-01 covers the distinct unpatched abGetupResurect GetCharController()/pCurrentProcess null dereference at Actor.cpp:10541-10542)."
+    }
+  ],
+  "new_ripples": [
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/TESShared/TESObjectREFR.cpp:6072-6085 (TESObjectREFR::Disable)",
+      "reason": "Calls g_processManager.RemoveReference(this) BEFORE delete pCurrentProcess (~LowProcess deletes created pCurrentPackage), reproducing the exact G-156 / fork#41 ExtraPackage UAF pattern on Disable().",
+      "parent_pkt": "PKT-w71c2b-01"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp:3870-3875 & src/TESShared/TESObjectREFR.cpp:4873-4878",
+      "reason": "Sibling unbounded BSstrcpy(wavFileName, pResponse->GetVoice().m_data) into fixed stack buffers.",
+      "parent_pkt": "PKT-w71c2b-03"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:3521-3526 (HighProcess::ProcessVampireFeed)",
+      "reason": "Dereferences wornShield->GetExtraDataList()->m_item without null-checking wornShield (contrast line 3529 which checks if (wornTorch)).",
+      "parent_pkt": "PKT-w71c2b-04"
+    },
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:9148 & PlayerCharacter.cpp:3388 & QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513",
+      "reason": "Sibling unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences crashing on 0-effect / all-disabled-effect spells.",
+      "parent_pkt": "PKT-w71c2b-07"
+    }
+  ]
+}

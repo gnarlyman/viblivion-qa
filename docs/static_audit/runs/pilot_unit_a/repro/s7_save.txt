@@ -1,0 +1,23 @@
+@repro S-7 Phase 1: cast S7MissingSpell.esp projectile toward distant target and save mid-flight (Attempt 3)
+@fps 60
+@keep
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.SetAV Magicka 5000
+player.SetAV Destruction 100
+player.AddSpell 0B000800
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+@wait 1s
+@ref tgt = player.PlaceAtMe 00028E84 1 100 0
+prid $tgt
+SetPos X 3500
+SetPos Y 63424
+SetPos Z 1050
+@wait 0.2s
+player.Cast 0B000800 $tgt
+@wait 0.2s
+save s7_proj
+@wait 0.5s
+@echo saved s7_proj

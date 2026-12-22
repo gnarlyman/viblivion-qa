@@ -1,0 +1,442 @@
+{
+  "unit_id": "AU-0-1-1",
+  "blind": false,
+  "source_bytes": 337255,
+  "teardown_bytes": 0,
+  "heatmap_bytes": 9740,
+  "total_bytes": 346995,
+  "estimated_tokens": 86748,
+  "teardown_pack_path": null,
+  "heatmap_path": "c:\\Users\\mschon\\repos\\viblivion-qa\\docs\\static_audit\\runs\\tier0_wave4\\AU-0-1-1\\AU-0-1-1\\stage0_heatmap.md",
+  "raw_ptr_fields": [
+    {
+      "class": "LipTask",
+      "field": "pActor",
+      "decl_file": "src/Oblivion/AI/LipSyncBackgroundManager.h",
+      "decl_line": 72,
+      "decl_text": "Actor* pActor;                  // 28. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [],
+      "save_reads": [],
+      "tick_reads": [
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:295 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:297 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:298 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:300 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:303 (LipTask::Finish)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    }
+  ],
+  "raw_ptr_anchors": [
+    {
+      "class": "LipTask",
+      "field": "pActor",
+      "decl_file": "src/Oblivion/AI/LipSyncBackgroundManager.h",
+      "decl_line": 72,
+      "decl_text": "Actor* pActor;                  // 28. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [],
+      "save_reads": [],
+      "tick_reads": [
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:295 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:297 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:298 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:300 (LipTask::Finish)",
+        "src/Oblivion/AI/LipSyncBackgroundManager.cpp:303 (LipTask::Finish)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    }
+  ],
+  "heuristics": [
+    {
+      "tag": "PTR_TRUNC_CAST",
+      "source": "x64_audit",
+      "file": "src/Oblivion/AI/LipSyncBackgroundManager.cpp",
+      "line": 398,
+      "snippet": "return (UInt32)(uintptr_t)aKey % iNumBuckets;",
+      "note": "PTR_TRUNC_CAST"
+    },
+    {
+      "tag": "PTR_TRUNC_CAST",
+      "source": "x64_audit",
+      "file": "src/Oblivion/AI/LipSyncBackgroundManager.cpp",
+      "line": 416,
+      "snippet": "return (UInt32)(uintptr_t)aKey1 >= (UInt32)(uintptr_t)aKey2;",
+      "note": "PTR_TRUNC_CAST"
+    },
+    {
+      "tag": "PTR_TRUNC_CAST",
+      "source": "x64_audit",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4070,
+      "snippet": "sprintf(apDescription, \"Queued helmet for biped anim %08X\", (UInt32)(uintptr_t)pBipedAnim);",
+      "note": "PTR_TRUNC_CAST"
+    },
+    {
+      "tag": "PTR_TRUNC_CAST",
+      "source": "x64_audit",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4123,
+      "snippet": "return (UInt32)(uintptr_t)aKey % iNumBuckets;",
+      "note": "PTR_TRUNC_CAST"
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3219,
+      "snippet": "static NiPointer<QueuedFile> empty;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3617,
+      "snippet": "strcpy(pfileName, apModel->GetModel());",
+      "note": "Stream/string write into buffer (pfileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3623,
+      "snippet": "strcpy(ppath, \"Data\\\\\");",
+      "note": "Stream/string write into buffer (ppath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3625,
+      "snippet": "strcat(ppath, \"Meshes\\\\\");",
+      "note": "Stream/string write into buffer (ppath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3626,
+      "snippet": "strcat(ppath, pfileName);",
+      "note": "Stream/string write into buffer (pfileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3628,
+      "snippet": "strcpy(plastSlash, \"\\\\Idle.KF\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3632,
+      "snippet": "strcpy(plastSlash, \"\\\\Death.KF\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3658,
+      "snippet": "strcpy(ptmpFilename, pfilename);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3661,
+      "snippet": "strcpy(ppath, apModel->GetModel());",
+      "note": "Stream/string write into buffer (ppath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3664,
+      "snippet": "strcpy(plastSlash, \"\\\\SpecialAnims\\\\\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3762,
+      "snippet": "sprintf(apDescription, \"Queued %s %s with file entry offset %i and size %i\", apFileEntryTypeDescription, pFileName,",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3765,
+      "snippet": "sprintf(apDescription, \"Queued %s with file entry offset %i and size %i\", apFileEntryTypeDescription,",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3768,
+      "snippet": "sprintf(apDescription, \"Queued %s %s\", apFileEntryTypeDescription, pFileName);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3775,
+      "snippet": "strcat(apDescription, \"\\n * \");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3776,
+      "snippet": "strcat(apDescription, pdescription);",
+      "note": "Stream/string write into buffer (pdescription); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 3912,
+      "snippet": "sprintf(apDescription, \"Queued head for NPC %s\", pNPC->GetFullName());",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4070,
+      "snippet": "sprintf(apDescription, \"Queued helmet for biped anim %08X\", (UInt32)(uintptr_t)pBipedAnim);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4528,
+      "snippet": "strcpy(pbasefilename, pTree->GetDefaultPath());",
+      "note": "Stream/string write into buffer (pbasefilename); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4529,
+      "snippet": "strcat(pbasefilename, pTree->GetTextureName());",
+      "note": "Stream/string write into buffer (pbasefilename); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4642,
+      "snippet": "strcpy(pkeyCopy, apKey);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4932,
+      "snippet": "strcpy(ppath, apModel->GetModel());",
+      "note": "Stream/string write into buffer (ppath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4984,
+      "snippet": "strcpy(pfullName, apBasePath);",
+      "note": "Stream/string write into buffer (pfullName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 4985,
+      "snippet": "strcat(pfullName, pfileName);",
+      "note": "Stream/string write into buffer (pfileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5014,
+      "snippet": "strcpy((char*)this->pFilename, apFilename);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5061,
+      "snippet": "strcpy(pmessage, \"BASE \");",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5062,
+      "snippet": "strcat(pmessage, apFilename);",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5098,
+      "snippet": "strcpy(apStandardizedFileName, \"Trees\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5099,
+      "snippet": "strcat(apStandardizedFileName, apFileName);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5103,
+      "snippet": "strcpy(apStandardizedFileName, \"Meshes\\\\\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5104,
+      "snippet": "strcat(apStandardizedFileName, apFileName);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5107,
+      "snippet": "strcpy(apStandardizedFileName, apFileName);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5125,
+      "snippet": "strcpy((char*)this->pFilename, apFilename);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5682,
+      "snippet": "strcpy(pfullName, apBasePath);",
+      "note": "Stream/string write into buffer (pfullName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5683,
+      "snippet": "strcat(pfullName, pfileName);",
+      "note": "Stream/string write into buffer (pfileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5709,
+      "snippet": "strcpy(ptmpFilename, pfilename);",
+      "note": "Stream/string write into buffer (pfilename); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5714,
+      "snippet": "strcpy(searchName, XENON_DATA_ROOT \"Data\\\\Meshes\\\\\");",
+      "note": "Stream/string write into buffer (searchName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5715,
+      "snippet": "strcat(searchName, apBaseFilename);",
+      "note": "Stream/string write into buffer (searchName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 5719,
+      "snippet": "strcpy(pslash, \"\\\\*.KF\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 6070,
+      "snippet": "sprintf(acBuf, \"Queued IO Task Count: %d\", pIOManager->GetCount());",
+      "note": "Stream/string write into buffer (acBuf); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 6073,
+      "snippet": "sprintf(acBuf, \"Queued Reference Count: %d\", pQueuedReferencesMap->GetCount());",
+      "note": "Stream/string write into buffer (acBuf); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 6076,
+      "snippet": "sprintf(acBuf, \"Total BSTask Count: %d\", iTotalBSTaskCount);",
+      "note": "Stream/string write into buffer (acBuf); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 6086,
+      "snippet": "sprintf(acBuf, \"Priority %i - Textures: %3i Meshes: %3i Misc: %3i\", i, pIOManager->GetBucketCount(i * 3), pIOManager->GetBucketCount(i * 3 + 1), pIOManager->GetBucketCount(i * 3 + 2));",
+      "note": "Stream/string write into buffer (acBuf); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/ModelLoader.cpp",
+      "line": 6159,
+      "snippet": "strcpy((char*)pfilename, apFilename);",
+      "note": "Stream/string write into buffer (pfilename); verify length clamp."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.3 (Axes: CONCURRENCY_LOCKFREE, RAW_PTR_LIFETIME)\n\n#### Positive Bug Classes\n- **`PB-001` \u2014 Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset** (`CRITICAL` | Tags: `RAW_FORM_PTR_FIELD, EXTRA_RAW_PTR_SINK, DELETE_OR_CELL_EVICT_SINK`): Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py.\n- **`PB-002` \u2014 Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch** (`CRITICAL` | Tags: `UNLINK_BEFORE_CHILD_DTOR, REGISTRY_SCRUB_SCAN, STATE_SWAP_TEARDOWN`): Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update.\n- **`PB-003` \u2014 Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards** (`CRITICAL` | Tags: `SAVELOAD_QUARTET_ASYMMETRY, UNSWIZZLED_NUMERIC_ID_EXIT, LOAD_WITHOUT_REVERT_CLEAR`): Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub. *Proof:* @repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py.\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-009` \u2014 Container Iterator Invalidation Across Re-Entrant Callbacks** (`HIGH` | Tags: `LIST_WALK_REENTRANT_DISPATCH, VECTOR_ITER_CALLBACK_MUTATE`): Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro.\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n- **`PB-012` \u2014 Unchecked Null / Uninitialized Deref on Rare World-State Transitions** (`MEDIUM-HIGH` | Tags: `UNCHECKED_GETFORM_DEREF, UNCHECKED_GETPROCESS_CELL, PARTIAL_CTOR_UNINIT_PTR`): Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest. *Proof:* Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref.\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-002` \u2014 Proven Single-Thread-Only LockFreeMap / Container Instances** (`DROP`): LockFreeMap or LockFreeQueue defects require concrete multi-thread reachability; drop findings on instances accessed exclusively from a single thread (e.g., main-thread-only LODMap).\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-007` \u2014 ActiveEffect::Dispel(true) Does Not Unlink List Nodes** (`DROP`): ActiveEffect::Dispel(true) only sets bFinished/bDone and calls Finish() without unlinking nodes from ActiveEffectList; do not flag list walks for iterator invalidation solely due to Dispel(true).\n- **`FP-009` \u2014 ActiveEffectList Exists Strictly on MiddleHighProcess+ & PlayerCharacter** (`DROP`): BaseProcess::GetActiveEffectList() returns 0 on LowProcess/MiddleLowProcess; only MiddleHighProcess+ and PlayerCharacter own/serialize ActiveEffectList, so i < 2 caster cleanup scans are exact for ActiveEffect holders.\n- **`FP-010` \u2014 TESForm::GetTemporary() Tests FORM_Temporary (0x4000), Not 0xFFxxxxxx Refs** (`DROP`): TESForm::GetTemporary() checks FORM_Temporary (0x4000, scratch/preview forms), NOT 0xFFxxxxxx cell-temp/summoned/PlaceAtMe actors purged by pcb / UnLoadAllTempData.\n- **`FP-011` \u2014 bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64** (`DROP`): bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant).\n- **`FP-012` \u2014 Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION** (`DROP`): On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit.\n",
+  "overlapping_prs": [
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 42,
+      "title": "RefMap: port TaskMap x64 lock-free deletion fix (9147eb3)"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 105,
+      "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+    }
+  ]
+}

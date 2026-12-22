@@ -1,0 +1,49 @@
+@repro S-11 TelekinesisEffect::Update dereferences null grabSpring after Jump
+; Attempt 2: verify cuirass was actually lifted by Telekinesis before jumping.
+; PlayerCharacter.cpp:5515 calls DestroyMouseSpring() without dispelling TelekinesisEffect;
+; next frame TelekinesisEffect::Update:209 calls grabSpring->GethkRigidBody() on nullptr -> 0xC0000005.
+@fps 60
+@keep
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+prid 00185fe1
+disable
+player.SetAV Health 500
+player.ResetHealth
+player.SetAV Fatigue 500
+player.SetAV Magicka 5000
+player.SetAV Mysticism 100
+player.AddSpell 000340BF
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 55
+player.SelectPlayerSpell 000340BF
+@ref cuir = player.PlaceAtMe 0001C6D1 1 75 0
+prid $cuir
+SetPos X 6125
+SetPos Y 63424
+SetPos Z 1060
+@wait 0.8s
+@print $cuir.GetPos Z
+@tap cast
+@wait 0.9s
+player.SetAngle X 35
+@wait 80ms
+player.SetAngle X 15
+@wait 80ms
+player.SetAngle X -5
+@wait 0.3s
+@print $cuir.GetPos Z
+@echo About to jump while holding Telekinesis (expect 0xC0000005 at TelekinesisEffect.cpp:209)
+@hold jump 0.2s
+@wait 1s
+@print $cuir.GetPos Z
+@echo Done: S-11 attempt 2 did not crash.

@@ -5,7 +5,7 @@
 | **ID** | `G-109` |
 | **Domain** | Game Issue (candidate) / Rendering & Shader (Interior Window Emittance / Color) |
 | **Category / Title** | Interior Building / Chapel Windows Appear Uniformly Bright Blue (e.g., Weynon Priory Chapel) |
-| **Status** | **ROOT-CAUSED VIA [`G-113`](../G-113/README.md) — Static Cyan-Blue Window NIF (`XEMI=0` in `Oblivion.esm`, Matches Retail `1.2.0416` Hue) + `3.6x` Clipped-White Blowout from Unintended `HDR + Bloom` (`4dcc07ff`)** |
+| **Status** | **Open** [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (`26d9fd5`). Weynon Priory Chapel is cyan in Retail too. Stacked HDR and Bloom overexpose the windows by 22.4 RGB. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

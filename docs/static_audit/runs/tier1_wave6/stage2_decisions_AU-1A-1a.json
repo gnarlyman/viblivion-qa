@@ -1,0 +1,47 @@
+{
+  "cluster_id": "au1a1a",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1A-1a-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESDataHandler.h:379 (TESFile* pFileIndex[255]) and src/TESShared/TESDataHandler.cpp:1138-1152,2135-2146 enforce iNumCompile < 0xFF (calling fatal Error(\"Too many selected files to compile!\") at iNumCompile >= 0xFF and returning nullptr from GetCompiledFile(index) for index > 0xFE). Even at icount == 255, for (UInt8 i = 0; i < 255; i++) terminates cleanly at i == 255 without wrapping. On Windows NTFS/FAT32, single leaf filenames returned by TESFile::GetFilename() cannot exceed 255 bytes, so UInt8 ilength = strlen(pfileName) cannot wrap. Note: PR #71 replaces SavePluginList with PluginSaveMap::Write only because #71 itself lifts the 255-plugin ceiling."
+    },
+    {
+      "lead_id": "AU-1A-1a-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESSaveLoadGame.h:883-890 defines ACTION_READ = 2 (ACTION_LOAD = 1). In src/TESShared/TESSaveLoadGame.cpp:2598-2600 (#ifndef XENON), PrepForLoadSave case 2 executes 'apFile->Open(false, false); return apFile;'\u2014so pNewFile == apFile identically on every Windows x64 call to GetSaveGameData(apFile, ..., false). Stage-1 misread case 1 (ACTION_LOAD, lines 2592-2597) as ACTION_READ. All PC callers (GetSaveGameDisplayData:2927, LoadMenu.cpp:144, SaveMenu.cpp:825) pass non-null SaveGameFile* from m_pSaveGameList."
+    },
+    {
+      "lead_id": "AU-1A-1a-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Exhaustive audit of all 4 non-null writers of m_pCurrentlyLoadingFormHeader (src/TESShared/TESSaveLoadGame.cpp:863 LoadForm, :1776 LoadGame) and m_pCurrentlySavingFormHeader (:1017 SaveGame, :5872 UnloadForm) proves pheader->iFormID always belongs to the live, registered TESForm* currently in pAllForms (and the pointer is unconditionally cleared to 0 on exit at :870, :1035, :1779, :5912). TESForm::GetFormByNumericID(pheader->iFormID) cannot return nullptr at any reachable invocation of LOG_SAVE_SIZE, LOG_SAVE_GAME, LOAD_BLOCK_BEGIN[_OUTER], or LOAD_BLOCK_END[_NORETURN]."
+    },
+    {
+      "lead_id": "AU-1A-1a-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESSaveLoadGame.cpp:484-490 (GetLoading) reads bit 0 (m_iSaveLoadStates & 1) strictly on the main thread and bit 18 ((m_iSaveLoadStates >> 18) & 1) on non-main threads. Clearing bit 0 on the main thread at :1759 and :1812 is invisible to background threads (which never read bit 0 and never saw bit 18 set). Moreover, LoadGame calls RenderThreadTouch(RT_TOUCH_GENERAL) at :1329 and brackets the form loop with pIOManager->Pause() (:1426) .. pIOManager->Resume() (:1836), and no off-main thread writes m_iSaveLoadStates during LoadGame."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1a1a-01",
+    "PKT-au1a1a-02",
+    "PKT-au1a1a-03",
+    "PKT-au1a1a-04",
+    "PKT-au1a1a-05",
+    "PKT-au1a1a-06",
+    "PKT-au1a1a-07",
+    "PKT-au1a1a-08"
+  ]
+}

@@ -1,0 +1,984 @@
+{
+  "unit_id": "AU-1A-1",
+  "blind": false,
+  "source_bytes": 445744,
+  "teardown_bytes": 0,
+  "heatmap_bytes": 17218,
+  "total_bytes": 462962,
+  "estimated_tokens": 115740,
+  "teardown_pack_path": null,
+  "heatmap_path": "c:\\Users\\mschon\\repos\\viblivion-qa\\docs\\static_audit\\runs\\tier1_wave6\\AU-1A-1\\stage0_heatmap.md",
+  "raw_ptr_fields": [
+    {
+      "class": "FormAndFlags",
+      "field": "pForm",
+      "decl_file": "src/TESShared/TESSaveLoadGame.h",
+      "decl_line": 681,
+      "decl_text": "TESForm* pForm;                  // 00. Name src: OR PDB",
+      "sink_clears": [
+        "src/TESShared/TESObjectREFR.cpp:4054 (TESObjectREFR::RemoveFlames)"
+      ],
+      "local_clears": [],
+      "save_reads": [],
+      "tick_reads": [],
+      "anchor_tag": null
+    }
+  ],
+  "raw_ptr_anchors": [],
+  "heuristics": [
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 745,
+      "snippet": "sprintf(message, \"  %-8s %-5s %-8s %02s %-40s  %s\\r\\n\\r\\n\", \"Form ID\", \"Size\", \"Flags\", \"V\", \"Name\", \"Changes\");",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 754,
+      "snippet": "sprintf(header, \"Form\");",
+      "note": "Stream/string write into buffer (header); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 756,
+      "snippet": "sprintf(header, \"Buffer\");",
+      "note": "Stream/string write into buffer (header); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 758,
+      "snippet": "sprintf(header, \"%s\", TESForm::GetFormTypeString(cformType));",
+      "note": "Stream/string write into buffer (header); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 759,
+      "snippet": "sprintf(message, \"%ss:\\r\\n\\r\\n\", header);",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 793,
+      "snippet": "sprintf(message, \"  %08X %5i %08X %2i %-40s- %s\\r\\n\", pheader->iFormID, pheader->iSize,",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 797,
+      "snippet": "sprintf(message, \"  %08X %5i %08X %2i %-40s- %s\\r\\n\", pheader->iFormID, pheader->iSize,",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 801,
+      "snippet": "sprintf(message, \"\\r\\nTotal %s Num: %i  Total %s Size: %i  Min %s Size: %i  Max %s Size: %i  Average %s Size: %.2f\\r\\n\\r\\n\",",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 817,
+      "snippet": "sprintf(message, \"  %8i      %s\\r\\n\", pextraStat->iSize, pextraStat->pDescription);",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 821,
+      "snippet": "sprintf(message, \"\\r\\n\\r\\nTotal Num: %i  Total Size: %i  Min Size: %i  Max Size: %i  Average Size: %.2f\\r\\n\",",
+      "note": "Stream/string write into buffer (message); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 845,
+      "snippet": "sprintf(pmessage, \"Load Error: Form with ID %08X was saved with form type %s, but currently has form type %s.  Its loading will be skipped.\",",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 1365,
+      "snippet": "sprintf(pmessage, \"You are loading a savegame with version %i, but the latest version this exe supports is %i.  It is possible that this save game will load correctly, but it is unlikely.  Select abor",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 1881,
+      "snippet": "sprintf(pmessage, \"LoadGame took %.2f seconds\\n\", (float)(GetTickCount() - iloadStartTime) / 1000.0);",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2527,
+      "snippet": "strcpy(sFileAndPath, apFile->pFileName);",
+      "note": "Stream/string write into buffer (sFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2534,
+      "snippet": "strcpy(sTempName, asFileName);",
+      "note": "Stream/string write into buffer (sTempName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2535,
+      "snippet": "sprintf(sFileAndPath, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, sTempName);",
+      "note": "Stream/string write into buffer (sFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2539,
+      "snippet": "strcpy(psavesDirectory, BSUtilities::pPersonalPath);",
+      "note": "Stream/string write into buffer (psavesDirectory); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2540,
+      "snippet": "strcat(psavesDirectory, sLocalSavePath.uValue.str);",
+      "note": "Stream/string write into buffer (psavesDirectory); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2549,
+      "snippet": "strcpy(sbackupFileAndPath, BSUtilities::pPersonalPath);",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2550,
+      "snippet": "strcat(sbackupFileAndPath, sLocalSavePath.uValue.str);",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2551,
+      "snippet": "strcat(sbackupFileAndPath, sTempName);",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2553,
+      "snippet": "strcat(sbackupFileAndPath, \".bak\");",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2554,
+      "snippet": "strcpy(sbackupFileAndPath2, sbackupFileAndPath);",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2555,
+      "snippet": "strcat(sbackupFileAndPath2, \".bak\");",
+      "note": "Stream/string write into buffer (sbackupFileAndPath2); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2557,
+      "snippet": "strcpy(sbackupFileAndPath, sFileAndPath);",
+      "note": "Stream/string write into buffer (sbackupFileAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2576,
+      "snippet": "strcpy(sFileName, strrchr(apFile->pFileName, '\\\\') + 1);",
+      "note": "Stream/string write into buffer (sFileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2933,
+      "snippet": "strcpy(apFileName, sMenuDisplayQuicksaveName.uValue.str);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2934,
+      "snippet": "strcat(apFileName, \" - \");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2935,
+      "snippet": "strcat(apFileName, apLevel);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2939,
+      "snippet": "strcpy(apFileName, sMenuDisplayAutosaveName.uValue.str);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2940,
+      "snippet": "strcat(apFileName, \" - \");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2941,
+      "snippet": "strcat(apFileName, apLevel);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 2948,
+      "snippet": "strcpy(apFileName, pName);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3040,
+      "snippet": "sprintf(apLevel, \"%s %i\", sMenuDisplayLevelString.uValue.str, (UInt16)ilevel);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3042,
+      "snippet": "sprintf(apDay, \"%s %i\", sMenuDisplayDayString.uValue.str, (UInt32)fgameDate);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3049,
+      "snippet": "sprintf(apTotalPlayingTime, \"%02i:%02i:%02i\", inumHours, inumMinutes, itotalPlayingTime / 1000);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3052,
+      "snippet": "sprintf(apFileDate, \"%d/%d/%02d %02d:%02d\", fileDate.wMonth, fileDate.wDay, fileDate.wYear,",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3108,
+      "snippet": "sprintf(apLevel, \"%s%s\", sMenuDisplayLevelString.uValue.str, acLevel);",
+      "note": "Stream/string write into buffer (acLevel); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3112,
+      "snippet": "strcpy(apTotalPlayingTime, pplayingTime + 13);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 3462,
+      "snippet": "strcpy((char*)pextraStat->pDescription, apDescription);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 4840,
+      "snippet": "sprintf(acSuffix, \" #%d\", iTry + 1);",
+      "note": "Stream/string write into buffer (acSuffix); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 4850,
+      "snippet": "sprintf(acName, \"Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i\", uiNumber, pFullName, pCellName,",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 4865,
+      "snippet": "sprintf(acPath, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName);",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 4869,
+      "snippet": "strcpy(apFileName, acName);",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 5044,
+      "snippet": "strcpy(acName, pName);",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 5047,
+      "snippet": "strcpy(this->m_pMostRecentSaveGame, acName);",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 5783,
+      "snippet": "sprintf(sFileNameAndPath, \"%s%s%s\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, data.cFileName);",
+      "note": "Stream/string write into buffer (sFileNameAndPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6146,
+      "snippet": "strcpy(apLocationName, sMenuDisplayUnknownLocationString.uValue.str);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6274,
+      "snippet": "sprintf(pmessage, \"Save game version is %i.%02i and current version is %i.%02i, so errors may occur.  Continue trying to load?\",",
+      "note": "Stream/string write into buffer (pmessage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6322,
+      "snippet": "sprintf(ptemp, \"Numeric ID Array(%i)\", isize);",
+      "note": "Stream/string write into buffer (ptemp); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6324,
+      "snippet": "sprintf(ptemp, \"WorldSpace ID Array(%i)\", isize2);",
+      "note": "Stream/string write into buffer (ptemp); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6372,
+      "snippet": "sprintf(ptemp, \"Numeric ID Array(%i)\", isize);",
+      "note": "Stream/string write into buffer (ptemp); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 6374,
+      "snippet": "sprintf(ptemp, \"WorldSpace ID Array(%i)\", isize2);",
+      "note": "Stream/string write into buffer (ptemp); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7320,
+      "snippet": "sprintf(pfileName, \"Test All Cells %i.ess\", g_iTestAllCellsCount);",
+      "note": "Stream/string write into buffer (pfileName); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7351,
+      "snippet": "sprintf(acSource, \"XBoxSaves\\\\%s\", kFind.cFileName);",
+      "note": "Stream/string write into buffer (acSource); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7354,
+      "snippet": "sprintf(acDest, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, kFind.cFileName);",
+      "note": "Stream/string write into buffer (acDest); verify length clamp."
+    },
+    {
+      "tag": "UNSIGNED_REMAINING_SUB",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7359,
+      "snippet": "while (iRemaining > 0)",
+      "note": "Loop decrements `iRemaining` without `iRemaining >= step` underflow check."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7962,
+      "snippet": "strcat(tempString, \" \");                      \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7963,
+      "snippet": "strcat(tempString, \" \");                          \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7964,
+      "snippet": "strcat(apString, tempString);                     \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7975,
+      "snippet": "strcat(apString, name);                                         \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 7978,
+      "snippet": "sprintf(tempString, label, CHANGES_SAVE_SIZE(mask));              \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8010,
+      "snippet": "sprintf(tempString, \"Process Level: None\\r\\n\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8012,
+      "snippet": "sprintf(tempString, \"None(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8016,
+      "snippet": "sprintf(tempString, \"Process Level: Low\\r\\n\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8018,
+      "snippet": "sprintf(tempString, \"Low(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8022,
+      "snippet": "sprintf(tempString, \"Process Level: Middle Low\\r\\n\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8024,
+      "snippet": "sprintf(tempString, \"Mid Low(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8028,
+      "snippet": "sprintf(tempString, \"Process Level: Middle High\\r\\n\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8030,
+      "snippet": "sprintf(tempString, \"Mid High(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8034,
+      "snippet": "sprintf(tempString, \"Process Level: High\\r\\n\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8036,
+      "snippet": "sprintf(tempString, \"High(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8042,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8043,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8045,
+      "snippet": "strcat(apString, tempString);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8049,
+      "snippet": "sprintf(tempString, \"Base(%i)\", ibaseSaveSize);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8063,
+      "snippet": "strcat(apString, \"CHANGE_QUEST_SCRIPT\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8070,
+      "snippet": "sprintf(tempString, \"Quest Script(No longer has script locals)\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8073,
+      "snippet": "sprintf(tempString, \"Quest Script(%i)\", CHANGES_SAVE_SIZE(0x8000000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8096,
+      "snippet": "strcat(apString, \"CHANGE_CELL_CREATED\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8099,
+      "snippet": "sprintf(tempString, \"Cell Created(%i)\", apForm ? GetInitialDataSaveSize(apForm, 6) : 0);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8127,
+      "snippet": "strcat(apString, \"CHANGE_CREATED_NEW_REFERENCE\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8130,
+      "snippet": "sprintf(tempString, \"Created(%i)\", apForm ? GetInitialDataSaveSize(apForm, 2) : 0);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8139,
+      "snippet": "strcat(apString, \"CHANGE_REFR_MOVE\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8142,
+      "snippet": "sprintf(tempString, \"Moved(%i)\", apForm ? GetInitialDataSaveSize(apForm, 4) : 0);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8150,
+      "snippet": "strcat(apString, \"CHANGE_REFR_HAVOK_MOVE\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8154,
+      "snippet": "sprintf(tempString, \"Havok Moved(%i)\", CHANGES_SAVE_SIZE(8));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8156,
+      "snippet": "sprintf(tempString, \"Havok Moved(%i)\",",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8164,
+      "snippet": "strcat(apString, \"CHANGEFLAG_REFR_HAD_HAVOK_MOVE_FLAG\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8167,
+      "snippet": "sprintf(tempString, \"Had Havok Move Flag(%i)\", 0);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8174,
+      "snippet": "strcat(apString, \"CHANGE_REFR_OBLIVION_FLAG\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8178,
+      "snippet": "sprintf(tempString, \"Oblivion Flag(0)\");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8180,
+      "snippet": "sprintf(tempString, \"Oblivion Flag(%i)\", apForm ? GetInitialDataSaveSize(apForm, 0x800000) : 0);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8190,
+      "snippet": "strcat(apString, \"CHANGE_REFR_DISABLE_STATE\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8197,
+      "snippet": "sprintf(tempString, \"Disabled(%i)\", CHANGES_SAVE_SIZE(0x40000000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8199,
+      "snippet": "sprintf(tempString, \"Enabled(%i)\", CHANGES_SAVE_SIZE(0x40000000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8202,
+      "snippet": "sprintf(tempString, \"Disabled/Enabled(%i)\", CHANGES_SAVE_SIZE(0x40000000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8222,
+      "snippet": "sprintf(tempString, \"CHANGE_ACTOR_RUNONCE_PACKAGE %08X\\r\\n\", uiPackage);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8225,
+      "snippet": "sprintf(tempString, \"Run Once %08X(%i)\", uiPackage, CHANGES_SAVE_SIZE(0x80000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8227,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8228,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8230,
+      "snippet": "strcat(apString, tempString);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8238,
+      "snippet": "sprintf(tempString, \"CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE %08X\\r\\n\", uiPackage);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8241,
+      "snippet": "sprintf(tempString, \"Trespass %08X(%i)\", uiPackage, CHANGES_SAVE_SIZE(0x40000));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8243,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8244,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8246,
+      "snippet": "strcat(apString, tempString);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8254,
+      "snippet": "sprintf(tempString, \"CHANGE_ACTOR_INTERRUPT_PACKAGE %08X\\r\\n\", uiPackage);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8261,
+      "snippet": "strcpy(ppackage, \"Interrupt\");",
+      "note": "Stream/string write into buffer (ppackage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8263,
+      "snippet": "strcpy(ppackage, pactor->GetCurrentPackageType());",
+      "note": "Stream/string write into buffer (ppackage); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8264,
+      "snippet": "sprintf(tempString, \"%s %08X(%i)\", ppackage, uiPackage, CHANGES_SAVE_SIZE(uiMask));",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8266,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8267,
+      "snippet": "strcat(tempString, \" \");",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8269,
+      "snippet": "strcat(apString, tempString);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8278,
+      "snippet": "strcat(apString, \"CHANGE_ACTOR_LIFESTATE\\r\\n\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 8289,
+      "snippet": "sprintf(tempString, \"Life State(%i)\", iLifeState);",
+      "note": "Stream/string write into buffer (tempString); verify length clamp."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "line": 1,
+      "snippet": "TESSaveLoadGame: found=['LoadGame', 'SaveGame'], missing=['GetSaveSize', 'InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for TESSaveLoadGame."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.4 (Axes: BUFFER_ARITHMETIC, MOD_LIMITS, RAW_PTR_LIFETIME, SAVELOAD_SYMMETRY)\n\n#### Positive Bug Classes\n- **`PB-001` \u2014 Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset** (`CRITICAL` | Tags: `RAW_FORM_PTR_FIELD, EXTRA_RAW_PTR_SINK, DELETE_OR_CELL_EVICT_SINK`): Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py.\n- **`PB-002` \u2014 Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch** (`CRITICAL` | Tags: `UNLINK_BEFORE_CHILD_DTOR, REGISTRY_SCRUB_SCAN, STATE_SWAP_TEARDOWN`): Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update.\n- **`PB-003` \u2014 Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards** (`CRITICAL` | Tags: `SAVELOAD_QUARTET_ASYMMETRY, UNSWIZZLED_NUMERIC_ID_EXIT, LOAD_WITHOUT_REVERT_CLEAR`): Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub. *Proof:* @repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py.\n- **`PB-004` \u2014 Save / Co-Save Chunk Size Truncation & Unsigned Length Underflow** (`CRITICAL` | Tags: `UINT16_CHUNK_LEN, UNCHECKED_READBUF_SIZE, UNSIGNED_REMAINING_SUB`): UInt16 chunk/subrecord length headers capable of exceeding 65,535 bytes under mod bloat; ReadRecordData/LoadDataEndian/ReadBuf reading unchecked sizes into fixed stack/heap buffers or count*sizeof(T) allocations; unsigned while (len > 0) { len -= step; } loops without len >= step guards. *Proof:* Minimal .esp or @repro loop inflating record payload past 65,535 bytes (or boundary-length sandbox save fixture) under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + savescan validation.\n- **`PB-005` \u2014 64-Bit Port ABI, Pointer Truncation & Struct/Buffer Width Assumptions** (`CRITICAL` | Tags: `PTR_TO_32BIT_TRUNC, SIZEOF_PTR_IN_STREAM, FIXED_32BIT_SCRATCH_BUF`): 64-bit pointers (void*, TESForm*, NiAVObject*, hkpWorldObject*, uintptr_t) cast to UInt32/int/long/DWORD in hash keys, collision handles, comparators, or UI item data; sizeof(void*) or pointer-bearing structs serialized raw to .ess/.obse; fixed char buffers sized for 8-hex-digit 32-bit %p or legacy static arrays; float32 session-time accumulators. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (high-VA allocations) + @repro exercising the handle/hash/format/save site; ess_diff.py verifying binary record parity against 32-bit Retail .ess.\n- **`PB-006` \u2014 Mod-Scale & Load-Order Ceilings (0xFE/0xFF & Fixed Index Arrays)** (`HIGH` | Tags: `UINT8_MOD_LOOP_WRAP, MOD_INDEX_FF_UNCHECKED, FIXED_ARRAY_255_256`): UInt8 loop counters bounded by <= ucCompileIndex or < iFileCount; indexing TESDataHandler file arrays by formID >> 24 without filtering 0xFF runtime-created forms; fixed [255]/[256]/[512] stack/BSS arrays indexed by mod/slot/effect count without clamping; unguarded 0xFFxxxxxx dynamic FormID wraparound. *Proof:* Sandbox load-order fixture with 254-255 minimal dummy .esp files or @repro high-rate dynamic form creation loop under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-009` \u2014 Container Iterator Invalidation Across Re-Entrant Callbacks** (`HIGH` | Tags: `LIST_WALK_REENTRANT_DISPATCH, VECTOR_ITER_CALLBACK_MUTATE`): Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro.\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n- **`PB-012` \u2014 Unchecked Null / Uninitialized Deref on Rare World-State Transitions** (`MEDIUM-HIGH` | Tags: `UNCHECKED_GETFORM_DEREF, UNCHECKED_GETPROCESS_CELL, PARTIAL_CTOR_UNINIT_PTR`): Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest. *Proof:* Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref.\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-006` \u2014 Intentional Vanilla 32-Bit FormID / UInt32 Values** (`DROP`): FormID, TES4 fourCC tags, and OBSE array/string IDs are legitimately 32-bit UInt32 values on x64; only raw 64-bit pointer (T*/uintptr_t) truncation or unbounded size_t byte/count truncation is a bug.\n- **`FP-007` \u2014 ActiveEffect::Dispel(true) Does Not Unlink List Nodes** (`DROP`): ActiveEffect::Dispel(true) only sets bFinished/bDone and calls Finish() without unlinking nodes from ActiveEffectList; do not flag list walks for iterator invalidation solely due to Dispel(true).\n- **`FP-008` \u2014 TESSaveLoadGame::CreateBuffer(isize) Slab Is Non-Reallocating** (`DROP`): TESSaveLoadGame::CreateBuffer(isize) allocates a fixed non-reallocating per-form slab; caching UInt16* pcount across SaveGameData/SaveNumericID calls cannot dangle from reallocation.\n- **`FP-009` \u2014 ActiveEffectList Exists Strictly on MiddleHighProcess+ & PlayerCharacter** (`DROP`): BaseProcess::GetActiveEffectList() returns 0 on LowProcess/MiddleLowProcess; only MiddleHighProcess+ and PlayerCharacter own/serialize ActiveEffectList, so i < 2 caster cleanup scans are exact for ActiveEffect holders.\n- **`FP-010` \u2014 TESForm::GetTemporary() Tests FORM_Temporary (0x4000), Not 0xFFxxxxxx Refs** (`DROP`): TESForm::GetTemporary() checks FORM_Temporary (0x4000, scratch/preview forms), NOT 0xFFxxxxxx cell-temp/summoned/PlaceAtMe actors purged by pcb / UnLoadAllTempData.\n- **`FP-011` \u2014 bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64** (`DROP`): bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant).\n- **`FP-013` \u2014 Permanently-Null NiTArray::SetAt Function-Local Static NiPointer Sentinel** (`DROP`): Function-local `static NiPointer<T> null;` empty-slot sentinels inside `NiTArray<NiPointer<T>>::SetAt` specializations (e.g., NiD3DPass.cpp:96, NiD3DShaderConstantMap.cpp:84) are default-initialized to nullptr and never mutated; their atexit destructors check `if (m_pObject)` (false) and never touch destroyed NiTPool singletons.\n",
+  "overlapping_prs": [
+    {
+      "repo": "new-coke/viblivion",
+      "number": 71,
+      "title": "Expanded plugin limit"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 144,
+      "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+    }
+  ]
+}

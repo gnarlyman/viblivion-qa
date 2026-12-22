@@ -1,0 +1,364 @@
+{
+  "unit_id": "AU-1C-1c",
+  "blind": true,
+  "source_bytes": 277955,
+  "teardown_bytes": 30755,
+  "heatmap_bytes": 5839,
+  "total_bytes": 314549,
+  "estimated_tokens": 78637,
+  "teardown_pack_path": "docs\\static_audit\\runs\\pilot_unit_a\\AU-1C-1c\\teardown_pack.cpp.txt",
+  "heatmap_path": "docs\\static_audit\\runs\\pilot_unit_a\\AU-1C-1c\\stage0_heatmap.md",
+  "raw_ptr_fields": [
+    {
+      "class": "ActiveEffect",
+      "field": "pTarget",
+      "decl_file": "src/Oblivion/Magic/ActiveEffect.h",
+      "decl_line": 206,
+      "decl_text": "MagicTarget* pTarget;            // 20. Name src: OR PDB",
+      "sink_clears": [
+        "src/Oblivion/AI/LowProcess.cpp:1108 (LowProcess::Revert)",
+        "src/Oblivion/AI/LowProcess.cpp:1130 (LowProcess::ClearCurrentDataforProcess)"
+      ],
+      "local_clears": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:343 (scope)",
+        "src/Oblivion/Magic/BoundItemEffect.cpp:521 (BoundItemEffect::Finish)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:72 (scope)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:86 (scope)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:116 (MagicHitEffect::ClearTarget)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:532 (MagicShaderHitEffect::ClearTarget)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:473 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:474 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:60 (MagicModelHitEffect::GetSaveSize)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:67 (MagicModelHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:72 (MagicModelHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:143 (MagicShaderHitEffect::GetSaveSize)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:161 (MagicShaderHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:165 (MagicShaderHitEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/AbsorbEffect.cpp:124 (AbsorbEffect::Update)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:904 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:927 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:943 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:990 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:1010 (ActiveEffect::UpdateEffect)"
+      ],
+      "anchor_tag": null
+    },
+    {
+      "class": "ActiveEffect",
+      "field": "pCaster",
+      "decl_file": "src/Oblivion/Magic/ActiveEffect.h",
+      "decl_line": 207,
+      "decl_text": "MagicCaster* pCaster;            // 24. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:680 (ActiveEffect::CheckDeletedCaster)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:469 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:470 (ActiveEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/AbsorbEffect.cpp:78 (AbsorbEffect::Finish)",
+        "src/Oblivion/Magic/AbsorbEffect.cpp:123 (AbsorbEffect::Update)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:120 (ReanimateEffect::Finish)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:241 (ReanimateEffect::Update)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:296 (ReanimateEffect::Update)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:216 (TelekinesisEffect::Update)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "AssociatedItemEffect",
+      "field": "pAssociatedItem",
+      "decl_file": "src/Oblivion/Magic/AssociatedItemEffect.h",
+      "decl_line": 37,
+      "decl_text": "TESForm* pAssociatedItem; // 38. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [],
+      "save_reads": [
+        "src/Oblivion/Magic/AssociatedItemEffect.cpp:265 (AssociatedItemEffect::SaveGame)",
+        "src/Oblivion/Magic/AssociatedItemEffect.cpp:266 (AssociatedItemEffect::SaveGame)"
+      ],
+      "tick_reads": [],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "MagicHitEffect",
+      "field": "pTarget",
+      "decl_file": "src/Oblivion/Magic/MagicHitEffect.h",
+      "decl_line": 75,
+      "decl_text": "TESObjectREFR* pTarget;                   // 1C. Name src: OR PDB",
+      "sink_clears": [
+        "src/Oblivion/AI/LowProcess.cpp:1108 (LowProcess::Revert)",
+        "src/Oblivion/AI/LowProcess.cpp:1130 (LowProcess::ClearCurrentDataforProcess)"
+      ],
+      "local_clears": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:343 (scope)",
+        "src/Oblivion/Magic/BoundItemEffect.cpp:521 (BoundItemEffect::Finish)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:72 (scope)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:86 (scope)",
+        "src/Oblivion/Magic/MagicHitEffect.cpp:116 (MagicHitEffect::ClearTarget)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:532 (MagicShaderHitEffect::ClearTarget)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:473 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:474 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:60 (MagicModelHitEffect::GetSaveSize)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:67 (MagicModelHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicModelHitEffect.cpp:72 (MagicModelHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:143 (MagicShaderHitEffect::GetSaveSize)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:161 (MagicShaderHitEffect::SaveGame)",
+        "src/Oblivion/Magic/MagicShaderHitEffect.cpp:165 (MagicShaderHitEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/AbsorbEffect.cpp:124 (AbsorbEffect::Update)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:904 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:927 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:943 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:990 (ActiveEffect::UpdateEffect)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:1010 (ActiveEffect::UpdateEffect)"
+      ],
+      "anchor_tag": null
+    },
+    {
+      "class": "SummonCreatureEffect",
+      "field": "pSummonedCreature",
+      "decl_file": "src/Oblivion/Magic/SummonCreatureEffect.h",
+      "decl_line": 69,
+      "decl_text": "Actor* pSummonedCreature;                // 3C. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:51 (scope)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:101 (SummonCreatureEffect::Finish)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:140 (SummonCreatureEffect::GetSaveSize)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:151 (SummonCreatureEffect::SaveGame)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:152 (SummonCreatureEffect::SaveGame)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:155 (SummonCreatureEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:85 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:88 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:90 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:91 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:93 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:94 (SummonCreatureEffect::Finish)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "TelekinesisEffect",
+      "field": "pRef",
+      "decl_file": "src/Oblivion/Magic/TelekinesisEffect.h",
+      "decl_line": 71,
+      "decl_text": "TESObjectREFR* pRef;                   // 48. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:163 (scope)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:130 (TelekinesisEffect::SaveGame)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:131 (TelekinesisEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:75 (TelekinesisEffect::Finish)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:176 (TelekinesisEffect::FinishInitLoadGame)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:223 (TelekinesisEffect::Update)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    }
+  ],
+  "raw_ptr_anchors": [
+    {
+      "class": "ActiveEffect",
+      "field": "pCaster",
+      "decl_file": "src/Oblivion/Magic/ActiveEffect.h",
+      "decl_line": 207,
+      "decl_text": "MagicCaster* pCaster;            // 24. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:680 (ActiveEffect::CheckDeletedCaster)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/ActiveEffect.cpp:469 (ActiveEffect::SaveGame)",
+        "src/Oblivion/Magic/ActiveEffect.cpp:470 (ActiveEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/AbsorbEffect.cpp:78 (AbsorbEffect::Finish)",
+        "src/Oblivion/Magic/AbsorbEffect.cpp:123 (AbsorbEffect::Update)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:120 (ReanimateEffect::Finish)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:241 (ReanimateEffect::Update)",
+        "src/Oblivion/Magic/ReanimateEffect.cpp:296 (ReanimateEffect::Update)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:216 (TelekinesisEffect::Update)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "AssociatedItemEffect",
+      "field": "pAssociatedItem",
+      "decl_file": "src/Oblivion/Magic/AssociatedItemEffect.h",
+      "decl_line": 37,
+      "decl_text": "TESForm* pAssociatedItem; // 38. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [],
+      "save_reads": [
+        "src/Oblivion/Magic/AssociatedItemEffect.cpp:265 (AssociatedItemEffect::SaveGame)",
+        "src/Oblivion/Magic/AssociatedItemEffect.cpp:266 (AssociatedItemEffect::SaveGame)"
+      ],
+      "tick_reads": [],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "SummonCreatureEffect",
+      "field": "pSummonedCreature",
+      "decl_file": "src/Oblivion/Magic/SummonCreatureEffect.h",
+      "decl_line": 69,
+      "decl_text": "Actor* pSummonedCreature;                // 3C. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:51 (scope)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:101 (SummonCreatureEffect::Finish)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:140 (SummonCreatureEffect::GetSaveSize)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:151 (SummonCreatureEffect::SaveGame)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:152 (SummonCreatureEffect::SaveGame)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:155 (SummonCreatureEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:85 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:88 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:90 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:91 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:93 (SummonCreatureEffect::Finish)",
+        "src/Oblivion/Magic/SummonCreatureEffect.cpp:94 (SummonCreatureEffect::Finish)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    },
+    {
+      "class": "TelekinesisEffect",
+      "field": "pRef",
+      "decl_file": "src/Oblivion/Magic/TelekinesisEffect.h",
+      "decl_line": 71,
+      "decl_text": "TESObjectREFR* pRef;                   // 48. Name src: OR PDB",
+      "sink_clears": [],
+      "local_clears": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:163 (scope)"
+      ],
+      "save_reads": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:130 (TelekinesisEffect::SaveGame)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:131 (TelekinesisEffect::SaveGame)"
+      ],
+      "tick_reads": [
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:75 (TelekinesisEffect::Finish)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:176 (TelekinesisEffect::FinishInitLoadGame)",
+        "src/Oblivion/Magic/TelekinesisEffect.cpp:223 (TelekinesisEffect::Update)"
+      ],
+      "anchor_tag": "RAW_FORM_PTR_FIELD"
+    }
+  ],
+  "heuristics": [
+    {
+      "tag": "UINT16_CHUNK_LEN",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "line": 667,
+      "snippet": "*pcount = (UInt16)icount;",
+      "note": "Narrowing cast to UInt16 on length/size/count; check >64KB overflow."
+    },
+    {
+      "tag": "LIST_WALK_REENTRANT_DISPATCH",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "line": 1086,
+      "snippet": "for (BSSimpleList<ActiveEffect*>* node = (BSSimpleList<ActiveEffect*>*)apActiveEffectList; node && (!node->IsEmpty()); node = node->m_pkNext)",
+      "note": "Container walk invokes potentially re-entrant mutation/callback."
+    },
+    {
+      "tag": "UINT16_CHUNK_LEN",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/BoundItemEffect.cpp",
+      "line": 550,
+      "snippet": "LOG_SAVE_SIZE((UInt16)isize - base, OBLIVION_SRC_LINE(0x2A5, 0x28E, 0x28E), \".\\\\Magic\\\\BoundItemEffect.cpp\");",
+      "note": "Narrowing cast to UInt16 on length/size/count; check >64KB overflow."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicModelHitEffect.cpp",
+      "line": 1,
+      "snippet": "MagicModelHitEffect: found=['FinishInitLoadGame', 'GetSaveSize', 'LoadGame', 'SaveGame'], missing=['InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for MagicModelHitEffect."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "line": 203,
+      "snippet": "sprintf(path, \"%s\\\\%s\", \"Textures\", pEffectData->particleTexture.GetTextureName() ? pEffectData->particleTexture.GetTextureName() : \"\");",
+      "note": "Stream/string write into buffer (path); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "line": 209,
+      "snippet": "sprintf(path, \"%s\\\\%s\", \"Textures\", name ? name : \"\");",
+      "note": "Stream/string write into buffer (path); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "line": 289,
+      "snippet": "sprintf(path, \"%s\\\\%s\", \"Textures\", name);",
+      "note": "Stream/string write into buffer (path); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "line": 342,
+      "snippet": "sprintf(path, \"%s\\\\%s\", \"Textures\", name);",
+      "note": "Stream/string write into buffer (path); verify length clamp."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "line": 1,
+      "snippet": "MagicHitEffect: found=['LoadGame', 'SaveGame'], missing=['GetSaveSize', 'InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for MagicHitEffect."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/ReanimateEffect.cpp",
+      "line": 1,
+      "snippet": "ReanimateEffect: found=['FinishInitLoadGame', 'GetSaveSize', 'LoadGame', 'Revert', 'SaveGame'], missing=['InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for ReanimateEffect."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/ScriptEffect.cpp",
+      "line": 1,
+      "snippet": "ScriptEffect: found=['GetSaveSize', 'LoadGame', 'Revert', 'SaveGame'], missing=['InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for ScriptEffect."
+    },
+    {
+      "tag": "SAVELOAD_QUARTET_ASYMMETRY",
+      "source": "stage0",
+      "file": "src/Oblivion/Magic/TelekinesisEffect.cpp",
+      "line": 1,
+      "snippet": "TelekinesisEffect: found=['FinishInitLoadGame', 'GetSaveSize', 'LoadGame', 'Revert', 'SaveGame'], missing=['InitLoadGame']",
+      "note": "Check Save/Load quartet symmetry for TelekinesisEffect."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.0 (Axes: ITERATOR_INVALIDATION, RAW_PTR_LIFETIME, SAVELOAD_SYMMETRY)\n\n#### Positive Bug Classes\n- **`PB-001` \u2014 Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset** (`CRITICAL` | Tags: `RAW_FORM_PTR_FIELD, EXTRA_RAW_PTR_SINK, DELETE_OR_CELL_EVICT_SINK`): Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py.\n- **`PB-002` \u2014 Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch** (`CRITICAL` | Tags: `UNLINK_BEFORE_CHILD_DTOR, REGISTRY_SCRUB_SCAN, STATE_SWAP_TEARDOWN`): Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update.\n- **`PB-003` \u2014 Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards** (`CRITICAL` | Tags: `SAVELOAD_QUARTET_ASYMMETRY, UNSWIZZLED_NUMERIC_ID_EXIT, LOAD_WITHOUT_REVERT_CLEAR`): Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub. *Proof:* @repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py.\n- **`PB-004` \u2014 Save / Co-Save Chunk Size Truncation & Unsigned Length Underflow** (`CRITICAL` | Tags: `UINT16_CHUNK_LEN, UNCHECKED_READBUF_SIZE, UNSIGNED_REMAINING_SUB`): UInt16 chunk/subrecord length headers capable of exceeding 65,535 bytes under mod bloat; ReadRecordData/LoadDataEndian/ReadBuf reading unchecked sizes into fixed stack/heap buffers or count*sizeof(T) allocations; unsigned while (len > 0) { len -= step; } loops without len >= step guards. *Proof:* Minimal .esp or @repro loop inflating record payload past 65,535 bytes (or boundary-length sandbox save fixture) under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + savescan validation.\n- **`PB-005` \u2014 64-Bit Port ABI, Pointer Truncation & Struct/Buffer Width Assumptions** (`CRITICAL` | Tags: `PTR_TO_32BIT_TRUNC, SIZEOF_PTR_IN_STREAM, FIXED_32BIT_SCRATCH_BUF`): 64-bit pointers (void*, TESForm*, NiAVObject*, hkpWorldObject*, uintptr_t) cast to UInt32/int/long/DWORD in hash keys, collision handles, comparators, or UI item data; sizeof(void*) or pointer-bearing structs serialized raw to .ess/.obse; fixed char buffers sized for 8-hex-digit 32-bit %p or legacy static arrays; float32 session-time accumulators. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (high-VA allocations) + @repro exercising the handle/hash/format/save site; ess_diff.py verifying binary record parity against 32-bit Retail .ess.\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-009` \u2014 Container Iterator Invalidation Across Re-Entrant Callbacks** (`HIGH` | Tags: `LIST_WALK_REENTRANT_DISPATCH, VECTOR_ITER_CALLBACK_MUTATE`): Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro.\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n- **`PB-012` \u2014 Unchecked Null / Uninitialized Deref on Rare World-State Transitions** (`MEDIUM-HIGH` | Tags: `UNCHECKED_GETFORM_DEREF, UNCHECKED_GETPROCESS_CELL, PARTIAL_CTOR_UNINIT_PTR`): Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest. *Proof:* Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref.\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-006` \u2014 Intentional Vanilla 32-Bit FormID / UInt32 Values** (`DROP`): FormID, TES4 fourCC tags, and OBSE array/string IDs are legitimately 32-bit UInt32 values on x64; only raw 64-bit pointer (T*/uintptr_t) truncation or unbounded size_t byte/count truncation is a bug.\n"
+}

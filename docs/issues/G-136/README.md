@@ -2,7 +2,8 @@
 
 **Classification:** Game Issue (`viblivion`), `Rendering / Vulkan` render thread (#113) × cell loading (`ModelLoader` / `IOManager`) — introduced by new-coke/viblivion#113 (threaded rendering), present on fork PR #16 (`10386f2`, build 175) and on #113 alone (`45bbd7e`, build 165). Not on `main` (151 `30628bd`), not on #115 alone (147), not in Retail.
 
-**Status:** ROOT-CAUSED and FIXED on fork PR [gnarlyman/viblivion#21](https://github.com/gnarlyman/viblivion/pull/21). The branch is `fix/loading-area-after-menu-pr113`, commit `0a8f24a` on top of `10386f2`, built as build 204. See "Root cause" and "Fix verification" below. The standalone repro has only been checked through the harness console replay, not by hand.
+**Status** — **Merged** [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). Wait for rendering before starting the cell-load budget. The loading message appeared in 4/4 controls and 0/4 prototype runs.
+The prototype was fork #21 (`0a8f24a` on `10386f2`, build 204). Only console replay exercised the standalone steps.
 
 ## Root cause (traced with scratch diag builds 196/199/200/202/205, not pushed)
 

@@ -1,0 +1,60 @@
+== 2006-04-20 03:48:33  Resume after console pauses  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\clock15_300.txt)
+   Resume after console pauses: 9 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\clock15_300.txt
+   Recovery save: .\Saves\Repro_00006C58_63323590\Restore.ess (load "Repro_00006C58_63323590\Restore")
+   fixed step 1/60 s
+   $t = 20.0000  (GameHour)
+   (GameHour - $t) * 3600 = 179.9973
+   GameHour = 20.0500
+   PASS  (GameHour - $t) * 3600 = 179.9973  (expected == 180 +- 0.012)
+   screenshot Repro_end.png
+   Resume after console pauses: PASS (1 passed, 0 failed, 0 errors)
+
+
+rel=80 kbd dik=0x29 sc=53 down
+rel=81 kbd dik=0x29 sc=53 up
+rel=102 kbd dik=0x29 sc=53 down
+rel=103 kbd dik=0x29 sc=53 up
+rel=117 kbd dik=0x29 sc=53 down
+rel=118 kbd dik=0x29 sc=53 up
+rel=139 kbd dik=0x29 sc=53 down
+rel=140 kbd dik=0x29 sc=53 up
+rel=154 kbd dik=0x29 sc=53 down
+rel=155 kbd dik=0x29 sc=53 up
+rel=176 kbd dik=0x29 sc=53 down
+rel=177 kbd dik=0x29 sc=53 up
+rel=191 kbd dik=0x29 sc=53 down
+rel=192 kbd dik=0x29 sc=53 up
+rel=213 kbd dik=0x29 sc=53 down
+rel=214 kbd dik=0x29 sc=53 up
+rel=228 kbd dik=0x29 sc=53 down
+rel=229 kbd dik=0x29 sc=53 up
+rel=250 kbd dik=0x29 sc=53 down
+rel=251 kbd dik=0x29 sc=53 up
+rel=265 kbd dik=0x29 sc=53 down
+rel=266 kbd dik=0x29 sc=53 up
+rel=287 kbd dik=0x29 sc=53 down
+rel=288 kbd dik=0x29 sc=53 up
+rel=302 kbd dik=0x29 sc=53 down
+rel=303 kbd dik=0x29 sc=53 up
+rel=324 kbd dik=0x29 sc=53 down
+rel=325 kbd dik=0x29 sc=53 up
+rel=339 kbd dik=0x29 sc=53 down
+rel=340 kbd dik=0x29 sc=53 up
+rel=361 kbd dik=0x29 sc=53 down
+rel=362 kbd dik=0x29 sc=53 up
+rel=376 kbd dik=0x29 sc=53 down
+rel=377 kbd dik=0x29 sc=53 up
+rel=398 kbd dik=0x29 sc=53 down
+rel=399 kbd dik=0x29 sc=53 up
+rel=413 kbd dik=0x29 sc=53 down
+rel=414 kbd dik=0x29 sc=53 up
+rel=435 kbd dik=0x29 sc=53 down
+rel=436 kbd dik=0x29 sc=53 up
+rel=450 kbd dik=0x29 sc=53 down
+rel=451 kbd dik=0x29 sc=53 up
+rel=472 kbd dik=0x29 sc=53 down
+rel=473 kbd dik=0x29 sc=53 up
+rel=487 kbd dik=0x29 sc=53 down
+rel=488 kbd dik=0x29 sc=53 up
+rel=509 kbd dik=0x29 sc=53 down
+rel=510 kbd dik=0x29 sc=53 up

@@ -1,0 +1,143 @@
+@repro S-34 IOManager::UpdateQueue invokes PostProcess() on BS_TASK_STATE_CANCELED tasks
+; Unrolled 15 cycles (Repro.cpp has no @repeat). Paired with --ini "BackgroundLoad:iPostProcessMilliseconds=0".
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+coc AnvilExterior01
+@wait 0.1s
+coc ICWaterfront02
+@wait 0.1s
+coc ICMarketDistrict01
+@wait 0.1s
+coc TestingHall
+pcb
+@wait 0.05s
+@wait 1s
+@echo Done: S-34 did not crash.

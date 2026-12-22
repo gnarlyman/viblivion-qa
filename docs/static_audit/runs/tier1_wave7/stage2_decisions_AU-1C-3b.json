@@ -1,0 +1,84 @@
+{
+  "slice_id": "AU-1C-3b",
+  "audit_unit_id": "AU-1C-3-2",
+  "killed_leads": [
+    {
+      "lead_id": "L-w7-1c3b-02",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": "AU-1C-3a:L-w7-1c3a-01",
+      "kill_proof": "Primary RIP-017 pGrabbedObject raw TESObjectREFR* UAF is owned by AU-1C-3a:L-w7-1c3a-01. The distinct CreateMouseSpring:9239 null-deref sink (apObject->IsActor() two lines before if (!apObject) at 9241, reachable via UpdateDropSpring:4101 after missing-ESP InitLoadGame) has been preserved and folded into PKT-w71c3b-04."
+    },
+    {
+      "lead_id": "L-w7-1c3b-03",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": "S-1",
+      "kill_proof": "PlayerCharacter.cpp:6130-6131 computes UInt16 isize = GetSaveSize(iflags); pSaveLoadGame->CreateBuffer(isize + 4);. Because CreateBuffer(UInt32 aiSize) (TESSaveLoadGame.cpp:2060) takes UInt32 and C++ integral promotion widens isize to int before + 4, 0xFFFF + 4 evaluates to 65539 with NO S-59 UInt16 addition wraparound and no 16-bit BufferHeader::iSize written. The inherited UInt16 GetSaveSize wraparound is a duplicate of S-1 (and AU-1C-3a:L-w7-1c3a-04), and SaveInitialState is only invoked once at cold startup (Main.cpp:5192; Main.cpp:6018 is #ifdef XENON dead per FP-003)."
+    },
+    {
+      "lead_id": "L-w7-1c3b-05",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "dup_of": "S-91",
+      "kill_proof": "Primary RIP-189 RemoveStolenItems (PlayerCharacter.cpp:6726) and RemoveNonStolenItems (PlayerCharacter.cpp:7793) UAF is already covered by S-91 (which explicitly cites PlayerCharacter.cpp:7793 and InventoryChanges.cpp:7496). Secondary checks: pPrisonContainer is cleared in Revert:1804, SetEscaped:3458, GoToExteriorJailMarker:7834, ContainerMenu.cpp:524, and re-resolved via GetFormByNumericID in InitLoadGame:2721; JailMarkerList entries enforce GetTeleport() != nullptr in AddJailMarker:3442 (FP-004); pPlayer ExtraContainerChanges is initialized by InitDefaultWorn/inventory setup (FP-004)."
+    },
+    {
+      "lead_id": "L-w7-1c3b-13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "In PlayerCharacter::HavokActivateDroppedReference (PlayerCharacter.cpp:6040-6064), BSSimpleList::Remove (ModifierList.cpp:854-876) calls RemoveHead (NiTSimpleList.inl:115-124) on head removal, copying N1 into &DroppedRefList (pPrev) in place and deleting N1; pNode = pPrev->m_pkNext reads valid &DroppedRefList->m_pkNext (zero UAF). Because PlayerCharacter::Update:5267 runs HavokActivateDroppedReference every frame, a skipped promoted head item is activated and removed on the very next frame (1-frame delay only). Flag 0x400000 (IsRecentPCDrop) is exclusively set at PlayerCharacter.cpp:1723 and cleared only at 6055 immediately after DroppedRefList.Remove(pref), so ~TESObjectREFR:3244-3245 always scrubs destroyed dropped refs."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w71c3b-01",
+    "PKT-w71c3b-02",
+    "PKT-w71c3b-03",
+    "PKT-w71c3b-04",
+    "PKT-w71c3b-05",
+    "PKT-w71c3b-06",
+    "PKT-w71c3b-07",
+    "PKT-w71c3b-08"
+  ],
+  "ripple_checks": [
+    {
+      "ripple_id": "RIP-127",
+      "status": "SAFE",
+      "ref": "PlayerCharacter.cpp:6131 passes UInt16 isize + 4 to TESSaveLoadGame::CreateBuffer(UInt32 aiSize) (TESSaveLoadGame.cpp:2060): C++ integral promotion evaluates 65535 + 4 = 65539 with no S-59 UInt16 addition wraparound and no 16-bit BufferHeader::iSize; inherited UInt16 GetSaveSize wraparound is dup of S-1 / AU-1C-3a:L-w7-1c3a-04 and only runs once at cold startup (Main.cpp:5192)."
+    },
+    {
+      "ripple_id": "RIP-189",
+      "status": "SAFE",
+      "ref": "PlayerCharacter.cpp:6726 (PayFine) and :7793 (GoToExteriorJailMarker) are already covered by S-91's InventoryChanges.cpp root-cause fix; no independent UAF exists at these call sites (pPrisonContainer cleared in Revert:1804 and resolved in InitLoadGame:2721; HighProcess.cpp:2931 is outside AU-1C-3b)."
+    }
+  ],
+  "new_ripples": [
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/TESShared/TESScriptFunctions.cpp:9474-9490 (Script::AdvancePCSkill)",
+      "reason": "Mirrors AdvanceSkill:8314 unchecked phudMainMenu->IsLevelUpIconVisible() null deref when HUDMainMenu is absent, unbounded sprintf into char acMessage[500] (9477, 9489), and dereferences pSound->Play(false) at 9482 before if (pSound) at 9483.",
+      "parent_pkt": "PKT-w71c3b-07"
+    },
+    {
+      "kind": "CALLEE_CONTRACT",
+      "target": "src/TESShared/Havok/CameraCaster.cpp:568-571 (CameraCaster::KeepOutOfCharacter)",
+      "reason": "Evaluates (apController && apController->phkObject ? ...->getShapePhantom() : 0)->getCollidable() and ->getWorld(), deterministically null-derefing whenever UpdateChaseCamera:8808-8809 passes a null or uninitialized bhkCharacterController.",
+      "parent_pkt": "PKT-w71c3b-06"
+    },
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/OBSE/Commands_Player.cpp:169-170 (Cmd_SetPlayerSkeletonPath_Execute)",
+      "reason": "Reassigns p3rdPersonCamera and p1stPersonCamera from GetObjectByName(\"Camera01\") without null validation or fallback, letting null p1stPersonCamera reach UpdateCamera:10883.",
+      "parent_pkt": "PKT-w71c3b-06"
+    }
+  ]
+}

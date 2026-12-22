@@ -1,0 +1,182 @@
+=== new-coke/viblivion#115 (3 matching file diffs) ===
+diff --git a/src/BSShader/ShadowSceneNode.cpp b/src/BSShader/ShadowSceneNode.cpp
+index a388994b..a2433374 100644
+--- a/src/BSShader/ShadowSceneNode.cpp
++++ b/src/BSShader/ShadowSceneNode.cpp
+@@ -1,6 +1,7 @@
+ // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/shadowscenenode.cpp).
+ #include "OblivionVersion.h"
+ #ifdef VIBLIVION
++#include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
+ #include "RenderThread.h"
+ #endif
+ #include "BSHavok/bhkBlendController.h"
+@@ -649,9 +650,29 @@ void ShadowSceneNode::OnVisible(NiCullingProcess& arCuller)
+     NiNode::OnVisible(arCuller);
+     pshaderAccum->bDrawOnFinish = true;
+ #ifdef VIBLIVION
+-    // The scene is culled: main can go on to the next frame.
++    // The scene is culled: snapshot all active scene lights while SimInterp and LightFrameInterp are still active so
++    // draw passes never read live NiLight transforms/dimmers while main advances the next frame.
+     if (g_bRtSceneCull)
+     {
++        for (NiTListIterator kPos = lLightList.GetHeadPos(); kPos;)
++        {
++            ShadowSceneLight* pEntry = lLightList.GetNext(kPos);
++            NiLight* pLight = pEntry ? pEntry->GetLight() : 0;
++            if (pLight)
++                WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
++        }
++        for (NiTListIterator kPos = lShadowLightList.GetHeadPos(); kPos;)
++        {
++            ShadowSceneLight* pEntry = lShadowLightList.GetNext(kPos);
++            NiLight* pLight = pEntry ? pEntry->GetLight() : 0;
++            if (pLight)
++                WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
++        }
++        if (pSunLight && pSunLight->GetLight())
++        {
++            NiLight* pLight = pSunLight->GetLight();
++            WorldSnap::PutLight(pLight, pLight->GetWorldTransform(), pLight->GetDimmer());
++        }
+         g_bRtSceneCull = false;
+         RenderThreadRelease();
+     }
+diff --git a/src/FpsUnlock.cpp b/src/FpsUnlock.cpp
+index 38ecb2ba..8be0a9b9 100644
+--- a/src/FpsUnlock.cpp
++++ b/src/FpsUnlock.cpp
+@@ -270,10 +270,7 @@ void FpsUnlock::Init()
+     }
+ }
+ 
+-void FpsUnlock::ApplyPhysicsSettings()
+-{
+-    bhkWorld::bFixedStepInterp = bhkWorld::QUpdateType() == 0 && bPhysicsInterpolation.uValue.b;
+-}
++void FpsUnlock::ApplyPhysicsSettings() { bhkWorld::bFixedStepInterp = bPhysicsInterpolation.uValue.b; }
+ 
+ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
+ {
+diff --git a/src/FpsUnlock.h b/src/FpsUnlock.h
+index d6691991..98d703df 100644
+--- a/src/FpsUnlock.h
++++ b/src/FpsUnlock.h
+@@ -3,7 +3,7 @@
+ // INI keys (defaults shown):
+ //   [Display] iMaxFPS=0                frame cap; 0 = uncapped (vsync via iPresentInterval still applies)
+ //   [Display] iRefreshRate=0           fullscreen refresh rate in Hz; 0 = driver default
+-//   [HAVOK]   bPhysicsInterpolation=1  whole fMaxTime steps + render interpolation (needs iUpdateType=0)
++//   [HAVOK]   bPhysicsInterpolation=1  interpolate poses between 60 Hz simulation steps
+ //   [General] bFPSLog=0                frame/physics stats to FPSUnlock.log every 2 s
+ //
+ // Test harness (toolchain\tools\harness.py; leave unset for normal play):
+
+=== gnarlyman/viblivion#10 (1 matching file diffs) ===
+diff --git a/src/BSShader/ShadowSceneNode.cpp b/src/BSShader/ShadowSceneNode.cpp
+index f3af1dcf..63a58c60 100644
+--- a/src/BSShader/ShadowSceneNode.cpp
++++ b/src/BSShader/ShadowSceneNode.cpp
+@@ -20,6 +20,9 @@
+ #include "BSShader/TallGrassTriShape.h"
+ #include "BSShader/TallGrassTriStrips.h"
+ #include "BSShared/BSArchive.h"
++#ifdef VIBLIVION
++#include "BSShared/BSBound.h"
++#endif
+ #include "BSShared/BSCullingProcess.h"
+ #include "BSShared/BSStream.h"
+ #include "RHI/D3DXMath.h"
+@@ -434,6 +437,81 @@ void ShadowSceneNode::UpdateDynamicShadows(NiCullingProcess& arCuller)
+     (*pspCamera)->eCubeMapType = 0;
+     UInt16 usOldMode = (UInt16)BSShaderManager::usRenderMode;
+     BSShaderManager::SetRenderMode(5);
++#ifdef VIBLIVION
++    if (BSShaderManager::pTextureManager)
++    {
++        const UInt32 uiBaseRes = (UInt32)BSShaderManager::usShadowMapResolution;
++        const UInt32 uiCloseRes = BSTextureManager::GetCloseActorShadowResolution();
++        const bool bAllowClose = BSShaderManager::GetShadows() && (uiCloseRes > uiBaseRes);
++        const NiCamera* pCam = arCuller.GetCamera() ? arCuller.GetCamera() : (const NiCamera*)(NiCamera*)g_spShadowSceneCamera;
++        ShadowSceneLight* apCloseWinners[2] = {0, 0};
++        float afCloseScore[2] = {1e30f, 1e30f};
++        if (bAllowClose && pCam && lShadowLightList.m_uiCount)
++        {
++            const NiPoint3 kEyePos = pCam->GetWorldTranslate();
++            NiTListIterator kScan = lShadowLightList.GetHeadPos();
++            while (kScan)
++            {
++                ShadowSceneLight* pCand = lShadowLightList.GetNext(kScan);
++                if (!pCand || !pCand->GetLight() || (pCand->GetLight()->m_uFlags & 1) || pCand->usFrustumCull == 0xFF)
++                    continue;
++                if (!pCand->bCastShadow || pCand->bCubeShadowMap || pCand->bShadowSpotlight
++                    || pCand->fShadowLODDimmerTarget <= 0.05f || !pCand->spShadowScene)
++                    continue;
++                NiAVObject* pRoot = (NiAVObject*)(NiRefObject*)pCand->spShadowScene;
++                BSBound* pBound = (BSBound*)pRoot->GetExtraData(BSBound::pTag);
++                NiPoint3 kCenter = pBound ? (pRoot->GetWorldTranslate() + pBound->GetCenter()) : pRoot->GetWorldBound().m_kCenter;
++                const float fDist = (kCenter - kEyePos).Length();
++                const float fMaxDist = pCand->bUseCloseShadowMap ? 610.0f : 550.0f;
++                if (fDist <= fMaxDist)
++                {
++                    const float fScore = pCand->bUseCloseShadowMap ? (fDist - 35.0f) : fDist;
++                    if (fScore < afCloseScore[0])
++                    {
++                        apCloseWinners[1] = apCloseWinners[0];
++                        afCloseScore[1] = afCloseScore[0];
++                        apCloseWinners[0] = pCand;
++                        afCloseScore[0] = fScore;
++                    }
++                    else if (fScore < afCloseScore[1])
++                    {
++                        apCloseWinners[1] = pCand;
++                        afCloseScore[1] = fScore;
++                    }
++                }
++            }
++        }
++        const UInt32 uiCloseCount = (apCloseWinners[0] ? 1u : 0u) + (apCloseWinners[1] ? 1u : 0u);
++        if (lShadowLightList.m_uiCount)
++        {
++            NiTListIterator kPrep = lShadowLightList.GetHeadPos();
++            while (kPrep)
++            {
++                ShadowSceneLight* pLight = lShadowLightList.GetNext(kPrep);
++                if (!pLight)
++                    continue;
++                const bool bActive = pLight->GetLight() && !(pLight->GetLight()->m_uFlags & 1)
++                    && pLight->usFrustumCull != 0xFF
++                    && ((pLight->GetCastShadow() && BSShaderManager::GetShadows()) || pLight->bShadowSpotlight)
++                    && pLight->fShadowLODDimmerTarget > 0.05f;
++                const bool bWantClose = bActive && (pLight == apCloseWinners[0] || pLight == apCloseWinners[1]);
++                pLight->bWantCloseShadowMap = bWantClose;
++                if (!pLight->bCubeShadowMap && pLight->spDynamicShadowMap)
++                {
++                    const UInt32 uiWantW = bWantClose ? uiCloseRes : uiBaseRes;
++                    if (!bActive || pLight->spDynamicShadowMap->GetWidth() != uiWantW || pLight->bUseCloseShadowMap != bWantClose)
++                    {
++                        BSShaderManager::pTextureManager->ReturnFrustumShadowTexture(pLight->spDynamicShadowMap);
++                        pLight->spDynamicShadowMap = 0;
++                        pLight->bUseCloseShadowMap = false;
++                    }
++                }
++            }
++        }
++        BSShaderManager::pTextureManager->SetCloseFrustumShadowTextureCount(
++            BSShaderManager::pRenderer, uiCloseCount, uiCloseCount ? uiCloseRes : 0);
++    }
++#endif
+     if (lShadowLightList.m_uiCount)
+     {
+         NiTListIterator kPos = lShadowLightList.GetHeadPos();
+@@ -1196,6 +1274,10 @@ void ShadowSceneNode::ReleaseAllShadowMaps()
+         {
+             BSShaderManager::pTextureManager->ReturnFrustumShadowTexture(pscenelight->spDynamicShadowMap);
+             pscenelight->spDynamicShadowMap = 0;
++#ifdef VIBLIVION
++            pscenelight->bWantCloseShadowMap = false;
++            pscenelight->bUseCloseShadowMap = false;
++#endif
+         }
+     }
+     BSShaderManager::pTextureManager->ClearShadowDepthBuffer();

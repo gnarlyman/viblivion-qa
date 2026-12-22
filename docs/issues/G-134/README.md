@@ -1,7 +1,7 @@
 # G-134: under #115, rain, clouds and sky update only on 60 Hz ticks
 
 - **Domain:** Game Issue (`viblivion`) / Rendering / Sky and precipitation. Introduced by #115 `f896df4`; inherited by fork #16 `10386f2`. `main` `04cedf5` and #113 are not affected.
-- **Status:** CONFIRMED. Fix proposed on the fork: branch `fix/g134-sky-per-frame-pr115` `6cd2c29` (base `codex/physics-fixed60-interp`), QA build 182, fork PR [gnarlyman/viblivion#18](https://github.com/gnarlyman/viblivion/pull/18).
+- **Status** — **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`8d0775e`). [fork #18](https://github.com/gnarlyman/viblivion/pull/18) closed. Rain and clouds stepped at 60 Hz. Identical frame pairs at 240 FPS fell from 4/7 to 0/7 on build 270.
 - **Player-visible:** yes, above 60 FPS. Rain streaks freeze on every second frame at 120 FPS and on three frames of four at 240 FPS, so the rain moves in 60 Hz steps while the rest of the view moves smoothly. Storm clouds step the same way. The effect is the same kind of high-FPS judder #115 removes for actors and the camera.
 
 ## Cause
@@ -42,7 +42,8 @@ The per-frame sky change on the fix matches `main`'s pattern: at 120 FPS the sma
 - **Branch:** `gnarlyman/viblivion` `fix/g134-sky-per-frame-pr115`, commit `6cd2c29`, on `codex/physics-fixed60-interp` `f896df4`. One file: `src/Oblivion/Misc/Main.cpp`, +95 lines, all under `#ifdef VIBLIVION`.
 - **Approach:** `Sky::Update` and all weather state stay on the tick. `Main::OnIdle` records how far the rain timer and the two cloud scrolls moved per tick. `Main::DrawWorld` (main draw only) leads them by `per-tick step × bhkWorld::fInterpAlpha`, which is the clock time banked since the last tick, and restores the simulation values when the draw ends. The simulation never reads the led values. For a constant-rate clock this draws exactly the value `main` draws on that frame.
 - **60 FPS:** a frame drawn right on a tick has alpha 0 and is drawn exactly as before.
-- **QA build 182** = `main` `04cedf5` + fix branch (local merge `05ca8bf`, same shape as 163 = `a48b958`). That merge is kept on the local branch `qa/g134-build-main` in `..iblivion`, which is not pushed.
+- **QA build 182** = `main` `04cedf5` + fix branch (local merge `05ca8bf`, same shape as 163 = `a48b958`). That merge is kept on the local branch `qa/g134-build-main` in `..
+iblivion`, which is not pushed.
 - **Fork PR:** [gnarlyman/viblivion#18](https://github.com/gnarlyman/viblivion/pull/18), base `codex/physics-fixed60-interp`.
 
 ## Verification

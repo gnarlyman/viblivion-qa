@@ -1,0 +1,284 @@
+{
+  "slice_id": "AU-1C-2b",
+  "audit_unit_id": "AU-1C-2-1",
+  "leads": [
+    {
+      "lead_id": "L-w7-1c2b-01",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "15546-15606",
+      "symbol": "Actor::PlaceHorseAtMarker",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Both continue statements (lines 15598 and 15603) inside the do-while door walk skip plist = plist->m_pkNext (line 15605), causing PlaceHorseAtMarker to re-process the same door instead of advancing and risking an infinite loop if bNextDoor falls through. Lines 15546-15548 and 15560-15563 also dereference ptel, GetLinkedDoor(), pCurrentHorseMarker, and phorseTel without null checks, and lines 15580/15593 pass possibly-null ptelcell to tes->IsCellLoaded.",
+      "drill_down_questions": [
+        "Can FillReferenceListFromLowPathTargets return a door missing DoorTeleportData or a null linked door?",
+        "When pActor == pPlayer and pPlayer->pLastRiddenHorse becomes null before the bNextDoor branch, does the loop hang permanently on that door node?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-02",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "14467-14474",
+      "symbol": "Actor::Kill",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Sibling to G-156 / fork#41 (which only patched Actor::Resurrect): after EndInterruptPackage() (which does nothing if pCurrentPackage is not an interrupt package), Actor::Kill deletes pCurrentProcess->pCurrentPackage whenever GetIsCreated() is true (lines 14470-14471) without checking or clearing a shared m_Extra.GetPackageExtra(). This leaves ExtraPackage pointing to freed memory for a subsequent ExtraDataList::GetSaveSize/SaveGame or package restore.",
+      "drill_down_questions": [
+        "Can a non-interrupt created package be aliased simultaneously by pCurrentProcess->pCurrentPackage and ExtraPackage when Actor::Kill runs?",
+        "Does any caller of SetPackageExtra store a created package pointer before Kill executes?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-03",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "10525-10554",
+      "symbol": "Actor::Resurrect",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT",
+      "ripple_ref": "RIP-235",
+      "summary": "On the abGetupResurect branch (lines 10525-10536), GetCharController()->SetPosition(...) (line 10532) and pCurrentProcess->SetCharController(0) (line 10533) dereference nullable pointers without checking (if (pCurrentProcess) is checked two lines later at 10535), even though Actor::Kill detaches the char controller on death. Separately, lines 10549-10552 delete pCurrentProcess before clearing a shared created ExtraPackage (covered by fork#41 / G-156).",
+      "drill_down_questions": [
+        "Can resurrect 1 (abGetupResurect=true) be invoked on a dead NPC or creature whose bhkCharacterController was already detached by Actor::Kill?",
+        "Does fork#41 address only the ExtraPackage UAF or also the unchecked GetCharController()/pCurrentProcess dereferences?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-04",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "11908-11923",
+      "symbol": "Actor::RemoveWornItem",
+      "rule_id": "PB-009",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-179",
+      "summary": "Actor::RemoveWornItem forwards unclamped SInt32 aiNumber directly into InventoryChanges::RemoveWorn (line 11922), exposing the S-86 sink where SInt16 count wrap empties pCurrent and deletes pExtra without unlinking it from pExtraObjectList.",
+      "drill_down_questions": [
+        "Which callers (script unequip, Disarm, AI equip replacement, OBSE) pass negative or > 32767 aiNumber into Actor::RemoveWornItem?",
+        "Does clamping aiNumber in Actor::RemoveWornItem suffice or must InventoryChanges::RemoveWorn unlink pExtra before delete?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-05",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "9381-9412",
+      "symbol": "Actor::AddDeathItems",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "ContainerObject* pcont = tempcont.objectList.m_item is cached once before the loop (line 9382) and never updated to pList->GetItem() inside the loop (lines 9383-9413), so every death item reuses item #0's pObj script check and i_count. In addition, the loop at line 9398 casts signed pcont->i_count to UInt32 (wrapping negatives to ~4.29B iterations) and allocates new ExtraDataList per iteration (line 9400), leaking all but the final pointer passed to AddObjecttoContainer.",
+      "drill_down_questions": [
+        "Can TESLevItem::CalculateCurrentFormList produce negative i_count or multiple distinct items where item #0 is scripted and later items are not (or vice versa)?",
+        "Does AddObjecttoContainer take ownership of pExtra, and should pExtra allocation + AddObjecttoContainer both be inside the loop?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-06",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "14651-14664",
+      "symbol": "Actor::SpeakSoundFunction",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Unbounded strcpy(wavFileName, apSoundFile) into fixed char wavFileName[512] (line 14663) overflows the stack (/GS 0xC0000409) on mod voice paths >= 512 bytes. Additionally, BSStringT<char> tempstring(apSoundFile) (line 14655) and pCurrentProcess->GetLipAnim() (line 14656) run before the if (!apSoundFile) guard at line 14658 and without null-checking pCurrentProcess.",
+      "drill_down_questions": [
+        "What is the maximum apSoundFile path length reachable from TESTopicInfo/dialogue lookup or OBSE speech commands?",
+        "Can SpeakSoundFunction be called on an actor whose pCurrentProcess is null or with apSoundFile == nullptr?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-07",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "14308-14310",
+      "symbol": "Actor::Kill",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Knocking down an essential actor executes unbounded sprintf(acBuffer, \"%s %s\", GetFullName(), sEssentialCharacterDown.uValue.str) into a fixed 200-byte stack buffer (char acBuffer[200]), causing a /GS stack buffer overflow (0xC0000409) when the actor's full name plus GMST string reaches >= 200 bytes.",
+      "drill_down_questions": [
+        "Can a modded NPC FULL name (or localized sEssentialCharacterDown) exceed 199 bytes in-game and trigger /GS termination on essential knockdown?",
+        "Does Actor::Kill also run this path on pPlayer if essential or only NPCs?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-08",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "14135-14165",
+      "symbol": "PrintActorInfo",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Invoked via console debug mode sdt 9 (Main.cpp:1957), PrintActorInfo runs unbounded sprintf(acBuffer, \"ACTOR INFO: %s\", apActor->GetFullName()) into a fixed 200-byte stack buffer (line 14151), overflowing the stack on actor names >= 188 bytes. Distinct function and console entry point from G-174 / S-51 (Main::DisplayDebugText sdt 0/1).",
+      "drill_down_questions": [
+        "Confirm sdt 9 + tdt reproduces 0xC0000409 with a >= 188-byte NPC FULL name (distinct from G-174's cell-name path).",
+        "Can ActorValue::GetActorValueName or inventory %.20s lines also exceed 200 bytes?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-09",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "13287-13434",
+      "symbol": "Actor::ProcessTracking",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "ProcessTracking unconditionally chains GetObjectByName for 'Bip01 NonAccum', 'Bip01 Spine2', and 'Bip01 Head' (lines 13287-13289), calls pbip01Node->GetParent()->GetParent()->UpdateWorldData() (line 13423), and casts pspine2Node->GetParent() to BSBipNode* for ApplyRotationToWholeSpine (line 13434) without null/type checks. It also dereferences GetBiped()->GetParentBone(BIPED_BONE_HEAD) and GetAnimation()->GetGroup(AGS_RIGHT_ARM) (lines 13396-13398) without checking GetAnimation() or Get3D().",
+      "drill_down_questions": [
+        "Can any vanilla or modded creature/NPC skeleton with a HighProcess reach ProcessTracking without Bip01 NonAccum/Spine2/Head or with shallower parent depth?",
+        "Is GetDistanceFromReference(phighProcess->GetCurrentHeadTrackTarget(), false) at line 13355 safe when target is null (checked internally)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-10",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "14941-15091",
+      "symbol": "Actor::PickAnimations",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Three unchecked null dereferences occur during bow/weapon animation transitions: (1) pCurrentProcess->GetCurrentAmmo(true)->pContainerObj (line 14941) has no null check on GetCurrentAmmo(true); (2) pbow is initialized to 0 (line 15008) and only assigned if pweapon->pContainerObj is WEAP_ID, yet line 15039 calls pbow->GetAttackDamage() unconditionally; (3) pweapon (lines 15077-15080) can remain null before switch ((SInt8)pweapon->GetWeaponType()) at line 15091 if GetCurrentWeapon(true) holds a non-WEAP_ID or null pContainerObj.",
+      "drill_down_questions": [
+        "Can the player or an NPC unequip/deplete arrows (e.g., via script RemoveItem or disarm) between ANIM_ACTION_ATTACK_BOW and AGA_STOP so line 14941 crashes?",
+        "Can GetCurrentWeapon(true)->pContainerObj ever be null or non-WEAP_ID when entering lines 15039 or 15091?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-11",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "9787-9843",
+      "symbol": "Actor::DropAddOnObjects",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "On actor death drop, DropAddOnObjects dereferences pCurrentProcess (line 9789), shield bone pnode (lines 9792-9795), torch bone pnode (lines 9816-9819), pinventory = m_Extra.GetContainerChanges(), and pchange->GetExtraDataList()->m_item (lines 9798, 9812, 9820, 9843) without null checks, unlike the weapon branch which checks if (pnode) at line 9838.",
+      "drill_down_questions": [
+        "Can an NPC/creature wearing a shield, torch, or weapon die with a missing shield/torch bone or null GetBiped(), or with GetWornItem returning null or an empty pExtraObjectList?",
+        "Are all callers of DropAddOnObjects guaranteed to have non-null pCurrentProcess and ContainerChanges?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-12",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "9249-9280",
+      "symbol": "Actor::MoveActorAndFollowers",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "When advancing to followers after moving this, lines 9279-9280 dereference pfollow->pActorlist->m_item and pfollow->pActorlist->m_pkNext without checking pfollow->pActorlist != nullptr. Earlier in the loop (lines 9249-9265), pactor->pCurrentProcess, GetCurrentFurniture(), GetAnimation(), and GetFurnitureMarker() are also dereferenced without null checks.",
+      "drill_down_questions": [
+        "Can ExtraFollower ever exist on an actor with pActorlist == nullptr (e.g., after save/load or follower removal)?",
+        "Can a follower in the list be in a null/low process without GetAnimation() or lose its furniture reference before MoveActorAndFollowers runs?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-13",
+      "file": "src/Oblivion/AI/Actor.h",
+      "lines": "1556-1556",
+      "symbol": "Actor::pAddMovementBlocked",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::pAddMovementBlocked is a raw TESObjectREFR* member (Actor.h:1556) persisted across .ess saves as a FormID, yet ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3474-3611) never scrubs pactor->pAddMovementBlocked when the blocking reference is deleted or evicted. A dangling pointer remains until Revert/LoadGame or SaveGame dereferences pAddMovementBlocked->GetFormID().",
+      "drill_down_questions": [
+        "Where is pAddMovementBlocked written and read in Actor.cpp:1-8250 (e.g., InitiateMovementBlockedPackage / SaveGame / FinishInitLoadGame), and is it ever cleared outside Actor ctor/Revert?",
+        "Can a dynamic 0xFFxxxxxx blocker ref be destroyed while still stored in an NPC's pAddMovementBlocked slot, then trigger UAF on save or load?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-14",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "10197-10250",
+      "symbol": "Actor::FindASpellToUse",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "FindASpellToUse calls pspell->GetCostliestEffect((MagicSystem::Range)3, false) (line 10197) and unconditionally dereferences peffectitem and peffectitem->GetEffectSetting() in every switch (eSpellType) branch (lines 10205, 10209, 10213, 10217, 10221, 10225, 10229, 10233, 10249) without checking for null.",
+      "drill_down_questions": [
+        "Can an actor carry a spell with zero effect items or an effect whose GetEffectSetting() is null (e.g., modded/corrupted spell) that passes Actor_CanCastSpell/CheckCast?",
+        "Also verify whether pleveledSpells returned by pCurrentProcess->GetLeveledSpells(this, false) at line 10179 is leaked on every call."
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2b-15",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "11032-11076",
+      "symbol": "Actor::~Actor",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "OVERLAPS_OPEN_PR(fork#43)_STILL_PRESENT",
+      "ripple_ref": "RIP-068",
+      "summary": "RIP-068 notes CancelLipFile(this) (line 11052) and all other destructor cleanup are gated by if (!GetTemporary()) (line 11034); per FP-010, GetTemporary() tests FORM_Temporary (0x4000) rather than 0xFFxxxxxx refs, and the sole src/ caller found setting it on an Actor is PathBuilder::CreateLocalActorCopy (PathBuilder.cpp:374). For non-temporary actors, ~Actor also omits ArrowProjectile::ClearShooter(this) (fork#43 / G-162) and skips CleanUpOtherMobileObjects/CheckSummonedActor when GetClearingData() is true.",
+      "drill_down_questions": [
+        "Can PathBuilder::CreateLocalActorCopy (or any OBSE/script path) ever enqueue a LipTask or insert a FORM_Temporary Actor into process/combat/spectator lists before destruction?",
+        "Verify if any non-temporary 0xFFxxxxxx Actor destruction skips cleanup during cell unload vs full clear (GetClearingData())."
+      ]
+    }
+  ]
+}

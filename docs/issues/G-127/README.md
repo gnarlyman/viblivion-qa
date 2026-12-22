@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | `G-127` |
 | **Domain** | Game Issue (`viblivion`): Rendering / animation cadence (#115 fixed-step simulation) |
-| **Status** | **FORK PR OPEN (see Fix below), minor: verified on #115 `f896df4` (b163) at 240 FPS; not on `main` `04cedf5` (b164)** |
+| **Status** | **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`ea6d9bc`). [fork #27](https://github.com/gnarlyman/viblivion/pull/27) closed. Fire particles moved only on simulation ticks. Identical frame pairs at 240 FPS fell from 4/15 to 0/15 on build 270. |
 | **Related** | [`new-coke/viblivion#115`](https://github.com/new-coke/viblivion/pull/115) (read only), [`G-118`](../G-118/README.md) |
 
 ## Finding

@@ -1,0 +1,10 @@
+@repro S-61 RetrieveSaveGameData negative iLevelLength strncpy stack smash
+@fps 60
+@keep
+coc TestingHall
+@wait 0.5s
+save "Save 1 - A, B,Playing Time"
+@wait 0.5s
+@tap esc
+@wait 1.0s
+@echo Done: S-61 created save and tapped esc.

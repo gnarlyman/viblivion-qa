@@ -5,7 +5,7 @@
 | **ID** | `G-112` |
 | **Domain** | Game Issue (candidate) / Rendering & Lighting (Interior `ExtraEmittance` Day/Night Update + `HDR+Bloom` Glow) |
 | **Category / Title** | Skingrad Mages Guild Upstairs Circular Stained-Glass Window & Window Alcoves Glow Blazing Daylight Yellow at Midnight (`GameHour = 0.9535`) |
-| **Status** | **ROOT-CAUSED VIA [`G-113`](../G-113/README.md) — Static Golden Window Glow/Lights in `Oblivion.esm` (`XEMI=0`, Bright Yellow at Midnight on Retail Too) + Nuclear White Washout from Unintended `HDR + Bloom` (`fAlphaAddInterior=0.50`)** |
+| **Status** | **Open** [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (`26d9fd5`). Skingrad Mages Guild has a golden glow in Retail too. Correcting stacked Bloom raised visual similarity from 58.9% to 94.3%. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

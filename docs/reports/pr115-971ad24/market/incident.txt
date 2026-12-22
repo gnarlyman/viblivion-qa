@@ -1,0 +1,12 @@
+@repro In-place frame time check
+; Use only when interpolation is already enabled. Do not move the camera.
+; No teleport, save, reload, or frame-rate change. The original setting is restored.
+@keep
+@echo A - original settings
+@wait 6s
+@echo B - interpolation disabled
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 0
+@wait 6s
+@echo C - interpolation enabled
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 1
+@wait 6s

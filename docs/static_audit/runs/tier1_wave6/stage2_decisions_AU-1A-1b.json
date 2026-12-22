@@ -1,0 +1,27 @@
+{
+  "cluster_id": "au1a1b",
+  "audit_unit_id": "AU-1A-1b",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1A-1b-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectCELL.cpp:5125-5128 \u2014 TESObjectCELL::AddReference(TESObjectREFR* apRef) immediately guards `if (!apRef || !apRef->GetObjectReference()) return;` on its first executable line, so passing nullptr from TESSaveLoadGame::CreateReferenceFromFile at src/TESShared/TESSaveLoadGame.cpp:6518 is a safe no-op."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1a1b-01",
+    "PKT-au1a1b-02",
+    "PKT-au1a1b-03",
+    "PKT-au1a1b-04",
+    "PKT-au1a1b-05",
+    "PKT-au1a1b-06",
+    "PKT-au1a1b-07",
+    "PKT-au1a1b-08",
+    "PKT-au1a1b-09",
+    "PKT-au1a1b-10",
+    "PKT-au1a1b-11"
+  ]
+}

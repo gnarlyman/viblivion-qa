@@ -1,0 +1,43 @@
+@repro Which door activates after a turn
+@fps 240
+@view first
+player.SetAngle X 0
+player.SetAngle Z 0
+@let x = player.GetPos X
+@let y = player.GetPos Y
+@let z = player.GetPos Z + 74
+@let eastX = player.GetPos X + 100
+@let northY = player.GetPos Y + 100
+@ref north = player.PlaceAtMe 000853C5 1 100 0
+$north.SetAngle Z 0
+$north.SetPos X $x
+$north.SetPos Y $northY
+$north.SetPos Z $z
+@ref east = player.PlaceAtMe 000853C5 1 100 0
+$east.SetAngle Z 90
+$east.SetPos X $eastX
+$east.SetPos Y $y
+$east.SetPos Z $z
+@wait 1s
+@expect $east.GetPos X - $x == 100 +- 1
+@expect $north.GetPos Y - $y == 100 +- 1
+@expect $north.GetOpenState == 3
+@expect $east.GetOpenState == 3
+@print player.GetAngle Z
+@screenshot north
+@wait 282f
+@screenshot turn
+@screenshot turn2
+@screenshot turn3
+@wait 190f
+@print player.GetAngle Z
+@print $north.GetOpenState
+@print $east.GetOpenState
+@screenshot after
+@wait 2s
+@print $north.GetOpenState
+@print $east.GetOpenState
+@expect $north.GetOpenState == 3
+@expect $east.GetOpenState == 1
+@screenshot end
+@expect player.GetAngle Z == 0 +- 0.1

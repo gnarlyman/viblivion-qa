@@ -1,0 +1,22 @@
+@repro S-26 v2 ExpressionEvaluator::Evaluate NULL deref via GetArrayVariable returning non-zero non-array double
+; GetArrayVariable returns var->fValue directly with kRetnType_Array; any non-zero var not in g_ArrayMap
+; hits ExpressionEvaluator.cpp:794 Error("A command returned an invalid array"), leaves curToken == NULL,
+; and dereferences curToken->Type() at ExpressionEvaluator.cpp:812 -> 0xC0000005.
+@fps 60
+@keep
+@wait 0.5s
+ShowQuestVars CharacterGen
+ShowQuestVars Tutorials
+@echo Testing S-26 v2: GetArrayVariable on quest vars (expect 0xC0000005 at ExpressionEvaluator.cpp:812)
+eval GetArrayVariable "state" CharacterGen
+eval GetArrayVariable "stage" CharacterGen
+eval GetArrayVariable "done" CharacterGen
+eval GetArrayVariable "doOnce" CharacterGen
+eval GetArrayVariable "timer" CharacterGen
+eval GetArrayVariable "step" CharacterGen
+eval GetArrayVariable "playerRace" CharacterGen
+eval GetArrayVariable "inTutorial" Tutorials
+eval GetArrayVariable "done" Tutorials
+eval GetArrayVariable "state" Tutorials
+@wait 1s
+@echo Done: S-26 v2 did not crash.

@@ -1,0 +1,14 @@
+@repro S-49 Main::DrawWorld (srp) creates/destroys Win32 NiTreeCtrl on RenderThread and races ssg
+@fps 60
+@keep
+coc TestingHall
+@wait 0.5s
+ssg
+@wait 0.2s
+srp
+@wait 0.2s
+ssg
+@wait 0.2s
+srp
+@wait 1s
+@echo Done: S-49 attempt 1 did not crash.

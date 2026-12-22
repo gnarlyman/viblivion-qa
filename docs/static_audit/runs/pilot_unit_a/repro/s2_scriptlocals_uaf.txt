@@ -1,0 +1,32 @@
+@repro S-2 ExtraDataList::AddExtraCopy EXTRA_SCRIPT aliases ScriptLocals* (Attempt 2)
+; Spawn scripted item MS27LindaiAyleidCrown05 (000BE5DA, script has 97 locals) in world,
+; pick it up (attaches ExtraScript + ScriptLocals* on ExtraDataList), call OBSE GetInvRefsForItem
+; (InventoryReference::SetData -> CopyList -> AddExtraCopy(EXTRA_SCRIPT) aliases ScriptLocals* across 3 owners!),
+; then also additem/equip/remove and save under --guard-heap 1.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@ref crown = player.PlaceAtMe 000BE5DA 1 60 0
+@wait 1s
+prid $crown
+Activate player
+@wait 1s
+@print player.GetItemCount 000BE5DA
+player.GetInvRefsForItem 000BE5DA
+@wait 0.5s
+player.additem 000BE5DA 1
+@wait 0.5s
+player.equipitem 000BE5DA
+@wait 1s
+player.unequipitem 000BE5DA
+@wait 0.5s
+player.removeitem 000BE5DA 1
+@wait 0.5s
+save s2_uaf_attempt2
+@wait 0.5s
+player.removeitem 000BE5DA 1
+@wait 0.5s
+save s2_uaf_attempt2_b
+@wait 0.5s
+@echo Done: S-2 attempt 2 did not crash.

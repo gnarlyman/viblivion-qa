@@ -1,0 +1,42 @@
+@repro G-156 Uuras ram respawn frees shared ExtraPackage
+; Standalone Oblivion64.exe repro (from any loaded save, no external tools or session save).
+; Disables AI (tai) right before the respawn moveto so the ram's dangling ExtraPackage stays intact
+; into save g156_repro_0 (ExtraDataList::GetSaveSize).
+;
+; Verified results (from default weye.ess):
+;   - Base main 337 (515fed2, --guard-heap 0, V#13694): CRASH (0xC0000005 AV) on save g156_repro_0.
+;   - Base main 337 (515fed2, --guard-heap 0, V#13701): exit 0 (default LFH reuse luck).
+;   - Base main 337 (515fed2, --guard-heap 1, V#13702): CRASH at frame 770 (dump Oblivion64.exe.25320.dmp).
+;   - Fix PR #41 344 (3883442, --guard-heap 0, V#13697): PASS (exit 0).
+;   - Fix PR #41 344 (3883442, --guard-heap 1, V#13699): PASS (exit 0).
+@fps 60
+@keep
+set gamehour to 7.9
+coc SkingradWestWealdInn
+@wait load
+set gamehour to 9.5
+@wait 2s
+prid 00028E83
+@print GetIsCurrentPackage 00029331
+evp
+@wait 2s
+prid 00028E83
+evp
+@wait 2s
+player.moveto 000294A7
+@wait load
+@wait 1s
+coc SkingradWestWealdInn
+@wait load
+@wait 1s
+setgs iHoursToRespawnCell 1
+set gamehour to 11
+@wait 1s
+tai
+player.moveto 000294A7
+save g156_repro_0
+@wait 1s
+save g156_repro_1
+@wait 1s
+tai
+@echo Done: if you reached this line without crashing, the respawn did not leave a dangling ExtraPackage.

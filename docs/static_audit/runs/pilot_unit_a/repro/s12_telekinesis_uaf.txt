@@ -1,0 +1,51 @@
+@repro S-12 TelekinesisEffect::pRef raw TESObjectREFR* UAF in SaveGame (Attempt 2)
+; Back-to-back on the SAME frame (no @wait between Activate player and save/pcb) so TelekinesisEffect::Update
+; never gets a frame to run Dispel(false) before SaveGame:131 reads freed pRef->GetFormID().
+@fps 60
+@keep
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+prid 00185fe1
+disable
+player.SetAV Health 500
+player.ResetHealth
+player.SetAV Fatigue 500
+player.SetAV Magicka 5000
+player.SetAV Mysticism 100
+player.AddSpell 000340BF
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 55
+player.SelectPlayerSpell 000340BF
+@ref cuir = player.PlaceAtMe 0001C6D1 1 75 0
+prid $cuir
+SetPos X 6125
+SetPos Y 63424
+SetPos Z 1060
+@wait 0.8s
+@tap cast
+@wait 0.9s
+player.SetAngle X 35
+@wait 80ms
+player.SetAngle X 15
+@wait 80ms
+player.SetAngle X -5
+@wait 0.2s
+@print $cuir.GetPos Z
+prid $cuir
+Activate player
+save s12_uaf_sameframe
+coc TestingHall
+@wait load
+pcb
+save s12_uaf_pcb
+@wait 0.5s
+@echo Done: S-12 attempt 2 did not crash.

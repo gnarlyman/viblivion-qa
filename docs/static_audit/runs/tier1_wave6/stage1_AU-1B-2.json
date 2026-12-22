@@ -1,0 +1,244 @@
+{
+  "audit_unit_id": "AU-1B-2",
+  "scanned_files": [
+    "src/TESShared/TESObjectREFR.h",
+    "src/TESShared/TESObjectREFR.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 1,
+    "FP-002": 0,
+    "FP-003": 12,
+    "FP-004": 4,
+    "FP-005": 1,
+    "FP-006": 4,
+    "FP-007": 0,
+    "FP-008": 1,
+    "FP-009": 0,
+    "FP-010": 1,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1B-2-L01",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "938-941,5139",
+      "symbol": "TESObjectREFR::SetExtra / TESObjectREFR::Copy",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-005: TESObjectREFR::Copy (5139) and TESObjectREFR::SetExtra (940) call ExtraDataList::CopyList, which shallow-copies ExtraScript::pScriptVars (ScriptLocals*) verbatim; ExtraScript::~ExtraScript unconditionally deletes pScriptVars, causing double-free/UAF across both references.",
+      "suspected_mechanism": "ExtraDataList::IsCopyableExtra (ExtraDataList.cpp:4820) returns true by default for EXTRA_SCRIPT. ExtraDataList::CopyList (ExtraDataList.cpp:1442) invokes AddExtraCopy (ExtraDataList.cpp:1300-1305), which calls SetScript(pScript) and SetScriptLocals(pScriptVars) without calling CloneLocals(). Unlike InventoryChanges.cpp:2375-2382 (the sole caller of SetExtra, which immediately clears SetScriptLocals(0)), TESObjectREFR::Copy (reached via TESForm::CreateDuplicateForm at TESForm.cpp:1523 and direct Copy callers) leaves both references owning the identical ScriptLocals* pointer; TESObjectREFR::CreateDuplicateForm (4485-4510) strips teleport/enable/marker/merchant/horse extras before duplicating but omits EXTRA_SCRIPT. When either ref runs ClearData() or ~TESObjectREFR(), ExtraScript::~ExtraScript (ExtraDataObjects.cpp:722-725) frees pScriptVars, leaving the sibling ref with a dangling pointer and triggering double-free on teardown.",
+      "needed_hops_for_stage2": [
+        "Verify all callers of TESObjectREFR::Copy, TESObjectREFR::SetExtra, and ExtraDataList::CopyList / DuplicateExtraListForContainer across var/audit_tree (confirming whether any caller omits CloneLocals/SetScriptLocals(0) or copies non-empty EXTRA_SCRIPT).",
+        "Confirm ScriptLocals ownership/refcounting rules and whether any other copyable extra in ExtraDataList::AddExtraCopy (ExtraDataList.cpp:1234-1438) shallow-aliases heap pointers freed in its destructor.",
+        "Confirm whether S-2 already covers ExtraDataList::AddExtraCopy's ScriptLocals aliasing or strictly DuplicateExtraListForContainer null checks."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L02",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "5024-5040,5139",
+      "symbol": "TESObjectREFR::PostDuplicateProcess / TESObjectREFR::Copy",
+      "impact": "UAF_CRASH",
+      "summary": "Copy and PostDuplicateProcess assign ExtraEnableStateParent::pParent without registering the reference in the parent's ExtraEnableStateChildren list, so ~TESObjectREFR fails to scrub the back-pointer on parent destruction.",
+      "suspected_mechanism": "ExtraDataList::SetEnableStateParent (ExtraDataList.cpp:5478-5496) only stores apParent in the child's ExtraEnableStateParent node and never appends the child to apParent's ExtraEnableStateChildren list. Both TESObjectREFR::PostDuplicateProcess (5024-5040) and TESObjectREFR::Copy (5139 via AddExtraCopy at ExtraDataList.cpp:1409-1412) populate pParent without calling AddEnableStateChild on the parent. When the parent is later destroyed, ~TESObjectREFR (3219-3225) only clears pParent on entries in its ExtraEnableStateChildren list, leaving the duplicated/copied ref with a dangling raw TESObjectREFR* dereferenced during InitLoadGame (2905-2913), InitItem (5207-5215), and CheckEnableParentLoop (5933-5959).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of SetEnableStateParent across var/audit_tree to verify whether callers separately call AddEnableStateChild on the parent.",
+        "Verify whether ExtraEnableStateParent::pParent is cleared in any other teardown/eviction sink (UnLoadAllTempData, ClearData, pcb)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L03",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "2673-2700,4578-4598,4616-4628",
+      "symbol": "TESObjectREFR::GetSaveSize / TESObjectREFR::GetHavokDataSaveSize",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "TESObjectREFR::GetSaveSize and GetHavokDataSaveSize accumulate dynamic record sizes in UInt16 and return UInt16, wrapping modulo 65,536 for large containers/references and causing undersized save-buffer allocation and heap overflow.",
+      "suspected_mechanism": "TESObjectREFR::GetSaveSize (4578-4598) sums TESForm::GetSaveSize, InventoryChanges::GetSaveSize, ExtraDataList::GetSaveSize, GetAttachedAnimationSaveSize, and GetHavokDataSaveSize into a 16-bit UInt16. TESSaveLoadGame::UnloadForm (TESSaveLoadGame.cpp:5873-5875) assigns this directly to UInt16 bufferHeader.iSize before calling CreateBuffer(isize). Under heavy modded inventories or large extra-data lists exceeding 65,535 bytes, isize wraps modulo 65,536, producing a tiny slab allocation that SaveGame subsequently overflows and corrupting .ess framing. GetHavokDataSaveSize (2673-2700) similarly wraps UInt16 uiBase and isize.",
+      "needed_hops_for_stage2": [
+        "Inspect InventoryChanges::GetSaveSize, ExtraDataList::GetSaveSize, and TESSaveLoadGame::SaveForm / UnloadForm / CreateBuffer callers to confirm whether any >64 KB clamp or overflow check exists before SaveGame writes into the buffer.",
+        "Check LoadForm / LoadGame buffer sizing on reload for records exceeding 65,535 bytes."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L04",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "7425,7736",
+      "symbol": "TESObjectREFR::LoadHavokData / TESObjectREFR::LoadHavokDataPreVersion81",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "On Havok bone-count mismatch, LoadHavokData advances the save buffer by (aiSaveSize - 3) and LoadHavokDataPreVersion81 by ((UInt16)aiSaveSize - 2) without bounds guards, wrapping underflowed lengths to ~4 GB in AdvanceBuffer(UInt32).",
+      "suspected_mechanism": "In LoadHavokData (7425), after reading 1+2 header bytes, a mismatch executes pSaveLoadGame->AdvanceBuffer(aiSaveSize - 3). In LoadHavokDataPreVersion81 (7736), a mismatch executes pSaveLoadGame->AdvanceBuffer((UInt16)aiSaveSize - 2). TESSaveLoadGame::AdvanceBuffer(UInt32) (TESSaveLoadGame.cpp:2053-2056) performs raw m_pBuffer = (UInt8*)m_pBuffer + aiSize with zero bounds check. A truncated or malformed save record with aiSaveSize < 3 (or < 2) promotes the subtraction to negative signed int, which converts to 0xFFFFFFFD..0xFFFFFFFF and jumps m_pBuffer ~4 GB out of bounds, faulting on subsequent save reads.",
+      "needed_hops_for_stage2": [
+        "Verify whether QueueHavokDataLoad or callers of LoadHavokData validate aiSaveSize >= 3 (and >= 2 for pre-v81) before dispatch.",
+        "Check sibling AdvanceBuffer(size - N) calls across TESSaveLoadGame.cpp for the same unsigned underflow pattern."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L05",
+      "rule_id": "PB-NOVEL",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "4048-4062,6155-6168",
+      "symbol": "TESObjectREFR::AddFlames / TESObjectREFR::RemoveFlames",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-087: AddFlames and RemoveFlames pass signed char pname[9] to isdigit/isalpha/tolower, C-cast GetFormByNumericID to TESObjectSTAT* without checking STAT_ID, and AddFlames calls strncmp on unchecked GetName() plus DetachChildAt(n) on the child node with the parent's loop index.",
+      "suspected_mechanism": "In both RemoveFlames (4049-4058) and AddFlames (6156-6166), a FlameNode NIF node name byte pname[9] >= 0x80 sign-extends to a negative int passed to CRT isdigit/isalpha/tolower (UB / invalid-parameter assert / _pctype OOB read). The returned TESForm* from GetFormByNumericID(...) is C-cast directly to TESObjectSTAT* (and TESObject* in RemoveFlames:4058) without checking GetFormType() == STAT_ID, causing type-confusion reads of cModel / Clone3D / UnClone3D if a non-STAT form occupies that ID. Additionally, AddFlames (6162-6164) passes unchecked pobj->GetName() to strncmp and invokes ((NiNode*)pobj)->DetachChildAt(n) instead of apNode->DetachChildAt(n), indexing the child's array with the parent's slot index n.",
+      "needed_hops_for_stage2": [
+        "Check NiNode::DetachChildAt bounds checking when called with parent index n on a child node with fewer children.",
+        "Inspect whether any mod or vanilla asset can occupy numeric FormIDs 0x1E..0x41 with a non-STAT form type or contain FlameNode names with non-ASCII bytes at index 9.",
+        "Deduplicate against S-45 (LoadFlames null derefs)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L06",
+      "rule_id": "PB-002",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "4996-5003",
+      "symbol": "TESObjectREFR::Load",
+      "impact": "UAF_CRASH",
+      "summary": "Loading a disabled actor unlinks it from g_processManager before deleting pCurrentProcess (UNLINK_BEFORE_CHILD_DTOR), without checking GetCurrentAIProcess() != nullptr, freeing furniture markers, ending interrupt packages, or dispelling magic/arrows.",
+      "suspected_mechanism": "When IsActor() && GetDisabled() && !pSaveLoadGame->GetConstructingObject(), TESObjectREFR::Load (4996-5003) calls g_processManager.RemoveReference(pMobile, pMobile->GetCurrentProccesType()) followed by delete pMobile->GetCurrentAIProcess(); pMobile->pCurrentProcess = 0;. Unlike TESObjectREFR::Disable() (5782-5802), it skips EndInterruptPackage, furniture SetMarkerUsed(..., false), DispelPermanentMagic/Dispel, and DeleteAttachedArrows, and unlinks the actor before destroying its process object. If ~BaseProcess / ~HighProcess or any cleanup routine scans g_processManager to scrub back-pointers (e.g., combat/target/dialogue references), the already-unlinked owner is skipped; active magic/arrows/furniture slots retain raw pointers to the actor or deleted process.",
+      "needed_hops_for_stage2": [
+        "Inspect HighProcess/MiddleHighProcess/LowProcess/BaseProcess destructors for scans of g_processManager or ProcessLists.",
+        "Verify whether TESObjectREFR::Load can be invoked on an already-live actor with active process/furniture/magic/arrows (e.g., mod re-init or load path)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L07",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "4949-4954",
+      "symbol": "TESObjectREFR::Load",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "TESObjectREFR::Load allocates EDID scratch storage with _alloca(apFile->GetChunkSize()) without null-termination, zero-size guard, or upper-bound cap before calling GetChunkData(pMessage, 0x200) and SetFormEditorID(pMessage).",
+      "suspected_mechanism": "At case 'DIDE' (4949-4954), TESFile::GetChunkData (TESFile.cpp:864-874) returns early on m_actualChunkSize == 0 without writing to pdata, passing a zero-byte uninitialized stack pointer to SetFormEditorID(pMessage). For 1 <= chunkSize <= 0x200, GetChunkData does not force a trailing NUL byte, so a malformed plugin EDID chunk lacking NUL causes SetFormEditorID to over-read past the stack allocation. For very large chunkSize (e.g. 0xFFFF in a crafted plugin), _alloca risks stack exhaustion even though GetChunkData caps reading at 0x200 bytes.",
+      "needed_hops_for_stage2": [
+        "Inspect TESFile::GetChunkData remainder (TESFile.cpp:900+) and TESObjectREFR::SetFormEditorID / TESForm::SetFormEditorID to verify NUL termination and empty-string handling.",
+        "Grep sibling _alloca(apFile->GetChunkSize()) sites across src/TESShared for the same pattern."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L08",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "4142-4153,4514-4519",
+      "symbol": "TESObjectREFR::SetRefPersists / TESObjectREFR::CreateDuplicateForm",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "SetRefPersists(false) and CreateDuplicateForm call pworld->RemovePersistentRef(...) on pcell->GetWorldSpace() without checking for nullptr when pcell is an interior or global persistent cell.",
+      "suspected_mechanism": "Both SetRefPersists(false) (4148-4153) and CreateDuplicateForm (4514-4519) test only pcell && pcell->TESForm::GetQuestObject() (form flag 0x400, persistent cell flag) without checking !pcell->GetInterior() or pworld != nullptr. For an interior persistent cell or the global persistent cell, GetWorldSpace() returns nullptr, and TESWorldSpace::RemovePersistentRef (TESWorldSpace.cpp:1553-1560) immediately dereferences this->pPersistentCell on nullptr -> 0xC0000005. Similarly, SetRefPersists(true) (4142-4145) does not null-check pworld before AddPersistentRef.",
+      "needed_hops_for_stage2": [
+        "Check whether any interior cell or the global persistent cell ever carries form flag 0x400 (TESForm::GetQuestObject() == true) and inspect callers of SetRefPersists(false) and CreateDuplicateForm."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L09",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "5108,5129-5155",
+      "symbol": "TESObjectREFR::Copy",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "TESObjectREFR::Copy dereferences pTel->GetLinkedDoor(), Load3D(), and GetObjectReference() without null checks on paths where any of the three can legitimately be nullptr.",
+      "suspected_mechanism": "At 5133-5135, if pTel exists and !pCopyTel (or linked door differs), pLinked = pTel->GetLinkedDoor() is dereferenced unconditionally (pLinked->m_Extra.RemoveTeleportPtr()), crashing when a teleport extra has a cleared/missing linked door. At 5149-5153, NiNode* pNode = (NiNode*)Load3D() is followed unconditionally by pNode->SetTranslate/SetRotate/SetScale, crashing whenever the target ref is disabled, deleted, or missing a mesh (Load3D returns nullptr). At 5108, GetObjectReference()->GetFormType() is unchecked immediately after memcpy from pCopy->data.",
+      "needed_hops_for_stage2": [
+        "Verify all callers of TESObjectREFR::Copy (including TESForm::CreateDuplicateForm) to determine whether disabled/deleted refs or teleport extras with null linked door are reachable."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1B-2-L10",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "6258-6266,6287-6295",
+      "symbol": "TESObjectREFR::TransChangeCallback",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "TransChangeCallback checks if (pav) then calls pav->Update(0.0f, true) unconditionally outside the guard, reads prefcell->GetWaterHeight() without checking prefcell != nullptr, and C-casts GetWorldObject() to bhkRigidBody* without RTTI verification.",
+      "suspected_mechanism": "When a Havok-driven object falls below the cell bounds (!bMoved at 6256), pav = (NiNode*)pSceneRef->Get3D() is guarded at 6259-6263, but line 6265 calls pav->Update(0.0f, true) unconditionally. At 6266, apCollision->GetWorldObject() is C-cast to bhkRigidBody* without NiDynamicCast (unlike lines 2742, 2767, 5960, 5975). At 6287-6290, for an active lit LIGH_ID ref, prefcell = pSceneRef->pParentCell is dereferenced via prefcell->GetWaterHeight() even when pCell checked at 6222 was null.",
+      "needed_hops_for_stage2": [
+        "Check whether TransChangeCallback can fire for a collision object whose owner ref has already dropped m_spData3D or cleared pParentCell during cell detach/move, or whose world object is not a bhkRigidBody."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L11",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "4541-4572,6543-6565,6592-6613,7583-7586,7797-7800",
+      "symbol": "GetFormDetailedString / InitAnimation / ReplaceModel / Activate",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf/strcpy/strcat writes into fixed 260-byte stack buffers, plus unchecked strrchr(path, '\\\\') before writing \"\\\\Idle.KF\" / \"\\\\Death.KF\" / NIF filename.",
+      "suspected_mechanism": "GetFormDetailedString (4541-4572) runs unbounded sprintf into 0x104-byte buffers with form/cell/worldspace editor IDs; Activate (7797-7800) runs unbounded sprintf into tempString[MAX_PATH] with base full names when the ref is console-selected; InitAnimation (6543-6565, 6592-6613) and ReplaceModel (7583-7586) run unbounded strcpy/strcat of model paths into 260-byte stack buffers. Long modded names or paths smash the x64 stack (triggering /GS or corruption). Additionally, InitAnimation (6547-6550, 6596-6599) and ReplaceModel (7585-7586) omit null checks on pslash = strrchr(..., '\\\\'), writing to 0x0 or 0x1 if a model path contains no backslash.",
+      "needed_hops_for_stage2": [
+        "Verify maximum length enforced on TESModel paths, TESForm editor IDs, and TESFullName strings loaded from .esp/.esm records and OBSE commands."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L12",
+      "rule_id": "PB-005",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "5946-5952",
+      "symbol": "TESObjectREFR::CheckEnableParentLoop",
+      "impact": "STATE_CORRUPTION",
+      "summary": "CheckEnableParentLoop casts m_Extra.GetEnableStateParent() to (UInt32) whenever !pcheck->GetInitialized(), which truncates a live 64-bit pointer if pParent was already resolved or assigned prior to SetInitialized(1).",
+      "suspected_mechanism": "During two-phase loading, uninitialized refs store a 32-bit FormID in ExtraEnableStateParent::pParent (normally valid under FP-001). However, TESObjectREFR::InitItem calls m_Extra.InitItem(this) before calling SetInitialized(1) (5225), and SetEnableStateParent(livePtr) can be called on an uninitialized ref without checking GetInitialized(). If CheckEnableParentLoop encounters such a ref while !pcheck->GetInitialized(), line 5950 casts the 64-bit TESObjectREFR* to UInt32, discards the upper 32 bits, and feeds the truncated integer to TESForm::GetFormByNumericID, breaking loop detection or returning an unrelated form.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of CheckEnableParentLoop and ExtraDataList::InitItem to determine whether m_Extra.InitItem resolves ExtraEnableStateParent::pParent before SetInitialized(1) is called, or if any runtime path calls SetEnableStateParent on an uninitialized ref."
+      ],
+      "confidence": "LOW"
+    },
+    {
+      "lead_id": "AU-1B-2-L13",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "5763-5775,6068-6073,6107-6112,7646-7691",
+      "symbol": "AttachShield / AttachTorch / AttachAmmo / AttachWeapon",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "AttachShield unconditionally calls pactor->UpdateAlpha() outside if (IsActor()), AttachWeapon dereferences apWeapon->GetWeaponType() outside if (apWeapon), and all four dereference LoadAndAttachAddOn(...) without null checks.",
+      "suspected_mechanism": "In AttachShield (5769-5775), pactor is initialized to 0 and only assigned inside if (IsActor()), yet line 5775 unconditionally calls pactor->UpdateAlpha(). In AttachWeapon (7679-7682), apWeapon is checked at 7649 for the non-biped branch but dereferenced unconditionally at 7679 (apWeapon->GetWeaponType()). In all four functions (5766, 6072, 6111, 7657-7661), BipedAnim::LoadAndAttachAddOn returns nullptr if the addon NIF fails to load, and the result is immediately dereferenced via ->SetName(...).",
+      "needed_hops_for_stage2": [
+        "Verify all callers of AttachShield/AttachTorch/AttachAmmo/AttachWeapon (e.g., InventoryChanges.cpp:6114-6187) to check whether non-Actors or null apWeapon can reach them (apply FP-004 if impossible).",
+        "Check BipedAnim::LoadAndAttachAddOn error return paths when a modded weapon/shield/torch/ammo NIF is missing."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L14",
+      "rule_id": "PB-003",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "3714-3732,4585-4586,4609-4610,5883-5908",
+      "symbol": "GetControllerManagerSaveSize / SaveControllerManager / GetSaveSize / SaveGame",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "GetControllerManagerSaveSize counts full strlen(seqName) while SaveControllerManager truncates the length prefix to UInt8; additionally, GetSaveSize and SaveGame dereference GetContainerChanges() without null checks when CHANGE_REFR_INVENTORY is set.",
+      "suspected_mechanism": "In GetControllerManagerSaveSize (3726-3727), isize accumulates strlen(pseq->GetName()) + 1 without clamping to 255. In SaveControllerManager (5895-5897), clength is cast to (UInt8), writing fewer bytes than sized if a NIF controller sequence name >= 256 bytes and desynchronizing .ess block boundaries. Separately, GetSaveSize (4585-4586) and SaveGame (4609-4610) call pinventory->GetSaveSize() / SaveGame() without verifying pinventory != nullptr when CHANGE_REFR_INVENTORY is set (e.g. after RemoveContainerChanges).",
+      "needed_hops_for_stage2": [
+        "Verify whether CHANGE_REFR_INVENTORY can remain set after ExtraDataList::RemoveContainerChanges (e.g., GetGoldCount at 4185, ResetInventory at 4764, InitItem at 5250) and cause a null deref during save."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1B-2-L15",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESObjectREFR.cpp",
+      "lines": "1883-1899",
+      "symbol": "TESObjectREFR::InitializeData",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "InitializeData drops m_spData3D via raw DecRefCount() before zeroing m_spData3D.m_pObject, without acquiring SetDeviceThreadMode(3), DetachHavok(), or removing the node from ShadowSceneNode.",
+      "suspected_mechanism": "When !(m_iSaveLoadStates & 4) and m_spData3D.m_pObject != nullptr, InitializeData (1891-1898) invokes m_spData3D->DecRefCount() while m_spData3D.m_pObject still points to the node (leaving a dangling member pointer during destruction) and without SetDeviceThreadMode(3) or scene/Havok detachment as performed by Set3D(0) (3648-3651). If invoked on any reference with live 3D, render/Havok/background threads race a freed NiAVObject.",
+      "needed_hops_for_stage2": [
+        "Check all direct and virtual callers of InitializeData on TESObjectREFR and subclasses (Actor/Character/Creature) — only TESObjectREFR ctor and TESDataHandler.cpp:1291 were seen in quick scan; shunt under FP-004 if m_spData3D is always null at every reachable call."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

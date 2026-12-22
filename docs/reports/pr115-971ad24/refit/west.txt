@@ -1,0 +1,33 @@
+@repro Reverse left turn activates west door
+@fps 240
+@view first
+player.SetAngle X 0
+player.SetAngle Z 0
+@let x = player.GetPos X
+@let y = player.GetPos Y
+@let z = player.GetPos Z + 74
+@let westX = player.GetPos X - 100
+@let northY = player.GetPos Y + 100
+@ref north = player.PlaceAtMe 000853C5 1 100 0
+$north.SetAngle Z 0
+$north.SetPos X $x
+$north.SetPos Y $northY
+$north.SetPos Z $z
+@ref west = player.PlaceAtMe 000853C5 1 100 0
+$west.SetAngle Z 270
+$west.SetPos X $westX
+$west.SetPos Y $y
+$west.SetPos Z $z
+@wait 1s
+@expect $north.GetOpenState == 3
+@expect $west.GetOpenState == 3
+@wait 475f
+@screenshot swing
+@wait 2s
+@print player.GetAngle Z
+@print $north.GetOpenState
+@print $west.GetOpenState
+@expect $north.GetOpenState == 3
+@expect $west.GetOpenState == 1
+
+@screenshot end

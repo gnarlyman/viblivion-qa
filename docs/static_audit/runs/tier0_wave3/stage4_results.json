@@ -1,0 +1,76 @@
+{
+  "build_under_test": {
+    "build_id": 355,
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "E:\\ViblivionQA\\builds\\static-audit-81c0ecd\\Oblivion64.exe"
+  },
+  "results": [
+    {
+      "s_id": "S-27",
+      "audit_unit": "AU-0-3-3",
+      "status": "CONFIRMED",
+      "promoted_to": "G-173",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 13823,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0 (confirmed output)",
+      "notes": "Host OS had 34,124.20 MB free physical RAM before launch (mod 4096 = 1,356.199 MB; ~934 MB consumed during startup). `wm 0` printed `Free memory [is]: 422.137 MB` (truncated modulo 4096 MB from 64-bit MEMORYSTATUS::dwAvailPhys); subsequent `wm 512` calls reported 418.102, 417.859, 417.762, 415.516 MB."
+    },
+    {
+      "s_id": "S-30",
+      "audit_unit": "AU-0-1-2",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13825,
+        13827
+      ],
+      "build_id": 355,
+      "guard_heap": "1 / 2",
+      "exit_code": "0",
+      "notes": "2-attempt cap reached. Both runs quit 3 frames after `coc ICWaterfront02` (fHarnessQuitAfter=3.0); vib_run_13825 (gh=1) and vib_run_13827 (gh=2, no GuardHeap.log) exited 0."
+    },
+    {
+      "s_id": "S-29",
+      "audit_unit": "AU-0-1-2",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13826,
+        13830
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0",
+      "notes": "Attempt 1 failed invalid cell `WeynonPrioryExterior01`; attempt 2 (`vib_run_13830`, `AnvilExterior01`, 205 steps, 10x15 containers + @wait 1f + coc TestingHall + pcb) ran cleanly with 0 errors and exited 0. Multi-thread race likely needs 2-core affinity (0x3) + higher cycle count."
+    },
+    {
+      "s_id": "S-34",
+      "audit_unit": "AU-0-2",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13828,
+        13838
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0",
+      "notes": "Attempt 1 failed invalid cell `SkingradExterior01`; attempt 2 (`vib_run_13838`, `AnvilExterior01`/`ICWaterfront02`/`ICMarketDistrict01`/`TestingHall` + `pcb`, iPostProcessMilliseconds=0, 140 steps) ran cleanly with 0 errors and exited 0. Needs helmet/idle replacement churn or 2-core affinity (0x3)."
+    }
+  ],
+  "summary": {
+    "confirmed_promoted": 1,
+    "refuted": 0,
+    "open_repro_deferred": 3
+  }
+}

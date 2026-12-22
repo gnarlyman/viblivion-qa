@@ -1,0 +1,1830 @@
+[
+  {
+    "scenario": "s_save_load_menus",
+    "batch": "broad60",
+    "run": "12802",
+    "retail": "5511",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 136,
+        "cand_size": 136,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3172,
+        "cand_size": 3172,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 167,
+      "cand": 167,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_save_load_menus",
+    "batch": "broad60",
+    "run": "12803",
+    "retail": "5511",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [
+      {
+        "skill_index": 5,
+        "skill_name": "Hand To Hand",
+        "ref_usage": 1.702223,
+        "cand_usage": 1.102223,
+        "delta": 0.6
+      }
+    ],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 136,
+        "cand_size": 136,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": false,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3172,
+        "cand_size": 3172,
+        "bytes_identical": false,
+        "semantic_note": "player_tail_semantic_mismatch"
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 167,
+      "cand": 167,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_crafting_spellmaking_enchant_sigil",
+    "batch": "broad60",
+    "run": "12824",
+    "retail": "5520",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 92,
+        "cand_size": 92,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 3203,
+        "cand_size": 3203,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 160,
+      "cand": 160,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_crafting_spellmaking_enchant_sigil",
+    "batch": "broad60",
+    "run": "12825",
+    "retail": "5520",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 2,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [
+      {
+        "form_id": "0xFF000901",
+        "rec_type": "ALCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000902",
+        "rec_type": "ALCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FF",
+        "rec_type": "ENCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000900",
+        "rec_type": "ENCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000903",
+        "rec_type": "ENCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000904",
+        "rec_type": "ENCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FE",
+        "rec_type": "SPEL",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FF",
+        "rec_type": "SPEL",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000900",
+        "rec_type": "WEAP",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000901",
+        "rec_type": "WEAP",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000902",
+        "rec_type": "WEAP",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000903",
+        "rec_type": "WEAP",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      }
+    ],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": false,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 92,
+        "cand_size": 92,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 3203,
+        "cand_size": 3203,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 160,
+      "cand": 160,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_display_widescreen_msaa_bloom_matrix",
+    "batch": "broad60",
+    "run": "12936",
+    "retail": "5558",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 158,
+      "cand": 158,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 0
+    }
+  },
+  {
+    "scenario": "s_display_widescreen_msaa_bloom_matrix",
+    "batch": "broad60",
+    "run": "12937",
+    "retail": "5558",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [
+      {
+        "form_id": "0x00071FE1",
+        "type": "QUST",
+        "category": "Quest",
+        "reason": "payload_mismatch",
+        "ref_flags": "0x08000000",
+        "cand_flags": "0x08000000",
+        "ref_size": 15,
+        "cand_size": 3,
+        "bytes_identical": false
+      }
+    ],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 158,
+      "cand": 158,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 0
+    }
+  },
+  {
+    "scenario": "s_oblivion_plane",
+    "batch": "broad60",
+    "run": "12948",
+    "retail": "5561",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 163,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 159,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 4
+    }
+  },
+  {
+    "scenario": "s_oblivion_plane",
+    "batch": "broad60",
+    "run": "12949",
+    "retail": "5561",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "weather_mismatch",
+      "ref": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067198",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 162,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 158,
+      "lvlc_stochastic_exempt": true,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 4
+    }
+  },
+  {
+    "scenario": "s_shadow_fade_check",
+    "batch": "broad60",
+    "run": "12978",
+    "retail": "6277",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00000000",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00000000",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 163,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 159,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 5
+    }
+  },
+  {
+    "scenario": "s_shadow_fade_check",
+    "batch": "broad60",
+    "run": "12979",
+    "retail": "6277",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "weather_mismatch",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00000000",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EF0",
+        "last_weather": "0x00038EEE",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00000000",
+        "sky_mode": 3,
+        "weather_pct": 0.1246
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 163,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 159,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 5
+    }
+  },
+  {
+    "scenario": "s_g105_loading_reopen",
+    "batch": "broad60",
+    "run": "13004",
+    "retail": "11966",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 166,
+      "cand": 167,
+      "matched": true,
+      "ref_lvlc_acre": 157,
+      "cand_lvlc_acre": 158,
+      "lvlc_stochastic_exempt": true,
+      "lvlc_tolerance": 5,
+      "shared_worldspaces": 3,
+      "new_cells": 25
+    }
+  },
+  {
+    "scenario": "s_g105_loading_reopen",
+    "batch": "broad60",
+    "run": "13005",
+    "retail": "11966",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 166,
+      "cand": 167,
+      "matched": false,
+      "ref_lvlc_acre": 157,
+      "cand_lvlc_acre": 162,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 5,
+      "shared_worldspaces": 3,
+      "new_cells": 25
+    }
+  },
+  {
+    "scenario": "s_save_load_menus",
+    "batch": "repeat",
+    "run": "13101",
+    "retail": "5511",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 136,
+        "cand_size": 136,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3172,
+        "cand_size": 3172,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 167,
+      "cand": 167,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_save_load_menus",
+    "batch": "repeat",
+    "run": "13097",
+    "retail": "5511",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [
+      {
+        "skill_index": 5,
+        "skill_name": "Hand To Hand",
+        "ref_usage": 1.702223,
+        "cand_usage": 1.102223,
+        "delta": 0.6
+      }
+    ],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 136,
+        "cand_size": 136,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": false,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3172,
+        "cand_size": 3172,
+        "bytes_identical": false,
+        "semantic_note": "player_tail_semantic_mismatch"
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 167,
+      "cand": 167,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_crafting_spellmaking_enchant_sigil",
+    "batch": "repeat",
+    "run": "13110",
+    "retail": "5520",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 92,
+        "cand_size": 92,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 3203,
+        "cand_size": 3203,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 160,
+      "cand": 160,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_crafting_spellmaking_enchant_sigil",
+    "batch": "repeat",
+    "run": "13111",
+    "retail": "5520",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 2,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [
+      {
+        "form_id": "0xFF000901",
+        "rec_type": "ALCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000902",
+        "rec_type": "ALCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FF",
+        "rec_type": "ENCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000900",
+        "rec_type": "ENCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000903",
+        "rec_type": "ENCH",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000904",
+        "rec_type": "ENCH",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FE",
+        "rec_type": "SPEL",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF0008FF",
+        "rec_type": "SPEL",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000900",
+        "rec_type": "WEAP",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000901",
+        "rec_type": "WEAP",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000902",
+        "rec_type": "WEAP",
+        "reason": "missing_in_cand",
+        "subrecord_diffs": []
+      },
+      {
+        "form_id": "0xFF000903",
+        "rec_type": "WEAP",
+        "reason": "extra_in_cand",
+        "subrecord_diffs": []
+      }
+    ],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 1,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": false,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 92,
+        "cand_size": 92,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 3203,
+        "cand_size": 3203,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A040004",
+        "cand_flags": "0x2A040004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 160,
+      "cand": 160,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 1
+    }
+  },
+  {
+    "scenario": "s_display_widescreen_msaa_bloom_matrix",
+    "batch": "repeat",
+    "run": "13154",
+    "retail": "5558",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 158,
+      "cand": 158,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 0
+    }
+  },
+  {
+    "scenario": "s_display_widescreen_msaa_bloom_matrix",
+    "batch": "repeat",
+    "run": "13155",
+    "retail": "5558",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00038EEE",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00038EEE",
+        "override_weather": "0x00038EEE",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [
+      {
+        "form_id": "0x00071FE1",
+        "type": "QUST",
+        "category": "Quest",
+        "reason": "payload_mismatch",
+        "ref_flags": "0x08000000",
+        "cand_flags": "0x08000000",
+        "ref_size": 15,
+        "cand_size": 3,
+        "bytes_identical": false
+      }
+    ],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 158,
+      "cand": 158,
+      "matched": true,
+      "ref_lvlc_acre": 154,
+      "cand_lvlc_acre": 154,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 2,
+      "shared_worldspaces": 3,
+      "new_cells": 0
+    }
+  },
+  {
+    "scenario": "s_oblivion_plane",
+    "batch": "repeat",
+    "run": "13158",
+    "retail": "5561",
+    "build": 322,
+    "checkpoint": "qa_end",
+    "discrete_failures": 0,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "matched",
+      "ref": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 163,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 159,
+      "lvlc_stochastic_exempt": false,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 4
+    }
+  },
+  {
+    "scenario": "s_oblivion_plane",
+    "batch": "repeat",
+    "run": "13159",
+    "retail": "5561",
+    "build": 323,
+    "checkpoint": "qa_end",
+    "discrete_failures": 1,
+    "skill_usage_diffs": [],
+    "created_form_diffs": [],
+    "sky_weather": {
+      "available": true,
+      "status": "weather_mismatch",
+      "ref": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067199",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      },
+      "cand": {
+        "cur_weather": "0x00032E15",
+        "last_weather": "0x00000000",
+        "default_weather": "0x00067198",
+        "override_weather": "0x00032E15",
+        "sky_mode": 3,
+        "weather_pct": 1.0
+      }
+    },
+    "skill_level_diffs": [],
+    "globals_summary": {
+      "matched": 95,
+      "total": 95,
+      "score_pct": 100.0,
+      "diffs": []
+    },
+    "quest_diffs": [],
+    "player_checks": [
+      {
+        "form_id": "0x00000007",
+        "type": "NPC_",
+        "matched": true,
+        "ref_flags": "0x10000238",
+        "cand_flags": "0x10000238",
+        "ref_size": 88,
+        "cand_size": 88,
+        "bytes_identical": true
+      },
+      {
+        "form_id": "0x00000014",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 3007,
+        "cand_size": 3007,
+        "bytes_identical": false
+      },
+      {
+        "form_id": "0xFEFFFFFF",
+        "type": "ACHR",
+        "matched": true,
+        "ref_flags": "0x2A000004",
+        "cand_flags": "0x2A000004",
+        "ref_size": 5,
+        "cand_size": 5,
+        "bytes_identical": true
+      }
+    ],
+    "dynamic_ref_count": {
+      "ref": 163,
+      "cand": 162,
+      "matched": true,
+      "ref_lvlc_acre": 159,
+      "cand_lvlc_acre": 158,
+      "lvlc_stochastic_exempt": true,
+      "lvlc_tolerance": 4,
+      "shared_worldspaces": 4,
+      "new_cells": 4
+    }
+  }
+]

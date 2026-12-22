@@ -1,0 +1,86 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-projectiles-04",
+      "merged_leads": [
+        "AU-1C-1a-L06",
+        "AU-1C-1a-L07"
+      ],
+      "rule": "PB-001",
+      "verdict": "MINT_S_ISSUE",
+      "pr_relation": "OVERLAPS_OPEN_PR(#43)_STILL_PRESENT",
+      "domain": "Game Issue",
+      "subcategory": "AI/Combat/Physics (Raw-pointer lifetime / Use-After-Free)",
+      "primary_locations": [
+        "ArrowProjectile.h:35-48",
+        "ArrowProjectile.cpp:313-318",
+        "ArrowProjectile.cpp:626",
+        "ArrowProjectile.cpp:869",
+        "ArrowProjectile.cpp:998-1006",
+        "ArrowProjectile.cpp:1229",
+        "ArrowProjectile.cpp:1469-1475",
+        "TESObjectREFR.cpp:3627-3632"
+      ],
+      "phase_a_defense_counsel": "FinishInitLoadGame:998-1006 omits ClearAttachedRef(); DeleteAttachedArrows:313-318 skips MIDDLE_HIGH/HIGH mismatches and leaves pClosestObject set; Set3D(0):3627-3632 skips DeleteAttachedArrows when cell GetState()==1; ~TESObjectREFR never calls DeleteAttachedArrows; ReferDestructorNullOut skips !IsActor().",
+      "phase_b_rationale": "Multiple lifetime-teardown gaps leave raw pCollidee/pClosestObject dangling across SaveGame, Update, ChangeProcessLevel, and ~ArrowProjectile.",
+      "witness": {
+        "timeline": [
+          "T0: Arrow sticks in ref R (raw pCollidee = R).",
+          "T1a: R is disabled+deleted & saved/reloaded -> FinishInitLoadGame:998-1006 omits ClearAttachedRef().",
+          "T1b: Cell unloads (GetState()==1) -> Set3D(0) skips DeleteAttachedArrows -> UnLoadAllTempData frees R.",
+          "T2: Surviving/destroyed ArrowProjectile derefs freed pCollidee -> 0xC0000005 under --guard-heap 1."
+        ],
+        "oracle": "--guard-heap 1 (page heap immediate 0xC0000005 AV on freed read/write)"
+      },
+      "fix_sketch": "Call ClearAttachedRef() in FinishInitLoadGame:998-1006; scan both HIGH and MIDDLE_HIGH in DeleteAttachedArrows and null pClosestObject; scrub arrows on pCollidee unload/dtor."
+    },
+    {
+      "packet_id": "PKT-projectiles-05",
+      "merged_leads": [
+        "AU-1C-1a-L12"
+      ],
+      "rule": "PB-012",
+      "verdict": "MINT_S_ISSUE",
+      "pr_relation": "NONE",
+      "domain": "Game Issue",
+      "subcategory": "AI/Combat/Physics (Null-pointer dereference)",
+      "primary_locations": [
+        "MagicProjectile.cpp:414-422"
+      ],
+      "phase_a_defense_counsel": "GetAVObjectForCollidable returns non-null NiAVObject* for terrain quads lacking TESObjectExtraData; FindReferenceFor3D returns nullptr; line 420 calls pref->IsActor() unchecked.",
+      "phase_b_rationale": "Missing !pref null check before pref->IsActor() in MagicProjectile::CheckShotBehindWall.",
+      "witness": {
+        "timeline": [
+          "T0: Exterior cell with steep TESObjectLAND terrain slope.",
+          "T1: Cast Target spell flush into steep terrain.",
+          "T2: GetAVObjectForCollidable != nullptr, FindReferenceFor3D == nullptr.",
+          "T3: pref->IsActor() at MagicProjectile.cpp:420 -> 0xC0000005."
+        ],
+        "oracle": "Direct 0xC0000005 null-pointer AV in standalone Oblivion64.exe"
+      },
+      "fix_sketch": "Guard pref before IsActor(): if (pref && (pref == pPlayer || pref == this || pref->IsActor()) || !pbody) continue;"
+    },
+    {
+      "packet_id": "PKT-projectiles-06",
+      "merged_leads": [
+        "AU-1C-1a-L13"
+      ],
+      "rule": "PB-001",
+      "verdict": "DORMANT_BY_CALLERS",
+      "pr_relation": "NONE",
+      "domain": "Game Issue",
+      "subcategory": "AI/Combat/Physics (Dormant static raw-pointer lifetime across TESDataHandler::ClearData)",
+      "primary_locations": [
+        "MagicProjectile.cpp:187-201",
+        "TESDataHandler.cpp:1939-1940",
+        "TESSaveLoadGame.cpp:6407-6424",
+        "Main.h:197,246,333",
+        "Main.cpp:7001",
+        "TES.cpp:4984"
+      ],
+      "phase_a_defense_counsel": "Main::bReloadContent is only ever set to 0 (Main.h:246, Main.cpp:7001); sole other ClearData() caller is shutdown (TES.cpp:4984).",
+      "phase_b_rationale": "Mid-session ClearData() is unreachable on origin/main; shunted to dormant_hazards.jsonl.",
+      "fix_sketch": "Optional hygiene: clear MagicProjectile::pDummyObjectRef = nullptr in TESDataHandler::ClearData()."
+    }
+  ]
+}

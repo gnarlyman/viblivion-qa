@@ -1,0 +1,111 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-extradata-04",
+      "merged_leads": [
+        "AU-1C-1b-L05"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+      "rule": "PB-001",
+      "categories": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_locations": [
+        "src/Oblivion/AI/ProcessLists.cpp:3573-3576",
+        "src/Oblivion/AI/HighProcess.cpp:1122-1133",
+        "src/TESShared/ExtraDataList.cpp:1141-1150"
+      ],
+      "phase_a_defense": {
+        "hypotheses_tested": [
+          "Defense H1 (HighProcess::RemoveHeadTrackTarget clears ExtraDataList): Refuted. HighProcess::RemoveHeadTrackTarget(TESObjectREFR*) (HighProcess.cpp:1122-1133) only zeroes HighProcess::HeadTrackingTargets[0..4] and HeadTrackingTargetFlags[0..4] and calls OnNewHeadTrackTarget(); it has no Actor* parameter or backpointer and never touches pactor->GetExtra() / EXTRA_HEAD_TRACK_TARGET.",
+          "Defense H2 (ProcessLists teardown scrubs all observers): Refuted. ProcessLists.cpp:3573-3576 only runs pproc->RemoveHeadTrackTarget(apActor) when (i < 1) (HighProcess only, skipping MiddleHigh/MiddleLow/Low observers), never calls pactor->GetExtra()->SetHeadTrackTargetExtra(0), and does not cover non-Actor target refs if targeted by Look.",
+          "Defense H3 (PurgeCellBuffers / UnLoadAllTempData retains tracked temp refs): Refuted. TESObjectCELL.cpp:1668-1682 unconditionally runs pSaveLoadGame->UnloadForm(pref); pref->SetParentCell(0); if (pref != pPlayer) delete pref; without checking inbound head-track pointers.",
+          "Defense H4 (Covered by Open PR #144): Refuted. PR #144 only guards SetHeadTrackTargetExtra(0) against allocating an ExtraHeadingTarget(nullptr) node; it adds no teardown scrubbing when pheadingtarget is deleted."
+        ],
+        "surviving_defenses": [],
+        "defense_outcome": "DEFENSE_FAILED"
+      },
+      "s_issue": {
+        "title": "Dangling ExtraHeadingTarget::pheadingtarget UAF read in ExtraDataList::SaveGame after target reference deletion",
+        "classification": "Game Issue (Vanilla byte-matching decompilation discrepancy / Raw pointer lifetime)",
+        "severity": "HIGH",
+        "root_cause": "Look <target> (TESScriptFunctions.cpp:6598-6614) stores raw TESObjectREFR* pTarget in both AIProcess (SetScriptHeadTrackTarget) and ExtraDataList (SetHeadTrackTargetExtra -> ExtraHeadingTarget::pheadingtarget). When the target reference is destroyed (e.g., TESObjectCELL::UnLoadAllTempData delete pref at TESObjectCELL.cpp:1668-1682), ProcessLists.cpp:3574-3575 only calls HighProcess::RemoveHeadTrackTarget(apActor) for i < 1, which clears HeadTrackingTargets[0..4] (HighProcess.cpp:1122-1133) but leaves EXTRA_HEAD_TRACK_TARGET holding a non-null dangling pheadingtarget pointer on the observer actor. Subsequent ExtraDataList::SaveGame (ExtraDataList.cpp:1141-1150) passes if (pheadingTarget->pheadingtarget) and calls pheadingTarget->pheadingtarget->GetFormID() on freed heap memory.",
+        "witness_trace": "Standalone Oblivion64.exe with --guard-heap 1 (page heap required so freed-memory read faults immediately with 0xC0000005; --guard-heap 2 does NOT fault on freed reads): T0 spawn temp actor via `player.placeatme 00023794 1` -> T1 run `<persistent_NPC>.Look <spawned_ref>` -> T2 `coc TestingHall` -> T3 `pcb` (UnLoadAllTempData deletes spawned_ref; EXTRA_HEAD_TRACK_TARGET remains dangling on persistent_NPC) -> T4 `save uaf_headtrack` dereferences freed `pheadingtarget->GetFormID()` at ExtraDataList.cpp:1141-1150 -> 0xC0000005 AV.",
+        "minimal_fix_direction": "During reference/actor teardown scrubbing (covering all process levels i = 0..3 and any deleted TESObjectREFR* that could be stored in ExtraHeadingTarget::pheadingtarget), inspect pactor->GetExtra()->GetHeadTrackTargetExtra() (or EXTRA_HEAD_TRACK_TARGET) and clear/remove it when pheadingtarget == deletedRef (alongside PR #144's SetHeadTrackTargetExtra(0) fix)."
+      }
+    },
+    {
+      "packet_id": "PKT-extradata-05",
+      "merged_leads": [
+        "AU-1C-1b-L08"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "pr_relation": "NONE",
+      "rule": "PB-001, PB-003",
+      "categories": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_locations": [
+        "src/TESShared/ExtraDataList.cpp:1025-1034",
+        "src/TESShared/ExtraDataList.cpp:6004-6012"
+      ],
+      "phase_a_defense": {
+        "hypotheses_tested": [
+          "Defense H1 (InitLoadGame guarantees non-null pOblivionEntryGate): Refuted. ExtraDataList.cpp:6004-6012 assigns dynamic_cast<TESObjectREFR*>(TESForm::GetFormByNumericID(igateID)) to poblivionEntry->pOblivionEntryGate. When a save is loaded with a missing/disabled plugin that defined the entered Oblivion gate (a supported load path in TESSaveLoadGame), GetFormByNumericID returns nullptr and InitLoadGame retains the EXTRA_OBLIVIONENTRY node with pOblivionEntryGate == nullptr.",
+          "Defense H2 (ExtraDataList::SaveGame filters null payload pointers before case EXTRA_OBLIVIONENTRY): Refuted. Sibling cases in the same switch (such as EXTRA_HEAD_TRACK_TARGET at ExtraDataList.cpp:1141-1150) must explicitly null-check their pointer before GetFormID(), whereas ExtraDataList.cpp:1025-1034 unconditionally executes poblivionEntry->pOblivionEntryGate->GetFormID().",
+          "Defense H3 (Destructor scrubbing clears pOblivionEntryGate if gate ref is deleted): Refuted. Neither TESObjectREFR::~TESObjectREFR nor ProcessLists::ReferDestructorNullOut scrubs EXTRA_OBLIVIONENTRY."
+        ],
+        "surviving_defenses": [],
+        "defense_outcome": "DEFENSE_FAILED"
+      },
+      "s_issue": {
+        "title": "Unchecked ExtraOblivionEntry::pOblivionEntryGate dereference in ExtraDataList::SaveGame after unresolved InitLoadGame FormID or gate deletion",
+        "classification": "Game Issue (Vanilla byte-matching decompilation discrepancy / SaveLoad symmetry & Raw pointer lifetime)",
+        "severity": "HIGH",
+        "root_cause": "ExtraDataList::InitLoadGame (ExtraDataList.cpp:6004-6012) resolves stashed igateID via dynamic_cast<TESObjectREFR*>(TESForm::GetFormByNumericID(igateID)) into poblivionEntry->pOblivionEntryGate, leaving pOblivionEntryGate == nullptr without removing EXTRA_OBLIVIONENTRY when the gate FormID fails to resolve (e.g., disabled plugin). ExtraDataList::SaveGame (ExtraDataList.cpp:1025-1034) then unconditionally calls poblivionEntry->pOblivionEntryGate->GetFormID() with no null check, causing an immediate 0xC0000005 null dereference. Additionally, no teardown hook scrubs EXTRA_OBLIVIONENTRY::pOblivionEntryGate if the referenced gate TESObjectREFR is deleted.",
+        "witness_trace": "Null-deref path (standard Oblivion64.exe, no --guard-heap needed): T0 enter mod-added Oblivion gate (attaching EXTRA_OBLIVIONENTRY pointing to mod gate ref) and save inside the Oblivion worldspace -> T1 disable plugin and load save -> T2 InitLoadGame resolves missing gate FormID to nullptr while keeping EXTRA_OBLIVIONENTRY -> T3 `save crash_test` hits `poblivionEntry->pOblivionEntryGate->GetFormID()` on nullptr at ExtraDataList.cpp:1030 -> deterministic 0xC0000005 AV. (Dangling-pointer variant if gate ref is deleted in-session faults on `save` with 0xC0000005 under `--guard-heap 1`).",
+        "minimal_fix_direction": "1) Null-guard `poblivionEntry->pOblivionEntryGate` in `ExtraDataList::SaveGame` (writing `0` when null, matching `EXTRA_HEAD_TRACK_TARGET`), and/or remove `EXTRA_OBLIVIONENTRY` in `ExtraDataList::InitLoadGame` when `pOblivionEntryGate` resolves to `nullptr` (if `OblivionEntryCoord` cannot function without a valid gate, verify exit semantics before removing vs serializing `0`). 2) Scrub or clear `EXTRA_OBLIVIONENTRY` references if the target gate `TESObjectREFR` is destroyed."
+      }
+    },
+    {
+      "packet_id": "PKT-extradata-06",
+      "merged_leads": [
+        "AU-1C-1b-L13"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "pr_relation": "COVERED_BY_OPEN_PR(#144)",
+      "rule": "PB-003",
+      "categories": [
+        "SAVELOAD_SYMMETRY"
+      ],
+      "primary_locations": [
+        "src/TESShared/ExtraDataList.cpp:4053",
+        "src/TESShared/ExtraDataList.cpp:5063-5072",
+        "src/TESShared/ExtraDataList.cpp:1141-1150",
+        "src/TESShared/TESScriptFunctions.cpp:7016"
+      ],
+      "phase_a_defense": {
+        "hypotheses_tested": [
+          "Defense H1 (LoadGame appends duplicate nodes because Revert is skipped): Sustained for the secondary sub-claim in AU-1C-1b-L13 — normal save loads always set REVERT_BEFORE (TESSaveLoadGame.cpp:1738,4508; PlayerCharacter.cpp:3526), so Revert runs before LoadGame.",
+          "Defense H2 (SetHeadTrackTargetExtra(0) is a no-op when EXTRA_HEAD_TRACK_TARGET is absent): Refuted. In ExtraDataList.cpp:5063-5072, when apRef == nullptr and pheading == nullptr, both `if (!apRef && pheading)` and `else if (apRef && pheading)` are false, falling into `else AddExtra(new ExtraHeadingTarget(apRef))` which heap-allocates and attaches `ExtraHeadingTarget(nullptr)`. Because REVERT_BEFORE is set on normal save loads, `ExtraDataList::Revert` (ExtraDataList.cpp:4053) triggers this allocation on every reverted actor lacking `EXTRA_HEAD_TRACK_TARGET` (as does `StopLook` at TESScriptFunctions.cpp:7016).",
+          "Defense H3 (Open PR #144 refutes minting): Refuted per Refinement B — `COVERED_BY_OPEN_PR(#144)` does not eliminate the defect on `origin/main` @ `81c0ecd`."
+        ],
+        "surviving_defenses": [
+          "Secondary AU-1C-1b-L13 sub-claim (`LoadGame` list append without `Revert`) is guarded in normal save loads by `REVERT_BEFORE` (`TESSaveLoadGame.cpp:1738,4508`, `PlayerCharacter.cpp:3526`)."
+        ],
+        "defense_outcome": "PARTIAL_DEFENSE_PRIMARY_SURVIVES"
+      },
+      "s_issue": {
+        "title": "ExtraDataList::SetHeadTrackTargetExtra(nullptr) allocates spurious ExtraHeadingTarget(nullptr) nodes during Revert and StopLook",
+        "classification": "Game Issue (Vanilla byte-matching decompilation discrepancy / SaveLoad symmetry)",
+        "severity": "MEDIUM",
+        "root_cause": "In `ExtraDataList::SetHeadTrackTargetExtra(TESObjectREFR* apRef)` (`ExtraDataList.cpp:5063-5072`), the final `else` branch lacks an `if (apRef)` guard (`AddExtra(new ExtraHeadingTarget(apRef))`). Calling `SetHeadTrackTargetExtra(0)` on any actor without an existing `EXTRA_HEAD_TRACK_TARGET` node allocates and inserts a null-target `ExtraHeadingTarget(nullptr)` node instead of doing nothing (acting as a non-idempotent toggle across repeated clears). `ExtraDataList::Revert` (`ExtraDataList.cpp:4053`) calls `SetHeadTrackTargetExtra(0)` on every reverted actor during `LoadGame`, and `StopLook` (`TESScriptFunctions.cpp:7016`) calls it during script execution, polluting actor `ExtraDataList` presence bitfields and serializing 5 spurious bytes (`EXTRA_HEAD_TRACK_TARGET` + `0x00000000`) per affected actor in `ExtraDataList::SaveGame` (`ExtraDataList.cpp:1141-1150`).",
+        "witness_trace": "Standalone `Oblivion64.exe` (`origin/main` @ `81c0ecd`): T0 start or load any game -> T1 `ExtraDataList::Revert` runs `SetHeadTrackTargetExtra(0)` on reverted actors lacking `EXTRA_HEAD_TRACK_TARGET` (or run `<NPC>.StopLook` in console on an actor not currently looking at a target) -> T2 `SetHeadTrackTargetExtra(0)` executes `AddExtra(new ExtraHeadingTarget(0))` -> T3 `save symmetry_check` writes 5-byte null `EXTRA_HEAD_TRACK_TARGET` chunks (`itargetID = 0`) for every affected actor (and toggles them off/on across alternating load+save cycles).",
+        "minimal_fix_direction": "Guard the allocation branch in `ExtraDataList::SetHeadTrackTargetExtra` (`ExtraDataList.cpp:5063-5072`) with `else if (apRef)` so `SetHeadTrackTargetExtra(nullptr)` is a clean no-op when `pheading == nullptr` (covered by open PR `new-coke/viblivion#144`)."
+      }
+    }
+  ]
+}

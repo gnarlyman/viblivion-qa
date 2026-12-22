@@ -1,0 +1,199 @@
+{
+  "audit_unit_id": "AU-1A-1b",
+  "scanned_files": [
+    "src/TESShared/TESSaveLoadGame.cpp",
+    "src/TESShared/TESSaveLoadGame.h"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 78,
+    "FP-004": 0,
+    "FP-005": 0,
+    "FP-006": 0,
+    "FP-007": 0,
+    "FP-008": 1,
+    "FP-009": 0,
+    "FP-010": 0,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1A-1b-L01",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "5873-5913",
+      "symbol": "TESSaveLoadGame::UnloadForm",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-002: UInt16 isize wraps modulo 65536 when adding GetInitialDataSaveSize(apForm, iflags) to apForm->GetSaveSize(iflags), allocating an undersized non-reallocating CreateBuffer slab and overflowing it during SaveInitialData and SaveGame.",
+      "suspected_mechanism": "1. At line 5873, UInt16 isize = apForm->GetSaveSize(iflags). 2. At line 5874, isize += GetInitialDataSaveSize(apForm, iflags) adds up to 0x2C (44) bytes in 16-bit arithmetic without widening or clamping. 3. Even when GetSaveSize(iflags) itself is in 65492..65535 (no wrap inside S-1/ExtraDataList), the addition wraps isize to 0..43 and stores the wrapped value in bufferHeader.iSize. 4. CreateBuffer(isize + 4) allocates a tiny slab and SaveInitialData + apForm->SaveGame(iflags) write ~64 KB past the end of pBuffer (distinct from S-1; FP-008 applies to non-reallocation, not undersized allocation).",
+      "needed_hops_for_stage2": [
+        "Inspect GetInitialDataSaveSize and compare with the sibling SaveForm/SaveBuffer path in TESSaveLoadGame.cpp:1019 (which also sums UInt16 isize + GetInitialDataSaveSize).",
+        "Verify whether TESForm::GetSaveSize / ExtraDataList::GetSaveSize / Actor::GetSaveSize can return >= 65492 under heavy modded inventories or extra data."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L02",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "5053-5100,8453-8492",
+      "symbol": "TESSaveLoadGame::SaveGlobals / TESSaveLoadGame::LoadGlobals",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "UInt16 multiplication icount * 8 (+ 2) wraps modulo 65536 at >= 8192 globals in both SaveGlobals (heap write overflow) and LoadGlobals (undersized buffer followed by out-of-bounds reads), plus UInt16 icount wraps at 65536 globals.",
+      "suspected_mechanism": "1. SaveGlobals (lines 5068, 5077) counts globals into UInt16 icount and computes UInt16 usSize = icount * 8 + 2. At icount == 8192, usSize wraps to 2; CreateBuffer(2) allocates 2 bytes, then the loop writes 65536 bytes past the end of ptempBuffer. 2. LoadGlobals (lines 8462-8482) reads UInt16 icount from the .ess file, computes UInt16 isize = icount * 8 (0 at icount == 8192), allocates isize bytes via g_formHeap.AllocateMemory(isize, 1), loads only isize bytes, then loops SInt32 i = 0..icount-1 reading 8 bytes per iteration past the end of ptempBuffer (up to ~512 KB OOB read).",
+      "needed_hops_for_stage2": [
+        "Verify SaveGlobals/LoadGlobals callers and whether heavy mod lists or crafted .ess files can reach icount >= 8192.",
+        "Check g_formHeap.AllocateMemory(0, 1) behavior under VIBLIVION and --guard-heap 1."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L03",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "6104-6210",
+      "symbol": "TESSaveLoadGame::ReadSaveGameData",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "ReadSaveGameData allocates NiPixelData(iwidth, iwidth, ...) instead of (iwidth, iheight, ...) then reads iheight * iwidth * 3 unchecked bytes into it, copies length-prefixed names without null-termination or caller-size checks, and unconditionally dereferences NiSourceTexture::Create().",
+      "suspected_mechanism": "1. Line 6193 constructs new NiPixelData(iwidth, iwidth, pixelFormat, 1, 1), passing iwidth as height. 2. Line 6194 computes UInt32 uiSize = iheight * iwidth * 3 from signed SInt32 file values with no overflow, negative, or bounds check against iscreenshotSize/aiSize, and calls LoadGameData(ppixelData->GetPixels(), uiSize). Any save with iheight > iwidth (or overflowed product) overflows the NiPixelData pixel buffer or reads past ptempBuffer. 3. Lines 6125 and 6142 copy UInt8 clength (0..255) bytes into apPlayerName/apLocationName without enforcing trailing NUL (SavedPlayerData::pPlayerName is char[260], LoadMenu/SaveMenu use char[0x12C] and sprintf all 5 fields into TempString[0x12C]). 4. Line 6201 calls ptexture->IncRefCount() without checking NiSourceTexture::Create() for null.",
+      "needed_hops_for_stage2": [
+        "Inspect LoadMenu.cpp:120-146 and SaveMenu.cpp:798-827 for caller TempString[0x12C] overflow amplification when apPlayerName/apLocationName are non-terminated or near 255 bytes.",
+        "Inspect TakeSaveGameScreenShot (Main.cpp:3989/4054) to confirm normal screenshot aspect ratio and verify whether NiSourceTexture::Create can return null on invalid dimensions."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L04",
+      "rule_id": "PB-NOVEL",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "4815-4870",
+      "symbol": "TESSaveLoadGame::GenerateSaveGameFileName",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "acSuffix is omitted from the sprintf format string for acName, so any save filename collision causes an infinite retry loop that overflows the 8-byte stack buffer acSuffix once iTry >= 99999.",
+      "suspected_mechanism": "1. Line 4840 formats \" #%d\" into char acSuffix[8]. 2. Line 4850-4851 calls sprintf(acName, \"Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i\", uiNumber, pFullName, pCellName, (SInt32)pPlayer->GetLevel(), uiHours, uiMinutes, uiSeconds, acSuffix) — 8 arguments for 7 format specifiers, dropping acSuffix completely. 3. Because uiNumber, pFullName, pCellName, level, and playing time do not change across iterations, if FileFinder::Exist(acPath) returns found (e.g., manual save twice within the same second or pre-existing file with the same Save N name), the do { ... } while (!bFree) loop never terminates. 4. At iTry == 99999, \" #100000\\0\" (9 bytes) overflows char acSuffix[8] on the stack. Additionally, line 4850 performs unbounded sprintf into char acName[0x104] using player name and cell name.",
+      "needed_hops_for_stage2": [
+        "Verify callers of GenerateSaveGameFileName (TESSaveLoadGame.cpp:2532) and whether m_iNextSaveNumber can collide with an existing file (e.g., deleted/renamed saves or rapid saves in the same second)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L05",
+      "rule_id": "PB-005",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "4865,5773-5783,7351-7354",
+      "symbol": "TESSaveLoadGame::GenerateSaveGameFileName / BuildSaveGameList / ConvertPCSaveGames",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-103: Unbounded sprintf/lstrcpyA/lstrcatA calls concatenate BSUtilities::pPersonalPath, sLocalSavePath, and filenames/extensions into fixed char[260] (MAX_PATH) stack buffers across three active save/load paths (distinct from S-52 in Main.cpp).",
+      "suspected_mechanism": "1. GenerateSaveGameFileName:4865 runs sprintf(acPath, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName) into char acPath[MAX_PATH] (260). 2. BuildSaveGameList:5773-5783 runs lstrcpyA/lstrcatA into szSearchFilename[260] and sprintf(sFileNameAndPath, \"%s%s%s\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, data.cFileName) into sFileNameAndPath[260] (WIN32_FIND_DATAA::cFileName can be up to 259 bytes). 3. ConvertPCSaveGames:7351,7354 runs sprintf(acSource, \"XBoxSaves\\\\%s\", kFind.cFileName) and sprintf(acDest, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, kFind.cFileName) into char[260] buffers. Long user profile paths, custom sLocalSavePath INI values, or long .ess filenames smash the stack. All three functions are reachable on Windows x64 (TESSaveLoadGame.cpp:2532, LoadMenu.cpp:385/389, SaveMenu.cpp:1052/1055).",
+      "needed_hops_for_stage2": [
+        "Check whether VIBLIVION has any path-length clamping on BSUtilities::pPersonalPath or sLocalSavePath.uValue.str, and check sibling MAX_PATH sites in TESSaveLoadGame.cpp:2527-2557 (AU-1A-1a) for consolidation."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L06",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "7852-7890",
+      "symbol": "TESSaveLoadGame::CleanUpExpiredData",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unsigned UInt16 subtraction bufferHeader.iSize -= uiSkip lacks a lower-bound check, wrapping to ~65535 on truncated buffers, and writes a resolved raw FormID instead of a numeric-ID array index when iflags & 0x800000.",
+      "suspected_mechanism": "1. When stripping CHANGE_REFR_HAVOK_MOVE (0x8) from a buffered non-created reference in an expired cell, uiSkip is set to 0x2C (if 0x80000000) or 0x1C. 2. Line 7870 computes bufferHeader.iSize -= uiSkip on UInt16 without verifying bufferHeader.iSize >= uiSkip; if smaller, it wraps to ~65508..65535, CreateBuffer allocates ~65 KB, and SaveGameData(poldBuffer + uiSkip + 4, ioldbufferSizeToCopy) reads ~65 KB past the end of poldBuffer. 3. On lines 7876-7880, when iflags & 0x800000 is set, it writes UInt32 uiRef = ilocationID (already decoded by GetNumericIDFromArray) rather than AddNumericIDToArray(ilocationID), mismatching SaveInitialData/PurgeSavedDataForLocation and corrupting the buffered location ID.",
+      "needed_hops_for_stage2": [
+        "Verify whether any load path can leave a buffered reference change record with bufferHeader.iSize < uiSkip (e.g., older save version or truncated .ess record).",
+        "Confirm how LoadInitialData and PurgeSavedDataForLocation handle the 4-byte 0x800000 slot written by CleanUpExpiredData."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L07",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "8652-8653,4612-4636",
+      "symbol": "TESSaveLoadGame::PurgeSavedDataForLocation / TESSaveLoadGame::CreateChangedReference",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "PurgeSavedDataForLocation has an off-by-one > instead of >= bounds check on m_pNumericIDArray->m_uiSize (unlike GetWorldSpaceIDFromArray fixed in 1.2), and multiple buffer readers copy fixed structs from pchange->GetBuffer() + 4 without checking bufferHeader.iSize.",
+      "suspected_mechanism": "1. At line 8653, PurgeSavedDataForLocation checks ilocationID > m_pNumericIDArray->m_uiSize ? 0 : m_pNumericIDArray->m_pBase[ilocationID]. When ilocationID == m_uiSize, it reads 4 bytes past m_pNumericIDArray->m_pBase (Bethesda fixed the identical off-by-one in GetWorldSpaceIDFromArray at line 3584 for 1.2, but missed this site and GetNumericIDFromArray at line 3740). 2. PurgeSavedDataForLocation (lines 8558-8650), CreateChangedReference (lines 4612-4636), RevertCurrentChanges (line 6501), and CleanUpExpiredData (lines 7740-7790) memcpy/read CreatedReferenceData (0x24), MovedReferenceData (0x2C), ReferenceData (0x1C), or UInt32 directly from pchange->GetBuffer() + 4 without validating bufferHeader.iSize.",
+      "needed_hops_for_stage2": [
+        "Inspect GetNumericIDFromArray (TESSaveLoadGame.cpp:3736-3743) and verify NiTLargeArray allocation slack vs exact m_uiSize when ilocationID == m_uiSize.",
+        "Check callers of PurgeSavedDataForLocation to confirm reachability on retail/modded gameplay."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1b-L08",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "5880-5893,6043-6059,6600-6615",
+      "symbol": "TESSaveLoadGame::UnloadForm / CreateReference / SaveInitialData",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unchecked null dereferences on detached/persistent references and magic projectiles: UnloadForm:5889 dereferences pref->GetWorldSpace() when pParentCell is null, SaveInitialData:6604 dereferences GetPersistentCell()->GetWorldSpace(), and CreateReference:6059 dereferences pform when iBoundID is not 0/1/3.",
+      "suspected_mechanism": "1. UnloadForm (lines 5882-5890): if (pParentCell && pParentCell->GetInterior()) else pref->GetWorldSpace()->GetFormID() — if a persistent/moved ref is unloaded with pParentCell == nullptr, GetWorldSpace() returns nullptr and faults. 2. SaveInitialData (line 6604): if pref->GetRefPersists() and !createdData.RefData.iLocationID (which lines 6564-6567 warn can happen without a parent cell or persistent cell extra), it unconditionally calls pref->GetExtra()->GetPersistentCell()->GetWorldSpace()->GetFormID(), faulting if either GetPersistentCell() or GetWorldSpace() (for an interior persistent cell) is null. 3. SaveInitialData (line 6613) dereferences pmagicProjectile->GetDominantEffect()->GetEffectSetting() without null checks; CreateReference (lines 6043-6059) leaves pNew == nullptr for any MagicProjectile iBoundID other than 0, 1, or 3 and immediately calls pform->SetFormID(aiFormID, true).",
+      "needed_hops_for_stage2": [
+        "Verify whether any caller can pass a cell-less ref to UnloadForm or a CREATED_REFERENCE_PERSISTENT ref in an interior/null persistent cell to SaveInitialData.",
+        "Check EffectSetting::GetProjectileType() possible values (e.g., whether 2/spray exists) and MagicProjectile::GetDominantEffect() nullability."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1b-L09",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "6517-6518",
+      "symbol": "TESSaveLoadGame::RevertCurrentChanges",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RevertCurrentChanges passes the return value of CreateReferenceFromFile directly to pcell->AddReference() without checking for nullptr when the reference cannot be loaded from source plugins.",
+      "suspected_mechanism": "1. During non-reload RevertCurrentChanges, when a moved reference (flag 0x80000000) is not currently in memory (pform == nullptr) and its original cell is loaded, line 6518 calls pcell->AddReference((TESObjectREFR*)CreateReferenceFromFile(formID, &movedData)). 2. CreateReferenceFromFile (lines 5591-5640) explicitly returns 0 when the reference cannot be found in the plugin files (e.g., missing/updated plugin). 3. Passing nullptr to TESObjectCELL::AddReference dereferences null.",
+      "needed_hops_for_stage2": [
+        "Inspect TESObjectCELL::AddReference to confirm whether it null-checks its TESObjectREFR* argument (FP-004 check)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1b-L10",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "4691-4773,5261-5286,7659-7930,8496-8680",
+      "symbol": "TESSaveLoadGame::SaveQueuedHavokData / CleanUpExpiredData / PurgeSavedDataForLocation",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "SaveQueuedHavokData and UnloadForm guard the shared singleton m_pBuffer with SaveGameCriticalSection, but CleanUpExpiredData, PurgeSavedDataForLocation, LoadHavokData, LoadAttachedAnimations, and LoadCharControllers read/overwrite m_pBuffer (and mutate m_pChanges) without holding the lock.",
+      "suspected_mechanism": "1. SaveQueuedHavokData (lines 5272-5282) and UnloadForm (lines 5866-5915) enter SaveGameCriticalSection specifically because they mutate the global TESSaveLoadGame::m_pBuffer cursor. 2. CleanUpExpiredData (lines 7680-7886), PurgeSavedDataForLocation (lines 8555-8675), LoadAttachedAnimations (line 4709), LoadHavokData (line 4753), and LoadCharControllers (line 8505) overwrite and zero m_pBuffer (and CleanUpExpiredData/PurgeSavedDataForLocation delete/replace entries in m_pChanges) without entering SaveGameCriticalSection. If SaveQueuedHavokData or UnloadForm runs on a background thread concurrently, m_pBuffer is clobbered causing corruption/UAF.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of SaveQueuedHavokData and UnloadForm to determine whether either can execute on a non-main thread (BackgroundCloneThread, IOManager, Havok worker) while CleanUpExpiredData or load-time map drainers run (FP-002 check)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1b-L11",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "4909-4911,7987-8330",
+      "symbol": "TESSaveLoadGame::BuildChangesString / TESSaveLoadGame::DisplayDebugText",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "DisplayDebugText passes a 500-byte stack buffer to BuildChangesString(abVerbose=true), whose unbounded strcat calls exceed 890 bytes for an actor with many change flags set, and line 8264 formats char ppackage[260] into char tempString[50].",
+      "suspected_mechanism": "1. DisplayDebugText (reachable via Main.cpp:2330) declares char acBuffer[500] at line 4909 and calls BuildChangesString(acBuffer, pRef, uiFlags, pRef->GetFormType(), true). 2. BuildChangesString appends verbose flag strings via unbounded strcat; summing all reachable actor flags produces ~893 bytes, overflowing acBuffer[500] on the stack. 3. Independently, line 8264 calls sprintf(tempString, \"%s %08X(%i)\", ppackage, uiPackage, ...) where tempString is 50 bytes and ppackage is char[260] copied from pactor->GetCurrentPackageType().",
+      "needed_hops_for_stage2": [
+        "Inspect Main.cpp:2320-2340 to confirm whether DisplayDebugText is reachable via console (sdt) in release builds.",
+        "Check all possible return strings of Actor::GetCurrentPackageType() and other callers of BuildChangesString."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1b-L12",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "5044-5045,6861-6873",
+      "symbol": "TESSaveLoadGame::SaveHeader / TESSaveLoadGame::CleanupLoadSave",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "SaveHeader truncates player/location name lengths to UInt8 (wrapping at 255+ chars and dereferencing GetParentCell() unchecked), and CleanupLoadSave performs acName[strlen(acName) - 4] = 0 without verifying basename length >= 4.",
+      "suspected_mechanism": "1. SaveHeader:6862,6871 assigns UInt8 cPlayerNameLength = strlen(pPlayerName) + 1 and UInt8 cLocationNameLength = strlen(pLocationName) + 1; names >= 255 bytes wrap modulo 256 (to 0 at 255 chars), writing a truncated or empty non-NUL-terminated string to the .ess header (compounding L03 on reload). Line 6868 also dereferences pPlayer->GetParentCell()->GetFormEditorID() without null-checking GetParentCell(). 2. CleanupLoadSave:5044-5045 copies the basename of apFile->pFileName into acName[0x104] and executes acName[strlen(acName) - 4] = 0; any save filename with basename < 4 chars underflows size_t and writes 0 out-of-bounds below acName on the stack.",
+      "needed_hops_for_stage2": [
+        "Verify whether any mod/console/SaveGame call can pass a filename with basename < 4 chars into CleanupLoadSave, or set player/cell names >= 255 chars."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

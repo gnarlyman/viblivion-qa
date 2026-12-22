@@ -1,7 +1,8 @@
 # G-137: crash on quit while the Rest/Wait menu is waiting (original game bug)
 
 - **Domain:** Game Issue (`viblivion`) / Interface teardown. **Original Oblivion bug:** Retail crashes in the same function (`FaderManager::RemoveFader`, `0x00572EC0`, R#10522). Not introduced by #113, #115 or #16.
-- **Status:** fix on fork branch `fix/wait-menu-quit-fader` (`5f26592`, base upstream `main` `04cedf5`), fork PR [gnarlyman/viblivion#23](https://github.com/gnarlyman/viblivion/pull/23). Found 2026-12-16 while smoke-testing `s_pr16_wait_timescale_city`.
+- **Status** — **Merged** [#122](https://github.com/new-coke/viblivion/pull/122) (`3893fa6`). Quitting during a wait or rest crashed while removing the fader. Build 209 exited cleanly 4/4 times.
+- Found while testing `s_pr16_wait_timescale_city`. Earlier fork fix `5f26592` was tested on build 209 against `04cedf5`.
 - **Player-visible:** quitting (Alt+F4, or `qqq`) while a wait or rest is still counting hours crashes the game on exit, so the crash reporter shows instead of a clean quit.
 - **Scenarios:** [`s_lead_wait_qqq`](../../../scenarios/scripts/s_lead_wait_qqq.txt) (quits with `qqq`; Retail crashes too), [`s_lead_wait_quit`](../../../scenarios/scripts/s_lead_wait_quit.txt) (harness quit; Retail's stand-in ends the process before the game's shutdown, so Retail exits cleanly there).
 

@@ -1,0 +1,11 @@
+== 2006-04-20 03:48:23  First-person bow zoom with ParticleShader  (E:\ViblivionQA\scratch\pr115-verify-fix\repro_scripts\bow_zoom_particles.txt)
+   First-person bow zoom with ParticleShader: 36 steps from E:\ViblivionQA\scratch\pr115-verify-fix\repro_scripts\bow_zoom_particles.txt
+   Recovery save: .\Saves\Repro_00005298_62E29278\Restore.ess (load "Repro_00005298_62E29278\Restore")
+   fixed step 1/240 s
+   $atr = FF0008FD  (player.PlaceAtMe 000bb9db 1 180 0)
+   screenshot Repro_bow_zoom_mid_in.png
+   screenshot Repro_bow_zoom_held.png
+   screenshot Repro_bow_zoom_mid_out.png
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   First-person bow zoom with ParticleShader: PASS (1 passed, 0 failed, 0 errors)
+

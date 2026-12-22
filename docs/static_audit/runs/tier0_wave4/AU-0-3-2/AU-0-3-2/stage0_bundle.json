@@ -1,0 +1,1260 @@
+{
+  "unit_id": "AU-0-3-2",
+  "blind": false,
+  "source_bytes": 353466,
+  "teardown_bytes": 0,
+  "heatmap_bytes": 18026,
+  "total_bytes": 371492,
+  "estimated_tokens": 92873,
+  "teardown_pack_path": null,
+  "heatmap_path": "c:\\Users\\mschon\\repos\\viblivion-qa\\docs\\static_audit\\runs\\tier0_wave4\\AU-0-3-2\\AU-0-3-2\\stage0_heatmap.md",
+  "raw_ptr_fields": [],
+  "raw_ptr_anchors": [],
+  "heuristics": [
+    {
+      "tag": "UI_TEX_MIPSKIP_BYPASS",
+      "source": "x64_audit",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1309,
+      "snippet": "if (!_strnicmp(pSlash, \"\\\\menus\", 6))",
+      "note": "UI_TEX_MIPSKIP_BYPASS"
+    },
+    {
+      "tag": "PTR_TRUNC_CAST",
+      "source": "x64_audit",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 3784,
+      "snippet": "g_pkCaptureTarget = new NiTreeCtrl(GetInstance(), (UInt32)(uintptr_t)GetWindow(),",
+      "note": "PTR_TRUNC_CAST"
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1195,
+      "snippet": "char acBuffer[0x100];",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1207,
+      "snippet": "sprintf(acBuffer, \"%s :: %s\", pRef->GetFormEditorID(), apMessage);",
+      "note": "Stream/string write into buffer (acBuffer); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1208,
+      "snippet": "strcat(acBuffer, apMessage);",
+      "note": "Stream/string write into buffer (acBuffer); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1264,
+      "snippet": "sprintf(acBuffer, \"Failed to initialize renderer.\\n%s\", Renderer::QReason());",
+      "note": "Stream/string write into buffer (acBuffer); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1654,
+      "snippet": "strcat(apBuffer, \"Walk \");                                            \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1656,
+      "snippet": "strcat(apBuffer, \"Run \");                                             \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1658,
+      "snippet": "strcat(apBuffer, \"Sneak \");                                           \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1660,
+      "snippet": "strcat(apBuffer, \"Swim \");                                            \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1662,
+      "snippet": "strcat(apBuffer, \"Jump \");                                            \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1664,
+      "snippet": "strcat(apBuffer, \"Fly \");                                             \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1666,
+      "snippet": "strcat(apBuffer, \"Fall \");                                            \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1668,
+      "snippet": "strcat(apBuffer, \"Slide \");                                           \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1670,
+      "snippet": "strcat(apBuffer, \"TurnLeft \");                                        \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1672,
+      "snippet": "strcat(apBuffer, \"TurnRight \");                                       \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1674,
+      "snippet": "strcat(apBuffer, \"Forward \");                                         \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1676,
+      "snippet": "strcat(apBuffer, \"Backward \");                                        \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1678,
+      "snippet": "strcat(apBuffer, \"Left \");                                            \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1680,
+      "snippet": "strcat(apBuffer, \"Right \");                                           \\",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1767,
+      "snippet": "sprintf(acText, \"FPS %d (Type %d)\", (SInt32)sFPS, bhkWorld::iUpdateType);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1769,
+      "snippet": "sprintf(acText, \"FPS %d (%d)\", (SInt32)sFPS, (SInt32)(1.0f / bhkWorld::fChaseDelta));",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1973,
+      "snippet": "sprintf(acText, \"Day of the Week %s\", apszDays[appCalendar.GetDayOfTheWeek()]);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1975,
+      "snippet": "sprintf(acText, \"Date %d/%d/%d\", appCalendar.GetMonth(), (SInt32)appCalendar.GetDay(), appCalendar.GetYear());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1981,
+      "snippet": "sprintf(acText, \"Time %d:%02d:%02d\", (SInt32)cHour, (SInt32)cMinute, (SInt32)(SInt8)(SInt32)((dMinutes - cMinute) * 60.0));",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 1989,
+      "snippet": "sprintf(acText, \"GamePlay %d:%02d:%02d.%02d (%0.2f)\", (SInt32)cHours, (SInt32)cMinutes, (SInt32)cSecs,",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2005,
+      "snippet": "sprintf(acText, \"PC Cell %s\", tes->GetInterior()->GetFormEditorID());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2007,
+      "snippet": "sprintf(acText, \"PC Cell %s: %d %d \", pCell->GetFormEditorID(), pCell->GetDataX(), pCell->GetDataY());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2019,
+      "snippet": "sprintf(acText, \"Map Name: %s \", kName.GetLength() ? kName.m_data : \"UNKNOWN\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2030,
+      "snippet": "sprintf(acText, \"Heading %0.2f\", ((MobileObject*)pRef)->GetHeading() * 57.2957763671875);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2033,
+      "snippet": "sprintf(acText, \"Pos: %.0f %.0f %.0f\", kRefPos.x, kRefPos.y, kRefPos.z);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2042,
+      "snippet": "sprintf(acText, \"%s Pos: %.0f %.0f %.0f\", pBip->GetName(), kBip.x, kBip.y, kBip.z);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2050,
+      "snippet": "sprintf(acText, \"%s: %.0f %.0f %.0f\", pCamera->GetName(), kCamera.x, kCamera.y, kCamera.z);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2056,
+      "snippet": "sprintf(acText, \"Cell %s: %d %d\", pRefCell->GetFormEditorID(), pRef->GetParentCell()->GetDataX(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2062,
+      "snippet": "sprintf(acText, \"Level %d\", pActor->GetCurrentProccesType());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2067,
+      "snippet": "sprintf(acText, \"Package %s (%s)\", pActor->GetCurrentPackageType(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2070,
+      "snippet": "sprintf(acText, \"Package %s\", pActor->GetCurrentPackageType());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2073,
+      "snippet": "sprintf(acText, \"Package NONE\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2077,
+      "snippet": "sprintf(acText, \"Procedure Current Pack %s\",",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2080,
+      "snippet": "sprintf(acText, \"Procedure Current Pack %s\", \"None\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2084,
+      "snippet": "sprintf(acText, \"Current Editor Package %s\", pEditor->GetFormEditorID());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2089,
+      "snippet": "sprintf(acText, \"Current Editor Package %s\", pEditor->GetFormEditorID());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2092,
+      "snippet": "sprintf(acText, \"Current Editor Package NONE\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2095,
+      "snippet": "sprintf(acText, \"Procedure Editor Pack %s\",",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2098,
+      "snippet": "sprintf(acText, \"Procedure Editor Pack  %s\", \"None\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2100,
+      "snippet": "sprintf(acText, \"Actor Health %.02f\", pActor->GetActorFloatValue(ActorValue::HEALTH));",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2106,
+      "snippet": "sprintf(acText, \"Heading Target: %s (%08X), (%s)\", pActor->GetHeadingTarget()->GetFullName(), uiTarget,",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2110,
+      "snippet": "sprintf(acText, \"Heading Target: (none) (%s)\", pActor->GetCurrentAIProcess()->GetCurrentHeadTrackTypeString());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2115,
+      "snippet": "sprintf(acText, \" Movement is stopped\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2132,
+      "snippet": "strcat(acText, \" Horse '\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2133,
+      "snippet": "strcat(acText, pActor->GetHorse()->GetFullName());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2134,
+      "snippet": "strcat(acText, \"' \");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2139,
+      "snippet": "strcat(acText, \" ACTION-> \");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2140,
+      "snippet": "strcat(acText, g_apszAnimActionNames[pActor->GetAnimAction()]);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2147,
+      "snippet": "strcat(acText, \" HK_STATE-> \");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2148,
+      "snippet": "strcat(acText, apszStates[pController->getState()]);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2153,
+      "snippet": "sprintf(acText, \"BoneLOD %d of %d\", pHigh->GetLastBoneLODIndex(), pHigh->GetBoneLOD()->GetNumberOfBoneLODs());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2155,
+      "snippet": "sprintf(acText, \"BoneLOD NONE\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2168,
+      "snippet": "strcpy(acText, \"Inventory PC\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2173,
+      "snippet": "sprintf(acText, \"%s Person\", iPasses == 2 ? \"1st\" : \"3rd\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2186,
+      "snippet": "sprintf(acText, \"%s -> %s/%s/%s, Count: %d\", animGroupSectionNames[i],",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2220,
+      "snippet": "sprintf(acText, \"time %.2f move %.1f attack %.1f speed %d/%d delta %.1f\", fTime, fMove, fAttack,",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2237,
+      "snippet": "sprintf(acText, \"'%s' time -INF/%.2f state %s/%s ease %.2f\", pcName, GetDuration(pSequence),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2242,
+      "snippet": "sprintf(acText, \"'%s' time %.2f/%.2f state %s/%s ease %.2f\", pcName,",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2278,
+      "snippet": "sprintf(acText, \"'%s' time -INF/%.2f state %s/%s\", pSequence->GetName(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2282,
+      "snippet": "sprintf(acText, \"'%s' time %.2f/%.2f state %s/%s\", pSequence->GetName(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2341,
+      "snippet": "sprintf(acText, \"Geometry %d (%d)\", uiGeometry, uiGeometryPasses);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2344,
+      "snippet": "sprintf(acText, \"Tri %d  : %.2f\", uiTris, fRatio);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2347,
+      "snippet": "sprintf(acText, \"Pass %d  : %.2f\", uiPasses, fRatio);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2349,
+      "snippet": "sprintf(acText, \"TriPasses %d\", uiTriPasses);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2352,
+      "snippet": "sprintf(acText, \"QueueMem %.2f kb\", fQueue);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2356,
+      "snippet": "sprintf(acText, \"TextureMem S %.2f + R %.2f = T %.2f Mb\", fSource, fRendered, fSource + fRendered);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2358,
+      "snippet": "sprintf(acText, \"Occlusion Geom: %d , %d tri , %d wait loops\", uiOcclusionGeometry, uiOcclusionTris,",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2361,
+      "snippet": "sprintf(acText, \"Sun Occlusion Wait Frames: %d\", uiSunWaitFrames);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2365,
+      "snippet": "sprintf(acText, \"Sun Occlusion Pixels: %d\", pAccumulator->uiSunPixelCount);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2368,
+      "snippet": "sprintf(acText, \"Bound Volume Occlusion Wait Loops: %d\", uiBoundLoops);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2372,
+      "snippet": "sprintf(acText, \"Bound Volume Occlusion Pixels: %d\", pAccumulator->GetBoundVolumePixelCount(Main::pDebugTextReference->GetFormID()));",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2376,
+      "snippet": "sprintf(acText, \"Active Lights: %d / %d\", (UInt16)BSShaderManager::GetShadowSceneNode(0)->GetActiveLightCount(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2379,
+      "snippet": "sprintf(acText, \"Grass : %i g, %i i\", g_uiGrassGeometryCount, g_iShaderVertexUsed);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2381,
+      "snippet": "sprintf(acText, \"DistantLOD : %i g, %i i\", g_uiDistantLODGeometryCount, g_iDistantLODVertexUsed);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2397,
+      "snippet": "sprintf(acText, \"SOURCE TEXTURES: PAGE %d\", iPage + 1);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2445,
+      "snippet": "sprintf(acText, \"%d: %s, %dx%d, %dkb\", i + 1, pcName, pTexture->GetWidth(), pTexture->GetHeight(),",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2456,
+      "snippet": "sprintf(acText, \"PROFILER NOT ENABLED\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2460,
+      "snippet": "sprintf(acText, \"PROFILER(AVE/%d FRAMES)\", 60);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2475,
+      "snippet": "sprintf(acText, \"PROFILER(MAX) NOT ENABLED\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2479,
+      "snippet": "sprintf(acText, \"PROFILER(MAX/%d FRAMES)\", 300);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2494,
+      "snippet": "sprintf(acText, \"HEAP STATS\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2503,
+      "snippet": "sprintf(acText, \"Mem heap size: %d kb\", uiHeapKB);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2509,
+      "snippet": "sprintf(acText, \"Mem used for blocks: %d kb, %d%%\", uiBlocksKB, (UInt32)(iBlocksKB * 100) / uiHeapKB);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2512,
+      "snippet": "sprintf(acText, \"High mem allocated: %d kb, %d%%\", iKB, (UInt32)(iKB * 100) / uiHeapKB);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2514,
+      "snippet": "sprintf(acText, \"Used blocks: %d\", kStats.uiBlockCount);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2516,
+      "snippet": "sprintf(acText, \"Free blocks: %d\", kStats.uiFreeCount);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2518,
+      "snippet": "sprintf(acText, \"Max free blocks: %d\", kStats.uiMaxFreeCount);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2520,
+      "snippet": "sprintf(acText, \"Blocks over heap: %d\", kStats.iAllocCount);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2522,
+      "snippet": "sprintf(acText, \"Mem over heap: %d kb\", kStats.iAllocatedSize / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2524,
+      "snippet": "sprintf(acText, \"High mem over heap: %d kb\", kStats.iPeakSize / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2527,
+      "snippet": "sprintf(acText, \"Free blocks mem: %d kb, %d%%\", iKB, (UInt32)(iKB * 100) / uiBlocksKB);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2530,
+      "snippet": "sprintf(acText, \"Used block mem: %d kb, %d%%\", iKB, (UInt32)(iKB * 100) / uiBlocksKB);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2532,
+      "snippet": "sprintf(acText, \"Largest free block size: %d kb\", kStats.iLargestFree / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2534,
+      "snippet": "sprintf(acText, \"Largest used block size: %d kb\", kStats.iLargestUsed / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2536,
+      "snippet": "sprintf(acText, \"Class overhead: %d kb\", (SInt32)kStats.uiHeaderBytes / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2538,
+      "snippet": "sprintf(acText, \"Free list overhead: %d kb\", (SInt32)kStats.uiFreeListBytes / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2540,
+      "snippet": "sprintf(acText, \"Mem debug overhead: %d kb\", (SInt32)kStats.uiReserved3C / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2542,
+      "snippet": "sprintf(acText, \"Mem used (System): %d kb\", (SInt32)kStats.uiUsedPhys / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2544,
+      "snippet": "sprintf(acText, \"Mem total (System): %d kb\", (SInt32)kStats.uiTotalPhys / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2546,
+      "snippet": "sprintf(acText, \"High mem used (System): %d kb\", (SInt32)kStats.uiPeakUsedPhys / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2548,
+      "snippet": "sprintf(acText, \"Mem used by pools: %d kb\", (SInt32)kStats.uiPoolBytes / 1024);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2553,
+      "snippet": "sprintf(acText, \"MEMCONTEXT\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2555,
+      "snippet": "sprintf(acText, \"NOT ENABLED\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2559,
+      "snippet": "sprintf(acText, \"SYSTEM MEMCONTEXT\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2561,
+      "snippet": "sprintf(acText, \"NOT ENABLED\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2566,
+      "snippet": "sprintf(acText, \"MEM INFO\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2568,
+      "snippet": "sprintf(acText, \"Game not compiled with MEM_DEBUG.\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2578,
+      "snippet": "sprintf(acText, \"Exterior Cell Buffer\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2580,
+      "snippet": "sprintf(acText, \"%i\", iUsed);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2589,
+      "snippet": "sprintf(acText, \"Interior Cell Buffer\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2591,
+      "snippet": "sprintf(acText, \"%i\", iUsed);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2611,
+      "snippet": "sprintf(acText, \"High Actors\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2613,
+      "snippet": "sprintf(acText, \"%i\", iHigh);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2616,
+      "snippet": "sprintf(acText, \"Middle High Actors\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2619,
+      "snippet": "sprintf(acText, \"%i\", iMiddleHigh);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2621,
+      "snippet": "sprintf(acText, \"Combat Actors\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2623,
+      "snippet": "sprintf(acText, \"%i\", iCombat);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2625,
+      "snippet": "sprintf(acText, \"Non-Actor Mobile Objects\");",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 2627,
+      "snippet": "sprintf(acText, \"%i\", iNonActors);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 3967,
+      "snippet": "sprintf(acBuffer, \"%s%03d\", sCameraPathDir.uValue.str, iCameraPathTake.uValue.u);",
+      "note": "Stream/string write into buffer (acBuffer); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4189,
+      "snippet": "strcpy(g_acShaderDirectory, pDir);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4810,
+      "snippet": "sprintf(acIniPath, \".\\\\%s\", pAppININame);",
+      "note": "Stream/string write into buffer (acIniPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4815,
+      "snippet": "strcat(acPath, \"\\\\Oblivion\\\\\");",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4817,
+      "snippet": "strcpy(BSUtilities::pLocalAppDataPath, acPath);",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4819,
+      "snippet": "strcat(acPath, \"\\\\My Games\\\\\");",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4821,
+      "snippet": "strcat(acPath, \"Oblivion\\\\\");",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4823,
+      "snippet": "strcpy(BSUtilities::pPersonalPath, acPath);",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4827,
+      "snippet": "strcpy(BSUtilities::pLocalAppDataPath, \".\\\\\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4828,
+      "snippet": "strcpy(BSUtilities::pPersonalPath, \".\\\\\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4830,
+      "snippet": "strcpy(acIniPath, BSUtilities::pPersonalPath);",
+      "note": "Stream/string write into buffer (acIniPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4831,
+      "snippet": "strcat(acIniPath, pAppININame);",
+      "note": "Stream/string write into buffer (acIniPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 4835,
+      "snippet": "strcpy(acPath, \"Oblivion_default.ini\");",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 7034,
+      "snippet": "strcpy(acPath, pPath);",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.cpp",
+      "line": 7035,
+      "snippet": "strcat(acPath, pFilename);",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 107,
+      "snippet": "static NiPointer<SceneGraph> spWorldRoot;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 145,
+      "snippet": "static NiPointer<NiScreenElements> spMenuBGGeometry;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 147,
+      "snippet": "static NiPointer<BSRenderedTexture> spMenuBGTexture;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 149,
+      "snippet": "static NiPointer<BSFogProperty> spFog;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 151,
+      "snippet": "static NiPointer<NiWireframeProperty> spWireframe;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 153,
+      "snippet": "static NiPointer<NiNode> spWeatherRoot;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 155,
+      "snippet": "static NiPointer<NiNode> spSkyRoot;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 157,
+      "snippet": "static NiPointer<SceneGraph> sp3DMenuRoot;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    },
+    {
+      "tag": "STATIC_NIPTR_ARRAY",
+      "source": "stage0",
+      "file": "src/Oblivion/Misc/Main.h",
+      "line": 159,
+      "snippet": "static NiPointer<SceneGraph> spMenuRoot;",
+      "note": "Static smart pointer; check CRT atexit vs pool shutdown order."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.3 (Axes: RAW_PTR_LIFETIME, RENDER_RESOURCE, TEARDOWN_ORDER)\n\n#### Positive Bug Classes\n- **`PB-001` \u2014 Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset** (`CRITICAL` | Tags: `RAW_FORM_PTR_FIELD, EXTRA_RAW_PTR_SINK, DELETE_OR_CELL_EVICT_SINK`): Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py.\n- **`PB-002` \u2014 Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch** (`CRITICAL` | Tags: `UNLINK_BEFORE_CHILD_DTOR, REGISTRY_SCRUB_SCAN, STATE_SWAP_TEARDOWN`): Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update.\n- **`PB-003` \u2014 Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards** (`CRITICAL` | Tags: `SAVELOAD_QUARTET_ASYMMETRY, UNSWIZZLED_NUMERIC_ID_EXIT, LOAD_WITHOUT_REVERT_CLEAR`): Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub. *Proof:* @repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py.\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-009` \u2014 Container Iterator Invalidation Across Re-Entrant Callbacks** (`HIGH` | Tags: `LIST_WALK_REENTRANT_DISPATCH, VECTOR_ITER_CALLBACK_MUTATE`): Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro.\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n- **`PB-012` \u2014 Unchecked Null / Uninitialized Deref on Rare World-State Transitions** (`MEDIUM-HIGH` | Tags: `UNCHECKED_GETFORM_DEREF, UNCHECKED_GETPROCESS_CELL, PARTIAL_CTOR_UNINIT_PTR`): Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest. *Proof:* Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref.\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-007` \u2014 ActiveEffect::Dispel(true) Does Not Unlink List Nodes** (`DROP`): ActiveEffect::Dispel(true) only sets bFinished/bDone and calls Finish() without unlinking nodes from ActiveEffectList; do not flag list walks for iterator invalidation solely due to Dispel(true).\n- **`FP-009` \u2014 ActiveEffectList Exists Strictly on MiddleHighProcess+ & PlayerCharacter** (`DROP`): BaseProcess::GetActiveEffectList() returns 0 on LowProcess/MiddleLowProcess; only MiddleHighProcess+ and PlayerCharacter own/serialize ActiveEffectList, so i < 2 caster cleanup scans are exact for ActiveEffect holders.\n- **`FP-010` \u2014 TESForm::GetTemporary() Tests FORM_Temporary (0x4000), Not 0xFFxxxxxx Refs** (`DROP`): TESForm::GetTemporary() checks FORM_Temporary (0x4000, scratch/preview forms), NOT 0xFFxxxxxx cell-temp/summoned/PlaceAtMe actors purged by pcb / UnLoadAllTempData.\n- **`FP-011` \u2014 bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64** (`DROP`): bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant).\n- **`FP-012` \u2014 Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION** (`DROP`): On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit.\n",
+  "overlapping_prs": [
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 9,
+      "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 10,
+      "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 16,
+      "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 39,
+      "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 71,
+      "title": "Expanded plugin limit"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 105,
+      "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 146,
+      "title": "[Feature] Port: read mod folders as an overlay over Data"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 147,
+      "title": "[Fix] Port: mod folder overlay and listings on Windows"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 148,
+      "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+    }
+  ]
+}

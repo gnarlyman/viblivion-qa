@@ -1,0 +1,53 @@
+@repro Aryarie walks to her room
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+player.SetFactionRank 00022296 0
+coc BravilMagesGuild2ndFloor
+@wait 1.5s
+fw 00038EEE 1
+set gamehour to 21.9
+player.SetPos X -106
+player.SetPos Y 308
+player.SetPos Z -2
+player.SetAngle Z 90
+player.SetAngle X 0
+prid 0002EE73
+SetRestrained 1
+moveto player
+SetPos X 12
+SetPos Y 308
+SetPos Z -2
+SetAngle Z 90
+@wait 0.5s
+@expect player.GetPos X < -60
+@expect 0002EE73.GetPos X < 65
+@expect 0005101A.GetOpenState == 3
+@screenshot closed
+set gamehour to 22.1
+0002EE73.SetRestrained 0
+0002EE73.AddScriptPackage 000F58AF
+@wait 1.75s
+@print 0005101A.GetOpenState
+@print 0002EE73.GetPos X
+@expect 0005101A.GetOpenState == 2
+@screenshot leaving
+@wait 0.75s
+@print 0005101A.GetOpenState
+@print 0002EE73.GetPos X
+@screenshot moving
+@wait 2s
+@print 0005101A.GetOpenState
+@print 0002EE73.GetPos X
+@expect 0002EE73.GetPos X > 160
+@screenshot doorway
+@wait 4s
+@expect 0005101A.GetOpenState == 1
+@print 0002EE73.GetPos Y
+@screenshot return
+@wait 5s
+@print 0005101A.GetOpenState
+@print 0002EE73.GetPos X
+@print 0002EE73.GetPos Y
+@screenshot late

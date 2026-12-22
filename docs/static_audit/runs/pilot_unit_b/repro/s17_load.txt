@@ -1,0 +1,9 @@
+@repro S-17 ReadGlobals UInt32 dataLen underflow hang
+@fps 60
+@keep
+@wait 0.5s
+@echo About to load s17_glob (expect hang inside ReadGlobals)
+load s17_glob
+@wait load
+@wait 1s
+@echo Done: S-17 did not hang.

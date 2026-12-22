@@ -1,0 +1,110 @@
+@repro Market District - returns and time of day
+@fps 90
+@view first
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 12
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit0
+save qa_Market115
+@wait 3s
+@screenshot saved
+coc ICMarketDistrictTheCopiousCoinpurse
+@wait load
+@wait 3s
+@screenshot shop1
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 12
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit1
+coc ICMarketDistrictTheCopiousCoinpurse
+@wait load
+@wait 3s
+@screenshot shop2
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 0
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit2
+coc ICMarketDistrictTheCopiousCoinpurse
+@wait load
+@wait 3s
+@screenshot shop3
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 8
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit3
+coc ICMarketDistrictTheCopiousCoinpurse
+@wait load
+@wait 3s
+@screenshot shop4
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 18
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit4
+coc ICMarketDistrictTheCopiousCoinpurse
+@wait load
+@wait 3s
+@screenshot shop5
+coc ICMarketDistrict01
+@wait load
+@wait 0.5s
+set gamehour to 12
+fw 00038EEF 1
+player.SetPos X 32659
+player.SetPos Y 69574
+player.SetPos Z 3536
+player.SetAngle Z 260.86
+player.SetAngle X 4.08
+@wait 4s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot visit5

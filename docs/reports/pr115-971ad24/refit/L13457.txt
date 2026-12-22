@@ -1,0 +1,32 @@
+== 2006-04-20 03:48:33  Dismount camera on Talos Bridge  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\landing60_0.txt)
+   Dismount camera on Talos Bridge: 62 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\landing60_0.txt
+   Recovery save: .\Saves\Repro_00001274_633914BD\Restore.ess (load "Repro_00001274_633914BD\Restore")
+   fixed step 1/60 s
+   PASS  player.GetPos X = 6199.9995  (expected == 6200 +- 8)
+   PASS  0004e28f.GetPos X = 6125.0000  (expected == 6125 +- 10)
+   screenshot Repro_before.png
+   player.GetAngle Z = 180.0000
+   player.GetPos X = 6125.0000
+   screenshot Repro_riding.png
+   $pre = 6125.0000  (player.GetPos X)
+   screenshot Repro_stepping.png
+   screenshot Repro_exit0.png
+   screenshot Repro_exit1.png
+   screenshot Repro_exit2.png
+   screenshot Repro_exit3.png
+   screenshot Repro_exit4.png
+   screenshot Repro_exit5.png
+   screenshot Repro_exit6.png
+   screenshot Repro_exit7.png
+   screenshot Repro_exit8.png
+   screenshot Repro_exit9.png
+   screenshot Repro_exit10.png
+   screenshot Repro_exit11.png
+   player.GetPos X - $pre = 68.9761
+   PASS  player.GetPos X - $pre = 68.9761  (expected > 45)
+   screenshot Repro_after.png
+   screenshot Repro_settled.png
+   Dismount camera on Talos Bridge: PASS (3 passed, 0 failed, 0 errors)
+
+
+

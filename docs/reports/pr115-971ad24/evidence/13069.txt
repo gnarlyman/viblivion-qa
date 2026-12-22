@@ -1,0 +1,67 @@
+== 2006-04-20 03:48:33  Autonomous door route  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\npc1.txt)
+   Autonomous door route: 105 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\npc1.txt
+   Recovery save: .\Saves\Repro_000050FC_627F40B2\Restore.ess (load "Repro_000050FC_627F40B2\Restore")
+   fixed step 1/60 s
+   0005101A.GetPos X = 110.7072
+   0005101A.GetPos Y = 308.4155
+   player.GetPos X = -60.0000
+   player.GetPos Y = 308.4000
+   PASS  0005101A.GetOpenState = 3.0000  (expected == 3)
+   screenshot Repro_closed.png
+   PASS  00185FE1.GetPos X = 269.8513  (expected > 180)
+   00185FE1.GetPos Y = 308.3589
+   PASS  0005101A.GetOpenState = 3.0000  (expected == 3)
+   0005101A.GetOpenState = 3.0000
+   00185FE1.GetPos X = 269.8513
+   00185FE1.GetPos Y = 308.3589
+   screenshot Repro_approach1.png
+   0005101A.GetOpenState = 3.0000
+   00185FE1.GetPos X = 240.4891
+   00185FE1.GetPos Y = 308.8992
+   screenshot Repro_approach2.png
+   0005101A.GetOpenState = 2.0000
+   00185FE1.GetPos X = 191.3079
+   00185FE1.GetPos Y = 309.6862
+   screenshot Repro_approach3.png
+   0005101A.GetOpenState = 2.0000
+   00185FE1.GetPos X = 188.5307
+   00185FE1.GetPos Y = 309.6705
+   screenshot Repro_approach4.png
+   0005101A.GetOpenState = 2.0000
+   00185FE1.GetPos X = 188.5307
+   00185FE1.GetPos Y = 309.6705
+   screenshot Repro_approach5.png
+   0005101A.GetOpenState = 2.0000
+   00185FE1.GetPos X = 46.2092
+   00185FE1.GetPos Y = 308.5946
+   screenshot Repro_approach6.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = -18.9391
+   00185FE1.GetPos Y = 321.3610
+   screenshot Repro_approach7.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = -2.2083
+   00185FE1.GetPos Y = 330.8314
+   screenshot Repro_approach8.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 42.0559
+   00185FE1.GetPos Y = 348.6484
+   screenshot Repro_approach9.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 56.7149
+   00185FE1.GetPos Y = 354.5488
+   screenshot Repro_approach10.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 56.7149
+   00185FE1.GetPos Y = 354.5488
+   screenshot Repro_approach11.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 56.7149
+   00185FE1.GetPos Y = 354.5488
+   screenshot Repro_approach12.png
+   PASS  0005101A.GetOpenState = 1.0000  (expected == 1)
+   PASS  00185FE1.GetPos X = 56.7149  (expected < 90)
+   0005101A.GetOpenState = 1.0000
+   screenshot Repro_after.png
+   Autonomous door route: PASS (5 passed, 0 failed, 0 errors)
+

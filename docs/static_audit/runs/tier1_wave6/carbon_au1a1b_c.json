@@ -1,0 +1,195 @@
+{
+  "batch": "au1a1b_c",
+  "conversation_id": "2765ca00-b1d5-4078-8509-31cefaf3fb07",
+  "results": [
+    {
+      "packet_id": "PKT-au1a1b-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: During LoadGame (TESSaveLoadGame.cpp:1836-1847), InitForms (1838) runs pIOManager->LoadQueuedPriority(IO_TASK_PRIORITY_VERY_LOW) synchronously before LoadQueuedData(1) (1847), potentially draining queued Load3D tasks before Main Thread touches m_pBuffer.",
+          "2. Caller/Precondition defense: TESWorldSpace::ResetWorld (TESWorldSpace.cpp:2363) and TESSaveLoadGame::SaveGame (923) pause pIOManager before calling PurgeSavedDataForWorld / CleanUpExpiredData, suggesting callers of PurgeSavedDataForLocation might serialize BackgroundCloneThread.",
+          "3. Thread/ABI/Swizzle defense (FP-002): Perhaps ExtraDataList::RestoreSavedAnimationData only runs on Main Thread, making SaveGameCriticalSection redundant.",
+          "4. Upstream/PR Deduplication defense: Check overlap with S-41 and open PRs #71, #115, #144."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 3 fails on TESObjectREFR.cpp:3953 and ExtraDataList.cpp:3901,3911: TESObjectREFR::Load3D runs on BackgroundCloneThread and explicitly enters TESSaveLoadGame::SaveGameCriticalSection around LoadAnimationForReference and LoadHavokDataForReference, which save, overwrite, advance, and restore singleton pSaveLoadGame->m_pBuffer (TESSaveLoadGame.cpp:4272-4279). Defense 2 fails on TESScriptFunctions.cpp:8196-8215 (plus 8275, 8336, TESObjectDOOR.cpp:1467) and TESObjectCELL.cpp:4382-4389: CloseCurrentOblivionGate first calls pPlayer->ReturnToOblivionEntryPoint() (actively queueing Tamriel exterior references onto BackgroundCloneThread) and then calls poblivioncell->ResetCell -> PurgeSavedDataForCell -> PurgeSavedDataForLocation WITHOUT pIOManager->Pause() and WITHOUT SaveGameCriticalSection, overwriting m_pBuffer = pchange->GetBuffer() (8556) and zeroing m_pBuffer = 0 (8677) across every entry in m_pChanges. Defense 1 fails because LoadQueuedData (LoadAnimations:4645, LoadAttachedAnimations:4708-4723, LoadHavokData:4753, LoadCharControllers:8505) is also invoked during unpaused live cell attachment from TESObjectCELL::InitItem (1978), TES.cpp:3945, and PlayerCharacter.cpp:3539 without SaveGameCriticalSection. Defense 4 fails because S-41 covers SaveGame pause handling and PRs #71/#115/#144 do not touch these paths."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unlocked Main-Thread TESSaveLoadGame::m_pBuffer Mutation in PurgeSavedDataForLocation and LoadQueuedData Races BackgroundCloneThread RestoreSavedAnimationData",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESScriptFunctions.cpp:8196-8212): Script::CloseCurrentOblivionGate teleports player via pPlayer->ReturnToOblivionEntryPoint(), queueing exterior references with ExtraSavedMovementData onto unpaused BackgroundCloneThread, then invokes poblivioncell->ResetCell(&resetcells) without pausing pIOManager.",
+          "T1 (src/TESShared/TESObjectREFR.cpp:3953 -> src/TESShared/ExtraDataList.cpp:3901-3919 -> src/TESShared/TESSaveLoadGame.cpp:4270-4280): BackgroundCloneThread runs TESObjectREFR::Load3D -> ExtraDataList::RestoreSavedAnimationData, acquires TESSaveLoadGame::SaveGameCriticalSection, and sets global pSaveLoadGame->m_pBuffer = apBuffer.",
+          "T2 (src/TESShared/TESObjectCELL.cpp:4387 -> src/TESShared/TESSaveLoadGame.cpp:8556,8677): Main Thread enters PurgeSavedDataForCell -> PurgeSavedDataForLocation without SaveGameCriticalSection (or enters LoadQueuedData -> LoadAttachedAnimations:4711 / LoadHavokData:4753 / LoadCharControllers:8505 via TESObjectCELL::InitItem:1978 after pIOManager->Resume()) and overwrites pSaveLoadGame->m_pBuffer with pchange->GetBuffer(), pbuffer, or 0.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:4274-4279,4725): BackgroundCloneThread calls pSaveLoadGame->LoadGameData / LoadAttachedAnimation reading through clobbered m_pBuffer == 0 (null-deref AV) or reading Main Thread's pbuffer as Main Thread frees it via g_formHeap.FreeIfNotNull(pbuffer) (UAF AV under --guard-heap 1 or stream Assert/Havok corruption)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe pinned to 2 CPU cores (processor affinity mask 0x3) with --guard-heap 1 and unlocked FPS.",
+            "Run a console/@repro loop visiting a dense exterior cell with animated doors/actors (e.g., coc KvatchEntrance / coc ChorrolWorld), opening/moving props so references acquire ExtraSavedMovementData in m_pChanges, saving a baseline slot, then rapidly alternating interior Oblivion gate cell resets / ForceCloseOblivionGate and exterior coc transitions + LoadGame cycles while BackgroundCloneThread clones queued references."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation on BackgroundCloneThread or Main Thread inside TESSaveLoadGame::LoadGameData / LoadHavokDataForReference / LoadAnimationForReference / PurgeSavedDataForLocation (null m_pBuffer read or freed FormHeap page read under --guard-heap 1), or MessageHandler Assert 'LoadAttachedAnimations() call did not properly empty buffer.' from cross-thread m_pBuffer cursor corruption.",
+          "falsifying_oracle": "Zero crashes and zero stream-offset asserts across 100+ rapid gate-close ResetCell + exterior coc/load streaming iterations under 2-core affinity (0x3) and --guard-heap 1, paired with runtime proof that BackgroundCloneThread cannot hold ExtraSavedMovementData concurrently with ResetCell or LoadQueuedData."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:LoadAnimations (4645-4686), LoadAttachedAnimations (4691-4729), LoadHavokData (4735-4773), LoadCharControllers (8496-8529)",
+            "reason": "All four sub-loaders dispatched by TESSaveLoadGame::LoadQueuedData overwrite and restore pSaveLoadGame->m_pBuffer without acquiring TESSaveLoadGame::SaveGameCriticalSection."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:PurgeSavedDataForWorld / CleanUpExpiredData",
+            "reason": "Sibling m_pChanges stream walkers also mutate pSaveLoadGame->m_pBuffer without acquiring SaveGameCriticalSection internally, relying exclusively on callers remembering pIOManager->Pause()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:CloseCurrentOblivionGate (8212), CloseOblivionGate (8275), ForceCloseOblivionGate (8336), src/TESShared/TESObjectDOOR.cpp:GetRandomTeleportDoor (1467)",
+            "reason": "All invoke TESObjectCELL::ResetCell -> PurgeSavedDataForCell while pIOManager / BackgroundCloneThread is unpaused (unlike TESWorldSpace::ResetWorld:2363)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:LoadGame (1847), src/TESShared/TESObjectCELL.cpp:InitItem (1978), src/TESShared/TES.cpp:3945, src/Oblivion/Mobile/PlayerCharacter.cpp:3539",
+            "reason": "All invoke TESSaveLoadGame::LoadQueuedData while pIOManager is resumed and BackgroundCloneThread may execute TESObjectREFR::Load3D."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unlocked Main-Thread `TESSaveLoadGame::m_pBuffer` Mutation in `PurgeSavedDataForLocation` & `LoadQueuedData` Races `BackgroundCloneThread`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::m_pBuffer` (and `m_cCurrentVersion`) on singleton `pSaveLoadGame` is a shared global stream cursor accessed asynchronously by `BackgroundCloneThread` during `TESObjectREFR::Load3D` -> `ExtraDataList::RestoreSavedAnimationData` (`TESObjectREFR.cpp:3953`, `ExtraDataList.cpp:3894-3925`), which guards its `m_pBuffer` mutations with `TESSaveLoadGame::SaveGameCriticalSection`. Two unpaused Main-Thread paths mutate `pSaveLoadGame->m_pBuffer` without `pIOManager->Pause()` or `SaveGameCriticalSection`:\n1. `TESObjectCELL::ResetCell` (`TESObjectCELL.cpp:4387`) -> `PurgeSavedDataForCell` -> `PurgeSavedDataForLocation` (`TESSaveLoadGame.cpp:8550-8677`), called unpaused from `CloseCurrentOblivionGate` (`TESScriptFunctions.cpp:8212`, immediately after `pPlayer->ReturnToOblivionEntryPoint()` queues exterior refs onto `BackgroundCloneThread`), `CloseOblivionGate` (`8275`), `ForceCloseOblivionGate` (`8336`), and `TESObjectDOOR::GetRandomTeleportDoor` (`1467`). It loops over every `ChangeData` in `m_pChanges`, overwriting `m_pBuffer = (UInt8*)pchange->GetBuffer()` and zeroing `m_pBuffer = 0` (`8677`).\n2. `TESSaveLoadGame::LoadQueuedData` (`LoadAnimations:4645`, `LoadAttachedAnimations:4708-4723`, `LoadHavokData:4753`, `LoadCharControllers:8505`), called after `pIOManager->Resume()` (`LoadGame:1836->1847`) and during live cell attach (`TESObjectCELL::InitItem:1978`, `TES.cpp:3945`, `PlayerCharacter.cpp:3539`), overwriting `m_pBuffer = (UInt8*)pbuffer` and freeing `pbuffer` via `g_formHeap.FreeIfNotNull`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/TESScriptFunctions.cpp:8196-8212`): `CloseCurrentOblivionGate` calls `pPlayer->ReturnToOblivionEntryPoint()` (queueing exterior references onto unpaused `BackgroundCloneThread`), then calls `poblivioncell->ResetCell(&resetcells)`.\n- `T1` (`src/TESShared/TESObjectREFR.cpp:3953` -> `ExtraDataList.cpp:3901-3919` -> `TESSaveLoadGame.cpp:4272`): `BackgroundCloneThread` enters `SaveGameCriticalSection` and sets `pSaveLoadGame->m_pBuffer = apBuffer`.\n- `T2` (`src/TESShared/TESSaveLoadGame.cpp:8556,8677` or `4711`): Main Thread enters `PurgeSavedDataForLocation` (or `LoadQueuedData`) unlocked and overwrites `m_pBuffer` with `pchange->GetBuffer()`, `pbuffer`, or `0`.\n- `T3` (`src/TESShared/TESSaveLoadGame.cpp:4274-4279,4725`): `BackgroundCloneThread` reads from `m_pBuffer == 0` (null-deref `0xC0000005`) or from `pbuffer` freed by Main Thread (`0xC0000005` UAF under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Env:** `--guard-heap 1`, 2-core CPU affinity (`0x3`), unlocked FPS.\n- **Steps:** Accumulate `ExtraSavedMovementData` on exterior actors/doors (`coc KvatchEntrance` / `coc ChorrolWorld`), save, and loop interior gate cell resets (`ForceCloseOblivionGate` / `ResetCell`) + rapid `coc` / `load` streaming transitions.\n- **Oracle:** `0xC0000005` AV in `LoadGameData` / `LoadHavokDataForReference` / `LoadAnimationForReference` / `PurgeSavedDataForLocation` or stream-mismatch `Assert`.\n\n## Proposed Fix & Ripple Surface\n- Acquire `TESSaveLoadGame::SaveGameCriticalSection` inside `PurgeSavedDataForLocation` (and/or pause `pIOManager` in `TESObjectCELL::ResetCell` matching `TESWorldSpace::ResetWorld:2363`) and inside `LoadQueuedData` (`LoadAnimations`, `LoadAttachedAnimations`, `LoadHavokData`, `LoadCharControllers`), plus audit `PurgeSavedDataForWorld` and `CleanUpExpiredData`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Preprocessor/Build defense (FP-003): Diagnostic helpers TESSaveLoadGame::DisplayDebugText and SaveStats::PrintStats might be compiled out of Release Oblivion64.exe.",
+          "2. Caller/Arithmetic Bound defense (FP-004): Perhaps no form type in BuildChangesString can accumulate enough change-flag text to exceed 500 bytes (acBuffer[500] / changesString[500]) or 520 bytes (message[520]).",
+          "3. Upstream/PR Deduplication defense: S-51 / G-174 already tracks Main::DisplayDebugText stack buffer overflow, and S-52 tracks Main.cpp MAX_PATH."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails on Main.cpp:2329-2331 (case 29 calls TESSaveLoadGame::DisplayDebugText via console `sdt 29` + `tdt`) and TESScriptFunctions.cpp:656 (console `save <name> 1` passes abLogStats=true -> SaveStats::PrintStats at TESSaveLoadGame.cpp:727-795); both are compiled and active in Oblivion64.exe. Defense 2 fails by exact byte arithmetic on TESSaveLoadGame.cpp:7961-7988 and 727-793: (a) in DisplayDebugText (4909-4910, abVerbose=true), Character (0x32) verbose flag strings total 893 chars (+ NUL = 894 bytes > acBuffer[500], overflowing at ~17 verbose flags); (b) in SaveStats::PrintStats (729, 779, abVerbose=false), CHANGES_APPEND_PADDED() pads every set flag to >= 26 bytes (while strlen < 25 strcat ' ', plus trailing ' '), so 20 flags write >= 520 chars + NUL = 521 bytes into char changesString[500], AND line 792 sprintf(message, \"  %08X %5i %08X %2i %-40s- %s\\r\\n\", ..., pname, changesString) adds >= 74 fixed prefix/suffix bytes (with unbounded %-40s on pname!) into char message[520], overflowing message[520] at 18 flags regardless of pname (18*26 + 74 = 542 > 520) or even fewer flags when strlen(pname) > 40. Defense 3 fails because S-51/G-174 only covers acText[200] in Main.cpp, not TESSaveLoadGame.cpp:727-793, 4909-4911, or BuildChangesString."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Stack Buffer Overflows in SaveStats::PrintStats and TESSaveLoadGame::DisplayDebugText via Unbounded BuildChangesString strcat and sprintf",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Gameplay / Console state): An Actor/Character accumulates >= 18 change flags in m_pChanges (or >= 17 verbose flags, or a long >40-char TESFullName combined with moderate change flags).",
+          "T1a (src/TESShared/TESScriptFunctions.cpp:656 -> src/TESShared/TESSaveLoadGame.cpp:727-793): User runs console `save stattest 1`, invoking SaveStats::PrintStats with stack buffers `char message[520]` and `char changesString[500]`.",
+          "T2a (src/TESShared/TESSaveLoadGame.cpp:779,792,7961-7988): BuildChangesString(..., false) pads each flag via CHANGES_APPEND_PADDED() to >= 26 bytes (overflowing changesString[500] at 20 flags = 521 bytes), and sprintf(message, \"  %08X %5i %08X %2i %-40s- %s\\r\\n\", ..., pname, changesString) writes >= 542 bytes at 18 flags into message[520], smashing the stack.",
+          "T1b (src/Oblivion/Misc/Main.cpp:2330 -> src/TESShared/TESSaveLoadGame.cpp:4909-4910): Alternatively, user selects the actor in console (`prid <refid>`), runs `sdt 29` and `tdt`; TESSaveLoadGame::DisplayDebugText passes `char acBuffer[500]` to BuildChangesString(..., true), writing up to 894 bytes onto the stack."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe, start or load a game with an NPC nearby, and accumulate 18-20+ change flags on that NPC via console (`prid <npcRefID>`, `moveto player` across a cell boundary, `setpos z ...`, `setscale 1.05`, `additem f 10`, `equipitem ...`, `damageav health 1`, `modav strength 1`, `cast ...`, `moddisposition player 5`, `setcrimegold 10`, `setinvestmentgold 100`, `kill`, `resurrect 1`, `disable`, `enable`, `evp`).",
+            "Trigger Sink 1 via console: keep the NPC selected (`prid <npcRefID>`), execute `sdt 29`, then `tdt`.",
+            "Trigger Sink 2 via console (in a second run): execute `save stattest 1`."
+          ],
+          "confirming_oracle": "Deterministic stack buffer overrun crash (`0xC0000409` STATUS_STACK_BUFFER_OVERRUN `/GS` cookie failure or `0xC0000005` AV) on exit from TESSaveLoadGame::DisplayDebugText (`sdt 29` + `tdt`) and SaveStats::PrintStats (`save stattest 1`).",
+          "falsifying_oracle": "Both `sdt 29` + `tdt` and `save stattest 1` execute cleanly without stack cookie failure when inspecting/saving a Character form whose `uiFlags` has >= 20 valid Character `CHANGES_*` bits set (e.g. `0xFFFFFFFF` or 20 concrete gameplay flags)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:DisplayDebugText (4909-4910) and SaveStats::PrintStats (727-793)",
+            "reason": "Exhaustive pair of BuildChangesString callers in the codebase; both pass undersized 500-byte stack buffers, and SaveStats::PrintStats additionally runs unbounded sprintf(\"%-40s- %s\", pname, changesString) into message[520]."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:SaveStats::PrintStats (720-721 szFileName[MAX_PATH]) and src/Oblivion/Misc/Main.cpp:Main::DisplayDebugText (S-51 / G-174)",
+            "reason": "Sibling fixed-size diagnostic formatting buffers in save stats logging and `sdt`/`tdt` debug text rendering using unbounded strcpy/strcat/sprintf."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Stack Buffer Overflows in `SaveStats::PrintStats` and `TESSaveLoadGame::DisplayDebugText` via Unbounded `BuildChangesString`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::BuildChangesString(char* apString, ...)` (`TESSaveLoadGame.cpp:7961-8330`) appends flag descriptions using unbounded `strcat`, overflowing fixed stack buffers in both of its callers:\n1. `TESSaveLoadGame::DisplayDebugText` (`TESSaveLoadGame.cpp:4909-4910`, reachable via console `sdt 29` + `tdt` at `Main.cpp:2330`) passes `char acBuffer[500]` with `abVerbose = true`. For `Character` (`0x32`), verbose flag strings sum to `893 + 1 = 894` bytes, overflowing `acBuffer[500]` at ~17 flags.\n2. `SaveStats::PrintStats` (`TESSaveLoadGame.cpp:727-793`, reachable via console `save <name> 1` at `TESScriptFunctions.cpp:656`) passes `char changesString[500]` with `abVerbose = false`, where `CHANGES_APPEND_PADDED()` pads every set flag to `>= 26` chars (`20` flags = `521` bytes > `500`, max `~780` bytes), and then executes `sprintf(message, \"  %08X %5i %08X %2i %-40s- %s\\r\\n\", ..., pname, changesString)` (`>= 74` overhead bytes + unbounded `%-40s` `pname`) into `char message[520]`, overflowing `message[520]` at `18` flags (`542` bytes) or fewer with a `>40`-char `pname`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0`: A `Character` accumulates `>= 18` change flags in `m_pChanges`.\n- `T1` (`TESScriptFunctions.cpp:656` -> `TESSaveLoadGame.cpp:779,792`): Console `save stattest 1` invokes `SaveStats::PrintStats`, overflowing `message[520]` (at 18+ flags / long `pname`) and `changesString[500]` (at 20+ flags).\n- `T2` (`Main.cpp:2330` -> `TESSaveLoadGame.cpp:4909-4910`): Console `prid <refid>`, `sdt 29`, `tdt` invokes `TESSaveLoadGame::DisplayDebugText`, overflowing `acBuffer[500]`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Env:** Unmodified `Oblivion64.exe` (`--guard-heap 1`).\n- **Steps:** Mutate 18\u201320+ properties on an NPC via console (`moveto player`, `setscale`, `additem`, `equipitem`, `damageav`, `modav`, `cast`, `moddisposition`, `setcrimegold`, `setinvestmentgold`, `kill`/`resurrect`, `disable`/`enable`), then run (1) `prid <npc>`, `sdt 29`, `tdt` and (2) `save stattest 1`.\n- **Oracle:** Deterministic `0xC0000409` (`/GS` stack buffer overrun) crash in `DisplayDebugText` / `SaveStats::PrintStats`.\n\n## Proposed Fix & Ripple Surface\n- Pass explicit buffer size (`size_t auiMaxLen`) into `BuildChangesString` using bounded append (`snprintf` / `strncat_s`), enlarge `acBuffer` and `changesString` to `>= 1024` bytes, and replace `sprintf(message, ...)` at `TESSaveLoadGame.cpp:792` with `snprintf` into a `>= 1280`-byte buffer (or `std::string`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-11",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Input Precondition defense (FP-004): Vanilla character creation UI caps typed player names under 255 chars and vanilla cell FULL names are < 64 chars, so strlen(name) + 1 might never exceed UInt8 (255); likewise pPlayer->GetParentCell() is normally non-null during gameplay.",
+          "2. Open PR Rescue defense: PR #71 already hardened SaveHeader/SavePluginList string lengths and PR #144 hardened ReadSaveGameData header name reading.",
+          "3. Upstream Deduplication defense: Check overlap with G-154..G-175 and S-1..S-56 (specifically S-52 Main.cpp MAX_PATH)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails because Oblivion64.exe supports .esp CELL/REFR FULL subrecords (uint16_t length up to 65,535 bytes stored in BSStringT<char>) and ships integrated native x64 OBSE (`SetName` / `SetNameEx`), allowing both pPlayer->GetFullName() (TESSaveLoadGame.cpp:6861) and mapname.m_data (6866) to have strlen >= 255; furthermore, SaveHeader:6868 calls pPlayer->GetParentCell()->GetFormEditorID() without null-checking GetParentCell(), whereas sibling GenerateSaveGameFileName:4827 and downstream SaveGlobalData:7235 explicitly guard GetParentCell() == nullptr. Defense 2 fails because PR #71 only checked plugin filenames in SavePluginList:4108 while leaving SaveHeader:6862,6871 (`UInt8 cPlayerNameLength = strlen(pPlayerName) + 1;` and `cLocationNameLength = strlen(pLocationName) + 1;`) and 6868 unfixed; worse, PR #144's reader check (`!name[length - 1]`) causes ReadSaveGameData to permanently reject `.ess` files written by SaveHeader whenever strlen >= 255 (wraps to 0 bytes at 255, or truncated non-NUL-terminated prefix at 256+), while on `origin/main` ReadSaveGameData:6123-6146 leaves LoadMenu/SaveMenu `char pPlayername[0x12C]` uninitialized or non-NUL-terminated for `sprintf(TempString, ...)`. Defense 3 fails as no existing G-* or S-* issue covers SaveHeader."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::SaveHeader UInt8 Name-Length Wraparound Corrupts .ess Header Strings and Lacks GetParentCell() Null Guard",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (Mod .esp / OBSE runtime): A loaded .esp defines a cell/map-marker FULL name of 256 characters (or an OBSE script sets a 256-char player or cell name via BSStringT<char>).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:933 -> 6861-6873): Player runs `save hdrwrap`; SaveHeader computes `UInt8 cPlayerNameLength = strlen(pPlayerName) + 1` (6862) and `UInt8 cLocationNameLength = strlen(pLocationName) + 1` (6871), wrapping `257` modulo 256 to `1` (or wrapping `256 -> 0` for a 255-char name). Separately, if mapname.m_data is null and pPlayer->GetParentCell() is null, line 6868 dereferences nullptr.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:6938-6947): SaveHeader writes `[0x01, name[0]]` into the .ess header without a trailing NUL terminator.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:6123-6146 -> LoadMenu.cpp:145): Opening LoadMenu/SaveMenu reads 1 non-NUL byte into uninitialized stack `char pPlayername[0x12C]` (or 0 bytes when strlen == 255), causing `sprintf(TempString, ...)` stack overread/overflow on `origin/main` (and causing PR #144's `!name[length - 1]` check to reject the freshly saved `.ess` as corrupt)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (interior cell with 260-char FULL name) or minimal .obse SetName script",
+          "standalone_repro_steps": [
+            "Load a minimal .esp containing an interior test cell `WrapTestCell` whose `FULL` subrecord is 260 `'A'` characters (or run integrated OBSE `SetName` assigning a 260-char player/cell name) in unmodified Oblivion64.exe with --guard-heap 1.",
+            "Enter the cell (`coc WrapTestCell`), execute `save hdrwrap_260`, then open the Load Game menu (or inspect `hdrwrap_260.ess` with `savescan`).",
+            "Also test console `save detached_test` from Main Menu before any cell is loaded to verify whether SaveGame reaches SaveHeader:6868 with `pPlayer->GetParentCell() == nullptr`."
+          ],
+          "confirming_oracle": "savescan / binary header inspection of `hdrwrap_260.ess` shows `cLocationNameLength == 5` (`(260 + 1) & 0xFF`) followed by 5 `'A'` bytes with NO trailing `0x00` NUL byte, and opening LoadMenu on `origin/main` exhibits uninitialized stack garbage / `0xC0000409` stack overrun in `TempString[0x12C]` (or `0xC0000005` null deref at SaveHeader:6868 if Main-Menu console `save` reaches SaveHeader).",
+          "falsifying_oracle": "SaveHeader clamps serialized player and location header strings to `<= 254` characters plus a guaranteed trailing `'\\0'` byte (`cLength <= 255`) in `hdrwrap_260.ess`, and safely handles `pPlayer->GetParentCell() == nullptr`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:SavePluginList (4108) and ReadSaveGameData (6123-6146)",
+            "reason": "SavePluginList had the sibling UInt8 plugin-name truncation fixed in PR #71 while SaveHeader:6862,6871 was missed; ReadSaveGameData is the paired .ess header reader whose PR #144 NUL-check rejects SaveHeader's wrapped output."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:GenerateSaveGameFileName (4825-4831) and SaveGlobalData (7235)",
+            "reason": "Sibling location-name / cell sinks in the SaveGame pipeline that explicitly guard `pPlayer->GetParentCell() == nullptr`, unlike SaveHeader:6868."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::SaveHeader` `UInt8` Name-Length Wraparound Corrupts `.ess` Header & Lacks `GetParentCell()` Null Check\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004`, `PB-012` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::SaveHeader` (`TESSaveLoadGame.cpp:6861-6873, 6938-6947`) assigns `strlen(pPlayerName) + 1` and `strlen(pLocationName) + 1` into `UInt8` (`cPlayerNameLength`, `cLocationNameLength`) without clamping. When an `.esp` `FULL` subrecord or OBSE `SetName` produces a `>= 255`-char player or location name (`BSStringT<char>` holds up to `65,535` bytes), `cLength` wraps modulo `256`: at `255` chars it writes `0` bytes, and at `256+` chars it writes a truncated **non-NUL-terminated** prefix. On `origin/main`, `ReadSaveGameData` (`6123-6146`) leaves `LoadMenu`/`SaveMenu` stack buffers (`char pPlayername[0x12C]`) uninitialized or unterminated, causing `sprintf(TempString, ...)` (`LoadMenu.cpp:145`) stack overread/overflow; with open PR `#144` (which rejects `!length || !name[length - 1]`), `Oblivion64.exe` rejects its own freshly written `.ess` saves as corrupt. Additionally, `SaveHeader:6868` calls `pPlayer->GetParentCell()->GetFormEditorID()` without null-checking `GetParentCell()` (unlike `GenerateSaveGameFileName:4827`). *(Open PR `#71` modified `SaveHeader:6837` and `SavePluginList:4108`, leaving `6862, 6868, 6871` unfixed.)*\n\n## Chronological Witness (`T0..Tk`)\n- `T0`: `.esp` cell `FULL` or OBSE `SetName` sets a `260`-char location or player name.\n- `T1` (`TESSaveLoadGame.cpp:6862,6871`): `SaveHeader` truncates `260 + 1` into `UInt8` (`cLength = 5`).\n- `T2` (`TESSaveLoadGame.cpp:6938-6947`): `SaveHeader` writes `[0x05, 'A','A','A','A','A']` with no trailing `'\\0'`.\n- `T3` (`TESSaveLoadGame.cpp:6123-6146` -> `LoadMenu.cpp:145`): `ReadSaveGameData` reads 5 non-NUL bytes into uninitialized stack `char[0x12C]` (`origin/main` stack overread/overflow; PR `#144` rejects save as corrupt).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Env:** `--guard-heap 1` + minimal `.esp` defining interior cell `WrapTestCell` with a 260-char `FULL` name.\n- **Steps:** `coc WrapTestCell`, run `save hdrwrap_260`, inspect header with `savescan`, and open `LoadMenu`.\n- **Oracle:** `.ess` header contains wrapped `cLocationNameLength == 5` with no NUL terminator; `LoadMenu` leaks/overflows stack memory on `main`.\n\n## Proposed Fix & Ripple Surface\n- Clamp `pPlayerName` and `pLocationName` serialization in `SaveHeader` to `std::min<size_t>(strlen(s), 254)` characters followed by an explicit `'\\0'` byte (`cLength = clampedLen + 1 <= 255`), and guard `if (TESObjectCELL* pCell = pPlayer->GetParentCell())` at `6868` matching `GenerateSaveGameFileName:4827`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

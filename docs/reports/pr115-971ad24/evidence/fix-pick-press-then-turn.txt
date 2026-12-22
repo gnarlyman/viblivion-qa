@@ -1,0 +1,20 @@
+== 2006-04-20 03:48:23  Activate before turn opens north door  (E:\ViblivionQA\scratch\pr115-verify-fix\repro_scripts\press_then_turn.txt)
+   Activate before turn opens north door: 29 steps from E:\ViblivionQA\scratch\pr115-verify-fix\repro_scripts\press_then_turn.txt
+   Recovery save: .\Saves\Repro_00001034_62DFF088\Restore.ess (load "Repro_00001034_62DFF088\Restore")
+   fixed step 1/240 s
+   $x = -2.2292  (player.GetPos X)
+   $y = -147.0476  (player.GetPos Y)
+   $z = -5.4366  (player.GetPos Z + 74)
+   $eastX = 97.7708  (player.GetPos X + 100)
+   $northY = -47.0476  (player.GetPos Y + 100)
+   $north = FF0008FD  (player.PlaceAtMe 000853C5 1 100 0)
+   $east = FF0008FE  (player.PlaceAtMe 000853C5 1 100 0)
+   PASS  $north.GetOpenState = 3.0000  (expected == 3)
+   PASS  $east.GetOpenState = 3.0000  (expected == 3)
+   player.GetAngle Z = 89.9544
+   $north.GetOpenState = 1.0000
+   $east.GetOpenState = 3.0000
+   PASS  $north.GetOpenState = 1.0000  (expected == 1)
+   PASS  $east.GetOpenState = 3.0000  (expected == 3)
+   Activate before turn opens north door: PASS (4 passed, 0 failed, 0 errors)
+

@@ -1,0 +1,635 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-au011-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Deduplication defense: S-35 (and RIP-063) already tracks LipTask lacking a NiPointer keep-alive across LipMap.SetAt / IOManager::AddTask, and S-36 already tracks IOManager::GetBucketForKey routing LipTask (GetFileIndex()==3) into bucket 3.",
+          "2. Process-lifetime & EndDialogue cancellation defense: Character::EndDialogue (src/Oblivion/Mobile/Actor/Character.cpp:1626-1627) and Actor::~Actor (src/Oblivion/Mobile/Actor/Actor.cpp:11061) call LipBackgroundManager.CancelLipFile(this), which waits for BS_TASK_STATE_RUNNING / BS_TASK_STATE_FINISHED in BSTaskManager::CancelTask.",
+          "3. INI-default defense (FP-004): bBackgroundLoadLipFiles (src/Oblivion/Mobile/Actor/Actor.cpp:524) initializes to false in C++."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. S-35 only covers premature refcount-0 deletion of LipTask inside AddTask, and S-36 only covers bucket-3 routing; neither covers what LipTask::Finish() (src/Oblivion/AI/LipSyncBackgroundManager.cpp:293-304) does once S-35/S-36 are fixed or when LipTask completes normally. Unlike QueuedReference/QueuedHelmet/QueuedAnimIdle, LipTask does NOT push to pPostProcessQueue\u2014BSTaskManager::FinishTask (src/TESShared/IOManager.cpp:157) invokes LipTask::Finish() directly on IOManager worker thread pThreads[0], reading pActor->GetCurrentAIProcess() up to 4 times without any lock (lines 295, 297, 298, 300). 2. Character::EndDialogue (Character.cpp:1624-1627) ONLY calls CancelLipFile when pCurrentPackage && pCurrentPackage->GetPackType() == 0x12 (DialoguePackage). Actors frequently queue LipTask via HighProcess::ProcessGreet / Actor::Speak (Actor.cpp:16101, 16126; HighProcess.cpp:2231, 4375) without running a type-0x12 DialoguePackage (combat taunts, ambient barks, player conversation greetings, SayTo). Meanwhile, on the Main Thread, TESObjectREFR::Disable (src/TESShared/TESObjectREFR.cpp:6088-6089), Actor::MovetoLow (Actor.cpp:4591-4592), Actor::MovetoMiddleLow (4731-4732), Actor::MovetoMiddleHigh (6283-6284), and MobileObject::MovetoHigh (MobileObject.cpp:256-257) execute `delete pCurrentProcess;` BEFORE assigning `pCurrentProcess = 0` or `pNewProcess`, without calling CancelLipFile or pausing IOManager! Furthermore, if BuildLipSynicFile (LipSyncBackgroundManager.cpp:340-346) is called while a prior LipTask for apActor is still in LipMap, LipMap.SetAt(apActor, pnewtask, false) fails without cancelling the old task; once S-35 retains pnewtask, pnewtask runs in IOManager untracked by LipMap, so ~Actor() -> CancelLipFile misses it and pnewtask->Finish() UAFs freed Actor* pActor. Also LipTask lacks ~LipTask(), leaking pLipSynicAnim (iNumFrames * 0x440 bytes) whenever LipTask is canceled after Run(), when pCurrentProcess is null/non-HighProcess (BaseProcess::SetLipAnim is a no-op at BaseProcess.h:752), or when HighProcess::SetLipAnim (HighProcess.h:1131) overwrites an unconsumed pLipSynicAnim. 3. bBackgroundLoadLipFiles:BackgroundLoad is a live runtime Oblivion.ini / setini setting supported in shipping Oblivion64.exe."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LipTask::Finish mutates pActor->GetCurrentAIProcess() unlocked on IOManager thread, racing Main-Thread process deletion (Disable / Moveto*), leaking pLipSynicAnim, and leaving duplicate tasks untracked in LipMap (Actor* UAF)",
+        "domain_classification": "Game Issue (viblivion) / Vanilla byte-matching decompilation discrepancy & Concurrency",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LipSyncBackgroundManager.h:72, src/Oblivion/AI/LipSyncBackgroundManager.cpp:255-263, 340-346): With bBackgroundLoadLipFiles=1, Actor::Speak calls BuildLipSynicFile(this, lipPath), allocating LipTask holding raw Actor* pActor and void* pLipSynicAnim = 0 and queuing it to IOManager.",
+          "T1 (src/Oblivion/AI/LipSyncBackgroundManager.cpp:281-289, src/TESShared/IOManager.cpp:153-157): IOManager worker thread pThreads[0] runs LipTask::Run() (allocating LipSynchAnim via LipSynchAnim::LoadFromFile) and enters BSTaskManager::FinishTask -> LipTask::Finish() directly on pThreads[0], evaluating `if (pActor->GetCurrentAIProcess())` (line 295) as non-null HighProcess* P.",
+          "T2 (src/TESShared/TESObjectREFR.cpp:6088-6089, src/Oblivion/Mobile/Actor/Actor.cpp:4591-4592, 4731-4732, 6283-6284): Main Thread runs Disable() or MovetoLow/MiddleLow/MiddleHigh on pActor (no type-0x12 DialoguePackage active, so EndDialogue/CancelLipFile is never called) and executes `delete pCurrentProcess;` on P before writing `pCurrentProcess = 0` / `pNewProcess`.",
+          "T3 (src/Oblivion/AI/LipSyncBackgroundManager.cpp:297-300): Worker thread pThreads[0] re-reads `pActor->GetCurrentAIProcess()` and invokes virtual SetLipAnim / SetWaitingforLipFile / SetLipFileFailed either on freed HighProcess* P (before pointer store completes) or on nullptr (after `pCurrentProcess = 0` store completes), faulting with 0xC0000005.",
+          "Tk (src/Oblivion/AI/LipSyncBackgroundManager.cpp:342-345, src/Oblivion/Mobile/Actor/Actor.cpp:11061): Separately, if pActor triggers a second line of speech before T1 removes the first LipTask from LipMap, LipMap.SetAt(apActor, pnewtask, false) returns false while AddTask queues pnewtask untracked; destroying pActor (`~Actor -> CancelLipFile`) cancels only the first task, and pnewtask->Finish() dereferences freed Actor* pActor (0xC0000005)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "bBackgroundLoadLipFiles=1 (via console setini or Oblivion.ini)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1.",
+            "In console, enable background lip loading via `setini \"bBackgroundLoadLipFiles:BackgroundLoad\" 1` and teleport to a crowded voiced cell (`coc ICMarketDistrict01`).",
+            "Run a @repro loop that spawns or selects voiced NPCs, triggers voiced bark/speech (`SayTo player Greeting` or combat/greeting lines without entering a persistent type-0x12 DialoguePackage), and within 1-5 frames toggles `Disable` / `Enable` or cell-evicts / `MarkForDelete` + `pcb` across 100 iterations."
+          ],
+          "confirming_oracle": "0xC0000005 access violation on IOManager worker thread inside LipTask::Finish (LipSyncBackgroundManager.cpp:295-300) dereferencing freed HighProcess*, null pCurrentProcess vtable, or freed Actor* pActor.",
+          "falsifying_oracle": "LipTask completion marshaled onto Main Thread (e.g. via pPostProcessQueue), duplicate BuildLipSynicFile calls cancelling/replacing any prior task for apActor, CancelLipFile invoked across process teardown & temporary-actor destruction, and ~LipTask freeing unconsumed pLipSynicAnim."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Mobile/Actor/Actor.cpp:Actor::~Actor",
+            "reason": "Line 11060 gates CancelLipFile(this) behind `if (!GetTemporary())`; any temporary Actor reference destroyed while a LipTask is queued bypasses CancelLipFile."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Process/HighProcess.h:HighProcess::SetLipAnim",
+            "reason": "Line 1131 overwrites pLipSynicAnim without deleting any previous unconsumed LipSynchAnim*, while BaseProcess::SetLipAnim (BaseProcess.h:752) drops the pointer without freeing it."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/LipSyncBackgroundManager.h:LipTask",
+            "reason": "Add ~LipTask() (and clear pLipSynicAnim to nullptr upon successful handoff) so canceled or unattached LipTasks do not leak LipSynchAnim allocations."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `LipTask::Finish` Mutates `pActor->GetCurrentAIProcess()` Unlocked on `IOManager` Worker Thread and Orphans Duplicate `LipTask` Entries\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Concurrency & Raw Pointer Lifetime |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\nWhen `bBackgroundLoadLipFiles` is enabled, `BSTaskManager::FinishTask` (`IOManager.cpp:157`) runs `LipTask::Finish()` (`LipSyncBackgroundManager.cpp:293-304`) directly on `IOManager` worker thread `pThreads[0]`, reading `pActor->GetCurrentAIProcess()` four times without synchronization (`lines 295, 297, 298, 300`). On the Main Thread, `TESObjectREFR::Disable` (`TESObjectREFR.cpp:6088-6089`) and `Actor::MovetoLow/MiddleLow/MiddleHigh` / `MobileObject::MovetoHigh` delete `pCurrentProcess` before updating the pointer without calling `CancelLipFile` (which `Character::EndDialogue` only runs for package type `0x12`). In addition, `BuildLipSynicFile` (`LipSyncBackgroundManager.cpp:340-346`) ignores `LipMap.SetAt(..., false)` failure when a prior `LipTask` is still active, leaving the second `LipTask` untracked by `CancelLipFile` (`Actor*` UAF on `~Actor`), and `LipTask` lacks `~LipTask()`, leaking `pLipSynicAnim` on cancellation or process-less completion.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`LipSyncBackgroundManager.cpp:340-345`): `BuildLipSynicFile` queues `LipTask` with raw `Actor* pActor`.\n- `T1` (`LipSyncBackgroundManager.cpp:295`): `IOManager` thread passes `if (pActor->GetCurrentAIProcess())`.\n- `T2` (`TESObjectREFR.cpp:6088` / `Actor.cpp:4591`): Main Thread executes `delete pCurrentProcess; pCurrentProcess = 0;`.\n- `Tk` (`LipSyncBackgroundManager.cpp:297-300`): `IOManager` thread calls virtual `SetLipAnim` / `SetWaitingforLipFile` on freed `HighProcess*` or null `pCurrentProcess` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1`, execute `setini \"bBackgroundLoadLipFiles:BackgroundLoad\" 1`, trigger NPC `SayTo` greetings in `ICMarketDistrict01`, and rapidly `Disable`/`Enable` or delete+`pcb` speaking NPCs.\n- **Confirming Oracle:** `0xC0000005` AV on `IOManager` thread in `LipTask::Finish`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Deduplication defense: S-34 already mentions BipedAnim UAF involving pQueuedHelmetMap, and S-29 already mentions CancelReference failing to wait on BackgroundCloneThread.",
+          "2. Reference-teardown defense: Actor::~Actor -> TESObjectREFR::~TESObjectREFR -> ClearData -> ModelLoader::CancelReference(this) (src/TESShared/ModelLoader.cpp:2321-2326) looks up pQueuedHelmetMap and cancels spqueuedHelmet.",
+          "3. Background-character defense: When an NPC loads via QueuedCharacter, spQueuedHelmet has a parent task (`QueuedCharacter`) and is not pushed independently to pPostProcessQueue."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. S-34 is strictly the canceled-task PostProcess map-eviction race (where CancelHelmet WAS called, followed by a second QueueHelmet whose map entry is evicted by the first task's canceled PostProcess). Here, CancelHelmet / CancelReference is NEVER called at all when an already-loaded NPC unloads its 3D while remaining alive! 2. bLoadHelmetsInBackground defaults to true (src/Oblivion/Animation/BipedAnim.cpp:459). When an already-loaded NPC (`m_pRequester != pPlayer`, `m_spData3D != 0`, `HasTemp3D() == false`) equips a helmet or hair part in BipedAnim::LoadBipedParts (BipedAnim.cpp:1330-1333), it calls `pModelLoader->QueueHelmet(this, IO_TASK_PRIORITY_CRITICAL, 0)` (ModelLoader.cpp:4802-4815) as a top-level task (`apParent == 0`), storing raw `BipedAnim* pBipedAnim` (`ModelLoader.h:901`) and inserting `(pRef -> spqueuedHelmet)` into `pQueuedHelmetMap`. When `pRef` subsequently unloads its 3D (`TESObjectREFR::Set3D(0)` at TESObjectREFR.cpp:3554-3655\u2014triggered by `Disable()`, cell detach/unload, `Resurrect`, or OBSE `Update3D` at Commands_MiscReference.cpp:2089-2090 / Commands_Actor.cpp:91-92), line 3612 calls `((Character*)this)->SetBiped(0)` (Character.cpp:501-510: `delete pBiped; pBiped = 0;`). Unlike `AnimIdle::~AnimIdle()` (which calls `CancelAnimIdle(this)`), `BipedAnim::~BipedAnim()` (BipedAnim.cpp:514-517) does NOT cancel `pQueuedHelmetMap`! And in `TESObjectREFR::Set3D(0)` (lines 3646-3649), `if (HasTemp3D()) pModelLoader->CancelReference(this); else pModelLoader->UnClone3D(this);` takes the `else` branch because `HasTemp3D()` is false on a loaded NPC, and `UnClone3D` does NOT touch `pQueuedHelmetMap`! 3. The uncanceled `QueuedHelmet` (`GetTaskCanceled() == false`) immediately dereferences freed `BipedAnim* pBipedAnim` on IOManager worker thread (`QueuedHelmet::Run` at ModelLoader.cpp:3597 `pBipedAnim->LoadHelmetFaceGen()` and `QueuedHelmet::CheckFinished` at ModelLoader.cpp:4011, 4027, 4035 `CloneHelmet` / `GetRequester`) and on Main Thread (`QueuedHelmet::PostProcess` at ModelLoader.cpp:3007 `pBipedAnim->AttachHelmet(...)`). Additionally, if the NPC unequips the helmet mid-load while `pBipedAnim` stays alive, `BipedAnim::RemovePart(&object[1])` zeroes `object[1].pParent = 0` without cancelling `pQueuedHelmetMap`, causing `BipedAnim::AttachHelmet` (BipedAnim.cpp:1816 `object[1].pParent->GetFormEditorID()`) to null-dereference."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Un-canceled QueuedHelmet raw BipedAnim* pBipedAnim UAF when loaded NPC unloads 3D (Set3D(0) / SetBiped(0) / Disable / cell detach / Update3D) and null deref on mid-load helmet unequip",
+        "domain_classification": "Game Issue (viblivion) / Vanilla byte-matching decompilation discrepancy & Lifetime",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME",
+          "CONCURRENCY_LOCKFREE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Animation/BipedAnim.cpp:459, 1330-1333, src/TESShared/ModelLoader.cpp:4802-4815): Loaded NPC (`m_spData3D != 0`, `HasTemp3D() == false`) equips a helmet (`AddItem`/`EquipItem` or AI combat equip); BipedAnim::LoadBipedParts calls `pModelLoader->QueueHelmet(this, IO_TASK_PRIORITY_CRITICAL, 0)`, storing raw `BipedAnim* pBipedAnim` in top-level `QueuedHelmet` and registering `(pRef -> spqueuedHelmet)` in `pQueuedHelmetMap`.",
+          "T1 (src/TESShared/TESObjectREFR.cpp:3612, 3646-3649, src/Oblivion/Mobile/Actor/Character.cpp:501-510): Before `QueuedHelmet` finishes and post-processes, `pRef->Set3D(0)` runs (via `Disable()`, exterior/interior cell unload, `Resurrect`, or OBSE `Update3D`); `Character::SetBiped(0)` executes `delete pBiped;`, and `Set3D(0)` calls `UnClone3D(this)` instead of `CancelReference(this)` because `HasTemp3D()` is false.",
+          "T2 (src/Oblivion/Animation/BipedAnim.cpp:514-517): `BipedAnim::~BipedAnim()` completes without calling `ModelLoader::CancelHelmet` or removing `pRef` from `pQueuedHelmetMap`, leaving `QueuedHelmet` active (`GetTaskCanceled() == false`) with dangling `pBipedAnim`.",
+          "Tk (src/TESShared/ModelLoader.cpp:3597, 4011, 4027, 4035, 3007): `IOManager` worker thread executes `QueuedHelmet::Run()` (`pBipedAnim->LoadHelmetFaceGen()`) or `QueuedHelmet::CheckFinished()` (`pBipedAnim->CloneHelmet(...)`), or Main Thread executes `QueuedHelmet::PostProcess()` (`pBipedAnim->AttachHelmet(...)`), crashing with 0xC0000005 UAF on freed `BipedAnim*`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (bLoadHelmetsInBackground defaults to 1)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with --guard-heap 1.",
+            "Load any save or start a new game, teleport to an NPC (`coc TestingHall` or `coc WeynonPrioryExterior01`), give an already-loaded NPC several uncached helmets (e.g. Steel Helmet `000229A0`, Iron Helmet `0001C6CE`, Leather Helmet `0002319B`), and run a @repro script that calls `<npcRef>.EquipItem 000229A0` and on the very same frame (or 1 frame later) calls `<npcRef>.Disable` (or leaves the cell via `coc`) and advances 2-5 frames."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 in QueuedHelmet::Run (ModelLoader.cpp:3597), QueuedHelmet::CheckFinished (ModelLoader.cpp:4011/4027/4035), or QueuedHelmet::PostProcess (ModelLoader.cpp:3007) reading freed BipedAnim memory.",
+          "falsifying_oracle": "BipedAnim::~BipedAnim() (and helmet-slot BipedAnim::RemovePart(&object[1])) synchronously cancelling any active QueuedHelmet for m_pRequester via IOManager::CancelTask before freeing BipedAnim or clearing object[1].pParent."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Animation/BipedAnim.cpp:BipedAnim::RemovePart & BipedAnim::AttachHelmet",
+            "reason": "Unequipping slot 1 (`BO_HAIR` / helmet) while `BipedAnim` remains alive zeroes `object[1].pParent` without cancelling `pQueuedHelmetMap`, causing `AttachHelmet` (BipedAnim.cpp:1816 `object[1].pParent->GetFormEditorID()`) to dereference nullptr."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/Commands_MiscReference.cpp:Cmd_Update3D_Execute",
+            "reason": "Lines 2089-2090 (and Commands_Actor.cpp:91-92) call `Set3D(0)` followed by `QueueReference`, destroying `pBiped` while leaving the stale `pQueuedHelmetMap` entry blocking the replacement `QueueHelmet`'s `SetAt(..., false)` (ModelLoader.cpp:4805)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::CancelReference",
+            "reason": "Expose a dedicated `ModelLoader::CancelHelmet(TESObjectREFR*)` helper (mirroring `CancelAnimIdle` in `AnimIdle::~AnimIdle`) and invoke it from `BipedAnim::~BipedAnim()` and `TESObjectREFR::Set3D(0)`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Un-Canceled `QueuedHelmet` Raw `BipedAnim*` UAF When Loaded NPC Unloads 3D (`Set3D(0)` / `SetBiped(0)`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Teardown & Raw Pointer Lifetime |\n| **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `CONCURRENCY_LOCKFREE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\n`bLoadHelmetsInBackground` defaults to `true` (`BipedAnim.cpp:459`). When an already-loaded NPC equips a helmet (`BipedAnim.cpp:1330-1333`), `ModelLoader::QueueHelmet` (`ModelLoader.cpp:4802-4815`) stores raw `BipedAnim* pBipedAnim` inside a top-level `QueuedHelmet` registered in `pQueuedHelmetMap`. If the NPC subsequently unloads its 3D (`TESObjectREFR::Set3D(0)` at `TESObjectREFR.cpp:3612, 3646-3649` via `Disable()`, cell unload, `Resurrect`, or OBSE `Update3D`), `Character::SetBiped(0)` deletes `pBiped`, while `Set3D(0)` takes `UnClone3D(this)` (`HasTemp3D() == false`) and `BipedAnim::~BipedAnim()` (`BipedAnim.cpp:514-517`) fails to cancel `pQueuedHelmetMap`. The uncanceled `QueuedHelmet` dereferences freed `pBipedAnim` on `IOManager` (`QueuedHelmet::Run` / `CheckFinished`) and Main Thread (`QueuedHelmet::PostProcess`). Unequipping the helmet mid-load also nulls `object[1].pParent` without cancelling `QueuedHelmet`, crashing at `BipedAnim.cpp:1816`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`BipedAnim.cpp:1332`, `ModelLoader.cpp:4804-4808`): `QueueHelmet` registers `QueuedHelmet` with raw `BipedAnim* pBipedAnim`.\n- `T1` (`TESObjectREFR.cpp:3612`, `Character.cpp:506`): `Set3D(0)` -> `SetBiped(0)` deletes `pBiped` without cancelling `pQueuedHelmetMap`.\n- `Tk` (`ModelLoader.cpp:3597, 4011, 3007`): `QueuedHelmet::Run`, `CheckFinished`, or `PostProcess` dereferences freed `pBipedAnim` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1`, equip an uncached helmet on a loaded NPC (`<ref>.EquipItem 000229A0`), immediately call `<ref>.Disable`, and advance 2-5 frames.\n- **Confirming Oracle:** `0xC0000005` AV in `QueuedHelmet::Run` / `CheckFinished` / `PostProcess`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Cell-loaded precondition defense (FP-004): Are NPCs only queued via ModelLoader::QueueReference when their parent cell is already inside the loaded uGridsToLoad window (`tes->IsCellLoaded(pCell, false) == true`)?",
+          "2. BipedAnim root-null guard defense: BipedAnim::ApplySkinnedObjects (src/Oblivion/Animation/BipedAnim.cpp:1598-1599) explicitly checks `if (!root) return apClone;` and QueuedHead::Attach (src/Oblivion/Objects/Actors/TESNPC.cpp:1892) checks `if (pHeadNode)` before attaching the head.",
+          "3. Character::Load3D allocation defense: QueuedCharacter::BackgroundClone calls Character::Load3D, which normally allocates `Character::pBiped`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. During normal exterior streaming (`bBackgroundCellLoads = true`, `TES.cpp:4037-4128`), `ExteriorCellLoaderTask::Run()` (`src/TESShared/ExteriorCellLoader.cpp:462-466`) preloads buffered exterior cells outside the active `uGridsToLoad` grid (`tes->IsCellLoaded(pCell, false) == false`) and calls `pCell->QueueReferences()` (`TESObjectCELL.cpp:616`), queuing `QueuedCharacter` for every NPC in those preloaded cells (and even for active-grid NPCs, the player can leave the cell or script-disable the NPC before `IOManager::UpdateQueue` runs `PostProcess`). 2. In `ModelLoader.cpp:3063-3090`, when `!tes->IsCellLoaded(pObjRef->GetParentCell(), false)` (or `GetDisabled()` / `GetDelete()`), `QueuedReference::Attach()` skips `tes->AttachModel(...)` and removes `pRef` from `pQueuedReferencesMap`, leaving `pRef->m_spData3D == 0` and `pBiped->root == 0`. Yet `QueuedCharacter::Attach()` (`lines 3085-3088`) UNCONDITIONALLY executes `spQueuedHead->Attach(pRef, ((Character*)pRef)->pBiped)` and `spQueuedHelmet->QueuedHelmet::PostProcess()`! Inside `spQueuedHelmet->PostProcess()` (`lines 3003-3008`), it leaks `pModel->IncRefCount()` and calls `pBipedAnim->AttachHelmet(spHelmetFaceGenModel, spClonedHelmetNode)` (`BipedAnim.cpp:1775-1834`). Because `pBipedAnim->root == 0` and `bone[0].pParent == 0`, `ApplySkinnedObjects` (`BipedAnim.cpp:1598-1599`) returns `spClonedHelmetNode` (`m_uiRefCount == 1`, unattached to any parent `NiNode`) and line `1833` stores that raw `NiAVObject*` into `object[1].pPartClone` (`Character.h:27`, NOT a `NiPointer`)! Immediately upon return to `IOManager::UpdateQueue()` (`IOManager.cpp:1046`), local `sptask` (`QueuedCharacter`) goes out of scope, destroying `spQueuedHelmet` -> `~NiPointer(spClonedHelmetNode)` (`m_uiRefCount: 1 -> 0 -> delete`), leaving `pBiped->object[1].pPartClone` pointing to freed heap memory for every preloaded NPC with hair or a helmet in `BO_HAIR` slot `1`! 3. Worse, if `QueuedReference::BackgroundClone` (`ModelLoader.cpp:4231`) also saw `!tes->IsCellLoaded(pRef->GetParentCell(), false)`, it skipped `pRef->Load3D()` completely, leaving `((Character*)pRef)->pBiped == nullptr` when `spQueuedHead->Attach(pRef, nullptr)` executes `apBipedAnim->GetParentBone(BIPED_BONE_HEAD)` (`TESNPC.cpp:1892`, immediate null-pointer crash `0xC0000005`!)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "QueuedCharacter::Attach runs spQueuedHead->Attach and spQueuedHelmet->PostProcess when QueuedReference::Attach skipped 3D attachment, crashing on null pBiped or storing a freed NiNode* in raw BipedAnim::object[1].pPartClone",
+        "domain_classification": "Game Issue (viblivion) / Vanilla byte-matching decompilation discrepancy & Lifetime",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "RENDER_RESOURCE",
+          "CONCURRENCY_LOCKFREE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ExteriorCellLoader.cpp:462-466, src/TESShared/TESObjectCELL.cpp:616, src/TESShared/ModelLoader.cpp:5657): ExteriorCellLoaderTask::Run preloads an exterior buffer cell outside uGridsToLoad (`tes->IsCellLoaded(pCell, false) == false`) or an NPC is queued shortly before cell exit / `Disable()`, creating `QueuedCharacter` with `spQueuedHead` and `spQueuedHelmet` (hair or helmet in `BO_HAIR` slot 1).",
+          "T1 (src/TESShared/ModelLoader.cpp:4231, 4246-4247): Case A \u2014 `QueuedCharacter::BackgroundClone` sees `!tes->IsCellLoaded(...) == true` and skips `Character::Load3D()`, leaving `((Character*)pRef)->pBiped == nullptr`. Case B \u2014 `BackgroundClone` ran while the cell was loaded (allocating `pBiped` with `pBiped->root == nullptr` and `spCloned3D`), then the cell unloaded or `pRef->Disable()` ran before Main-Thread post-process.",
+          "T2 (src/TESShared/ModelLoader.cpp:3063-3089): On Main Thread, `QueuedCharacter::PostProcess -> QueuedCharacter::Attach()` calls `QueuedReference::Attach()`, which sees `GetDisabled() || GetDelete() || !tes->IsCellLoaded(...)` and skips `tes->AttachModel(...)` (`pRef->m_spData3D` remains `0`), then unconditionally runs lines 3085-3088 (`spQueuedHead->Attach` and `spQueuedHelmet->QueuedHelmet::PostProcess()`).",
+          "T3 (src/Oblivion/Objects/Actors/TESNPC.cpp:1892, src/Oblivion/Animation/BipedAnim.cpp:1598-1599, 1775-1834): In Case A, `spQueuedHead->Attach(pRef, nullptr)` immediately faults on `apBipedAnim->GetParentBone(BIPED_BONE_HEAD)` (`0xC0000005`). In Case B, `BipedAnim::AttachHelmet` calls `ApplySkinnedObjects` with `root == 0`, gets back unparented `spClonedHelmetNode` (`m_uiRefCount == 1`), and stores raw `object[1].pPartClone = spClonedHelmetNode`.",
+          "Tk (src/TESShared/IOManager.cpp:1046, src/Oblivion/Animation/BipedAnim.cpp:544-557): `IOManager::UpdateQueue` releases `QueuedCharacter`, freeing `spClonedHelmetNode` (`m_uiRefCount -> 0`), and the next `Character::Load3D` (`InitNaked`), `SetBiped(0)`, or `pcb` (`~BipedAnim -> RemovePart(&object[1])`) dereferences dangling `object[1].pPartClone` (`0xC0000005`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (bBackgroundCellLoads defaults to 1)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1.",
+            "In an exterior worldspace (`coc WeynonPrioryExterior01`), move smoothly toward an adjacent NPC-populated exterior cell so `ExteriorCellLoader` queues buffered `QueuedCharacter` tasks for the upcoming cell before crossing the cell boundary (or teleport into `ICMarketDistrict01` and immediately within 1-2 frames `coc TestingHall` + `pcb` so queued NPCs finish post-processing after their cell is no longer loaded)."
+          ],
+          "confirming_oracle": "0xC0000005 access violation on Main Thread either in `QueuedHead::Attach` (`TESNPC.cpp:1892`, null `apBipedAnim`) or in `BipedAnim::RemovePart` (`BipedAnim.cpp:548-555`, freed `apObj->pPartClone` under `--guard-heap 1`).",
+          "falsifying_oracle": "`QueuedCharacter::Attach` gating `spQueuedHead->Attach` and `spQueuedHelmet->PostProcess` on 3D actually having been attached (`pRef->Get3D() != nullptr && ((Character*)pRef)->pBiped != nullptr`), and calling `pModelLoader->RemoveHelmetFromMap(pRef)` cleanly when skipped."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:QueuedHelmet::PostProcess",
+            "reason": "Lines 3003-3009 should verify `pBipedAnim && pBipedAnim->root` (or `pRef && pRef->Get3D()`) before incrementing `pModel->IncRefCount()` and calling `pBipedAnim->AttachHelmet(...)`, while still unconditionally calling `RemoveHelmetFromMap(pRef)`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Objects/Actors/TESNPC.cpp:QueuedHead::Attach",
+            "reason": "Line 1892 dereferences `apBipedAnim` without a null check (`apBipedAnim->GetParentBone(BIPED_BONE_HEAD)`)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `QueuedCharacter::Attach` Executes Head/Helmet Attachment After `QueuedReference::Attach` Skips Unloaded/Disabled NPCs (Null `pBiped` Crash & Raw `object[1].pPartClone` UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Scenegraph & Raw Pointer Lifetime |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `RENDER_RESOURCE`, `CONCURRENCY_LOCKFREE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\nIn `ModelLoader.cpp:3063-3089`, `QueuedReference::Attach()` skips `tes->AttachModel` whenever the reference is disabled, deleted, or its parent cell is not currently in the loaded grid (`!tes->IsCellLoaded(pObjRef->GetParentCell(), false)` \u2014 routine for `ExteriorCellLoaderTask` buffered cells). However, `QueuedCharacter::Attach()` (`lines 3085-3088`) unconditionally calls `spQueuedHead->Attach(pRef, ((Character*)pRef)->pBiped)` and `spQueuedHelmet->QueuedHelmet::PostProcess()`. If `BackgroundClone` also skipped `Load3D` due to `!IsCellLoaded`, `pBiped` is `nullptr` and `QueuedHead::Attach` (`TESNPC.cpp:1892`) immediately faults (`0xC0000005`). If `pBiped` exists with `root == nullptr`, `BipedAnim::AttachHelmet` (`BipedAnim.cpp:1598, 1833`) stores unparented `spClonedHelmetNode` (`m_uiRefCount == 1`) into raw `object[1].pPartClone` (and leaks `pModel->IncRefCount()`), which frees immediately when `QueuedCharacter` drops at `IOManager.cpp:1046`, leaving `object[1].pPartClone` dangling.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1`, stream exterior buffer cells via normal movement near `WeynonPrioryExterior01` / `SkingradExterior01` or rapidly hop `coc ICMarketDistrict01` -> `coc TestingHall` -> `pcb`.\n- **Confirming Oracle:** `0xC0000005` AV in `QueuedHead::Attach` (`TESNPC.cpp:1892`) or `BipedAnim::RemovePart` (`BipedAnim.cpp:548`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Deduplication defense: S-29 already covers CancelReference not waiting on BackgroundCloneThread.",
+          "2. Task-cancellation defense: QueuedReference::Cancel (src/TESShared/ModelLoader.cpp:2739-2745) checks `if (spAttachDistant3DTask) spAttachDistant3DTask->SetTaskCanceled();`.",
+          "3. `m_spData3D` null-check defense: Both `AttachDistant3DTask::PostProcess` (ModelLoader.cpp:3016 `if (!GetTaskCanceled() && pRef && !pRef->m_spData3D)`) and `QueuedReference::BackgroundClone` (ModelLoader.cpp:4246 `if (... && !pRef->m_spData3D)`) check `!pRef->m_spData3D` before assigning `pRef->Set3DSimple(...)`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. S-29 is strictly reference destruction racing BackgroundCloneThread during CancelReference; here, two distinct defects occur even without CancelReference or after normal `QueuedReference::Attach()` completion and `CancelAllFiles()`. 2. First, when `ExteriorCellLoaderTask::Run()` queues a VWD non-actor reference (`GetVisibleDistant() == true`) off-thread, `QueuedReference::AttachDistant3D` (`ModelLoader.cpp:3055-3057`) allocates `AttachDistant3DTask(pRef, apNode)` holding raw `TESObjectREFR* pRef` (`ModelLoader.h:940`) and pushes it to `pAttachDistant3DTaskQueue`. Neither `QueuedReference::Attach()` (`ModelLoader.cpp:3063-3075`) nor `ModelLoader::CancelAllFiles()` (`ModelLoader.cpp:7147-7176`) cancels `spAttachDistant3DTask` or drains `pAttachDistant3DTaskQueue`! If `QueuedReference` (with a cached NIF in a buffered cell where `IsCellLoaded == false`) is queued after `IOManager::UpdateQueue()` passed `UpdateAttachDistant3DQueue()` (`IOManager.cpp:1029`), the same `UpdateQueue()` (`line 1037`) runs `QueuedReference::Attach()`, which removes `pRef` from `pQueuedReferencesMap` while leaving `spAttachDistant3DTask` uncanceled (`BS_TASK_STATE_PENDING`) in `pAttachDistant3DTaskQueue`. Subsequent `pcb` / cell eviction (`~TESObjectREFR -> CancelReference`) finds nothing in `pQueuedReferencesMap` (and `LoadGame -> CancelAllFiles` never clears `pAttachDistant3DTaskQueue`), so next frame's `AttachDistant3DTask::PostProcess()` (`ModelLoader.cpp:3016-3020`) dereferences freed `TESObjectREFR* pRef` (`0xC0000005`). 3. Second, `!pRef->m_spData3D` at lines `3016`, `3463`, and `4246` is completely unsynchronized: `UpdateAttachDistant3DQueue` (`ModelLoader.cpp:4077-4091`) does NOT pause `BackgroundCloneThread`. When child NIFs finish before `AttachDistant3DTask::PostProcess` runs, `QueuedReference::CheckFinished()` (`line 3463`) sees `!pRef->m_spData3D == true` and dispatches `QueuedReference` to `BackgroundCloneThread`, which runs `pRef->Load3D() -> Set3DSimple(sp3D)` (`TESObjectREFR.cpp:3823: m_spData3D = apObject`) concurrently with Main Thread's `AttachDistant3DTask::PostProcess()` (`ModelLoader.cpp:3018-3020: pRef->Set3DSimple(spNode); tes->AttachModel(...)`). Concurrent non-atomic `NiPointer<NiAVObject>::operator=` writes to `pRef->m_spData3D` double-decrement / UAF `spNode` or `sp3D` and orphan `spNode` inside the cell quad and `ShadowSceneNode`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "AttachDistant3DTask::PostProcess races BackgroundCloneThread on pRef->m_spData3D and survives QueuedReference::Attach & ModelLoader::CancelAllFiles with raw TESObjectREFR* pRef UAF",
+        "domain_classification": "Game Issue (viblivion) / Concurrency & Raw Pointer Lifetime",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ExteriorCellLoader.cpp:462-466, src/TESShared/ModelLoader.cpp:3055-3057, 3710-3724): `ExteriorCellLoaderTask::Run` (on `IOManager` thread) queues a VWD non-actor reference (`GetVisibleDistant() == true`); `QueuedReference::QueueMe -> AttachDistant3D` pushes `AttachDistant3DTask(pRef, apNode)` (raw `TESObjectREFR* pRef`) onto `pAttachDistant3DTaskQueue`.",
+          "T1a \u2014 Race Witness (src/TESShared/ModelLoader.cpp:3463-3465, 4246-4247, 3016-3020): Before Main Thread drains `pAttachDistant3DTaskQueue`, child NIF finishes (or hits `pModelMap` cache); `CheckFinished` sees `!pRef->m_spData3D` and queues `QueuedReference` to `BackgroundCloneThread`. `BackgroundCloneThread` executes `pRef->Load3D() -> Set3DSimple(sp3D)` concurrently with Main Thread `UpdateAttachDistant3DQueue -> AttachDistant3DTask::PostProcess` executing `pRef->Set3DSimple(spNode); tes->AttachModel(...)` on the same `NiPointer<NiAVObject> pRef->m_spData3D` without synchronization.",
+          "T1b \u2014 Orphan Witness (src/TESShared/IOManager.cpp:1029-1046, src/TESShared/ModelLoader.cpp:3063-3075, 7147-7176): Alternatively, `ExteriorCellLoaderTask` pushes `AttachDistant3DTask` after Main Thread passed `UpdateAttachDistant3DQueue` (line 1029), and cached `QueuedReference` completes into `pPostProcessQueue` in the same frame (line 1037). `QueuedReference::Attach()` removes `pRef` from `pQueuedReferencesMap` WITHOUT calling `spAttachDistant3DTask->SetTaskCanceled()` (or `LoadGame -> ModelLoader::CancelAllFiles` runs without draining `pAttachDistant3DTaskQueue`).",
+          "T2b (src/TESShared/TESObjectREFR.cpp:3250, src/TESShared/ModelLoader.cpp:2315-2320): Cell purge (`pcb`) or `LoadGame` destroys `pRef`; `CancelReference(pRef)` misses `pQueuedReferencesMap`, freeing `pRef` while `AttachDistant3DTask` remains pending in `pAttachDistant3DTaskQueue`.",
+          "Tk (src/TESShared/ModelLoader.cpp:3016-3020): Either concurrent `NiPointer::operator=` on `pRef->m_spData3D` corrupts `m_uiRefCount` / faults in `DecRefCount`, or next frame's `AttachDistant3DTask::PostProcess()` dereferences freed `TESObjectREFR* pRef` (`0xC0000005`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (bBackgroundCellLoads=1 default; exterior cells with VWD statics such as Imperial City / ruins)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 at unlocked FPS.",
+            "Run a @repro script that sprints/teleports across exterior cells rich in VWD architecture (`coc WeynonPrioryExterior01`, `coc ICWaterfront01`, `coc AnvilExterior01`) to trigger `ExteriorCellLoaderTask` VWD queuing while interleaved with rapid `coc TestingHall` + `pcb` or `load <save>` (`CancelAllFiles`) mid-stream across 50 cycles."
+          ],
+          "confirming_oracle": "0xC0000005 access violation in `AttachDistant3DTask::PostProcess` (`ModelLoader.cpp:3016-3020`) reading freed `TESObjectREFR* pRef`, or in `NiPointer<NiAVObject>::operator=` / `TES::AttachModel` from concurrent `pRef->m_spData3D` mutation.",
+          "falsifying_oracle": "`QueuedReference::Attach()` cancelling `spAttachDistant3DTask`, `ModelLoader::CancelAllFiles()` cancelling/draining `pAttachDistant3DTaskQueue` while `IOManager` is paused, and `QueuedReference` preventing concurrent `BackgroundClone` + `AttachDistant3DTask::PostProcess` writes to `pRef->m_spData3D`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::CancelAllFiles",
+            "reason": "Lines 7147-7176 clear `pCloneReferencesQueue` and `pIOManager->CancelAllTasks()` during `LoadGame`/shutdown, but never drain or cancel `pAttachDistant3DTaskQueue`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:QueuedReference::Attach",
+            "reason": "Lines 3063-3075 remove `pRef` from `pQueuedReferencesMap` without calling `if (spAttachDistant3DTask) spAttachDistant3DTask->SetTaskCanceled();`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::UpdateAttachDistant3DQueue",
+            "reason": "Lines 4077-4091 execute `AttachDistant3DTask::PostProcess()` on Main Thread without synchronizing against `BackgroundCloneThread` mutating `pRef->m_spData3D`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `AttachDistant3DTask` Races `BackgroundCloneThread` on `pRef->m_spData3D` and Survives `QueuedReference::Attach` / `CancelAllFiles` (`TESObjectREFR*` UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Concurrency & Scenegraph Lifetime |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `RENDER_RESOURCE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\nWhen `ExteriorCellLoaderTask` queues a VWD reference off-thread, `QueuedReference::AttachDistant3D` (`ModelLoader.cpp:3055-3057`) pushes `AttachDistant3DTask(pRef, apNode)` (raw `TESObjectREFR* pRef`) to `pAttachDistant3DTaskQueue`. (1) When child NIFs complete before `UpdateAttachDistant3DQueue` runs, `QueuedReference::CheckFinished` (`line 3463`) dispatches `QueuedReference` to `BackgroundCloneThread`, which writes `pRef->m_spData3D` (`TESObjectREFR.cpp:3823`) concurrently with Main-Thread `AttachDistant3DTask::PostProcess` (`ModelLoader.cpp:3018-3020`). (2) Neither `QueuedReference::Attach` (`lines 3063-3075`) nor `ModelLoader::CancelAllFiles` (`lines 7147-7176`) cancels `spAttachDistant3DTask` or clears `pAttachDistant3DTaskQueue`, leaving uncanceled tasks whose `PostProcess()` dereferences freed `pRef` after `pcb` or `LoadGame`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` across rapid exterior VWD streaming (`coc ICWaterfront01` / `AnvilExterior01`) interleaved with `coc TestingHall` + `pcb` and `load`.\n- **Confirming Oracle:** `0xC0000005` AV in `AttachDistant3DTask::PostProcess` or `NiPointer<NiAVObject>::operator=`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Thread-ID guard defense: ModelLoader::LoadFile (src/TESShared/ModelLoader.cpp:4502) and ModelLoader::LoadKF (line 4549) call `pManager->PauseIfNotInIOManagerThread()`, which checks `!IsInIOManagerThread()` before calling `Pause()`.",
+          "2. Self-deadlock guard defense: `ModelLoader::PauseBackgroundCloning` (`ModelLoader.cpp:2591`) and `ResumeBackgroundCloning` (`IOManager.cpp:249`) check `uiThread != GetCurrentThreadId()` so `BackgroundCloneThread` does not wait on its own `PauseSemaphore`.",
+          "3. Flame-preload defense: `ModelLoader::LoadFlameNodes` / `LoadFlames` preloads flame meshes on the Main Thread during `QueuedReference::Attach`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. `IOManager::IsInIOManagerThread()` (`IOManager.h:83-91`) ONLY checks `pThreads[0..iNumTaskThreads-1]` (`IOManager` IO worker threads); it returns `false` on `BackgroundCloneThread`! 2. During `QueuedReference::BackgroundClone` (`ModelLoader.cpp:4247 -> TESObjectREFR::Load3D` at `TESObjectREFR.cpp:3844`), `AddFlames(sp3D)` (`TESObjectREFR.cpp:6177`) calls `pflameObj->Clone3D(0) -> ModelLoader::LoadFile` (`ModelLoader.cpp:4495-4507`) BEFORE `QueuedReference::Attach` (`line 3070: LoadFlameNodes`) ever runs on the Main Thread! Whenever `FireFlame0`..`FireFlameK` is not yet in `pModelMap`, `BackgroundCloneThread` enters `PauseIfNotInIOManagerThread()` (`IOManager.h:93-101`), calling `IOManager::Pause()` (`IOManager.cpp:1053-1057`) while already holding `BackgroundCloneThread::PauseSemaphore` (`ModelLoader.cpp:4272`). `BSTaskManager::Pause()` (`IOManager.cpp:929-939`) increments `iPauseCount` `0 -> 1` and waits for `IOManager` thread `pThreads[0]`, while `PauseBackgroundCloning()` skips waiting on self (`uiThread == GetCurrentThreadId()`). 3. If Main Thread concurrently calls `pIOManager->Pause()` (`ModelLoader::LoadFile`, `LoadKF`, `CancelAllFiles`, `RequeuePrioritiesToNewPriority`, or `TES.cpp:1673/4145`), `BSTaskManager::Pause()` increments `iPauseCount` `1 -> 2` and IMMEDIATELY returns `false` WITHOUT waiting for `iNumThreadsPaused == iNumTaskThreads`, and `IOManager::Pause()` (`line 1055: if (BSTaskManager::Pause()) PauseBackgroundCloning();`) SKIPS `PauseBackgroundCloning()` completely! Main Thread immediately enters its critical section assuming exclusive access while BOTH `pThreads[0]` (if `BackgroundCloneThread` has not finished its spin-wait) and `BackgroundCloneThread` are actively mutating models/scenegraphs! Worse, `PauseIfNotInIOManagerThread()` unconditionally `return true;` (`IOManager.h:98`), so both threads call `pIOManager->Resume()`: if `BackgroundCloneThread` calls `Resume()` first (`iPauseCount: 2 -> 1`, no-op) and Main Thread calls `Resume()` second (`iPauseCount: 1 -> 0`), Main Thread executes `ResumeBackgroundCloning()` (`uiThread != GetCurrentThreadId()`) and signals `BackgroundCloneThread::PauseSemaphore` (`0 -> 1`) while `BackgroundCloneThread` is STILL inside `BackgroundClone()`, permanently breaking mutual exclusion (`count == 2` upon loop exit)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Nested/concurrent IOManager::Pause & Resume from BackgroundCloneThread (Load3D -> AddFlames -> ModelLoader::LoadFile) bypasses worker pause on Main Thread and double-signals BackgroundCloneThread::PauseSemaphore",
+        "domain_classification": "Game Issue (viblivion) / Concurrency & Synchronization",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.cpp:4272, 4247, src/TESShared/TESObjectREFR.cpp:3844, 6177): `BackgroundCloneThread` acquires `PauseSemaphore` (`1 -> 0`) and runs `QueuedReference::BackgroundClone -> TESObjectREFR::Load3D -> AddFlames -> pflameObj->Clone3D(0) -> ModelLoader::LoadFile` on a cold flame mesh not yet in `pModelMap`.",
+          "T1 (src/TESShared/IOManager.h:93-101, src/TESShared/IOManager.cpp:929-939, 1053-1057): `PauseIfNotInIOManagerThread()` returns `!IsInIOManagerThread() == true` on `BackgroundCloneThread` and calls `IOManager::Pause()`, incrementing `iPauseCount` (`0 -> 1`), skipping `PauseBackgroundCloning()` (self-thread), and entering the `while (iNumThreadsPaused != iNumTaskThreads)` wait.",
+          "T2 (src/TESShared/IOManager.cpp:929, 1055, src/TESShared/ModelLoader.cpp:4502, 7149): Main Thread concurrently calls `pIOManager->Pause()` (e.g. `ModelLoader::LoadFile`, `LoadKF`, `CancelAllFiles`, or `TES.cpp:4145`). `BSTaskManager::Pause()` sees `InterlockedIncrement(&iPauseCount) == 2 != 1`, immediately returns `false` WITHOUT waiting for `iNumThreadsPaused`, and `IOManager::Pause()` skips `PauseBackgroundCloning()`. Main Thread proceeds unsynchronized while `BackgroundCloneThread` (and `pThreads[0]`) is still executing.",
+          "T3 (src/TESShared/ModelLoader.cpp:4507, src/TESShared/IOManager.cpp:950-959, 1063-1067, 247-251): `BackgroundCloneThread` finishes `LoadFile` and calls `pIOManager->Resume()`, decrementing `iPauseCount` (`2 -> 1`, returns `false`), then continues executing `TESObjectREFR::Load3D()`.",
+          "Tk (src/TESShared/IOManager.cpp:1065, 249-250, src/TESShared/ModelLoader.cpp:4284): Main Thread calls `pIOManager->Resume()`, decrementing `iPauseCount` (`1 -> 0`, returns `true`) and calling `BackgroundCloneThread::Resume -> PauseSemaphore.Signal()` (`0 -> 1`) while `BackgroundCloneThread` is STILL mid-`BackgroundClone()`! A subsequent Main-Thread `PauseBackgroundCloning()` acquires `PauseSemaphore` immediately without waiting for `BackgroundCloneThread`, and `BackgroundCloneThread` signals `PauseSemaphore` a second time (`count == 2`) at line 4284."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 at unlocked FPS.",
+            "Run a @repro loop that clears unused models (`pcb` in an empty interior `coc TestingHall` so `FireFlame*` meshes are evicted from `pModelMap`), then teleports into flame-bearing exterior/dungeon cells (`coc KvatchExterior01` or `coc OblivionRD001`) while immediately issuing synchronous Main-Thread `LoadFile` / `CancelAllFiles` triggers (`player.placeatme` or `load <save>`) across 50 iterations."
+          ],
+          "confirming_oracle": "Concurrent execution of `BackgroundCloneThread::ThreadUpdate` and Main-Thread `CancelAllFiles` / `LoadFile` (`0xC0000005` scenegraph/shader/heap race or `PauseSemaphore` count > 1 allowing `CancelAllFiles` / `~ModelLoader` to run while `BackgroundCloneThread` is inside `Load3D`).",
+          "falsifying_oracle": "`IOManager::Pause()` serializing concurrent callers (e.g. via a mutex/critical section around pause acquisition/release so a second caller blocks until all worker threads AND `BackgroundCloneThread` are paused, and `BackgroundCloneThread` never triggers unbalanced `PauseSemaphore.Signal()` from another thread)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/IOManager.h:IOManager::PauseIfNotInIOManagerThread",
+            "reason": "Lines 93-101 return `true` unconditionally whenever `!IsInIOManagerThread()`, ignoring `IOManager::Pause()`'s boolean return and failing to account for `BackgroundCloneThread` callers."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/IOManager.cpp:BSTaskManager::Pause & IOManager::Pause",
+            "reason": "Lines 929-939 and 1053-1057 return `false` immediately on `iPauseCount > 1` without waiting for `iNumThreadsPaused == iNumTaskThreads` or `BackgroundCloneThread::PauseSemaphore` when the outer pause was initiated by a different thread."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Concurrent `IOManager::Pause` / `Resume` Between `BackgroundCloneThread` and Main Thread Bypasses Pause Barrier and Corrupts `PauseSemaphore`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Concurrency & Thread Synchronization |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `TEARDOWN_ORDER`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\nDuring `QueuedReference::BackgroundClone -> TESObjectREFR::Load3D -> AddFlames -> ModelLoader::LoadFile` (`TESObjectREFR.cpp:3844, 6177`, `ModelLoader.cpp:4502`), `BackgroundCloneThread` calls `IOManager::PauseIfNotInIOManagerThread()` on cold flame meshes. Because `IsInIOManagerThread()` is `false` on `BackgroundCloneThread`, it increments `IOManager::iPauseCount` (`0 -> 1`). Any concurrent Main-Thread `pIOManager->Pause()` (`LoadFile`, `LoadKF`, `CancelAllFiles`, `TES.cpp:4145`) increments `iPauseCount` (`1 -> 2`), causing `BSTaskManager::Pause()` (`IOManager.cpp:929`) to return `false` immediately without waiting for `IOManager` threads and causing `IOManager::Pause()` (`line 1055`) to skip `PauseBackgroundCloning()`. Worse, if `BackgroundCloneThread` calls `Resume()` first (`2 -> 1`) and Main Thread calls `Resume()` second (`1 -> 0`), Main Thread signals `BackgroundCloneThread::PauseSemaphore` while `BackgroundCloneThread` is still mid-`BackgroundClone()`, permanently breaking `PauseSemaphore`'s binary invariant.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` alternating `coc TestingHall` + `pcb` with `coc KvatchExterior01` + synchronous `placeatme` / `load` calls."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Static-form lifetime defense (FP-004): Are `MagicItem*` instances (spells, enchantments, potions) immortal `.esm`/`.esp` forms that are never deleted during gameplay?",
+          "2. Synchronous `FinishedLoading` defense: If `MagicItem` is still equipped when IO finishes, `MagicItem::FinishedLoading` (`src/Oblivion/Magic/MagicItem.cpp:436-441`) only sets `iPreloadCount = 1` without touching the renderer.",
+          "3. Single-thread counter defense: `MagicItem::iSummonedCreatureLoadedCount` is only incremented on the Main Thread."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Created `0xFFxxxxxx` dynamic forms (`SpellItem`, `EnchantmentItem`, `AlchemyItem` from player spellmaking, enchanting, alchemy, and OBSE `CloneForm`) ARE heap-allocated `MagicItem` subclasses that are destroyed on `LoadGame` (`TESDataHandler::ClearData` / created-form cleanup) and dynamic form deletion! `QueuedMagicItem` (`src/TESShared/ModelLoader.h:1229-1231`, `ModelLoader.cpp:2640-2720, 4328-4337`) stores raw `MagicItem* pMagicItem`, registers in NO map (`~MagicItem()` has zero way to cancel `QueuedMagicItem`), and when its last child `QueuedModel`/`QueuedKF` finishes on `IOManager` worker thread `pThreads[0]`, `QueuedMagicItem::CheckFinished()` (`ModelLoader.cpp:2713-2720`) directly executes `pMagicItem->FinishedLoading()` on `pThreads[0]`! If the `0xFFxxxxxx` `MagicItem` was deleted (or if `CancelAllFiles` canceled child IO tasks, since `BSTaskManager::CancelAllTasks` calls `QueuedModel::Cancel -> CheckFinished -> QueuedFile::SetChildFinished -> QueuedMagicItem::CheckFinished` BEFORE `ClearData` or if an in-flight child finishes concurrently with dynamic deletion), `pMagicItem->FinishedLoading()` dereferences freed `MagicItem*` (`0xC0000005`). 2. Even on static `.esm` spells, if the actor unequips the spell/enchanted weapon/potion BEFORE background IO finishes (`MagicItem::Unload` resets `iPreloadCount = 0`, so `!IsLoading()` is true at `MagicItem.cpp:436`), `MagicItem::FinishedLoading()` (`lines 438-439`) executes `Preload(1); Unload(1);` directly on `IOManager` worker thread `pThreads[0]`! Because `IsInIOManagerThread()` is `true` on `pThreads[0]`, `ModelLoader::LoadFile` (`ModelLoader.cpp:4502`) skips pausing Main Thread and `BackgroundCloneThread` while running `BSShaderManager::PrepareObject` and `Unload(1) -> ReleaseFile -> Model::~Model` (`SetDeviceThreadMode(3); spObject3D = 0`) concurrently with Main-Thread rendering! 3. When `ExteriorCellLoaderTask::Run()` queues NPCs on `pThreads[0]`, `QueuedCharacter::QueueModels -> Actor::PreloadPermanentMagic -> ModelLoader::QueueMagicItem -> QueuedMagicItem::QueueMe` (`ModelLoader.cpp:2702`) increments non-atomic `MagicItem::iSummonedCreatureLoadedCount++` unlocked against Main-Thread `MagicItem::Preload`/`Unload`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Untracked QueuedMagicItem (raw MagicItem* pMagicItem) runs MagicItem::FinishedLoading() on IOManager worker thread without cancellation (0xFFxxxxxx MagicItem UAF & unsynchronized off-thread Preload/Unload)",
+        "domain_classification": "Game Issue (viblivion) / Raw Pointer Lifetime & Concurrency",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "CONCURRENCY_LOCKFREE",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.h:1229-1231, src/TESShared/ModelLoader.cpp:4328-4337, 2640-2710): Actor equips or preloads a `MagicItem` (e.g. a custom `0xFFxxxxxx` player-crafted summon/projectile spell or enchanted weapon, or a static summon spell); `ModelLoader::QueueMagicItem` allocates untracked `QueuedMagicItem` storing raw `MagicItem* pMagicItem` and queues child `QueuedModel`/`QueuedKF` tasks.",
+          "T1a \u2014 UAF path: Dynamic `0xFFxxxxxx` `MagicItem` is destroyed before child IO finishes (e.g. dynamic created-form teardown / OBSE temp form cleanup without `CancelAllFiles`, or `~MagicItem` lacking any cancellation map).",
+          "T1b \u2014 Off-thread GPU/Model teardown path (src/Oblivion/Magic/MagicItem.cpp:436-441): Alternatively, the actor immediately unequips the spell/item (`MagicItem::Unload` decrements `iPreloadCount` to `0`) while child `QueuedModel`/`QueuedKF` tasks are still running on `IOManager` thread `pThreads[0]`.",
+          "Tk (src/TESShared/ModelLoader.cpp:2713-2720, src/Oblivion/Magic/MagicItem.cpp:436-441): Last child task finishes on `IOManager` thread `pThreads[0]`, invoking `QueuedMagicItem::CheckFinished() -> pMagicItem->FinishedLoading()`. Path T1a faults immediately on freed `pMagicItem` (`0xC0000005`); Path T1b sees `!IsLoading()` and executes `Preload(1); Unload(1);` (`LoadFile` + `ReleaseFile -> delete pModel`) on `pThreads[0]` with `PauseIfNotInIOManagerThread() == false` (zero synchronization against Main Thread and `BackgroundCloneThread`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1.",
+            "Give the player or an NPC uncached summon spells (e.g. Summon Daedroth `0003C413`, Summon Spider Daedra `0003C417`, Summon Xivilai `0003C419`) and run a @repro loop that rapidly equips (`EquipItem` / `SetActiveSpell`) and immediately unequips them on the very next instruction while flushing `pcb` between cycles so `QueuedMagicItem::CheckFinished` enters `MagicItem::FinishedLoading() -> Preload(1); Unload(1)` on the `IOManager` worker thread concurrently with Main-Thread rendering."
+          ],
+          "confirming_oracle": "Execution of `MagicItem::FinishedLoading` (`Preload(1)` / `Unload(1)` / `Model::~Model`) on `IOManager` worker thread `pThreads[0]` (observable via thread assert / `0xC0000005` race with Main-Thread `ModelLoader` / renderer, or immediate `0xC0000005` UAF when a `0xFFxxxxxx` `MagicItem` is freed while `QueuedMagicItem` children remain in flight).",
+          "falsifying_oracle": "`QueuedMagicItem` tracked/cancelable on `~MagicItem()` and `CancelAllFiles()`, `QueuedMagicItem` completion marshaled to Main Thread (`pPostProcessQueue`), and `iSummonedCreatureLoadedCount` updated atomically or on Main Thread only."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Magic/MagicItem.cpp:MagicItem::FinishedLoading & iSummonedCreatureLoadedCount",
+            "reason": "Lines 436-441 assume Main-Thread execution (`Preload(1); Unload(1)`), and non-atomic `iSummonedCreatureLoadedCount` is mutated cross-thread from `QueuedMagicItem::QueueMe` (`ModelLoader.cpp:2702`)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Magic/MagicItem.cpp:MagicItem::~MagicItem",
+            "reason": "Must cancel any in-flight `QueuedMagicItem` referencing `this` before `MagicItem` memory is freed."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Untracked `QueuedMagicItem` Executes `MagicItem::FinishedLoading()` on `IOManager` Thread (Raw `MagicItem*` UAF & Unsynchronized Off-Thread `Preload`/`Unload`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Lifetime & Concurrency |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `CONCURRENCY_LOCKFREE`, `RENDER_RESOURCE`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\n`QueuedMagicItem` (`ModelLoader.h:1229-1231`, `ModelLoader.cpp:2713-2720, 4328-4337`) holds raw `MagicItem* pMagicItem` without registering in any cancellation map and calls `pMagicItem->FinishedLoading()` directly on `IOManager` worker thread `pThreads[0]` inside `CheckFinished()`. Deleting a dynamic `0xFFxxxxxx` `MagicItem` while child IO is pending causes an immediate UAF (`0xC0000005`), and unequipping any `MagicItem` before child IO completes causes `FinishedLoading()` (`MagicItem.cpp:436-441`) to run `Preload(1); Unload(1)` (`LoadFile` / `Model::~Model`) on `pThreads[0]` where `PauseIfNotInIOManagerThread()` returns `false`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Rapidly equip and immediately unequip uncached summon spells (`0003C413`, `0003C417`, `0003C419`) in a `@repro` loop with `pcb` under `--guard-heap 1`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Windows MAX_PATH asset defense (FP-004): Are all model paths originating from `.bsa` archives or disk files strictly bounded to `< 260` bytes (`MAX_PATH`) and pure ASCII?",
+          "2. 1000-byte map buffer defense: `LockFreeCaseInsensitiveStringMap<Model*>::GetAt/SetAt/RemoveAt` (`ModelLoader.cpp:4691, 4706, 4721`) allocates `char pkey[1000]`, which is nearly 4x `MAX_PATH`.",
+          "3. Signed-char `tolower` defense: MSVC UCRT `tolower(int)` tolerates ASCII `0x00..0x7F`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Model paths in `TESModel::cModel` are NOT restricted to `< 260` bytes: `.esp`/`.esm` `MODL` subrecords allow `UInt16` lengths up to `65,535` bytes (`TESModel.cpp` loads dynamic `BSStringT` / heap strings), and OBSE script commands `SetModelPath`, `SetModelPathEX`, and `SetBipedModelPathEX` (`src/OBSE/Commands_String.cpp:521, 623`) accept format strings up to `kMaxMessageLength` (`16,384` bytes)! Even for valid paths `< 260` bytes, `StandardizeModelPath` (`ModelLoader.cpp:5094-5109`, called with `char pfileName[260]` at lines `3300`, `3566`, `3586`) prepends `\"Meshes\\\\\"` (7 bytes) via unchecked `strcpy`+`strcat` (overflowing at `strlen(apFileName) >= 253`), `Model::InitModel` (`lines 5059-5062`) prepends `\"BASE \"` (5 bytes) into `char pmessage[0x104]` (overflowing at `>= 255`), `BuildKFFileList` (`lines 5699-5705`) prepends `\"Data\\\\Meshes\\\\\"` (12 bytes) into `char searchName[MAX_PATH]` (overflowing at `>= 248`), `QueueAnimations` (`lines 3615-3665`), `QueueCreatureParts` (`line 4934`), `QueueModelList` (`lines 4983-4984`), `QueueKFList` (`lines 5671-5672`), and `QueuedTreeModel::QueueMe` (`lines 4526-4529`) concatenate base directories + filenames (`\"\\\\SpecialAnims\\\\\"` + KF filename, creature directory + part NIF) into `char[260]` with zero bounds checks! 2. Any modded `MODL` subrecord or OBSE `SetModelPathEX` string `>= 1,000` bytes directly overflows `char pkey[1000]` in `LockFreeCaseInsensitiveStringMap::GetAt/SetAt/RemoveAt` (`lines 4691-4731`) before any filesystem API is reached (`pModelMap->GetAt` runs first in `FindModel`/`LoadFile`). 3. Localized `.esp` model paths containing non-ASCII Latin-1/CP1252/UTF-8 bytes (`0x80..0xFF`) sign-extend `char` `*apKey++` (`lines 4667, 4678, 4694, 4709, 4724`) to negative `int` (`-128..-1`, where `-1` aliases `EOF` and `-128..-2` invoke C++ `tolower` UB / debug UCRT assertion failure)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unchecked strcpy/strcat stack buffer overflows (char[260] / char[1000]) across ModelLoader path handlers and LockFreeCaseInsensitiveStringMap (plus signed-char tolower UB)",
+        "domain_classification": "Game Issue (viblivion) / Buffer Arithmetic & Mod/OBSE Input Bounds",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESModel.cpp, src/OBSE/Commands_String.cpp:521, 623): A modded `.esp` `MODL` subrecord (up to 65,535 bytes) or OBSE `SetModelPath` / `SetModelPathEX` script (up to 16,384 bytes, or a deep mod path of 248-259 bytes) sets `TESModel::cModel` on a form.",
+          "T1 (src/TESShared/ModelLoader.cpp:4691-4731): `ModelLoader::FindModel` / `LoadFile` / `QueueModel` passes `cModel` to `LockFreeCaseInsensitiveStringMap<Model*>::GetAt` / `SetAt` / `RemoveAt`, which runs an unbounded `while (*apKey) *ptemp++ = (char)tolower(*apKey++);` into `char pkey[1000]` (and sign-extends bytes `0x80..0xFF` into `tolower(int)`).",
+          "T2 (src/TESShared/ModelLoader.cpp:3565-3566, 3585-3586, 5059-5062, 5094-5109, 3615-3665, 4934, 4983-4984, 5671-5672, 5699-5705): For paths in `[248..999]` bytes (or combined directory + part/KF paths >= 260 bytes), `QueuedModel::Run` / `QueuedKF::Run` / `StandardizeModelPath` / `Model::InitModel` / `QueueAnimations` / `QueueCreatureParts` / `QueueModelList` / `QueueKFList` / `BuildKFFileList` execute unchecked `strcpy` + `strcat` into `char[260]` (`MAX_PATH`) stack arrays.",
+          "Tk: Stack frame corruption / `/GS` security cookie fault (`0xC0000409` `STATUS_STACK_BUFFER_OVERRUN`) on `IOManager` worker thread or Main Thread."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .esp with a 300-byte (or 1,100-byte) MODL subrecord on a static/misc item (or OBSE script calling SetModelPathEX)",
+          "standalone_repro_steps": [
+            "Create a minimal `.esp` containing a `TESObjectMISC` form whose `MODL` subrecord holds a 300-character (and a second form with a 1,100-character) relative NIF path.",
+            "Launch unmodified Oblivion64.exe loading that `.esp` and spawn the form in console via `player.placeatme <FormID> 1`."
+          ],
+          "confirming_oracle": "Immediate `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`) stack-cookie crash in `QueuedModel::Run` / `StandardizeModelPath` (for the 300-char `MODL`) and in `LockFreeCaseInsensitiveStringMap<Model*>::GetAt` (for the 1,100-char `MODL`).",
+          "falsifying_oracle": "Bounded `snprintf` / `strncpy_s` truncation or early-failure guards across all `ModelLoader` fixed stack path buffers (`char[260]` / `char[1000]`) and `(unsigned char)*apKey++` casts on every `tolower` call."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:StandardizeTexturePath",
+            "reason": "Audit texture-path standardization callers (`QueuedTreeModel::QueueMe` lines 4526-4530 and `QueuedModel::QueueMe`) for identical `char[0x104]` prefix+path `strcpy`/`strcat` overflows."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:LockFreeCaseInsensitiveStringMap<Model*>::GetBucketForKey & CopyKey",
+            "reason": "Lines 4667 and 4678 also pass signed `*apKey++` directly to `tolower(int)`; cast to `(unsigned char)` consistently across hash, copy, and lookup."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unchecked `strcpy`/`strcat` Stack Overflows (`char[260]` / `char[1000]`) in `ModelLoader` Path Handlers & `LockFreeCaseInsensitiveStringMap`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Buffer Arithmetic & Mod Input Bounds |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`, `OBSE_RUNTIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\n`.esp` `MODL` subrecords (up to 65,535 bytes) and OBSE `SetModelPath` / `SetModelPathEX` (up to 16,384 bytes) supply arbitrary-length strings into `TESModel::cModel`, which `ModelLoader` copies via unchecked `strcpy`/`strcat` into `char[260]` (`StandardizeModelPath` at `5094-5109`, `Model::InitModel` at `5059-5062`, `QueueAnimations` at `3615-3665`, `QueueCreatureParts` at `4934`, `QueueModelList` at `4983-4984`, `QueueKFList` at `5671-5672`, `BuildKFFileList` at `5699-5705`, `QueuedTreeModel::QueueMe` at `4526-4529`) and `char pkey[1000]` (`LockFreeCaseInsensitiveStringMap::GetAt/SetAt/RemoveAt` at `4691-4731`, which also passes signed `char` directly to `tolower(int)`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load a minimal `.esp` with a 300-byte or 1,100-byte `MODL` path and run `player.placeatme <FormID> 1`.\n- **Confirming Oracle:** `0xC0000409` `/GS` stack-cookie crash."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Distant-LOD lifetime defense (FP-004): When `QueuedTreeBillboard` is originally queued by `GridDistantArray`, `GridDistantArray::spDistant3DNode` is non-null.",
+          "2. Task-cancellation defense: Does `GridDistantArray::~GridDistantArray()` (`src/TESShared/GridDistant.cpp:128-140`) cancel in-flight `QueuedTreeBillboard` tasks before setting `GridDistantArray::spDistant3DNode = 0`?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. `viblivion` added live `Main::ReloadDistantLOD(bool abMenuToggle)` (`src/Oblivion/Main.cpp:6781-6798`, invoked directly from `VideoMenu` when the user toggles Distant Land / Distant Buildings / Distant Trees in Video Options while in-game!). `Main::ReloadDistantLOD` executes `delete pGrid; tes->pGridDistantArray = new GridDistantArray;` WITHOUT calling `pModelLoader->CancelAllFiles()` or cancelling in-flight `QueuedTreeBillboard` tasks in `pIOManager` / `pPostProcessQueue`! 2. `GridDistantArray::~GridDistantArray()` (`src/TESShared/GridDistant.cpp:134`) sets `GridDistantArray::spDistant3DNode = 0;`, and `GridDistantArray::GridDistantArray()` (`line 117`) only allocates a new `spDistant3DNode` inside `EnableLandLOD()`\u2014so whenever Distant Land is toggled OFF (`!IsLandLODEnabled()`, or `!bExterior` at `Main.cpp:6790`), `GridDistantArray::spDistant3DNode` remains `nullptr`! On the very next `IOManager::UpdateQueue()`, any already-queued `QueuedTreeBillboard::PostProcess -> CreateBillboard()` (`src/TESShared/ModelLoader.cpp:5798-5817`) reads `NiNode* pRoot = GridDistantArray::spDistant3DNode;` (`line 5813`, `nullptr`) and unconditionally executes `pRoot->Update(0.0f, true);` (`line 5814`), crashing deterministically with `0xC0000005`!"
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "QueuedTreeBillboard::CreateBillboard dereferences null GridDistantArray::spDistant3DNode after Main::ReloadDistantLOD toggles Distant Land off while tree billboards are queued",
+        "domain_classification": "Game Issue (viblivion) / Rendering & Modernization Teardown Interaction",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "RENDER_RESOURCE",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/GridDistant.cpp, src/TESShared/ModelLoader.cpp:5780-5835): In an exterior forested cell with Distant Land & Distant Trees enabled, `GridDistantArray` queues `QueuedTreeBillboard` tasks onto `pIOManager`.",
+          "T1 (src/Oblivion/Main.cpp:6781-6798, src/TESShared/GridDistant.cpp:117, 134): While `QueuedTreeBillboard` tasks are still in `pIOManager` or `pPostProcessQueue`, the player toggles Distant Land OFF in `VideoMenu` (calling `Main::ReloadDistantLOD(true)`) or enters an interior triggering `GridDistantArray` reset; `delete pGrid` clears `GridDistantArray::spDistant3DNode = 0`, and `new GridDistantArray` leaves `spDistant3DNode == nullptr` because `IsLandLODEnabled()` is now `false`.",
+          "Tk (src/TESShared/IOManager.cpp:1043, src/TESShared/ModelLoader.cpp:5813-5815): After closing the menu, `IOManager::UpdateQueue` runs `QueuedTreeBillboard::PostProcess -> CreateBillboard()`, reading `NiNode* pRoot = GridDistantArray::spDistant3DNode` (`nullptr`) and crashing on `pRoot->Update(0.0f, true)` (`0xC0000005`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with Distant Land and Distant Trees enabled.",
+            "Teleport to a dense forest exterior (`coc ChorrolExterior01` or `coc GreatForestCentral`) so `QueuedTreeBillboard` tasks are actively queued in `IOManager`, immediately open Video Options (before background tree billboard tasks finish draining) and toggle Distant Land OFF, then exit the menu so `IOManager::UpdateQueue` processes the remaining `QueuedTreeBillboard` tasks."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer dereference in `QueuedTreeBillboard::CreateBillboard` (`ModelLoader.cpp:5814` `pRoot->Update(0.0f, true)` with `pRoot == 0`).",
+          "falsifying_oracle": "`if (pRoot)` null guard in `QueuedTreeBillboard::CreateBillboard` (`ModelLoader.cpp:5813-5816`) plus cancelling/draining in-flight `DistantLODLoader` / `QueuedTreeBillboard` / `QueuedDistantLOD` tasks inside `Main::ReloadDistantLOD` before `delete pGrid`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Main.cpp:Main::ReloadDistantLOD",
+            "reason": "Lines 6781-6798 delete `tes->pGridDistantArray` without pausing/cancelling in-flight `QueuedTreeBillboard` or `QueuedDistantLOD` tasks referencing old `pInstancedNode` / `spDistant3DNode`."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:QueuedDistantLOD::PostProcess",
+            "reason": "Lines 3113-3120 attach `spFadeNode` to `pDistantLODData->spDistantNode` without checking `pDistantLODData && pDistantLODData->spDistantNode`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `QueuedTreeBillboard::CreateBillboard` Null-Dereferences `GridDistantArray::spDistant3DNode` After `Main::ReloadDistantLOD`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Rendering & Modernization |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `RENDER_RESOURCE`, `TEARDOWN_ORDER`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n\n## Summary & Static Proof\n`Main::ReloadDistantLOD(true)` (`Main.cpp:6781-6798`, called live from `VideoMenu`) destroys and recreates `tes->pGridDistantArray` without cancelling in-flight `QueuedTreeBillboard` tasks. When Distant Land is toggled off (`!IsLandLODEnabled()`), `GridDistantArray::spDistant3DNode` remains `nullptr` (`GridDistant.cpp:117, 134`), and the next `QueuedTreeBillboard::CreateBillboard()` (`ModelLoader.cpp:5813-5815`) crashes deterministically on `pRoot->Update(0.0f, true)` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Teleport to `ChorrolExterior01` with Distant Land & Distant Trees enabled, immediately open Video Options while billboards are still streaming, toggle Distant Land OFF, and close the menu.\n- **Confirming Oracle:** `0xC0000005` null dereference at `ModelLoader.cpp:5814`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. FlameNode naming convention defense (FP-004): Vanilla Bethesda NIFs with `BSXFlags` bit 2 (`FLAME`) only name flame attachment nodes `FlameNode0`..`FlameNode9` or `FlameNodeA`..`FlameNodeK` (hardcoded numeric FormIDs `0x1E`..`0x32` / `30..50` in `Oblivion.esm`).",
+          "2. `Marker_Error.NIF` fallback defense: When a NIF fails to load in `Model::InitModel` (`src/TESShared/ModelLoader.cpp:5018-5029`), it falls back to `Meshes\\Marker_Error.NIF`, so `spObject3D` and `ConvertToFadeNode()` are normally non-null.",
+          "3. `QueueReference` / `FindKFModel` caller defense: Vanilla callers normally pass non-null `apRef` with a valid base object and non-null `apFilename`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Look at `TESObjectREFR::AddFlames` (`src/TESShared/TESObjectREFR.cpp:6166`) and `RemoveFlames` (`line 4055`) in the very same engine: BOTH explicitly guard `if (pflameObj)` (and verify form type) because `FlameNode` prefix matching `!_strnicmp(pname, \"FlameNode\", 9)` (`ModelLoader.cpp:4592`) matches ANY node starting with `\"FlameNode\"`! In `ModelLoader::LoadFlames` (`ModelLoader.cpp:4587-4608`), `pname[9]` = `'\\0'` (`\"FlameNode\"`), `'_'` (`\"FlameNode_01\"`), or `'L'..'Z'` (`\"FlameNodeLarge\"`, `\"FlameNodeLight\"`, `\"FlameNodeRight\"` -> `tolower(pname[9]) - 0x39` = FormIDs `51..65`, which do NOT exist in `Oblivion.esm` per `Defines.cpp:7`) leaves `pflameObj == nullptr`, and line `4599` immediately crashes on `pflameObj->GetModel()` (`0xC0000005`)! 2. In `Model::InitModel` (`ModelLoader.cpp:5030-5053`), if a NIF loads `>= 1` `NiObject` blocks (`apStream->GetObjectCount() > 0`, so the `Marker_Error.NIF` fallback at line `5018` is NOT taken!) that contain no `NiNode` or `NiGeometry` (e.g. a metadata/material/controller-only NIF, or if `Marker_Error.NIF` itself is missing at line `5025`), `InitModel` returns at line `5051` with `spModel->spObject3D == nullptr`! `Model::ConvertToFadeNode()` (`lines 4735-4750`) then returns `0`, and BOTH `QueuedModel::Finish()` (`ModelLoader.cpp:4896-4897`, touched by open PR `new-coke/viblivion#105` without adding a null check) and `QueuedDistantLOD::BuildDistantLOD()` (`ModelLoader.cpp:3126`) immediately dereference `pfadeNode->Update(0.0f, false)` / `ConvertToFadeNode()->Clone()` (`0xC0000005`)! 3. In `1.2`, `ModelLoader::QueueReference` (`ModelLoader.cpp:5627-5638`) dropped `1.1`'s `if (!apRef || apRef->GetDeleted())` guard and dereferences `apRef->GetObjectReference()->GetFormType()` unguarded at line `5633`, while `ModelLoader::FindKFModel(char*)` (`lines 3525-3540`) dropped `1.1`'s `if (apFilename)` guard before `pKFModelMap->GetAt(apFilename, ...)` (`while (*apKey)` null deref at `line 4693` when `apSequence->GetName() == nullptr`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unchecked null dereferences in ModelLoader::LoadFlames (non-0..9/A..K FlameNode* names), QueuedModel::Finish & QueuedDistantLOD::BuildDistantLOD (null ConvertToFadeNode()), and FindKFModel / QueueReference",
+        "domain_classification": "Game Issue (viblivion) / Mod Asset & Null-Safety Hardening",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "MOD_LIMITS",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(upstream#105)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0a \u2014 FlameNode crash (src/TESShared/ModelLoader.cpp:4587-4608): A NIF with `BSXFlags` flame flag enabled contains a `NiNode` named `\"FlameNode\"`, `\"FlameNode_01\"`, or `\"FlameNodeLight\"` (`pname[9]` outside `'0'..'9'` and `'A'..'K'`). `ModelLoader::LoadFlames` computes `pflameObj = nullptr` (unmapped FormID `51..65` or non-alphanumeric suffix) and immediately calls `pflameObj->GetModel()` at line `4599` (`0xC0000005`).",
+          "T0b \u2014 ConvertToFadeNode crash (src/TESShared/ModelLoader.cpp:5030-5052, 4735-4750, 4896-4897, 3126): A NIF loads `>= 1` non-node/non-geometry `NiObject` blocks (`GetObjectCount() > 0`), causing `Model::InitModel` to return early at line `5051` with `spObject3D == nullptr` and `Model::ConvertToFadeNode()` to return `nullptr`. `QueuedModel::Finish()` (`line 4897`, modified in `new-coke/viblivion#105`) crashes on `pfadeNode->Update(0.0f, false)` and `QueuedDistantLOD::BuildDistantLOD()` (`line 3126`) crashes on `apModel->ConvertToFadeNode()->Clone()` (`0xC0000005`).",
+          "T0c \u2014 FindKFModel / QueueReference 1.2 guard regressions (src/TESShared/ModelLoader.cpp:3525-3540, 5627-5638): A `.kf` `NiControllerSequence` with null `m_kName` (`apSequence->GetName() == nullptr`) calls `ModelLoader::FindKFModel`, faulting at `LockFreeCaseInsensitiveStringMap::GetAt` (`line 4693` `while (*apKey)`), and `ModelLoader::QueueReference` dereferences `apRef` / `apRef->GetObjectReference()` without null or `GetDelete()` guards."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal NIF fixture with BSXFlags bit 2 and a child NiNode named \"FlameNode\" or \"FlameNodeLight\" (and/or a 1-block NiStringExtraData-only NIF)",
+          "standalone_repro_steps": [
+            "Place a minimal loose mesh `Data\\Meshes\\Clutter\\TestFlame.nif` having `BSXFlags` value `4` (flame bit) and a child `NiNode` named `FlameNodeLight` (or a 1-block `NiStringExtraData`-only NIF), referenced by a minimal `.esp` static/misc item.",
+            "Launch unmodified Oblivion64.exe with the `.esp` enabled and execute `player.placeatme <FormID> 1` in the console."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer access violation in `ModelLoader::LoadFlames` (`ModelLoader.cpp:4599`) for the `FlameNodeLight` NIF and in `QueuedModel::Finish` (`ModelLoader.cpp:4897`) for the node-less NIF.",
+          "falsifying_oracle": "Null/type check `if (pflameObj && pflameObj->GetFormType() == STAT_ID)` in `ModelLoader::LoadFlames`, `if (pfadeNode)` checks in `QueuedModel::Finish` and `QueuedDistantLOD::BuildDistantLOD`, and restored null/`GetDelete()` guards in `FindKFModel` and `QueueReference`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::AddFlames & RemoveFlames",
+            "reason": "Lines 6159-6167 (`AddFlames`) and 4050-4056 (`RemoveFlames`) already check `if (pflameObj)`, but also C-cast `TESForm::GetFormByNumericID(...)` to `(TESObjectSTAT*)` without verifying `GetFormType() == STAT_ID` if a plugin overrides low FormIDs, and pass signed `char` `pname[9]` to `isdigit`/`isalpha`/`tolower`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::FinishModel",
+            "reason": "Lines 1236-1255 (also touched by `new-coke/viblivion#105`) check `BSFadeNode* pFade = apModel->ConvertToFadeNode();` \u2014 verify `if (pFade)` holds across both `FinishModel` and `QueuedModel::Finish`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unchecked Null Dereferences in `ModelLoader::LoadFlames`, `QueuedModel::Finish` / `QueuedDistantLOD::BuildDistantLOD` (`ConvertToFadeNode`), `FindKFModel`, and `QueueReference`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Asset & Null-Safety Hardening |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `MOD_LIMITS`, `RENDER_RESOURCE`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(upstream#105)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; overlaps `new-coke/viblivion#105` in `QueuedModel::Finish`** |\n\n## Summary & Static Proof\n1. `ModelLoader::LoadFlames` (`ModelLoader.cpp:4587-4608`) omits the `if (pflameObj)` guard present in `TESObjectREFR::AddFlames` (`6166`) and `RemoveFlames` (`4055`), crashing at `pflameObj->GetModel()` (`4599`) for any `FlameNode*` suffix outside `'0'..'9'` / `'A'..'K'` (e.g. `\"FlameNode\"`, `\"FlameNode_01\"`, `\"FlameNodeLight\"`).\n2. `Model::InitModel` (`5051`) leaves `spObject3D == nullptr` when a NIF has `GetObjectCount() > 0` but no `NiNode`/`NiGeometry` (or missing `Marker_Error.NIF`), causing `ConvertToFadeNode()` (`4749`) to return `0` and crashing `QueuedModel::Finish` (`4897`, edited in `new-coke/viblivion#105`) and `QueuedDistantLOD::BuildDistantLOD` (`3126`).\n3. `1.2` dropped `1.1`'s null guards in `ModelLoader::FindKFModel` (`3525-3540`) and `ModelLoader::QueueReference` (`5627-5638`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Spawn a minimal `.esp` object pointing to a NIF with `BSXFlags = 4` and a `NiNode` named `FlameNodeLight` via `player.placeatme`.\n- **Confirming Oracle:** `0xC0000005` AV at `ModelLoader.cpp:4599`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Global teardown ordering defense (FP-004): Although `g_processManager` (`src/Oblivion/AI/Process/ProcessLists.cpp:4312`) is a file-scope static whose member `LipSyncBackgroundManager LipBackgroundManager` destructs at CRT `atexit` AFTER `TES::~TES` (`src/TESShared/TES.cpp:4989-4990`) has deleted `pIOManager` and set `pIOManager = 0`, is `LipMap` guaranteed to be empty before `delete tes` executes?",
+          "2. Pre-exit task drain defense: `Main::Cleanup` (`src/Oblivion/Main.cpp:5312, 6136`) calls `pModelLoader->CancelAllFiles()` -> `pIOManager->CancelAllTasks()`, and `TES::~TES` (`TES.cpp:4984`) calls `pDataHandler->ClearData()` prior to `delete pIOManager`."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local defect exists in `LipSyncBackgroundManager::~LipSyncBackgroundManager` (`src/Oblivion/AI/LipSyncBackgroundManager.cpp:235-249`): `g_processManager` (`ProcessLists.cpp:4312`) is a static global destroyed during CRT `atexit`, long after `Main.cpp:6152` (`delete tes` -> `TES::~TES` at `TES.cpp:4989-4990`) executes `delete pIOManager; pIOManager = 0;`. Inside `~LipSyncBackgroundManager()`, line `246` unconditionally calls `((IOManager*)pIOManager)->CancelTask(pTask);` without checking `if (pIOManager)`, which would immediately dereference `this == nullptr` inside `BSTaskManager::CancelTask` if any `LipTask` remained in `LipMap`. However, exhaustive search of `LipSyncBackgroundManager` instantiations proves `g_processManager.LipBackgroundManager` is the sole instance in `Oblivion64.exe`, and on every normal shutdown path `Main.cpp:5312, 6136` invokes `pModelLoader->CancelAllFiles()` -> `pIOManager->CancelAllTasks()` (which runs `LipTask::Cancel(false) -> pOwner->LipMap.RemoveAt(pActor)` on every queued `LipTask`) and `TES.cpp:4984` runs `pDataHandler->ClearData()` (`~Actor() -> CancelLipFile`) BEFORE `pIOManager` is destroyed, leaving `LipMap` empty at `atexit`. Shunted to dormant_hazards.jsonl per FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Oblivion/AI/LipSyncBackgroundManager.cpp",
+        "lines": "235-249",
+        "symbol": "LipSyncBackgroundManager::~LipSyncBackgroundManager",
+        "rule_id": "PB-010",
+        "hazard": "Static global g_processManager.LipBackgroundManager runs ~LipSyncBackgroundManager() at CRT atexit after TES::~TES (TES.cpp:4989-4990) has already deleted pIOManager and set pIOManager = 0, calling ((IOManager*)pIOManager)->CancelTask(pTask) without a null check if any entry remains in LipMap.",
+        "protecting_callers": [
+          "src/Oblivion/AI/Process/ProcessLists.cpp:4312 (g_processManager.LipBackgroundManager is the sole LipSyncBackgroundManager instance)",
+          "src/Oblivion/Main.cpp:5312,6136 (Main shutdown calls pModelLoader->CancelAllFiles() -> pIOManager->CancelAllTasks(), invoking LipTask::Cancel(false) -> LipMap.RemoveAt(pActor) for all queued LipTasks before delete tes)",
+          "src/TESShared/TES.cpp:4984-4990 (TES::~TES calls pDataHandler->ClearData() destroying non-temp Actors before deleting pIOManager)"
+        ],
+        "arming_condition": "Any early-exit / error-teardown path that destroys TES (or exits via exit()) after queuing a LipTask without first running pModelLoader->CancelAllFiles(), or any LipMap entry whose key fails RemoveAt prior to atexit."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-11",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Dead diagnostic virtual method defense (FP-004): Is `BSTask::GetDescription(char*)` ever called anywhere in `Oblivion64.exe`?",
+          "2. Debug-only telemetry defense: `QueuedFileEntry::GetDescription`, `QueuedHelmet::GetDescription`, `QueuedHead::GetDescription`, and `LipTask::GetDescription` appear to be unused Xbox/dev task-inspector helpers."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Multiple local PB-005 / PB-004 bugs exist inside the `GetDescription` overrides: `QueuedHelmet::GetDescription` (`src/TESShared/ModelLoader.cpp:4070`) truncates 64-bit `BipedAnim* pBipedAnim` via `(UInt32)(uintptr_t)pBipedAnim` into `%x`; `QueuedFileEntry::GetDescription` (`ModelLoader.cpp:3758-3781`) allocates a `13,000`-byte stack buffer `char pdescription[13000]` at each recursion level (`pChildren`) while performing unchecked `sprintf` + `strcat` into caller-supplied `apDescription`; and `QueuedHead::GetDescription` (`ModelLoader.cpp:3912`) writes unchecked `sprintf(apDescription, \"Head for %s\", pNPC->GetFullName())`. However, exhaustive symbol search across all files in `var/audit_tree/src/` confirms `0` external call sites to `GetDescription(` on `BSTask`, `QueuedFile`, or `LipTask` anywhere in `Oblivion64.exe` (only the recursive self-call inside `QueuedFileEntry::GetDescription` at `ModelLoader.cpp:3773`). Shunted to dormant_hazards.jsonl per FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/ModelLoader.cpp",
+        "lines": "3758-3781, 3910-3914, 4068-4072",
+        "symbol": "QueuedFileEntry::GetDescription / QueuedHelmet::GetDescription / QueuedHead::GetDescription",
+        "rule_id": "PB-005",
+        "hazard": "Unbounded sprintf and recursive strcat into raw char* apDescription with 13 KB per-frame stack buffers (char pdescription[13000]) plus 64-bit pointer truncation (UInt32)(uintptr_t)pBipedAnim in QueuedHelmet::GetDescription.",
+        "protecting_callers": [
+          "var/audit_tree/src/** (0 callers invoke BSTask::GetDescription or QueuedFile::GetDescription anywhere in the executable; only recursive self-call at ModelLoader.cpp:3773)"
+        ],
+        "arming_condition": "Wiring any debug UI, crash logger, console command, or IOManager task dump to invoke BSTask::GetDescription(char*)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au011-12",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Inactive preprocessor branch defense (FP-003): Stage-0 `PTR_TRUNC_CAST` flagged `(UInt32)aKey` / `(int)aKey1 - (int)aKey2` at `src/Oblivion/AI/LipSyncBackgroundManager.cpp:398, 416` and `src/TESShared/ModelLoader.cpp:4123`, all of which sit inside `#else` branches of `#ifdef VIBLIVION`.",
+          "2. Permanently-null sentinel `NiPointer` defense: Stage-0 `STATIC_NIPTR_ARRAY` flagged `static NiPointer<QueuedFile> empty;` inside `NiTArray<NiPointer<QueuedFile>>::SetAt` (`src/TESShared/ModelLoader.cpp:3219`), which is returned by value solely on the `uiIndex >= m_usMaxSize` fail-safe branch after an allocation failure and is never assigned a non-null `QueuedFile*`."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Both Stage-0 heuristic clusters are refuted by direct source inspection: (1) At `LipSyncBackgroundManager.cpp:394-419` (`LipMap::GetBucketForKey` & `CompareKeys`) and `ModelLoader.cpp:4119-4126` (`LockFreeMap<AnimIdle*, NiPointer<QueuedAnimIdle>>::GetBucketForKey`), the active `#ifdef VIBLIVION` branches compute `(UInt32)((uintptr_t)aKey % iNumBuckets)` and `aKey1 >= aKey2 ? (aKey1 > aKey2) : -1` using full 64-bit pointer width; the 32-bit `(UInt32)` / `(int)` casts exist solely in the dead `#else` non-`VIBLIVION` branches (`FP-003`). (2) At `ModelLoader.cpp:3217-3221`, `static NiPointer<QueuedFile> empty;` is default-constructed to `m_pObject = nullptr` and returned **by value** (`T` return type, not `T&`), so no caller can ever mutate `empty.m_pObject`; at CRT `atexit`, `NiPointer::~NiPointer()` checks `if (m_pObject)` (false) and touches zero Gamebryo/FormHeap memory (refuting `PB-010`)."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "1. `LipSyncBackgroundManager.cpp:394-419` and `ModelLoader.cpp:4119-4126` guard 32-bit pointer casts behind `#ifdef VIBLIVION ... #else`, with active `VIBLIVION` code using 64-bit `uintptr_t` modulo and relational pointer comparison (`FP-003`). 2. `ModelLoader.cpp:3219` `static NiPointer<QueuedFile> empty;` is returned by value (`NiPointer<QueuedFile>`) and never written, so `empty.m_pObject` is invariant `nullptr` at `atexit` (`if (m_pObject)` in `~NiPointer` is a pure no-op).",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Permanently-Null By-Value Static Sentinel NiPointer",
+          "invariant_axes": [
+            "TEARDOWN_ORDER",
+            "RAW_PTR_LIFETIME"
+          ],
+          "action": "DROP",
+          "rule": "Drop STATIC_NIPTR_ARRAY hits on function-local `static NiPointer<T> empty;` sentinels when the enclosing function returns `NiPointer<T>` by value (or `const NiPointer<T>&`) and zero statements assign a non-null pointer to the static variable, guaranteeing `m_pObject == nullptr` at CRT `atexit`."
+        }
+      },
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-1-1",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "b617f9b9-b243-4bae-962a-d7adf38882bf"
+}

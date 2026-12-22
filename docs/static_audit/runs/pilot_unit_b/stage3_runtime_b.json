@@ -1,0 +1,38 @@
+{
+  "audit_unit": "AU-1D-1",
+  "batch": "runtime_eval_B",
+  "results": [
+    {
+      "packet_id": "PKT-runtime_eval-04",
+      "merged_leads": ["AU-1D-1-L05"],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-009",
+      "severity": "HIGH",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/EventManager.cpp:454-462, 760-801",
+      "domain_classification": "Game Issue (viblivion) / OBSE Runtime / Event Dispatch",
+      "summary": "EventManager::Tick() hangs infinitely on pre-removed deferred callbacks, crashes dereferencing s_deferredCallbacks.end() on self-removal, and leaks kFlag_InUse."
+    },
+    {
+      "packet_id": "PKT-runtime_eval-05",
+      "merged_leads": ["AU-1D-1-L10"],
+      "verdict": "DORMANT_BY_CALLERS",
+      "rule_id": "PB-008",
+      "severity": "LOW",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/EventManager.cpp:392-397, 910-929, 984-989",
+      "reason": "FP-002 / FP-003: ModelLoader.cpp:336 is dead (#if OBLIVION_VERSION < OBLIVION_1_2_0214), TESTrapListener polling is synchronous on main thread, and RegisterEventNative has 0 in-tree callers."
+    },
+    {
+      "packet_id": "PKT-runtime_eval-06",
+      "merged_leads": ["AU-1D-1-L13"],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-012",
+      "severity": "HIGH",
+      "pr_relation": "NONE",
+      "primary_location": "src/OBSE/ExpressionEvaluator.cpp:324, 337, 784-812; src/OBSE/ExpressionEvaluator.h:82-85",
+      "domain_classification": "Game Issue (viblivion) / OBSE Runtime / Expression Evaluator",
+      "summary": "ExpressionEvaluator::Evaluate falls through with curToken == NULL to curToken->Type(), and ExtractFormatStringArgs checks NumArgs() < fmtStringPos instead of <=."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+@repro Activate before turn opens north door
+@fps 240
+@view first
+player.SetAngle X 0
+player.SetAngle Z 0
+@let x = player.GetPos X
+@let y = player.GetPos Y
+@let z = player.GetPos Z + 74
+@let eastX = player.GetPos X + 100
+@let northY = player.GetPos Y + 100
+@ref north = player.PlaceAtMe 000853C5 1 100 0
+$north.SetAngle Z 0
+$north.SetPos X $x
+$north.SetPos Y $northY
+$north.SetPos Z $z
+@ref east = player.PlaceAtMe 000853C5 1 100 0
+$east.SetAngle Z 90
+$east.SetPos X $eastX
+$east.SetPos Y $y
+$east.SetPos Z $z
+@wait 1s
+@expect $north.GetOpenState == 3
+@expect $east.GetOpenState == 3
+@wait 475f
+@screenshot swing
+@wait 2s
+@print player.GetAngle Z
+@print $north.GetOpenState
+@print $east.GetOpenState
+@expect $north.GetOpenState == 1
+@expect $east.GetOpenState == 3
+
+@screenshot end

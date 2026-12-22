@@ -1,0 +1,245 @@
+{
+  "audit_unit_id": "AU-1C-1d",
+  "scanned_files": [
+    "src/TESShared/ExtraDataObjects.h",
+    "src/TESShared/ExtraDataObjects.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 0,
+    "FP-004": 3,
+    "FP-005": 0,
+    "FP-006": 4,
+    "FP-007": 0,
+    "FP-008": 0,
+    "FP-009": 0,
+    "FP-010": 0,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1C-1d-L01",
+      "rule_id": "PB-003",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "920-930",
+      "symbol": "ExtraTresPassPackage::~ExtraTresPassPackage",
+      "impact": "UAF_CRASH",
+      "summary": "ExtraTresPassPackage owns TrespassPackage* pPack and deletes it in its destructor (with a mismatched (DialoguePackage*) cast when loading), while ExtraDataList::AddExtraCopy shallow-copies the raw pointer into a second ExtraTresPassPackage node, causing double-free/UAF.",
+      "suspected_mechanism": "ExtraTresPassPackage (ExtraDataObjects.h:1362) has no copy/clone helper. ExtraDataList::AddExtraCopy (ExtraDataList.cpp:1395) passes ((ExtraTresPassPackage*)apCopy)->pPack directly to SetTrespassPackageExtra (ExtraDataList.cpp:3254-3265), leaving two ExtraTresPassPackage nodes owning the exact same TrespassPackage*. When either owner is destroyed or RemoveTrespassPackage runs, ~ExtraTresPassPackage deletes pPack (or queues pSaveLoadGame->DeleteForm((DialoguePackage*)pPack) on line 926), leaving the sibling node with a dangling pointer that double-frees on teardown. Distinct from S-2 (EXTRA_SCRIPT).",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of ExtraDataList::AddExtraCopy and ExtraDataList::SetTrespassPackageExtra (check self-assignment and whether any caller clones TrespassPackage* beforehand).",
+        "Verify whether DialoguePackage vs TrespassPackage inheritance/layout makes pSaveLoadGame->DeleteForm((DialoguePackage*)pPack) safe or causes type-confusion on deletion, and whether pSaveLoadGame is always non-null during ExtraTresPassPackage destruction.",
+        "Check if ExtraDataList::RemoveTrespassPackage (ExtraDataList.cpp:3274) can dereference null pExtra->pPack."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L02",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "208-217",
+      "symbol": "ExtraInfoGeneralTopic::~ExtraInfoGeneralTopic",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Destructor writes pInfoGen->bGeneralTopic = false on line 210 before checking if (owned) on line 212.",
+      "suspected_mechanism": "ExtraInfoGeneralTopic::ExtraInfoGeneralTopic(MenuTopic*) (ExtraDataObjects.cpp) and ExtraDataList::SetInfoGeneralTopic (ExtraDataList.cpp:6150-6154) store apItem with no null check, and ExtraDataList::GetInfoGeneralTopic (ExtraDataList.cpp:6165) explicitly guards pItem for null. Destroying an ExtraInfoGeneralTopic whose pInfoGen is null immediately dereferences nullptr + offsetof(MenuTopic, bGeneralTopic) before reaching the existing if (owned) check.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of ExtraDataList::SetInfoGeneralTopic and ExtraInfoGeneralTopic::ExtraInfoGeneralTopic to check whether nullptr can ever be stored (FP-004).",
+        "Check ExtraDataList.cpp:6154 where pextra->pInfoGen = apItem overwrites any existing MenuTopic* without deleting it (potential mid-session leak / double-ownership if same MenuTopic* is assigned twice)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L03",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "978-988",
+      "symbol": "ExtraRunOncePacks::~ExtraRunOncePacks",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Destructor unconditionally calls pPackageList->RemoveAll() even though ExtraRunOncePacks() initializes pPackageList = 0, and frees RunOncePackage nodes allocated via FormHeap_Allocate using delete.",
+      "suspected_mechanism": "ExtraRunOncePacks::ExtraRunOncePacks (ExtraDataObjects.cpp:1250-1253) sets pPackageList = 0. In ~ExtraRunOncePacks (lines 978-988), the while (node && node->m_item) loop safely handles null, but line 986 unconditionally executes pPackageList->RemoveAll(). BSSimpleList<T>::RemoveAll (BSSimpleList.inl:79-89) immediately reads m_pkNext (this+8 on x64) with no null-this check, crashing with 0xC0000005 if an ExtraRunOncePacks is destroyed before AddRunOncePack allocates pPackageList. Separately, AddRunOncePack (line 1275) allocates RunOncePackage via FormHeap_Allocate while ~ExtraRunOncePacks (line 983) frees it with operator delete.",
+      "needed_hops_for_stage2": [
+        "Inspect all construction sites of ExtraRunOncePacks and ExtraDataList::CheckRemoveRunOnceDayPackage to verify whether pPackageList can be null at destruction time (FP-004).",
+        "Confirm whether global operator delete for RunOncePackage routes to FormHeap_Free on VIBLIVION x64 builds."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L04",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "275-311",
+      "symbol": "ExtraFriendHitList / FriendHit::pRef",
+      "impact": "UAF_CRASH",
+      "summary": "FriendHit::pRef stores a raw non-refcounted TESObjectREFR* inside ExtraFriendHitList::pListHits that is not scrubbed by ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "When a friendly actor/reference (including 0xFFxxxxxx spawned/summoned actors) hits an actor, AddFriendHit stores raw TESObjectREFR* apref on FriendHit::pRef. ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3492-3629) does not call RemoveFriendHit. If the hitter is disabled/deleted or evicted by pcb/UnLoadAllTempData while still inside fFriendHitTimer, FriendHit::pRef dangles and can be compared or serialized during save/combat/timer walks.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ExtraDataList::RemoveFriendHit and ExtraFriendHitList::RemoveFriendHit (only Actor.cpp:6456 matched in Stage-1 grep) and check whether any deletion/cell-unload sink scrubs EXTRA_FRIEND_HIT_LIST.",
+        "Check ExtraDataList.cpp save/load/copy paths for EXTRA_FRIEND_HIT_LIST and confirm whether stale FriendHit::pRef is dereferenced (e.g., ->GetFormID() during SaveGame)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L05",
+      "rule_id": "PB-009",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "407-449",
+      "symbol": "ExtraFriendHitList::IncrementTimers / RemoveFriendHit",
+      "impact": "STATE_CORRUPTION",
+      "summary": "IncrementTimers resets plist = pListHits right before advancing plist = plist->m_pkNext (always skipping the new head node after any removal), and RemoveFriendHit unlinks FriendHit* pelm without deleting it.",
+      "suspected_mechanism": "In ExtraFriendHitList::IncrementTimers (lines 436-448), removing an expired element sets plist = pListHits and then immediately executes plist = plist->m_pkNext at loop end, skipping inspection of the head node (leaving expired FriendHit nodes and stale raw pRef pointers alive, and also skipping the node that shifted into head when the head itself expired). In RemoveFriendHit (lines 407-420), this->pListHits->Remove(pelm) unlinks pelm and returns immediately without calling delete pelm, leaking the FriendHit allocation every time RemoveFriendHit succeeds.",
+      "needed_hops_for_stage2": [
+        "Inspect BSSimpleList<T>::Remove implementation to confirm node unlinking behavior when removing the head vs tail vs middle node.",
+        "Verify how frequently Actor.cpp:6456 calls RemoveFriendHit (mid-session leak severity) and confirm whether skipped expired FriendHit nodes retain stale pRef across cell eviction/save."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L06",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "1423-1433",
+      "symbol": "ExtraXTarget::pTarget",
+      "impact": "UAF_CRASH",
+      "summary": "ExtraXTarget stores a raw non-refcounted TESObjectREFR* pTarget with no RemoveXTarget scrub helper and is absent from ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraXTarget::pTarget (ExtraDataObjects.h:1432) holds a raw TESObjectREFR*. Cross-tree search found zero RemoveXTarget helpers, and ProcessLists::ReferDestructorNullOut does not clear EXTRA_XTARGET. ExtraDataList.cpp:1868 serializes pTarget directly via GetFormID(). If the target reference is deleted or evicted via pcb/UnLoadAllTempData, the dangling pointer risks UAF crash or corrupted FormID on save/AI access.",
+      "needed_hops_for_stage2": [
+        "Grep all uses of EXTRA_XTARGET, GetXTarget, and SetXTarget across var/audit_tree to identify all writers, readers, and whether any deletion/eviction sink clears pTarget.",
+        "Check SaveGame (ExtraDataList.cpp:1868) and InitLoadGame (ExtraDataList.cpp:2346-2349) for ExtraXTarget behavior when pTarget is freed or unresolved."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L07",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "1331-1342",
+      "symbol": "ExtraTravelHorse::pHorse",
+      "impact": "UAF_CRASH",
+      "summary": "ExtraTravelHorse stores a raw non-refcounted TESObjectREFR* pHorse with no RemoveTravelHorse scrub helper and is absent from ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraTravelHorse::pHorse (ExtraDataObjects.h:1341) holds a raw TESObjectREFR* with no RemoveTravelHorse helper anywhere in the tree. ReferDestructorNullOut clears pactor->GetHorse() (Actor::SetHorse), not necessarily ExtraTravelHorse if the owner is unlinked/non-actor or if SetHorse doesn't mirror ExtraTravelHorse. ExtraDataList.cpp:1858 reads pHorse as TESForm* during SaveGame.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetTravelHorse, SetTravelHorse, and EXTRA_TRAVELHORSE across var/audit_tree; verify whether Actor::SetHorse(0) clears ExtraTravelHorse::pHorse and check all eviction/delete/pcb sinks.",
+        "Verify whether non-process-listed actors can retain ExtraTravelHorse::pHorse after the horse is deleted or evicted."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L08",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "714-726",
+      "symbol": "ExtraMerchantContainer::pContainer",
+      "impact": "UAF_CRASH",
+      "summary": "ExtraMerchantContainer stores a raw non-refcounted TESObjectREFR* pContainer with no RemoveMerchantContainer scrub helper and is absent from ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraMerchantContainer::pContainer (ExtraDataObjects.h:725) holds a raw TESObjectREFR* container reference. Cross-tree search found zero RemoveMerchantContainer helpers, and ProcessLists::ReferDestructorNullOut does not clear EXTRA_MERCHANTCONTAINER. If the container reference is deleted, disabled, or evicted while still linked from a merchant actor, barter/inventory/SaveGame paths can dereference a freed TESObjectREFR*.",
+      "needed_hops_for_stage2": [
+        "Grep all uses of EXTRA_MERCHANTCONTAINER, GetMerchantContainer, and SetMerchantContainer across var/audit_tree to verify container teardown sinks and whether non-persistent/temp containers can be assigned."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1d-L09",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "480-492",
+      "symbol": "ExtraItemDropper::pDropper",
+      "impact": "UAF_CRASH",
+      "summary": "ExtraItemDropper stores a raw non-refcounted TESObjectREFR* pDropper with no RemoveItemDropper scrub helper and is absent from ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraItemDropper::pDropper (ExtraDataObjects.h:491) points to the TESObjectREFR* that dropped an item. Cross-tree search found zero RemoveItemDropper helpers and no scrub in ProcessLists::ReferDestructorNullOut. If a temp/summoned/PlaceAtMe actor drops an item and is later freed by pcb/UnLoadAllTempData or deletion while the dropped item persists, pDropper dangles until picked up, inspected by crime/script logic, or serialized in SaveGame.",
+      "needed_hops_for_stage2": [
+        "Grep all uses of EXTRA_ITEMDROPPER, GetItemDropper, and SetItemDropper across var/audit_tree; check whether TESObjectREFR::~TESObjectREFR or ExtraDroppedItemList teardown clears pDropper on every dropped item, and check pcb/UnLoadAllTempData paths."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L10",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "178-235",
+      "symbol": "ExtraEnableStateParent::pParent / ExtraEnableStateChildren::ChildList",
+      "impact": "UAF_CRASH",
+      "summary": "Enable-state parent/child graph uses raw non-refcounted TESObjectREFR* pointers with no RemoveEnableState* helpers and no scrub in ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraEnableStateParent::pParent (ExtraDataObjects.h:233) and ExtraEnableStateChildren::ChildList (line 191) maintain bidirectional raw TESObjectREFR* links. Cross-tree search found zero RemoveEnableState* helpers and no scrub in ProcessLists::ReferDestructorNullOut. Deleting/unloading/evicting either side (e.g., via script/DeleteReference or unloaded cell teardown) leaves the peer's raw pointer dangling on subsequent Enable/Disable propagation or SaveGame.",
+      "needed_hops_for_stage2": [
+        "Grep all uses of EXTRA_ENABLESTATEPARENT, EXTRA_ENABLESTATECHILDREN, GetEnableStateParent, AddEnableStateChild, and ChildList across var/audit_tree to verify whether parent/child destructors or cell unload clear both sides."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1d-L11",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "13-23, 783-795, 1012-1024",
+      "symbol": "ExtraAction::pActionRef / ExtraOriginalReference::pReference / ExtraRandomTeleportMarker::pMarker",
+      "impact": "UAF_CRASH",
+      "summary": "Three raw non-refcounted TESObjectREFR* fields lack Remove* scrub helpers and are not cleared by ProcessLists::ReferDestructorNullOut.",
+      "suspected_mechanism": "ExtraAction::pActionRef (line 22), ExtraOriginalReference::pReference (line 794), and ExtraRandomTeleportMarker::pMarker (line 1023) hold raw TESObjectREFR* pointers. None have a Remove* helper in TESShared (RemoveAction hits are Havok only), and none are scrubbed in ProcessLists::ReferDestructorNullOut. Deleting/evicting the target ref (especially dynamic 0xFFxxxxxx refs) can leave dangling pointers read on interaction, script/teleport, or SaveGame (ExtraDataList.cpp:1838 for pMarker).",
+      "needed_hops_for_stage2": [
+        "Grep all writes/reads/clears of pActionRef, pReference (EXTRA_ORIGINAL_REFERENCE), and pMarker (EXTRA_TELEPORTMARKER) across var/audit_tree to verify whether any teardown sink clears them and whether non-persistent refs can be stored."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1d-L12",
+      "rule_id": "PB-002",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "244-256, 829-842, 1094-1118",
+      "symbol": "ExtraFollower::pActorlist / ExtraPackage::pTarg,pPack / RunOncePackage::pPackage",
+      "impact": "UAF_CRASH",
+      "summary": "ProcessLists::ReferDestructorNullOut only scrubs ExtraFollower::pActorlist and ExtraPackage::pTarg for actors currently in process lists 0..4 (plus pPlayer), missing unlinked/detached owners, and never scrubs raw TESPackage* pointers.",
+      "suspected_mechanism": "ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3492-3629) scans only pPlayer and process lists 0..4 to remove apActor from ExtraFollower::pActorlist (lines 3497, 3599) and clear ExtraPackage::pTarg (lines 3578-3580). Any actor already unlinked from process lists prior to teardown (or cell-detached) keeps dangling Actor*/TESObjectREFR* pointers. Additionally, ExtraPackage::pPack (line 838) and RunOncePackage::pPackage (line 1097) are raw TESPackage* pointers with no refcounting or scrub visible in ReferDestructorNullOut.",
+      "needed_hops_for_stage2": [
+        "Check every caller of ProcessLists::ReferDestructorNullOut and trace actor unlink-before-scrub ordering across ProcessLists/TESObjectCELL/TESObjectREFR teardown.",
+        "Grep TESPackage::~TESPackage and DeleteForm for cleanup of ExtraPackage::pPack and ExtraRunOncePacks::pPackageList entries.",
+        "Check whether ExtraDroppedItemList (line 148) and ExtraReferencePointer (line 1064) have complete coverage across all deletion/pcb sinks."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1d-L13",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/ExtraDataObjects.h",
+      "lines": "349, 629, 817, 881, 917, 1481",
+      "symbol": "ExtraGlobal / REFR_LOCK / ExtraOwnership / WORLD_LOCATION / ExtraPersistentCell / ExtraStartingWorldOrCell",
+      "impact": "UAF_CRASH",
+      "summary": "Remaining raw TESForm*/TESObjectCELL*/TESGlobal*/TESKey* fields on ExtraDataObjects subclasses lack refcounting or teardown scrub helpers; ExtraDataList.cpp:1155 dereferences pStartingWorldOrCell->GetFormID() unchecked.",
+      "suspected_mechanism": "ExtraGlobal::pGlobal (line 349), REFR_LOCK::pKey (line 629), ExtraOwnership::pOwner (line 817), WORLD_LOCATION::pLocationForm (line 881), ExtraPersistentCell::pPersistentCell (line 917), and ExtraStartingWorldOrCell::pStartingWorldOrCell (line 1481) all store raw non-refcounted form/cell pointers. If a referenced dynamic/created form (0xFFxxxxxx), unloaded plugin form, or cell is freed/replaced without clearing these Extra* nodes, reads or SaveGame calls (e.g., ExtraDataList.cpp:1082, 1155, 1809) risk UAF or null deref.",
+      "needed_hops_for_stage2": [
+        "Check whether DeleteForm/Revert/UnLoadAllTempData or cell unload can free any form/cell referenced by these 6 fields (particularly 0xFFxxxxxx created owners/keys/globals/cells or missing-plugin load paths).",
+        "Inspect ExtraDataList.cpp:1155 (pStartingWorldOrCell->GetFormID() unchecked) and InitLoadGame resolution failure paths for all 6 types."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1d-L14",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "302-322",
+      "symbol": "ExtraLastFinishedSequence::ExtraLastFinishedSequence / Compare",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Constructor passes unchecked apSequenceName to strlen/strcpy (Stage-0 hit line 305) and Compare passes unchecked pLastSequenceName pointers to strcmp.",
+      "suspected_mechanism": "ExtraLastFinishedSequence::ExtraLastFinishedSequence (lines 302-306) computes strlen(apSequenceName) + 1 and executes strcpy(this->pLastSequenceName, apSequenceName) without verifying apSequenceName != nullptr (or allocation success). ExtraLastFinishedSequence::Compare (lines 316-322) calls strcmp(pLastSequenceName, pcomp->pLastSequenceName) without null checks. (Note: when apSequenceName is non-null, allocation size matches strlen+1, so strcpy itself does not overflow unless source mutates concurrently.)",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of ExtraLastFinishedSequence::ExtraLastFinishedSequence and ExtraDataList.cpp:3872/5819/1060/665 to confirm whether nullptr or an empty/uninitialized load buffer can reach ctor or Compare (FP-004)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1d-L15",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/ExtraDataObjects.cpp",
+      "lines": "530-583, 1063-1073",
+      "symbol": "ExtraLock::{Compare,LockDoor,UnLockDoor} / ExtraTeleport::Compare / ExtraMapMarker::Compare",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ExtraLock (whose ctor defaults apLock = 0), ExtraTeleport, and ExtraMapMarker dereference their owned data pointers unchecked in Compare (and LockDoor/UnLockDoor for ExtraLock), unlike ExtraRagDollData::Compare.",
+      "suspected_mechanism": "ExtraLock::ExtraLock defaults apLock to 0 (ExtraDataObjects.h:663), yet ExtraLock::Compare (lines 530-544), LockDoor (lines 1063-1066), and UnLockDoor (lines 1070-1073) dereference pLock (and pComp->pLock in Compare) unconditionally. Similarly, ExtraTeleport::Compare (lines 561-570) and ExtraMapMarker::Compare (lines 574-583) call pData->Compare(pComp->pData) without null checks, contrasting directly with ExtraRagDollData::Compare (lines 838-853) which explicitly checks !pRagDollData.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of ExtraLock, ExtraTeleport, and ExtraMapMarker constructors/Compare/LockDoor/UnLockDoor (and DoorTeleportData::Compare / MapMarkerData::Compare for null rhs handling) to determine reachability vs FP-004."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

@@ -1,0 +1,310 @@
+{
+  "batch": "au1b1_a",
+  "conversation_id": "60295ded-10ac-450c-ba76-68b398e83d97",
+  "results": [
+    {
+      "packet_id": "PKT-au1b1-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps ItemChange::GetScript() returns non-null once any ExtraDataList has EXTRA_SCRIPT, preventing the outer if (!pchange || !pchange->GetScript()) branch from executing when multiple ExtraDataList nodes exist.",
+          "2. Caller/Precondition defense: Perhaps pchange->pExtraObjectList can never hold more unscripted ExtraDataList* nodes than abs(pcont->i_count) in Pass 1 or abs(pchange->iNumber) in Pass 2.",
+          "3. Thread/ABI/Swizzle defense: Check whether tmpcount is clamped or whether active Windows x64 code compiles out these loops (FP-003/FP-006).",
+          "4. Upstream Deduplication defense: Open PR #155 already fixes both loops via BoundedScriptInitCount and signed SInt32 loop bounds."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. InventoryChanges.cpp:1361 and 1431 evaluate !pchange->GetScript() once BEFORE iterating pchange->pExtraObjectList; when zero ExtraDataList nodes initially hold EXTRA_SCRIPT, GetScript() is unconditionally null on entry and is not re-checked mid-loop. 2. Base TESContainer count pcont->i_count is immutable; any container with pcont->i_count == 1 that receives >= 2 modified/damaged stacks (pchange->iNumber >= 2, two unscripted ExtraDataList* nodes) and is then loaded with a plugin attaching an Object script to that base form enters Pass 1 (InventoryChanges.cpp:1357,1386) with tmpcount = 1 and decrements tmpcount twice to -1 (and similarly in Pass 2 at 1428,1450 when iBase > 0 and pchange->iNumber == 1 or -1 with >= 2 unscripted ExtraDataList* nodes). 3. Lines 1389 and 1453 convert negative SInt32 tmpcount to UInt32 i in for (UInt32 i = tmpcount; i; i--), wrapping -1 to 0xFFFFFFFF (4,294,967,295 iterations). 4. Per Stage-3 policy, COVERED_BY_OPEN_PR(#155) is not a refutation; we mint S-TBD with pr_relation COVERED_BY_OPEN_PR(#155) so ISSUE_TRACKER.md tracks the defect until #155 merges. Not duplicated by G-154..G-175 or S-1/S-2/S-24."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::InitScripts SInt32-to-UInt32 tmpcount underflow wraps to 4.29B allocation/script-run spin",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "COVERED_BY_OPEN_PR(#155)",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:1357,1428): A container or actor holds a TESBoundObject with base count pcont->i_count == 1 (or delta pchange->iNumber == +/-1) and >= 2 unscripted ExtraDataList* stacks (e.g., two distinct ExtraHealth/ExtraOwnership stacks in an .ess loaded with a plugin that attaches an Object script to that item).",
+          "T1 (src/TESShared/InventoryChanges.cpp:2832,717,1361): LoadGame -> CleanUpBadData (or TESObjectREFR::InitLoadGame at TESObjectREFR.cpp:4757) invokes InventoryChanges::InitScripts(); pchange->GetScript() returns 0 because no ExtraDataList currently has EXTRA_SCRIPT.",
+          "T2 (src/TESShared/InventoryChanges.cpp:1371-1387,1437-1451): The existing-extras loop attaches pScript to each unscripted ExtraDataList* and executes unchecked tmpcount-- per node, driving SInt32 tmpcount from 1 to -1.",
+          "T3 (src/TESShared/InventoryChanges.cpp:1389,1453): for (UInt32 i = tmpcount; i; i--) converts -1 to UInt32 0xFFFFFFFF (4,294,967,295), spinning in an unbounded ExtraDataList/ScriptLocals/TESObjectREFR allocation and pScript->Run loop until hang or OOM."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "1. Launch unmodified Oblivion64.exe without the test .esp, `coc AnvilMorvaynsPeacemakers` (or any cell with a container holding 1 base weapon/item, e.g. a chest/vendor with 1 base Iron Longsword `0001C603`), place 2 distinct damaged copies of that item (`ExtraHealth` < 100% at two different health values) into that container so `pcont->i_count == 1` and `pchange->pExtraObjectList` has 2 unscripted `ExtraDataList*` nodes, and run `save repro_au1b1_01`.",
+            "2. Enable a minimal `.esp` that attaches a dummy Object script (`scn Au1b1TestScript` / `begin GameMode` / `end`) to that same weapon form (`0001C603`).",
+            "3. Relaunch `Oblivion64.exe --guard-heap 1` with a 30-second timeout cap and load `repro_au1b1_01`."
+          ],
+          "confirming_oracle": "Oblivion64.exe deterministically hangs / exhausts memory inside InventoryChanges::InitScripts (InventoryChanges.cpp:1389 or 1453) during save/cell load with UInt32 i wrapped >= 0x80000000.",
+          "falsifying_oracle": "Save loads cleanly to interactive gameplay within 10 seconds with pchange->pExtraObjectList->CountItems() == 2 and no runaway ExtraDataList allocation."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:CleanUpBadData",
+            "reason": "Sibling missing-script reconciliation loop (lines 729, 751) uses signed `SInt32 iMissing; for (; iMissing > 0; iMissing--)`; both Pass 1 (1389) and Pass 2 (1453) in InitScripts must match signed `> 0` termination."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:InitLoadGame",
+            "reason": "Invokes InitScripts() at line 4757 alongside InventoryChanges::LoadGame -> CleanUpBadData (2832 -> 717/726/975), Actor.cpp:9427, and TESDataHandler.cpp:1730,1745."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::InitScripts` `SInt32`-to-`UInt32` `tmpcount` Underflow Spin\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#155)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `InventoryChanges::InitScripts()` (`src/TESShared/InventoryChanges.cpp:1357-1465`), both Pass 1 (`1357-1389`, base `TESContainer` items) and Pass 2 (`1428-1453`, `pListofChanges` items) initialize signed `SInt32 tmpcount` to `abs(pcont->i_count)` / `abs(pchange->iNumber)`, decrement `tmpcount--` unconditionally for every unscripted `ExtraDataList*` in `pchange->pExtraObjectList` (`1386`, `1450`), and then loop via `for (UInt32 i = tmpcount; i; i--)` (`1389`, `1453`). Whenever `pchange->pExtraObjectList` holds more unscripted `ExtraDataList*` stacks than `tmpcount` (e.g., a container with `1` base item plus `>= 2` modified stacks loaded with a plugin adding an Object script to that item), `tmpcount` goes negative and wraps `UInt32 i` to `~4.29e9`, hanging/OOMing the process.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`InventoryChanges.cpp:1357,1428`):** Container holds base count `1` of an item and `2` unscripted modified `ExtraDataList*` nodes (`ExtraHealth`/`ExtraOwnership`), loaded with a plugin attaching `pScript` to the base form.\n- **T1 (`InventoryChanges.cpp:2832,1361`):** `LoadGame` -> `CleanUpBadData` -> `InitScripts()` enters `if (!pchange || !pchange->GetScript())` with `tmpcount = 1`.\n- **T2 (`InventoryChanges.cpp:1371-1387`):** Existing-extras loop attaches `pScript` to both nodes and runs `tmpcount--` twice (`1 -> -1`).\n- **T3 (`InventoryChanges.cpp:1389,1453`):** `for (UInt32 i = tmpcount; i; i--)` initializes `i = 0xFFFFFFFF`, spinning `4.29e9` allocations and `pScript->Run` calls.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` attaching a no-op Object script to a vanilla weapon (`0001C603`), capped with a 30s timeout.\n- **Steps:** Save a container having `1` base copy and `2` distinct damaged copies of `0001C603` without the `.esp`; enable the `.esp` and load the save in `Oblivion64.exe`.\n- **Oracle:** Process hangs/OOMs inside `InventoryChanges::InitScripts` (`1389`/`1453`) vs clean load in `< 10s`.\n\n## Proposed Fix & Ripple Surface\n- Guard loop bounds with signed `for (SInt32 i = tmpcount; i > 0; i--)` (and bounded count clamping as in open PR `#155`) in both Pass 1 (`1389`) and Pass 2 (`1453`), matching `CleanUpBadData` (`729,751`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense (FP-008): TESSaveLoadGame::CreateBuffer(isize) allocates a non-reallocating per-form buffer, so UInt16* pcount at InventoryChanges.cpp:2791 cannot dangle during SaveGameData calls.",
+          "2. Caller/Precondition defense: Reaching 64 KB in a single container or single ItemChange might seem unreachable in normal play, and reaching 65,536 distinct ItemChange nodes requires exceeding vanilla base form counts.",
+          "3. Thread/ABI/Swizzle defense: UInt16 icount at InventoryChanges.cpp:2790,2808 matches the 2-byte .ess format read by LoadGame at line 2817 (FP-006).",
+          "4. Upstream Deduplication defense: Open candidate S-1 already tracks UInt16 GetSaveSize overflow in ExtraDataList::GetSaveSize and TESObjectREFR::GetSaveSize."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. FP-008 only clears pcount pointer-dangling; because CreateBuffer(isize) allocates a fixed non-reallocating slab of exact UInt16 size, wrapping UInt16 isize modulo 65,536 at ItemChange::GetSaveSize (InventoryChanges.cpp:3027-3037) or InventoryChanges::GetSaveSize (3736-3752) directly causes InventoryChanges::SaveGame (2788-2811) to write >= 65,536 bytes past a tiny heap buffer. 2. Because ExtraDataList::CompareListForContainer (ExtraDataList.cpp:399) never merges EXTRA_SCRIPT or EXTRA_OWNERSHIP items, ~400-1,100 copies of a single scripted item with locals (or ~3,300 damaged weapons) on ONE ItemChange exceeds 65,535 bytes while every individual ExtraDataList::GetSaveSize remains < 200 bytes. 3. While 2-byte icount is the on-disk .ess field width, InventoryChanges::SaveGame (2794-2808) writes ALL pListofChanges records into the stream while truncating *pcount = (UInt16)icount mod 65,536 (reachable via OBSE CloneForm 0xFFxxxxxx items), desynchronizing LoadGame (2818) instead of clamping serialized entries to 0xFFFF. 4. S-1 omitted ItemChange::GetSaveSize (3027-3037) and InventoryChanges::SaveGame icount header/payload desync (2790-2808); fixing S-1 alone without ItemChange::GetSaveSize still overflows CreateBuffer on a single large ItemChange stack."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ItemChange::GetSaveSize & InventoryChanges::GetSaveSize UInt16 wrap overflows CreateBuffer slab + SaveGame UInt16 icount stream desync (companion to S-1)",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:3033): Player or container holds a single ItemChange (or multi-item InventoryChanges) whose pExtraObjectList entries sum to >= 65,536 serialized bytes (e.g., ~500 copies of a scripted item with local variables, each < 200 bytes so ExtraDataList::GetSaveSize does not wrap).",
+          "T1 (src/TESShared/TESObjectREFR.cpp:4585 -> src/TESShared/InventoryChanges.cpp:3736,3027): During save, TESObjectREFR::GetSaveSize calls InventoryChanges::GetSaveSize() -> ItemChange::GetSaveSize(), both accumulating and returning UInt16 isize wrapped modulo 65,536 (e.g., 66,000 -> 464 bytes).",
+          "T2 (src/TESShared/TESObjectREFR.cpp:4607 -> src/TESShared/InventoryChanges.cpp:2788-2804): TESSaveLoadGame::CreateBuffer allocates the wrapped undersized heap slab, and InventoryChanges::SaveGame() -> ItemChange::SaveGame() writes the full >= 65,536-byte payload past the end of the buffer, causing an out-of-bounds heap write / 0xC0000005 under --guard-heap 1.",
+          "T3 (src/TESShared/InventoryChanges.cpp:2790-2808,2818): Separately, if pListofChanges holds >= 65,536 distinct ItemChange entries, SaveGame writes all entries while storing *pcount = (UInt16)icount wrapped mod 65,536, desynchronizing LoadGame record boundaries."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "1. Create a minimal `.esp` defining one misc item `Au1b1Token` with an Object script declaring 20 `double` local variables (~180+ bytes per `ExtraDataList` in `ScriptLocals`, well under 64 KB per `ExtraDataList`).",
+            "2. Launch `Oblivion64.exe --guard-heap 1` with the `.esp` enabled, load or start a game, and run a console `@repro` script calling `player.additem <Au1b1TokenFormID> 450` (creating 450 unmerged scripted `ExtraDataList` nodes on a single `ItemChange`, totaling > 80,000 bytes).",
+            "3. Execute console `save repro_au1b1_02`."
+          ],
+          "confirming_oracle": "Immediate deterministic 0xC0000005 page-heap write access violation inside TESSaveLoadGame::SaveGameData called from ItemChange::SaveGame / InventoryChanges::SaveGame after ItemChange::GetSaveSize wraps UInt16 modulo 65,536.",
+          "falsifying_oracle": "`save repro_au1b1_02` completes with 0 crashes under --guard-heap 1 and `load repro_au1b1_02` + `savescan` preserves all 450 scripted items intact."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExtraDataList.cpp:ExtraDataList::GetSaveSize",
+            "reason": "Tracked in S-1 alongside TESObjectREFR::GetSaveSize (TESObjectREFR.cpp:4578) and TESSaveLoadGame::CreateBuffer; all four sizing layers (ExtraDataList -> ItemChange -> InventoryChanges -> TESObjectREFR/TESForm) must widen to UInt32 together."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:ItemChange::SaveGame",
+            "reason": "Lines 3046-3056 serialize ExtraDataList count as 32-bit SInt32 icount, whereas InventoryChanges::SaveGame (2790-2808) writes 16-bit UInt16 icount without clamping the loop at 0xFFFF to keep header and stream payload synchronized."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ItemChange::GetSaveSize` & `InventoryChanges::GetSaveSize` `UInt16` Wrap Heap Overflow + `SaveGame` `UInt16 icount` Desync (Companion to `S-1`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ItemChange::GetSaveSize()` (`src/TESShared/InventoryChanges.cpp:3027-3037`) and `InventoryChanges::GetSaveSize()` (`3736-3752`) accumulate and return byte counts in `UInt16`, wrapping modulo `65,536` whenever a single item stack's `pExtraObjectList` or a container's `pListofChanges` reaches `>= 65,536` bytes\u2014even when every individual `ExtraDataList::GetSaveSize()` (`S-1`) is `< 200` bytes. `TESObjectREFR::GetSaveSize` (`TESObjectREFR.cpp:4585`) passes the wrapped size to `TESSaveLoadGame::CreateBuffer(isize)`, and `InventoryChanges::SaveGame()` (`2788-2804`) writes the full `>= 65,536`-byte payload past the heap slab. Separately, `InventoryChanges::SaveGame()` (`2790-2808`) writes all `pListofChanges` items while storing `*pcount = (UInt16)icount`, desynchronizing `LoadGame()` (`2818`) if `>= 65,536` `ItemChange` entries exist.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`InventoryChanges.cpp:3033`):** Single `ItemChange` holds ~450 unmerged scripted `ExtraDataList*` nodes (`> 65,535` bytes total; `< 200` bytes each).\n- **T1 (`InventoryChanges.cpp:3027,3736`):** `ItemChange::GetSaveSize()` and `InventoryChanges::GetSaveSize()` wrap `UInt16 isize` modulo `65,536`.\n- **T2 (`TESObjectREFR.cpp:4585,4607` -> `InventoryChanges.cpp:2799`):** `CreateBuffer` allocates the wrapped size; `ItemChange::SaveGame()` overflows the heap slab.\n- **T3 (`InventoryChanges.cpp:2808,2818`):** At `>= 65,536` `ItemChange` entries, `*pcount = (UInt16)icount` wraps while all entries are written, breaking `LoadGame()` framing.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` with one scripted misc item holding 20 `double` locals.\n- **Steps:** `player.additem <ScriptedItemID> 450` then `save repro_au1b1_02`.\n- **Oracle:** Immediate `0xC0000005` heap OOB write AV in `SaveGameData` during `save` vs clean save/load round-trip.\n\n## Proposed Fix & Ripple Surface\n- Must be fixed atomically with `S-1`: widen `ItemChange::GetSaveSize()` and `InventoryChanges::GetSaveSize()` to `UInt32` alongside `ExtraDataList::GetSaveSize`, `TESObjectREFR::GetSaveSize`, and `TESSaveLoadGame::CreateBuffer`, and cap `InventoryChanges::SaveGame` iteration at `0xFFFF` entries so `*pcount` always equals the number of serialized `ItemChange` records."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps pExtra is always unlinked before delete pExtra at InventoryChanges.cpp:5616, or pExtra->IsExtraListEmpty() at line 5598 prevents entering the merge loop.",
+          "2. Caller/Precondition & 16-bit Arithmetic defense (FP-004): Because two clamped positive SInt16 counts in [2..32767] and [1..32767] sum to at most 65534 ((SInt16)-2 != 0, 1), line 5609 (pCurrent->IsExtraListEmpty()) would be unreachable if AddItem and RemoveWorn clamped counts to [1..32767].",
+          "3. Thread/ABI/Swizzle defense: Active Windows x64 code; check whether CompareListForContainer prevents merging a multi-extra pExtra into a count-only pCurrent.",
+          "4. Upstream Deduplication defense: Check overlap with G-154..G-175, S-1, S-2, S-24, PR #144, and PR #155."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. At InventoryChanges.cpp:5609-5616, `if (pCurrent->IsExtraListEmpty())` removes and deletes `pCurrent` and skips `else pchangeItem->pExtraObjectList->Remove(pExtra);`, then unconditionally executes `delete pExtra;` at line 5616 while `pExtra` remains linked in `pchangeItem->pExtraObjectList`. 2. Decisive slices confirm ZERO clamping in both `InventoryChanges::AddItem` (InventoryChanges.cpp:5432: `pCurrent->SetCount(pCurrent->GetCount() + (SInt16)ainumber)`) and `InventoryChanges::RemoveWorn` (5520-5608) / `Actor::RemoveWornItem` (Actor.cpp:11908-11923) / `TESObjectREFR::RemoveWornItem` (TESObjectREFR.cpp:1740-1752): accumulating 65,535 items via normal `< 32767` AddItem calls (`30000 + 30000 + 5535`) wraps `pCurrent`'s `ExtraCount::iCount` (`SInt16`) to `-1` (and passing `aiNumber = 65535` into `RemoveWorn` also wraps `(SInt16)aiNumber` to `-1`), so `(-1) + 1 == 0` causes `ExtraDataList::SetCount(0)` (ExtraDataList.cpp:2711-2714) to remove `EXTRA_COUNT` and make `pCurrent->IsExtraListEmpty() == true`. 3. `ExtraDataList::CompareListForContainer(pCurrent)` (ExtraDataList.cpp:395-415) only iterates `apCompare->pHead` (`pCurrent`) and skips `EXTRA_COUNT`, returning `false` ('compatible') even when `pExtra` retains `>= 2` extras (`EXTRA_HEALTH` + `EXTRA_QUICK_KEY` or `EXTRA_POISON`, satisfying `ItemsInList() > 1` at line 5596). 4. Not covered by G-154..G-175, S-1/S-2/S-24, PR #144, or PR #155."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::RemoveWorn deletes pExtra without unlinking from pExtraObjectList when SInt16 count wrap empties pCurrent",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:5432,5595): Player equips 1 weapon (`pExtra`) carrying `EXTRA_WORN` plus 2 non-count extras (e.g., `EXTRA_HEALTH` < 100% and `EXTRA_QUICK_KEY` or `EXTRA_POISON`, so `ItemsInList() == 3`), and holds an unworn count-only stack `pCurrent` of 65,535 copies of the same base weapon (`30000 + 30000 + 5535` via `AddItem`, storing `ExtraCount::iCount == (SInt16)-1`).",
+          "T1 (src/Oblivion/AI/Actor.cpp:11908-11923 -> src/TESShared/InventoryChanges.cpp:5595-5600): Unequipping the weapon calls `InventoryChanges::RemoveWorn` with `aiNumber = 1`; `pExtra->SetWorn(false, ableft)` leaves 2 extras on `pExtra` (`ItemsInList() == 2 > 1`, `!pExtra->IsExtraListEmpty()`), entering the stack-merge loop.",
+          "T2 (src/TESShared/ExtraDataList.cpp:397-415 -> src/TESShared/InventoryChanges.cpp:5606-5608): `pExtra->CompareListForContainer(pCurrent)` inspects only `pCurrent->pHead` (`EXTRA_COUNT`), skips `EXTRA_COUNT`, and returns `false` ('compatible'); line 5608 executes `pCurrent->SetCount((-1) + 1)` -> `SetCount(0)`, which removes `EXTRA_COUNT` (`ExtraDataList.cpp:2714`) and empties `pCurrent`.",
+          "T3 (src/TESShared/InventoryChanges.cpp:5609-5616): `if (pCurrent->IsExtraListEmpty())` is `true`, executing `pchangeItem->pExtraObjectList->Remove(pCurrent); delete pCurrent;` and skipping `else pchangeItem->pExtraObjectList->Remove(pExtra);`, followed unconditionally by `delete pExtra;` at line 5616 while `pExtra` is still linked in `pchangeItem->pExtraObjectList`.",
+          "T4 (src/TESShared/InventoryChanges.cpp:3033): Any subsequent traversal of `pchangeItem->pExtraObjectList` (opening `InventoryMenu`, `GetWorn`, or `save` -> `ItemChange::GetSaveSize`) dereferences freed `ExtraDataList* pExtra`, faulting with `0xC0000005` under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch unmodified `Oblivion64.exe --guard-heap 1`, load or start any game, and give/equip 1 Iron Longsword (`player.additem 0001C603 1`, `player.equipitem 0001C603`).",
+            "2. Attach 2 persistent extras to the equipped sword so `pExtra->ItemsInList() > 1` after unequip: damage its health (`player.ModEquippedCurrentHealth -5` or 1 weapon hit) AND either assign it to a QuickKey (`1`..`8` in `InventoryMenu`) or apply any poison bottle to it.",
+            "3. Accumulate a count-only unworn stack of `65,535` Iron Longswords (`ExtraCount::iCount == -1`) via console: `player.additem 0001C603 30000`, `player.additem 0001C603 30000`, `player.additem 0001C603 5535`.",
+            "4. Unequip the equipped sword (`player.unequipitem 0001C603`) and immediately execute `save repro_au1b1_03` (or open `InventoryMenu`)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 page-heap read access violation dereferencing the freed `ExtraDataList* pExtra` still linked inside `pchangeItem->pExtraObjectList` during `ItemChange::GetSaveSize` (`InventoryChanges.cpp:3033`) or `InventoryMenu` list walk.",
+          "falsifying_oracle": "`player.unequipitem 0001C603` followed by `save repro_au1b1_03` and `InventoryMenu` inspection completes cleanly across 10/10 `--guard-heap 1` runs with no dangling node in `pExtraObjectList`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:AddItem",
+            "reason": "Lines 5423-5442 share the same unclamped `SInt16` `pCurrent->SetCount(pCurrent->GetCount() + (SInt16)ainumber)` arithmetic and one-way `CompareListForContainer(pCurrent)` test (ExtraDataList.cpp:395), allowing stack counts >= 32,768 to wrap negative and unexpectedly empty/delete `pCurrent`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:RemoveWornItem",
+            "reason": "Lines 11908-11923 (alongside `TESObjectREFR::RemoveWornItem` at `TESObjectREFR.cpp:1740-1752`, `InventoryChanges.cpp:2101,2232,6301,6613`, and `Actor.cpp:8479,8489,8516`) forward `SInt32 aiNumber` unclamped into `InventoryChanges::RemoveWorn`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::RemoveWorn` Deletes `pExtra` Without Unlinking From `pExtraObjectList` When `SInt16` Count Wrap Empties `pCurrent`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `InventoryChanges::RemoveWorn()` (`src/TESShared/InventoryChanges.cpp:5606-5618`), when an unequipped item's `ExtraDataList* pExtra` merges into an existing stack `pCurrent` via `pCurrent->SetCount(pCurrent->GetCount() + (SInt16)aiNumber)` (`5608`) and `pCurrent->IsExtraListEmpty()` becomes `true` (`5609`), lines `5611-5612` remove and delete `pCurrent` and skip `else pchangeItem->pExtraObjectList->Remove(pExtra);`\u2014yet line `5616` unconditionally executes `delete pExtra;`, leaving freed `pExtra` linked inside `pchangeItem->pExtraObjectList`. Because neither `InventoryChanges::AddItem` (`5432`) nor `RemoveWorn` (`5520-5608`) clamps `SInt16` stack arithmetic and `ExtraDataList::CompareListForContainer(pCurrent)` (`ExtraDataList.cpp:395-415`) is asymmetric (checking only `pCurrent`'s extras and skipping `EXTRA_COUNT`), any multi-extra `pExtra` merging into a wrapped count-only stack (`ExtraCount::iCount == -1` at `65,535` items, or `(SInt16)aiNumber == -1`) hits `SetCount(0)` -> `pCurrent->IsExtraListEmpty() == true` and corrupts `pExtraObjectList` with a dangling pointer.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`InventoryChanges.cpp:5432`):** Player has 1 equipped sword `pExtra` (`EXTRA_WORN` + `EXTRA_HEALTH` + `EXTRA_QUICK_KEY`/`EXTRA_POISON`) and an unworn stack `pCurrent` of `65,535` swords (`30000 + 30000 + 5535` -> `EXTRA_COUNT(-1)`).\n- **T1 (`Actor.cpp:11920` -> `InventoryChanges.cpp:5595`):** `RemoveWorn` (`aiNumber = 1`) clears `EXTRA_WORN`; `pExtra` retains 2 extras (`ItemsInList() == 2 > 1`).\n- **T2 (`InventoryChanges.cpp:5606-5608`):** `pExtra->CompareListForContainer(pCurrent)` returns `false`; `pCurrent->SetCount((-1) + 1)` deletes `EXTRA_COUNT`, emptying `pCurrent`.\n- **T3 (`InventoryChanges.cpp:5609-5616`):** `pCurrent` is unlinked and deleted; `pExtra` is **not** unlinked, then `delete pExtra;` frees `pExtra` in place.\n- **T4 (`InventoryChanges.cpp:3033`):** `save` or `InventoryMenu` walks `pExtraObjectList` and faults on freed `pExtra` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1`, `NONE` (pure vanilla assets).\n- **Steps:** Equip 1 Iron Longsword (`0001C603`), damage its health (`player.ModEquippedCurrentHealth -5`) and hotkey or poison it; run `player.additem 0001C603 30000`, `player.additem 0001C603 30000`, `player.additem 0001C603 5535`; run `player.unequipitem 0001C603` then `save repro_au1b1_03`.\n- **Oracle:** Deterministic `0xC0000005` UAF AV walking `pchangeItem->pExtraObjectList` vs clean unequip and save.\n\n## Proposed Fix & Ripple Surface\n- Unconditionally call `pchangeItem->pExtraObjectList->Remove(pExtra);` before `delete pExtra;` at `InventoryChanges.cpp:5609-5616` regardless of `pCurrent->IsExtraListEmpty()`, enforce symmetric `CompareListForContainer` checks (`!pExtra->CompareListForContainer(pCurrent) && !pCurrent->CompareListForContainer(pExtra)`), and clamp `SInt16` `ExtraCount` arithmetic in `AddItem` (`5432`) and `RemoveWorn` (`5608`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense (FP-011): Check whether ExtraDataList::GetCount() tolerates a null `this` pointer on MSVC x64 without dereferencing memory.",
+          "2. Caller/Precondition defense (FP-004): Normal gameplay callers (ContainerMenu, PlayerCharacter, RemoveAllItems script command) pass abRemoveOwnership = 0; only TESObjectCELL::SaveGameTest passes abRemoveOwnership = 1, and it might be unreachable or take the earlier if ((abStealing || abowner) ...) branch.",
+          "3. Thread/ABI/Swizzle defense: Check whether TestAllCells 5 / SaveGameTest is compiled out of Oblivion64.exe (FP-003).",
+          "4. Upstream Deduplication defense: Check overlap with console debug-command bugs G-174 (sdt) and G-175 (srp)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. ExtraDataList::GetCount() calls GetExtraData(EXTRA_COUNT) (ExtraDataList.cpp:2711), which reads BaseExtraList member fields (m_PresenceBitfield/pHead) off `this`; Loop 2 in the exact same function (InventoryChanges.cpp:2266) explicitly wraps the identical block in `if (pextra)` and re-fetches `pitem = GetObjectInList(pObj, true, 0)` (2272), proving Loop 1 (2182-2187) simply omitted both guards. 2. TESObjectCELL::SaveGameTest (TESObjectCELL.cpp:4328) passes `(pref, pPlayer, 0, 0, 1)`, so `abStealing == 0` and `abowner == 0` bypass line 2164 and enter `else if (abRemoveOwnership)` at line 2171. 3. Script::TestAllCellsFunction (TESScriptFunctions.cpp:1806) -> TES::TestAllCells -> TESSaveLoadGame::TestAllCells(5) (TESSaveLoadGame.cpp:7294-7305) is active compiled Windows x64 console code (`tac 5`). 4. Distinct subsystem and root cause from G-174/G-175 and S-1/S-2/S-24."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::RemoveAllItems Loop 1 dereferences nulled pextra on abRemoveOwnership=1 (TestAllCells 5) and omits pitem re-lookup",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "ITERATOR_INVALIDATION"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:2171-2177): A non-player container or actor in a loaded cell has a base-container item (`GetOriginalContainer()`) whose `ItemChange` contains an `ExtraDataList* pextra` with `EXTRA_OWNERSHIP` (and at most `EXTRA_COUNT` with count > 1, e.g., a stolen item placed into a container that also holds that base item).",
+          "T1 (src/TESShared/TESScriptFunctions.cpp:1814 -> src/TESShared/TESSaveLoadGame.cpp:7305 -> src/TESShared/TESObjectCELL.cpp:4328): Running console `TestAllCells 5` (`tac 5`) invokes `TESObjectCELL::SaveGameTest()`, which calls `pinventory->RemoveAllItems(pref, pPlayer, 0, 0, 1)`.",
+          "T2 (src/TESShared/InventoryChanges.cpp:2173-2178): In Loop 1, `abRemoveOwnership` is true and `pextra->GetOwner() && ((pextra->GetCount() > 1 && iExtraItems <= 2) || iExtraItems <= 1)` holds; line 2176 strips ownership and line 2177 sets `pextra = 0;`.",
+          "T3 (src/TESShared/InventoryChanges.cpp:2182-2183): Line 2182 executes `inumberremove -= pextra->GetCount();` with `pextra == nullptr` (missing the `if (pextra)` guard present in Loop 2 at line 2266), causing an immediate `0xC0000005` null pointer dereference (and line 2187 also reads `pitem->pExtraObjectList` without Loop 2's `GetObjectInList` survival check)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch unmodified `Oblivion64.exe --guard-heap 1` and run `coc AnvilMorvaynsPeacemakers` (or any interior shop/cell with an owned item on a table and a container holding the same base item, e.g. Repair Hammer `0000000C`).",
+            "2. Steal 1 owned Repair Hammer (`0000000C`, acquiring `EXTRA_OWNERSHIP` with `iExtraItems == 1`) and transfer it into a container in the cell whose base `TESContainer` already includes `0000000C`.",
+            "3. Open the console and execute `tac 5` (`TestAllCells 5`)."
+          ],
+          "confirming_oracle": "Immediate deterministic 0xC0000005 null-pointer access violation in InventoryChanges::RemoveAllItems (InventoryChanges.cpp:2182) inside ExtraDataList::GetCount() with this == nullptr.",
+          "falsifying_oracle": "`tac 5` completes `TESObjectCELL::SaveGameTest()` across all references in the cell without faulting."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:RemoveAllItems",
+            "reason": "Loop 2 in the same function (lines 2255-2275) serves as the exact reference fix: it guards `if (pextra)` around `GetCount()`/`RemoveItem` AND re-fetches `pitem = GetObjectInList(pObj, true, 0); if (!pitem) break;` after `RemoveItem`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:SaveGameTest",
+            "reason": "Line 4328 passes `abRemoveOwnership = 1` into `RemoveAllItems`; other callers (`ContainerMenu.cpp:521,1052`, `PlayerCharacter.cpp:8121`, `TESScriptFunctions.cpp:4032`) also traverse Loop 1 line 2187 where `pitem` is not re-validated after `RemoveItem`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::RemoveAllItems` Loop 1 Null `pextra` Dereference on `TestAllCells 5` & Unchecked `pitem` Reuse\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `ITERATOR_INVALIDATION`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `InventoryChanges::RemoveAllItems` (`src/TESShared/InventoryChanges.cpp:2171-2189`), Loop 1 (iterating base-container items) handles `abRemoveOwnership` by stripping ownership from ownership-only (or ownership+count) `ExtraDataList` nodes and setting `pextra = 0;` (`2177`), then unconditionally dereferences `pextra->GetCount()` at lines `2182-2183`. Loop 2 (`2255-2275`) in the exact same function guards lines `2266-2270` with `if (pextra)` and re-fetches `pitem = GetObjectInList(pObj, true, 0)` before reading `pitem->pExtraObjectList` (which Loop 1 also omits at `2187`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`InventoryChanges.cpp:2171`):** A container/NPC in the current cell holds a base-container item with an `ExtraDataList*` carrying `EXTRA_OWNERSHIP` (`iExtraItems == 1`).\n- **T1 (`TESScriptFunctions.cpp:1814` -> `TESSaveLoadGame.cpp:7305` -> `TESObjectCELL.cpp:4328`):** Console `tac 5` (`TestAllCells 5`) runs `SaveGameTest()`, calling `RemoveAllItems(pref, pPlayer, 0, 0, 1)`.\n- **T2 (`InventoryChanges.cpp:2176-2177`):** Loop 1 calls `pextra->RemoveOwnership()` and sets `pextra = 0;`.\n- **T3 (`InventoryChanges.cpp:2182`):** `inumberremove -= pextra->GetCount();` dereferences `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1`, `NONE` (pure vanilla assets).\n- **Steps:** In `coc AnvilMorvaynsPeacemakers`, steal 1 owned Repair Hammer (`0000000C`), place it into a container whose base inventory includes `0000000C`, and run `tac 5`.\n- **Oracle:** Deterministic `0xC0000005` AV at `InventoryChanges::RemoveAllItems` (`2182`) vs clean completion of `tac 5`.\n\n## Proposed Fix & Ripple Surface\n- Mirror Loop 2 (`2266-2275`) in Loop 1 (`2182-2189`): wrap `inumberremove -= pextra->GetCount(); RemoveItem(...);` in `if (pextra)` and re-fetch `pitem = GetObjectInList(pObj, true, 0); if (!pitem) break;` before `pList = pitem->pExtraObjectList;`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b1-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: InventoryChanges::RunScripts records `itempnumber = pListofChanges->ItemsInList()` and `oldExtraCount = pitem->pExtraObjectList->ItemsInList()` to detect mutations during `script->Run` and restart `pInvList` when counts change.",
+          "2. Caller/Precondition defense: Perhaps `RemoveItem` inside an inventory script defers `delete pitem` until after `RunScripts` finishes, or `ItemsInList()` on a null/freed pointer is harmless (FP-011).",
+          "3. Thread/ABI/Swizzle defense: Check whether the Stage-1 sub-claim on `pitem->pExtraObjectList->ItemsInList()` at line 2363 is an FP-011 MSVC non-virtual null-`this` benign call.",
+          "4. Upstream Deduplication defense: S-2 already tracks `ExtraDataList::AddExtraCopy` shallow-copying `ExtraScript::pScriptLocals` (`EXTRA_SCRIPT`)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Length-only change detection (`itempnumber == inumber` at InventoryChanges.cpp:2380,2389 and `newExtraCount != oldExtraCount` at 2385) fails whenever an item's GameMode script performs an equal-count replacement (`AddItem ItemB 1` + `RemoveItem ItemA 1`), leaving `inumber == itempnumber`. 2. `InventoryChanges::RemoveItem` (InventoryChanges.cpp:6813-6822) synchronously executes `pitem->DeleteAllExtra(); pListofChanges->Remove(pitem); delete pitem;` when `!pitem->iNumber && !iBase` outside barter; immediately on return from `script->Run`, line 2381 evaluates `pitem->pExtraObjectList->ItemsInList()`, dereferencing freed `ItemChange* pitem` (not null `this`, so FP-011 cannot rescue it; under `--guard-heap 1` the page is unmapped), and line 2358 subsequently reads `pInvList->m_pkNext` from the freed `BSSimpleList<ItemChange*>` node. 3. We explicitly exclude line 2363 null-`pExtraObjectList` under FP-011 and convict strictly on the freed-`pitem` / freed-list-node UAF (2381, 2358, 2365) plus unguarded static `pTempRef` re-entrancy (2374-2383). 4. Fixing S-2 (deep-copying `ScriptLocals` in `AddExtraCopy`) leaves `RunScripts` freed-`pitem` UAF at 2381/2358 completely intact."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "InventoryChanges::RunScripts length-only mutation check dereferences freed ItemChange* and BSSimpleList node on equal-count AddItem+RemoveItem script swap",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/InventoryChanges.cpp:2350-2360): Player (or any loaded actor/container) holds a scripted item `ItemA` (`iBase == 0`, `iNumber == 1`) in `pListofChanges` (`itempnumber = N`) whose `GameMode` script swaps `ItemA` for `ItemB` (`player.AddItem ItemB 1` followed by `player.RemoveItem ItemA 1`, where `ItemB` is not yet in `pListofChanges`).",
+          "T1 (src/TESShared/Main.cpp:2927 -> src/TESShared/TESObjectREFR.cpp:1282 -> src/TESShared/InventoryChanges.cpp:2376): Main-loop script tick enters `InventoryChanges::RunScripts(pPlayer)` and calls `script->Run(pTempRef, pextra->GetScriptLocals(), pOwner, 0)` on `pitem` (`ItemA`).",
+          "T2 (src/TESShared/InventoryChanges.cpp:6813-6822): Inside `script->Run`, `AddItem ItemB 1` inserts a new `ItemChange` (`N + 1`), and `RemoveItem ItemA 1` hits `!pitem->iNumber && !iBase`, executing `pitem->DeleteAllExtra(); pListofChanges->Remove(pitem); delete pitem;`, freeing both `pitem` and its `BSSimpleList` node while restoring `pListofChanges->ItemsInList()` to `N`.",
+          "T3 (src/TESShared/InventoryChanges.cpp:2379-2381,2389,2358): `script->Run` returns; `inumber = pListofChanges->ItemsInList()` equals `itempnumber` (`N == N`), so line 2381 executes `pitem->pExtraObjectList->ItemsInList()` on freed `ItemChange* pitem` (and line 2358 reads `pInvList->m_pkNext` from the freed list node), causing a deterministic `0xC0000005` UAF under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "1. Create a minimal `.esp` with two misc items `Au1b1SwapA` and `Au1b1SwapB`, attaching an Object script to `Au1b1SwapA`: `scn Au1b1SwapAScript` / `begin GameMode` / `player.AddItem Au1b1SwapB 1` / `player.RemoveItem Au1b1SwapA 1` / `end`.",
+            "2. Launch `Oblivion64.exe --guard-heap 1` with the `.esp` enabled, load or start any game in `GameMode`, and run console `player.additem <Au1b1SwapAFormID> 1`.",
+            "3. Close the console so one `GameMode` frame tick executes `TES::RunScripts` -> `InventoryChanges::RunScripts`."
+          ],
+          "confirming_oracle": "Immediate deterministic 0xC0000005 page-heap read access violation on the first GameMode frame tick at InventoryChanges::RunScripts (InventoryChanges.cpp:2381 reading freed `pitem->pExtraObjectList`, or 2358 reading freed `pInvList->m_pkNext`).",
+          "falsifying_oracle": "`Au1b1SwapA` cleanly replaces itself with `Au1b1SwapB` across 10/10 `--guard-heap 1` runs with 0 access violations."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:pTempRef",
+            "reason": "Static dummy reference `InventoryChanges::pTempRef` (`InventoryChanges.h:544`, `InventoryChanges.cpp:2374-2383`) is shared without a re-entrancy guard or per-depth stack instance; synchronous re-entry into `RunScripts` overwrites `pTempRef->SetExtra` (`S-2`) before outer `SetScriptLocals(0)`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:CreateBarterContainer",
+            "reason": "Invokes `pChanges->RunScripts(pmerchant)` synchronously at line 2942 (alongside main-tick caller `TESObjectREFR::RunScripts` at `TESObjectREFR.cpp:1282`), sharing static `pTempRef`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `InventoryChanges::RunScripts` Freed `ItemChange*` & List-Node UAF on Equal-Count `AddItem`+`RemoveItem` Script Swap\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`InventoryChanges::RunScripts()` (`src/TESShared/InventoryChanges.cpp:2344-2399`) walks `pListofChanges` (`pInvList`) and `pitem->pExtraObjectList` (`pkFirst`) while running synchronous item scripts via `script->Run(pTempRef, pextra->GetScriptLocals(), pOwner, 0)` (`2376`), relying solely on list-length equality (`itempnumber == inumber` at `2380,2389` and `newExtraCount != oldExtraCount` at `2385`) to detect container mutations. Whenever a scripted item adds a new item (`AddItem`) and removes itself (`RemoveItem` / `RemoveMe`, freeing `pitem` and its `BSSimpleList` node at `6820-6822`) in the same `script->Run`, `pListofChanges->ItemsInList()` remains unchanged (`N + 1 - 1 == N`), causing line `2381` (`pitem->pExtraObjectList->ItemsInList()`) to immediately dereference freed `ItemChange* pitem` and line `2358` to read `m_pkNext` from the freed list node. Additionally, static `InventoryChanges::pTempRef` (`InventoryChanges.h:544`) has no re-entrancy guard.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`InventoryChanges.cpp:2350`):** Player holds `1` scripted token `ItemA` (`iBase == 0, iNumber == 1`, `itempnumber = N`).\n- **T1 (`InventoryChanges.cpp:2376`):** `RunScripts` calls `script->Run` on `pitem` (`ItemA`).\n- **T2 (`InventoryChanges.cpp:6820-6822`):** Script runs `player.AddItem ItemB 1` (`N + 1`) and `player.RemoveItem ItemA 1` (`delete pitem`, unlinking/freeing `pInvList` node; length returns to `N`).\n- **T3 (`InventoryChanges.cpp:2380-2381,2358`):** `itempnumber == inumber` (`N == N`) holds; line `2381` reads `pitem->pExtraObjectList` from freed memory (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` with scripted token `Au1b1SwapA` whose `GameMode` block runs `player.AddItem Au1b1SwapB 1` and `player.RemoveItem Au1b1SwapA 1`.\n- **Steps:** `player.additem <Au1b1SwapAID> 1` and unpause one frame.\n- **Oracle:** Deterministic `0xC0000005` page-heap read AV at `InventoryChanges::RunScripts` (`2381` or `2358`) vs clean token swap.\n\n## Proposed Fix & Ripple Surface\n- Track an explicit mutation generation counter on `InventoryChanges` (incremented on any `pListofChanges` / `pExtraObjectList` insert/remove) or snapshot `(TESBoundObject*, ExtraDataList*)` worklists and re-validate live membership before touching `pitem`/`pInvList`/`pkFirst` after `script->Run`, and use a stack-scoped/depth-guarded temporary `TESObjectREFR` instead of unguarded static `pTempRef` across `TESObjectREFR.cpp:1282` and `TESDataHandler.cpp:2942`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

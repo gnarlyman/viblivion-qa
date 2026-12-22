@@ -1,0 +1,295 @@
+{
+  "batch": "au1a2_a",
+  "conversation_id": "1ed0fe0e-2d6e-4e0e-b705-c42858d596e9",
+  "results": [
+    {
+      "packet_id": "PKT-au1a2-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Fatal-Sink defense: Stage-1's claimed OOB write to pFileIndex[255] (corrupting bMasterSave..bLoadingFiles) is unreachable on Windows x64 because g_kMessageHandler sets MessageHandler::pHandler before WinMain (Defines.cpp:17, MessageHandler.cpp:346) and MessageHandler::Error() unconditionally calls ExitProcess(0) (MessageHandler.cpp:292) immediately after loadedFiles[254] is written and iNumCompile increments to 255.",
+          "2. Caller/Precondition defense (FP-004): Does Main::Init (Main.cpp:3259) or TESSaveLoadGame::RevertCurrentChanges (TESSaveLoadGame.cpp:6447) cap checked plugins to <= 254 before calling CompileFiles? No caller enforces a 254-plugin cap.",
+          "3. Vanilla Design/Limit defense: Could 254 plugins (0x00..0xFD) be the intended ceiling? Refuted by TESFile* pFileIndex[255] (TESDataHandler.h:384) and TESDataHandler::GetCompiledFile(index) permitting (UInt32)index <= 0xFE (TESDataHandler.cpp:2144), while dynamic runtime FormIDs start at 0xFF000800 (TESDataHandler.cpp:1143) \u2014 proving slot 0xFE (255th plugin) was allocated as valid.",
+          "4. Deduplication defense: Covered by open PR #71, which widens pFileIndex and checks exhaustion before storing; per Stage-3 protocol, COVERED_BY_OPEN_PR(#71) is tracked rather than refuted."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Stage-1's OOB memory-corruption claim is refuted by MessageHandler.cpp:292 (ExitProcess(0) fires when iNumCompile increments 254 -> 255 before index 255 can be written). However, TESDataHandler.h:384 (pFileIndex[255]) and TESDataHandler.cpp:2144 (index <= 0xFE) establish 255 valid compile slots (0x00..0xFE). Because TESDataHandler.cpp:1138-1141 post-increments iNumCompile++ before checking if (iNumCompile >= 0xFF), selecting 255 valid plugins writes slot 254 (0xFE) and immediately invokes Error() -> MessageHandler::Error() -> ExitProcess(0) with logging/dialog compiled out under OBLIVION_VERSION >= 1.1 (MessageHandler.cpp:286-291), causing a silent startup exit on the 255th plugin."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::CompileFiles post-increment >= 0xFF check rejects valid 255th plugin slot (0xFE) via silent ExitProcess(0)",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-006",
+        "invariant_axes": [
+          "MOD_LIMITS",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+        "chronological_witness": [
+          "T0 (Main.cpp:3259): Main::Init loads Plugins.txt with Oblivion.esm + 254 checked .esp plugins (255 total files occupying valid slots 0x00..0xFE) and calls pDataHandler->CompileFiles(false, false).",
+          "T1 (src/TESShared/TESDataHandler.cpp:1138-1139): On the 255th checked plugin (iNumCompile == 254), CompileFiles stores loadedFiles[254] = pfile (valid last element of pFileIndex[255]) and post-increments iNumCompile to 255 (0xFF).",
+          "T2 (src/TESShared/TESDataHandler.cpp:1140-1141): if (iNumCompile >= 0xFF) evaluates true (255 >= 255) and calls Error(\"Too many selected files to compile!\").",
+          "T3 (src/TESShared/MessageHandler.cpp:284-293): Error() routes through g_kMessageHandler to MessageHandler::Error(), where diagnostic logging/MessageBox is compiled out (#if OBLIVION_VERSION < OBLIVION_1_1_425) and ExitProcess(0) silently terminates Oblivion64.exe before reaching the main menu."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (254 minimal dummy .esp files alongside Oblivion.esm in Plugins.txt)",
+          "standalone_repro_steps": [
+            "Generate 254 minimal valid .esp files (dummy_001.esp .. dummy_254.esp) in Data\\ and enable Oblivion.esm + all 254 dummy .esp files (255 total plugins, indices 0x00..0xFE) in Plugins.txt.",
+            "Launch Oblivion64.exe and observe process lifecycle prior to main menu.",
+            "Control check: disable dummy_254.esp (254 total plugins, indices 0x00..0xFD) and relaunch Oblivion64.exe."
+          ],
+          "confirming_oracle": "With 255 active plugins (0x00..0xFE), Oblivion64.exe terminates silently during startup inside TESDataHandler::CompileFiles -> MessageHandler::Error with exit code 0 before reaching the main menu, whereas 254 active plugins reach the main menu normally.",
+          "falsifying_oracle": "Oblivion64.exe loads all 255 active plugins (compile indices 0x00..0xFE) and reaches the main menu without early termination."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:1149-1152 (TESDataHandler::CompileFiles pActiveFile block)",
+            "reason": "Repeats the identical post-increment loadedFiles[iNumCompile] store followed by if (iNumCompile >= 0xFF) Error(...) without pre-store bounds check or return/break."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:6447 (TESSaveLoadGame::RevertCurrentChanges) & src/TESShared/MessageHandler.cpp:284-293 (MessageHandler::Error)",
+            "reason": "Reload caller invokes CompileFiles(false, false) without plugin count pre-validation, and MessageHandler::Error silently executes ExitProcess(0) with zero logging or user notification on OBLIVION_VERSION >= 1.1."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::CompileFiles` Off-by-One `>= 0xFF` Post-Increment Check Rejects Valid 255th Plugin Slot (`0xFE`) via Silent `ExitProcess(0)`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-006` (`MOD_LIMITS`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#71)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESDataHandler::pFileIndex[255]` (`TESDataHandler.h:384`) and `TESDataHandler::GetCompiledFile` (`index <= 0xFE`, `TESDataHandler.cpp:2144`) define 255 valid plugin compile slots (`0x00..0xFE`, reserving `0xFF` for runtime forms starting at `0xFF000800`). In `TESDataHandler::CompileFiles` (`TESDataHandler.cpp:1138-1141`), the loop writes `loadedFiles[iNumCompile] = pfile`, post-increments `iNumCompile++`, and immediately checks `if (iNumCompile >= 0xFF) Error(...)`. When 255 valid plugins (`0x00..0xFE`) are enabled, storing slot `254` (`0xFE`) increments `iNumCompile` to `255` (`0xFF`) and triggers `MessageHandler::Error()` (`MessageHandler.cpp:284-293`), which silently terminates `Oblivion64.exe` via `ExitProcess(0)` with no log or dialog.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`Main.cpp:3259`):** `Main::Init` loads `Plugins.txt` with `Oblivion.esm` + 254 `.esp` plugins (255 total) and calls `CompileFiles(false, false)`.\n- **T1 (`src/TESShared/TESDataHandler.cpp:1138-1139`):** On the 255th plugin (`iNumCompile == 254`), `loadedFiles[254] = pfile` is stored and `iNumCompile` increments to `255`.\n- **T2 (`src/TESShared/TESDataHandler.cpp:1140-1141`):** `iNumCompile >= 0xFF` holds (`255 >= 255`), invoking `Error(\"Too many selected files to compile!\")`.\n- **T3 (`src/TESShared/MessageHandler.cpp:292`):** `MessageHandler::Error` calls `ExitProcess(0)` silently.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Enable `Oblivion.esm` + 254 minimal `.esp` files in `Plugins.txt` and launch `Oblivion64.exe`; confirm silent `ExitProcess(0)` before main menu vs normal main-menu load at 254 total plugins.\n\n## Proposed Fix & Ripple Surface\n- Check `iNumCompile >= 0xFF` (or widened capacity in PR `#71`) **before** writing `loadedFiles[iNumCompile]` in both the main loop (`TESDataHandler.cpp:1138`) and `pActiveFile` block (`TESDataHandler.cpp:1149`), log a diagnostic warning, and break/return cleanly instead of falling through without bounds protection."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Stream-Read Guard defense: At TESFile.cpp:1058, NiBinaryStream::Read(compressed, m_currentform.length) != m_currentform.length rejects truncated reads before entering the inflate block. However, (a) for m_currentform.length == 1..3 with 1..3 bytes present in the .esp, Read() returns m_currentform.length and enters the else block; and (b) for m_currentform.length == 0xFFFFFFFF, allocationSize = length + 1 wraps to 0, AllocateMemory(0, 1) returns a non-null 0-byte block under VIBLIVION (MemoryHeap.cpp:1006-1012), and Read(compressed, 0xFFFFFFFF) writes all remaining file bytes past the 0-byte allocation BEFORE comparing the return value.",
+          "2. Caller Precondition defense (FP-004): Neither TESFile::ReadFormHeader (TESFile.cpp:794-836), TESFile::ReadChunkHeader (TESFile.cpp:960), nor TESFile::GetChunkData (TESFile.cpp:896, 935) validates m_currentform.length >= 4 or < 0xFFFFFFFF on compressed records (flags & 0x00040000).",
+          "3. Zlib Output Null defense: While zlib inflate() catches pDecompressedFormBuffer == nullptr (Z_STREAM_ERROR), it cannot prevent the prior *(UInt32*)compressed OOB read at :1062, the compressed + 4 / avail_in = length - 4 (~4 GiB) OOB input read at :1079-1083, or the 0-byte allocation heap overwrite at :1058."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "TESFile.cpp:1050 only tests !m_currentform.length. At TESFile.cpp:1054, UInt32 allocationSize = m_currentform.length + 1 wraps to 0 when length == 0xFFFFFFFF; MemoryHeap.cpp:1006-1012 returns a non-null 0-byte buffer via GuardHeap::Alloc(0)/malloc(0), and TESFile.cpp:1058 writes trailing file data directly out-of-bounds into compressed. When 1 <= length <= 3 with matching payload bytes, TESFile.cpp:1058 succeeds on a 2..4-byte buffer, TESFile.cpp:1062 reads 4 bytes via *(UInt32*)compressed (OOB for length 1..2), and TESFile.cpp:1079-1080 underflows zstream.avail_in = m_currentform.length - 4 to 0xFFFFFFFD..0xFFFFFFFF starting at OOB pointer compressed + 4."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESFile::DecompressCurrentForm integer wraparound (length == 0xFFFFFFFF) heap write overflow and unsigned underflow (length < 4) OOB read",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:635-717): CompileFiles -> ConstructObjectList iterates records of a checked .esp containing a compressed form (flags = 0x00040000) with m_currentform.length = 0xFFFFFFFF (and 64 trailing payload bytes) or m_currentform.length = 1 (and 1 payload byte).",
+          "T1 (src/TESShared/TESFile.cpp:960): GetTESForm -> ReadChunkHeader sees IsCurrentFormCompressed() && !pDecompressedFormBuffer and invokes DecompressCurrentForm().",
+          "T2 (src/TESShared/TESFile.cpp:1054-1055): For length == 0xFFFFFFFF, UInt32 allocationSize = m_currentform.length + 1 wraps to 0 and g_formHeap.AllocateMemory(0, 1) (MemoryHeap.cpp:1006-1012) returns a non-null 0-byte allocation; for length == 1, it allocates 2 bytes.",
+          "T3 (src/TESShared/TESFile.cpp:1058): For length == 0xFFFFFFFF, NiBinaryStream::Read(compressed, 0xFFFFFFFF) writes all remaining .esp bytes past the 0-byte allocation into the adjacent guard page (0xC0000005 write AV).",
+          "T4 (src/TESShared/TESFile.cpp:1062,1079-1083): For length == 1..3, *(UInt32*)compressed reads past a 2..3-byte allocation and zstream.avail_in = m_currentform.length - 4 underflows to 0xFFFFFFFD..0xFFFFFFFF at OOB pointer compressed + 4 inside inflate() (0xC0000005 read AV)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Place a minimal .esp in Data\\ containing a valid 20-byte TES4 header followed by one compressed MISC record (flags = 0x00040000) with length = 0xFFFFFFFF and 64 trailing 0x41 bytes (plus a second fixture variant with length = 1 and 1 trailing byte 0x04), and enable it in Plugins.txt.",
+            "Launch Oblivion64.exe --guard-heap 1."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation during startup plugin compilation inside TESFile::DecompressCurrentForm (write fault inside NiBinaryStream::Read for length == 0xFFFFFFFF; read fault at *(UInt32*)compressed or zlib inflate() reading compressed + 4 for length == 1..3).",
+          "falsifying_oracle": "DecompressCurrentForm rejects compressed records with length < 4 or length == 0xFFFFFFFF cleanly with a warning and zero guard-heap faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:896,935 (TESFile::GetChunkData)",
+            "reason": "Sibling compressed-record consumer invokes DecompressCurrentForm() and dereferences pDecompressedFormBuffer via memcpy without null or iDecompressedFormBufferSize bounds checks."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:794-836,960 (TESFile::ReadFormHeader / ReadChunkHeader)",
+            "reason": "Header loader and chunk reader accept arbitrary 32-bit m_currentform.length values on compressed records without validating 4 <= length < 0xFFFFFFFF (or file-remaining bounds) prior to DecompressCurrentForm()."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESFile::DecompressCurrentForm` Integer Wraparound (`0xFFFFFFFF + 1`) Heap Overflow & `length < 4` Unsigned Underflow\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESFile::DecompressCurrentForm()` (`TESFile.cpp:1047-1099`) validates only `m_currentform.length != 0` before computing `UInt32 allocationSize = m_currentform.length + 1` and subtracting the 4-byte uncompressed-size prefix:\n1. When `m_currentform.length == 0xFFFFFFFF`, `allocationSize` wraps modulo `2^32` to `0`; `g_formHeap.AllocateMemory(0, 1)` returns a non-null 0-byte buffer (`MemoryHeap.cpp:1006-1012`), and `NiBinaryStream::Read(compressed, 0xFFFFFFFF)` overwrites heap memory past `compressed` with all remaining bytes of the plugin file.\n2. When `1 <= m_currentform.length <= 3`, `*(UInt32*)compressed` (`:1062`) over-reads a 2..3-byte allocation, and `zstream.avail_in = m_currentform.length - 4` (`:1079`) underflows unsigned `UInt32` to `~4 GiB` starting at OOB pointer `compressed + 4`.\n3. Early return on `inflateInit` failure (`:1076`) also leaks `compressed`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESDataHandler.cpp:635-717`):** `ConstructObjectList` visits a compressed record (`flags & 0x40000`) with `length = 0xFFFFFFFF` or `length = 1..3`.\n- **T1 (`src/TESShared/TESFile.cpp:960`):** `ReadChunkHeader` calls `DecompressCurrentForm()`.\n- **T2 (`src/TESShared/TESFile.cpp:1054-1058`):** `0xFFFFFFFF + 1` wraps to `0`, allocating 0 bytes and overflowing `compressed` inside `NiBinaryStream::Read`.\n- **T3 (`src/TESShared/TESFile.cpp:1062,1079-1083`):** For `length = 1..3`, `*(UInt32*)compressed` and `inflate()` (`avail_in = length - 4`, `next_in = compressed + 4`) read out of bounds.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Enable a minimal `.esp` with one compressed `MISC` record (`length = 0xFFFFFFFF` + 64 trailing bytes, or `length = 1` + 1 byte) and run `Oblivion64.exe --guard-heap 1`; confirm immediate `0xC0000005` AV in `TESFile::DecompressCurrentForm`.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (m_currentform.length < 4 || m_currentform.length == 0xFFFFFFFF) return;` at entry to `DecompressCurrentForm`, check `pDecompressedFormBuffer != nullptr` after `FormHeapAllocate(decompressedSize)`, free `compressed` on `inflateInit` failure, and pair with `GetChunkData`/`ReadChunkHeader` decompressed bounds checks."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/ClearCurrentChunk defense on null pDecompressedFormBuffer: If DecompressCurrentForm() fails inside ReadChunkHeader (TESFile.cpp:960-971), ReadChunkHeader calls ClearCurrentChunk() and returns false, which zeroes m_actualChunkSize so a subsequent GetChunkData() returns early at if (!m_actualChunkSize) return true (TESFile.cpp:866). However, when DecompressCurrentForm() SUCCEEDS with a small buffer (e.g. 10 bytes) whose CHUNK header declares length = 0x1000, ReadChunkHeader sets m_actualChunkSize = 0x1000 and GetChunkData (:897, :936) executes memcpy past iDecompressedFormBufferSize with zero bounds check.",
+          "2. Caller/Precondition defense (FP-004): TESDataHandler::BuildFileList constructs TESFile -> LoadTESInfo -> GetTESForm -> ReadChunkHeader (TESFile.cpp:654, 1194, 1361) on EVERY .esp/.esm present in Data\\ at startup \u2014 even unchecked/disabled plugins \u2014 with no prior subrecord validation.",
+          "3. Truncation Guard defense in GetChunkData: GetChunkData (:873) checks if (maxSize && m_actualChunkSize > maxSize), which explicitly skips truncation whenever maxSize == 0. ReadChunkHeader (:979) passes GetChunkData(&tempint, 0) for 'XXXX' chunks, allowing tempchunk.length up to 65,535 bytes to overwrite the 4-byte stack UInt32 tempint."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Four distinct memory-safety defects in TESFile.cpp:864-983 survive defense scrutiny: (1) TESFile.cpp:978-979 passes 4-byte stack UInt32 tempint to GetChunkData(&tempint, 0), and TESFile.cpp:873 bypasses clamping when maxSize == 0, reading up to 65,535 bytes onto the stack; (2) TESFile.cpp:980 NextChunk() -> ReadChunkHeader() recurses unboundedly on consecutive 'XXXX' chunks; (3) TESFile.cpp:963 checks ichunkoffset < iDecompressedFormBufferSize instead of ichunkoffset + sizeof(CHUNK) <= iDecompressedFormBufferSize, reading 1..5 bytes OOB on *(CHUNK*)pBuffer (:966); (4) TESFile.cpp:897 and :936 memcpy from pDecompressedFormBuffer + ichunkoffset without verifying pDecompressedFormBuffer != nullptr or ichunkoffset + copyLen <= iDecompressedFormBufferSize."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESFile::ReadChunkHeader & GetChunkData 'XXXX' 64 KB stack buffer overflow, unbounded recursion, and decompressed heap OOB reads",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESFile.cpp:654,1194): During startup BuildFileList(\"Data\\\\\"), Oblivion64.exe constructs a TESFile for every .esp/.esm in Data\\ (even unchecked) and invokes LoadTESInfo() -> GetTESForm() -> ReadChunkHeader().",
+          "T1 (src/TESShared/TESFile.cpp:976-979): ReadChunkHeader reads an 'XXXX' subrecord header with tempchunk.length = 0x0100 (256 bytes) and calls GetChunkData(&tempint, 0) on 4-byte stack local UInt32 tempint.",
+          "T2 (src/TESShared/TESFile.cpp:873,906): Because maxSize == 0, GetChunkData skips its truncation branch and calls TESFile_ReadRaw(m_pFile, &tempint, 0x0100), writing 256 bytes over the 4-byte stack frame of ReadChunkHeader and corrupting the /GS stack cookie (0xC0000409).",
+          "T3 (src/TESShared/TESFile.cpp:936,963-966): On compressed records, ReadChunkHeader reads *(CHUNK*)pBuffer whenever ichunkoffset < iDecompressedFormBufferSize (1..5-byte heap OOB read when remaining < 6), and GetChunkData executes memcpy(..., pDecompressedFormBuffer + m_formoffset + 6, m_actualChunkSize) without checking m_formoffset + 6 + len <= iDecompressedFormBufferSize (0xC0000005 read AV under --guard-heap 1)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Drop an unchecked minimal .esp into Data\\ whose TES4 record header contains an 'XXXX' subrecord with length = 0x0100 (256 bytes of 0x41).",
+            "Launch Oblivion64.exe --guard-heap 1 (without even adding the .esp to Plugins.txt).",
+            "Optional decompressed-OOB variant: load a checked .esp containing a compressed MISC record whose 10-byte zlib-decompressed buffer holds a 6-byte chunk header declaring length = 0x0200."
+          ],
+          "confirming_oracle": "Immediate startup crash with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) inside TESFile::ReadChunkHeader on the 'XXXX' fixture (and 0xC0000005 read AV inside TESFile::GetChunkData / ReadChunkHeader on the compressed OOB fixture under --guard-heap 1).",
+          "falsifying_oracle": "ReadChunkHeader clamps 'XXXX' payload reads to sizeof(UInt32) == 4 without stack corruption and GetChunkData rejects decompressed reads exceeding iDecompressedFormBufferSize."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESLevCreature.cpp:280,312 (plus TESLevItem.cpp:67,91; TESLevSpell.cpp:58,75; TESLand.cpp:689,714,741; TESQuestStage.cpp:217)",
+            "reason": "52 sibling record loaders call GetChunkData(&fixedStruct, 0) with maxSize == 0 instead of sizeof(fixedStruct), allowing oversized subrecords to overflow stack or member buffers."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:654,1194,1361,1395 (TESFile::TESFile -> LoadTESInfo -> GetTESForm / NextChunk)",
+            "reason": "Startup directory scan invokes ReadChunkHeader on every file in Data\\ unconditionally, and NextChunk -> ReadChunkHeader drives unbounded mutual recursion on back-to-back 'XXXX' subrecords."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESFile::ReadChunkHeader` & `GetChunkData` `'XXXX'` Stack Buffer Overflow, Unbounded Recursion & Decompressed Heap OOB Reads\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESFile::ReadChunkHeader()` and `TESFile::GetChunkData()` (`TESFile.cpp:864-983`) violate four subrecord buffer invariants:\n1. **`'XXXX'` Stack Buffer Overflow (`:976-981`):** `GetChunkData(&tempint, 0)` passes `maxSize = 0` for a 4-byte stack `UInt32 tempint`, bypassing `GetChunkData`'s `if (maxSize && ...)` check (`:873`) and reading up to `65,535` bytes onto the stack.\n2. **Unbounded `'XXXX'` Recursion (`:980`):** `ReadChunkHeader -> NextChunk -> ReadChunkHeader` recurses without bound on consecutive `'XXXX'` subrecords (`0xC00000FD`).\n3. **Decompressed Header 5-Byte Heap OOB Read (`:963-966`):** Tests `ichunkoffset < iDecompressedFormBufferSize` instead of `ichunkoffset + sizeof(CHUNK) <= iDecompressedFormBufferSize` before `*(CHUNK*)pBuffer`.\n4. **Decompressed Payload Heap OOB Read / Null Deref (`:895-897, 934-936`):** Calls `memcpy` from `pDecompressedFormBuffer + ichunkoffset` without verifying `pDecompressedFormBuffer != nullptr` or `ichunkoffset + copyLen <= iDecompressedFormBufferSize`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESFile.cpp:654,1194`):** `BuildFileList` opens every `.esp`/`.esm` in `Data\\` (even unchecked) and calls `LoadTESInfo() -> GetTESForm() -> ReadChunkHeader()`.\n- **T1 (`src/TESShared/TESFile.cpp:976-979`):** `'XXXX'` subrecord with `length = 0x0100` invokes `GetChunkData(&tempint, 0)`.\n- **T2 (`src/TESShared/TESFile.cpp:873,906`):** `TESFile_ReadRaw` writes 256 bytes into 4-byte stack `tempint` -> `0xC0000409` `/GS` stack smash.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Place an unchecked `.esp` with a 256-byte `'XXXX'` subrecord in `Data\\` and launch `Oblivion64.exe --guard-heap 1`; confirm immediate `0xC0000409` crash in `TESFile::ReadChunkHeader`.\n\n## Proposed Fix & Ripple Surface\n- Pass `sizeof(tempint)` (and require `m_actualChunkSize == sizeof(UInt32)`) for `'XXXX'`, convert `'XXXX'` chaining to an iterative single-step read, enforce `pDecompressedFormBuffer && ichunkoffset <= iDecompressedFormBufferSize - requiredBytes` in both `ReadChunkHeader` and `GetChunkData`, and audit sibling `GetChunkData(..., 0)` struct loaders."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. UInt16 Subrecord Cap defense against _alloca overflow: Normal CHUNK::length is UInt16 (<= 65,535 bytes), which fits a single frame on a 1 MB stack. Refuted two ways: (a) a preceding 4-byte 'XXXX' subrecord sets 32-bit m_actualChunkSize (e.g. 0x00200000 = 2 MB) before LoadTESInfo (:1213, :1227) or ConstructObject (:1472, :1482) executes _alloca(GetChunkSize()); and (b) inside LoadTESInfo's while loop, MSVC _alloca grows the current stack frame cumulatively without freeing until function exit, so >= 17 regular 64 KB CNAM/SNAM chunks also exhaust the 1 MB stack.",
+          "2. GetChunkData NUL-Termination defense: GetChunkData(author, 0x200) writes ((char*)pdata)[maxSize - 1] = 0 at TESFile.cpp:875 ONLY when m_actualChunkSize > maxSize. When 1 <= m_actualChunkSize <= 0x200 (or when maxSize == 0 in TSAM :1242, GMST :1473, MGEF :1483), GetChunkData copies exact raw bytes with no trailing '\\0'.",
+          "3. Deduplication defense: S-14/G-166 fixed _alloca only in MagicShaderHitEffect::LoadTextureChunk, and open PR #71 modifies LoadTESInfo solely at case 'RDEH' (:1232), leaving MANC, MANS, TSAM, and ConstructObject GMST/MGEF vulnerable."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "TESFile.cpp:1213 ('MANC'), TESFile.cpp:1227 ('MANS'), TESDataHandler.cpp:1472 (GMST 'DIDE'), and TESDataHandler.cpp:1482 (MGEF 'DIDE') pass unclamped 32-bit GetChunkSize() directly to _alloca(), deterministically faulting in _chkstk (0xC00000FD) when preceded by an 'XXXX' chunk >= 1 MB (even on an unchecked .esp in Data\\ during BuildFileList). Furthermore, TESFile.cpp:1241-1242 ('TSAM') allocates exact FormHeap_Allocate(length) bytes and calls GetChunkData(master, 0) without NUL termination, causing downstream _stricmp in TESFile::GenIndexTable (TESFile.cpp:489) and strlen/GetAt in BSString.h:219, EffectSettingCollection.cpp:119, and XGameSetting.cpp:86 to read past the buffer (0xC0000005 under --guard-heap 1)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESFile::LoadTESInfo & TESDataHandler::ConstructObject unclamped _alloca(GetChunkSize()) stack overflow and unterminated string heap/stack OOB read",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESFile.cpp:654): Startup BuildFileList(\"Data\\\\\") constructs TESFile -> LoadTESInfo() for every .esp/.esm in Data\\ (including unchecked plugins).",
+          "T1 (src/TESShared/TESFile.cpp:976-981,1213): On a TES4 header containing 'XXXX' (length = 4, value = 0x00200000) followed by 'CNAM' ('MANC', length = 0), LoadTESInfo calls _alloca(0x00200000), probing past the 1 MB main-thread stack guard page -> 0xC00000FD (STATUS_STACK_OVERFLOW).",
+          "T2 (src/TESShared/TESFile.cpp:1240-1243): On a TES4 header containing 'MAST' ('TSAM') of length = 12 (\"Oblivion.esm\" with no trailing '\\0'), FormHeap_Allocate(12) allocates an exact 12-byte heap block and GetChunkData(master, 0) fills all 12 bytes without a NUL terminator.",
+          "T3 (src/TESShared/TESFile.cpp:489): BuildFileList invokes GenIndexTable(), which executes _stricmp(master, ...) and reads byte 12 across the unmapped page-heap guard boundary -> deterministic 0xC0000005 AV under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Variant A (stack exhaustion): Place an unchecked minimal .esp in Data\\ whose TES4 header contains an 'XXXX' subrecord (size 4, value 0x00200000) followed by 'CNAM' (size 0), and launch Oblivion64.exe.",
+            "Variant B (heap OOB read): Replace the fixture with an unchecked minimal .esp whose TES4 header contains a 12-byte 'MAST' subrecord (\"Oblivion.esm\" without trailing NUL) + 8-byte 'DATA' subrecord, and launch Oblivion64.exe --guard-heap 1."
+          ],
+          "confirming_oracle": "Variant A faults deterministically at startup with 0xC00000FD (STATUS_STACK_OVERFLOW) inside TESFile::LoadTESInfo (_chkstk). Variant B faults deterministically at startup with 0xC0000005 read AV inside _stricmp called from TESFile::GenIndexTable under --guard-heap 1.",
+          "falsifying_oracle": "LoadTESInfo and ConstructObject replace _alloca with bounded stack/heap buffers and explicitly NUL-terminate CNAM, SNAM, MAST, and GMST/MGEF EDID strings with zero startup faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFullName.cpp:33 (plus TESModel.cpp:390; TESDescription.cpp:146; TESFaction.cpp:219,227,235)",
+            "reason": "Sibling subrecord string loaders allocate GetChunkSize() and call GetChunkData(..., 0) without guaranteeing trailing '\\0' termination."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:489 (TESFile::GenIndexTable), src/TESShared/BSString.h:219 (BSStringT::Set), src/TESShared/Magic/EffectSettingCollection.cpp:119, & src/TESShared/Settings/XGameSetting.cpp:86",
+            "reason": "Downstream string consumers invoke _stricmp, strlen, and hash-key scans assuming NUL-terminated strings produced by LoadTESInfo and ConstructObject."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESFile::LoadTESInfo` & `TESDataHandler::ConstructObject` Unclamped `_alloca(GetChunkSize())` Stack Overflow & Unterminated String OOB Read\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n1. **Unclamped `_alloca(GetChunkSize())` (`0xC00000FD`):** `TESFile::LoadTESInfo()` (`case 'MANC'` `:1213`, `case 'MANS'` `:1227`) and `TESDataHandler::ConstructObject()` (`GMST` `:1472`, `MGEF` `:1482`) pass 32-bit `GetChunkSize()` (extensible to 4 GiB via `'XXXX'`, or cumulative across loop iterations) directly to `_alloca()`, overflowing the 1 MB Windows thread stack even for `CNAM`/`SNAM` where `GetChunkData` only reads `0x200` bytes.\n2. **Missing NUL-Termination (`0xC0000005`):** When `m_actualChunkSize <= maxSize` or `maxSize == 0`, `GetChunkData` does not append `'\\0'`. `LoadTESInfo` `case 'TSAM'` (`:1241-1242`, `FormHeap_Allocate(length)`) and `_alloca` string buffers feed unterminated buffers into `BSStringT::Set` (`strlen`), `TESFile::GenIndexTable` (`_stricmp`), `GameSettingCollection::ReadSetting`, and `EffectSettingCollection::GetEffectSetting` (`strlen`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESFile.cpp:654`):** `BuildFileList` runs `LoadTESInfo()` on every `.esp`/`.esm` in `Data\\`.\n- **T1 (`src/TESShared/TESFile.cpp:1213`):** `'XXXX'` (`0x200000`) + `'CNAM'` invokes `_alloca(0x200000)` -> `0xC00000FD` stack overflow.\n- **T2 (`src/TESShared/TESFile.cpp:1241-1242,489`):** 12-byte non-NUL `'MAST'` allocates 12 bytes on FormHeap and faults in `GenIndexTable()` `_stricmp` under `--guard-heap 1` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Test Variant A (`'XXXX'` `0x200000` + `'CNAM'` `.esp` in `Data\\`) for `0xC00000FD` and Variant B (12-byte unterminated `'MAST'` `.esp` under `Oblivion64.exe --guard-heap 1`) for `0xC0000005`.\n\n## Proposed Fix & Ripple Surface\n- Replace `_alloca(GetChunkSize())` in `LoadTESInfo` (`MANC`/`MANS`) with fixed `char buf[0x201]` zeroed/terminated at `[min(size, 0x200)] = 0`; allocate `length + 1` with explicit `master[length] = 0` for `TSAM`; use heap or capped stack buffers with `+ 1` NUL termination in `ConstructObject` (`GMST`/`MGEF`) and sibling `GetChunkData(..., 0)` string loaders."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Win32 MAX_PATH Filename Ceiling defense: On stock Windows without longPathAware, FindFirstFileA(\"Data\\\\*.esp\") caps full disk paths to < 260 chars, and CompileFiles (:1102) requires a master file to exist in BuildFileList before reaching TESFile::MastersChanged (:521, narrowing out MastersChanged unless m_Filename itself is unterminated). HOWEVER, valid stock-Windows install paths (e.g. C:\\Games\\Oblivion\\Data\\ = 23 chars, or C:\\Oblivion\\Data\\ = 17 chars) allow 211..242-char NTFS .esp filenames that deterministically overflow TESFile::IsFileVersionTooHigh (:363, 50-byte format literal + >= 211-char filename > 260) and TESDataHandler::ConstructObjectList (:712, 22-byte format literal + >= 239-char filename > 260), while short roots (e.g. O:\\Data\\) allow 251..255-char filenames that overflow OpenTES (:1113), CloseTES (:705), and BuildFileList (:1010).",
+          "2. Non-Filesystem Plugin Payload defense for CheckModels / CheckIcons: Model (MODL), texture/icon (ICON), and editor ID (EDID) strings inside an .esp are unconstrained by Win32 MAX_PATH. Running console TestAllCells / tac 1 (TES.cpp:4328-4330) passes arbitrary .esp strings into char[0x104] sprintf buffers in CheckModels (TESDataHandler.cpp:3718, 3729, 3745) and CheckIcons (:4216, 4242, 4261).",
+          "3. Deduplication defense: S-43 covers ModelLoader and S-52 covers Main.cpp; PRs #71, #147, and #148 touch adjacent lines in TESFile.cpp and TESDataHandler.cpp without fixing any of these char[0x104] sprintf/lstrcpyA/lstrcatA sinks."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "While TESFile::MastersChanged (TESFile.cpp:521) is secondarily bounded by matched TESFile::m_Filename[0x104] during CompileFiles (:1102), five distinct char[0x104] (260-byte) stack sinks remain reachable on stock Windows: (1) TESFile.cpp:362-363 sprintf(ptempstr, \"File %s is a higher version than this EXE can load.\", m_Filename) overflows at m_Filename >= 211 chars; (2) TESDataHandler.cpp:621,712 sprintf(message, \"Loading Files %d%% (%s)\", ipercent, file->GetFilename()) overflows an unused 260-byte stack buffer at filename >= 239 chars; (3) TESFile.cpp:1110-1116 OpenTES (plus CloseTES :700-725 and BuildFileList :1009-1010) concatenates \"Data\\\\\" + 255-char NTFS filename (+ \".tes\") into 260 bytes and performs overlapping self-lstrcpyA when called via OpenTES(mode, lock) (:1274); (4) TESDataHandler.cpp:3716-3746 CheckModels and :4216 CheckIcons sprintf arbitrary >253-byte .esp MODL/ICON/EDID strings (including afile[0x200] into fname[0x104] at :3729) on console tac 1."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESFile & TESDataHandler unbounded sprintf/lstrcatA into char[0x104] stack buffers on long NTFS plugin filenames and .esp model/icon strings",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71, #147, #148)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (Main.cpp:3259): Copy a valid minimal .esp with fVersion = 2.0f to Data\\<215 'a' chars>.esp (219-char filename, well within NTFS 255-char and stock Win32 MAX_PATH limits) or a valid fVersion = 1.0f .esp to Data\\<236 'a' chars>.esp (240-char filename under C:\\Oblivion\\Data\\), enable it in Plugins.txt, and launch Oblivion64.exe.",
+          "T1 (src/TESShared/TESDataHandler.cpp:1096 -> src/TESShared/TESFile.cpp:362-363): CompileFiles calls IsFileVersionTooHigh(), which executes sprintf(ptempstr, \"File %s is a higher version than this EXE can load.\", m_Filename), writing 50 + 219 = 269 bytes into char ptempstr[260] -> deterministic 0xC0000409 /GS stack smash.",
+          "T2 (src/TESShared/TESDataHandler.cpp:621,712): For the fVersion = 1.0f 240-char .esp, ConstructObjectList executes sprintf(message, \"Loading Files %d%% (%s)\", 100, file->GetFilename()), writing 22 + 240 = 262 bytes into unused char message[260] -> deterministic 0xC0000409 /GS stack smash.",
+          "T3 (src/TESShared/TES.cpp:4328-4330 -> src/TESShared/TESDataHandler.cpp:3718,3729,3745,4216): Alternatively, load a short-named Data\\test.esp containing a MISC form with a 280-char MODL or ICON subrecord and run console `tac 1`; CheckModels / CheckIcons writes >287 bytes into char fname[260] / message[260] -> deterministic 0xC0000409 /GS stack smash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Variant A (startup filename overflow): Place a minimal .esp whose HEDR fVersion is 2.0f at Data\\<215 'a' chars>.esp (219-char filename), enable it in Plugins.txt, and launch Oblivion64.exe.",
+            "Variant B (console asset-audit overflow): Place Data\\long_modl.esp containing one MISC record with a 280-char MODL path, enable it in Plugins.txt, launch Oblivion64.exe, start/load into any cell, open console, and execute `tac 1`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) crash inside TESFile::IsFileVersionTooHigh at startup (Variant A) and inside TESDataHandler::CheckModels upon running `tac 1` (Variant B).",
+          "falsifying_oracle": "All formatted diagnostic messages and path concatenations in TESFile and TESDataHandler clamp writes via snprintf / strncpy_s (or remove dead stack formatting in ConstructObjectList) without /GS faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:521,700-725,1110-1129,1274 (TESFile::MastersChanged, CloseTES, OpenTES)",
+            "reason": "Sibling char[0x104] buffers in TESFile use unbounded sprintf/lstrcpyA/lstrcatA (plus overlapping self-copy OpenTES(m_Path, m_Filename, ...) at :1274); pairs with Main.cpp MAX_PATH fixes in S-52."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TES.cpp:4325-4331 (TES::TestAllCells) & src/TESShared/TESDataHandler.cpp:922-925,1009-1010 (TESDataHandler::BuildFileList)",
+            "reason": "Console TestAllCells (`tac 1`) dispatches CheckModels/CheckIcons over raw .esp MODL/ICON/EDID records, and BuildFileList concatenates m_Path + m_Filename into acSearch[0x104] without bounds checks."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESFile` & `TESDataHandler` Unbounded `sprintf` / `lstrcatA` Stack Overflows on `char[0x104]` Buffers\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71, #147, #148)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESFile` and `TESDataHandler` format plugin filenames and arbitrary `.esp` asset strings into fixed `char[0x104]` (`260`-byte) stack buffers using unbounded `sprintf`, `lstrcpyA`, and `lstrcatA`:\n1. `TESFile::IsFileVersionTooHigh` (`TESFile.cpp:362-363`): 50-byte format literal + `m_Filename` overflows `ptempstr[260]` for valid NTFS filenames `>= 211` chars.\n2. `TESDataHandler::ConstructObjectList` (`TESDataHandler.cpp:621,712`): dead `sprintf(message, \"Loading Files %d%% (%s)\", ...)` overflows unused `message[260]` for filenames `>= 239` chars.\n3. `TESDataHandler::CheckModels` (`:3716-3746`) & `CheckIcons` (`:4216,4242,4261`) (console `tac 1`): formats arbitrary `.esp` `MODL`/`ICON`/`EDID` strings (and copies `afile[0x200]` into `fname[0x104]`) into 260-byte stack buffers.\n4. `TESFile::OpenTES` (`:1110-1129`, plus overlapping self-copy from `:1274`), `CloseTES` (`:700-725`), `MastersChanged` (`:521`), and `BuildFileList` (`:1009-1010`) use unchecked `lstrcpyA`/`lstrcatA`/`sprintf` into `char[260]`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`Main.cpp:3259`):** Enable `Data\\<215 'a's>.esp` (`fVersion = 2.0f`) in `Plugins.txt` and launch `Oblivion64.exe`.\n- **T1 (`src/TESShared/TESFile.cpp:363`):** `IsFileVersionTooHigh()` writes 269 bytes into `ptempstr[260]` -> `0xC0000409` `/GS` stack smash.\n- **T2 (`src/TESShared/TES.cpp:4328 -> TESDataHandler.cpp:3718`):** With a 280-char `MODL` record in `Data\\long_modl.esp`, console `tac 1` overflows `fname[260]` -> `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run Variant A (`219`-char `fVersion = 2.0f` `.esp` at startup) and Variant B (`280`-char `MODL` `.esp` + console `tac 1`), confirming `0xC0000409` `/GS` crashes.\n\n## Proposed Fix & Ripple Surface\n- Replace unbounded `sprintf`/`lstrcpyA`/`lstrcatA` across `TESFile.cpp` and `TESDataHandler.cpp` with `snprintf` (`_TRUNCATE`), remove the unused `message` buffer in `ConstructObjectList:712`, and guard `OpenTES` against overlapping `m_Path`/`m_Filename` self-copies."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

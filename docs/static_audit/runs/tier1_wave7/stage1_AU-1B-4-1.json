@@ -1,0 +1,286 @@
+{
+  "slice_id": "AU-1B-4-1",
+  "audit_unit_id": "AU-1B-4-1",
+  "leads": [
+    {
+      "lead_id": "L-w7-1b41-01",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "4932-4991",
+      "symbol": "TES::~TES",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "OVERLAPS_OPEN_PR(#105)_STILL_PRESENT",
+      "ripple_ref": "RIP-047",
+      "summary": "Although 81c0ecd moved BSTaskThread::StopAll() and BackgroundLoaderThread::StopAll() to lines 4936-4937, TES::~TES still runs BSTreeManager::ClearModelCache(0) (4981), pDataHandler->ClearData() (4984), and delete pModelLoader (4986) BEFORE delete (IOManager*)pIOManager (4989). Queued IOTask objects retained by pIOManager can hold raw TESObjectREFR*/TESForm*/Model*/BSTreeModel* pointers or touch pModelLoader during drain/destruction on qqq.",
+      "drill_down_questions": [
+        "Which QueuedTask/IOTask destructors reachable from delete (IOManager*)pIOManager dereference pModelLoader, Model*, BSTreeModel*, TESForm*, or TESObjectREFR*?",
+        "Does PR #105's FarDetail::Shutdown() at the top of TES::~TES change any IOManager drain order?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-02",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "3837-3846",
+      "symbol": "TES::AttachModel",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "RENDER_RESOURCE"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-105",
+      "summary": "TES::AttachModel acquires ShadowSceneNode::SSNCrit around UpdateQueuedObjectLightingList(pObj, 0) whenever bEnableSSNCrit is true (which 81c0ecd leaves permanently true via #ifndef VIBLIVION at lines 1166, 1315, and 1469). If any callee under SSNCrit invokes RenderThreadTouch while RenderThread attempts to lock SSNCrit inside Swap(), MainThread and RenderThread ABBA-deadlock and trip RtWatchdogMain.",
+      "drill_down_questions": [
+        "Does ShadowSceneNode::UpdateQueuedObjectLightingList (or any transitive callee in AttachModel) call RenderThreadTouch or wait on RenderThread while holding SSNCrit?",
+        "Is BackgroundCloneThread AddLight able to race AttachModel's unlocked read of ShadowSceneNode::bEnableSSNCrit or AddObject at line 3826?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-03",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "3938-3948",
+      "symbol": "TES::GridArrayLoad",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-149",
+      "summary": "TES::GridArrayLoad invokes pSaveLoadGame->LoadQueuedData(0) at line 3945 (which mutates TESSaveLoadGame::m_pBuffer unlocked per S-71). While TES::UpdateCurrentGridCell wraps GridArrayLoad in pIOManager->Pause()/Resume() (lines 4145, 4273), TES::ReloadGridCells calls GridArrayLoad at lines 1089 and 1120 without pausing pIOManager, letting BackgroundCloneThread race LoadQueuedData via Load3D/RestoreSavedAnimationData.",
+      "drill_down_questions": [
+        "Are all callers of TES::InitGridCells -> TES::ReloadGridCells (Main.cpp:5145, 5972; TES.cpp:4072) executed while pIOManager is resumed?",
+        "Can TES::GridArrayLoad line 3945 run concurrently with QueuedReference::BackgroundClone on BackgroundCloneThread during exterior cell reloads or coc?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-04",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "3603-3615",
+      "symbol": "TES::RunScripts",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "TES::RunScripts detaches pRunScriptOnceRefList into local plist and sets pRunScriptOnceRefList = 0 (line 3606) before iterating plist and calling pref->RunScript(). Because TESObjectREFR::~TESObjectREFR calls tes->RemoveRunScriptOnceRef(this) which only checks pRunScriptOnceRefList (line 615), any reference destroyed or unloaded by an earlier script in the batch stays dangling in plist and causes a UAF at line 3611.",
+      "drill_down_questions": [
+        "Can a script invoked by pref->RunScript() synchronously trigger TESObjectREFR::~TESObjectREFR or cell unload on a sibling ref queued in pRunScriptOnceRefList?",
+        "Could Script::DisablePendingDisabledReferences() or recursive RunScript re-entry leave freed refs inside the detached plist?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-05",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "1864-1903",
+      "symbol": "TES::GetLandTexture",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Function-local static TESLandTexture* plasttex (line 1871) is never cleared on ClearData, Revert, SetWorldSpace, or ~TESLandTexture, and the cache check if (ishiftedx == ilastshiftedx) (line 1881) ignores both ishiftedy and pWorldSpace. Across reloads or worldspace changes at matching X, GetLandTexture returns a stale or dangling TESLandTexture* immediately dereferenced by TES::GetLandMaterialType (line 2868).",
+      "drill_down_questions": [
+        "Are TESLandTexture forms ever freed/reallocated on ResetGame/load or dynamic mod teardown while ilastshiftedx stays cached?",
+        "Does TES::GetLandMaterialType or footstep/Havok code crash if plasttex points to a freed TESLandTexture after exit-to-menu?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-06",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "569-609",
+      "symbol": "TES::GetSaveSize / TES::SaveGame / TES::AddDeadCount",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "DeadCount has two coupled defects: (1) TES::GetSaveSize accumulates DeadCount.ItemsInList() * 6 into UInt16 isize (lines 571-575), wrapping mod 65,536 at >=10,921 dead base actors and causing undersized save buffer allocation / .ess corruption; (2) DeadCountObject::pActorBase (lines 2496-2514) is a raw TESActorBase* never scrubbed when a dynamic base form is deleted, causing a UAF on GetFormID() in TES::SaveGame (line 601).",
+      "drill_down_questions": [
+        "Can cloned/leveled 0xFFxxxxxx TESActorBase forms enter DeadCount and be deleted before TES::SaveGame runs?",
+        "Does TESSaveLoadGame::SaveGlobalBlock catch or truncate the UInt16 wrap from TES::GetSaveSize?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-07",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "2874-2894",
+      "symbol": "TES::LoadGame",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "TES::LoadGame reads UInt32 icount from the .ess global block (line 2880) without validating it against remaining block length or any upper bound, looping up to 4.29B times over LoadNumericID/LoadGameData and allocating DeadCountObject nodes. A truncated or corrupted save causes a long hang, buffer over-read, or OOM.",
+      "drill_down_questions": [
+        "Does LOAD_BLOCK_BEGIN_OUTER / LoadGameData bounds-check remaining bytes per entry, or can it read past the end of the global block buffer?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-08",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "4324-4332",
+      "symbol": "TES::TestAllCells",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-163",
+      "summary": "Console TestAllCells (tac 1/2/3) invokes pDataHandler->CheckModels(false) (line 4328) and pDataHandler->CheckIcons() (line 4330) over raw .esp MODL/ICON/EDID records without length guards, feeding oversized plugin strings into fixed char[260] stack buffers (sink sibling of S-78).",
+      "drill_down_questions": [
+        "Which exact sprintf/strcat sites inside TESDataHandler::CheckModels and CheckIcons overflow on >=260-byte MODL/ICON/EDID strings?",
+        "Are CheckModels/CheckIcons reachable only via TestAllCells (tac) or also via INI flags at startup?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-09",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "980-1013",
+      "symbol": "TES::PreloadTemporaryParticleEffects / TES::SaveWorld",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "TES::PreloadTemporaryParticleEffects executes unbounded sprintf(texname, \"%s\\\\%s\\\\%s\", \"Data\", \"Textures\", sBloodTexture*.uValue.str) into char texname[MAX_PATH] at lines 1001, 1006, and 1011; similarly TES::SaveWorld (lines 1761-1763) runs unbounded strcpy + strcat(pfileName, \".hkx\") into char pfileName[0x104]. Long GMST/mod texture strings or SaveWorld filenames trigger /GS stack buffer overflows (0xC0000409).",
+      "drill_down_questions": [
+        "Can a plugin override sBloodTextureDefault/Extra1/Extra2 beyond 245 bytes to trigger /GS stack smash during game init?",
+        "Is TES::SaveWorld exposed directly to a console command accepting arbitrary string length?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-10",
+      "file": "src/TESShared/Package.cpp",
+      "lines": "505-511",
+      "symbol": "TESPackage::Load",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "MOD_LIMITS"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "The 'DIDE' (EDID) chunk handler allocates char* pMessage = (char*)_alloca(apFile->GetChunkSize()), calls apFile->GetChunkData(pMessage, 0x200), and passes pMessage to SetFormEditorID. Large 'XXXX'-extended chunks trigger 0xC00000FD stack overflow; 0-byte chunks leave pMessage uninitialized; chunks <0x200 bytes lacking a trailing NUL cause stack OOB read inside SetFormEditorID (distinct TU from S-77 and S-104).",
+      "drill_down_questions": [
+        "Does SetFormEditorID call strlen directly on pMessage without an explicit length cap?",
+        "Can an .esp PACK record carry a 0-byte, unterminated, or >=1 MB 'XXXX'+'EDID' chunk through TESDataHandler::ConstructObject?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-11",
+      "file": "src/TESShared/Package.cpp",
+      "lines": "370-376",
+      "symbol": "TESPackage::ClearData",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "TESPackage::ClearData deletes pPackLoc (line 372) and pPackTarg (line 373) without resetting either pointer to 0. Any subsequent ~TESPackage() (lines 347-348), SetPackageLocation/SetPackageTarget, Copy, GetSaveSize, or InitItem double-frees or dereferences the freed PackageLocation*/PackageTarget*.",
+      "drill_down_questions": [
+        "Which reachable callers invoke TESPackage::ClearData() (e.g., virtual TESForm::ClearData() dispatch during Revert, ClearData, or form reload) followed by ~TESPackage() or package access?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-12",
+      "file": "src/TESShared/Package.cpp",
+      "lines": "1854-1859",
+      "symbol": "TESPackage::CalculateProcedureType",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "When ePROCEDURE_TYPE evaluates to PACKAGE_PROCEDURE_NONE, CalculateProcedureType runs unbounded sprintf(message, \"Package '%s' is not a valid package because it is missing necessary Target Or Location Info.\", GetFormEditorID()) into char message[MAX_PATH] (260 bytes). Because the literal text takes ~96 bytes, any package EDID >=164 bytes overflows the stack buffer (/GS 0xC0000409).",
+      "drill_down_questions": [
+        "Is TESPackage::CalculateProcedureType invoked during normal .esp loading (InitItem/SetPackType) for a package with a >=164-char EDID and missing target/location?",
+        "Does TESForm::SetFormEditorID enforce a maximum length <164 bytes or allow up to 512 bytes (note GetChunkData maxSize 0x200 at line 508)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-13",
+      "file": "src/TESShared/Package.cpp",
+      "lines": "1287-1293, 1742-1765, 1804-1823",
+      "symbol": "TESPackage::IsTargetAnActor / TESPackage::CalculateProcedureType",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Unchecked null dereferences on pPackTarg->GetTargObject()->GetFormType() (IsTargetAnActor:1289; CalculateProcedureType:1761, 1818) and pPackTarg->GetTargReference()->GetObjectReference()->GetFormType() (CalculateProcedureType:1750, 1814). In CalculateProcedureType, lines 1742 and 1804 only test whether all three union accessors are simultaneously null, so a PTT_REFERENCE or PTT_OBJECT target with null pRefOrObj (e.g., missing plugin after InitLoadGame) and non-zero/type mismatch crashes immediately.",
+      "drill_down_questions": [
+        "Can PackageTarget::InitLoadGame or PackageTarget::LoadGame leave eTargType=PTT_REFERENCE/PTT_OBJECT with pRefOrObj==nullptr?",
+        "Can TESObjectREFR::GetObjectReference() return null on a newly constructed/corrupted target ref during CalculateProcedureType?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-14",
+      "file": "src/TESShared/TES.cpp",
+      "lines": "1770-1859, 4457",
+      "symbol": "TES::GetLandHeight / GetLandNormal / GetLandColor / GetLandGeometry / TestAllCells",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Unchecked GetLand() dereferences appear in GetLandHeight (1800), GetLandNormal (1820), GetLandColor (1840), GetLandGeometry (1858), GetLandTexture (1892-1893), LoadGridCell (3222-3225), and TestAllCells (4457); GetLandNormal and GetLandColor also omit !GetInterior() and loaded-state checks on pLastTestCell. Similarly, UpdateCellLOD (775), CreateFurnitureList (3060), and MoveWater (2641) dereference pgridcell->pCell or pItem->pWater without null checks.",
+      "drill_down_questions": [
+        "Can exterior cells in custom worldspaces lack a TESObjectLAND record (GetLand()==nullptr) when queried by GetLandHeight/Normal/Color or LoadGridCell?",
+        "Are any callers of UpdateCellLOD, CreateFurnitureList, or MoveWater reachable with unpopulated GridCell::pCell slots?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1b41-15",
+      "file": "src/TESShared/Package.cpp",
+      "lines": "1357-1381",
+      "symbol": "TESPackage::SetEscortTargetForPackage / TESPackage::GetPackageTypeName",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "TESPackage::SetEscortTargetForPackage dereferences pPlayer->GetExtra() (1362), apActor->GetCurrentAIProcess() (1363, 1367), pTarget->GetExtra() (1372), and apActor->GetExtra() (1376) without null checks (and line 1351 passes null pTarget as aiEnumData for PTT_TYPE). Separately, Package.h:282 (GetPackageTypeName) indexes PackageTypeNames[(SInt8)PackData.cPackType] without bounds checks against PTYPE_NONE (-1) or corrupted .esp cPackType values >=33.",
+      "drill_down_questions": [
+        "Can SetEscortTargetForPackage execute for an actor whose GetCurrentAIProcess() or GetExtra() is null, or when pPlayer is null?",
+        "Can a corrupted .esp PKDT chunk store cPackType outside [0, 32] (TESPackage::Load lines 487/495 do not clamp) and reach GetPackageTypeName?"
+      ]
+    }
+  ]
+}

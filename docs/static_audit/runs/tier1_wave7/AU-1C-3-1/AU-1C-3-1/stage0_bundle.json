@@ -1,0 +1,449 @@
+{
+  "unit_id": "AU-1C-3-1",
+  "blind": false,
+  "source_bytes": 491818,
+  "teardown_bytes": 0,
+  "heatmap_bytes": 12419,
+  "total_bytes": 504237,
+  "estimated_tokens": 126059,
+  "teardown_pack_path": null,
+  "heatmap_path": "c:\\Users\\mschon\\repos\\viblivion-qa\\docs\\static_audit\\runs\\tier1_wave7\\AU-1C-3-1\\AU-1C-3-1\\stage0_heatmap.md",
+  "raw_ptr_fields": [],
+  "raw_ptr_anchors": [],
+  "heuristics": [
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 598,
+      "snippet": "strcpy(p1stPersonAnimsDirectory, sFirstPersonSkeleton.uValue.str);",
+      "note": "Stream/string write into buffer (p1stPersonAnimsDirectory); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 601,
+      "snippet": "strcpy(pslash + 1, \"IdleAnims\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNLINK_BEFORE_CHILD_DTOR",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 1582,
+      "snippet": "g_processManager.RemoveReference(this, GetCurrentProccesType());",
+      "note": "Registry/list unlink followed within 25 lines by `delete`; check scrub ordering."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 3388,
+      "snippet": "sprintf(picon, \"%s\\\\%s\", \"Icons\", pSelectedSpell->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName());",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 3390,
+      "snippet": "sprintf(picon, \"%s\\\\%s\", \"Icons\",",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 3393,
+      "snippet": "sprintf(picon, \"%s\\\\icon_hud_default_magic.dds\", \"Icons\");",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNLINK_BEFORE_CHILD_DTOR",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 4446,
+      "snippet": "g_processManager.RemoveReference(this, GetCurrentProccesType());",
+      "note": "Registry/list unlink followed within 25 lines by `delete`; check scrub ordering."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 6547,
+      "snippet": "char acText[256];",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 6568,
+      "snippet": "sprintf(acText, \"%s%s?\", (UInt8)pweapon->GetWeaponType() == WEAPON_MARKSMAN_BOW ? sPoisonBowConfirmMessage.uValue.str : sPoisonConfirmMessage.uValue.str, pweapon->GetFullName());",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 6585,
+      "snippet": "sprintf(acText, \"%s %s\", pName ? pName->GetFullName() : \"\", pSuffix);",
+      "note": "Stream/string write into buffer (acText); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 7755,
+      "snippet": "sprintf(pstring, \"\\n\");",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 7844,
+      "snippet": "sprintf(pstring, \"%s %s %s %s by %d.\\n\", pstring, sYour.String(), pskill->GetSkillName(), sSkillDecreased.String(), -iamount);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 7846,
+      "snippet": "sprintf(pstring, \"%s %s %s %s by %d.\\n\", pstring, sYour.String(), pskill->GetSkillName(), sSkillIncreased.String(), iamount);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 8325,
+      "snippet": "sprintf(pstring, \"%s %s %s.  %s\", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String(), sMeditate.String());",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 8336,
+      "snippet": "sprintf(pstring, \"%s %s %s.\", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String());",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9142,
+      "snippet": "sprintf(defaultAnim, \"%s\", TESModel::GetModel(pBase));",
+      "note": "Stream/string write into buffer (defaultAnim); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9146,
+      "snippet": "strcpy(pslash, \"\\\\Idle.KF\");",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9148,
+      "snippet": "sprintf(searchName, XENON_DATA_ROOT \"Data\\\\%s\\\\%s\", \"Meshes\", defaultAnim);",
+      "note": "Stream/string write into buffer (defaultAnim); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9153,
+      "snippet": "sprintf(searchName, XENON_DATA_ROOT \"Data\\\\%s\\\\%s\\\\%sIdle.KF\", \"Meshes\", defaultAnim, animWeaponInfo[n]);",
+      "note": "Stream/string write into buffer (defaultAnim); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9157,
+      "snippet": "strcpy(pPath, TESModel::GetModel(pBase));",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9161,
+      "snippet": "sprintf(pfound + 1, \"%sIdle.KF\", animWeaponInfo[n]);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9165,
+      "snippet": "sprintf(searchName, XENON_DATA_ROOT \"Data\\\\%s\\\\%s\\\\%sTorchIdle.KF\", \"Meshes\", defaultAnim, animWeaponInfo[n]);",
+      "note": "Stream/string write into buffer (defaultAnim); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9169,
+      "snippet": "strcpy(pPath, TESModel::GetModel(pBase));",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9173,
+      "snippet": "sprintf(pfound + 1, \"%sTorchIdle.KF\", animWeaponInfo[n]);",
+      "note": "Stream/string write into buffer (string call); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9594,
+      "snippet": "sprintf(pstring, sNoFastTravelCombat.uValue.str);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9601,
+      "snippet": "sprintf(pstring, sNoFastTravelAlarm.uValue.str);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9618,
+      "snippet": "sprintf(pstring, sFastTravelNoTravelHealthDamage.uValue.str);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9627,
+      "snippet": "sprintf(pstring, sNoFastTravelScriptBlock.uValue.str);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 9648,
+      "snippet": "sprintf(pstring, sNoFastTravelCell.uValue.str);",
+      "note": "Stream/string write into buffer (pstring); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10137,
+      "snippet": "sprintf(acPath, \"%sLevelUpData_1.txt\", sTrackLevelUpPath.uValue.str);",
+      "note": "Stream/string write into buffer (acPath); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10220,
+      "snippet": "sprintf(acSpell, \"%s (%08X),\", pSpell->TESFullName::GetFullName(), pSpell->GetFormID());",
+      "note": "Stream/string write into buffer (acSpell); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10367,
+      "snippet": "sprintf(picon, \"%s\", apNewItem->GetOwner()->GetTextureName());",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10370,
+      "snippet": "sprintf(pfile, \"%s\\\\%s\", \"Icons\", picon);",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10380,
+      "snippet": "sprintf(pfile, \"%s\", apNewItem->GetOwner()->GetTextureName());",
+      "note": "Stream/string write into buffer (pfile); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10383,
+      "snippet": "sprintf(picon, \"%s\\\\%s\", \"Icons\", pfile);",
+      "note": "Stream/string write into buffer (picon); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10452,
+      "snippet": "sprintf(acLine, \"%s (%s%d): advances: %d, usage %.2f/%.2f\", ActorValue::GetActorValueName((ActorValue::Index)uiSkill), pszMajor,",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10457,
+      "snippet": "sprintf(acLine, \"Major Skills Advanced: %d/%d\", pPlayer->iSkillAdvanceCount, iLevelUpSkillCount.uValue.i);",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10478,
+      "snippet": "sprintf(acLine, \"Advancement #%d\", iAdvancements - i);",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10483,
+      "snippet": "sprintf(acLine, \"%s: %d\", ActorValue::GetActorValueName((ActorValue::Index)uiAttribute),",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10491,
+      "snippet": "sprintf(acLine, \"Combat: %d\", pPlayer->iSpecializationCount[0]);",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10494,
+      "snippet": "sprintf(acLine, \"Magic: %d\", pPlayer->iSpecializationCount[1]);",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 10497,
+      "snippet": "sprintf(acLine, \"Stealth: %d\", pPlayer->iSpecializationCount[2]);",
+      "note": "Stream/string write into buffer (acLine); verify length clamp."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11192,
+      "snippet": "UInt8 g_aucKeyMapEnglish[0x100] = { 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 8, 9, 113, 119, 101, 114, 116, 121, 117, 105, 111, 112, 91, 93, 13, 0, 97, 115, 100, 102, 103, 104, 106, 107,",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11194,
+      "snippet": "UInt8 g_aucKeyMapEnglishShift[0x100] = { 0, 27, 33, 64, 35, 36, 37, 94, 38, 42, 40, 41, 95, 43, 8, 9, 81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 123, 125, 13, 0, 65, 83, 68, 70, 71, 72, 74, 75, 76, 58, 3",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11196,
+      "snippet": "UInt8 g_aucKeyMapGerman[0x100] = { 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 223, 180, 8, 9, 113, 119, 101, 114, 116, 122, 117, 105, 111, 112, 252, 43, 13, 0, 97, 115, 100, 102, 103, 104, 106, 10",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11198,
+      "snippet": "UInt8 g_aucKeyMapGermanShift[0x100] = { 0, 27, 33, 34, 167, 36, 37, 38, 47, 40, 41, 61, 63, 96, 8, 9, 81, 87, 69, 82, 84, 90, 85, 73, 79, 80, 220, 42, 13, 0, 65, 83, 68, 70, 71, 72, 74, 75, 76, 214, 1",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11200,
+      "snippet": "UInt8 g_aucKeyMapFrench[0x100] = { 0, 27, 38, 233, 34, 39, 40, 45, 232, 95, 231, 224, 41, 61, 8, 9, 97, 122, 101, 114, 116, 121, 117, 105, 111, 112, 94, 36, 13, 0, 113, 115, 100, 102, 103, 104, 106, 1",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11202,
+      "snippet": "UInt8 g_aucKeyMapFrenchShift[0x100] = { 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 176, 43, 8, 9, 65, 90, 69, 82, 84, 89, 85, 73, 79, 80, 168, 163, 13, 0, 81, 83, 68, 70, 71, 72, 74, 75, 76, 77, 3",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11204,
+      "snippet": "UInt8 g_aucKeyMapSpanish[0x100] = { 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 39, 161, 8, 9, 113, 119, 101, 114, 116, 121, 117, 105, 111, 112, 96, 43, 13, 0, 97, 115, 100, 102, 103, 104, 106, 107",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11206,
+      "snippet": "UInt8 g_aucKeyMapSpanishShift[0x100] = { 0, 27, 33, 34, 183, 36, 37, 38, 47, 40, 41, 61, 63, 191, 8, 9, 81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 94, 42, 13, 0, 65, 83, 68, 70, 71, 72, 74, 75, 76, 209, ",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11208,
+      "snippet": "UInt8 g_aucKeyMapItalian[0x100] = { 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 39, 236, 8, 9, 113, 119, 101, 114, 116, 121, 117, 105, 111, 112, 232, 43, 13, 0, 97, 115, 100, 102, 103, 104, 106, 10",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "line": 11210,
+      "snippet": "UInt8 g_aucKeyMapItalianShift[0x100] = { 0, 27, 33, 34, 163, 36, 37, 38, 47, 40, 41, 61, 63, 94, 8, 9, 81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 233, 42, 13, 0, 65, 83, 68, 70, 71, 72, 74, 75, 76, 231, ",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.4 (Axes: ITERATOR_INVALIDATION, RAW_PTR_LIFETIME, SAVELOAD_SYMMETRY, TEARDOWN_ORDER)\n\n#### Positive Bug Classes\n- **`PB-001` \u2014 Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset** (`CRITICAL` | Tags: `RAW_FORM_PTR_FIELD, EXTRA_RAW_PTR_SINK, DELETE_OR_CELL_EVICT_SINK`): Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py.\n- **`PB-002` \u2014 Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch** (`CRITICAL` | Tags: `UNLINK_BEFORE_CHILD_DTOR, REGISTRY_SCRUB_SCAN, STATE_SWAP_TEARDOWN`): Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update.\n- **`PB-003` \u2014 Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards** (`CRITICAL` | Tags: `SAVELOAD_QUARTET_ASYMMETRY, UNSWIZZLED_NUMERIC_ID_EXIT, LOAD_WITHOUT_REVERT_CLEAR`): Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub. *Proof:* @repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py.\n- **`PB-004` \u2014 Save / Co-Save Chunk Size Truncation & Unsigned Length Underflow** (`CRITICAL` | Tags: `UINT16_CHUNK_LEN, UNCHECKED_READBUF_SIZE, UNSIGNED_REMAINING_SUB`): UInt16 chunk/subrecord length headers capable of exceeding 65,535 bytes under mod bloat; ReadRecordData/LoadDataEndian/ReadBuf reading unchecked sizes into fixed stack/heap buffers or count*sizeof(T) allocations; unsigned while (len > 0) { len -= step; } loops without len >= step guards. *Proof:* Minimal .esp or @repro loop inflating record payload past 65,535 bytes (or boundary-length sandbox save fixture) under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + savescan validation.\n- **`PB-005` \u2014 64-Bit Port ABI, Pointer Truncation & Struct/Buffer Width Assumptions** (`CRITICAL` | Tags: `PTR_TO_32BIT_TRUNC, SIZEOF_PTR_IN_STREAM, FIXED_32BIT_SCRATCH_BUF`): 64-bit pointers (void*, TESForm*, NiAVObject*, hkpWorldObject*, uintptr_t) cast to UInt32/int/long/DWORD in hash keys, collision handles, comparators, or UI item data; sizeof(void*) or pointer-bearing structs serialized raw to .ess/.obse; fixed char buffers sized for 8-hex-digit 32-bit %p or legacy static arrays; float32 session-time accumulators. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (high-VA allocations) + @repro exercising the handle/hash/format/save site; ess_diff.py verifying binary record parity against 32-bit Retail .ess.\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-009` \u2014 Container Iterator Invalidation Across Re-Entrant Callbacks** (`HIGH` | Tags: `LIST_WALK_REENTRANT_DISPATCH, VECTOR_ITER_CALLBACK_MUTATE`): Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro.\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n- **`PB-012` \u2014 Unchecked Null / Uninitialized Deref on Rare World-State Transitions** (`MEDIUM-HIGH` | Tags: `UNCHECKED_GETFORM_DEREF, UNCHECKED_GETPROCESS_CELL, PARTIAL_CTOR_UNINIT_PTR`): Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest. *Proof:* Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref.\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-006` \u2014 Intentional Vanilla 32-Bit FormID / UInt32 Values** (`DROP`): FormID, TES4 fourCC tags, and OBSE array/string IDs are legitimately 32-bit UInt32 values on x64; only raw 64-bit pointer (T*/uintptr_t) truncation or unbounded size_t byte/count truncation is a bug.\n- **`FP-007` \u2014 ActiveEffect::Dispel(true) Does Not Unlink List Nodes** (`DROP`): ActiveEffect::Dispel(true) only sets bFinished/bDone and calls Finish() without unlinking nodes from ActiveEffectList; do not flag list walks for iterator invalidation solely due to Dispel(true).\n- **`FP-008` \u2014 TESSaveLoadGame::CreateBuffer(isize) Slab Is Non-Reallocating** (`DROP`): TESSaveLoadGame::CreateBuffer(isize) allocates a fixed non-reallocating per-form slab; caching UInt16* pcount across SaveGameData/SaveNumericID calls cannot dangle from reallocation.\n- **`FP-009` \u2014 ActiveEffectList Exists Strictly on MiddleHighProcess+ & PlayerCharacter** (`DROP`): BaseProcess::GetActiveEffectList() returns 0 on LowProcess/MiddleLowProcess; only MiddleHighProcess+ and PlayerCharacter own/serialize ActiveEffectList, so i < 2 caster cleanup scans are exact for ActiveEffect holders.\n- **`FP-010` \u2014 TESForm::GetTemporary() Tests FORM_Temporary (0x4000), Not 0xFFxxxxxx Refs** (`DROP`): TESForm::GetTemporary() checks FORM_Temporary (0x4000, scratch/preview forms), NOT 0xFFxxxxxx cell-temp/summoned/PlaceAtMe actors purged by pcb / UnLoadAllTempData.\n- **`FP-011` \u2014 bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64** (`DROP`): bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant).\n- **`FP-012` \u2014 Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION** (`DROP`): On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit.\n- **`FP-013` \u2014 Permanently-Null NiTArray::SetAt Function-Local Static NiPointer Sentinel** (`DROP`): Function-local `static NiPointer<T> null;` empty-slot sentinels inside `NiTArray<NiPointer<T>>::SetAt` specializations (e.g., NiD3DPass.cpp:96, NiD3DShaderConstantMap.cpp:84) are default-initialized to nullptr and never mutated; their atexit destructors check `if (m_pObject)` (false) and never touch destroyed NiTPool singletons.\n",
+  "overlapping_prs": [
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 16,
+      "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 105,
+      "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+    }
+  ]
+}

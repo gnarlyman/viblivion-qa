@@ -1,0 +1,122 @@
+--- a/src/Oblivion/Misc/SimInterp.h
++++ b/src/Oblivion/Misc/SimInterp.h
+@@ -1638,6 +1638,11 @@
+             }
+             QueryPerformanceCounter(&qaEnd);
+             QueryThreadCycleTime(GetCurrentThread(), &qaC2);
++            char out[900];
++            int len=sprintf(out,"QA_CALLER %lld",qaStart.QuadPart);
++            for (int i=0;i<5;++i)
++                len+=sprintf(out+len," %llu %llu %llu %llu %llu %llu",bySite[i][0],bySite[i][1],bySite[i][2],byType[i][0],byType[i][1],byType[i][2]);
++            fprintf(stderr,"%s\n",out);
+             fprintf(stderr,"QA_NODE %lld %lld %llu %llu %llu %llu %d %d\n",qaStart.QuadPart,qaEnd.QuadPart,qaC2-qaC1,(unsigned long long)m_savedNodes.size(),qaCalls,qaProbes,(int)qaMap,(int)bInterpEnabled);
+         }
+ 
+@@ -1692,7 +1697,7 @@
+         static void SaveNodeCallback(NiAVObject* apObj, void* apCtx)
+         {
+             if (apCtx)
+-                static_cast<ScopedPresentation*>(apCtx)->SaveNode(apObj, false);
++                static_cast<ScopedPresentation*>(apCtx)->SaveNode(apObj, false,0);
+         }
+ 
+         void PresentBoltBranches(MagicBoltProjectile* apBolt, float fAlpha, bool abHavePair,
+@@ -1766,16 +1771,16 @@
+             pBoltNode->Update(0.0f, false);
+         }
+ 
+-        void SaveNode(NiAVObject* apObj, bool abRestoreLocal)
++        void SaveNode(NiAVObject* apObj, bool abRestoreLocal, int site)
+         {
+             if (!apObj)
+                 return;
+-            ++qaCalls;
++            ++qaCalls; ++bySite[site][0];
+             if (qaMap) {
+                 auto r = qaIndex.emplace(apObj, m_savedNodes.size());
+                 if (!r.second) {
+                     const size_t i=r.first->second;
+-                    qaProbes+=i+1;
++                    qaProbes+=i+1; bySite[site][2]+=i+1;
+                     if (abRestoreLocal) m_savedNodes[i].restoreLocal=true;
+                     return;
+                 }
+@@ -1784,13 +1789,13 @@
+             {
+                 if (m_savedNodes[i].obj == apObj)
+                 {
+-                    qaProbes+=i+1;
++                    qaProbes+=i+1; bySite[site][2]+=i+1;
+                     if (abRestoreLocal)
+                         m_savedNodes[i].restoreLocal = true;
+                     return;
+                 }
+             }
+-            qaProbes+=m_savedNodes.size();
++            qaProbes+=m_savedNodes.size(); bySite[site][2]+=m_savedNodes.size(); ++bySite[site][1];
+             detail::SavedNode kSaved;
+             kSaved.obj = apObj;
+             kSaved.origLocal = apObj->GetLocalTransform();
+@@ -1812,7 +1817,7 @@
+                 m_walkStack.pop_back();
+                 if (!pCur)
+                     continue;
+-                SaveNode(pCur, abRestoreLocal);
++                SaveNode(pCur, abRestoreLocal,1);
+                 NiNode* pNode = pCur->IsNode();
+                 if (pNode)
+                 {
+@@ -1857,6 +1862,9 @@
+             const bool bFullTreeMatch = bNeedPoseBlend && pPrevPose && pCurrPose
+                 && pPrevPose->nodes.size() == pCurrPose->nodes.size();
+ 
++            const int origin = apRef==pPlayer?0:!apRef?4:apRef->IsActor()?1:apRef->IsProjectile()?2:3;
++            ++byType[origin][0];
++            const auto beforeP=qaProbes, beforeN=(unsigned long long)m_savedNodes.size();
+             m_entityStack.clear();
+ 
+             NiTransform kRootParentWorld;
+@@ -1939,7 +1947,7 @@
+                     }
+ 
+                     kNewWorld = kItem.parentWorld * kLocal;
+-                    SaveNode(pObj, abWriteLocal);
++                    SaveNode(pObj, abWriteLocal,2);
+ 
+                     const NiTransform kOrigWorld = pObj->GetWorldTransform();
+                     const NiBound kOrigBound = pObj->GetWorldBound();
+@@ -1984,7 +1992,7 @@
+                 {
+                     if (kEntityBound.GetRadius() <= 0.0f)
+                         break;
+-                    SaveNode(pAnc, false);
++                    SaveNode(pAnc, false,3);
+                     NiBound kAncBound = pAnc->GetWorldBound();
+                     if (kAncBound.GetRadius() <= 0.0f)
+                         kAncBound = kEntityBound;
+@@ -1993,6 +2001,8 @@
+                     pAnc->SetWorldBound(kAncBound);
+                 }
+             }
++            byType[origin][1]+=m_savedNodes.size()-beforeN;
++            byType[origin][2]+=qaProbes-beforeP;
+         }
+ 
+         void UpdateTreeBoundsBottomUp(NiNode* apRoot)
+@@ -2028,7 +2038,7 @@
+                 {
+                     NiNode* pCur = kTop.node;
+                     m_boundStack.pop_back();
+-                    SaveNode(pCur, false);
++                    SaveNode(pCur, false,4);
+                     pCur->UpdateWorldBound();
+                 }
+             }
+@@ -2388,6 +2398,7 @@
+         bool m_bPendingShaderFOVRestore;
+         float m_fOrigFOV;
+         PlayerState m_kState;
++        unsigned long long bySite[5][3]={}, byType[5][3]={};
+         bool qaMap=false;
+         unsigned long long qaCalls=0,qaProbes=0;
+         std::unordered_map<NiAVObject*,size_t> qaIndex;

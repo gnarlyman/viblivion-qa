@@ -1,0 +1,103 @@
+# Stage-0 Heatmap: `AU-0-3-2`
+
+- **Title:** Memory heap/pool allocators & Main/static teardown order (part 2/3)
+- **Invariant Axes:** TEARDOWN_ORDER, RAW_PTR_LIFETIME, RENDER_RESOURCE
+- **Source Files (5):** `src/Oblivion/Misc/Main.cpp`, `src/Oblivion/Misc/Main.h`, `src/SDK/BSMemory/AlignedNew16.h`, `src/SDK/BSMemory/CriticalSection.cpp`, `src/SDK/BSMemory/CriticalSection.h`
+- **Raw-Pointer Anchors (`[P0-RAW-PTR-ANCHOR]`):** 0 of 0 raw fields
+- **Heuristic Findings:** 149
+
+## Overlapping Open PRs
+- `gnarlyman/viblivion#9`: BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha
+- `gnarlyman/viblivion#10`: BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF
+- `gnarlyman/viblivion#16`: Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)
+- `gnarlyman/viblivion#39`: Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)
+- `new-coke/viblivion#71`: Expanded plugin limit
+- `new-coke/viblivion#105`: Distant detail: far full-detail cell ring, far grass, longer fades
+- `new-coke/viblivion#115`: Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation
+- `new-coke/viblivion#146`: [Feature] Port: read mod folders as an overlay over Data
+- `new-coke/viblivion#147`: [Fix] Port: mod folder overlay and listings on Windows
+- `new-coke/viblivion#148`: [Feature] Loadorder.ini and Archives.ini at startup
+
+## Active-Line Heuristic Hits
+- **`UI_TEX_MIPSKIP_BYPASS`** `src/Oblivion/Misc/Main.cpp:1309` — UI_TEX_MIPSKIP_BYPASS | `if (!_strnicmp(pSlash, "\\menus", 6))`
+- **`PTR_TRUNC_CAST`** `src/Oblivion/Misc/Main.cpp:3784` — PTR_TRUNC_CAST | `g_pkCaptureTarget = new NiTreeCtrl(GetInstance(), (UInt32)(uintptr_t)GetWindow(),`
+- **`FIXED_ARRAY_255_256`** `src/Oblivion/Misc/Main.cpp:1195` — Fixed 255/256-slot array; check mod/slot index bounds. | `char acBuffer[0x100];`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1207` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "%s :: %s", pRef->GetFormEditorID(), apMessage);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1208` — Stream/string write into buffer (acBuffer); verify length clamp. | `strcat(acBuffer, apMessage);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1264` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Failed to initialize renderer.\n%s", Renderer::QReason());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1654` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Walk ");                                            \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1656` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Run ");                                             \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1658` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Sneak ");                                           \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1660` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Swim ");                                            \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1662` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Jump ");                                            \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1664` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Fly ");                                             \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1666` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Fall ");                                            \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1668` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Slide ");                                           \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1670` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "TurnLeft ");                                        \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1672` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "TurnRight ");                                       \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1674` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Forward ");                                         \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1676` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Backward ");                                        \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1678` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Left ");                                            \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1680` — Stream/string write into buffer (string call); verify length clamp. | `strcat(apBuffer, "Right ");                                           \`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1767` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "FPS %d (Type %d)", (SInt32)sFPS, bhkWorld::iUpdateType);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1769` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "FPS %d (%d)", (SInt32)sFPS, (SInt32)(1.0f / bhkWorld::fChaseDelta));`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1973` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Day of the Week %s", apszDays[appCalendar.GetDayOfTheWeek()]);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1975` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Date %d/%d/%d", appCalendar.GetMonth(), (SInt32)appCalendar.GetDay(), appCalendar.GetYear());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1981` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Time %d:%02d:%02d", (SInt32)cHour, (SInt32)cMinute, (SInt32)(SInt8)(SInt32)((dMinutes - cMinute) * 60.0`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:1989` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "GamePlay %d:%02d:%02d.%02d (%0.2f)", (SInt32)cHours, (SInt32)cMinutes, (SInt32)cSecs,`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2005` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "PC Cell %s", tes->GetInterior()->GetFormEditorID());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2007` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "PC Cell %s: %d %d ", pCell->GetFormEditorID(), pCell->GetDataX(), pCell->GetDataY());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2019` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Map Name: %s ", kName.GetLength() ? kName.m_data : "UNKNOWN");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2030` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Heading %0.2f", ((MobileObject*)pRef)->GetHeading() * 57.2957763671875);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2033` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Pos: %.0f %.0f %.0f", kRefPos.x, kRefPos.y, kRefPos.z);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2042` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%s Pos: %.0f %.0f %.0f", pBip->GetName(), kBip.x, kBip.y, kBip.z);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2050` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%s: %.0f %.0f %.0f", pCamera->GetName(), kCamera.x, kCamera.y, kCamera.z);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2056` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Cell %s: %d %d", pRefCell->GetFormEditorID(), pRef->GetParentCell()->GetDataX(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2062` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Level %d", pActor->GetCurrentProccesType());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2067` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Package %s (%s)", pActor->GetCurrentPackageType(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2070` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Package %s", pActor->GetCurrentPackageType());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2073` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Package NONE");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2077` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Procedure Current Pack %s",`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2080` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Procedure Current Pack %s", "None");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2084` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Current Editor Package %s", pEditor->GetFormEditorID());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2089` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Current Editor Package %s", pEditor->GetFormEditorID());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2092` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Current Editor Package NONE");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2095` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Procedure Editor Pack %s",`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2098` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Procedure Editor Pack  %s", "None");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2100` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Actor Health %.02f", pActor->GetActorFloatValue(ActorValue::HEALTH));`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2106` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Heading Target: %s (%08X), (%s)", pActor->GetHeadingTarget()->GetFullName(), uiTarget,`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2110` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Heading Target: (none) (%s)", pActor->GetCurrentAIProcess()->GetCurrentHeadTrackTypeString());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2115` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, " Movement is stopped");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2132` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, " Horse '");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2133` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, pActor->GetHorse()->GetFullName());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2134` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, "' ");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2139` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, " ACTION-> ");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2140` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, g_apszAnimActionNames[pActor->GetAnimAction()]);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2147` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, " HK_STATE-> ");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2148` — Stream/string write into buffer (acText); verify length clamp. | `strcat(acText, apszStates[pController->getState()]);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2153` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "BoneLOD %d of %d", pHigh->GetLastBoneLODIndex(), pHigh->GetBoneLOD()->GetNumberOfBoneLODs());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2155` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "BoneLOD NONE");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2168` — Stream/string write into buffer (acText); verify length clamp. | `strcpy(acText, "Inventory PC");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2173` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%s Person", iPasses == 2 ? "1st" : "3rd");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2186` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%s -> %s/%s/%s, Count: %d", animGroupSectionNames[i],`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2220` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "time %.2f move %.1f attack %.1f speed %d/%d delta %.1f", fTime, fMove, fAttack,`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2237` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "'%s' time -INF/%.2f state %s/%s ease %.2f", pcName, GetDuration(pSequence),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2242` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "'%s' time %.2f/%.2f state %s/%s ease %.2f", pcName,`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2278` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "'%s' time -INF/%.2f state %s/%s", pSequence->GetName(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2282` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "'%s' time %.2f/%.2f state %s/%s", pSequence->GetName(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2341` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Geometry %d (%d)", uiGeometry, uiGeometryPasses);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2344` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Tri %d  : %.2f", uiTris, fRatio);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2347` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Pass %d  : %.2f", uiPasses, fRatio);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2349` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "TriPasses %d", uiTriPasses);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2352` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "QueueMem %.2f kb", fQueue);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2356` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "TextureMem S %.2f + R %.2f = T %.2f Mb", fSource, fRendered, fSource + fRendered);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2358` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Occlusion Geom: %d , %d tri , %d wait loops", uiOcclusionGeometry, uiOcclusionTris,`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2361` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Sun Occlusion Wait Frames: %d", uiSunWaitFrames);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2365` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Sun Occlusion Pixels: %d", pAccumulator->uiSunPixelCount);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2368` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Bound Volume Occlusion Wait Loops: %d", uiBoundLoops);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2372` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Bound Volume Occlusion Pixels: %d", pAccumulator->GetBoundVolumePixelCount(Main::pDebugTextReference->G`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2376` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Active Lights: %d / %d", (UInt16)BSShaderManager::GetShadowSceneNode(0)->GetActiveLightCount(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2379` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Grass : %i g, %i i", g_uiGrassGeometryCount, g_iShaderVertexUsed);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/Misc/Main.cpp:2381` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "DistantLOD : %i g, %i i", g_uiDistantLODGeometryCount, g_iDistantLODVertexUsed);`
+- *(+69 more hits in `stage0_bundle.json`)*
+

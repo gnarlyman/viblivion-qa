@@ -1,0 +1,120 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-extradata-01",
+      "merged_leads": [
+        "AU-1C-1b-L02"
+      ],
+      "rule": "PB-003",
+      "primary_location": "src/TESShared/ExtraDataList.cpp:5955-5965",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "HIGH",
+      "classification": {
+        "domain": "Game Issue",
+        "subcategory": "Vanilla byte-matching decompilation discrepancy / SaveLoad raw FormID-in-pointer cleanup omission"
+      },
+      "phase_a_defense_counsel": {
+        "hypotheses_tested": [
+          "H1: LoadNumericID remaps unloaded .esp FormIDs to 0 during LoadGame, and SetPoison(nullptr) might skip attaching ExtraPoison or remove it.",
+          "H2: Downstream ExtraPoison consumers (SaveGame, UI hover, combat hit) null-check ppoison->pPoison before dereferencing.",
+          "H3: EXTRA_POISON only lives on InventoryChanges item lists where InitLoadGame(CHANGE_REFR_ALL_EXTRA) might not run."
+        ],
+        "why_defenses_fail": [
+          "H1 fails: ExtraDataList::SetPoison (ExtraDataList.cpp:5051-5058) unconditionally executes AddExtra(new ExtraPoison(apPoison)) even when apPoison == nullptr; when a mod is disabled (LoadNumericID -> 0) it attaches ExtraPoison(nullptr), and when a record is deleted or changed from ALCH in a still-enabled .esp (LoadNumericID -> non-zero FormID like 0x01000800), pPoison retains the non-null raw integer cast to AlchemyItem*.",
+          "H2 fails: ExtraDataList::SaveGame (ExtraDataList.cpp:1046-1054) unconditionally executes TESForm* pform = (TESForm*)ppoison->pPoison; UInt32 ipoisonID = pform->GetFormID(); with zero null check, faulting at 0x0 in the disabled-.esp case, while a non-zero orphaned FormID (0x01000800) bypasses even non-null checks in MagicPopupMenu.cpp:601,615, Actor.cpp:2430, ArrowProjectile.cpp:1591, ExtraDataList.cpp:1362,1751, and SaveGame:1048.",
+          "H3 fails: Both world weapon refs and InventoryChanges item ExtraDataLists run InitLoadGame with CHANGE_REFR_ALL_EXTRA (and any path skipping CHANGE_REFR_ALL_EXTRA would leave the unswizzled integer in pPoison anyway). Contrast sibling EXTRA_REFERENCEPOINTER five lines earlier (ExtraDataList.cpp:5948-5949), which explicitly calls if (!prefptr->pRef) RemoveReferencePointer(); whereas EXTRA_POISON (5956-5961) omits else RemovePoison();."
+        ]
+      },
+      "phase_b_verdict_proof": {
+        "root_cause": "ExtraDataList::LoadGame (ExtraDataList.cpp:4535-4542) smuggles the loaded 32-bit numeric FormID into ExtraPoison::pPoison via SetPoison((AlchemyItem*)(uintptr_t)ipoisonID). In ExtraDataList::InitLoadGame (ExtraDataList.cpp:5955-5961), GetFormByNumericID(formID) + dynamic_cast<AlchemyItem*> resolves ppoison, but only executes if (ppoison) SetPoison(ppoison); with no else RemovePoison();. When resolution yields nullptr (unloaded plugin remapped to 0, or deleted/type-changed record in an active plugin leaving non-zero raw formID in pPoison), a corrupt ExtraPoison node survives on the ExtraDataList with pPoison == nullptr or pPoison == (AlchemyItem*)(uintptr_t)formID.",
+        "witness_trace": [
+          "T0: ExtraDataList::LoadGame (ExtraDataList.cpp:4535-4542) reads poison numeric ID via LoadNumericID(&ipoisonID, 4) and calls SetPoison((AlchemyItem*)(uintptr_t)ipoisonID), creating ExtraPoison with pPoison = 0x0 (disabled .esp) or 0x01000800 (deleted/non-ALCH record in active .esp).",
+          "T1: ExtraDataList::InitLoadGame (ExtraDataList.cpp:5955-5961) evaluates dynamic_cast<AlchemyItem*>(TESForm::GetFormByNumericID(formID)) -> nullptr.",
+          "T2: Branch if (ppoison) SetPoison(ppoison); is not taken and no RemovePoison() runs, leaving EXTRA_POISON attached with pPoison == nullptr or raw integer 0x01000800.",
+          "T3: Player saves game (or hovers/attacks in the non-zero deleted-record case).",
+          "T4: ExtraDataList::SaveGame (ExtraDataList.cpp:1048) executes pform->GetFormID() on nullptr or 0x01000800 -> deterministic 0xC0000005 Access Violation."
+        ],
+        "standalone_repro": "Launch Oblivion64.exe with a plugin defining a custom poison (ALCH), apply that poison to any weapon, save, exit, disable the plugin, reload the save in Oblivion64.exe, and save the game -> immediate 0xC0000005 AV at ExtraDataList.cpp:1048 (or delete the ALCH record from the active plugin and reload -> 0xC0000005 AV at raw FormID address on weapon hover, attack, or save).",
+        "recommended_fix": "In ExtraDataList::InitLoadGame (ExtraDataList.cpp:5960), add else RemovePoison(); when ppoison is nullptr (and optionally guard ExtraDataList::SaveGame against null ppoison->pPoison)."
+      }
+    },
+    {
+      "packet_id": "PKT-extradata-02",
+      "merged_leads": [
+        "AU-1C-1b-L03"
+      ],
+      "rule": "PB-001",
+      "primary_location": "src/TESShared/ExtraDataList.cpp:1302-1305",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "CRITICAL",
+      "classification": {
+        "domain": "Game Issue",
+        "subcategory": "Vanilla byte-matching decompilation discrepancy / Raw owning pointer aliasing (UAF & double-free)"
+      },
+      "phase_a_defense_counsel": {
+        "hypotheses_tested": [
+          "H1: ScriptLocals* might be reference-counted or non-owning inside ExtraScript.",
+          "H2: All callers of CopyList / AddExtraCopy might strip EXTRA_SCRIPT or call ClearScriptLocals() before destruction, rendering the shallow copy dormant.",
+          "H3: Scripted items in inventory never reach stack-split CopyList with non-null pScriptVars."
+        ],
+        "why_defenses_fail": [
+          "H1 fails: ExtraScript::~ExtraScript() (ExtraDataObjects.cpp:722-726) unconditionally executes delete pScriptVars; this->pScriptVars = 0;, proving exclusive single-owner destructor semantics.",
+          "H2 fails: While BoundItemEffect.cpp:87,98,442,488 and InventoryChanges.cpp:1980-1986,2033-2039 explicitly strip/clear EXTRA_SCRIPT (confirming pScriptVars cannot be shared), multiple live callers invoke CopyList without stripping EXTRA_SCRIPT: InventoryChanges.cpp:6014-6025 (equipping from count > 1 stack), RepairMenu.cpp:600, RechargeMenu.cpp:338, TESObjectCELL.cpp:5237, TESObjectREFR.cpp:940,5139, and built-in OBSE/InventoryReference.cpp:213-216 (which calls xList->CopyList(m_data.xData) and m_backupList->CopyList(m_data.xData) even at count == 1, creating 3 ExtraScript owners of the same ScriptLocals*).",
+          "H3 fails: Adding count >= 2 of any equippable TESScriptableForm whose script declares local variables creates a single ExtraDataList with ExtraCount(2) and allocated ScriptLocals* pScriptVars; equipping 1 item splits the stack at InventoryChanges.cpp:6014-6025 via pSplit->CopyList(pExtraList), aliasing pScriptVars across both lists."
+        ]
+      },
+      "phase_b_verdict_proof": {
+        "root_cause": "ExtraScript::~ExtraScript (ExtraDataObjects.cpp:722-726) uniquely owns and deletes ScriptLocals* pScriptVars, but ExtraDataList::AddExtraCopy (ExtraDataList.cpp:1302-1305) copies EXTRA_SCRIPT by calling SetScriptLocals(((ExtraScript*)apCopy)->pScriptVars), aliasing the raw owning ScriptLocals* across distinct ExtraDataList instances instead of deep-cloning ScriptLocals. Destroying either ExtraDataList frees pScriptVars, leaving every surviving alias with a dangling ScriptLocals* (UAF on script tick / GetSaveSize / SaveGame, followed by heap double-free when the surviving list is destroyed).",
+        "witness_trace": [
+          "T0: An item ExtraDataList holds ExtraScript with non-null owning heap pointer pScriptVars = P (e.g., count >= 2 stack of a scripted equippable item with script locals, or count == 1 accessed via OBSE InventoryReference).",
+          "T1: InventoryChanges.cpp:6014-6025 (or OBSE/InventoryReference.cpp:213-216 / RepairMenu.cpp:600 / RechargeMenu.cpp:338 / TESObjectREFR.cpp:940,5139) calls CopyList -> AddExtraCopy (ExtraDataList.cpp:1302-1305) -> SetScriptLocals(P), creating multiple ExtraScript instances owning P.",
+          "T2: One ExtraDataList is destroyed (e.g., unequip merge, drop/remove, or temporary InventoryReference teardown), running ExtraScript::~ExtraScript -> delete P.",
+          "T3: Surviving ExtraDataList retains dangling pScriptVars == P; next inventory script tick or ExtraDataList::GetSaveSize:581 reads freed memory P, and destroying the surviving list executes delete P a second time (double-free).",
+          "T4: Under --guard-heap 1 (page heap), the first freed read/write or second delete faults immediately with 0xC0000005 AV (under --guard-heap 2, pure freed reads do not fault, while double-free/canary checks log allocation/free stacks in GuardHeap.log)."
+        ],
+        "standalone_repro": "Launch Oblivion64.exe --guard-heap 1, start or load any save, add a stack of 2 of any equippable scripted item whose script has local variables (console: player.additem <scripted_equippable_id> 2), equip the item in inventory (triggers InventoryChanges.cpp:6014-6025 CopyList split), then unequip or remove 1 copy -> immediate 0xC0000005 page-heap AV on the next frame/save/removal (or run any OBSE script creating an InventoryReference on a count == 1 scripted item with locals).",
+        "recommended_fix": "In ExtraDataList::AddExtraCopy (ExtraDataList.cpp:1302-1305), deep-copy/clone ScriptLocals when apCopy->pScriptVars is non-null (allocating an independent ScriptLocals copy with duplicated variable entries/values) instead of copying the raw ScriptLocals* pointer."
+      }
+    },
+    {
+      "packet_id": "PKT-extradata-03",
+      "merged_leads": [
+        "AU-1C-1b-L10"
+      ],
+      "rule": "PB-004",
+      "primary_location": "src/TESShared/ExtraDataList.cpp:485-491,675-717",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "severity": "CRITICAL",
+      "classification": {
+        "domain": "Game Issue",
+        "subcategory": "Vanilla byte-matching decompilation discrepancy / 16-bit UInt16 GetSaveSize integer overflow -> heap buffer overflow"
+      },
+      "phase_a_defense_counsel": {
+        "hypotheses_tested": [
+          "H1: TESSaveLoadGame::CreateBuffer(isize) or SaveData might dynamically reallocate m_pBuffer or clamp writes to buffer + isize so no heap overflow can occur.",
+          "H2: No single TESObjectREFR / Actor / PlayerCharacter change record can legitimately reach >= 65,536 bytes of serialized inventory + extra data.",
+          "H3: Post-hoc Assert('SaveGame() call did not properly fill buffer.') prevents memory corruption."
+        ],
+        "why_defenses_fail": [
+          "H1 fails: TESSaveLoadGame.cpp:1022-1029 stores UInt8* buffer = (UInt8*)CreateBuffer(isize) in a local pointer before pform->SaveGame(), then compares if (buffer + isize != m_pBuffer), writes SaveBuffer(pNewFile, buffer, isize), and calls DestroyBuffer(buffer). Local buffer remaining valid across SaveGame() and matching buffer + isize == m_pBuffer in the non-overflow case proves m_pBuffer is an unguarded sequential write cursor over a fixed allocation of size isize with neither bounds clamping nor realloc.",
+          "H2 fails: TESObjectREFR::GetSaveSize (TESObjectREFR.cpp:4580-4599) sums pinventory->GetSaveSize() + m_Extra.GetSaveSize() into UInt16 isize. A single player inventory or home storage chest holding ~5,000 damaged equipment items (distinct ExtraHealth nodes at ~14 bytes each) or ~500 unstacked scripted items with ExtraHealth + ScriptLocals (~130+ bytes each), or large EXTRA_SAVEDMOVEMENTDATA buffers, exceeds 65,536 bytes.",
+          "H3 fails: The buffer + isize != m_pBuffer assertion runs at line 1026 AFTER pform->SaveGame(header.iFlags) at line 1025 has already overwritten tens of kilobytes past the end of the wrapped heap allocation (and if true_size % 65536 == 0, isize wraps to 0, skipping if (isize) entirely and silently writing a 0-byte change record that wipes the container/player state on load)."
+        ]
+      },
+      "phase_b_verdict_proof": {
+        "root_cause": "ExtraDataList::GetSaveSize (ExtraDataList.cpp:485-492,675-717), TESObjectREFR::GetSaveSize (TESObjectREFR.cpp:4580-4599), and TESSaveLoadGame.cpp:1018-1020 accumulate serialized form change-record byte counts in 16-bit unsigned integers (UInt16 isize). When true serialized size N >= 65,536 bytes: if N % 65536 != 0, isize wraps to r = N % 65536 (e.g., 65,600 -> 64), CreateBuffer(r) allocates only r bytes on the heap, and SaveInitialData + pform->SaveGame writes all N bytes sequentially through m_pBuffer, causing an (N - r)-byte (multi-64KB) heap buffer overflow; if N % 65536 == 0, isize wraps to 0 and WriteFile writes size 0, silently dropping the entire changed-form payload from the .ess save.",
+        "witness_trace": [
+          "T0: Container, Actor, or PlayerCharacter accumulates N = 65,600 bytes of serialized InventoryChanges + ExtraDataList data.",
+          "T1: TESObjectREFR::GetSaveSize / TESSaveLoadGame.cpp:1018-1019 computes UInt16 isize = 65,600 % 65536 = 64 and writes 2-byte length 64 to the save file.",
+          "T2: TESSaveLoadGame.cpp:1022 allocates UInt8* buffer = (UInt8*)CreateBuffer(64) (64-byte heap block) and sets m_pBuffer = buffer.",
+          "T3: SaveInitialData + pform->SaveGame(header.iFlags) serializes the entire untruncated InventoryChanges/ExtraDataList structure (65,600 bytes) into m_pBuffer, overflowing buffer by 65,536 bytes -> immediate 0xC0000005 write AV at the page boundary under --guard-heap 1, or severe heap corruption / crash on DestroyBuffer."
+        ],
+        "standalone_repro": "Launch Oblivion64.exe --guard-heap 1, load any save or start a new game, populate a single container or player inventory with >= 65,536 bytes of unstacked item change data (e.g., ~5,000 items with distinct ExtraHealth values or ~500 unstacked scripted items with ExtraHealth + ScriptLocals), and save the game -> deterministic 0xC0000005 page-heap write AV inside pform->SaveGame() past the truncated CreateBuffer(isize) allocation.",
+        "recommended_fix": "Compute GetSaveSize / buffer allocation sizes in UInt32 (or size_t) across TESForm/TESObjectREFR/InventoryChanges/ExtraDataList/TESSaveLoadGame so CreateBuffer always allocates the true untruncated byte count (and bounds-check m_pBuffer writes; for .ess serialization when true size > 0xFFFF, either abort/warn cleanly without corrupting heap or support an extended 32-bit size encoding)."
+      }
+    }
+  ]
+}

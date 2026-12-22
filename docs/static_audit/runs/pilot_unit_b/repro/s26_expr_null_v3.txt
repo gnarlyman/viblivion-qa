@@ -1,0 +1,13 @@
+@repro S-26 v3 ExpressionEvaluator::Evaluate NULL deref via GetArrayVariable "tauntCount" CharacterGen
+; In weye.ess, CharacterGen.tauntCount == 3 (non-zero, not in g_ArrayMap).
+; ExpressionEvaluator::Evaluate (ExpressionEvaluator.cpp:794) logs Error() and breaks with curToken == NULL,
+; then dereferences curToken->Type() at :812 -> 0xC0000005.
+@fps 60
+@keep
+@wait 0.5s
+@echo Testing S-26 v3: eval GetArrayVariable "tauntCount" CharacterGen (tauntCount == 3)
+eval GetArrayVariable "tauntCount" CharacterGen
+@wait 0.5s
+Print (GetArrayVariable "tauntCount" CharacterGen)
+@wait 1s
+@echo Done: S-26 v3 did not crash.

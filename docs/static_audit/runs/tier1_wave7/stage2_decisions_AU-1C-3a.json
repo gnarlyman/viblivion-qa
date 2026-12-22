@@ -1,0 +1,101 @@
+{
+  "slice_id": "AU-1C-3a",
+  "audit_unit_id": "AU-1C-3-1",
+  "killed_leads": [
+    {
+      "lead_id": "L-w7-1c3a-07",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "TESShared/BSSimpleList.inl:39-43: template <class T> inline void BSSimpleList<T>::AddHead(T item) { if (!item) return; ... }. No specialization exists for BSSimpleList<TESTopic*>. Thus PlayerCharacter::LoadGame (PlayerCharacter.cpp:3274) silently skips nullptr when GetFormByNumericID returns 0 for removed plugins, and SaveGame:2586 never sees a null m_item."
+    },
+    {
+      "lead_id": "L-w7-1c3a-10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "Sole caller Actor.cpp:15063 is guarded at Actor.cpp:15030-15032 by ItemChange* parrowItem = pCurrentProcess->GetCurrentAmmo(true); if (parrowItem && pweapon && !parrowItem->pContainerObj->GetQuestObject()). Intervening ArrowProjectile::ArrowProjectile (ArrowProjectile.cpp:1566-1650) and AddReference do not modify pCurrentProcess->pAmmo. MiddleHighProcess::GetCurrentAmmo(true) (MiddleHighProcess.cpp:416-426) requires pAmmo->GetWorn(0), and ItemChange::GetWorn(bool) (InventoryChanges.cpp:1549-1565) returns false unless pExtraObjectList != nullptr && pExtraObjectList->GetItem() != nullptr."
+    },
+    {
+      "lead_id": "L-w7-1c3a-11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "PlayerCharacter::Update:4926 calls RefreshActivateREFR() on the same frame against live 3D; TESObjectREFR::Disable (TESObjectREFR.cpp:6088-6092) calls Set3D(0) when nulling pCurrentProcess and Enable (TESObjectREFR.cpp:7862-7877) allocates LowProcess/HighProcess before queuing 3D. Mounted horses cannot lack 3D/process in Update because Creature::Set3D(0) (Creature.cpp:128-134) and Creature::~Creature (Creature.cpp:111-125) dismount the rider (note separate ripple in TESObjectREFR::Disable -> Creature::Set3D -> GetOffHorseQuick). Update ticks only while the player is in a loaded cell with an active CharController."
+    },
+    {
+      "lead_id": "L-w7-1c3a-13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "PlayerCharacter::PickUpObject:1995 checks if (pCurrentProcess->GetCurrentAmmo(1)), which via MiddleHighProcess::GetCurrentAmmo(true) -> ItemChange::GetWorn(0) (InventoryChanges.cpp:1549-1565) guarantees non-null pExtraObjectList->m_item and non-null InventoryChanges (EXTRA_CONTAINER_CHANGES holds worn ammo). Static pContainerOwner (PlayerCharacter.cpp:1943) is overwritten at :1977 immediately before its sole read at :1980-1981. All callers of PickUpObject (TESObject.cpp:148 -> TESObjectREFR.cpp:7833-7838, BookMenu.cpp:73 -> Close:137-149, TESDataHandler.cpp:4347) never dereference apobjREFR after return (dangling pGrabbedObject across delete apobjREFR at :2025 is covered by PKT-w71c3a-01)."
+    },
+    {
+      "lead_id": "L-w7-1c3a-14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "TESShared/MessageHandler.cpp:284-293: MessageHandler::Error() immediately calls ExitProcess(0). Thus null p1stPersonCamera or null p1stPersonArt in PlayerCharacter::Load3D (PlayerCharacter.cpp:2228-2231) terminates before reaching :2235 or :2241. GetHavokWorld(pcon) (PlayerCharacter.cpp:2203-2209) has a latent null deref when hkObject is null, but its sole caller Load3D:2285 runs immediately after InitHavok() (:2281)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w71c3a-01",
+    "PKT-w71c3a-02",
+    "PKT-w71c3a-03",
+    "PKT-w71c3a-04",
+    "PKT-w71c3a-05",
+    "PKT-w71c3a-06",
+    "PKT-w71c3a-07",
+    "PKT-w71c3a-08",
+    "PKT-w71c3a-09",
+    "PKT-w71c3a-10"
+  ],
+  "ripple_checks": [
+    {
+      "ripple_id": "RIP-017",
+      "status": "COVERED_BY_PKT",
+      "ref": "PKT-w71c3a-01"
+    },
+    {
+      "ripple_id": "RIP-149",
+      "status": "COVERED_BY_PKT",
+      "ref": "PKT-w71c3a-05"
+    }
+  ],
+  "new_ripples": [
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/TESShared/TESObjectREFR.cpp:6088-6092 (TESObjectREFR::Disable)",
+      "reason": "Deletes pCurrentProcess (sets nullptr) on a mounted horse before calling virtual Set3D(0) -> Creature::Set3D (Creature.cpp:131) -> GetRider()->GetOffHorseQuick() -> Actor.cpp:8949 phorse->GetCharController() null-derefs pCurrentProcess.",
+      "parent_pkt": "PKT-w71c3a-02"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/TESShared/TESActorBase.cpp:314 & src/TESShared/TESClass.cpp:305",
+      "reason": "Sibling LoadGame full-name deserializers passing save-loaded buffers directly to SetFullName without forced NUL termination; check UInt8 length wrap and uninitialized stack buffer read.",
+      "parent_pkt": "PKT-w71c3a-06"
+    },
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/Interface/Menus/QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513 & HighProcess.cpp:9148",
+      "reason": "Unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences on effectless/disabled spells (plus unbounded sprintf into picon in QuickKeysMenu.cpp:807).",
+      "parent_pkt": "PKT-w71c3a-08"
+    },
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/PlayerCharacter.cpp:6130-6131 (PlayerCharacter::SaveInitialState)",
+      "reason": "Calls CreateBuffer(isize + 4) from 16-bit PlayerCharacter::GetSaveSize (tracks RIP-127 for AU-1C-3b).",
+      "parent_pkt": "PKT-w71c3a-04"
+    }
+  ]
+}

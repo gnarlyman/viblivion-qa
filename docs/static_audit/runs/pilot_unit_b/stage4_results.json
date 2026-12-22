@@ -1,0 +1,162 @@
+{
+  "build_under_test": {
+    "build_id": 355,
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "E:\\ViblivionQA\\builds\\static-audit-81c0ecd\\Oblivion64.exe"
+  },
+  "results": [
+    {
+      "s_id": "S-23",
+      "audit_unit": "AU-1D-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-169",
+      "pr_relation": "NONE",
+      "wave": 2,
+      "attempts": 1,
+      "run_id": 13808,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0xC0000409",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.30204.dmp",
+      "symbolized_site": "gs_report.c:220 <- Commands_Script.cpp:206,211 <- ExpressionEvaluator.cpp:749,273 <- Commands_General.cpp:38"
+    },
+    {
+      "s_id": "S-17",
+      "audit_unit": "AU-1D-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-170",
+      "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+      "wave": 3,
+      "attempts": 1,
+      "run_id": 13813,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "timeout (hang at frame 182)",
+      "frames_run": 182,
+      "wall_seconds": 46.2,
+      "notes": "Hung solid at 0.0 FPS (13.3s..40.5s) right after `load s17_glob` quest checks inside Core_LoadCallback -> ReadGlobals (~3.82B iterations on UInt32 dataLen underflow). Same base weye.ess loaded in 0.301 s at startup."
+    },
+    {
+      "s_id": "S-18",
+      "audit_unit": "AU-1D-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-171",
+      "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+      "wave": 3,
+      "attempts": 2,
+      "run_id": 13814,
+      "corroborating_run_id": 13820,
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "timeout (hang at frame 181)",
+      "frames_run": 181,
+      "wall_seconds": 63.87,
+      "notes": "Instant solid hang at frame 181 under --guard-heap 1 (0 lines logged after `> load s18_arvr`, inside Core_PreloadCallback -> ArrayVarMap::Load). Corroborated under --guard-heap 0 (vib_run_13820): RHI.log private commit jumped 691 MB -> 3,972 MB (+3,281 MB, ~51.3 B/node for 67,108,864 std::set<UInt32> nodes) and stalled frame 182 for ~7 s (baseline weye.ess peak in vib_run_13810: 696 MB)."
+    },
+    {
+      "s_id": "S-26",
+      "audit_unit": "AU-1D-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-172",
+      "pr_relation": "NONE",
+      "wave": 3,
+      "attempts": 3,
+      "run_id": 13819,
+      "prior_run_ids": [
+        13811,
+        13816
+      ],
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0xC0000005",
+      "frames_run": 182,
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.30212.dmp",
+      "symbolized_site": "rva+0x49e6ed [ExpressionEvaluator.cpp:812] (null read 0x8) <- ExpressionEvaluator.cpp:273 <- Commands_General.cpp:38",
+      "notes": "Triggered by 1-line console `eval GetArrayVariable \"tauntCount\" CharacterGen` (`CharacterGen.tauntCount == 3` in weye.ess, not in g_ArrayMap)."
+    },
+    {
+      "s_id": "S-22",
+      "audit_unit": "AU-1D-1",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "wave": 3,
+      "attempts": 5,
+      "run_ids": [
+        13810,
+        13815,
+        13818,
+        13821,
+        13824
+      ],
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0",
+      "notes": "v1 (21-arg sv_Construct) overwrote unused m_params; v2 (23-arg RunScriptLine/SetMenuFloatValue) overwrote m_baseOffset; v3 (0000000A) and v4 (PlayerFaction) failed faction lookup; v5 (vib_run_13824, valid faction FormIDs 0002228F / 00022296) compiled and executed both 24-arg SetNthFactionRankNameEX calls cleanly with exit 0. Leaving OPEN_REPRO_DEFERRED."
+    },
+    {
+      "s_id": "S-24",
+      "audit_unit": "AU-1D-1",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "wave": 3,
+      "attempts": 3,
+      "run_ids": [
+        13812,
+        13817,
+        13822
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0",
+      "notes": "3-attempt cap reached under --guard-heap 1. v3 confirmed GetItemCount 0000000F == 10 and GetDisabled == 1, but `Print (ar_Size (GetInvRefsForItem 0000000F))` and `Print (DeleteReference)` emitted no output. Needs minimal .esp OBSE script proving Path A (r1.RemoveMeIR; r2.RemoveMeIR) or Path B with confirmed DeleteReference == 1."
+    },
+    {
+      "s_id": "S-16",
+      "audit_unit": "AU-1D-1",
+      "status": "QUEUED_NEEDS_OBSE_DLL",
+      "promoted_to": null,
+      "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+      "notes": "Requires a minimal callback-free x64 OBSE plugin DLL (baseOpcode 0x2000) + paired .ess/.obse."
+    },
+    {
+      "s_id": "S-25",
+      "audit_unit": "AU-1D-1",
+      "status": "QUEUED_NEEDS_OBSE_DLL",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "notes": "Requires a minimal x64 OBSE plugin or startup event firing while g_mainThreadID == 0 / off-thread."
+    },
+    {
+      "s_id": "S-19",
+      "audit_unit": "AU-1D-1",
+      "status": "SKIPPED_COVERED_BY_OPEN_PR",
+      "promoted_to": null,
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)"
+    },
+    {
+      "s_id": "S-20",
+      "audit_unit": "AU-1D-1",
+      "status": "SKIPPED_COVERED_BY_OPEN_PR",
+      "promoted_to": null,
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)"
+    },
+    {
+      "s_id": "S-21",
+      "audit_unit": "AU-1D-1",
+      "status": "SKIPPED_COVERED_BY_OPEN_PR",
+      "promoted_to": null,
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)"
+    }
+  ],
+  "summary": {
+    "confirmed_promoted": 4,
+    "refuted": 0,
+    "decisive_precision": "4 / 4 (100.0%)",
+    "open_repro_deferred": 2,
+    "queued_needs_obse_dll": 2,
+    "skipped_covered_by_open_pr": 3
+  }
+}

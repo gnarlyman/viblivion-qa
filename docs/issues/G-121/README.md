@@ -5,7 +5,7 @@
 | **ID** | `G-121` |
 | **Domain** | Game Issue / Vulkan RHI & macOS MoltenVK Pipeline Compilation (`PrepareDraw` / `CreatePipeline` / `VkPrewarm`) |
 | **Category / Title** | First-Sight Uncached `(Shader + RenderState)` `VkPipeline` Creation Blocks the RHI Worker (`~396–400 ms` on macOS / MoltenVK -> Apple Metal Compiler) and Stalls Gameplay in `Present` |
-| **Status** | **OPEN — confirmed on macOS (`origin/main`, watchdog + `RHI.log` `1` pipeline = `~396 ms`); NOT fixed by [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113) (`45bbd7e0`, which worsens cold-cache misses); #113's added variant stalls moved off-thread on fork `codex/combined-pr113-pr115` `10386f2` (G-119), base stall remains** |
+| **Status** | **Open** after [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). First-use pipeline creation can block the render worker on macOS. The earlier variant fix did not establish a fix for the underlying MoltenVK stall. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 | **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113), [`G-119`](../G-119/README.md) |
 

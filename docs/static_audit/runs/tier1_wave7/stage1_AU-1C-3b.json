@@ -1,0 +1,285 @@
+{
+  "slice_id": "AU-1C-3b",
+  "audit_unit_id": "AU-1C-3-1",
+  "leads": [
+    {
+      "lead_id": "L-w7-1c3b-01",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "8695-8741",
+      "symbol": "PlayerCharacter::UpdateChaseCamera",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+      "ripple_ref": null,
+      "summary": "Global raw Actor* pHorseAlpha (PlayerCharacter.h:1937, PlayerCharacter.cpp:2155) is assigned at lines 8704/8722 when camera fades a mounted horse and dereferenced at line 8736 (pHorseAlpha->UpdateAlpha()) while !phorse && pHorseAlpha until fHorseAlpha reaches 1.0f; it is never scrubbed in ~TESObjectREFR, Disable, Actor::Kill, or PlayerCharacter::Revert (1790-1855), allowing deterministic UAF after dismounting a 0xFFxxxxxx/temp horse mid-fade followed by disable/delete/pcb/load.",
+      "drill_down_questions": [
+        "Can a 0xFFxxxxxx summoned/PlaceAtMe horse trigger pHorseAlpha assignment and survive into the dismounted fade-in window before Disable/MarkForDelete/pcb/load?",
+        "Does PR #115 / gnarlyman/viblivion#16 alter fChaseStepDt in a way that extends or freezes the pHorseAlpha != null window while paused or in menus?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-02",
+      "file": "src/Oblivion/AI/PlayerCharacter.h",
+      "lines": "1500-1500",
+      "symbol": "PlayerCharacter::pGrabbedObject",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-017",
+      "summary": "Raw TESObjectREFR* pGrabbedObject (used in CreateMouseSpring:9122,9241-9282 and UpdateMouseSpring:10388-10456) is never scrubbed in ~TESObjectREFR (TESObjectREFR.cpp:3195-3240) or Disable (TESObjectREFR.cpp:6005-6028). Deleting/disabling/evicting a held or GRAB_INVENTORY_DROP target leaves a dangling pointer; additionally CreateMouseSpring:9113 dereferences apObject->IsActor() before the !apObject null check at 9115.",
+      "drill_down_questions": [
+        "Which callers invoke CreateMouseSpring (including LoadGame line 4092/4318 and TelekinesisEffect) when pGrabbedObject was disabled/deleted/evicted?",
+        "Can DestroyMouseSpring be skipped when a grabbed ref is removed via script Disable/SetDelete(true) or cell unload?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-03",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "6031-6046",
+      "symbol": "PlayerCharacter::SaveInitialState",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-127",
+      "summary": "SaveInitialState computes UInt16 isize = GetSaveSize(iflags) and passes isize + 4 to TESSaveLoadGame::CreateBuffer(), inheriting S-59's 64 KB UInt16 wraparound ceiling (isize wraps at >= 65536 and isize + 4 overflows/undersizes the non-reallocating slab), causing SaveGame(iflags) to write past the allocated buffer into adjacent heap memory.",
+      "drill_down_questions": [
+        "When is SaveInitialState invoked (new game/chargen/showracemenu/quest) and what is the maximum reachable player GetSaveSize(iflags) under heavy mods?",
+        "Does RestoreInitialState assume the wrapped buffer header/size matches SaveGame output?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-04",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "7657-7758",
+      "symbol": "PlayerCharacter::GoToExteriorJailMarker",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-189",
+      "summary": "Lines 7752 and 7754 call sprintf(pstring, \"%s %s %s %s by %d.\\n\", pstring, ...) with overlapping source and destination buffer char pstring[2000] inside a loop over all 21 skills\u2014undefined behavior in MSVC UCRT that corrupts, truncates, or overflows the stack buffer with long localized GMSTs or skill names. Also calls pPrisonMarker->GetTeleport()->GetLinkedDoor()->GetTeleport() unchecked (7722) and pjailworld->LoadCell unchecked when pjailcell was already non-null and !ptel->GetTeleportCell() (7730).",
+      "drill_down_questions": [
+        "How does MSVC UCRT vsprintf handle overlapping src==dst pstring on Windows x64 (silent truncation, corruption, or /GS overrun)?",
+        "Is pjailworld ever null when exiting jail whose marker is in an interior cell or loaded cell while linked door has null teleport cell?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-05",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "6620-6685",
+      "symbol": "PlayerCharacter::PayFine",
+      "rule_id": "PB-009",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-189",
+      "summary": "PayFine:6634 (RemoveStolenItems on PlayerCharacter::pPrisonContainer) and GoToExteriorJailMarker:7701 (RemoveNonStolenItems from pPrisonContainer to pPlayer) are the primary arrest/jail-release entry points driving S-91's freed-node/ItemChange* UAF. Separately, PayFine(false):6625 dereferences pinventory unchecked, and PayFine(true):6665/6676 plus GoToJail:8020 and FindClosestJailData:6558 dereference GetTeleport()/GetLinkedDoor()/pjailworld->LoadCell unchecked.",
+      "drill_down_questions": [
+        "Can PayFine(false) with stolen stacked/quest items or GoToExteriorJailMarker returning confiscated items reliably trigger S-91 under --guard-heap 1?",
+        "Is PlayerCharacter::pPrisonContainer guaranteed valid across FindClosestJailData -> GoToJail -> jail sleep -> GoToExteriorJailMarker if the prison cell is evicted or modified?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-06",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "8919-9055",
+      "symbol": "PlayerCharacter::CloneInventory3D",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Lines 9016-9047 perform unbounded sprintf/strcpy into char defaultAnim[0x104], char searchName[0x104], and FormHeap_Allocate(MAX_PATH) buffers from mod skeleton path TESModel::GetModel(pBase) (plus leaking pPath if !pfound). Also line 8943-8944 dereferences spInventoryPC without null check after pobj ? pobj->IsNode() : 0, and line 9019 returns 0 after allocating pInventoryAnimation = new Animation (leaving it uninitialized while spInventoryPC is non-null).",
+      "drill_down_questions": [
+        "Can a mod race/skeleton with a long model path (> 240 chars) or missing backslash trigger /GS stack smash or leave pInventoryAnimation uninitialized for PlayInventoryAnimations/RecloneInventory3D?",
+        "Does proot->Clone(cloneData) return nullptr on malformed player meshes or mid-showracemenu rebuilds?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-07",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "6454-6506",
+      "symbol": "PlayerCharacter::CheckPoisonWeapon",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Unbounded sprintf overflows char acText[256] (CheckPoisonWeapon:6477) and char acText[260] (PoisonWeapon:6494) using mod weapon/poison FULL names concatenated with sPoisonConfirmMessage/sPoisonBowConfirmMessage/sQuickKeyUsedString. Additionally, raw AlchemyItem* pPendingPoison (PlayerCharacter.h:1585) is held across the async message menu and is never cleared in PlayerCharacter::Revert (1790-1855), risking stale-pointer deref or wrong-form use after LoadGame/deletion.",
+      "drill_down_questions": [
+        "Can a mod weapon or player-brewed custom potion with a > 250-char name trigger 0xC0000409 /GS smash on poison prompt or confirmation?",
+        "If the player triggers LoadGame or drops/deletes the pending potion while the poison confirmation box is open, what happens when PoisonWeapon() runs?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-08",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "10008-10105",
+      "symbol": "PlayerCharacter::ExportProgressData",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "ExportProgressData uses unbounded sprintf into char acPath[0x104] from INI sTrackLevelUpPath (10011) and char acSpell[MAX_PATH] from mod spell FULL names (10094), leaks pFile when !pFile->m_bGood (10014), and dereferences GetRace()/GetClass() unchecked; sibling AddQuestStageItem (10241-10257) similarly uses unbounded sprintf into char picon[0x104]/pfile[0x104] from mod quest ICON paths.",
+      "drill_down_questions": [
+        "Is bTrackLevelUps reachable via Oblivion.ini/console setini to reproduce acPath/acSpell overflow in ExportProgressData?",
+        "Can a mod quest with a >= 254-char ICON string trigger /GS stack smash in AddQuestStageItem (10244/10257)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-09",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "7797-7977",
+      "symbol": "PlayerCharacter::FastTravel",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "FastTravel caches raw Creature* pHorsetoBring = this->pLastRiddenHorse at line 7817, then clears this->pLastRiddenHorse = 0 at line 7830-7831 when the horse is dead/disabled/deleted WITHOUT clearing local pHorsetoBring, and still dereferences pHorsetoBring at lines 7915-7922 after the multi-hour simulation loop (7862-7905) and MoveActorsToReference (7910). Also dereferences GetCharController() (7852/7856), TESForm::GetFormByNumericID(0x3A) (7868), and dynamic_cast<SunDamageEffect*>(pactiveEffect) (7975-7976; mirrored in GoToExteriorJailMarker:7762) unchecked.",
+      "drill_down_questions": [
+        "Can fast traveling after disabling or deleting pLastRiddenHorse (or killing/deleting it during the Update*List travel-time simulation) cause a UAF or corrupt world-space move on pHorsetoBring?",
+        "Can any non-SunDamageEffect ActiveEffect carry effect ID 'GDUS' (e.g. script/mod effect) so dynamic_cast<SunDamageEffect*> returns null and faults at 7976/7762?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-10",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "10510-10695",
+      "symbol": "PlayerCharacter::PositionPlayer",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "PositionPlayer dereferences apCell->GetWorldSpace() at line 10513 before later null checks, unconditionally overwrites apCell = ptargetworld->GetCellFromCellCoord(iparamcellx, iparamcelly) at line 10577 (null-derefing ptargetworld if missing or apCell at apCell->AddReference(this) line 10590 if the cell is not loaded/found), and calls paudio->MediaPause()/Mute()/MediaUnPause()/UnMute() unchecked at lines 10681-10686 in the bLoadingFromMainMenu branch.",
+      "drill_down_questions": [
+        "When transitioning from interior to an exterior cell coordinate where GetCellFromCellCoord returns null (or unattached worldspace), does PositionPlayer crash at 10590?",
+        "Are all callers guaranteed to pass non-null apCell and have non-null appMain->GetAudioManager() when bLoadingFromMainMenu is true (e.g. headless/no-audio device)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-11",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "7046-7073",
+      "symbol": "PlayerCharacter::DestroyMouseSpring",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "DestroyMouseSpring explicitly sets pw = 0 when !pcell (or interior cell has no bhkWorld) and then unconditionally calls pw->MarkForWrite() at line 7063 (and UnMarkForWrite() at 7068); sibling UpdateMouseSpring (10386-10465) dereferences pWorld->PickObject unchecked (10419) and ppickedRef->Get3D()->GetWorldBound() unchecked (10445) when a telekinesis target loses 3D mid-grab.",
+      "drill_down_questions": [
+        "Can DestroyMouseSpring be reached while GetParentCell() is null (e.g. during Revert/PositionPlayer/LoadGame teardown with an active spGrabSpring)?",
+        "Does dropping/picking up/disabling a telekinesis-held object mid-cast hit ppickedRef->Get3D() == nullptr at line 10445?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-12",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "10728-10790",
+      "symbol": "PlayerCharacter::UpdateCamera",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+      "ripple_ref": null,
+      "summary": "UpdateCamera dereferences p1stPersonCamera->GetRotate() at lines 10748 and 10751 before the if (p1stPersonCamera) guard at 10754, and leaves GetAnimation()/pBiped/p3rdPersonCamera/Character::Get3D() unchecked across 10756-10780. In sibling UpdateChaseCamera (8682-8683), pCameraCaster->KeepOutOfCharacter() is called unconditionally despite guarding pCameraCaster for Pick() at 8652.",
+      "drill_down_questions": [
+        "Can UpdateCamera run in 1st person during showracemenu, Load3D rebuild, or coc when p1stPersonCamera, p3rdPersonCamera, or pBiped is temporarily null?",
+        "Can pCameraCaster ever be null when UpdateChaseCamera executes in 3rd person?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-13",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "5949-5973",
+      "symbol": "PlayerCharacter::HavokActivateDroppedReference",
+      "rule_id": "PB-009",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "When removing the head node of DroppedRefList, BSSimpleList::Remove(pref) promotes the second element into the head slot (&DroppedRefList == pPrev) and frees the second node; the subsequent pNode = pPrev->m_pkNext skips the newly promoted element (leaving physics un-activated and flag 0x400000 stuck). Also ~TESObjectREFR only invokes ClearDroppedReference when IsRecentPCDrop() (0x400000) is set, risking stale entries if cleared elsewhere.",
+      "drill_down_questions": [
+        "Does HavokActivateDroppedReference skip alternate dropped items when dropping >= 2 items at once and then exiting the cell/menu?",
+        "Are there any paths that clear flag 0x400000 or destroy a ref in DroppedRefList without calling ClearDroppedReference?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-14",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "6299-6335",
+      "symbol": "PlayerCharacter::LevelUp",
+      "rule_id": "PB-006",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "PlayerCharacter::iSpecializationCount has 3 elements (char iSpecializationCount[3] at PlayerCharacter.h:1533, offset 0x5B8), yet LevelUp's decrement loop wraps with if (aiSpecial > 3) aiSpecial = 0; (lines 6326-6330), causing an out-of-bounds read/write at iSpecializationCount[3] (offset 0x5BB / pad5BB) on every level-up with iLevelUpSkillCount >= 4 and wasting a decrement iteration per cycle.",
+      "drill_down_questions": [
+        "Does MSVC x64 place any real field or adjacent flag at offset 0x5BB (vs padding) in PlayerCharacter, and is iSpecializationCount[3] serialized or read elsewhere?",
+        "Does wasting every 4th decrement skew chargen/level-up specialization tracking?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3b-15",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "8185-8275",
+      "symbol": "PlayerCharacter::AdvanceSkill",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Three reachable null-deref hazards in this slice: AdvanceSkill:8222 calls phudMainMenu->IsLevelUpIconVisible() when phudMainMenu starts null and is only set if phudMainTile exists (plus unbounded sprintf into char pstring[500] at 8233/8244 and unchecked p1stPersonAnimation at 8262); DisplayDebugText:10345 calls pAdvance->ItemsInList() on nullable pPlayer->pAttributeSkillCounts; and RecloneInventory3D:6919 calls pSequence->GetOffset() unchecked (reachable if CloneInventory3D bails early at 9019 or sequence is absent).",
+      "drill_down_questions": [
+        "Can AdvanceSkill be called while HUDMainMenu is absent/closed (e.g. script AdvSkill, book read in menu, chargen) so phudMainMenu is null at line 8222?",
+        "Is pAttributeSkillCounts ever null when running console sdt for the player skill page before the first skill advance?",
+        "Can RecloneInventory3D run when pInventoryAnimation->GetCurrentSequence(AGS_LOWER_BODY) returns null (custom skeleton or failed Idle.KF load)?"
+      ]
+    }
+  ]
+}
