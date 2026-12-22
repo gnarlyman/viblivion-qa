@@ -7,6 +7,7 @@ const CHECK_LABELS = {
   interactive_session: "Interactive Desktop Session",
   sandbox_config_hashes: "Sandbox Templates & Hashes",
   game_data_manifest: "Oblivion Data Archives",
+  game_data_loose: "Oblivion Loose Data Files",
   retail_exe: "Retail Oblivion.exe (1.2.0416)",
   retail_standins: "Retail 32-bit Stand-in DLLs",
   viblivion_repo: "viblivion Source Checkout (Optional)",
