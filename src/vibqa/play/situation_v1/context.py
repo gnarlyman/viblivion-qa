@@ -70,8 +70,10 @@ Preparing a character:
     `brew` makes a whole batch from what you carry. `repair` mends what you wear with your hammers.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
     `name_character {"name"}`, `listen`, `follow {"ref"}`,
-    `inspect {"yaw_deg","pitch_deg"}`. `consult` topics: journal, jobs, opportunities, attributes,
-    alchemy, supplies, trade, curiosity, guide. `survey` finds beds, containers, plants, people and places.
+    `inspect {"yaw_deg","pitch_deg"}`. In `look` and `inspect`, positive yaw turns right and positive pitch
+    looks down. `dz` counts from your feet, not your eyes. `consult` topics: journal, jobs, opportunities,
+    attributes, alchemy, supplies, trade, curiosity, guide. `survey` finds beds, containers, plants, people
+    and places.
 """
 
 # Keys already synthesized into `situation` whose raw Classic prose/dicts are redundant.

@@ -615,3 +615,66 @@ def test_a_known_link_joins_a_platform_to_the_floor_below():
     elsewhere = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0)], adj=[[]])  # another version of the cell: no link
     moved = navgrid._add_known_links(navgrid.NavGrid(pts=[], adj=[], interiors={0x22288: elsewhere}))
     assert len(moved.for_cell(0x22288).pts) == 1
+
+
+@pytest.mark.parametrize("case", [
+    "rejoin", "same_spot", "other_door", "ordinary_gate", "actor", "cell", "aged", "swimming",
+    "no_landing", "empty_route", "still_blocked",
+])
+def test_retry_nearby_load_door_after_a_direct_miss(case):
+    # nat_01_zd m46-48: the path rejoin changed our position but left the same
+    # load door less than 500 units away. A second straight walk hit the same wall.
+    door, other = "0003040A", "0003040B"
+    goal = [0.0, 450.0, 0.0]
+    corner = [210.0, 100.0, 0.0]
+    calls = []
+
+    class Nav:
+        def route(self, a, b, *args, **kw):
+            calls.append(b)
+            return [list(b)] if case == "empty_route" else [corner, [210.0, 420.0, 0.0], list(b)]
+
+    class Blocked(_Room):
+        def step(self, tf, kind):
+            self.seq += 1
+            self.cur = dict(self.cur, frames_run=tf.frames)
+            dx = sum(int(line.split()[2]) for line in tf.lines if line.split()[1] == "mouse_move")
+            self.cur["rot"] = [0.0, self.cur["rot"][1] + dx / P.COUNTS_PER_RAD, 0.0]
+            if case == "rejoin" and calls:
+                assert dx > 0  # turned right to the waypoint
+                self.cur["frames_run"] = skills.MAX_FRAMES
+            self.sent.append(kind)
+            return self.cur
+
+    s = Blocked(Nav(), interior=False)
+    s.new_game = True
+    s.names_index = SimpleNamespace(
+        door_approach={} if case == "no_landing" else {door: goal, other: goal},
+        load_doors=set() if case == "ordinary_gate" else {door, other},
+    )
+    s.cur.update(pos=[0.0, 190.0, 0.0], nearby=[
+        {"ref": "0x" + door, "ft": 35 if case == "actor" else 24, "pos": goal},
+        {"ref": "0x" + other, "ft": 24, "pos": goal},
+    ])
+    assert skills.go_to(s, door)["outcome"] == "stuck"
+    assert not calls  # The ordinary short walk stays direct.
+    s.seq += 30 if case == "aged" else 4
+    if case != "same_spot":
+        s.cur["pos"] = [0.0, 0.0, 0.0]
+    if case == "cell":
+        s.cur["cell_id"] = "0x0000450D"
+    if case == "swimming":
+        s.cur["body"] = {"swimming": 1}
+    result = skills.go_to(s, other if case == "other_door" else door)
+    if case == "same_spot":
+        assert result["outcome"] == "same_blocked_route"
+    if case == "rejoin":
+        assert result["outcome"] == "timeout" and calls == [goal]
+    elif case in ("empty_route", "still_blocked"):
+        assert result["outcome"] == "stuck" and calls == [goal]
+        # This retry was itself blocked. Moving away does not renew the same attempt.
+        s.cur["pos"] = [0.0, 190.0, 0.0]
+        skills.go_to(s, door)
+        assert calls == [goal]
+    else:
+        assert not calls

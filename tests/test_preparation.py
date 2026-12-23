@@ -367,3 +367,35 @@ def test_a_deposit_refused_at_validation_is_an_outcome_once():
     out = preparation.unsafe_deposit(s, {"type": "menu_select", "option": 1})
     assert out["outcome"] == "refused" and out["hint"] == "Keep Club."
     assert s._deposit_refused is None
+
+
+def test_forage_skips_the_last_batch_and_plants_outside_the_sweep(monkeypatch):
+    s = _session(monkeypatch, _report(), progress=SimpleNamespace(plants=["000000E2"]),
+                 gathered_plants={"000000E1"})
+    here = [_plant("000000E1"), _plant("000000E2"), dict(_plant("000000E3"), pos=[0, 0, 2501])]
+    assert preparation._plants(_obs(*here), s) == 0
+    here.append(dict(_plant("000000E4"), pos=[0, 0, 2500]))
+    assert preparation._plants(_obs(*here), s) == 1
+
+
+def test_a_batch_is_found_however_many_pairs_are_carried():
+    # nat_01_zi m18: 201 pairs in the pack, the three that could be brewed came after the first 99 by name,
+    # and it went looking for one more piece of beef.
+    fx = [dict(code="REFA", effect="Restore Fatigue", hostile=False, detrimental=False)]
+    names = [f"A{n:02}" for n in range(20)] + ["Leek", "Rice"]
+    ids = {n: f"{0xA00 + i:08X}" for i, n in enumerate(names)}
+    magic = SimpleNamespace(ingredients={f: (n, fx, []) for n, f in ids.items()}, mortars={"000105E3"},
+                            harvests={})
+    s = SimpleNamespace(goal=GOAL, magic=magic, saved_stats={"skills": {"Alchemy": 22}})
+    pack = {"items_complete": True, "items": [dict(id="000105E3", ft=19, count=1), *(
+        dict(id=f, ft=25, count=6 if n in ("Leek", "Rice") else 1) for n, f in ids.items())]}
+    assert [(n, p["ingredients"]) for n, p in preparation._batches(s, pack)] == [(6, ["Leek", "Rice"])]
+
+
+@pytest.mark.parametrize("mind,rank,kept", [(False, 30, False), (True, 30, True), (False, 20, True)])
+def test_food_is_kept_while_any_brew_counts_toward_intelligence(monkeypatch, mind, rank, kept):
+    fx = [dict(code="REFA", effect="Restore Fatigue", hostile=False, detrimental=False)]
+    s = SimpleNamespace(saved_stats={"skills": {"Alchemy": rank}}, magic=SimpleNamespace(
+        ingredients={"000000A1": ("Leek", fx, []), "000000A2": ("Rice", fx, [])}))
+    monkeypatch.setattr(preparation, "brews_for_mind", lambda session: mind)
+    assert ("Leek" in preparation.useful_ingredients(s)) is kept

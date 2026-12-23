@@ -159,3 +159,97 @@ def test_forecast_preserves_the_open_row_budget_after_two_sleeps(gains, when):
 
 def test_nothing_read_is_unknown():
     assert leveling.plan({}) == {"state": "unknown"} and leveling.forecast({}, {}, None) == {}
+
+
+def test_an_overdue_level_takes_four_points_instead_of_five():
+    # nat_01_za: 19 and 14 gains where ten count, and 90 more blows for the last point of Strength.
+    row = {"Strength": 7, "Willpower": 14, "Endurance": 19}
+    assert leveling.plan(_saved(row, used=7))["need"] == {"Strength": 1}
+    ready = leveling.plan(_saved({**row, "Strength": 8}, used=8))
+    assert not ready["need"] and not ready["hold"] and ready["safe"] == 2
+    done = leveling.plan(_saved({}, {**row, "Strength": 8}, used=10))
+    assert done["bonuses"] == {"Endurance": 5, "Willpower": 5, "Strength": 4}
+    fresh = {"Strength": 7, "Willpower": 10, "Endurance": 10}
+    assert leveling.plan(_saved(fresh, used=7))["need"] == {"Strength": 3}  # nothing is being lost yet
+    assert leveling.plan(_saved({**row, "Endurance": 9, "Willpower": 19}, used=7))["need"]["Endurance"] == 1
+
+
+def _caster(*spells, row=None, used=8):
+    known = {"000000S1": ("Starlight", "Light", "self"),
+             "000000S2": ("Summon Skeleton", "Summon Skeleton", "self"),
+             "000000S3": ("Soothing Touch", "Calm", "touch")}
+    saved = _saved(row or {"Strength": 10, "Willpower": 10, "Endurance": 10}, used=used)
+    saved["custom_class"] = {"major_skills": sorted(MAJORS)}
+    return SimpleNamespace(saved_stats=saved, _unsaved_gains=[], magic=SimpleNamespace(
+        describe=lambda fid: {"name": known[fid][0], "kind": "spell", "effects": [
+            {"effect": known[fid][1], "range": known[fid][2]}]}),
+        cur={"possessions": {"spells": [{"id": s} for s in spells]}})
+
+
+def test_an_unused_major_ends_the_level_when_the_bonuses_are_ready():
+    assert leveling.finisher(_caster("000000S3", "000000S2", "000000S1")) == ("Starlight", "Illusion")
+    assert leveling.finisher(_caster("000000S2")) == ("Summon Skeleton", "Conjuration")
+    assert leveling.finisher(_caster("000000S3")) is None  # it needs someone to touch
+    assert leveling.finishing(_caster()) and not leveling.finishing(_caster(row={"Strength": 9}))
+    s = _caster("000000S1")
+    s._unsaved_gains = ["Illusion", "Illusion"]
+    assert not leveling.finishing(s) and leveling.plan(leveling.current(s))["state"] == "waiting"
+
+
+def test_intelligence_is_the_third_attribute_for_a_caster_until_strength_leads():
+    row = {"Endurance": 4, "Willpower": 10}
+    assert leveling.plan(_saved(row))["raise"] == ["Endurance", "Strength", "Willpower"]
+    caster = {**_saved(row), "caster": True}
+    plan = leveling.plan(caster)
+    assert plan["raise"] == ["Endurance", "Intelligence", "Willpower"]
+    assert plan["need"] == {"Endurance": 6, "Intelligence": 10}
+    strong = {**_saved({**row, "Strength": 5, "Intelligence": 2}), "caster": True}
+    assert "Strength" in leveling.plan(strong)["raise"]
+    done = {**_saved({}, {"Endurance": 10, "Willpower": 10, "Intelligence": 10, "Speed": 20}, used=10)}
+    assert leveling.plan(done)["raise"] == ["Endurance", "Willpower", "Intelligence"]
+
+
+@pytest.mark.parametrize("need,left,yes", [
+    ({"Intelligence": 5}, 5, True), ({"Intelligence": 5}, 1, False), ({"Intelligence": 1}, 1, True),
+    ({"Intelligence": 5, "Endurance": 2}, 2, False), ({"Intelligence": 5, "Endurance": 2}, 3, True),
+    ({"Endurance": 2}, 9, False)])
+def test_casting_leaves_room_for_the_fights_that_are_still_needed(need, left, yes):
+    minors = max(0, sum(need.values()) - left)
+    assert leveling.may_cast({"need": need, "majors_left": left, "minors": minors}) is yes
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_a_caster_never_has_a_poor_level(seed):
+    """Fights for Endurance raise one or both major skills. The rest is cast, brewed and healed."""
+    rng, saved = random.Random(seed), {**_saved(), "caster": True}
+    saved["skills"].update({"Mysticism": 25, "Alchemy": 22})
+    levels = 0
+    for _ in range(4000):
+        plan = leveling.plan(saved)
+        if plan["state"] == "waiting":
+            assert not plan["missed"]
+            assert set(plan["bonuses"].values()) <= {5, 100 - saved["attributes"]["Endurance"]}
+            _, saved = _sleep(saved)
+            saved["caster"], levels = True, levels + 1
+            if levels == 5:
+                break
+            continue
+        need = plan["need"]
+        if not need:
+            skill = "Mysticism"
+        elif "Endurance" in need and plan["safe"] > 0 and rng.random() < 0.6:
+            skill = rng.choice(["Blade", "Heavy Armor"])
+            if rng.random() < 0.4:
+                saved = leveling.add_gain(saved, rng.choice(["Blade", "Heavy Armor"]), MAJORS)
+        elif "Willpower" in need and rng.random() < 0.5:
+            skill = "Restoration"
+        elif "Endurance" in need and rng.random() < 0.5:
+            skill = "Block"
+        elif "Intelligence" in need:
+            skill = "Mysticism" if leveling.may_cast(plan) else "Alchemy"
+        elif "Strength" in need:
+            skill = "Blunt"
+        else:
+            continue
+        saved = leveling.add_gain(saved, skill, MAJORS)
+    assert levels == 5 and saved["attributes"]["Endurance"] == 90

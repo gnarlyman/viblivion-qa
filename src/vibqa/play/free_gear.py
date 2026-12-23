@@ -89,10 +89,16 @@ def offers(session: Any, limit: int | None = 3) -> list[dict[str, Any]]:
     if gear is None or not spots:
         return []
     ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
-    pack, seen = loot._Pack(session), loot.searched(session)
+    pack = loot._Pack(session)
+    # Nor what was tried and not reached: the Bruma hammer lies under a plate and boots, and nat_01_zb was
+    # sent back to it after seven tries (Codex).
+    now, tried = loot._hours(session), loot.unreached(session)
+    seen = {*loot.searched(session), *(r for r, at in tried.items() if now - at < loot.REFILL_HOURS)}
     places: dict[tuple[str, str | None], dict[str, Any]] = {}
+    # Manual pickups are outside loot.searched. Replay only as far as the chosen save (nat_01_g m129).
+    picked = getattr(getattr(session, "progress", None), "picked_loose", ())
     for spot in spots:
-        if spot.ref in seen or not allowed(spot, ranks) or not spot.room:
+        if (spot.ref, spot.base) in picked or spot.ref in seen or not allowed(spot, ranks) or not spot.room:
             continue
         piece = gear.by_id.get(spot.base)
         if piece is None:

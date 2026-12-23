@@ -7,6 +7,7 @@ success is `{"ready": true}`. Numbers come from `readiness`, which reads the gam
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from vibqa.play import belongings, bonuses, leveling, readiness
@@ -14,7 +15,6 @@ from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
 LOOT_REACH = 1500.0
-PLANT_REACH = 2500.0  # gather's own radius
 LOW_SPARE = 40  # carry weight left at which a trip to storage pays
 
 HOW = {
@@ -147,10 +147,13 @@ def _short(name: str, row: dict[str, Any]) -> str:
 
 def _plants(obs: dict[str, Any], session: Any) -> int:
     """Unpicked plants gather would visit. Whether one yields anything is not known."""
+    from vibqa.play.gather import GATHER_RADIUS
+
     tried = set(getattr(getattr(session, "progress", None), "plants", ()) or ())
+    tried.update(getattr(session, "gathered_plants", ()) or ())
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
-    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["dist"] <= PLANT_REACH
-               and r["ref"] not in tried for r in P.nearby_raw(obs))
+    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried
+               and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS for r in P.nearby_raw(obs))
 SPAR_HEALTH = 0.7  # share of full health to start with
 FULL_BATCH, PRACTICE_BATCH, PRACTICE_BELOW = 10, 5, 25
 NEARLY_DEAD = 0.25  # share of full health at which a potion may be drunk outside a duel
@@ -191,7 +194,7 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
         if fid in ingredients:
             held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
     stock = batch_size(session)
-    pairs = belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=99)
+    pairs = belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=10**6)
     made = [(min(held.get(n, 0) for n in p["ingredients"]), p) for p in pairs]
     # Healing first. A plant that will heal at a higher rank is kept for that while anything else will do.
     heals = {name for name, effects, *_ in ingredients.values()
@@ -204,6 +207,13 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     return sorted((m for m in made if m[0] >= stock), key=order)
 
 
+def brews_for_mind(session: Any) -> bool:
+    """Any brew is still practice worth having: Intelligence is one of the level's three attributes, and each
+    Alchemy gain leaves a major gain for Blade or Heavy Armor."""
+    level = leveling.plan(leveling.current(session))
+    return "Intelligence" in ((level.get("open") or level).get("raise") or ())
+
+
 def useful_ingredients(session: Any) -> set[str]:
     """Ingredient names worth carrying: they brew something good with another known one now, or they heal
     from Alchemy 25. Rat meat and the like do neither."""
@@ -211,14 +221,16 @@ def useful_ingredients(session: Any) -> set[str]:
     rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
     slots = min(4, 1 + rank // 25) if type(rank) is int else 1
     cache = session.__dict__.setdefault("_useful_ingredients", {})
-    if (slots, len(ingredients)) not in cache:
+    any_brew = (rank or 0) < 25 or brews_for_mind(session)
+    key = slots, len(ingredients), any_brew
+    if key not in cache:
         pairs = belongings.carried_pairs(ingredients, dict.fromkeys(ingredients, 1), slots, limit=10**6)
-        found = {n for p in pairs for n in p["ingredients"]} if (rank or 0) < 25 else {
+        found = {n for p in pairs for n in p["ingredients"]} if any_brew else {
             n for p in pairs if "Restore Health" in p["effects"] for n in p["ingredients"]}
         found |= {row[0] for row in ingredients.values()
                   if any(e.get("effect") == "Restore Health" for e in row[1][:2])}
-        cache[slots, len(ingredients)] = found
-    return cache[slots, len(ingredients)]
+        cache[key] = found
+    return cache[key]
 
 
 def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -241,10 +253,11 @@ def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:
     known = {f: 0 for f, row in ingredients.items() if row[0] in plants} | counts
     stock = batch_size(session)
     rows = []
-    for pair in belongings.carried_pairs(ingredients, known, min(4, 1 + rank // 25), limit=9999):
+    for pair in belongings.carried_pairs(ingredients, known, min(4, 1 + rank // 25), limit=10**6):
         short = {n: stock - held.get(n, 0) for n in pair["ingredients"] if held.get(n, 0) < stock}
         heals = "Restore Health" in pair["effects"]
-        if short and (heals or rank < 25) and any(held.get(n) for n in pair["ingredients"]):
+        wanted = heals or rank < 25 or brews_for_mind(session)
+        if short and wanted and any(held.get(n) for n in pair["ingredients"]):
             rows.append((sum(short.values()), pair, short))
     rows.sort(key=lambda r: (r[0], r[1]["ingredients"]))
     out = []
@@ -259,11 +272,11 @@ def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for _, row in sorted(out, key=lambda r: r[0])[:2]]
 
 
-def _spar_offer(obs: dict[str, Any], level: dict[str, Any]) -> list[dict[str, Any]]:
+def _spar_offer(session: Any, obs: dict[str, Any], level: dict[str, Any]) -> list[dict[str, Any]]:
     """Beside a live foe only this is offered: train Block on it while it is alone, weak and we are fit."""
     from vibqa.play import chores  # it imports this module
 
-    foe, hp = chores.spar_foe(obs), obs.get("hp")
+    foe, hp = chores.spar_foe(obs) if chores.shield_ready(session) else None, obs.get("hp")
     full = (obs.get("possessions") or {}).get("max_hp")
     if (foe is None or level.get("hold") or "Endurance" not in (level.get("need") or {}) or foe["dist"] > 900
             or not isinstance(hp, (int, float)) or not full or hp < SPAR_HEALTH * full):
@@ -271,6 +284,30 @@ def _spar_offer(obs: dict[str, Any], level: dict[str, Any]) -> list[dict[str, An
     return [{"id": "spar", "action": {"type": "spar", "ref": foe["ref"]}, "helps": ["level"], "seconds": 45,
              "summary": "Train Block on this one weak enemy before you kill it: hold the shield until Block "
                         "rises or you are at half health"}]
+
+
+SHIELD_GOLD, STEEL_LEVEL = 150, 3
+SPELL_GOLD, HEAL_RANK = 380, 25  # Heal Major Wounds cost 311 gold and Protect 68 (nat_01_zd), and its rank
+
+
+def wants_shield(session: Any, needs: dict[str, Any], gold: float | None) -> bool:
+    """Whether to buy a heavy shield now: with none that works, or from level 3, when shops first have Steel
+    ones (VendorArmorHeavyShield 000CBD0C, Codex). Below that a whole Fur Shield will do. An Iron one is good
+    enough to wait for a find."""
+    from vibqa.play import chores
+
+    worn = ((needs.get("gear") or {}).get("missing") or {}).get("shield")
+    if worn is None or (gold or 0) < SHIELD_GOLD:
+        return False
+    if "iron" in str(worn).casefold() and chores.shield_ready(session):
+        return False
+    return (leveling.current(session).get("level") or 1) >= STEEL_LEVEL or not chores.shield_ready(session)
+
+
+def can_learn_heal(session: Any, rep: dict[str, Any], gold: float | None) -> bool:
+    rank = (leveling.current(session).get("skills") or {}).get("Restoration") or 0
+    need = rep["needs"].get("heal_spell") or {}
+    return need.get("met") is False and rank >= HEAL_RANK and (gold or 0) >= SPELL_GOLD
 
 
 def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
@@ -282,7 +319,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     if obs.get("mode") != 1:
         return []
     if any(r["hostile"] and not r["dead"] for r in nearby):
-        return _spar_offer(obs, level)
+        return _spar_offer(session, obs, level)
     source, needs = obs.get("possessions") or {}, rep["needs"]
     unmet = {k for k, r in needs.items() if not r["met"]}
     short = level.get("need") or {}
@@ -295,6 +332,15 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
 
     from vibqa.play import loot  # both import this module
 
+    if can_learn_heal(session, rep, belongings.gold_count(source)):
+        # Listed first among the goals, and nat_01_zc still tried for a hammer under a shelf 20 times.
+        offer("learn_heal", "Buy Heal Major Wounds (25 health a cast, yours gives 8) from Trayvond in the "
+              "Cheydinhal Mages Guild. Outdoors, fast_travel \"Cheydinhal\" first. Then follow this survey",
+              {"type": "survey", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
+    if wants_shield(session, needs, belongings.gold_count(source)):
+        offer("buy_shield", "Buy a steel or iron shield from Rasheda in Chorrol, before the next fight. "
+              "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Then follow this survey, open "
+              "Barter and look under armor", {"type": "survey", "query": "Rasheda"}, ["gear"], 90)
     if spots := loot.places(session, obs=obs):
         n = min(len(spots), loot.MOST)
         offer("loot", f"Search the {n} places here that can hold something you need, in one action",
@@ -331,7 +377,13 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("store", f"{stash['visit']}. {spare}".strip(". "), stash.get("action") or
               {"type": "consult", "topic": "goals"}, ["weight"], 120)
     room = readiness.practice_room(leveling.current(session))
-    if (
+    if leveling.finishing(session) and (spell := leveling.finisher(session)):
+        offer("finish_level", f"All bonuses of this level are ready. End it now: cast {spell[0]} until the "
+              "level is earned, in one action. Then sleep", {"type": "practice"}, ["level", "health"], 90)
+    elif room == 0 and leveling.casting(session) and (spell := leveling.finisher(session, "Intelligence")):
+        offer("practice_mind", f"Cast {spell[0]} until {spell[1]} rises, in one action. It counts toward "
+              "this level's Intelligence, which means more magicka", {"type": "practice"}, ["level"], 60)
+    elif (
         ("Restoration" in (needs["skills"].get("missing") or {}) or "Willpower" in short)
         and room and P.is_interior(obs) and _knows_heal(session, source)
     ):
@@ -359,9 +411,8 @@ def _is_heal(session: Any, spell: Any) -> bool:
 
 TRAIN = {  # what adds to each attribute without a major gain, for this build
     "Endurance": "repair your own gear (Armorer), block blows (Block)",
-    "Strength": "fight with the sword (Blade) while major gains are left, else with a mace (Blunt)",
     "Willpower": "cast your heal (Restoration), cast an attack spell (Destruction)",
-    "Intelligence": "brew (Alchemy)",
+    "Intelligence": "practice (with Willpower full it casts a Mysticism spell), and brew (Alchemy)",
 }
 NO_HAMMERS = "block blows (Block). You have no hammers, so repair does nothing yet: loot cellars for some"
 GUILDS = {"0002228F": "Fighters Guild", "00022296": "Mages Guild"}
@@ -370,7 +421,7 @@ GUILDS = {"0002228F": "Fighters Guild", "00022296": "Mages Guild"}
 def _capped(saved: dict[str, Any]) -> str | None:
     """nat_01_g asked for `practice` four times after Willpower had its ten."""
     if readiness.practice_room(saved) == 0:
-        return "Willpower has its full +5. Leave practice for the next level."
+        return "Willpower has its full +5. More Restoration practice adds nothing to it this level."
     return None
 
 
@@ -386,6 +437,8 @@ def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
     card = {"major_gains_left": level["majors_left"], "gains_so_far": level["counts"],
             "gains_needed": level["need"], "train": {a: TRAIN[a] for a in level["need"] if a in TRAIN},
             "weapon": level["weapon"]}
+    if "Strength" in level["need"]:
+        card["train"]["Strength"] = leveling.strength_training(level)
     if level["hold"]:
         card["note"] = (f"This level is almost over: {level['majors_left']} major gains left, and a fight "
                         f"can make two. {level['minors']} minor gains are missing. "

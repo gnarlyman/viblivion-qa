@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from vibqa.play import belongings, protocol, skills, v3
+from vibqa.play import belongings, duel_notice, protocol, skills, v3
 
 _NAVIGATION_LIMIT = 8
 _REPAIR_LIMIT = 6
@@ -49,8 +49,8 @@ def _personal(menu: dict) -> bool:
 
 class _Visit:
     def __init__(self, session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
-                 whole_round: bool = False):
-        self.session, self.whole_round = session, whole_round
+                 whole_round: bool = False, keep: int = 0):
+        self.session, self.whole_round, self.keep = session, whole_round, keep
         self.threshold, self.limit = threshold or _THRESHOLD, limit
         self.cell = session.cur.get("cell_id")
         self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
@@ -109,8 +109,8 @@ class _Visit:
             if not _personal(menu):
                 return "interrupted"
             hammers = menu["repair_hammers"]
-            if hammers <= 0:
-                return "hammers_depleted"
+            if hammers <= self.keep:
+                return "hammers_depleted" if not hammers else "hammers_kept"
             if active is None:
                 candidates = []
                 for label, kind in worn.items():
@@ -130,6 +130,12 @@ class _Visit:
                 return "condition_unconfirmed"
             clicked = self.select(row)
             updated = self.menu()
+            # nat_01_zg t4083. The rank notice covers Repair. Quest updates also use menu 1011.
+            if self.whole_round and updated.get("kind") == "generic":
+                notice = duel_notice._promotion(self.session)
+                if notice and "armorer" in notice[0].casefold():
+                    self.select(updated["options"][0])
+                    updated = self.menu()
             if not _personal(updated):
                 remaining = belongings.item_count(self.session.cur.get("possessions") or {}, 0xC)
                 if remaining is not None and remaining < hammers:
@@ -182,11 +188,11 @@ class _Visit:
 
 
 def maintain(session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
-             whole_round: bool = False) -> dict:
+             whole_round: bool = False, keep: int = 0) -> dict:
     """Spend carried hammers in a caller-approved safe window, on gear below `threshold` percent.
 
-    `whole_round` goes on to the next item when one leaves the list."""
-    visit = _Visit(session, threshold, limit, whole_round)
+    `whole_round` goes on to the next item when one leaves the list. `keep` hammers are left over."""
+    visit = _Visit(session, threshold, limit, whole_round, keep)
     menu_kind = visit.menu().get("kind")
     if menu_kind != "game":
         return {**visit.result, "menu_kind": menu_kind}

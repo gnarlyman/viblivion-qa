@@ -20,7 +20,7 @@
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
-| **Open AI Play Issues (`AI-*`)** | **39** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **40** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
 | **~~Resolved Harness / QA / Oracle Items~~** | **136** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -465,7 +465,7 @@
 
 ---
 
-## Open AI Play Issues (39)
+## Open AI Play Issues (40)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -478,7 +478,8 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-361](issues/AI-361/README.md)** | AI Play / combat tactics | **OPEN.** | Summoned Clannfears killed c31, c49 and c64 before estimated expiry. No Clannfear crossing observed. Summoned Scamps followed through c64’s door in under five seconds in c32 and c33. | [Lab](issues/AI-361/README.md) · [Door evidence](issues/AI-361/doors.md) |
 | **[AI-362](issues/AI-362/README.md)** | AI Play / goal navigation | **Verified with flag on. Open by default.** | ~~No return route for the missing Scamp.~~ `sig_c58` returned, killed `FF00205C` and closed the gate with 29/29 dead (trial `a02fdf5f9b2b`). | [Live route](issues/AI-362/navigation.md#live-check-in-group-16) |
 | **[AI-363](issues/AI-363/README.md)** | AI Play / combat tactics | **OPEN.** | Kvatch gate trials, groups 14–24. Groups 16–24 closed the gate in 10 of 27 runs, and 22–24 in 5 of 9, each with every engaged attacker confirmed dead. New tactics are off by default. Falls killed c80 (in a duel) and c84 (`travel` walked into the shaft; open). | [Settings](issues/AI-363/trial_settings.md) |
-| **[AI-364](issues/AI-364/README.md)** | AI Play / preparation | **OPEN.** | Play a new character until it is ready for Kvatch, then close the gate with it. Readiness score, preparation options, storage, in-fight healing potions and one-step loot, brew and repair are built. Shara (`nat_01`) is level 1 with 5 of 7 gear slots in steel or a good sword, on clean main build 357 since `nat_01_u`. | [World data](issues/AI-364/world_data.md) |
+| **[AI-364](issues/AI-364/README.md)** | AI Play / preparation | **OPEN.** | Play a new character until it is ready for Kvatch, then close the gate with it. Readiness score, preparation options, storage, in-fight healing potions and one-step loot, brew and repair are built. Shara (`nat_01`) is level 3, on clean main build 357 since `nat_01_u`. Levels are ended on time with a spell of an unused major skill. | [World data](issues/AI-364/world_data.md) |
+| **[AI-367](issues/AI-367/README.md)** | AI Play / checkpoints | **OPEN.** | Checkpoints keep the `.ess` but not the OBSE co-save. No effect without OBSE mods. Holds the health check of the AI-364 campaign: no crashes in play, all 426 saves readable. | `nat_01_zj` |
 | **[AI-76](issues/AI-76/README.md)** <br>(was H-267) | Harness / QA Runner | **OPEN.** | Later concurrent launches exceeded 12 games during an admitted play session. | [L5_terra_08 and host counts](issues/AI-76/README.md) |
 | **[AI-33](issues/AI-33/README.md)** <br>(was H-222) | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Unexpected Codex CLI event made an otherwise recovered decision ineligible for learning | [Sol decision 9, Terra control and model trial](issues/AI-33/README.md) |
 | **[AI-1](issues/AI-1/README.md)** <br>(was H-190) | Harness / QA Shim (turn gate) | **OPEN (cosmetic)** | First Play Hold Captures a Darker Frame Than the Next (Fade-In / Eye Adaptation Outlasts the Settle Check) | [hold 0](issues/AI-1/hold0-t0000.png), [hold 1](issues/AI-1/hold1-t0001.png) |

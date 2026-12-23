@@ -1645,3 +1645,22 @@ def test_the_disease_cure_points_to_town_chapels_not_ruins_named_chapel():
     assert "town chapel's main altar" in care_mod.DISEASE_CURE
     assert "Cadlew Chapel, is a dungeon" in care_mod.DISEASE_CURE
 
+
+
+def test_a_fight_uses_the_small_heal_whatever_is_listed_or_selected():
+    from types import SimpleNamespace
+
+    from vibqa.play import duel
+
+    def heal(size):
+        return [dict(effect="Restore Health", range="self", magnitude=size, duration=0, hostile=False,
+                     detrimental=False)]
+
+    book = {"000A9822": dict(name="Heal Major Wounds", kind="spell", effects=heal(25)),
+            "00000136": dict(name="Heal Minor Wounds", kind="spell", effects=heal(8)),
+            "000A97DF": dict(name="Flare", kind="spell", effects=[dict(heal(9)[0], effect="Fire Damage")])}
+    magic = SimpleNamespace(describe=lambda fid: book.get(fid, {}))
+    both = [{"id": f"0x{f}"} for f in book]
+    assert duel.fight_heal(both, magic, "000A9822") == ("00000136", "Heal Minor Wounds")
+    assert duel.fight_heal(both[:1], magic, None) == ("000A9822", "Heal Major Wounds")
+    assert duel.fight_heal(both[2:], magic, None) == (None, None) == duel.fight_heal(None, None, None)

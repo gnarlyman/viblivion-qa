@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import mmap
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
@@ -302,14 +303,22 @@ def _transfer(session, opened, before, after, menu, row, quantity=None):
             items={},
             started=state["hours"],
         )
-    _record(entry, fid, name, change, state["hours"], after)
+    _record(entry, fid, name, change, state["hours"], after, row["stats"].get("condition"))
 
 
-def _record(entry, fid, name, change, hour, after):
+def _record(entry, fid, name, change, hour, after, condition=None):
     items = entry["items"]
-    count = items.get(fid, {}).get("count", 0) - change
+    previous = items.get(fid, {})
+    count = previous.get("count", 0) - change
     if count > 0:
         items[fid] = dict(name=name, count=count, hour=hour, game_hour=_hour(after))
+        # Gear with different wear shares one inventory ID but occupies separate menu rows.
+        # Only a clicked row and the corresponding form delta can supply a condition receipt.
+        if type(condition) is int and 0 <= condition <= 125:
+            wear = Counter(previous.get("conditions", {}))
+            wear[str(condition)] -= change
+            if min(wear.values()) >= 0 and wear.total() == count:
+                items[fid]["conditions"] = dict(+wear)
     else:
         items.pop(fid, None)
         if fid == entry.get("probe") and entry["state"] == "testing":
@@ -617,7 +626,7 @@ def _menu_pick(run, row):
     return run.pick(row["i"]) in {"clicked", "scrolled"}
 
 
-def _find_row(run, side, name):
+def _find_rows(run, side, name):
     """Scan a bounded number of visible pages. Never use a cached index after scrolling."""
     session = run.s
     for _ in range(12):
@@ -628,11 +637,11 @@ def _find_row(run, side, name):
         if name is None:
             for row in rows:
                 if _probe(row, session.cur, session._stash_open, session):
-                    return row
+                    return [row]
         else:
             matches = [r for r in rows if r["label"] == name]
             if matches:
-                return matches[0] if len(matches) == 1 else None
+                return matches
         down = next(
             (o for o in menu["options"] if o.get("_scroll_only") and o["label"] == "Scroll down"), None
         )
@@ -641,21 +650,54 @@ def _find_row(run, side, name):
     return None
 
 
+def _split_row(items, fid, name, rows):
+    """Choose the best condition among confirmed copies. Menu labels alone are ambiguous."""
+    if any(other != fid and item["name"] == name for other, item in items.items()):
+        return None
+    receipt = items.get(fid, {})
+    visible = Counter()
+    for row in rows:
+        condition = row["stats"].get("condition")
+        if type(condition) is not int or row["stats"].get("count", 1) != 1:
+            return None
+        visible[str(condition)] += 1
+    if visible.total() == receipt.get("count") and dict(visible) == receipt.get("conditions"):
+        return max(rows, key=lambda r: r["stats"]["condition"])
+    return None
+
+
 def _move_stack(run, ref, fid, name, count, deposit):
     from vibqa.play import skills
 
     session = run.s
     moved = 0
+    split = False
     # Small stacks transfer one per click. Larger stacks open a quantity dialog.
     for _ in range(3):
-        row = _find_row(run, "inventory" if deposit else "container", name)
-        if not row or (session._stash_open or {}).get("ref") != ref:
+        rows = _find_rows(run, "inventory" if deposit else "container", name)
+        if not rows or (session._stash_open or {}).get("ref") != ref:
             break
+        entry = _state(session)["containers"].get(ref, {})
+        row = rows[0]
+        # Check the last copy even if we closed the menu and resumed from a checkpoint.
+        receipt = entry.get("items", {}).get(fid, {})
+        last_copy = not deposit and receipt.get("count") == 1 and "conditions" in receipt
+        split = split or len(rows) > 1 or last_copy
+        if split:
+            if deposit:
+                break
+            row = _split_row(entry.get("items", {}), fid, name, rows)
+            if not row or count > 3:
+                return dict(
+                    outcome="ambiguous", item=fid, name=name, count=moved, menu_open=True,
+                    hint=f"Check the remaining {name} by condition. Take only a known copy or Exit.",
+                )
         if fid is None:
             fid = _probe(row, session.cur, session._stash_open, session)
             name = row["label"]
-        before = _state(session)["containers"].get(ref, {}).get("items", {}).get(fid, {}).get("count", 0)
-        available = row["stats"].get("count", 1)
+        before = receipt.get("count", 0)
+        # A split match proves the whole remaining count. Re-read the rows after each click.
+        available = before if split else row["stats"].get("count", 1)
         if not fid or available < count - moved or row.get("equipped"):
             break
         if deposit:
@@ -785,7 +827,7 @@ def transfer(session, action):
         result = _transfer_open(run, ref, action)
     except P.ActionError as exc:
         result = dict(outcome="refused", hint=str(exc))
-    if _top(session.cur) in (MENU, QUANTITY) and not run.close():
+    if not result.get("menu_open") and _top(session.cur) in (MENU, QUANTITY) and not run.close():
         result["menu_open"] = True
     entry = _state(session)["containers"].get(ref, {})
     return {

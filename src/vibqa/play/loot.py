@@ -17,6 +17,7 @@ from vibqa.play import protocol as P
 REACH = 1500.0  # bodies and containers within this distance are visited
 MOST = 8  # places searched per action, so the player regains control regularly
 MOST_SKIPPED = 12
+HAMMERS_FIRST = 10  # until then a hammer in sight comes before everything else
 HAMMERS_ENOUGH = 20  # ten for Kvatch and ten to practice with
 REFILL_HOURS = 73  # containers and bodies are reset after three days away
 FLOOR = 100.0  # a height difference that needs a route: go_to counts only the level distance
@@ -26,6 +27,10 @@ KEEP_FREE = 20.0  # carry weight never used up by loot
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 1  # a place that could not be opened is left alone this long, unless it is named
+LOCK_TRIES = 8  # lockpicks spent on one lock at most
+# Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
+# here.
+LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
 MISSES = 4  # places out of reach in a row before a search ends: the rest is on another floor or locked away
 OPEN_WAITS = 12
 
@@ -131,6 +136,7 @@ class _Search:
         self.s = session
         self.steps = self.frames = 0
         self.locked = False
+        self.tries = 0
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -145,9 +151,12 @@ class _Search:
         return out["outcome"]
 
     def open(self) -> bool:
+        self.tries = 0
         self.step({"type": "activate"}, "loot_open")
-        for _ in range(OPEN_WAITS):
+        for _ in range(OPEN_WAITS + LOCK_TRIES):
             menu = _menu(self.s)
+            if menu.get("kind") == "lockpick" and self.unlock():
+                continue
             if menu.get("kind") == "lockpick":  # its prompt did not show from afar: leave it, search on
                 leave = next((o["i"] for o in menu["options"] if o.get("label") == "Close"), None)
                 if leave is not None:
@@ -158,6 +167,20 @@ class _Search:
                 return menu.get("kind") == "container" and not menu.get("barter")
             self.step(None, "loot_wait")
         return False
+
+    def unlock(self) -> bool:
+        """One Auto Attempt at the open lock, while it is within the player's skill. The user: locked chests
+        are a major source. Shara carried 60 lockpicks past eleven of them."""
+        menu = _menu(self.s)
+        lock = menu.get("lock") or {}
+        go = next((o["i"] for o in menu.get("options") or () if o.get("label") == "Auto Attempt"), None)
+        if go is None or self.tries >= LOCK_TRIES or not can_pick(
+                self.s, lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")):
+            return False
+        self.tries += 1
+        self.pick(go)
+        self.step(None, "loot_wait")
+        return True
 
     def pick_up(self) -> dict[str, int]:
         """Take the loose thing under the crosshair."""
@@ -284,6 +307,22 @@ class _Search:
         return off
 
 
+def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None) -> bool:
+    """Whether to try this lock: within the skill, with picks to spare, and not into the last major gains of a
+    level, for Security is a major skill."""
+    from vibqa.play import leveling
+
+    need = LOCK_SKILL.get(str(level or "").casefold())
+    if need is None or not preparation.active(getattr(session, "goal", None)):
+        return False
+    if type(skill) is not int:
+        skill = (leveling.current(session).get("skills") or {}).get("Security")
+    if type(picks) is not int:
+        picks = belongings_counts(session).get("0000000A", 0)
+    now = leveling.plan(leveling.current(session))
+    return type(skill) is int and skill >= need and picks > 1 and not (now.get("open") or now).get("hold")
+
+
 def _equipped(session: Any, name: str) -> bool:
     items = (session.cur.get("possessions") or {}).get("items") or ()
     worn = [P.fmt_id(P.parse_hex_id(i.get("id"))) for i in items if i.get("equipped") is True]
@@ -328,6 +367,15 @@ def searched(session: Any) -> dict[str, float]:
     return session.__dict__.setdefault("_searched", {})
 
 
+def unreached(session: Any) -> dict[str, float]:
+    """Places that could not be reached or opened, with the hour. Kept like `searched`: nat_01_zc began in the
+    basement where nat_01_zb had tried for one hammer seven times, and tried again."""
+    state = getattr(session, "_stash", None)
+    if isinstance(state, dict):
+        return state.setdefault("missed", {})
+    return session.__dict__.setdefault("_missed", {})
+
+
 def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """Whether the game's lists let this place hold something still needed. Gold and valuables are taken once
     a place is open, but are no reason to open one."""
@@ -353,7 +401,7 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
 def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Bodies, containers and loose supplies in reach that can hold something needed, nearest first."""
     now, seen = _hours(session), searched(session)
-    failed = session.__dict__.setdefault("_not_reached", {})
+    failed = unreached(session)
     skip = session.__dict__.setdefault("_opened_bodies", set()) | _stores(session) | {
         r for r, hour in seen.items() if now - hour < REFILL_HOURS} | {
         r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
@@ -361,9 +409,16 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     if ref:
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
     pack = _Pack(session)
-    return [r for r in rows if r["ref"] not in skip and (
+    found = [r for r in rows if r["ref"] not in skip and (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
         or _loose(session, r, pack))]
+    if pack.hammers < HAMMERS_FIRST:
+        # A hammer in plain sight before a barrel that may hold one. nat_01_za searched 282 steps' worth of
+        # containers on the floor below, and left one lying 625 away (Codex).
+        height = ((session.cur if obs is None else obs).get("pos") or (0.0, 0.0, 0.0))[2]
+        found.sort(key=lambda r: not (P.parse_hex_id(r["base"]) == 0xC and r.get("pos")
+                                      and abs(r["pos"][2] - height) <= FLOOR))
+    return found
 
 
 def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
@@ -381,7 +436,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         """nat_01_q passed a locked chest, and nat_01_r was told it had been searched."""
         done.discard(place)
         searched(session).pop(place, None)
-        session.__dict__.setdefault("_not_reached", {})[place] = _hours(session)
+        unreached(session)[place] = _hours(session)
 
     hour = searched(session).get(ref) if ref else None
     if hour is not None and _hours(session) - hour < REFILL_HOURS:
@@ -433,7 +488,10 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             why = "owned"
         elif skills.locked_target(obs) == row["ref"] or row["type"] == "CONT" and any(
                 str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or ()):
-            why = "locked"
+            level = next((t for line in obs.get("hud") or ()
+                          if (t := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
+            if row["type"] != "CONT" or not can_pick(session, level) or not run.open():
+                why, run.locked = "locked", False
         elif row["type"] in LOOSE:
             if got := run.pick_up():
                 found.append({"name": name, "took": got})

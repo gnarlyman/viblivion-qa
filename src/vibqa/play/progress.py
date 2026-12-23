@@ -20,6 +20,27 @@ _GREETING_WINDOW = 24
 _GREETING_NEARBY = 1024
 
 
+def _picked_loose(rec: dict) -> tuple[str, str] | None:
+    """Confirm one manual pickup from the physical activation and the exact inventory change."""
+    if not _physical_activate(rec):
+        return None
+    a, b = rec["before"], rec["after"]
+    target = a.get("target") or {}
+    if (
+        target.get("form_type") not in (20, 27) or a.get("crime_warning") is not False
+        or not _sample_valid(a) or not _sample_valid(b) or a.get("mode") != 1 or b.get("mode") != 1
+        or not a.get("cell_id") or a["cell_id"] != b.get("cell_id")
+    ):
+        return None
+    ref = P.fmt_id(P.parse_hex_id(target.get("ref")))
+    base = P.fmt_id(P.parse_hex_id(target.get("base")))
+    delta = belongings.inventory_change(a, b, lambda *_: None)
+    items = delta.get("items") or []
+    if ref and base and len(items) == 1 and items[0]["id"] == base and items[0]["delta"] == 1:
+        return ref, base
+    return None
+
+
 def greeting_gold(rec: dict) -> dict:
     """Change on the physical greeting itself. This is neither a quest verdict nor a promised payment."""
     if not _physical_activate(rec):
@@ -117,6 +138,7 @@ class Progress:
         self.too_strong: dict[str, dict] = {}
         self.beaten: dict[str, dict] = {}
         self.tried_loose: set[str] = set()
+        self.picked_loose: set[tuple[str, str]] = set()
         self.practice = Practice()
         self.development = DevelopmentReview()
         self.curiosity = Memory()
@@ -660,6 +682,8 @@ class Progress:
                     self.access_warnings[ref] = seen["type"]
                 elif seen.get("crime_warning") is False:
                     self.access_warnings.pop(ref, None)
+        if action.get("type") == "activate" and (picked := _picked_loose(rec)):
+            self.picked_loose.add(picked)
         if ref := plant_attempt(rec) or failed_plant_approach(rec):
             self.plants.append(ref)
         base = opened_book(rec)

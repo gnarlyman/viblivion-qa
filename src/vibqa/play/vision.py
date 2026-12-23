@@ -733,6 +733,13 @@ def trade_goods(session: Any) -> list[dict]:
     return hits[:3]
 
 
+def _taken_refs(session: Any) -> set[str]:
+    """Manual and batch pickups on the current save branch. Apply only to mapped portable items."""
+    picked = getattr(getattr(session, "progress", None), "picked_loose", ())
+    searched = (getattr(session, "_stash", None) or {}).get("searched", ())
+    return {*(ref for ref, _ in picked), *searched}
+
+
 def supply_leads(session: Any, kind: str, *, mapped: bool = False) -> list[dict]:
     """Prefer observed loose supplies over possible contents of unchecked containers."""
     index = getattr(session, "supply_lists", None)
@@ -779,7 +786,7 @@ def supply_leads(session: Any, kind: str, *, mapped: bool = False) -> list[dict]
             "Check live permission before taking. Container stock is unverified and rolls may yield nothing."
         )
     if mapped and len(hits) < 3 and hasattr(session.world, "loose_locations"):
-        excluded = {o["ref"] for o in P.nearby_raw(obs)} | set(warned)
+        excluded = {o["ref"] for o in P.nearby_raw(obs)} | set(warned) | _taken_refs(session)
         excluded.update(getattr(getattr(session, "progress", None), "tried_loose", ()))
         ranks = session.saved_stats.get("faction_ranks", {})
         placements = session.world.loose_locations(
@@ -962,7 +969,18 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             actors = {h["name"].casefold() for h in hits if "dead" in h}
             # AI-313: a path to a town wants its doors; books and smithing anvils nearer by filled the page.
             town = path_query and hasattr(world, "known_town") and world.known_town(term)
-            for hit in world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT):
+            # nat_01_zh: the Chorrol hammer had already been taken in nat_01_g. Keep live reappearances.
+            taken = _taken_refs(session)
+
+            def gone(hit: dict[str, Any]) -> bool:
+                return hit["type"] in _ITEM_TYPES and hit.get("ref") in taken
+
+            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT)
+            if not town and len(mapped) == _LIMIT and all(gone(hit) for hit in mapped):
+                mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken))
+            for hit in mapped:
+                if gone(hit):
+                    continue
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
                 if path_query and _named_item(hit, term) or town and hit["type"] not in ("DOOR", "CELL"):

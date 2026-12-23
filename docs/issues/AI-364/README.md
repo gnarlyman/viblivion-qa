@@ -134,7 +134,18 @@ Each used a scripted driver on an older save, so it shows that the action works,
 | `nat_01_v` | `nat_01_u_t02745` | `natural_22` | stopped by me | Guild halls of Skingrad and Cheydinhal: 8 repair hammers without buying one. About 15 decisions went to storing things when all of the load was in use. |
 | `nat_01_w` | `nat_01_v_t03351` | `natural_23` | stopped by me | Crumbling Mine: four lone foes killed with the mace, no deaths. Blunt went from 15% to 41% of a rank, so no Strength gain yet. 25 decisions went to putting steel back on by hand, and more to storage with nothing to store. A mine barrel passed its storage test. |
 | `nat_01_x` | `nat_01_w_t01778` | `natural_26` | stopped by me | Black Rock Caverns. First practice fight: all steel back on by itself, but not the sword. Then a **bad practice fight**: three bandits followed through a door, she saw one, and took her armor off. 121 to 59 health. After that 65 decisions through the same door 15 times with two weak bandits behind her, and no attack. Heavy Armor rose while she fled, so 3 major gains are left for 4 Strength gains. No death. |
-| `nat_01_y` | `nat_01_x_t01672` | `natural_28` | running | Fight what follows through doors. Fetch the weak practice weapon first. |
+| `nat_01_y` | `nat_01_x_t01672` | `natural_28` | **ended: `driver_invalid`** | Turned on the two bandits that had followed her and killed both. Practice fights: 6 and 8 swings a foe, armor back on by itself. **Blunt 24, Strength gains 7**, Alchemy 16. Ended when "Keep Club" was refused three times as an invalid reply. It is an outcome now. |
+| `nat_01_z` | `nat_01_y_t01566` | `natural_30` | stopped by me | Club and dagger fetched in 12 decisions. **Brewing failed five times**: the shim reports 160 menu tiles, her ingredient list needs 356, and Apple was cut off. The mix now starts with whichever ingredient is in view. Checked live in `brew_live_04`: 7 of 7 potions. |
+| `nat_01_za` | `nat_01_z_t00809` | `natural_32` | stopped by me | 21 potions, Alchemy 22. Two practice fights with the club. In the second the steel stayed on: the weapon was drawn first, and the game bars taking gear off meanwhile. Block 34. |
+| `nat_01_zb` | `nat_01_za_t02484` | `natural_34` | stopped by me | **Level 2.** Three bandits at once in full steel: Blade and Heavy Armor rose in one fight, down to 24 health. `practice` cast Starlight seven times and stopped at the tenth major gain. Slept in a Chorrol guild bed: Endurance +5 (70), Willpower +5 (60), Strength +4 (54). About 25 decisions from the earned level to the bed. Then healing practice: Restoration 19 to 29, Willpower gains 10 of 10, stopped there. With 532 gold she crossed the province twice for one hammer each, and not for the healing spell. |
+| `nat_01_zc` | `nat_01_zb_t04197` | `natural_35` | stopped by me | About 25 decisions on the same hammer under a shelf in Bruma, although the healing spell was listed first. What could not be reached is now kept with the save, hammers wait while the spell can be bought, and buying it is an action on the card. |
+| `nat_01_zd` | `nat_01_zc_t01089` | `natural_36` | stopped by me | **Bought Heal Major Wounds (311 gold) and Protect (68)** from Trayvond. His shop opens by day: at 06:15 there was no Spells option, at 08:17 there was. Heal Major Wounds takes 64 of her 80 magicka for 25 health, so fights keep the small heal. Then back to the Bruma hammer. |
+| `nat_01_ze` | `nat_01_zd_t01487` | `natural_38` | stopped by me | One dog on the way to Capstone Cave: `spar` raised Block to 35 at a cost of 57 health. Then she spent her last hammers on steel at 96 to 98 percent and went back to town for more. Practice repairs keep two hammers now, and hammers wait while the gear is sound. |
+| `nat_01_zf` | `nat_01_ze_t01856` | `natural_39` | stopped by me | Black Rock Caverns and Crumbling Mine: seven foes killed. Endurance gains 3 to 7, Block 38, Heavy Armor 46. **Fur Shield broke while sparring, unannounced.** She went on with a club against a ringleader and came down to 7 health. A looted hammer mended the shield. |
+| `nat_01_zg` | `nat_01_zf_t05651` | `natural_40` | stopped by me | Endurance gains 7 to 9, Blade 35, Armorer 25. 2,500 steps against a bowman with a mine post between them: fights now step aside. She did not cast for Intelligence, because the card still said to leave practice for the next level. The Fur Shield broke again. |
+| `nat_01_zh` | `nat_01_zg_t05270` | `natural_42` | stopped by me | Stood at Sabine Laul in Chorrol, who sells armor and hammers, looked for hammers only, and left without either. Then after carrots. Buying the shield is an action on the card now, and hammers wait for it. |
+| `nat_01_zi` | `nat_01_zh_t00632` | `natural_44` | stopped by me | **Endurance 10 of 10. Bought an Iron Shield from Rasheda** and put it on. Steel shields are sold from level 3. First Mysticism gain. Long walks for one more carrot or beef: the batch search stopped at the first 99 of her 201 ingredient pairs, and the three she could brew came later (Codex). |
+| `nat_01_zj` | `nat_01_zi_t01361` | `natural_45` | running | **Level 3 with +5, +5, +5** (Endurance 75, Willpower 65, Intelligence 45; 164 health, 90 magicka). Three brews and seven casting actions gave the ten Intelligence gains and ended the level: 14 decisions. **Alchemy 25.** The bed took another 25 decisions. |
 
 No deaths so far. Each stop by me was to move her to a newer version of the harness.
 
@@ -236,6 +247,41 @@ Found on the way, and fixed in `natural_22`:
 - No plant is picked with a hostile within 900 units.
 - A locked or unreachable place is no longer recorded as searched.
 - The best heavy piece for each slot is never stored or sold, also while it is off.
+
+## Ending a level on time
+
+The user asked whether staying at level 1 was planned efficiency or poor planning. Mostly the second. At
+`nat_01_za_t02484` she had 20 Endurance and 14 Willpower gains where ten count, and Strength at 7. Speed (32) and
+Intelligence (17) are not chosen, so those are lost too. The plan held the major gains back, but nothing stopped the
+minor ones, and nothing said how a level ends.
+
+- **Trigger (`leveling.finisher`).** When all bonuses are ready, `practice` casts a self spell of a major skill she never
+  fights with, until the level is earned. She knows Starlight (Illusion), Minor Life Detection (Mysticism) and Summon
+  Skeleton (Conjuration). In `cast_live_01` Starlight gave two Illusion gains in 14 casts and two hours of waiting. Then
+  `nat_01_zb` ended its first level with it: seven casts, one hour, and it stopped at the tenth major gain.
+- **Overdue levels.** With eight or more gains wasted in the chosen attributes, +4 is taken for the others. Endurance
+  still needs +5.
+- **Steel stays on** in practice fights, unless each major gain left is needed for Strength. The user asked why she wore
+  leather gauntlets. By then it protected nothing worth protecting.
+
+For the next new game: buy or learn one cheap self spell for each unused magic major on the first day.
+
+## Intelligence instead of Strength
+
+Ten Strength gains take some 450 to 500 landed blows at 0.5 points each, about 90 foes a level. So the third attribute
+of a level is now Intelligence, unless Strength is already at four gains and ahead (`leveling._targets`). It gives
+magicka, which limits her healing (80 now). Mysticism, an unused major skill, counts toward it: seven casts of Minor
+Life Detection a gain at 25 (`cast_live_03`). Alchemy counts too. 200 simulated careers got full bonuses every level.
+Blade still has to reach 46, and those gains bring Strength in later levels.
+
+`practice` chooses by itself: Restoration until Willpower is full, then Mysticism while Intelligence has room, then any
+unused major to end the level.
+
+## Locked containers
+
+The user: locked chests are a major source. `loot` passed eleven of them with 60 lockpicks in the pack. It now uses Auto
+Attempt up to eight times when the lock is within her Security, two picks are left and the level is not in its last major
+gains. Security is a major skill, so opened locks also count for the level. Checked in `lock_live_01`.
 
 ## How many blows a level takes
 

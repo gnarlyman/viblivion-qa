@@ -196,3 +196,39 @@ def test_a_whole_round_also_mends_what_broke_and_was_taken_off(monkeypatch):
     session.broken_items = {"00000011"}
     result = field_repair.maintain(session, {"WEAP": 100, "ARMO": 100}, limit=60, whole_round=True)
     assert [r["label"] for r in result["repairs"]] == ["Steel Shield"] and not session.transitions
+
+
+@pytest.mark.parametrize("case", ["rank", "quest", "other_skill", "field", "wrong_return"])
+def test_only_an_armorer_perk_resumes_personal_batch_repairs(monkeypatch, case):
+    # nat_01_zg, t4083. Parse the real tile layout, including the single Ok on a generic menu.
+    read = field_repair.v3.menu_of
+    tiles = [
+        dict(i=0, p=-1, n="skillperk_ok_button", id=1, x=731.5, y=651, w=109, h=44, v=1, tg=1),
+        dict(i=1, p=0, n="button_short_text", id=-1, x=782, y=651, w=40, h=38, v=1, tg=0, s="Ok"),
+        dict(i=2, p=-1, n="skillperk_description", id=-1, x=576, y=265, w=420, h=234, v=1, tg=0,
+             s="You are now an Apprentice Armorer."),
+    ]
+    if case == "quest":
+        tiles[2]["n"] = "quest_update"
+    if case == "other_skill":
+        tiles[2]["s"] = "You are now an Apprentice of Restoration."
+    start = _repair(2, _option(3, "Steel Shield", 7))
+    transitions = [("repair_inventory", _HAMMER, None), (3, start, "clicked"), (3, "notice", "clicked")]
+    if case == "rank":
+        transitions += [(0, _repair(2, _option(3, "Steel Shield", 45)), "clicked"),
+                        (3, _repair(1), "clicked"), *_CLOSE]
+    elif case == "wrong_return":
+        transitions.append((0, {"kind": "dialogue"}, "clicked"))
+    session = Session(monkeypatch, transitions)
+    session.cur.update(top_menu=1011, menu_class=1011, menu_tiles_ok=1, menu_tiles=tiles, cursor=[306, 265])
+
+    def menu_of(obs, **kwargs):
+        return read(obs, **kwargs) if obs.get("menu") == "notice" else obs.get("menu")
+
+    monkeypatch.setattr(field_repair.v3, "menu_of", menu_of)
+    result = field_repair.maintain(session, whole_round=case != "field")
+    assert result["outcome"] == ("complete" if case == "rank" else "interrupted")
+    assert not session.transitions
+    if case == "rank":
+        assert result["repairs"] == [dict(label="Steel Shield", before=7, after=None, hammers_spent=1,
+                                          left_list=True)]

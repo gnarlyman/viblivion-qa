@@ -20,17 +20,23 @@ from typing import Any
 from vibqa.compare.ess_diff import _attribute_bonus_mult
 
 FULL = 10  # gains for +5
+ENOUGH = 8  # gains for +4
 MAJORS = 10  # major gains in a level
 CAP = 100
 RESERVE = 2  # one fight can raise both major skills before the next decision (Codex, leveling_review.md)
+OVERDUE = 8  # gains past ten in the chosen attributes: from here on +4 is taken, as more is lost than won
 LEAST = 4  # a bonus below this is only taken when nothing better is on offer
 # What this build gets from each attribute: health, blows and carrying, magicka for healing, then the rest.
 VALUE = {"Endurance": 10.0, "Strength": 3.0, "Willpower": 2.5, "Agility": 1.2, "Speed": 1.0,
-         "Intelligence": 1.0, "Personality": 0.2, "Luck": 0.6}
+         "Intelligence": 2.0, "Personality": 0.2, "Luck": 0.6}
 TARGETS = ("Endurance", "Strength", "Willpower")
-MAJOR = {"Endurance": "Heavy Armor", "Strength": "Blade"}
+# Ten Strength gains are some 450 landed blows, 90 foes a level. With a Mysticism or Conjuration spell,
+# Intelligence takes its place: safe casts of an unused major, and more magicka to heal with.
+CASTER = ("Endurance", "Intelligence", "Willpower")
+STRENGTH_LEAD = 4  # Strength gains that keep Strength the third attribute of a level
+MAJOR = {"Endurance": "Heavy Armor", "Strength": "Blade", "Intelligence": "Mysticism"}
 MINOR = {"Endurance": ("Block", "Armorer"), "Strength": ("Blunt",),
-         "Willpower": ("Restoration", "Destruction")}
+         "Willpower": ("Restoration", "Destruction"), "Intelligence": ("Alchemy",)}
 ATTRIBUTE = {"Heavy Armor": "Endurance", "Block": "Endurance", "Armorer": "Endurance", "Blade": "Strength",
              "Blunt": "Strength", "Hand To Hand": "Strength", "Restoration": "Willpower",
              "Destruction": "Willpower", "Alteration": "Willpower", "Alchemy": "Intelligence",
@@ -38,6 +44,53 @@ ATTRIBUTE = {"Heavy Armor": "Endurance", "Block": "Endurance", "Armorer": "Endur
              "Sneak": "Agility", "Marksman": "Agility", "Athletics": "Speed", "Acrobatics": "Speed",
              "Light Armor": "Speed", "Mercantile": "Personality", "Speechcraft": "Personality",
              "Illusion": "Personality"}
+
+
+# Majors this build never fights with. Their spells end a level when its bonuses are ready: about seven casts
+# of Starlight a gain, where Blade takes 44 blows. Effect name to skill, self spells only, cheapest first.
+FINISHERS = {"Light": "Illusion", "Detect Life": "Mysticism", "Dispel": "Mysticism", "Night-Eye": "Illusion",
+             "Summon Skeleton": "Conjuration", "Summon Zombie": "Conjuration", "Summon Ghost": "Conjuration"}
+
+
+def finisher(session: Any, attribute: str | None = None) -> tuple[str, str] | None:
+    """(spell, skill) that raises an unused major skill, from the spells the player knows. With `attribute`,
+    one that counts toward it."""
+    magic = getattr(session, "magic", None)
+    saved = getattr(session, "saved_stats", None) or {}
+    majors = (saved.get("custom_class") or {}).get("major_skills") or ()
+    order, best = list(FINISHERS), None
+    for row in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("spells") or ():
+        info = magic.describe(str(row.get("id"))) if magic else {}
+        effects = (info or {}).get("effects") or []
+        if info and info.get("kind") == "spell" and len(effects) == 1 and effects[0].get("range") == "self":
+            name = effects[0].get("effect")
+            if attribute and ATTRIBUTE.get(FINISHERS.get(name, "")) != attribute:
+                continue
+            if FINISHERS.get(name) in majors and (best is None or order.index(name) < best[0]):
+                best = order.index(name), info["name"], FINISHERS[name]
+    return best[1:] if best else None
+
+
+def casting(session: Any) -> bool:
+    """Whether to cast for Intelligence now."""
+    level = plan(current(session))
+    return may_cast(level.get("open") or level) and finisher(session, "Intelligence") is not None
+
+
+def may_cast(level: dict[str, Any]) -> bool:
+    """Not into the last major gains while Endurance or Willpower is short: a fight for them can raise two."""
+    need = level.get("need") or {}
+    if "Intelligence" not in need:
+        return False
+    if set(need) == {"Intelligence"}:
+        return level["minors"] <= 0 or level["majors_left"] > 1  # the rest of it comes from brewing
+    return level["majors_left"] > RESERVE
+
+
+def finishing(session: Any) -> bool:
+    """All bonuses of the open level are ready, and none is waiting for a bed."""
+    level = plan(current(session))
+    return level.get("state") == "building" and not level["need"]
 
 
 def add_gain(saved: dict[str, Any], skill: str, majors: set[str]) -> dict[str, Any]:
@@ -64,7 +117,7 @@ def current(session: Any) -> dict[str, Any]:
     majors = set((saved.get("custom_class") or {}).get("major_skills") or MAJOR.values())
     for skill in getattr(session, "_unsaved_gains", None) or ():
         saved = add_gain(saved, skill, majors)
-    return saved
+    return {**saved, "caster": True} if finisher(session, "Intelligence") else saved
 
 
 def readable(saved: dict[str, Any]) -> bool:
@@ -85,10 +138,13 @@ def rank(name: str, points: int, room: int) -> tuple[bool, bool, float]:
     return name != "Endurance", points < min(LEAST, room), -VALUE.get(name, 0.0) * points
 
 
-def _targets(row: dict[str, int], base: dict[str, int]) -> list[str]:
+def _targets(row: dict[str, int], base: dict[str, int], caster: bool = False) -> list[str]:
     """The three attributes this level is built for: the useful ones, then whatever is furthest on."""
-    open_ = [n for n in TARGETS if base.get(n, CAP) < CAP]
-    rest = sorted((n for n in row if n not in TARGETS and n != "Luck" and base.get(n, CAP) < CAP),
+    strong = row.get("Strength", 0)
+    mind = caster and not (strong >= STRENGTH_LEAD and strong > row.get("Intelligence", 0))
+    first = CASTER if mind else TARGETS
+    open_ = [n for n in first if base.get(n, CAP) < CAP]
+    rest = sorted((n for n in row if n not in first and n != "Luck" and base.get(n, CAP) < CAP),
                   key=lambda n: (-min(row[n], FULL), -VALUE.get(n, 0.0)))
     return (open_ + rest)[:3]
 
@@ -125,21 +181,41 @@ def plan(saved: dict[str, Any]) -> dict[str, Any]:
 def _open_row(saved: dict[str, Any]) -> dict[str, Any]:
     """The plan of the row being filled."""
     row, base = saved["attribute_skill_counts"][0], saved["attributes"]
-    want = _targets(row, base)
-    need = {n: _gains(n, base) - row.get(n, 0) for n in want if row.get(n, 0) < _gains(n, base)}
+    want = _targets(row, base, saved.get("caster") is True)
+    # The user, at 19 Endurance and 14 Willpower gains with Strength at 7, asked whether this was planned
+    # efficiency or poor planning. Every further minor gain is lost until the level is over.
+    late = sum(max(0, row.get(n, 0) - FULL) for n in want) >= OVERDUE
+    goal = {n: _gains(n, base) for n in want}
+    if late:
+        # Keep the full bonus on the card if it is already secured, even if +4 would now suffice.
+        for n in want:
+            if n != "Endurance" and row.get(n, 0) < goal[n]:
+                goal[n] = min(goal[n], ENOUGH)
+    need = {n: goal[n] - row.get(n, 0) for n in want if row.get(n, 0) < goal[n]}
     left = max(0, MAJORS - saved["skill_advance_count"] % MAJORS)
     by_major = sum(n for name, n in need.items() if name in MAJOR)
     # The last major gains are not counted on: in a fight nobody chooses whether Blade or Heavy Armor rises.
     # With only Strength missing the heavy pieces come off for practice (chores.ready_armor), so a fight
     # raises one of the two at most, and one gain in hand is enough.
-    reserve = 1 if set(need) == {"Strength"} else RESERVE
+    reserve = {("Strength",): 1, ("Intelligence",): 0}.get(tuple(need), RESERVE)
     minors = sum(need.values()) - min(by_major, max(0, left - reserve))
     safe = left - reserve if need else left
+    if tuple(need) == ("Intelligence",):
+        safe = max(0, left - need["Intelligence"])  # cast the rest: a fight would take gains from it
     # Blade can cover Strength only with the major gains Heavy Armor does not need.
     blunt = need.get("Strength", 0) > max(0, left - reserve - need.get("Endurance", 0))
     return {"state": "building", "raise": want, "counts": {n: row.get(n, 0) for n in want}, "need": need,
+            "target_gains": goal,
+            "target_bonus": {n: min(CAP - base[n], _attribute_bonus_mult(goal[n])) for n in want},
             "majors_left": left, "minors": minors, "safe": safe, "hold": safe <= 0,
             "tight": minors > 0, "weapon": "Blunt" if blunt or safe <= 0 else "Blade"}
+
+
+def strength_training(level: dict[str, Any]) -> str:
+    """Keep both cards aligned with the planned weapon for a lone practice foe (nat_01_y)."""
+    if level["weapon"] == "Blunt":
+        return "Train Blunt first with a club or mace on a lone weak foe. Blunt adds no major gains."
+    return "Train Blade on a lone weak foe. Each Blade gain uses one major gain."
 
 
 def health(base_endurance: int, level_bonus: float) -> int:
@@ -148,6 +224,7 @@ def health(base_endurance: int, level_bonus: float) -> int:
 
 def forecast(
     saved: dict[str, Any], goals: dict[str, int], max_hp: float | None, levels: int = 12,
+    *, finish_with_spell: bool = False,
 ) -> dict[str, Any]:
     """Take earned levels oldest first, then project perfect levels starting with the open row.
 
@@ -159,7 +236,8 @@ def forecast(
     extra = (max_hp or 2 * base["Endurance"]) - 2 * base["Endurance"]
     now = plan(saved)
     queued = now.get("queued", 0)
-    majors = now.get("open", now)["majors_left"]
+    # The spell consumes the remaining major gains in this row. Later rows still get all ten.
+    majors = 0 if finish_with_spell else now.get("open", now)["majors_left"]
     rows = saved["attribute_skill_counts"]
     room = {n: max(0, FULL - rows[0].get(n, 0)) for n in TARGETS}
     out: list[dict[str, Any]] = []

@@ -935,16 +935,16 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "hint": "Unreachable this session. Drop it from your plan and choose another goal.",
         }
     failure = getattr(session, "failed_walk", None)
-    if (
+    recent_miss = (
         failure
         and failure["ref"] == ref
         and failure["cell"] == start_cell
         and initial.get("pos")
         and _target_ref(obs) != ref
         and 0 <= session.seq - failure["seq"] < 30
-        and math.dist(failure["pos"], obs["pos"]) < WAYPOINT_ARRIVE
         and math.dist(failure["target"], initial["pos"]) < WAYPOINT_ARRIVE
-    ):
+    )
+    if recent_miss and math.dist(failure["pos"], obs["pos"]) < WAYPOINT_ARRIVE:
         return {
             "outcome": "same_blocked_route",
             "steps": 0,
@@ -952,6 +952,13 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "ref": ref,
             "hint": "Change position or interact with the obstacle before trying the same target.",
         }
+    # Bruma, nat_01_zd m48. Rejoining the street left the load door inside the
+    # direct-walk radius. Try its mapped approach once after a short straight walk failed.
+    retry_door = bool(
+        recent_miss and failure.get("direct") and not start_interior and approach
+        and initial.get("type") == "DOOR" and initial["dist"] <= OUTDOOR_ROUTE_MIN
+        and is_load_door(session, ref)
+    )
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
     avoid: list[list[float]] = []
@@ -1009,7 +1016,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         if outcome == "stuck" and ent and getattr(session, "new_game", False):
             session.failed_walk = dict(
-                ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq
+                ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
+                direct=not replans and not recent_miss,
             )
         failed = outcome in ("stuck", "arrived_no_target", "locked_door")
         if outcome == "locked_door" and getattr(session, "new_game", False):
@@ -1248,16 +1256,21 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         # The last corner can lie inside the radius at which we would start a direct walk.
         # Finish the existing approach to fixed scenery. Never chase a moving actor's old route.
         on_path = bool(wps) and (rejoined or ent["type"] not in ("NPC_", "CREA"))
+        if retry_door and replans and planned_for is None:
+            on_path = False  # The new leg also hit an obstacle. Do not keep planning the same short detour.
         routed = (
             grid is not None
             and obs.get("pos")
             and (start_interior or (
-                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path) and _can_walk_path(obs)
+                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or (retry_door and not replans))
+                and _can_walk_path(obs)
             ))
         )
         if routed:
             goal = door_anchor or (approach if not approach_cleared else None) or ent["pos"]
             if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
+                if retry_door:
+                    failure["direct"] = False
                 if not plan(obs, goal):
                     if start_interior and (chain := floorroute.for_target(session, obs, ent)):
                         return done("wrong_floor", **chain)

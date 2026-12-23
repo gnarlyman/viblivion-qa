@@ -686,6 +686,98 @@ def test_transfer_no_click_to_store_gear_in_untested_place(s, monkeypatch):
     assert not stash.checkpoint(s)["containers"]
 
 
+@pytest.mark.parametrize("case", [
+    "exact", "reversed", "both", "legacy", "mismatch", "missing", "another_id",
+    "last_mismatch", "last_missing",
+])
+def test_withdraw_split_gear_requires_matching_receipts(s, monkeypatch, case):
+    # nat_01_y m47. Two Club rows, condition 100 and 25. Older saves only recorded one deposit.
+    deposit(s)
+    away(s, 73)
+    open_sack(s, menu(label="Apple"))
+    for n, condition in [(2, 25), (1, 100)]:
+        before = menu("inventory", "Iron War Axe", [(BLADE, n)])
+        before["view"]["options"][0]["stats"]["condition"] = condition
+        stash.observe(s, before, menu("inventory", carried=[(BLADE, n - 1)] if n > 1 else []), CLICK)
+    node = json.loads(json.dumps({"stash": stash.checkpoint(s)}))
+    items = node["stash"]["containers"][REF]["items"]
+    if case == "legacy":
+        items[BLADE] = dict(name="Iron War Axe", count=1)
+    if case == "another_id":
+        items["00001234"] = dict(name="Iron War Axe", count=1)
+    stash.restore(s, node)
+    inside = menu(label="Iron War Axe")
+    inside["menu_tiles_ok"] = False
+    rows = inside["view"]["options"]
+    rows[0]["stats"]["condition"] = 100
+    rows.append(dict(rows[0], i=1, _tile=11, _px=[100, 150], stats={"condition": 25}))
+    if case == "reversed":
+        rows.reverse()  # the click must still target option 0
+    if case == "mismatch":
+        rows[1]["stats"]["condition"] = 50
+    if case == "missing":
+        rows[1]["stats"].pop("condition")
+        rows[1]["stats"]["weight"] = 10
+    screens = [("stash_open", inside)]
+    take_two = case in ("both", "last_mismatch", "last_missing")
+    if case in ("exact", "reversed") or take_two:
+        one = menu(label="Iron War Axe", carried=[(BLADE, 1)])
+        one["menu_tiles_ok"] = False
+        stats = one["view"]["options"][0]["stats"]
+        if case == "last_missing":
+            stats["weight"] = 10
+        else:
+            stats["condition"] = 50 if case == "last_mismatch" else 25
+        screens.append(("click", one))
+        if case == "both":
+            screens.append(("click", menu(label="Apple", carried=[(BLADE, 2)])))
+        if not case.startswith("last_"):
+            screens.append(("loot_close", game()))
+    simulate(s, monkeypatch, screens)
+    done = stash.transfer(s, dict(direction="withdraw", item=BLADE, count=2 if take_two else 1))
+    if case.startswith("last_"):
+        assert done["outcome"] == "ambiguous" and done["menu_open"] and done["count"] == 1
+        assert done["steps"] == 2 and entry(s)["items"][BLADE]["conditions"] == {"25": 1}
+    elif case == "both":
+        assert done["outcome"] == "withdrawn" and done["count"] == 2
+        assert BLADE not in entry(s)["items"]
+    elif case in ("exact", "reversed"):
+        assert done["outcome"] == "withdrawn" and done["count"] == 1
+        assert entry(s)["items"][BLADE]["count"] == 1
+        assert entry(s)["items"][BLADE]["conditions"] == {"25": 1}
+    else:
+        assert done["outcome"] == "ambiguous" and done["menu_open"] and done["count"] == 0
+        assert done["steps"] == 1 and "Exit" in done["hint"]
+        assert entry(s)["items"] == items
+
+
+@pytest.mark.parametrize("condition", [25, 50, None])
+def test_withdraw_resumed_last_copy_checks_the_saved_condition(s, monkeypatch, condition):
+    deposit(s)
+    away(s, 73)
+    open_sack(s, menu(label="Apple"))
+    # A new action after taking the better copy still has the remaining receipt.
+    saved = stash.checkpoint(s)
+    saved["containers"][REF]["items"][BLADE] = dict(name="Iron War Axe", count=1, conditions={"25": 1})
+    stash.restore(s, {"stash": saved})
+    inside = menu(label="Iron War Axe")
+    inside["menu_tiles_ok"] = False
+    stats = inside["view"]["options"][0]["stats"]
+    stats["weight"] = 10
+    if condition is not None:
+        stats["condition"] = condition
+    screens = [("stash_open", inside)]
+    if condition == 25:
+        screens.extend([("click", menu(label="Apple", carried=[(BLADE, 1)])), ("loot_close", game())])
+    simulate(s, monkeypatch, screens)
+    done = stash.transfer(s, dict(direction="withdraw", item=BLADE))
+    if condition == 25:
+        assert done["outcome"] == "withdrawn" and BLADE not in entry(s)["items"]
+    else:
+        assert done["outcome"] == "ambiguous" and done["steps"] == 1 and done["menu_open"]
+        assert entry(s)["items"][BLADE]["conditions"] == {"25": 1}
+
+
 def test_trusted_deposit_does_not_mix_with_unrecorded_stock(s, monkeypatch):
     deposit(s)
     away(s, 73)

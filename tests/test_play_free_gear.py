@@ -2,7 +2,10 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import apparel, free_gear, loot
+from vibqa.play.progress import Progress
 
 GUILD, SHOP = "00022296", "00035EB3"
 BOOTS, HELMET, SHOW, LIGHT = "00000032", "00000033", "00000034", "00000035"
@@ -51,3 +54,60 @@ def test_a_town_comes_before_a_ruin_with_as_much():
     spots = [_spot("1", BOOTS, "Grotto", "Bravil", None), _spot("2", HELMET)]
     found = free_gear.offers(_session(spots))
     assert [(o["place"], o["city"]) for o in found] == [("Hall", "Leyawiin"), ("Grotto", None)]
+
+
+def test_a_hammer_out_of_reach_is_not_advised_again():
+    other = _spot("2", "0000000C", room="Other Hall", city="Bravil")
+    s = _session([_spot("1", "0000000C"), other], hammers=0)
+    s._stash = {"hours": 105.0, "missed": {"1": 100.0}}  # kept with the save, so a new session knows it too
+    assert [o["city"] for o in free_gear.offers(s)] == ["Bravil"]
+    s._stash["hours"] = 180.0
+    assert len(free_gear.offers(s)) == 2
+
+
+def _pickup():
+    valid = dict(player=True, cell=True, target=True, im=True)
+    before = dict(seq=7, frame=70, mode=1, cell_id="0x0001C93F", valid=valid, crime_warning=False,
+                  target=dict(ref="0x000C861A", base="0x0000000C", form_type=27),
+                  possessions=dict(items_complete=True, items=[]))
+    delivered = dict(key_down=1, key_up=1)
+    after = dict(before, seq=8, frame=80, delivered=delivered, frames_run=10, target={},
+                 possessions=dict(items_complete=True, items=[dict(id="0000000C", count=1)]))
+    return dict(seq=7, action={"type": "activate"}, before=before, after=after,
+                result=dict(delivered=delivered, frames_run=10),
+                compiled="turn 7\nframes 10\nstop_on_target 0\n0 key_down 0x39\n3 key_up 0x39\nend")
+
+
+@pytest.mark.parametrize("source", [None, "nat_01_g"])
+def test_confirmed_manual_pickup_retires_only_the_exact_offer(source):
+    # nat_01_g m129, loose Chorrol hammer. The barrel alongside it can still refill.
+    first = _spot("000C861A", "0000000C", city="Chorrol")
+    other = _spot("000C85CF", "0000000C", city="Bravil")
+    s = _session([first, other], hammers=0)
+    s.progress = Progress()
+    s.progress.remember_visit(_pickup(), source_session=source)
+    assert [row["city"] for row in free_gear.offers(s)] == ["Bravil"]
+    assert not loot.searched(s)
+    assert len(free_gear.offers(_session([first, other], hammers=0))) == 2
+
+
+@pytest.mark.parametrize("case", ["no_gain", "wrong_base", "partial", "crime", "undelivered", "barrel"])
+def test_direct_attempt_alone_does_not_remove_an_offer(case):
+    rec = _pickup()
+    inv = rec["after"]["possessions"]
+    if case == "no_gain":
+        inv["items"] = []
+    if case == "wrong_base":
+        inv["items"][0]["id"] = "0000000F"
+    if case == "partial":
+        inv["items_complete"] = False
+    if case == "crime":
+        rec["before"]["crime_warning"] = None
+    if case == "undelivered":
+        rec["compiled"] = ""
+    if case == "barrel":
+        rec["before"]["target"]["form_type"] = 23
+    s = _session([_spot("000C861A", "0000000C")], hammers=0)
+    s.progress = Progress()
+    s.progress.remember_visit(rec, source_session="nat_01_g")
+    assert free_gear.offers(s)

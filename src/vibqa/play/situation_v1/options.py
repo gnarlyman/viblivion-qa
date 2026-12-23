@@ -60,21 +60,25 @@ FIGHT_COST = {
     "scout": 112.0, "spider daedra": 130.0, "flame atronach": 120.0,
 }
 FIGHT_COST_DEFAULT = 100.0
+COST_BASE, COST_PER_HP = 12.0, 1.6
 BUDGET_MARGIN = 20.0
 
 
-def fight_cost(name: str) -> float:
+def fight_cost(name: str, hp: float | None = None) -> float:
+    """The table is for daedra. Anything else costs by its own health: Shara's 14 lone bandits and wolves of 4
+    to 20 health took 0 to 30, and two pairs 35 and 59 (AI-364). At 100 for each, she ran from two with 14
+    health in full steel (nat_01_zf), and from mud crabs."""
     low = (name or "").casefold()
     for key in sorted(FIGHT_COST, key=len, reverse=True):  # "clannfear runt" before "clannfear"
         if key in low:
             return FIGHT_COST[key]
-    return FIGHT_COST_DEFAULT
+    return FIGHT_COST_DEFAULT if hp is None else min(FIGHT_COST_DEFAULT, COST_BASE + COST_PER_HP * hp)
 
 
 def fight_budget(state: SituationState, hostiles: list[Any]) -> tuple[float, int]:
     """Health left after fighting every alerted foe on this floor, at their bad-case costs; and how many."""
     pack = [h for h in hostiles if abs(getattr(h, "dz", 0.0)) < 180.0 and h.dist <= 1500.0]
-    return state.player.hp - sum(fight_cost(h.name) for h in pack), len(pack)
+    return state.player.hp - sum(fight_cost(h.name, h.hp) for h in pack), len(pack)
 
 
 def _failed_split(state: SituationState, turns: list[dict]) -> str | None:

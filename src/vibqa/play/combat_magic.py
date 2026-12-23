@@ -230,6 +230,9 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
     return getattr(session, "heal_cost", None)
 
 
+SELECT_TRIES = 6
+
+
 def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
     """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
     through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
@@ -268,8 +271,12 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
         cat = r.get("category")
         return cat not in ("Scrolls",) if power else cat in ("Spells", None)
 
-    row = next((r for r in rows if r["label"] == name and kind_ok(r)), None)
-    if row is not None and not row.get("equipped"):
+    # A click on a row out of view only scrolls to it, and may go past it. cast_live_02: with eleven spells
+    # Minor Life Detection was clicked twice and never selected.
+    for _ in range(SELECT_TRIES):
+        row = next((r for r in menu() if r["label"] == name and kind_ok(r)), None)
+        if row is None or row.get("equipped"):
+            break
         click(row)
     ok = any(r["label"] == name and r.get("equipped") for r in menu())
     if menu():

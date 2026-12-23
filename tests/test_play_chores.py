@@ -30,7 +30,10 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
         if state["menu"] == "inventory":
             return ["Alchemy tab", "Novice Mortar & Pestle"]
         if state["menu"] == "item_selection":
-            return [n for n, f in names.items() if counts[f] and n not in state["slots"]] + ["Exit"]
+            shown = [n for n, f in names.items() if counts[f] and n not in state["slots"]]
+            if state.get("cut_off") and not any(state["slots"]):
+                shown = [n for n in shown if n != state["cut_off"]]  # until one is in, the list is too long
+            return shown + ["Exit"]
         create = ["Create"] if all(state["slots"]) else []
         return [*(x or "Add Ingredient" for x in state["slots"]), *create, "Exit"]
 
@@ -81,6 +84,14 @@ def test_one_action_brews_the_whole_batch(monkeypatch, keeps):
     assert s.cur["mode"] == 1
 
 
+@pytest.mark.parametrize("cut_off", [ALOE, MANTLE])
+def test_an_ingredient_missing_from_a_long_list_is_added_second(monkeypatch, cut_off):
+    # nat_01_z m0: Apple was on the screen, but not among the 160 tiles the shim reports.
+    s, state = _world(monkeypatch)
+    state["cut_off"] = cut_off
+    assert chores.brew(s)["brewed"] == 11
+
+
 def test_a_small_stock_is_not_brewed_away(monkeypatch):
     s, state = _world(monkeypatch, mantle=9)
     assert chores.brew(s)["outcome"] == "no_batch" and state["made"] == 0
@@ -89,7 +100,9 @@ def test_a_small_stock_is_not_brewed_away(monkeypatch):
 def test_another_effect_can_be_asked_for(monkeypatch):
     s, _ = _world(monkeypatch)
     assert chores.brew(s, "fatigue")["outcome"] == "no_batch"
-    assert chores.brew(s, "health")["brewed"] == 11
+    for wrong in (f"{ALOE} + Apple", f"{ALOE} + {ALOE}", "+"):  # both have to be in it, one each
+        assert not chores.recipes(s, wrong)
+    assert chores.brew(s, f"{MANTLE} + {ALOE}")["brewed"] == 11
 
 
 def test_a_create_that_makes_nothing_is_given_up(monkeypatch):
@@ -260,6 +273,9 @@ def test_the_weapon_fits_the_level_and_the_foe(monkeypatch, strength, used, hp, 
             "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[300.0, 0.0, 0.0], dead=0, hostile=1,
                             hp_base=foe_hp)]})
     monkeypatch.setattr(loot._Search, "wear", lambda self, names, blunt=False: names)
+    if foe_hp == 40.0 and hp == 130.0:  # with a broken shield nothing is drawn out (nat_01_zf)
+        assert chores.ready_weapon(s, "00000A01") in ("Steel Longsword", "Iron Mace")
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
     assert chores.ready_weapon(s, "00000A01") == drawn
 
 
@@ -283,6 +299,7 @@ def _dressed(monkeypatch, *, strength=5, endurance=15, hp=130.0, foes=1, heavy_o
             "nearby": [dict(foe, ref=f"0x00000A0{n + 1}") for n in range(foes)]})
     monkeypatch.setattr(loot._Search, "wear", lambda self, names, blunt=False: list(names))
     monkeypatch.setattr(loot._Search, "take_off", lambda self, names: list(names))
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
     return chores.ready_armor(s, "00000A01")
 
 
@@ -290,9 +307,10 @@ def test_heavy_pieces_come_off_while_only_blunt_gains_are_wanted(monkeypatch):
     assert _dressed(monkeypatch) == {"put_on": ["Rough Leather Cuirass"], "took_off": ["Rusty Iron Greaves"]}
 
 
-@pytest.mark.parametrize("case", [dict(endurance=8), dict(hp=70.0), dict(foes=2), dict(strength=10)])
+@pytest.mark.parametrize("case", [
+    dict(endurance=8), dict(hp=70.0), dict(foes=2), dict(strength=10), dict(strength=9)])
 def test_they_stay_on_or_go_back_on_for_every_other_fight(monkeypatch, case):
-    # Endurance wants Heavy Armor gains, she is hurt, two foes, or nothing is missing.
+    # Endurance wants Heavy Armor gains, she is hurt, two foes, nothing is missing, or majors to spare.
     assert _dressed(monkeypatch, **case) == {}
     assert set(_dressed(monkeypatch, heavy_on=False, **case)["put_on"]) == {
         "Rusty Iron Cuirass", "Rusty Iron Greaves"}
@@ -508,3 +526,51 @@ def test_after_a_fight_the_best_sword_is_in_hand():
     real = wearing("000000A1", "000000B1")
     assert chores.redress(real, before, chores.worn_names(real)) == []  # nothing to change, and no wait
     assert [n for n in before if n not in chores.worn_names(wearing("000000B2"))] == before
+
+
+@pytest.mark.parametrize("left,calls", [(4, [(80, 0), (100, 2)]), (2, [(80, 0)]), (0, [(80, 0)])])
+def test_practice_repairs_leave_two_hammers(monkeypatch, left, calls):
+    # nat_01_ze used its last three hammers on boots, helmet and greaves at 96 to 98 percent.
+    asked = []
+
+    def maintain(session, threshold, limit, whole_round, keep=0):
+        asked.append((threshold["ARMO"], keep))
+        return {"outcome": "complete", "steps": 3, "frames": 30, "repairs": [{"label": f"Piece {keep}"}]}
+
+    monkeypatch.setattr(chores.field_repair, "maintain", maintain)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
+    s = SimpleNamespace(cur={"mode": 1, "possessions": {"items": [{"id": "0000000C", "count": left}]}},
+                        name_of=lambda ref, base: None)
+    out = chores.repair(s)
+    assert asked == calls and out["steps"] == 3 * len(calls) and len(out["repairs"]) == len(calls)
+
+
+@pytest.mark.parametrize("ends,outcome,moves", [
+    (["killed"], "killed", []), (["blocked_view", "killed"], "killed", ["left", "forward"]),
+    (["blocked_view"] * 5, "stuck", ["left", "forward", "right", "forward", "right", "forward", "left",
+                                     "forward"])])
+def test_a_post_between_two_fighters_is_stepped_around(monkeypatch, ends, outcome, moves):
+    # nat_01_zg: 2,500 steps of swinging at a mine post, 75 units from a bowman.
+    went, left = [], iter(ends)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: action)
+    s = SimpleNamespace(cur={"mode": 1, "nearby": [{"ref": "0x00000A01", "los": 0}]}, seq=0,
+                        step=lambda turn, kind: went.append(turn["dir"]) or {"frames_run": 50})
+    out = chores.around(s, lambda: {"outcome": next(left), "steps": 10, "frames": 100, "swings": 2},
+                        "00000A01")
+    assert out["outcome"] == outcome and went == moves
+    assert out["swings"] == 2 * len(ends) and out["steps"] == 10 * len(ends) + len(moves)
+
+
+@pytest.mark.parametrize("los,outcome", [(0, "blocked_view"), (1, "timeout"), (None, "timeout")])
+def test_spar_does_not_hold_the_shield_up_to_a_post(monkeypatch, los, outcome):
+    s = _spar(monkeypatch, blow=0.0, rises_at=10**9)
+    s.cur["nearby"][0]["los"] = los
+    assert chores.spar(s, "00000A01")["outcome"] == outcome
+
+
+def test_spar_ends_when_the_shield_breaks(monkeypatch):
+    # nat_01_zg t5113: the Fur Shield came off, and the sword went on blocking.
+    s, whole = _spar(monkeypatch, rises_at=10**9), iter([True] * 4)
+    monkeypatch.setattr(chores, "shield_ready", lambda session: next(whole, False))
+    out = chores.spar(s, "00000A01")
+    assert out["outcome"] == "no_shield" and out["steps"] <= 6

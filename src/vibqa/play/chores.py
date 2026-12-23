@@ -7,12 +7,14 @@ same. The player decides that it is time to brew and what for; this does the cli
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from vibqa.play import (
     advancement,
     belongings,
     care,
+    combat_magic,
     field_repair,
     leveling,
     loot,
@@ -23,6 +25,7 @@ from vibqa.play import (
 
 MOST_POTIONS = 40  # per action, so the player regains control
 STUCK = 3  # potions in a row that used nothing up
+HAMMER, KEEP_HAMMERS, WORN_DOWN = 0xC, 2, 80  # base ID, spares for the field, percent that needs mending
 CAST_FRAMES = 150  # a heal's animation; its magicka goes about 40 frames in
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
@@ -30,25 +33,32 @@ SPAR_TICK = 15
 SPAR_FLOOR = 0.5  # share of full health at which the foe is finished instead
 SPAR_BLOW = 0.12  # a single blow through the shield costing more than this share: too strong to train on
 SPAR_FOE_HP = 80.0
+BLOCKED_TICKS = 30
 CHARGE_FRAMES = 900  # 15 s of running at a shooter
 CHARGE_FLOOR = 0.35  # share of full health below which the run is given up
 CHARGES = 4  # it runs too: run it down again this often
 STRIKE = 220.0
-SWINGING, SETTLE_TICKS = (2, 3), 12  # the player's own action: attack, and its follow-through
+IDLE, SETTLE_TICKS = -1, 12  # the player's own action. Any other bars taking gear off (InventoryMenu.cpp 640)
 RETRY_CLEAR = 350.0  # a foe nearer than this leaves no time to try the change of clothes again
 LIGHT_HEALTH = 0.8  # share of full health needed to fight a weak foe without the heavy pieces
 MEND_FRAMES = 18000  # five minutes of healing by magic
+PRACTICE_FOE_HP = 40.0  # a ringleader of 44 took 22 blows of a club and gave back 60 health
 TRAIN_HEALTH = 0.6  # below this share of full health a practice fight turns into a real one
 COMPANY = 1200.0  # so does another enemy this near
 
 
 def recipes(session: Any, query: str | None = None) -> list[tuple[int, dict[str, Any]]]:
-    """(potions it makes, pair) for each full batch carried, healing first. `query` keeps one effect."""
+    """(potions it makes, pair) for each full batch carried, healing first. `query` keeps one effect, or the
+    pair it names: "Bread Loaf + Apple" (nat_01_z)."""
     from vibqa.play import preparation
 
     found = preparation._batches(session, session.cur.get("possessions") or {})
     want = (query or "").strip().casefold()
-    return [m for m in found if not want or any(want in e.casefold() for e in m[1]["effects"])]
+    parts = [p.strip() for p in re.split(r"[+,&]| and ", want) if p.strip()]
+    return [m for m in found if not want or any(want in e.casefold() for e in m[1]["effects"])
+            or len(parts) == 2 and any(
+                all(p in n.casefold() for p, n in zip(parts, order, strict=True))
+                for order in (m[1]["ingredients"], m[1]["ingredients"][::-1]))]
 
 
 class _Brew(loot._Search):
@@ -71,9 +81,9 @@ class _Brew(loot._Search):
             return None
         return next((o for label in labels for o in menu["options"] if o.get("label") == label), None)
 
-    def scroll_to(self, kind: str, label: str) -> dict[str, Any] | None:
+    def scroll_to(self, kind: str, *labels: str) -> dict[str, Any] | None:
         for _ in range(12):
-            if (row := self.row(kind, label)) is not None:
+            if (row := self.row(kind, *labels)) is not None:
                 return row
             down = self.row(kind, "Scroll down")
             if down is None or self.pick(down["i"]) not in ("scrolled", "clicked"):
@@ -99,21 +109,25 @@ class _Brew(loot._Search):
         return False
 
     def mix(self, names: list[str]) -> bool:
-        """Put each ingredient in a slot, unless the last potion left it there."""
-        for name in names:
-            if self.row("alchemy", name) is not None:
-                continue
+        """Put each ingredient in a slot, unless the last potion left it there.
+
+        In any order: the shim shows 160 tiles of a menu, and a long list needs more. nat_01_z had Apple on
+        the screen and not in the view. With one in, the game lists only what goes with it (Codex)."""
+        for _ in names:
+            missing = [n for n in names if self.row("alchemy", n) is None]
+            if not missing:
+                break
             slot = self.row("alchemy", "Add Ingredient")
             if slot is None:
                 return False
             self.pick(slot["i"])
-            pick = self.scroll_to("item_selection", name)
+            pick = self.scroll_to("item_selection", *missing)
             if pick is None:
                 return False
             self.pick(pick["i"])
-            if self.row("alchemy", name) is None:
+            if self.row("alchemy", pick["label"]) is None:
                 return False
-        return True
+        return all(self.row("alchemy", n) is not None for n in names)
 
     def leave(self) -> bool:
         for _ in range(4):
@@ -177,14 +191,25 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
             "ingredients_left": dict(zip(names, _held(session, names), strict=True))}
 
 
+def _mend_round(session: Any, percent: int, keep: int = 0) -> dict[str, Any]:
+    return field_repair.maintain(session, dict.fromkeys(field_repair._THRESHOLD, percent), limit=60,
+                                 whole_round=True, keep=keep)
+
+
 def repair(session: Any) -> dict[str, Any]:
     """Repair worn gear with carried hammers. It trains Armorer, and so Endurance."""
     if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
         return {"outcome": "hostile_near", "steps": 0, "frames": 0}
     broken = {session.name_of(None, f) for f in getattr(session, "broken_items", None) or ()}
-    # Every point restored is practice, so anything below full is worth a hammer.
-    result = field_repair.maintain(session, dict.fromkeys(field_repair._THRESHOLD, 100), limit=60,
-                                   whole_round=True)
+    # First what needs it. Then every point restored is practice, down to the last hammers: nat_01_ze spent
+    # its last three on steel at 96, 97 and 98 percent, and went back to town for more.
+    result = _mend_round(session, WORN_DOWN)
+    left = sum(i.get("count") or 0 for i in (session.cur.get("possessions") or {}).get("items") or ()
+               if protocol.parse_hex_id(i.get("id")) == HAMMER)
+    if left > KEEP_HAMMERS and session.cur.get("mode") == 1:
+        more = _mend_round(session, 100, KEEP_HAMMERS)
+        result = {**more, "repairs": [*(result.get("repairs") or ()), *(more.get("repairs") or ())],
+                  **{k: result.get(k, 0) + more.get(k, 0) for k in ("steps", "frames")}}
     mended = [r["label"] for r in result.get("repairs") or () if r["label"] in broken]
     if mended and session.cur.get("mode") == 1:
         run = loot._Search(session)  # the game took it off when it broke
@@ -195,34 +220,60 @@ def repair(session: Any) -> dict[str, Any]:
 
 
 def practice(session: Any) -> dict[str, Any]:
-    """Cast the known self heal and wait out the hours, until Restoration rises once.
+    """Cast one spell and wait out the hours. The self heal until Restoration rises once, or, when all bonuses
+    of the level are ready, a spell of an unused major skill until the level is earned.
 
-    A rank takes 15 to 140 casts, all alike. It ends at each rank because only the save shows how many gains
-    the level still has room for."""
-    result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+    A Restoration rank takes 15 to 140 casts, all alike. It ends at each rank because only the save shows how
+    many gains the level still has room for."""
+    if session.cur.get("mode") != 1:
+        return {"outcome": "menu_opened", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+    last = leveling.finisher(session) if leveling.finishing(session) else None
+    if last:
+        spell, skill = last
+        ok, steps, frames = combat_magic.select(session, spell)
+        out = _cast(session, skill, lambda: not leveling.finishing(session)) if ok else {
+            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
+        if out["outcome"] == "gained":
+            out["outcome"] = "level_earned"
+            out["hint"] = "The level is earned and its bonuses are fixed. Sleep now: survey bed."
+        return {**out, "spell": spell}
+    mind = leveling.finisher(session, "Intelligence") if leveling.casting(session) else None
+    if mind and readiness.practice_room(leveling.current(session)) == 0:
+        ok, steps, frames = combat_magic.select(session, mind[0])
+        out = _cast(session, mind[1], lambda: True) if ok else {
+            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
+        return {**out, "spell": mind[0]}
+    if readiness.practice_room(leveling.current(session)) == 0:
+        return {"outcome": "level_full", "steps": 0, "frames": 0, "casts": 0, "hours": 0,
+                "hint": "Willpower already has its full +5 this level. More Restoration now is wasted: raise "
+                        "something else, and practice again next level. Brew for Intelligence."}
+    from vibqa.play import preparation
+
+    worker = care._Recovery(session)
+    selected = preparation._heal_selected(session, session.cur.get("possessions") or {})
+    if not selected and not worker.pick(False):
+        return {"outcome": "no_heal", "steps": worker.steps, "frames": worker.frames, "casts": 0, "hours": 0}
+    out = _cast(session, "Restoration", lambda: True)
+    out["steps"], out["frames"] = out["steps"] + worker.steps, out["frames"] + worker.frames
+    return out
+
+
+def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
+    """Cast the selected spell until `skill` has risen and `enough()` says so."""
+    result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "gains": 0}
 
     def end(outcome: str, **extra: Any) -> dict[str, Any]:
-        return {**result, "outcome": outcome, **extra}
+        return {**result, "outcome": outcome, "skill": skill, **extra}
 
     def add(part: dict[str, Any]) -> None:
         for key in ("steps", "frames"):
             result[key] += int(part.get(key) or 0)
 
-    if session.cur.get("mode") != 1:
-        return end("menu_opened")
-    if readiness.practice_room(leveling.current(session)) == 0:
-        return end("level_full", hint="Willpower already has its full +5 this level. More Restoration now is "
-                                      "wasted: raise something else, and practice again next level.")
-    worker = care._Recovery(session)
-    from vibqa.play import preparation
-
-    if not preparation._heal_selected(session, session.cur.get("possessions") or {}):
-        spell = worker.pick(False)
-        add({"steps": worker.steps, "frames": worker.frames})
-        if not spell:
-            return end("no_heal")
     cost = None
     failed = 0
+    seen: dict[str, int] = {}
     while True:
         obs = session.cur
         if obs.get("mode") != 1:
@@ -239,10 +290,14 @@ def practice(session: Any) -> dict[str, Any]:
             add({"steps": 1, "frames": after.get("frames_run")})
             if (after.get("hp") or 0) < hp:
                 return end("under_attack")
-            if advancement.gained(after, "Restoration"):
-                result["casts"] += 1
-                return end("gained", skill="Restoration")
             spent = mp - (after.get("mp") or 0.0)
+            if advancement.gained(after, skill) and _fresh(after, skill, seen):
+                result["casts"] += 1
+                result["gains"] += 1
+                if enough():
+                    return end("gained")
+                cost = max(cost or 0.0, spent + 2.0) if spent > 1.0 else cost
+                continue
             if spent > 1.0:
                 result["casts"] += 1
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
@@ -262,12 +317,23 @@ def practice(session: Any) -> dict[str, Any]:
         result["hours"] += 1
 
 
+def _fresh(obs: dict[str, Any], skill: str, seen: dict[str, int]) -> bool:
+    """The line of a gain stays on the screen for a while. Older shims have no clock: then each one counts."""
+    return type(obs.get("world_frame")) is not int or skill in advancement.fresh_gains(obs, seen)
+
+
 def spar_foe(obs: dict[str, Any]) -> dict[str, Any] | None:
     """The one weak live foe around, if there is exactly one: safe enough to train Block on."""
     foes = [r for r in protocol.nearby_raw(obs) if r["hostile"] and not r["dead"] and r["dist"] <= 1500]
     if len(foes) != 1 or not isinstance(foes[0]["hp_base"], (int, float)) or foes[0]["hp_base"] > SPAR_FOE_HP:
         return None
     return foes[0]
+
+
+def _los(obs: dict[str, Any], ref: str) -> Any:
+    """Whether the game sees a clear line to this actor: 1, 0, or None when it did not say."""
+    return next((n.get("los") for n in obs.get("nearby") or ()
+                 if protocol.fmt_id(protocol.parse_hex_id(n.get("ref"))) == ref), None)
 
 
 def spar(session: Any, ref: str) -> dict[str, Any]:
@@ -291,7 +357,7 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
         session.step(protocol.compile_action({"type": "press", "key": "ready"}, session.seq), "spar_ready")
         out["steps"] += 1
     away = 0
-    held = False
+    held, hidden = False, 0
     while out["frames"] < SPAR_FRAMES:
         obs = session.cur
         hp = obs.get("hp")
@@ -299,6 +365,8 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
             return end("menu_opened" if obs.get("mode") == 2 else "interrupted")
         if advancement.gained(obs, "Block"):
             return end("gained", skill="Block")
+        if not shield_ready(session):
+            return end("no_shield", hint="No working shield is on. Attack instead, then repair or buy one.")
         foe = skills._find(obs, ref)
         if foe is None or foe["dead"]:
             return end("foe_gone")
@@ -309,6 +377,9 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
         away = away + 1 if foe["dist"] > 450.0 else 0
         if away > 40:
             return end("foe_keeps_away")
+        hidden = hidden + 1 if _los(obs, ref) == 0 else 0
+        if hidden > BLOCKED_TICKS:  # nat_01_zg held its shield up to a mine post for a minute
+            return end("blocked_view", hint="Something stands between you. Use attack: it steps around.")
         flat = max(foe["dist"], 1.0)
         pitch = math.degrees(math.atan2(
             float(obs["pos"][2]) + skills.EYE_HEIGHT - (foe["pos"][2] + 45.0), flat))
@@ -331,6 +402,16 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
     return end("timeout", hint="Still going: spar again to go on, or attack to finish it.")
 
 
+def shield_ready(session: Any) -> bool:
+    """A shield is on. Without one the sword blocks, and blows come through: nat_01_zf went on with a broken
+    shield against a ringleader, from 147 health to 28."""
+    gear = getattr(session, "apparel", None)
+    return gear is None or any(
+        i.get("equipped") is True and (p := gear.by_id.get(
+            protocol.fmt_id(protocol.parse_hex_id(i.get("id"))) or "")) and "shield" in p.slots()
+        for i in (session.cur.get("possessions") or {}).get("items") or ())
+
+
 def practice_fight(session: Any, ref: str) -> bool:
     """Whether this fight is worth drawing out for skill: one weak foe, and health to spare.
 
@@ -339,9 +420,10 @@ def practice_fight(session: Any, ref: str) -> bool:
     point from a whole fight, and a Flare took the last blow. A rusty dagger lands four times as many."""
     from vibqa.play import preparation
 
-    full = (session.cur.get("possessions") or {}).get("max_hp") or 0
-    return bool(preparation.active(getattr(session, "goal", None)) and full
-                and (spar_foe(session.cur) or {}).get("ref") == ref and not preparation.followed(session, ref)
+    full, foe = (session.cur.get("possessions") or {}).get("max_hp") or 0, spar_foe(session.cur) or {}
+    return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
+                and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
+                and not preparation.followed(session, ref)
                 and (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full)
 
 
@@ -400,7 +482,7 @@ def settle(run: Any) -> None:
     """Wait until the last swing is over, or the game refuses: "You cannot change weapons while attacking".
     nat_01_x t1090 kept its mace that way. The action number says when (Codex); the menus do not end it."""
     for _ in range(SETTLE_TICKS):
-        if (run.s.cur.get("body") or {}).get("act") not in SWINGING or run.s.cur.get("mode") != 1:
+        if (run.s.cur.get("body") or {}).get("act") in (None, IDLE) or run.s.cur.get("mode") != 1:
             return
         run.step(None, "outfit_wait", 10)
 
@@ -455,7 +537,10 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     level = leveling.plan(leveling.current(session))
     level = level.get("open") or level
     need = level.get("need") or {}
-    light = "Strength" in need and "Endurance" not in need and practice_fight(session, ref)
+    # Only when each major gain left is needed for Strength. Else one for Heavy Armor is welcome, and the
+    # steel stays on. The user asked why nat_01_za fought a bandit in leather gauntlets: for nothing, by then.
+    light = (set(need) == {"Strength"} and need["Strength"] >= level.get("majors_left", 0)
+             and practice_fight(session, ref))
     gone = getattr(session, "broken_items", None) or ()
     worn: dict[int, Any] = {}
     spare: dict[tuple[int, bool], Any] = {}  # by slots and weight class: a heavy one hides no light one
@@ -477,6 +562,7 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
         bare = [p.name for m, p in heavy.items() if (m, False) not in spare]
         if on := run.wear(swap) if swap else []:
             out["put_on"] = on
+        settle(run)
         off = run.take_off(bare) if bare else []
         kept_on = [n for n in bare if n not in off]
         if kept_on and foe_distance(session.cur, ref) > RETRY_CLEAR:
@@ -549,6 +635,27 @@ def _closed_door(obs: dict[str, Any]) -> str | None:
     ):
         return door
     return None
+
+
+def around(session: Any, strike: Any, ref: str | None = None) -> dict[str, Any]:
+    """Fight on after a step to the side while something stands between the two, first left, then right."""
+    out = strike()
+    steps = frames = 0
+    for side in ("left", "right", "right", "left"):
+        if out.get("outcome") != "blocked_view" or session.cur.get("mode") != 1:
+            break
+        for way, ms in ((side, 900), ("forward", 400)):
+            obs = session.step(protocol.compile_action({"type": "move", "dir": way, "ms": ms}, session.seq),
+                               "duel_around")
+            steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
+            if way == side and (ref is None or _los(session.cur, ref) != 0 or session.cur.get("mode") != 1):
+                break  # in sight again: no blind step toward it, another may have come (Codex)
+        again = strike()
+        out = {**again, **{k: (out.get(k) or 0) + (again.get(k) or 0) for k in ("steps", "frames", "swings")}}
+    if out.get("outcome") == "blocked_view":
+        out = {**out, "outcome": "stuck", "hint": "Something stands between you and this enemy, and stepping "
+                                                  "aside did not help. Go around it or leave."}
+    return {**out, "steps": (out.get("steps") or 0) + steps, "frames": (out.get("frames") or 0) + frames}
 
 
 def charge(session: Any, ref: str) -> dict[str, Any]:

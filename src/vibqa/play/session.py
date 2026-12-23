@@ -2701,7 +2701,7 @@ class PlaySession:
         condition) broke and unequipped during a block. The next session blocked with a bare
         sword and died to the same boar. Nothing ever told the model the shield was gone.
         """
-        items = ((after or self.cur or {}).get("possessions") or {}).get("items") or ()
+        items = ((after or getattr(self, "cur", None) or {}).get("possessions") or {}).get("items") or ()
         carried = {str(i.get("id")): i for i in items}
         dropped = [
             key for key in worn_before
@@ -4454,7 +4454,13 @@ class PlaySession:
         if typ == "sell":
             return lambda: market.sell(self)
         if typ == "spar":
-            return lambda: chores.spar(self, action["ref"])
+            def train() -> dict[str, Any]:
+                worn = PlaySession._worn_gear(getattr(self, "cur", None))
+                out = chores.spar(self, action["ref"])
+                PlaySession._note_broken_gear(self, worn, out)  # its shield broke in nat_01_zf, unannounced
+                return out
+
+            return train
         if typ == "snap_pathgrid":
             return lambda: navguide.snap_pathgrid(self)
         if typ == "console":
@@ -4732,14 +4738,16 @@ class PlaySession:
                     self._practice_fight = chores.practice_fight(self, ref)
                     self._practice_over = (lambda obs: chores.practice_over(obs, ref)) if (
                         self._practice_fight) else None
-                    drawn = chores.ready_weapon(self, action["ref"])
+                    # Armor first: drawing the other weapon bars taking it off (nat_01_za t2061, Codex).
                     dressed = chores.ready_armor(self, action["ref"])
+                    drawn = chores.ready_weapon(self, action["ref"])
                     # What was taken off on purpose did not break (nat_01_t: five whole pieces "broken").
                     self._fight_worn = PlaySession._worn_gear(self.cur)
                     during = chores.worn_names(self)
 
                     def strike() -> dict[str, Any]:
-                        return care.attack(self, action["ref"], action.get("style", "auto"))
+                        return chores.around(self, lambda: care.attack(
+                            self, action["ref"], action.get("style", "auto")), action["ref"])
 
                     lone = preparation.active(self.goal) and chores.lone_shooter(self.cur, action["ref"])
                     try:

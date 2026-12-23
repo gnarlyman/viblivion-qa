@@ -313,3 +313,63 @@ def test_a_place_that_was_not_opened_is_not_searched(monkeypatch):
     assert loot.places(s) == [] and loot.places(s, "000000D1")  # let alone for now, unless it is named
     monkeypatch.setattr(skills, "locked_target", lambda obs: None)
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and "000000D1" in loot.searched(s)
+
+
+@pytest.mark.parametrize("height,held,first", [
+    (94.0, 5, "hammer"), (-300.0, 5, "barrel"), (94.0, 10, "barrel")])
+def test_a_hammer_in_sight_comes_before_a_nearer_barrel(monkeypatch, height, held, first):
+    # nat_01_za m0: five hammers, one more in the room, and the search went down to the barrels below.
+    misc, cont = (next(k for k, v in protocol.FORM_TYPES.items() if v == t) for t in ("MISC", "CONT"))
+    s = _session([dict(id="0000000C", ft=misc, count=held)])
+    s.cur["nearby"] = [
+        dict(ref="000000D1", base="000000C2", ft=cont, pos=[100.0, 0.0, 0.0], dead=0, hostile=0),
+        dict(ref="000000D2", base="0000000C", ft=misc, pos=[600.0, 0.0, height], dead=0, hostile=0)]
+    monkeypatch.setattr(loot, "can_hold", lambda session, row, pack: True)
+    assert loot.places(s)[0]["ref"] == {"hammer": "000000D2", "barrel": "000000D1"}[first]
+
+
+def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0):
+    """One locked chest. Auto Attempt opens it at the `opens_at`th try and breaks a pick before that."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
+    names = ("Strength", "Willpower", "Endurance", "Intelligence", "Speed", "Agility", "Personality", "Luck")
+    s.goal = {"success": {"ready": True}}
+    s.saved_stats = {"skills": {"Security": security}, "attributes": dict.fromkeys(names, 50),
+                     "skill_advance_count": used, "attribute_skill_counts": [dict.fromkeys(names, 0)]}
+    s.cur["possessions"]["items"].append(dict(id="0000000A", ft=27, count=picks))
+    s.cur["hud"] = [level]
+    state = {"tries": 0, "open": False}
+    step, menu_of, select = s.step, v3.menu_of, skills.menu_select
+
+    def lock_menu(obs, **kw):
+        if state["open"]:
+            return menu_of(obs, **kw)
+        lock = {"difficulty": level, "skill_shown": security, "picks_left": picks}
+        return {"kind": "lockpick", "lock": lock,
+                "options": [dict(i=0, label="Auto Attempt"), dict(i=1, label="Close")]}
+
+    def click(session, i):
+        if state["open"]:
+            return select(session, i)
+        if i == 0:
+            state["tries"] += 1
+            state["open"] = state["tries"] >= opens_at
+        else:
+            s.cur["mode"] = 1
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = step
+    monkeypatch.setattr(loot, "can_hold", lambda session, row, pack: True)
+    monkeypatch.setattr(v3, "menu_of", lock_menu)
+    monkeypatch.setattr(skills, "menu_select", click)
+    return loot.loot(s), state["tries"]
+
+
+@pytest.mark.parametrize("level,extra,took,tries", [
+    ("Very Easy", {}, {"Gold": 1}, 3), ("Average", {}, {"Gold": 1}, 3),
+    ("Hard", {}, {}, 0), ("Needs a Key", {}, {}, 0), ("Easy", dict(picks=1), {}, 0),
+    ("Easy", dict(opens_at=99), {}, loot.LOCK_TRIES),
+    ("Easy", dict(used=9), {}, 0)])  # Security is a major skill: not with one gain left in the level
+def test_locks_within_her_skill_are_picked_on_the_way(monkeypatch, level, extra, took, tries):
+    out, tried = _lock(monkeypatch, level, **extra)
+    assert out["took"] == took and tried == tries
+    assert took or out["skipped"] == {"locked": 1}
