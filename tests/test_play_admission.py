@@ -69,7 +69,7 @@ class _Stub:
         self.cfg = SimpleNamespace(
             artifacts_root=root.parent,
             db_path=root.parent / "db.sqlite",
-            play=SimpleNamespace(max_total_games=cap, slot_wait_s=wait_s),
+            play=SimpleNamespace(max_total_games=cap, slot_wait_s=wait_s, min_free_gb=0.0),
         )
         self.manifest: dict[str, Any] = {}
         self.state = "starting"

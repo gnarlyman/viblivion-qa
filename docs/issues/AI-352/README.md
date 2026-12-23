@@ -2155,3 +2155,7 @@ Scored sessions c06 and c13–c42, with c40 and c41 excluded as [H-511](../H-511
 | c80 | dead, Reapers Sprawl | 97 | 13 | Backed off the walkway while fighting the Sigil Keeper alone and fell down the shaft. AI-363 Part S (`EDGE_GUARD`). |
 | c81 | **goal met** | 169 | 24 | Audit PASS 31/31, min HP 37.1. |
 | c82 | **goal met** | 172 | 23 | Audit PASS 28/28, min HP 44.4. |
+
+### Group 24 (2026-12-22)
+
+`consistent_24` = group 23 + `EDGE_GUARD` + `KITE_OWN_SUMMON`. **1/3 (c85 closed the gate).** Groups 16–24: 10 of 27; groups 22–24: 5 of 9. c83 died to a second foe at 35 health; c84 fell down the Blood Feast shaft with every attacker dead ([AI-363](../AI-363/README.md) Group 24).

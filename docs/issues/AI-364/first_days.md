@@ -1,0 +1,31 @@
+# Shara’s first days
+
+**Chorrol worked for Shara.** From the sewer exit at Tamriel (47073, 82958), walk west through Weye and Weynon Priory for nine hammer rolls, or fast-travel to Chorrol and start with the guilds. Search only with a clear crime check. Placements and chances come from [Oblivion.esm](world_data.md).
+
+1. **Weye and the Wawnet Inn.** Check the three barrels or crates around (−44, 64064), refs `0018D8B2`–`0018D8B4`, then `0018D8A4`–`0018D8A6` along the river to the south. At Weynon check `00090471`, `00090473` and `00090474` around (−57000, 88400). All nine are unowned, unlocked and **respawn**. Each has one `00014D22` roll for a hammer, 90% chance of none. Even with independent rolls there is a 39% chance of finding none in all nine. Never store anything here.
+2. **First storage test.** Try the unowned sack `00009E2E` at North Country Stables outside Chorrol (−65769, 89096, 14240), cell `00000849`. If already in the Fighters Guild, Shara used tower sack `00024B4B` in `0001C793`. Deposit one cheap, unequipped, single-item stack absent from the sack. Use ammunition, ingredients or miscellaneous goods worth 0–2 gold. Leave the cell, then reopen it **more than 72 game hours later**. Changing floors inside the tower does not count. Checkpoint `nat_01_g_t00078` recorded one Wisp Stalk Caps in testing. Wait for the ledger to confirm persistence before trusting either sack.
+3. **Chorrol guilds.** If Shara has already fast-travelled here, start here. Ask Vilena Donton at the Fighters Guild (entrance `00000E11`) to join. Confirm saved rank 0 or higher in `0002228F` and legal passage through basement door `0001DBEF`. Look for hammer `000C861A` in `0001C93F` at (379, −815, −563). The hall also has 22 possible hammer rolls. Next door, speak to Teekeeus at the Mages Guild (`000008A8`) for membership and access to [alchemy supplies](world_data.md). The two join responses in the master, `0002427B` and `0002D282`, grant rank 0 in the respective guild. Neither is guaranteed to be available on arrival.
+
+**Verified in `nat_01_g`.** Survey for “Repair Hammer” if the entrance view only lists crates. The first visit missed the hammer. On the second visit Shara took one from [crate `00024BA0`](nat_01_g_t2919.png) at turn 3053, then took [the loose hammer beside the barrel](nat_01_g_t3039.png) at turn 3185. Both had `crime_warning=false`. The first broke while raising the shortsword from 61% to 78%. The crate roll can miss on another save.
+
+**Skip the return trip for the loose hammer.** At turn 1933 of `nat_01_m`, the static survey still ranked `000C861A` first. Shara walked [back to the barrel](nat_01_m_t1939.png) and stopped 106 units from the old placement at turn 1970. The save already marked the reference deleted in `nat_01_g_t03341` and still did in `nat_01_m_t02059` (REFR change mask `40000001`, saved form flag `20` in hex). A map entry alone cannot confirm that an item remains.
+
+Near Chorrol, Crumbling Mine (`00015C2D`) has six bandit spawn points and a boss. For hammers, search chests `00057FEB` and `000CAF39` first. Each has a 10% roll. Two more chests have lock data. The entry room of Nonwyll Cavern (`0002E57B`) has three troll placements and no hammer rolls in its six containers. These are master-file counts. Check ownership and danger in play.
+
+If still short when heading south, the Skingrad Fighters Guild basement has two placed hammers `000C8798` and `000C8799`. Search legal loot first, buy only the final hammer shortfall. Brew healing potions from gathered ingredients.
+
+## Fit practice into the walk
+
+At `nat_01_d_t01424` Shara had used 3 of 10 major gains. Before the tenth, aim for **six more Endurance gains** from Block and Armorer, **five more Willpower gains** from Restoration (three for +4), and **two more Speed gains** from Athletics (already +4). These are skill increases, not action counts. Recheck the live counters after combat because Heavy Armor also advances Endurance and consumes a major gain.
+
+Block an isolated attacker with a shield, heal real damage with Heal Minor Wounds between encounters, and repair worn ordinary gear when safe. Spend early hammers to stay equipped and train Armorer. Near departure, keep ten for Kvatch by stopping optional practice first. If a worn piece falls below the readiness threshold, repair it and replenish the reserve. Save healing potions for emergencies.
+
+## What practice cost Shara
+
+**Stop sparring once the last needed Block gain appears.** In Black Rock Caverns, `nat_01_n_t01060` showed 9 of 10 Endurance gains. Shara earned [the tenth gain](nat_01_n_t1092.png) on Bandit Bowman `FF000A1F` at log turn 1130. His presence delayed the save, so the next two prompts still suggested sparring. After [two extra rounds](nat_01_n_t1536.png) Shara had fallen from 122.4 to 69.8 HP. She killed the bowman, recovered and saved at `nat_01_n_t01603` with Block 31 and 12 Endurance gains. Only ten count toward this level’s bonus.
+
+Replaying the three recorded rounds with the revised guidance offered sparring on decision 33 and withheld it on 34 and 35. Between checkpoints, `leveling.current` includes skill gains announced on the HUD. The next save replaces that estimate. The replay tests the recommendation. It cannot tell how much damage a different decision would have avoided.
+
+In `nat_01_k`, sparring with a rat [gave Shara Blood Lung](nat_01_k_t0215.png) before [Block rose to 24](nat_01_k_t0226.png). Her maximum health fell from 130 to 120. [Cure Disease](nat_01_k_t3558.png) restored the missing 10 at turn 3620. The [healing potion then under the cursor](nat_01_k_t3559.png) stayed in her pack. The save at `nat_01_k_t03305` already showed Block 27, with two Endurance gains still needed.
+
+After an earlier wolf fight, the game [refused an hour of rest](nat_01_k_t1424.png). At 54.6/120 HP with full magicka, automatic recovery [spent a 35 HP potion](nat_01_k_t1425.png) at turn 1451 before casting five heals. The new recovery check reserves these potions for at most 25% of observed maximum health during preparation and below 20% during a gate run with `VIBQA_DUEL_DRINK_HEALTH=1`. Only an active duel can also use the predicted-death exception. The recorded decision and blocked-wait test both pass with the change. The frozen run used the old code.

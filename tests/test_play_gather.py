@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import gather, skills
 from vibqa.play import protocol as P
 
@@ -89,3 +91,18 @@ def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
     out = gather.gather(s)
     assert out["outcome"] == "ground_unreachable" and s.gather_ground is None
     assert s.swept_grounds == [[9000, 0, 0]]
+
+
+def test_no_plant_is_picked_with_a_hostile_near(monkeypatch):
+    # nat_01_s t2601: two foes at 562 closed in during the three seconds of picking, and took 17 health.
+    plant = {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [plant],
+                                    "possessions": {"items": []}}, magic=SimpleNamespace(
+        harvests={"0000F001": ("000A7924", "Aloe Vera")},
+        ingredients={"000A7924": ("Aloe Vera Leaves", [], ["Aloe Vera"])}))
+    s.step = lambda turn, kind: pytest.fail("the plant was picked")
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "arrived", "steps": 1, "frames": 1})
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: "00000B02")
+    # Nothing near enough to stop the walk, but near enough to arrive while she picks.
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: [{"dist": 562}] if reach >= 562 else [])
+    assert gather.gather(s)["outcome"] == "hostile_near"

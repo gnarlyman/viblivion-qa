@@ -12,7 +12,7 @@ _REPAIR_LIMIT = 6
 _THRESHOLD = {"WEAP": 75, "ARMO": 60}
 
 
-def _worn_gear(session: Any) -> dict[str, str]:
+def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
     inventory = session.cur.get("possessions") or {}
     if inventory.get("items_complete") is not True:
         return {}
@@ -25,7 +25,8 @@ def _worn_gear(session: Any) -> dict[str, str]:
         label: kind for item, (kind, label, _, enchanted) in carried
         if kind in _THRESHOLD and names[label] == 1 and not enchanted
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
-        and item.get("count") == 1 and item.get("equipped") is True
+        and item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
+                                        and item["id"] in getattr(session, "broken_items", ()))
     }
 
 
@@ -47,8 +48,10 @@ def _personal(menu: dict) -> bool:
 
 
 class _Visit:
-    def __init__(self, session: Any):
-        self.session = session
+    def __init__(self, session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
+                 whole_round: bool = False):
+        self.session, self.whole_round = session, whole_round
+        self.threshold, self.limit = threshold or _THRESHOLD, limit
         self.cell = session.cur.get("cell_id")
         self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
 
@@ -101,7 +104,7 @@ class _Visit:
 
     def repair(self, worn: dict[str, str]) -> str:
         active = None
-        for _ in range(_REPAIR_LIMIT):
+        for _ in range(self.limit):
             menu = self.menu()
             if not _personal(menu):
                 return "interrupted"
@@ -113,7 +116,8 @@ class _Visit:
                 for label, kind in worn.items():
                     row = _row(menu, label)
                     condition = _condition(row)
-                    if condition is not None and 0 < condition < _THRESHOLD[kind]:
+                    if condition is not None and (0 < condition or self.whole_round) and (
+                            condition < self.threshold[kind]):
                         candidates.append((kind != "WEAP", condition, label))
                 if not candidates:
                     return "complete" if self.result["repairs"] else "no_eligible_gear"
@@ -122,7 +126,7 @@ class _Visit:
             label = active["label"]
             row = _row(menu, label)
             before = _condition(row)
-            if before is None or label not in _worn_gear(self.session):
+            if before is None or label not in _worn_gear(self.session, self.whole_round):
                 return "condition_unconfirmed"
             clicked = self.select(row)
             updated = self.menu()
@@ -143,6 +147,13 @@ class _Visit:
                     self.result["repairs"].append(active)
                 active["after"] = after
                 active["hammers_spent"] += spent
+            if after is None and clicked == "clicked" and self.whole_round:
+                # A fully repaired item leaves this list, so its new condition cannot be read here. Go on to
+                # the next one and never pick this one again.
+                active["left_list"] = True
+                worn.pop(label)
+                active = None
+                continue
             if after is None or after < before:
                 return "condition_unconfirmed"
             if after == 100:
@@ -170,16 +181,19 @@ class _Visit:
         return self.result
 
 
-def maintain(session: Any) -> dict:
-    """Spend carried hammers in a caller-approved safe window."""
-    visit = _Visit(session)
+def maintain(session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
+             whole_round: bool = False) -> dict:
+    """Spend carried hammers in a caller-approved safe window, on gear below `threshold` percent.
+
+    `whole_round` goes on to the next item when one leaves the list."""
+    visit = _Visit(session, threshold, limit, whole_round)
     menu_kind = visit.menu().get("kind")
     if menu_kind != "game":
         return {**visit.result, "menu_kind": menu_kind}
     inventory = session.cur.get("possessions") or {}
     if not belongings.item_count(inventory, 0xC):
         return {**visit.result, "outcome": "no_hammers"}
-    worn = _worn_gear(session)
+    worn = _worn_gear(session, whole_round)
     if not worn:
         return {**visit.result, "outcome": "no_eligible_gear"}
     outcome = visit.open_hammer()

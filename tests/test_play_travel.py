@@ -163,6 +163,18 @@ def test_steep_door_below_bridge_needs_a_connected_descent(monkeypatch):
     assert skills.steep_route(s, s.cur, low) is None
 
 
+def test_travel_never_walks_straight_across_the_blood_feast_shaft():
+    # sig_c84 seq 9452: on a ledge with no route off it, it walked at the door above, through the open middle.
+    ledge, door = [142.0, 742.0, 4935.0], [-914.0, -188.0, 5347.0]
+    s = Room(SimpleNamespace(route=lambda a, b, **kw: [b]))
+    s.cur.update(pos=ledge, cell_id="0x0001D0C8")
+    assert skills.travel(s, door)["outcome"] == "no_safe_route" and not s.kinds
+    around = Room(SimpleNamespace(route=lambda a, b, **kw: [[-238.0, 657.0, 5238.0], b]))  # along the walkway
+    around.cur.update(pos=[-66.0, 676.0, 5264.0], cell_id="0x0001D0C8")
+    skills.travel(around, [-421.0, 625.0, 5234.0])
+    assert around.kinds
+
+
 def test_disconnected_lower_tower_door_requires_the_portal(monkeypatch):
     monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
     top, low = [-395, -605, 4272], [160, 860, 2356]

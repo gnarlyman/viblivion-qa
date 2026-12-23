@@ -623,7 +623,46 @@ def _pts_doc(pts: list[tuple[float, float, float]]) -> list[list[float]]:
     return [[round(c, 1) for c in q] for q in pts]
 
 
+# Ways the game's own grid leaves out, by cell: points a recorded run walked, joined to the nearest node at
+# each end. Without one, a route bridges the gap by its shortest straight line, through whatever is there.
+KNOWN_LINKS: dict[int, list[list[tuple[float, float, float]]]] = {
+    # Imperial Subterrane: the stairs off the upper platform (NG_nav_full_02). nat_01_c spent 30 model turns
+    # at a wall beside them: the platform is an island, and the shortest bridge leads west through that wall.
+    0x22288: [[(1725, 4478, -672), (1733, 4550, -670), (1745, 4638, -679), (1762, 4752, -812),
+               (1697, 4735, -848), (1635, 4670, -864)]],
+}
+
+
+def _add_known_links(grid: NavGrid) -> NavGrid:
+    for cell, ways in KNOWN_LINKS.items():
+        old = grid.interiors.get(cell)
+        if old is None:
+            continue
+        pts, adj = [tuple(p) for p in old.pts], [list(a) for a in old.adj]
+        for way in ways:
+            ends = []
+            for end in (way[0], way[-1]):
+                gap, i = min((math.dist(p, end), i) for i, p in enumerate(old.pts))
+                if gap <= LINK_SNAP:
+                    ends.append(i)
+            if len(ends) < 2:
+                continue  # another version of the cell
+            new = list(range(len(pts), len(pts) + len(way) - 2))
+            pts += [tuple(float(v) for v in p) for p in way[1:-1]]
+            adj += [[] for _ in new]
+            chain = [ends[0], *new, ends[1]]
+            for a, b in zip(chain, chain[1:], strict=False):
+                adj[a].append(b)
+                adj[b].append(a)
+        grid.interiors[cell] = NavGrid(pts=pts, adj=adj, z_tol=old.z_tol)
+    return grid
+
+
 def load(esm_path: Path, cache_dir: Path) -> NavGrid:
+    return _add_known_links(_load(esm_path, cache_dir))
+
+
+def _load(esm_path: Path, cache_dir: Path) -> NavGrid:
     p = Path(esm_path)
     st = p.stat()
     cache = Path(cache_dir) / f"navgrid_{p.name}_{st.st_size}_{int(st.st_mtime)}_v{NAV_VERSION}.json"

@@ -493,3 +493,13 @@ def test_breadcrumb_exposure_evidence_and_review_are_independent(tmp_path: Path)
     assert updated.status_code == 200 and updated.headers["etag"] != tag
     assert updated.json()["breadcrumbs_review"] == review
     assert updated.json()["events"] == []
+
+
+def test_tracked_goals_are_passed_on_and_malformed_ones_are_not(tmp_path):
+    from vibqa.web import ai
+
+    goal = {"id": "hammers", "goal": "Repair hammers", "have": 1, "target": 10, "state": "open",
+            "horizon": "now"}
+    plan = {"tracked": True, "goals": [goal, *({**goal, "horizon": "later"} for _ in range(17))]}
+    assert ai._session_plan(tmp_path, {"plan": plan}) == plan
+    assert ai._session_plan(tmp_path, {"plan": {**plan, "goals": [{**goal, "horizon": "short"}]}}) is None

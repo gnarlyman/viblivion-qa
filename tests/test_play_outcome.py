@@ -93,3 +93,55 @@ def test_a_completed_goal_reads_goal_met_even_when_unverified():
     """AI-340: DeepSeek 7f0b reached level 8 (stop_reason complete); the verdict was unverified (assisted)."""
     turns = [{"actor": "model", "action": {"type": "wait"}, "before": _obs(frame=1), "after": _obs(frame=2)}]
     assert outcome.run_outcome(turns, stop_reason="complete", verdict="unverified")["label"] == "goal_met"
+
+
+
+def _notice(turn, frame, skill="Destruction", rest=False):
+    line = f"Your {skill} skill increased."
+    if rest:
+        line += " You should rest and meditate on what you've learned."
+    return dict(turn=turn, after=_obs(frame=frame, world_frame=frame, hud_since=[line]))
+
+
+def _counts(turns, **kwargs):
+    result = outcome.run_outcome(turns, stop_reason="stopped", verdict="failed", **kwargs)
+    return result["done"]["skill_increases"]
+
+
+def test_lingering_skill_notice_does_not_give_three_ranks():
+    turns = [_notice(663, 8252), _notice(664, 8269), _notice(666, 8411)]
+    assert _counts(turns) == {"Destruction": 1}
+    assert _counts(turns + [_notice(700, 9000, rest=True)]) == {"Destruction": 2}
+
+
+def test_saved_ranks_cover_silent_gains_and_notices_on_both_sides_of_save():
+    turns = [_notice(1, 50), _notice(3, 90), _notice(4, 410)]
+    start = dict(class_id="00022843", skills=dict(Destruction=5, Alchemy=12))
+    end = dict(class_id="00022843", skills=dict(Destruction=6, Alchemy=19))
+    nodes = [dict(turn=2, advancement=end), dict(turn=5, error="quicksave incomplete")]
+    assert _counts(turns, start_stats=start, nodes=nodes) == {"Destruction": 2, "Alchemy": 7}
+    assert _counts([], start_stats=start, nodes=nodes) == {"Destruction": 1, "Alchemy": 7}
+    end["custom_class"] = {"major_skills": ["Alchemy"]}
+    assert _counts(turns, start_stats=start, nodes=nodes) == {"Destruction": 2}
+
+
+def test_archived_skill_report_uses_the_resumed_save_when_available(tmp_path, monkeypatch):
+    import json
+
+    d = tmp_path / "sample"
+    d.mkdir()
+    nid = "start_t00012"
+    end = dict(class_id="00022843", skills=dict(Blunt=16))
+    result = dict(from_node=nid, nodes=[dict(turn=3, advancement=end)])
+    (d / "result.json").write_text(json.dumps(result))
+    (d / "turns.jsonl").write_text(json.dumps(_notice(2, 15, "Blunt")))
+    assert outcome.summarize_session(d)["done"]["skill_increases"] == {"Blunt": 1}
+    node = tmp_path / "_nodes" / nid
+    node.mkdir(parents=True)
+    (node / "save.ess").touch()
+    start = dict(class_id="00022843", skills=dict(Blunt=14))
+    (node / "node.json").write_text(json.dumps(dict(advancement={"skills": {"Blunt": 99}})))
+    from vibqa.play import advancement
+
+    monkeypatch.setattr(advancement, "snapshot", lambda p: start if p == node / "save.ess" else {})
+    assert outcome.summarize_session(d)["done"]["skill_increases"] == {"Blunt": 2}

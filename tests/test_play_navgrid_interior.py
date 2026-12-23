@@ -600,3 +600,18 @@ def test_the_unstuck_ladder_is_given_back_at_a_waypoint_well_past_its_last_use()
     assert skills._fresh_ladder(5, [1958.0, 1223.0, 6397.0], climbed) == 5  # still at the same lip
     assert skills._fresh_ladder(5, [2106.0, 1305.0, 6453.0], climbed) == 0 and climbed == []
     assert skills._fresh_ladder(0, [2106.0, 1305.0, 6453.0], []) == 0
+
+
+def test_a_known_link_joins_a_platform_to_the_floor_below():
+    # nat_01_c: the upper platform of the Imperial Subterrane is an island. Its stairs are not in the grid.
+    platform, floor = (1725.0, 4478.0, -672.0), (1635.0, 4670.0, -864.0)
+    nodes = [platform, (1853.0, 4476.0, -672.0), floor, (1557.0, 4657.0, -864.0), (1533.0, 4436.0, -864.0)]
+    cell = navgrid.NavGrid(pts=nodes, adj=[[1], [0], [3], [2, 4], [3]], z_tol=navgrid.START_Z_TOL)
+    other = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0), (90.0, 0.0, 0.0)], adj=[[1], [0]])
+    grid = navgrid._add_known_links(navgrid.NavGrid(pts=[], adj=[], interiors={0x22288: cell, 1: other}))
+    path = grid.for_cell(0x22288).route([1853.0, 4476.0, -672.0], [1557.0, 4657.0, -864.0])
+    assert [1762.0, 4752.0, -812.0] in [list(p) for p in path]
+    assert len(cell.pts) == 5 and grid.for_cell(1) is other  # the source grid is left as it was
+    elsewhere = navgrid.NavGrid(pts=[(0.0, 0.0, 0.0)], adj=[[]])  # another version of the cell: no link
+    moved = navgrid._add_known_links(navgrid.NavGrid(pts=[], adj=[], interiors={0x22288: elsewhere}))
+    assert len(moved.for_cell(0x22288).pts) == 1

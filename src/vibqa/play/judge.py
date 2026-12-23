@@ -737,6 +737,40 @@ def judge_level(
     }
 
 
+def judge_ready(
+    turns: list[dict], goal: dict, *, forced_stop: bool, initial_level: int | None = None,
+    nodes: list[dict] | None = None,
+) -> dict:
+    """AI-364: ready for Kvatch, as measured at a completed checkpoint. The save is the character's proof."""
+    if goal["success"] != {"ready": True}:
+        raise ValueError("ready must be a standalone goal")
+    saves = {
+        t["turn"] for t in turns
+        if t.get("actor") == "harness" and t.get("phase") == "checkpoint"
+        and t.get("action") == {"type": "press", "key": "quicksave"}
+    }
+    scores = [
+        {"node": n["node_id"], "turn": n["turn"], "score": n["readiness"]["score"],
+         "ready": n["readiness"]["ready"] is True, "level": (n.get("advancement") or {}).get("level")}
+        for n in nodes or []
+        if n.get("node_id") and not n.get("error") and n.get("turn") in saves and n.get("readiness")
+    ]
+    complete = next((s["turn"] for s in scores if s["ready"]), None)
+    humans = [t["turn"] for t in turns if t.get("actor") == "human"]
+    reasons = []
+    if humans:
+        reasons.append("human actions present")
+    if forced_stop:
+        reasons.append("forced stop")
+    if complete is None:
+        reasons.append("not ready at any new save")
+    return {
+        "verdict": "failed" if reasons else "passed", "reasons": reasons,
+        "checks": dict(initial_level=initial_level, complete_turn=complete, saved_scores=scores,
+                       human_turns=humans, forced_stop=forced_stop),
+    }
+
+
 def judge_for(goal_id: str, goal: dict[str, Any]) -> Any:
     """The goal's judge: a bespoke one (JUDGES) first, else the data-driven one when the goal has a
     `success` block, else None."""
@@ -748,5 +782,7 @@ def judge_for(goal_id: str, goal: dict[str, Any]) -> Any:
     if isinstance(goal.get("success"), dict):
         if "reach_level" in goal["success"]:
             return judge_level
+        if "ready" in goal["success"]:
+            return judge_ready
         return judge_success
     return None

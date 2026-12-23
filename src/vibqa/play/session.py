@@ -34,31 +34,42 @@ from vibqa.play import (
     attacker_route,
     attackers,
     belongings,
+    bonuses,
     breadcrumbs,
     care,
     checkpoints,
+    chores,
     combat_magic,
     commerce,
+    contents,
     curiosity,
     danger,
     dialogue_gates,
     engagement,
     falls,
     floorroute,
+    foes,
+    free_gear,
     gather,
     hazards,
     hotkeys,
     journal,
+    loot,
     magic,
+    market,
     navgrid,
     navguide,
     opportunities,
     outcome,
     passage,
+    preparation,
     quest_log,
+    readiness,
     skills,
+    stash,
     store,
     supply_lists,
+    tracker,
     vision,
     work_history,
     world,
@@ -75,7 +86,7 @@ from vibqa.play.drivers import (
     Driver,
 )
 from vibqa.play.esm_names import NameIndex, load_index
-from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, load_goal
+from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, render_timeline
@@ -374,6 +385,17 @@ def oblivion_processes() -> list[str]:
     return out
 
 
+GAME_GB = 10.0  # free space each game already running is allowed for
+
+
+def free_gb(path: Path) -> float | None:
+    """Free space on the drive holding `path`, or None when it cannot be read (never a reason to stop)."""
+    try:
+        return shutil.disk_usage(path).free / 1e9
+    except OSError:
+        return None
+
+
 def host_busy(cfg: AppConfig, *, include_processes: bool = True) -> list[str]:
     """Reasons the host is not idle: running batches or runs on the WebUI server, or Oblivion processes."""
     reasons: list[str] = []
@@ -531,6 +553,7 @@ class PlaySession:
         self.peak_hp = 0.0
         self.saved_stats: dict[str, Any] = {}
         self.saved_wear: dict[str, float] = {}
+        self.broken_items: set[str] = set()
         self.quest_catalog: dict[int, quest_log.Quest] = {}
         self.dialogue_gates: dialogue_gates.Gates | None = None
         self.dispositions_seen: dict[str, int] = {}
@@ -542,9 +565,12 @@ class PlaySession:
         self.may_take_book = False
         self._progress_event: str | None = None
         self._skill_notices: dict[str, int] = {}
+        self._gain_notices: dict[str, int] = {}
+        self._unsaved_gains: list[str] = []  # skill gains since the last save (play/leveling.py)
         self._sampled_targets: set[str] = set()
         self._bed_arrivals: set[tuple[int, str]] = set()
         self.initial_level: int | None = None
+        self.initial_stats: dict | None = None
         self.prior_stats: dict[str, Any] = {}
         self._scene_lines: list[str] = []
         self.last_read_quest: dict[str, str] | None = None
@@ -658,8 +684,12 @@ class PlaySession:
                     self._saved_completions = len(self.completed_quests)
                     self.saved_stats = advancement.snapshot(Path(self.node["save"]))
                     self.saved_wear = probe_saves.worn_health(Path(self.node["save"]))
+                    self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
                     self.initial_level = self.saved_stats.get("level")
+                    self.initial_stats = self.saved_stats
                     self._load_fight_memory()
+                    if preparation.active(self.goal):
+                        stash.restore(self, self.node)
                     same_goal = self.node.get("goal") == self.opt.goal
                     if self.trail and same_goal:
                         self.trail.restore(self.node.get("breadcrumb_context"))
@@ -765,7 +795,9 @@ class PlaySession:
         if (gold := PlaySession._live_gold(self.cur)) is not None:
             st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
-            st["plan"] = self.progress.agenda.status(self)
+            st["plan"] = (tracker.status(self, getattr(self, "_goal_turn", None))
+                          if preparation.active(self.goal) and self._entered_world
+                          else self.progress.agenda.status(self))
         if self._ctl_cmd:
             st["control"] = self._ctl_cmd
         if self.verdict:
@@ -904,7 +936,7 @@ class PlaySession:
                     visible["pending_checkpoint"]["focus"] = list(self.training_focus)
             if self.saved_stats and visible["mode"] == "game":
                 visible["last_checkpoint"] = advancement.summary(self.saved_stats, self.prior_stats)
-                if (self.goal.get("success") or {}).get("reach_level"):
+                if preparation.develops(self.goal):
                     shortage = belongings.healing_shortage(obs.get("possessions") or {}, self.magic)
                     # A known heal spell covers healing between fights. Showing the gap every turn made
                     # DeepSeek re-check unreachable potion recipes 24 times (AI-251).
@@ -1090,12 +1122,12 @@ class PlaySession:
             elif turn == 0 and opportunities._planning(visible):
                 if offers := opportunities.lesson_budget(self):
                     visible["lesson_budget"] = {**offers, "lessons": offers["lessons"][:1]}
-            if not self_directed and (self.goal.get("success") or {}).get("reach_level") and (
+            if not self_directed and preparation.develops(self.goal) and (
                 alternative := opportunities.other_work(self, visible)
             ):
                 visible["other_journal_work"] = alternative
             if (
-                (self.goal.get("success") or {}).get("reach_level") and opportunities._planning(visible)
+                preparation.develops(self.goal) and opportunities._planning(visible)
                 and (review := self.progress.development.view(self.saved_stats))
             ):
                 visible["development_review"] = review if self_directed else {
@@ -1109,7 +1141,7 @@ class PlaySession:
                 visible["prior_practice"] = examples
             if (
                 not self_directed and (turn == 0 or "development_review" in visible)
-                and (self.goal.get("success") or {}).get("reach_level")
+                and preparation.develops(self.goal)
                 and opportunities._planning(visible) and not visible.get("other_journal_work")
                 and not visible.get("pending_checkpoint")
                 and (ongoing := opportunities.ongoing_work(self))
@@ -1198,10 +1230,11 @@ class PlaySession:
                                 "source": evidence["source"], **entry,
                                 **quest_log.earlier_entries(self.quest_catalog, self.saved_journal, entry),
                             }
-        if self.new_game and (self.goal.get("success") or {}).get("reach_level"):
+        if self.new_game and preparation.develops(self.goal):
             if check := opportunities.route_check(self, visible, arrival=self._arrival):
                 visible["guide_check"] = check
-        if self_directed and (priorities := self.progress.agenda.summary(self, visible, turn)):
+        if (self_directed and not preparation.active(self.goal)
+                and (priorities := self.progress.agenda.summary(self, visible, turn))):
             visible["your_plan"] = priorities
             guide = visible.get("guide_check") or {}
             if lower := self.progress.agenda.lower_priority(guide.get("title", "")):
@@ -1211,6 +1244,24 @@ class PlaySession:
             visible["next_milestone"] = milestone
         if self.opt.allow_console:
             visible["tcl_enabled"] = bool(getattr(self, "tcl_enabled", False))
+        if preparation.active(self.goal) and self._entered_world:
+            if visible.get("mode") == "game":
+                self._goal_stash = stored = stash.summary(self, obs, visible)
+                if stored:
+                    visible["stash"] = stored
+                visible["readiness"] = preparation.view(self, obs, stored)
+            # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
+            visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            if not preparation.potions_allowed(self):
+                (visible.get("menu") or {}).pop("drink_now", None)
+                (visible.get("injury") or {}).pop("emergency_potion", None)  # nat_01_x opened its pack for it
+            if visible.get("mode") != "game" and (close := preparation.threats(obs, 900.0)):
+                # A menu hides the list of actors, and nat_01_x read that as "no hostiles" ten times.
+                visible["paused_fight"] = (
+                    f"{len(close)} living enemies stand {round(min(r['dist'] for r in close))} away or more. "
+                    "Closing this menu goes on with the fight: attack, or leave at once.")
+            if (visible.get("menu") or {}).get("barter") and (goods := market.unused(self)):
+                visible["menu"]["sell"] = {"never_used": list(goods), "action": {"type": "sell"}}
         attacker_route.annotate(self, obs, visible, turn)
         if attackers.objective_enabled(self) and (pending := attackers.reminder(self, obs)):
             visible["unresolved_attackers"] = pending
@@ -1263,6 +1314,12 @@ class PlaySession:
                 use = store.slots_in_use(sessions_root(self.cfg), self.cfg.db_path, exclude=self.id)
                 self.manifest["admission"] = {**use, "cap": cap, "at": _now()}
                 if use["in_use"] + 1 <= cap:
+                    need = float(self.cfg.play.min_free_gb) + GAME_GB * use["in_use"]
+                    free = free_gb(sessions_root(self.cfg))
+                    if free is not None and free < need:
+                        raise SessionEnd("disk_full", (
+                            f"{free:.0f} GB free on the artifacts drive, {need:.0f} needed with "
+                            f"{use['in_use']} other games running ([play] min_free_gb)"))
                     self.state = "admitted"
                     self._status(force=True)
                     return
@@ -1317,6 +1374,10 @@ class PlaySession:
                                 Path(self.node["save"]), expected_sha256=self.node.get("save_sha256")
                             )
                         self.apparel = apparel.load(esm)
+                        self.holders = contents.load(esm)
+                        self.lairs = foes.load(esm)
+                        self.free_gear = free_gear.load(esm)
+                        self.bonus_gear = bonuses.load(esm)
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
 
     def _ini_overrides(self) -> list[tuple[str, str, str]]:
@@ -1429,6 +1490,8 @@ class PlaySession:
                 extra["breadcrumb_context"] = context
             if self._ck_event:
                 trigger["event"] = self._ck_event
+            if preparation.active(self.goal):
+                extra["stash"] = stash.checkpoint(self)
         self._ck_due, self._ck_wait, self._ck_event = {}, None, None
         node = checkpoints.commit(
             self,
@@ -1444,6 +1507,7 @@ class PlaySession:
             if self.new_game:
                 earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
                 self.saved_wear = probe_saves.worn_health(earned)
+                self.broken_items = probe_saves.broken_gear(earned)
                 self.progress.practice.checkpoint(earned)
                 if self.quest_catalog:
                     self.saved_journal = quest_log.snapshot(earned, expected_sha256=node.get("save_sha256"))
@@ -1461,8 +1525,16 @@ class PlaySession:
             self._saved_completions = len(self.completed_quests)
             self.prior_stats = self.saved_stats or self.prior_stats
             self.saved_stats = node.get("advancement", {})
+            self._unsaved_gains = []
             if self.saved_stats.get("level") != self.prior_stats.get("level"):
                 self.training_focus = ()
+            if preparation.active(self.goal):
+                # AI-364: scored on the save just made, so the judge and the next Kvatch run agree on it.
+                node["readiness"] = readiness.report(self, self.cur)
+                self._append("readiness.jsonl", {
+                    "node": node["node_id"], "turn": node.get("turn"), "level": self.saved_stats.get("level"),
+                    "attributes": self.saved_stats.get("attributes"), **node["readiness"],
+                })
         return node
 
     def _env(self) -> dict[str, str]:
@@ -1662,6 +1734,10 @@ class PlaySession:
             return "max_turns"
         if self.opt.max_active_ms is not None and self._t_ms() >= self.opt.max_active_ms:
             return "max_active_ms"
+        # Save and stop before the drive is full, for this game and every other one writing to it.
+        free = free_gb(self.dir)
+        if free is not None and free < self.cfg.play.min_free_gb / 2:
+            return "disk_low"
         return None
 
     def _frame_png(self, seq: int) -> str | None:
@@ -1734,6 +1810,9 @@ class PlaySession:
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             attackers.observe(self, after)  # AI-352: attackers must die before the goal's finish
+            if preparation.active(getattr(self, "goal", None)):  # AI-364
+                stash.observe(self, before, after, action)
+                preparation.note_opened(self, before, after)
             skills.note_gate_toggle(self, before, after, text)
             if self.model_world0 is not None:
                 if self.new_game:
@@ -1773,8 +1852,9 @@ class PlaySession:
                             and self.goal.get("requires_new_game_node")
                         ):
                             self.quest_updates.observe(after)
+                        self._unsaved_gains += advancement.fresh_gains(after, self._gain_notices)
                         if (
-                            (self.goal.get("success") or {}).get("reach_level")
+                            preparation.develops(self.goal)
                             and advancement.skill_notice(after, self._skill_notices)
                             and not self._progress_event
                         ):
@@ -2242,9 +2322,11 @@ class PlaySession:
         """
         hp0 = (self.cur or {}).get("hp")
         _, it0 = PlaySession._actor_health(self.cur, ref)
+        self.__dict__.pop("_fight_worn", None)
         worn0 = PlaySession._worn_gear(self.cur)
         result = run()
-        PlaySession._note_broken_gear(self, worn0, result)
+        worn0 = self.__dict__.pop("_fight_worn", worn0)
+        PlaySession._note_broken_gear(self, worn0, result, self.__dict__.pop("_fight_ended", None))
         # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
         # evidence that this creature beat us or that its entire kind is too strong.
         if result.get("disconnected_above"):
@@ -2612,14 +2694,14 @@ class PlaySession:
             if i.get("equipped") is True and P.FORM_TYPES.get(i.get("ft")) in ("ARMO", "WEAP")
         }
 
-    def _note_broken_gear(self, worn_before: set[str], result: dict) -> None:
+    def _note_broken_gear(self, worn_before: set[str], result: dict, after: dict | None = None) -> None:
         """Gear at 0% condition falls off on its own. Say so, or the model keeps relying on it.
 
         Haiku v17r (`20261218_153832_0ffc` t288) blocked a boar five times. Its Fur Shield (75
         condition) broke and unequipped during a block. The next session blocked with a bare
         sword and died to the same boar. Nothing ever told the model the shield was gone.
         """
-        items = ((self.cur or {}).get("possessions") or {}).get("items") or ()
+        items = ((after or self.cur or {}).get("possessions") or {}).get("items") or ()
         carried = {str(i.get("id")): i for i in items}
         dropped = [
             key for key in worn_before
@@ -3293,6 +3375,8 @@ class PlaySession:
         a row goes through, so the menu can always be left."""
         if action.get("type") != "press" or str(action.get("key")) not in PlaySession.MENU_CLOSE_KEYS:
             return None
+        if not preparation.potions_allowed(self):
+            return None  # nat_01_k: at 73% health it kept the inventory open for 40 decisions
         rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
         if not rows:
             return None
@@ -3495,10 +3579,9 @@ class PlaySession:
                     "reach a low sandy bank or steps, then leave the water and survey a route again.",
         }
 
-    BREW_STOCK = 10  # of each ingredient in the mixture, before the first Create of a batch
 
     def _brew_unstocked(self, action: dict[str, Any]) -> dict | None:
-        """Refuse Create until each ingredient in the mixture is stocked (at least 10 of each).
+        """Refuse Create until each ingredient in the mixture is stocked (`preparation.batch_size`).
 
         The user's rule: gather first, then brew in batches. DeepSeek v15bg (`20261218_200035_3194`)
         brewed one Restore Fatigue potion from single ingredients and called its preparation done.
@@ -3523,14 +3606,15 @@ class PlaySession:
             return None
         counts = belongings._ingredient_counts((self.cur or {}).get("possessions") or {})
         carried = {name: counts.get(by_name[name.casefold()], 0) for name in mixture}
-        short = {name: n for name, n in carried.items() if n < PlaySession.BREW_STOCK}
+        stock = preparation.batch_size(self)
+        short = {name: n for name, n in carried.items() if n < stock}
         if not short:
             self._brew_batch = mixture
             return None
         listed = ", ".join(f"{n} {name}" for name, n in carried.items())
         return {
             "outcome": "refused", "frames": 0, "steps": 0, "carried": carried,
-            "hint": f"Not brewed. Stock at least {PlaySession.BREW_STOCK} of each ingredient before "
+            "hint": f"Not brewed. Stock at least {stock} of each ingredient before "
                     f"crafting, then brew the whole batch at once. You carry {listed}. Exit the menu "
                     "and gather more: consult alchemy for where these plants grow.",
         }
@@ -3643,6 +3727,17 @@ class PlaySession:
             if P.fmt_id(P.parse_hex_id(item.get("id"))) == "0000000F" and type(item.get("count")) is int:
                 return item["count"]
         return 0 if bag.get("items_complete") is True else None
+
+    def _menu_kind_for(self, parsed: Any, mobs: dict[str, Any]) -> str | None:
+        """The open menu, for checking a reply. In a preparation campaign fast_travel opens the map itself."""
+        if not self.new_game:
+            return None
+        kind = (mobs.get("menu") or {}).get("kind")
+        action = parsed.get("action") if isinstance(parsed, dict) else None
+        if (kind is None and isinstance(action, dict) and action.get("type") == "fast_travel"
+                and preparation.active(self.goal)):
+            return "map"
+        return kind
 
     @staticmethod
     def _map_first(parsed: Any, mobs: dict[str, Any]) -> Any:
@@ -3801,6 +3896,10 @@ class PlaySession:
                         parsed = _loads_reply(parsed)
                     except json.JSONDecodeError as exc:
                         err = f"malformed JSON: {exc.msg}"
+                served = None
+                if isinstance(parsed, dict) and preparation.active(self.goal):
+                    served = parsed.get("goal")
+                    parsed = {k: v for k, v in parsed.items() if k != "goal"}
                 if err is None:
                     try:
                         if self.new_game:
@@ -3809,10 +3908,20 @@ class PlaySession:
                             # rather than three rejections ending the session.
                             # AI-251 v16k: bare plans on first attempts still ended a session,
                             # so a bare plan always keeps the current goals.
-                            parsed = PlaySession._map_first(self._keep_goals(parsed), mobs)
+                            parsed = self._keep_goals(parsed)
+                            if not preparation.active(self.goal):  # world_map.travel opens it itself
+                                parsed = PlaySession._map_first(parsed, mobs)
                             if i == 0:
                                 agenda.check_planning_action(mobs, parsed)
                             belongings.check_transfer_action(mobs, parsed)
+                            self._deposit_refused = None
+                            if preparation.active(self.goal):
+                                # Refused when it is carried out, with the reason as the outcome. As an
+                                # invalid reply, "Keep Club" three times ended nat_01_y.
+                                try:
+                                    stash.check_action(self, self.cur, mobs, parsed)
+                                except P.ActionError as exc:
+                                    self._deposit_refused = str(exc)
                         reply = P.validate_reply(
                             V3.resolve_survey_door(parsed, mobs, getattr(self, "manifest", {})),
                             senses=self.opt.senses,
@@ -3821,7 +3930,7 @@ class PlaySession:
                             clean=self.new_game,
                             resume_play=bool((mobs.get("last") or {}).get("resume_play")),
                             n_results=len(mobs.get("survey", [])),
-                            menu_kind=(mobs.get("menu") or {}).get("kind") if self.new_game else None,
+                            menu_kind=PlaySession._menu_kind_for(self, parsed, mobs),
                             n_markers=n_markers,
                             n_options=n_options,
                         )
@@ -3847,7 +3956,12 @@ class PlaySession:
             attempts.append({"call": i, "error": err, "latency_s": round(d.latency_s, 3), "source": d.source})
             if reply is not None:
                 self._invalid_streak = 0
+                goal = {}
+                if preparation.active(self.goal):
+                    self._goal_turn = model_turn
+                    goal = {"goal": tracker.serve(self, reply["action"], served)}
                 return reply, {
+                    **goal,
                     "why": reply["why"],
                     "note": reply["note"],
                     "source": d.source,
@@ -3878,8 +3992,8 @@ class PlaySession:
         fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
-        if fn is judge_level:
-            verdict = judge_level(
+        if fn in (judge_level, judge_ready):
+            verdict = fn(
                 self.turns, self.goal, forced_stop=self.forced_stop,
                 initial_level=self.initial_level, nodes=self.nodes,
             )
@@ -4091,7 +4205,7 @@ class PlaySession:
                     if reply_result or "result" in last:
                         last["result"] = reply_result
             rec["model_turn"] = model_turn
-            if self.new_game and (self.goal.get("success") or {}).get("reach_level"):
+            if self.new_game and preparation.develops(self.goal):
                 if event := belongings.progress_event(last.get("result") or {}):
                     self._progress_event = event
                 elif belongings.repair_attempt(rec):
@@ -4102,7 +4216,7 @@ class PlaySession:
                     self._progress_event = "alchemy_product"
             rec["model_obs_after"] = self._model_obs(after_obs, model_turn + 1, last, decision_turn=rec)
             if (
-                self.new_game and (self.goal.get("success") or {}).get("reach_level")
+                self.new_game and preparation.develops(self.goal)
                 and (bed := checkpoints.ready_bed(rec, self.cur, self.saved_stats))
                 and bed not in self._bed_arrivals and not self.pursuit.pending(self.cur)
             ):
@@ -4110,7 +4224,7 @@ class PlaySession:
                 self._progress_event = self._progress_event or "ready_bed"
             if (
                 self.new_game and not self._progress_event and self.training
-                and (self.goal.get("success") or {}).get("reach_level")
+                and preparation.develops(self.goal)
                 and (base := opened_book(rec)) and base in self.training.books
                 and base not in self.progress.opened_books
             ):
@@ -4142,7 +4256,7 @@ class PlaySession:
                 self._ck_event = "goal_completed"
             if self.new_game:
                 self.progress.observe(rec)
-                if (self.goal.get("success") or {}).get("reach_level"):
+                if preparation.develops(self.goal):
                     self.progress.development.observe(rec, self.saved_stats)
                 if (
                     not self._ck_event
@@ -4170,7 +4284,8 @@ class PlaySession:
                 and not self.progress.alert
                 and self._entered_world
             ):
-                self._ck_event = "turn_limit" if limit == "max_turns" else "active_time_limit"
+                self._ck_event = {"max_turns": "turn_limit", "disk_low": "disk_low"}.get(
+                    limit, "active_time_limit")
             if (
                 self.new_game and self.opt.sample_interactions and self.opt.checkpoints
                 and not reached and not self._ck_event and not self._progress_event
@@ -4183,7 +4298,7 @@ class PlaySession:
             if node is not None:
                 if node.get("node_id"):
                     self._last_save_turn = model_turn
-                    if (self.goal.get("success") or {}).get("reach_level") and not reached:
+                    if preparation.develops(self.goal) and not reached:
                         reached = self._goal_reached()
                 rec["checkpoint"] = {k: node.get(k) for k in ("node_id", "trigger", "error")}
             self._status()
@@ -4227,6 +4342,7 @@ class PlaySession:
             stop_reason=stop_reason,
             verdict=(self.verdict or {}).get("verdict"),
             start_level=start,
+            start_stats=getattr(self, "initial_stats", None),
             nodes=self.nodes,
             name_of=lambda ref, base: self.name_of(ident(ref), ident(base)),
             place_of=place if world is not None else None,
@@ -4236,11 +4352,32 @@ class PlaySession:
     _skill_phase = "go_to"
     nav: navgrid.NavGrid | None = None
 
+    def _wait_or_mend(self) -> dict[str, Any]:
+        """Wait an hour. Where the game forbids it, a preparation campaign heals by magic at once."""
+        out = care.wait_hour(self)
+        if out.get("outcome") != "wait_blocked" or not preparation.active(getattr(self, "goal", None)):
+            return out
+        mended = chores.mend(self)
+        return {**mended, "steps": out["steps"] + mended["steps"], "frames": out["frames"] + mended["frames"],
+                "hint": "The game does not allow waiting here: an enemy is somewhere near. You healed by "
+                        "magic instead. Waiting again will not work until you are farther away."}
+
+    def _chore(self, result: dict[str, Any]) -> dict[str, Any]:
+        """A chore that made something is worth a save: the save shows new potions and skill gains."""
+        why = ("alchemy_product" if result.get("brewed") else "repair_attempt" if result.get("repairs")
+               else "equipment_changed" if result.get("put_on")
+               or result.get("outcome") in ("deposited", "withdrawn") else None)
+        if why and self.new_game:
+            self._progress_event = self._progress_event or why
+        return result
+
     def _skill_for(self, action: dict[str, Any]) -> Any:
         """The authored skill that runs an action as harness sub-turns, or None for a single physical turn."""
         typ = action["type"]
         if typ != "go_to":
             self._trainer_refused = None  # the override is the very next action only
+        if refusal := preparation.refusal(self, action) or preparation.unsafe_deposit(self, action):
+            return lambda: refusal
         if typ == "activate" and (refusal := self._arena_pit_unready()):
             return lambda: refusal
         if typ == "go_to" and (
@@ -4304,6 +4441,20 @@ class PlaySession:
             return lambda: navguide.rejoin_path(self)
         if typ == "gather":
             return lambda: gather.gather(self, action.get("query"))
+        if typ == "loot":
+            return lambda: self._chore(loot.loot(self, action.get("ref")))
+        if typ == "brew":
+            return lambda: self._chore(chores.brew(self, action.get("query")))
+        if typ == "repair":
+            return lambda: self._chore(chores.repair(self))
+        if typ == "practice":
+            return lambda: chores.practice(self)
+        if typ == "stash":
+            return lambda: self._chore(stash.transfer(self, action))
+        if typ == "sell":
+            return lambda: market.sell(self)
+        if typ == "spar":
+            return lambda: chores.spar(self, action["ref"])
         if typ == "snap_pathgrid":
             return lambda: navguide.snap_pathgrid(self)
         if typ == "console":
@@ -4330,21 +4481,29 @@ class PlaySession:
         if typ == "recover_magicka":
             return lambda: care.recover_magicka(self)
         if typ == "wait_hour":
-            return lambda: care.wait_hour(self)
+            return self._wait_or_mend
         if typ == "fast_travel":
             if refusal := self._kvatch_too_early(action["query"]) or self._sun_travel(action):
                 return lambda: refusal
+            if preparation.active(self.goal):
+                return lambda: world_map.travel(self, action["query"])
             return lambda: world_map.select(self, action["query"])
         if typ == "set_hours":
             return lambda: skills.set_hours(self, action["hours"])
         if typ == "set_quantity":
             return lambda: skills.set_quantity(self, action["count"])
+        if typ == "plan" and preparation.active(getattr(self, "goal", None)):
+            return lambda: {"outcome": "goals_are_tracked", "frames": 0, "steps": 0,
+                            "hint": "your_goals is kept from game data. Name the goal you work on in `goal`."}
         if typ == "plan":
             return lambda: {"outcome": "planned", "frames": 0, "steps": 0}
         if typ == "consult":
 
             def consult() -> dict[str, Any]:
                 answer = {"topic": action["topic"], "frames": 0, "steps": 0}
+                if action["topic"] == "goals" and preparation.active(getattr(self, "goal", None)):
+                    return {**answer, "outcome": "read",
+                            **tracker.view(self, self.cur, getattr(self, "_goal_stash", None))}
                 if action["topic"] == "goals":
                     return {**answer, **self.progress.agenda.read(self, action.get("page", 1))}
                 if action["topic"] == "trade":
@@ -4397,7 +4556,7 @@ class PlaySession:
                     return {**answer, **matches}
                 if action["topic"] == "attributes":
                     query = action.get("query", "").casefold()
-                    if query.startswith("focus ") and (self.goal.get("success") or {}).get("reach_level"):
+                    if query.startswith("focus ") and preparation.develops(self.goal):
                         names = advancement.focus_names([s.strip().title() for s in query[6:].split(",")])
                         if not names or not self.saved_stats.get("level"):
                             return {**answer, "outcome": "Choose three distinct attributes at a saved level."}
@@ -4567,9 +4726,46 @@ class PlaySession:
             if self.new_game:
                 if refusal := self._known_too_strong(action["ref"]):
                     return lambda: refusal
-                return lambda: self._watch_fight(
-                    action["ref"], lambda: care.attack(self, action["ref"], action.get("style", "auto"))
-                )
+                def fight() -> dict[str, Any]:
+                    before = chores.outfit(self)
+                    ref = action["ref"]
+                    self._practice_fight = chores.practice_fight(self, ref)
+                    self._practice_over = (lambda obs: chores.practice_over(obs, ref)) if (
+                        self._practice_fight) else None
+                    drawn = chores.ready_weapon(self, action["ref"])
+                    dressed = chores.ready_armor(self, action["ref"])
+                    # What was taken off on purpose did not break (nat_01_t: five whole pieces "broken").
+                    self._fight_worn = PlaySession._worn_gear(self.cur)
+                    during = chores.worn_names(self)
+
+                    def strike() -> dict[str, Any]:
+                        return care.attack(self, action["ref"], action.get("style", "auto"))
+
+                    lone = preparation.active(self.goal) and chores.lone_shooter(self.cur, action["ref"])
+                    try:
+                        out = chores.run_down(self, action["ref"], strike) if lone else strike()
+                        if out.get("outcome") == "practice_over":
+                            self._practice_fight, self._practice_over = False, None
+                            PlaySession._note_broken_gear(self, self._fight_worn, out)
+                            back = chores.redress(self, before, during)
+                            chores.ready_weapon(self, ref)
+                            self._fight_worn = PlaySession._worn_gear(self.cur)
+                            drawn = dressed = None  # nothing left to put back
+                            real = strike()
+                            total = {k: (out.get(k) or 0) + (real.get(k) or 0)
+                                     for k in ("steps", "frames", "swings")}
+                            out = {**out, **real, **total, "practice_over": out.get("why"), "back_on": back}
+                    finally:
+                        self._practice_fight, self._practice_over = False, None
+                    if drawn or dressed:
+                        # Judged before the clothes go back on: what fell off in the fight is broken.
+                        self._fight_ended = self.cur
+                        if back := chores.redress(self, before, during):
+                            out = {**out, "back_on": back}
+                    return {**out, **({"fought_with": drawn} if drawn else {}),
+                            **({"outfit": dressed} if dressed else {})}
+
+                return lambda: self._watch_fight(action["ref"], fight)
             return lambda: skills.attack(self, action["ref"])
         if typ == "menu_select":
             return lambda: self._menu_select_then_settle(int(action["option"]))
@@ -4657,6 +4853,9 @@ class PlaySession:
             "driver": self.driver.name,
             "model": self.driver.model,
             "decision_mode": self.opt.decision_mode,
+            # Fixed when the session is created: its walking and fighting frames may be stored as WebP once
+            # it has closed (retention.compact_closed). Off unless asked for.
+            "compact_skill_frames": os.environ.get("VIBQA_PLAY_COMPACT") == "1",
             "prompt_file": str(self.rules_path.name),
             "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,
@@ -4767,7 +4966,7 @@ class PlaySession:
                 nb = (self.node.get("build") or {}).get("id")
                 if nb is not None and nb != self.build.get("id"):
                     self.verdict["checks"]["node_build"] = nb  # a cross-build start (--cross-build)
-            if stop_reason in ("symbols_refused", "host_busy", "shim_missing"):
+            if stop_reason in ("symbols_refused", "host_busy", "shim_missing", "disk_full"):
                 self.verdict = {"verdict": "refused", "reasons": [stop_reason, detail]}
             try:
                 self.run_outcome = self._summarize_run(stop_reason)
@@ -4851,7 +5050,7 @@ class PlaySession:
                 j.close()
         if (
             self.opt.sample_interactions and self.node and self.quest_catalog and self.nodes
-            and self.driver.name in MODEL_DRIVERS and (self.goal.get("success") or {}).get("reach_level")
+            and self.driver.name in MODEL_DRIVERS and preparation.develops(self.goal)
             and not result.get("result_write_error") and result.get("sandbox_removed") is True
             and not result.get("oblivion_processes_after") and not self.forced_stop
         ):
@@ -4860,6 +5059,13 @@ class PlaySession:
                 work_history.capture_review(self.dir.parent, self.id, self.quest_catalog)
             except (OSError, ValueError) as exc:
                 print(f"Could not archive work review for {self.id}: {exc}", file=sys.stderr)
+        if self.manifest.get("compact_skill_frames"):
+            try:
+                from vibqa.play import retention
+
+                result["compacted"] = retention.compact_closed(self.dir)
+            except (ImportError, OSError, ValueError) as exc:  # storage must never change a verdict
+                print(f"Could not compact {self.id}: {exc}", file=sys.stderr)
         return result
 
     def _collect_logs(self) -> None:

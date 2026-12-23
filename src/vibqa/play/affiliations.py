@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.compare.ess_diff import SKILL_NAMES, _parse_npc_change_record, parse_ess, resolve_iref
-from vibqa.play.advancement import _PLAYER_BASE, _PLAYER_REFERENCE, _class_id, _record
+from vibqa.play.advancement import _PLAYER_BASE, _PLAYER_REFERENCE, _class_id, _custom_class, _record
 
 # Form IDs: https://morroblivion.com/files/morroblivionobjectids.pdf
 # Rank lists from Oblivion 1.2.0416: https://oblivion-db.elderscrolls.top/factions/
@@ -177,7 +177,7 @@ def _saved_identity(
                 race = f"{race_id:08X}" if race_id else None
                 sex = player.data[index - 1]
                 gender = {0: "male", 1: "female"}.get(sex)
-        player_class = _class_id(player.data, save)
+        player_class = _class_id(player.data, save) or (_custom_class(player.data, save) or (None,))[0]
     if base := _record(save, *_PLAYER_BASE):
         npc = _parse_npc_change_record(base, save)
         if npc and (data := npc.get("base_data")):
@@ -275,4 +275,7 @@ def profile(root: Path, save: Path, stats: dict) -> dict[str, Any]:
             skills = majors.split(",") if majors else []
         if skills:
             result["major_skills"] = list(skills)
+    if isinstance(custom := stats.get("custom_class"), dict):  # the save describes it, not the master file
+        result.update(class_name=custom["class"], specialization=custom["specialization"],
+                      major_skills=list(custom["major_skills"]))
     return result

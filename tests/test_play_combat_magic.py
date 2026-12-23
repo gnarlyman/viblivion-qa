@@ -56,6 +56,53 @@ def test_drink_finds_hidden_potions_and_checks_the_inventory_delta(monkeypatch, 
                         "drink_tab"]
 
 
+def _fx(effect, magnitude, duration, **flags):
+    return dict(effect=effect, range="self", magnitude=magnitude, duration=duration,
+                **{"hostile": False, "detrimental": False, **flags})
+
+
+def _brews():
+    """AI-364: what a self-sufficient character carries. FF ids are its own brews, read from the save."""
+    return {
+        "FF000001": dict(name="Weak Brew", kind="potion", effects=[_fx("Restore Health", 1, 5)]),
+        "FF000002": dict(name="Aloe Brew", kind="potion",
+                         effects=[_fx("Restore Health", 3, 13), _fx("Shield", 5, 10)]),
+        "00000003": dict(name="Potion of Healing", kind="potion", effects=[_fx("Restore Health", 25, 0)]),
+        "FF000004": dict(name="Bitter Brew", kind="potion",
+                         effects=[_fx("Restore Health", 9, 20), _fx("Damage Fatigue", 5, 9, hostile=True)]),
+        "00000005": dict(name="Magicka", kind="potion", effects=[_fx("Restore Magicka", 9, 9)]),
+        "00000006": dict(name="Ham", kind="food", effects=[_fx("Restore Health", 9, 9)]),
+    }
+
+
+def test_healing_potions_count_brews_over_time_and_leave_out_harmful_ones():
+    items = [dict(ft=40, id=fid, count=2) for fid in _brews()]
+    s = SimpleNamespace(magic=SimpleNamespace(describe=lambda fid: _brews().get(fid, {})))
+    found = combat_magic.healing_potions(s, {"possessions": {"items": items}})
+    assert [(p["name"], p["total"], p["seconds"]) for p in found] == [
+        ("Aloe Brew", 39, 13), ("Potion of Healing", 25, 0), ("Weak Brew", 5, 5)]
+
+
+def test_drink_health_takes_the_strongest_and_reports_what_the_inventory_lost(monkeypatch):
+    stock = {fid: dict(ft=40, id=fid, count=2) for fid in _brews()}
+    s = SimpleNamespace(
+        opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
+        cur={"possessions": dict(items=list(stock.values()), items_complete=True)},
+        magic=SimpleNamespace(describe=lambda fid: _brews().get(fid, {}), lookup=lambda *a, **k: []),
+    )
+    rows = [dict(label=b["name"], category="Potions", i=n) for n, b in enumerate(_brews().values())]
+
+    def choose(_, i):
+        stock[list(_brews())[i]]["count"] -= 1
+        return dict(steps=1, frames=0, outcome="clicked")
+
+    monkeypatch.setattr(skills, "menu_select", choose)
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **kw: dict(kind="inventory", options=rows))
+    drunk, _, _ = combat_magic.drink_health(s)
+    assert drunk["name"] == "Aloe Brew" and stock["FF000002"]["count"] == 1
+    assert sum(r["count"] for r in stock.values()) == 11
+
+
 @pytest.mark.parametrize("style", ["auto", "melee", "guarded"])
 def test_combat_style_is_an_optional_clean_driver_choice(style):
     assert style in v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]["style"]["enum"]

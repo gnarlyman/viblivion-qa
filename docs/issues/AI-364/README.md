@@ -1,0 +1,297 @@
+# AI-364: A naturally played character, ready for Kvatch
+
+**Domain:** AI Play / preparation (`src/vibqa/play/`)
+**Status:** OPEN
+
+## Goal
+
+Play a new character from a new game until it is ready for the Kvatch gate, then close the gate with it in at least 2 of 3 runs from the same save. Everything is earned in play: no console, no added items, no bought healing potions, no theft.
+
+Until now every Kvatch run started from one prepared save, `kvatch_pregate_steel_clean_t00060` (level 8, assisted).
+
+## The build
+
+- Custom class, female Orc, The Lady. Sword and shield, heavy armor, Restoration.
+- Majors: Blade, Heavy Armor and five rarely used skills.
+- Minors on purpose: Block, Armorer, Restoration, Blunt, Destruction, Alchemy. They add attribute bonuses without using up the ten major gains of a level.
+
+## What ready means
+
+`readiness.py` reads it from the live inventory and the last save. An unread value counts as not met.
+
+| Need | Winning save | Target |
+|---|---|---|
+| Health | 176 | 176 |
+| Restoration / Blade / Heavy Armor | 49 / 46 / 50 | the same |
+| Armor slots, shield, one-handed blade | full steel | steel or better in every slot, heavy |
+| Condition | not compared | 85% or better |
+| Healing potions | none used | 20 home-brewed, restoring 600 health in all |
+| Repair hammers | 20 carried, 0–3 used | 10 |
+| Spare carry weight | 103 | 100 (Drain Strength takes 100 capacity, [AI-363](../AI-363/README.md) Part J) |
+| Self heal | about 7 a cast | 25 a cast (Heal Major Wounds `000A9822`, Restoration 25) |
+| Shield spell | — | any castable one |
+
+The five winning runs measured (c74, c77, c78, c81, c82) each lost and healed back 1,274–1,912 health, so healing magic carries a run and potions are for emergencies.
+
+## Leveling (`leveling.py`)
+
+The user: this has to be solid, so no level is wasted. The rules come from `PlayerCharacter.cpp`:
+
+- Each skill gain counts once for its attribute. Ten in a level give +5, and more give nothing. Gains in attributes not chosen are lost.
+- The tenth **major** gain still counts for its own level. Everything after it belongs to the next one, slept or not. Codex found this timing.
+- Health is twice Endurance, plus a tenth of Endurance at each level-up, never paid back. Checked on Shara: 130 at Endurance 65, and 120 with Blood Lung (-5).
+
+The plan:
+
+- Always Endurance, Strength and Willpower, until one is at 100. Before, the two furthest on were taken, so running a lot chose Speed.
+- Blade feeds Strength and Heavy Armor feeds Endurance, so major gains are spent on the targets, not held back.
+- **Nothing may be missing when two major gains are left**, because one fight can raise both major skills before the next decision ([Codex's review](leveling_review.md)). Then sparring, lock picking and going after distant foes are refused.
+- While a level waits for a bed, the next one is planned already.
+- Three full bonuses come before a more useful but poor one.
+- History: the first rule was one gain left. The first version counted on that last gain being the right skill. A fight can raise either one: in 126 of 200 simulated careers a level fell one gain short.
+- Gains are counted as the game announces them, not at the next save.
+- While Blunt is trained with Endurance full, the heavy pieces come off before a fight with one weak foe (`chores.ready_armor`): a hit on them trains Heavy Armor, a major skill.
+- The mace is drawn on weak foes when Strength needs more than Blade can give.
+- With all three full, finishing the level comes first, then sleeping in the nearest legal bed, bedrolls in cleared caves too.
+- The level-up screen can only be left with the most useful three chosen.
+
+`tests/test_play_leveling.py` plays 300 random careers that follow the plan. Every level gives +5 in all three, up to Endurance 100.
+
+Forecast from `nat_01_n_t01603` with perfect levels: 147 health at level 2, 164 at 3, **182 at 4**. Blade and Heavy Armor are on target at level 3 and Restoration at level 5, because Willpower can only use ten gains a level.
+
+## Pieces
+
+| Piece | Where |
+|---|---|
+| Readiness score and level plan | `readiness.py` |
+| Readiness card, what can be done here, firm rules | `preparation.py` |
+| Preparation as scored options beside the fight | `situation_v1/preparation_options.py` |
+| Storage in containers that never reset (Codex) | `stash.py` |
+| Healing potions in a fight | `combat_magic.drink_health`, `duel.py`, `VIBQA_DUEL_DRINK_HEALTH=1` |
+| Looting, brewing, repair and healing practice as single actions | `loot.py`, `chores.py`, `field_repair.maintain(whole_round=True)` |
+| Goal and judge | `goals/prepare_kvatch.json`, `judge.judge_ready` |
+
+World data (storage, free supplies, plants, hammers): [world_data.md](world_data.md) (Codex).
+
+## Live checks of the new actions
+
+Each used a scripted driver on an older save, so it shows that the action works, not that the player uses it well.
+
+| Session | Action | Result |
+|---|---|---|
+| `loot_live_01`, `loot_live_02` | `loot` | Searched 7 places each. The second put on two pieces of armor for bare slots. |
+| `chores_live_01` | `repair`, `brew` | Correctly did nothing: gear already full, no matching batch. |
+| `chores_live_02`, `_03` | `repair` | **Failed:** stopped after one item. An item at 100% leaves the Repair list, and the missing row was read as an error. Fixed with `whole_round`. |
+| `chores_live_04`, `_05` | `repair` | 4 and 2 items in one action, until the hammers ran out. |
+| `chores_live_02` to `_05` | `brew` | 12 potions each, about 22 steps for the batch. |
+
+| `practice_live_01` | `practice` | From Shara's guild hall save: 15 casts over 3 game hours, Restoration +1, one decision. |
+| `stash_live_01` | `stash` | Left one Wisp Stalk Cap in sack `00024B4B` (Chorrol Fighters Guild Tower), saved, and started the 72-hour clock. A second try at once said `testing`. The return after 72 hours is not tested yet. |
+
+- `nat_01_f` first failed a `practice`: the game swallows the first input after a load. It now tries again twice.
+- `chores_live_02` brewed 12 Aloe into fatigue potions. Plants that will heal at Alchemy 25 are now used last (`preparation._batches`).
+- Not tested live: a Restore Health batch. It needs Alchemy 25, and every save found with Aloe and Lady's Mantle was below that.
+
+## Healing potions as a last resort: lab
+
+`tools/duel_survival.py`, two Scamps at once, 176 health, the winning save's gear. Both arms carry 20 test potions (`0018887E`, 5 health a second for 5 s) added by console. This is a lab, not the natural character. Sessions `duel_survival_potion3_<pair>_<a|b>`.
+
+| Pair | Without (`a`) | With `VIBQA_DUEL_DRINK_HEALTH=1` (`b`) | Health at each drink |
+|---|---|---|---|
+| 0 | won, lowest 22.4 | won, lowest 35.1 | 54, 35 |
+| 1 | **died** | won, lowest 24.1 | 49, 31, 33, 30, 31 |
+| 2 | won, lowest 9.1 | won, lowest 29.9 | 30, 31 |
+
+- Every drink came at 17–31% health: the "nearly dead" rule at 20%, or the "predicted to die" rule below 40%.
+- Three pairs are a good sign, not proof. Pairs 0 and 1 are marked `source_changed`, because unrelated navigation files were edited while they ran. `duel.py` and `combat_magic.py` were not edited.
+- These potions restore 25 each. The first ones Shara brews will be weaker.
+
+## Shara's log
+
+| Session | From | Version | End | What happened |
+|---|---|---|---|---|
+| `nat_01_start` | new game | `natural_01` | stopped by me | Race, sex and name. |
+| `nat_01_b` | `nat_01_start_t00709` | `natural_02` | stopped by me | First cave, goblins and rats. |
+| `nat_01_c` | `nat_01_b_t01967` | `natural_03` | stopped by me | Stuck at a wall ([AI-365](../AI-365/README.md)). |
+| `nat_01_d` | `nat_01_c_t00130` | `natural_04` | **goal met** | The Lady, custom class, out of the sewers. 176 model turns, 9 kills. |
+| `nat_01_e` | `nat_01_d_t01424` | `natural_05` | stopped by me | Goal is now `prepare_kvatch`. Chorrol, joined the Mages Guild, free novice alchemy set, Willpower gains 9 of 10. Score 34. |
+| `nat_01_f` | `nat_01_e_t01293` | `natural_06` | **harness error** | Joined the Fighters Guild. Willpower gains 10 of 10. Then her first storage test crashed the session: `stash` was offered and accepted, but the session had no route to `stash.transfer`. Fixed, with a test over every chore. |
+| `nat_01_g` | `nat_01_f_t00262` | `natural_07` | stopped by me | Storage test started. Foraged six times without completing a pair. Went in circles between the guilds, with stale goals. No Endurance gains. |
+| `nat_01_h` | `nat_01_g_t03341` | `natural_08` | stopped by me | Looted enough flour and rice for a batch. `brew` failed on a hidden list row. Planned over the map and put capped healing practice first. |
+| `nat_01_i` | `nat_01_h_t00396` | `natural_09` | stopped by me | First leg with tracked goals. Alchemy 12, Fine Steel Longsword and Silver Shortsword found, 116 gold from Seed-Neeus. Then 60 decisions between one shop and one cellar: the shop does not buy weapons, and the stall counter restarted at each change of goal. |
+| `nat_01_j` | `nat_01_i_t02355` | `natural_10` | stopped by me | Sold the longsword and arrows to Rasheda for 73 gold. First dungeon, Nonwyll Cavern: 3 trolls, a crab, lowest health 68 of 130. No Endurance gain: weak foes died before she blocked a blow. |
+| `nat_01_k` | `nat_01_j_t02946` | `natural_11` | stopped by me | `spar` on a rat, two wolves and a skeleton: Block 23 to 27, Endurance gains 4 to 8. Her shield broke from it with no hammer left. An old harness rule then kept the inventory open at 73% health until she would drink a potion: about 40 decisions lost. Caught Blood Lung from the rat, cured with a looted potion. |
+| `nat_01_l` | `nat_01_k_t03821` | `natural_12` | harness error | Never started: a new attribute clashed with an old one. A live smoke test now comes before each freeze. |
+| `nat_01_m` | `nat_01_k_t03821` | `natural_13` | stopped by me | Killed a wolf, walked back to Chorrol for hammers, then to the troll cave again. The place advice did not know leveled spawns, so it never named a bandit lair. |
+| `nat_01_n` | `nat_01_m_t02436` | `natural_14` | stopped by me | Black Rock Caverns: 3 bandits killed, Block 31, **Endurance gains full**. No shield on them. Then stood in a pit under a bowman with 12 health: a six-node path led to him, and the duel hid from his arrows instead (seen by the user). |
+| `nat_01_o` | `nat_01_n_t01603` | `natural_15` | stopped by me | Ran the bowman down: 107 steps, 2 swings. All bandits in the chamber dead, **Fur Shield found**. She called both swords broken, but the later save shows them whole. |
+| `nat_01_p` | `nat_01_o_t01372` | `natural_16` | stopped by me | Killed a foe with the Club in 9 swings instead of 2. Sold surplus to Sabine Laul for 64 gold. |
+| `nat_01_q` | `nat_01_p_t00933` | `natural_17` | stopped by me | Crumbling Mine: 2 bandits killed with the Club, Iron Mace found. Then about 40 decisions around the entrance: a flame trap was reported anew at each approach, and named chests were searched again. |
+| `nat_01_r` | `nat_01_q_t01079` | `natural_18` | stopped by me | Crumbling Mine cleared, 4 bandits in all, Strength gains 4. Then Hrotanda Vale: fell into its spike pit again and again for 40 decisions, partly on the new advice to walk past traps. |
+| `nat_01_s` | `nat_01_r_t03236` | `natural_19` | **stalled** | Broken Promises Cave: beat two bandits at once, down to 33 health. Strength gains 5, but a Heavy Armor gain used up a major one. About 14 blocked waits. Ended by the stall guard: she opened and closed the map five times without a destination. |
+| `nat_01_t` | `nat_01_s_t04170` | `natural_20` | stopped by me | The Tower sack passed its test of over 72 hours: trusted. Fort Wooden Hand: one marauder killed, then left with broken gear. Strength gains 6, all by Blunt. Last run on build 323. |
+| `nat_01_u` | `nat_01_t_t05721` | `natural_21` | stopped by me | First run on build 357 (`main-786d007`, clean upstream main). Fast travel to Leyawiin, then a full set of steel (cuirass, greaves, boots, helmet), iron gauntlets and a hammer from the Fighters Guild. Gear went from 0 to 5 of 7. Sold the spare iron for 66 gold and took the Iron Mace back from the sack. About 20 decisions went to a shield in Bravil that turned out to lie in a lair. |
+| `nat_01_v` | `nat_01_u_t02745` | `natural_22` | stopped by me | Guild halls of Skingrad and Cheydinhal: 8 repair hammers without buying one. About 15 decisions went to storing things when all of the load was in use. |
+| `nat_01_w` | `nat_01_v_t03351` | `natural_23` | stopped by me | Crumbling Mine: four lone foes killed with the mace, no deaths. Blunt went from 15% to 41% of a rank, so no Strength gain yet. 25 decisions went to putting steel back on by hand, and more to storage with nothing to store. A mine barrel passed its storage test. |
+| `nat_01_x` | `nat_01_w_t01778` | `natural_26` | stopped by me | Black Rock Caverns. First practice fight: all steel back on by itself, but not the sword. Then a **bad practice fight**: three bandits followed through a door, she saw one, and took her armor off. 121 to 59 health. After that 65 decisions through the same door 15 times with two weak bandits behind her, and no attack. Heavy Armor rose while she fled, so 3 major gains are left for 4 Strength gains. No death. |
+| `nat_01_y` | `nat_01_x_t01672` | `natural_28` | running | Fight what follows through doors. Fetch the weak practice weapon first. |
+
+No deaths so far. Each stop by me was to move her to a newer version of the harness.
+
+## Going in circles (`nat_01_g`)
+
+| What she did | Cause | Fix |
+|---|---|---|
+| Searched the Fighters Guild basement and got nothing | `loot` ignored loose items, and aimed through the floor at containers below the stairs | It takes the route to another level first and picks up loose supplies. `hammer_live_01`: 2 hammers from the same spot. |
+| Gathered six times, no batch | Nothing named the pair closest to complete | `readiness.next_batch`: what she has, what is missing, how far the nearest plant is |
+| Asked four times whether she had joined the Mages Guild | Not on her card | `readiness.member_of` |
+| Tried capped practice and repair without hammers | The same | `this_level.capped`, and the Endurance advice says there are no hammers |
+| "Endurance goal met" from the start (seen by the user) | "6 more gains" was compared with the attribute, 65 | Attribute goals count gains this level, out of 10 |
+| Goals unchanged since `nat_01_e` | Reviews came only after 120 idle decisions or a journal loop | Reviewed when a goal is met, a guild joined or a level gained, every 60 decisions, and once after a new session starts |
+
+One potion gives 5 Alchemy points, so rank 25 takes about 60 potions. The user's rule of 10 of each ingredient stays.
+
+## Training Endurance: `spar`
+
+From the tutorial to `nat_01_j`, Block did not gain a point. Her saves give the price of one rank:
+
+| Skill | Points each | One rank now |
+|---|---|---|
+| Armorer 20 | 1.5 a hammer strike | about 12 strikes |
+| Block 23 | 1.25 a blocked blow | about 17 blows |
+| Heavy Armor 41 (major, but it counts for Endurance) | 1.25 a hit taken | about 24 hits |
+
+The duel kills a weak foe in two or three swings. `spar` faces one weak foe behind the shield and strikes nothing until Block rises, health is at half, a second foe comes or a blow costs over 12% of her health.
+
+`spar_live_01`, one sewer rat, about 90 seconds: Block 23 (8.9) to 24 (20.0), 35 health lost and healed again with Heal Minor Wounds.
+
+## Goals from game data (`tracker.py`)
+
+The user saw goals that were stale, met from the start, or not what she was doing. The player no longer writes them.
+
+- Each goal is computed from the game or the last save: progress, and `open`, `later` with the reason, or `done`.
+- Every decision names the goal it serves. If the action cannot serve that goal (looting under "healing practice"), it is counted where it can. That goal is shown first, as "Working on now".
+- 25 decisions on a goal without progress set it aside for 60, however often it was left and taken up again. Any step forward opens the others.
+- Endurance, hammers and armor name the nearest cave or ruin. Selling names the kind of merchant, and who refused already.
+
+## Loot by need, sell the rest
+
+- `contents.py` reads what each container and creature can hold. `loot` opens only those that can hold something still needed, remembers them with the save, and looks again after 73 game hours.
+- `sell` (`market.py`) sells what this build never uses in an open Barter menu. Worn, enchanted, scripted and unknown things are never sold.
+
+| Session | Action | Result |
+|---|---|---|
+| `hammer_live_01` | `loot` | Fighters Guild basement: 2 hammers, where `nat_01_g` got nothing. |
+| `brew_live_03` | `brew` | 10 potions from her own save, Alchemy 5 to 12. |
+| `sell_live_01` | `sell` | 81 gold. Missed pieces at the edge of a long list. |
+| `sell_live_02` | `sell` | Tab by tab: 176 gold, weight 259 to 168. Sabine Laul, same basement. |
+
+Hidden rows: the ingredient picker and the class skill list offered rows outside the visible list, and clicking them did nothing (Flour in `nat_01_h`, Conjuration in `nat_01_d`). They now scroll into view first (`v3.py`).
+
+## Restoration practice
+
+- One heal is worth 0.6 use points, whatever it costs. From rank 11, Restoration 25 takes about 465 casts and 49 about 2,800, at four casts a game hour.
+- Only 10 gains an attribute count toward one level's bonus. `practice` stops at each rank and refuses once Willpower has its 10, so practice is spread over the levels.
+- A single cast looked like a failure to the player: the turn ended before the magicka was taken. She rechecked her spells several times over it.
+
+## Build
+
+Everything up to `nat_01_t`, and Kvatch groups 1 to 24, ran on build 323. That is a review build of
+[new-coke/viblivion#115](https://github.com/new-coke/viblivion/pull/115) with timing changes that are not on
+main. From `nat_01_u` on, runs use build 357 (`main-786d007`, clean upstream main). Kvatch results from 323 do not
+count toward this goal.
+
+## Free steel (`free_gear.py`)
+
+The user guessed that a Fighters Guild has some. Read from `Oblivion.esm`, with ownership and rank:
+
+| Where | What | Who may take it |
+|---|---|---|
+| Leyawiin Fighters Guild, 2nd Floor East | Steel Cuirass, Greaves, Boots, Helmet; Iron Gauntlets; Repair Hammer | any member |
+| Anvil Fighters Guild, Company Offices | Steel Boots, Steel Greaves, Iron Helmet | any member |
+| Skingrad Fighters Guild | 2 Repair Hammers (`000C8798`, `000C8799`) | any member |
+| Bravil Wizard's Grotto | Steel Helmet, Steel Shield | unowned, but a dungeon |
+
+"Ceremonial" ebony and dwarven pieces have an armor value of 1 and are left alone.
+
+Checked in the game with `nat_01_u` (turns 365 to 416): all six Leyawiin pickups had `crime_warning` false. The live
+warning still decides each time.
+
+Found on the way, and fixed in `natural_22`:
+
+- `wear` put on one piece of six. The armor tab was already open, so its button was missing, and the search ended there.
+- "Leyawiin" matched the castle marker at the edge of the map, which could not be dragged that far. Gates come first now,
+  and the next match is tried.
+- A search went on through twelve places out of reach (about 300 steps, twice). It ends after four in a row.
+- Unowned gear in a city's name is not a safe pick-up. Only guild halls count as free in town.
+
+## Fixes from Codex's leveling review (`natural_23`)
+
+- Armor taken off to train Strength was reported as broken. In `nat_01_t` five whole pieces were, and she left Fort
+  Wooden Hand because of it. What is worn is now read after the change of clothes.
+- A spare heavy piece no longer hides a light one for the same slot.
+- The weakest weapon is drawn only against a lone weak foe, not in a fight with several.
+- With only Strength missing and two major gains left, she does not seek out a strong foe: heavy armor stays on there,
+  and one fight could use both.
+- No plant is picked with a hostile within 900 units.
+- A locked or unreachable place is no longer recorded as searched.
+- The best heavy piece for each slot is never stored or sold, also while it is off.
+
+## How many blows a level takes
+
+A blow that lands with a sword or mace is worth **0.5 points**, whatever its damage (`SKIL` data and
+`PlayerCharacter::UseSkill`; seen in `nat_01_w`: two mace hits, one point). The notes assumed about one. A Blade rank
+takes 22 points at 33, so 44 blows. With a longsword that is three blows a foe and dozens of foes a level.
+
+So a lone weak foe is now a practice fight (`chores.practice_fight`):
+
+- The weakest weapon of the wanted skill is drawn. A Rusty Iron Dagger does 3 damage, her longsword 13. Two daggers
+  lie in the Chorrol sack, and the goal card says to fetch one.
+- No damage spell is cast. In `nat_01_w` a Flare took the last blow.
+- The good weapon and the armor go back on by themselves after the fight. What broke stays off.
+- When the game refuses the change of clothes ("You cannot change weapons while attacking"), it is tried once more if
+  the foe is still far. One refused change in `nat_01_w` added 2.5 points to Heavy Armor.
+
+Rules added after `nat_01_x` (`natural_28`):
+
+- Practice only on a foe that is alone, with no other enemy seen in the last minute (`preparation.followed`).
+- It turns into a real fight when another enemy comes within 1,200 units or her health falls below 60%: armor and sword
+  go back on, then she fights on. The inventory stops time, so this is safe.
+- No power attacks in practice: one does the work of four blows and trains like one.
+- When the same enemies follow through two doors, the card says to turn and fight, with their health. The advice to
+  "split them through a door first" and the way back through that door are dropped then (Codex).
+- A menu now says how many living enemies stand near. She had read the missing list as "no hostiles".
+- A healing potion is also allowed with death in sight: up to 33% health with two enemies in reach, 41% with three.
+- Only a real attack is called a wind-up. 32 of 39 such warnings were for enemies that were just near (Codex).
+
+Not yet seen in play: how many more blows a foe takes with a dagger.
+
+## Wearing things for their bonus (`bonuses.py`)
+
+Rings and amulets with a helpful constant effect go on at once when the slot is empty. Other enchanted clothes are
+listed on the card with what they give and when to wear them. Shara owns a Robe of Glib Tongues (Mercantile, Speechcraft
+and Personality +8), now in the Chorrol sack: worth wearing to sell. The effects are read from `Oblivion.esm`. Not yet
+seen in play.
+
+## What to do differently in the next new game
+
+The user saw it first: at `nat_01_t_t05393` she had 49 minor gains and 3 major ones since the class choice, and was
+still level 1. The minor ranks are kept, but gains past ten in an attribute earn nothing at the level-up: Speed had 25,
+Endurance 17, Willpower 13.
+
+1. **Gear first.** Join both guilds, then fast travel to Leyawiin and Skingrad for steel and hammers before the first
+   lair. She fought for days in fur, with broken shields and no hammer.
+2. **Spend major gains from the start.** A perfect level is 10 major gains (Blade and Heavy Armor) and about 20 minor
+   ones. Use the sword and heavy armor in every ordinary fight, and minor skills only for what the majors do not cover.
+3. **Stop each minor skill at ten gains for its attribute.** Then turn to the next one, or finish the level.
+4. **Train Block with `spar`** on one weak foe, and Restoration with `practice`. Both are single actions.
+5. **Collect food in pairs** from the first inn on. Ten of each of two foods is a batch for Alchemy.
+6. **Start the storage test on the first day**, so that it is done when the pack fills up.
+7. **Leave lairs of eight or more** until she has steel, a whole shield and a hammer.
+
+## Known risks
+
+- **Hammers.** `repair` uses every hammer carried. Ready needs 10.
+
+- **Pace.** 75 earlier self-directed preparation runs with recorded outcomes made 2 level-ups in 6,856 model turns. Many were short tests.
+- ~~**Character creation.** No recorded run made a custom class.~~ `nat_01_d` did, with the right race, sex, sign and seven majors ([AI-366](../AI-366/README.md)).

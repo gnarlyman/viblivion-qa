@@ -509,6 +509,85 @@ def test_safe_learned_heal_conserves_a_potion_by_using_magic_first(monkeypatch):
     assert s.log.count("heal_cast") == 1 and "heal_inventory" not in s.log
 
 
+@pytest.mark.parametrize("goal", ["prepare_kvatch", "kvatch_sigil"])
+def test_kvatch_recovery_saves_potions_when_the_wait_after_a_kill_is_blocked(monkeypatch, goal):
+    # nat_01_k t1451. The wolf was dead and the player had 80 MP, but healing at 54.596/120
+    # consumed a Potion of Healing before casting Heal Minor Wounds.
+    from vibqa.play import duel
+
+    s = _session(monkeypatch, hp=54.596, mp=80, potion=True, gain=6)
+    s.goal = {"id": goal, "success": {"ready": goal == "prepare_kvatch"}}
+    s.peak_hp = 130
+    _learned_heal(s, max_hp=120)
+    s.cur["possessions"]["max_mp"] = 80
+    monkeypatch.setattr(duel, "DRINK_HEALTH", goal == "kvatch_sigil")
+    monkeypatch.setattr(care, "KILL_WAIT", True)
+    monkeypatch.setattr(care, "wait_hour", lambda _: {"outcome": "wait_blocked", "frames": 30, "steps": 1})
+    result = {"outcome": "killed", "steps": 1, "frames": 20}
+
+    care._after_kill(s, result)
+
+    assert result["wait"]["outcome"] == "wait_blocked"
+    assert result["care"]["uses"] and all(u["name"] == "Heal" for u in result["care"]["uses"])
+    assert s.cur["hp"] > 54.596
+    assert "heal_inventory" not in s.log
+
+
+@pytest.mark.parametrize(("hp", "drink"), [(23.9, True), (30, True), (30.1, False), (47, False)])
+def test_preparation_heal_under_fire_reserves_potions_until_near_death(monkeypatch, hp, drink):
+    s = _session(monkeypatch, hp=hp, potion=True)
+    s.goal = {"success": {"ready": True}}
+    s.peak_hp = 130  # Blood lung reduced the actual maximum.
+    _learned_heal(s, max_hp=120)
+    s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [80, 0, 0]}]
+
+    result = care.heal(s)
+
+    assert ("heal_inventory" in s.log) == drink
+    if drink:
+        assert [u["name"] for u in result["uses"]] == ["Potion"]
+    else:
+        assert result["outcome"] == "unsafe" and not result["uses"]
+
+
+def test_preparation_does_not_infer_near_death_from_a_previous_maximum(monkeypatch):
+    s = _session(monkeypatch, hp=12, potion=True)
+    s.goal = {"success": {"ready": True}}
+    care.heal(s)
+    assert "heal_inventory" not in s.log
+
+
+@pytest.mark.parametrize(("hp", "drink"), [(23.9, True), (24, False), (30, False)])
+def test_gate_recovery_obeys_the_duel_near_death_threshold(monkeypatch, hp, drink):
+    from vibqa.play import duel
+
+    monkeypatch.setattr(duel, "DRINK_HEALTH", True)
+    s = _session(monkeypatch, hp=hp, potion=True)
+    s.goal = {"id": "kvatch_sigil"}
+    _learned_heal(s, max_hp=120)
+    assert care.health_potion_allowed(s) is drink
+
+
+def test_unflagged_gate_recovery_keeps_its_original_policy(monkeypatch):
+    from vibqa.play import duel
+
+    monkeypatch.setattr(duel, "DRINK_HEALTH", False)
+    s = _session(monkeypatch, hp=32, potion=True)
+    s.goal = {"id": "kvatch_sigil"}
+    _learned_heal(s)
+
+    assert care.heal(s)["uses"][0]["name"] == "Potion"
+
+
+def test_preparation_never_spends_a_potion_as_a_failed_spell_fallback(monkeypatch):
+    s = _session(monkeypatch, hp=72, potion=True, confirm=False)
+    s.goal = {"success": {"ready": True}}
+    _learned_heal(s)
+
+    assert care.heal(s)["outcome"] == "no_confirmed_spell"
+    assert "heal_inventory" not in s.log
+
+
 def test_after_a_safe_kill_the_same_policy_preserves_emergency_potions(monkeypatch):
     s = _session(monkeypatch, hp=72, potion=True)
     _learned_heal(s)

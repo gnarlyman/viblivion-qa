@@ -423,10 +423,29 @@ function goalRow(g) {
     <p><span class="ai-why">When planned</span> ${esc(g.reason)}</p>${target}</li>`;
 }
 
+function trackedGoal(g) {
+  const progress = Number.isFinite(g.target) ? `<span class="ai-difficulty">${esc(g.have ?? "–")} / ${esc(g.target)}</span>` : "";
+  return `<li data-goal="${esc(g.id)}"><div class="ai-goal-line"><strong>${esc(g.goal)}</strong>${progress}</div>
+    ${g.state === "done" ? "" : `<p>${esc(g.why || g.how)}</p>`}</li>`;
+}
+
+// A preparation campaign: the harness keeps these goals from game data (play/tracker.py).
+function updateTrackedGoals(panel, plan) {
+  const goals = plan.goals;
+  const open = goals.filter(g => g.state !== "done").length;
+  panel.querySelector("summary span").textContent = `${goals.length - open} of ${goals.length} done`;
+  const groups = [["now", "Working on now"], ["open", "Can do next"], ["later", "Has to wait"], ["done", "Done"]];
+  panel.querySelector(".ai-sheet-body").innerHTML = `${groups.map(([horizon, label]) => {
+    const rows = goals.filter(g => g.horizon === horizon);
+    return rows.length ? `<h4>${label}</h4><ul>${rows.map(trackedGoal).join("")}</ul>` : "";
+  }).join("")}<footer>Progress is measured from the game and the last save.</footer>`;
+}
+
 function updateGoals(panel, plan, sid) {
   const goals = plan?.goals || [];
   panel.hidden = !goals.length;
   if (!goals.length) return;
+  if (plan.tracked) return updateTrackedGoals(panel, plan);
   const from = plan.source_session;
   const origin = from && from !== sid
     ? `Inherited from <a href="#ai?s=${encodeURIComponent(from)}">${esc(from)}</a>`

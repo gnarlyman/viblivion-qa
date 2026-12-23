@@ -1,0 +1,315 @@
+"""AI-364: one action searches the bodies and containers around, takes what is useful and leaves the rest."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import apparel, loot, protocol, skills, v3
+
+NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000031": "Mythic Dawn Robe",
+         "00000032": "Steel Boots", "000105E3": "Novice Mortar & Pestle", "000000C1": "Bandit",
+         "000000C2": "Barrel", "00000033": "Pearl"}
+CATALOG = apparel.Catalog(
+    {"00000032": apparel.Piece("Steel Boots", 1 << 5, 4.5, 10.5, False, True),
+     "00000034": apparel.Piece("Iron Boots", 1 << 5, 4.0, 9.0, False, True),
+     "00000035": apparel.Piece("Fur Boots", 1 << 5, 9.0, 2.0, False, False)},
+    {"00000041": apparel.Weapon("Steel Longsword", "Blade", False, 12, 1.0, 200, 24, False),
+     "00000042": apparel.Weapon("Iron Shortsword", "Blade", False, 7, 1.2, 100, 8, False),
+     "00000043": apparel.Weapon("Steel Claymore", "Blade", True, 18, 0.8, 300, 32, False),
+     "00000044": apparel.Weapon("Iron Mace", "Blunt", False, 11, 0.9, 150, 20, False)})
+FX = {"Potion of Healing": [{"effect": "Restore Health", "detrimental": False}],
+      "Poison": [{"effect": "Damage Health", "detrimental": True}]}
+
+
+def _session(items=(), weight=50.0, **extra):
+    heal = [dict(code="REHE", effect="Restore Health", hostile=False, detrimental=False)]
+    magic = SimpleNamespace(ingredients={"000000A1": ("Rat Meat", [], []),
+                                         "000000A2": ("Lavender Sprig", heal, [])},
+                            describe=lambda fid: {},
+                            lookup=lambda name, potion=False: FX.get(name, []))
+    possessions = dict(items=[dict(i) for i in items], items_complete=True, carry_weight=weight,
+                       carry_capacity=225.0)
+    return SimpleNamespace(cur={"possessions": possessions, "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [],
+                                "hp": 100.0, "crime_warning": False},
+                           magic=magic, apparel=CATALOG, name_of=lambda ref, base: NAMES.get(base), seq=0,
+                           opt=SimpleNamespace(width=640, height=480), **extra)
+
+
+def _row(label, weight=1.0, value=0, category="Misc", **stats):
+    return dict(i=0, label=label, category=category, stats=dict(weight=weight, value=value, **stats))
+
+
+@pytest.mark.parametrize("row,why", [
+    (_row("Gold", 0), "supply"), (_row("Repair Hammer", 1), "supply"), (_row("Lockpick", 0), "supply"),
+    (_row("Mine Key", 0), "supply"),
+    (_row("Lavender Sprig", 0.1, 1, "Ingredients"), "ingredient"),
+    (_row("Rat Meat", 1, 1, "Ingredients"), None),  # it brews nothing good
+    (_row("Potion of Healing", 0.5, 20, "Potions"), "potion"), (_row("Poison", 0.5, 20, "Potions"), None),
+    (_row("Novice Mortar & Pestle", 1, 25), None),  # one is carried already
+    (_row("Apprentice Alembic", 7, 100), "alchemy tool"),
+    (_row("Steel Boots", 10.5, 25, "Armor"), "better armor"),  # iron ones are worn
+    (_row("Steel Boots", 10.5, 0, "Armor", condition=0), None),  # broken
+    (_row("Fur Boots", 2, 1, "Armor"), None),  # light armor on a heavy armor build, and the feet are covered
+    (_row("Steel Longsword", 24, 45, "Weapons"), "better weapon"),
+    (_row("Steel Claymore", 32, 70, "Weapons"), None),  # leaves no hand for the shield
+    (_row("Iron Mace", 20, 20, "Weapons"), "better weapon"),  # the first Blunt one: it trains Strength
+    (_row("Mythic Dawn Robe", 5, 2, "Apparel"), None),
+    (_row("Pearl", 0.1, 50), "valuable"), (_row("Clay Pot", 2, 3), None),
+    (dict(i=5, label="Take All"), None),
+])
+def test_what_is_worth_taking(row, why):
+    s = _session([dict(id="000105E3", ft=19, count=1), dict(id="00000034", ft=20, count=1),
+                  dict(id="00000042", ft=33, count=1)])
+    assert loot.wanted(s, row, loot._Pack(s)) == why
+
+
+def test_a_bare_slot_takes_any_armor():
+    s = _session()
+    assert loot.wanted(s, _row("Fur Boots", 2, 1, "Armor"), loot._Pack(s)) == "better armor"
+
+
+def test_found_gear_is_put_on_but_a_mace_stays_in_the_pack(monkeypatch):
+    s = _session([dict(id="00000032", ft=20, count=1, equipped=False), dict(id="00000044", ft=33, count=1)])
+    s.name_of = lambda ref, base: {"00000032": "Steel Boots", "00000044": "Iron Mace"}.get(base)
+    shown = {"tab": None}
+
+    def menu_of(obs, **kw):
+        rows = [dict(i=0, label="Steel Boots", category="Armor")] if shown["tab"] else []
+        return {"kind": "inventory", "options": [*rows, dict(i=5, label="Armor and clothing tab")]}
+
+    def menu_select(session, i):
+        if i == 5:
+            shown["tab"] = True
+        else:
+            s.cur["possessions"]["items"][0]["equipped"] = True
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    def step(turn, kind):
+        s.cur["mode"] = 2 if kind == "loot_wear" else 1
+        return {"frames_run": 1}
+
+    s.step = step
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    assert loot._Search(s).wear(["Steel Boots", "Iron Mace"]) == ["Steel Boots"]
+    assert s.cur["mode"] == 1
+
+
+def test_a_heavy_find_is_left_when_the_pack_is_nearly_full_but_supplies_are_not():
+    s = _session(weight=200.0)
+    assert loot.wanted(s, _row("Steel Longsword", 24, 45, "Weapons"), loot._Pack(s)) is None
+    assert loot.wanted(s, _row("Repair Hammer", 1), loot._Pack(s)) == "supply"
+
+
+def _world(monkeypatch, contents, *, owned=(), locked=(), kinds=None):
+    """Bodies and containers with their contents; clicks move items, tab closes."""
+    kinds = kinds or {}
+    s = _session([dict(id="00000034", ft=20, count=1)])
+    s.cur["nearby"] = [
+        dict(ref=ref, base="000000C2" if kinds.get(ref) == "CONT" else "000000C1",
+             ft=23 if kinds.get(ref) == "CONT" else 35, pos=[100.0 * (n + 1), 0.0, 0.0], dead=1, hostile=0)
+        for n, ref in enumerate(contents)]
+    state = {"at": None}
+    log = []
+
+    def go_to(session, ref):
+        state["at"] = ref
+        s.cur["crime_warning"] = ref in owned
+        log.append(ref)
+        return {"outcome": "arrived", "steps": 3, "frames": 30}
+
+    def step(turn, kind):
+        if kind == "loot_open":
+            s.cur["mode"] = 2
+        if kind == "loot_close":
+            s.cur["mode"] = 1
+        return {"frames_run": 4}
+
+    def menu_of(obs, **kw):
+        rows = [dict(r, i=n) for n, (_, r) in enumerate(contents[state["at"]])]
+        return {"kind": "container", "showing": "container", "options": [*rows, dict(i=99, label="Exit")]}
+
+    def menu_select(session, i):
+        fid, _ = contents[state["at"]].pop(i)
+        s.cur["possessions"]["items"].append(dict(id=fid, ft=27, count=1))
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = step
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: state["at"])
+    monkeypatch.setattr(skills, "locked_target", lambda obs: state["at"] if state["at"] in locked else None)
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    return s, log
+
+
+GOLD, ROBE = ("0000000F", _row("Gold", 0)), ("00000031", _row("Mythic Dawn Robe", 5, 2, "Apparel"))
+BOOTS = ("00000032", _row("Steel Boots", 10.5, 25, "Armor"))
+
+
+def test_one_action_searches_everything_around(monkeypatch):
+    s, log = _world(monkeypatch, {"000000D1": [ROBE, GOLD], "000000D2": [ROBE, BOOTS], "000000D3": [ROBE]})
+    out = loot.loot(s)
+    assert out["outcome"] == "done" and out["took"] == {"Gold": 1, "Steel Boots": 1}
+    assert [r["left"] for r in out["searched"]] == [["Mythic Dawn Robe"]] * 3
+    assert s.cur["mode"] == 1  # every menu was closed again
+    assert loot.loot(s)["outcome"] == "nothing_here" and len(log) == 3  # and none is searched twice
+
+
+def test_owned_and_locked_things_are_never_opened(monkeypatch):
+    refs = ["000000E1", "000000E2", "000000E3", "000000E4", "000000D1"]
+    s, log = _world(monkeypatch, {r: [GOLD] for r in refs}, locked={"000000E1"},
+                    owned={"000000E2", "000000E3"}, kinds=dict.fromkeys(refs[:4], "CONT"))
+    out = loot.loot(s)
+    assert out["skipped"] == {"locked": 1, "owned": 2}
+    assert log == ["000000E1", "000000E2", "000000E3", "000000D1"]  # two owned in a row: someone's home
+    assert out["took"] == {"Gold": 1}
+
+
+def test_danger_stops_the_search_and_the_body_can_be_searched_later(monkeypatch):
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD]})
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "hostile_near", "steps": 1})
+    assert loot.loot(s)["outcome"] == "hostile_near"
+    assert [r["ref"] for r in loot.places(s)] == ["000000D1"]
+
+
+def test_our_own_storage_is_not_emptied(monkeypatch):
+    s, log = _world(monkeypatch, {"000000E1": [GOLD]}, kinds={"000000E1": "CONT"})
+    s._stash = {"containers": {"000000E1": {}}}
+    assert loot.loot(s)["outcome"] == "nothing_here" and log == []
+
+
+def test_the_action_is_accepted_with_and_without_a_ref():
+    def reply(**action):
+        return v3.validate_reply_v3(dict(action=dict(type="loot", **action), why="w"), clean=True,
+                                    nearby_refs={"000000D1"})["action"]
+
+    assert reply() == {"type": "loot"} and reply(ref="000000D1") == {"type": "loot", "ref": "000000D1"}
+    with pytest.raises(protocol.ActionError):
+        reply(ref="000000D9")
+
+
+def _near(ref, base, ft, pos, **extra):
+    return dict(ref=ref, base=base, ft=ft, pos=pos, dead=extra.pop("dead", None), **extra)
+
+
+def test_a_loose_hammer_on_another_level_is_fetched_and_owned_things_are_left(monkeypatch):
+    # nat_01_g: a hammer lay in the open, and the containers under the stairs were aimed at through the floor.
+    s = _session([dict(id="0000000F", ft=27, count=5)])
+    s.cur["nearby"] = [_near("0x00000A01", "0x0000000C", 27, [300.0, 0.0, -260.0]),
+                       _near("0x00000A02", "0x00000033", 27, [50.0, 0.0, 0.0]),  # a pearl: not a supply
+                       _near("0x00000A03", "0x0000000C", 27, [100.0, 0.0, 0.0])]
+    walked = []
+
+    def travel(session, pos):
+        walked.append(("travel", pos[2]))
+        return {"outcome": "arrived", "steps": 3, "frames": 30}
+
+    def go_to(session, ref):
+        walked.append(("go_to", ref))
+        s.cur.update(target={"ref": "0x" + ref}, crime_warning=ref == "00000A03")
+        return {"outcome": "arrived", "steps": 2, "frames": 20}
+
+    def step(turn, kind):
+        assert kind == "loot_pick_up"
+        s.cur["possessions"]["items"].append(dict(id="0000000C", ft=27, count=1))
+        return {"frames_run": 6}
+
+    s.step = step
+    monkeypatch.setattr(skills, "travel", travel)
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
+    monkeypatch.setattr(skills, "locked_target", lambda obs: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    out = loot.loot(s)
+    assert walked == [("go_to", "00000A03"), ("travel", -260.0), ("go_to", "00000A01")]
+    assert out["took"] == {"Repair Hammer": 1} and out["skipped"] == {"owned": 1}
+
+
+def test_only_places_that_can_hold_something_needed_are_opened_and_none_twice():
+    s = _session()
+    s.holders = {"000000C2": frozenset({"0000000C", "00000031"}),
+                 "000000C3": frozenset({"00000031", "0000000F"})}
+    s._stash = {"hours": 10.0, "containers": {}}
+    s.cur["nearby"] = [_near("0x00000B01", "0x000000C2", 23, [100.0, 0.0, 0.0]),  # hammers or a robe
+                       _near("0x00000B02", "0x000000C3", 23, [50.0, 0.0, 0.0])]  # a robe and some gold
+    assert [r["ref"] for r in loot.places(s)] == ["00000B01"]
+    loot.searched(s)["00000B01"] = 9.0
+    assert not loot.places(s)
+    s._stash["hours"] = 9.0 + loot.REFILL_HOURS
+    assert [r["ref"] for r in loot.places(s)] == ["00000B01"]  # refilled by now
+    s.cur["possessions"]["items"] = [dict(id="0000000C", ft=27, count=loot.HAMMERS_ENOUGH)]
+    assert not loot.places(s)  # no more hammers needed
+
+
+def test_a_lock_menu_is_closed_and_the_chest_left(monkeypatch):
+    s = _session()
+    shown = {"menu": {}}
+    monkeypatch.setattr(loot, "_menu", lambda session: shown["menu"])
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+
+    def step(turn, kind):
+        shown["menu"] = {"kind": "lockpick", "options": [dict(i=0, label="Auto Attempt"),
+                                                         dict(i=1, label="Close")]}
+        return {"frames_run": 1}
+
+    picked = []
+    s.step = step
+    monkeypatch.setattr(skills, "menu_select", lambda session, i: picked.append(i) or {
+        "outcome": "clicked", "steps": 1, "frames": 1})
+    run = loot._Search(s)
+    assert run.open() is False and run.locked and picked == [1]  # never Auto Attempt: Security is a major
+
+
+def test_naming_a_searched_place_does_not_search_it_again():
+    s = _session()
+    s._stash = {"hours": 10.0, "containers": {}, "searched": {"00000B01": 9.0}}
+    assert loot.loot(s, "00000B01")["outcome"] == "already_searched"
+
+
+def test_a_message_box_is_not_closed_with_tab():
+    # nat_01_b pressed Tab 39 times at the lock tutorial.
+    s = _session()
+    s.cur.update(mode=2, top_menu=1011)
+    s.step = lambda turn, kind: pytest.fail("a message needs its own button")
+    assert loot._Search(s).close() is False
+
+
+def test_every_piece_found_is_put_on_when_the_armor_tab_is_already_open(monkeypatch):
+    # nat_01_u: the open tab has no button, and the list is longer than the screen.
+    pieces = {"00000032": "Steel Boots", "00000034": "Iron Boots", "00000035": "Fur Boots"}
+    s = _session([dict(id=fid, ft=20, count=1, equipped=False) for fid in pieces])
+    s.name_of = lambda ref, base: pieces.get(base)
+    top = {"at": 1}
+
+    def menu_of(obs, **kw):
+        rows = list(pieces.values())[top["at"]:top["at"] + 1]
+        out = [dict(i=0, label=rows[0], category="Armor")]
+        out += [dict(i=8, label="Scroll up")] if top["at"] else []
+        out += [dict(i=9, label="Scroll down")] if top["at"] < 2 else []
+        return {"kind": "inventory", "options": out}
+
+    def menu_select(session, i):
+        if i in (8, 9):
+            top["at"] += 1 if i == 9 else -1
+            return {"outcome": "scrolled", "steps": 1, "frames": 1}
+        s.cur["possessions"]["items"][top["at"]]["equipped"] = True
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    s.step = lambda turn, kind: s.cur.update(mode=2 if kind == "loot_wear" else 1) or {"frames_run": 1}
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    assert loot._Search(s).wear(["Fur Boots", "Steel Boots", "Iron Boots"]) == [
+        "Fur Boots", "Steel Boots", "Iron Boots"]
+
+
+def test_a_place_that_was_not_opened_is_not_searched(monkeypatch):
+    # nat_01_q left a locked chest, and nat_01_r was told it had taken what was useful from it.
+    s, log = _world(monkeypatch, {"000000D1": [GOLD]}, locked=("000000D1",))
+    assert loot.loot(s)["skipped"] == {"locked": 1} and "000000D1" not in loot.searched(s)
+    assert loot.places(s) == [] and loot.places(s, "000000D1")  # let alone for now, unless it is named
+    monkeypatch.setattr(skills, "locked_target", lambda obs: None)
+    assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and "000000D1" in loot.searched(s)

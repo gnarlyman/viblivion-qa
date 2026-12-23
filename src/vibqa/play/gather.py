@@ -1,6 +1,7 @@
 """Sweep nearby wild plants in one action (AI-274).
 
-The user's rule is to stock at least 10 of each ingredient before brewing, by scouring the landscape.
+The user's rule is to stock at least 10 of each ingredient before brewing, by scouring the landscape
+(5 while practicing below Alchemy 25: `preparation.batch_size`).
 With one model turn to walk to a plant and another to activate it, DeepSeek v15bj
 (`20261218_203916_060b`) gained 6 ingredients in 84 turns. This skill walks to each loaded, unpicked,
 unowned plant nearest first, harvests it, and stops on danger or a menu.
@@ -15,6 +16,7 @@ from vibqa.play import belongings, skills
 from vibqa.play import protocol as P
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
+PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
 
 
@@ -130,6 +132,9 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         if obs.get("crime_warning"):
             row["skipped"] = "owned"
             continue
+        if skills._hostiles(obs, PICK_CLEAR):
+            outcome = "hostile_near"  # picking holds still for three seconds: nat_01_s lost 17 health to it
+            break
         have = belongings._ingredient_counts(obs.get("possessions") or {})
         obs = session.step(P.compile_action({"type": "activate"}, session.seq), "gather_activate")
         steps += 1

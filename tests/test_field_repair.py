@@ -171,3 +171,28 @@ def test_allows_the_inventory_close_fade_to_settle(monkeypatch):
     session.step = step_with_fade
     assert field_repair.maintain(session)["outcome"] == "no_eligible_gear"
     assert not session.transitions
+
+
+def test_a_whole_round_goes_on_when_a_repaired_item_leaves_the_list(monkeypatch):
+    shield = _option(5, "Steel Shield", 59)
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None),
+        (3, _repair(20, _option(4, "Steel Longsword", 95), shield), "clicked"),
+        (4, _repair(20, shield), "clicked"), (5, _repair(19), "clicked"), *_CLOSE,
+    ])
+    result = field_repair.maintain(session, {"WEAP": 100, "ARMO": 100}, limit=60, whole_round=True)
+    assert result["outcome"] == "complete" and not session.transitions
+    assert result["repairs"] == [  # the new condition is not claimed: it was never shown
+        {"label": "Steel Longsword", "before": 95, "after": None, "hammers_spent": 0, "left_list": True},
+        {"label": "Steel Shield", "before": 59, "after": None, "hammers_spent": 1, "left_list": True}]
+
+
+def test_a_whole_round_also_mends_what_broke_and_was_taken_off(monkeypatch):
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, _repair(20, _option(5, "Steel Shield", 0)), "clicked"),
+        (5, _repair(19), "clicked"), *_CLOSE,
+    ])
+    session.cur["possessions"]["items"][2]["equipped"] = False
+    session.broken_items = {"00000011"}
+    result = field_repair.maintain(session, {"WEAP": 100, "ARMO": 100}, limit=60, whole_round=True)
+    assert [r["label"] for r in result["repairs"]] == ["Steel Shield"] and not session.transitions

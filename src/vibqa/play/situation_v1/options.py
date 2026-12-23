@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from vibqa.play import protocol as P
 from vibqa.play.situation_v1.belief import SituationState, TacticalSpot
 from vibqa.play.situation_v1.dynamics import ExchangeForecast, predict_exchange
 
@@ -76,12 +77,46 @@ def fight_budget(state: SituationState, hostiles: list[Any]) -> tuple[float, int
     return state.player.hp - sum(fight_cost(h.name) for h in pack), len(pack)
 
 
+def _failed_split(state: SituationState, turns: list[dict]) -> str | None:
+    """Door on this side of a recent round trip with the same two enemies still close (nat_01_x)."""
+    foes = {h.ref_id for h in state.live_hostiles() if h.dist <= 450 and abs(h.dz) < 180}
+    if len(foes) < 2 or not state.cell_id:
+        return None
+    arrival = state.cell_id
+    for turn in reversed(turns[-128:]):
+        before, after = turn.get("before") or {}, turn.get("after") or {}
+        if before.get("cell_id") == after.get("cell_id"):
+            continue
+        frame = before.get("world_frame")
+        if type(frame) is not int or not 0 <= state.sim_frame - frame <= 30 * P.SHIM_FPS:
+            return None
+        view = turn.get("model_obs") or {}
+        door = view.get("target") or {}
+        origin = view.get("cell")
+        if ((turn.get("action") or {}).get("type") != "activate" or door.get("type") != "DOOR"
+                or not origin or not door.get("ref") or origin == arrival
+                or P.fmt_id(P.parse_hex_id(after.get("cell_id"))) != arrival):
+            return None
+        foes.intersection_update(
+            r.get("ref") for r in view.get("nearby") or ()
+            if r.get("hostile") and not r.get("dead") and (r.get("dist") or 9999) <= 450
+            and abs(r.get("dz") or 0) < 180
+        )
+        if len(foes) < 2:
+            return None
+        if arrival != state.cell_id:
+            return door["ref"] if origin == state.cell_id else None
+        arrival = origin
+    return None
+
+
 def generate_options(
     state: SituationState,
     model_obs: dict[str, Any],
     *,
     masked_kinds: set[str] | None = None,
     was_committed: bool = False,
+    turns: list[dict] | None = None,
 ) -> tuple[list[OptionForecast], ExchangeForecast]:
     """Generate a compact Pareto-relevant set of executable Options with Forecasts."""
     masked = masked_kinds or set()
@@ -110,6 +145,7 @@ def generate_options(
         return options, exchange
 
     hostiles = state.live_hostiles()
+    failed = _failed_split(state, turns) if turns and "readiness" in model_obs else None
     primary = (
         next((t for t in hostiles if t.ref_id == exchange.focus_order[0]), hostiles[0])
         if hostiles and exchange.focus_order
@@ -281,8 +317,10 @@ def generate_options(
             if over_budget and not isolated_1v1:
                 prog = min(prog, 0.3)
                 worst = round(state.player.hp - budget)
+                advice = (f"the same pair followed both ways through {failed}. "
+                          "Try another exit or defend here" if failed else "split them through a door first")
                 iso_tag += (f" [OVER BUDGET: {pack_n} foes cost ~{worst} HP at worst, "
-                            f"you have {round(state.player.hp)}: split them through a door first]")
+                            f"you have {round(state.player.hp)}: {advice}]")
             options.append(
                 OptionForecast(
                     option_id=f"engage_{style}",
@@ -307,7 +345,7 @@ def generate_options(
                 (
                     s
                     for s in state.tactical_spots
-                    if s.kind in ("doorway", "exit") and s.ref_id and s.dist <= 900.0
+                    if s.kind in ("doorway", "exit") and s.ref_id and s.ref_id != failed and s.dist <= 900.0
                 ),
                 None,
             )
@@ -318,7 +356,8 @@ def generate_options(
                     f"to break {len(hostiles)}v1 and kill pursuer 1v1"
                 )
             else:
-                pull_action = {"type": "retreat", "ref": leader.ref_id, "heal": state.player.hp_ratio < 0.75}
+                pull_action = {"type": "retreat", "ref": leader.ref_id,
+                               "heal": not failed and state.player.hp_ratio < 0.75}
                 pull_desc = (
                     f"Pull & isolate {leader.name} away from {len(hostiles)}v1 pack "
                     "to fight foes one at a time"
@@ -408,6 +447,8 @@ def generate_options(
         spot_added = False
         if not (isolated_1v1 and exchange.recommendation == "commit" and state.player.hp_ratio >= 0.55):
             for spot in state.tactical_spots[:3]:
+                if failed and spot.ref_id == failed:
+                    continue
                 opt = _spot_option(state, spot, exchange, masked)
                 if opt is not None:
                     options.append(opt)
@@ -532,7 +573,7 @@ def generate_options(
         )
 
     # 4. Direct interaction with current crosshair target (door / NPC / container / loot)
-    if state.player.target_ref:
+    if state.player.target_ref and state.player.target_ref != failed:
         is_local_open_door = (
             state.player.target_type == "DOOR"
             and state.player.target_door_state in ("open", "opening")

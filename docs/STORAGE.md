@@ -4,6 +4,22 @@ Catalog taken 2026-12-22 (06:00 UTC), host `i9-13900KF`. Sizes are logical bytes
 
 > **Junction safety ([H-511](issues/H-511/README.md)).** Several trees below hold NTFS junctions into the Steam game install. Never `robocopy /MOVE` (or `/MIR`, `/PURGE`) without `/XJ`. Never use PowerShell 5.1 `Remove-Item -Recurse` or `Get-ChildItem -Recurse` sizing on them, because both follow junctions. Delete with `vibqa.sandbox.safe_remove_sandbox` or Python ≥ 3.8 `shutil.rmtree`, which unlink junctions without entering them. On 2026-12-21 21:35 local, `robocopy /MOVE` moved the game's `Data\Shaders, Music, Video, LSData, Textures` out of the install. The affected runs showed a black or brown world behind the HUD. The installation was restored at 05:51:57 UTC on December 22.
 
+## AI session disk budget
+
+Run `vibqa play storage` for free space, the 20 largest sessions and the last seven days of retained data by UTC file modification date. These are logical bytes in decimal GB. Files deleted since a given date are absent, and a growing journal contributes its full current size to its last modification date. The command skips links, junctions and the save tree.
+
+| Read-only command | What it measures |
+|---|---|
+| `vibqa play storage --limit 5` | Largest five sessions and an upper bound from uncited, closed sessions' PNGs |
+| `vibqa play storage --session ID` | Candidate frames in one session, after checking the turn and driver logs |
+| `vibqa play storage --scan-turns --json` | All sessions and dates, including candidate bytes. Reading the full journals can take several minutes. |
+
+The estimate uses WebP quality 80 at 7% of PNG size from a 60-frame sample. Actual savings depend on the scene and on which files pass verification. No report command changes stored sessions.
+
+For a **new** play session only, setting `VIBQA_PLAY_COMPACT=1` at launch opts that session into post-run compaction. Leave it unset for exact captures. The manifest records the choice. The close hook checks the finished state and documentation references, then considers only in-world skill frames. It preserves menu, dialogue, checkpoint, model and human evidence, including frames shared by multiple turns. It verifies smaller WebP files by decoding them and checking dimensions, updates the local timeline, and removes each eligible PNG only after rechecking the corresponding copy. A failed or interrupted pass can leave both formats. Existing WebP files must match the new encoding before a retry can remove a PNG.
+
+The journals retain their original frame names. The WebUI resolves those URLs and serves the actual media type. Python reports can use `vibqa.play.retention.resolve_frame(folder, frame)` for the on-disk path. External scripts that glob only `*.png` miss compacted skill steps. Keep the original PNGs for visual comparisons or pixel-sensitive analysis.
+
 ## Where things live
 
 | Path | Size | What it is | Owner / written by |

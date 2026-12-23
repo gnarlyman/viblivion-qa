@@ -250,6 +250,11 @@ def _session_plan(d: Path, st: dict) -> dict | None:
         return _event_plan(d, _sig(path)) if path else None
     plan = st["plan"]
     goals = plan.get("goals") if isinstance(plan, dict) else None
+    if isinstance(goals, list) and plan.get("tracked") is True:  # play/tracker.py keeps these
+        return plan if 0 < len(goals) <= 40 and all(
+            isinstance(g, dict) and isinstance(g.get("goal"), str)
+            and g.get("horizon") in ("now", "open", "later", "done") for g in goals
+        ) else None
     if isinstance(goals, list) and 0 < len(goals) <= 6 and all(
         isinstance(g, dict) and isinstance(g.get("goal"), str) and g.get("horizon") in ("short", "long")
         for g in goals
@@ -839,10 +844,13 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
 
     @app.get("/api/ai/sessions/{sid}/frames/{name}")
     def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
-        if not store.FRAME_RE.match(name):
+        if not re.fullmatch(r"t[0-9]{4,6}\.(?:png|webp)", name):
             raise HTTPException(404, "Frame not found")
         session_dir(sid)
         p = _local_file(root, sid, "frames", name)
+        if p is None and name.endswith(".png"):
+            # Old journal links keep the logical PNG name after skill-frame compaction.
+            p = _local_file(root, sid, "frames", name[:-3] + "webp")
         if p is None:
             raise HTTPException(404, "Frame not found")
         # A frame file is written once and never changes: the browser may keep it.
@@ -853,9 +861,16 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     data = fh.read(_FRAME_LIMIT + 1)
             except OSError as exc:
                 raise HTTPException(404, "Frame not found") from exc
-            if not data.startswith(_PNG_SIGNATURE) or len(data) > _FRAME_LIMIT:
+            webp = p.suffix == ".webp"
+            valid = (
+                data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+                and int.from_bytes(data[4:8], "little") + 8 == len(data)
+                if webp else data.startswith(_PNG_SIGNATURE)
+            )
+            if not valid or len(data) > _FRAME_LIMIT:
                 raise HTTPException(404, "Frame not found")
-            return Response(data, media_type="image/png", headers={**headers, "Content-Encoding": "identity"})
+            return Response(data, media_type="image/webp" if webp else "image/png",
+                            headers={**headers, "Content-Encoding": "identity"})
         width = min(_THUMB_WIDTHS, key=lambda x: abs(x - int(w)))
         mt, size = _sig(p)
         key = (str(p), width, mt)
@@ -864,7 +879,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             try:
                 from PIL import Image
 
-                with Image.open(p) as im:
+                with Image.open(p, formats=[p.suffix[1:].upper()]) as im:
                     im = im.convert("RGB")
                     if im.width > width:
                         im = im.resize((width, max(1, round(im.height * width / im.width))), Image.BILINEAR)

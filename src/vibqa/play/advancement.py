@@ -67,6 +67,8 @@ class Training:
 
     def profile(self, saved: dict) -> dict:
         key = saved.get("class_id")
+        if custom := saved.get("custom_class"):  # its majors are in the save, not in the master file
+            return dict(custom)
         entry = self.classes.get(key)
         if not entry:
             return {}
@@ -92,7 +94,7 @@ class Training:
         if (
             type(rank) is not int or not 1 <= rank < 100
             or type(usage) not in (int, float) or not isfinite(usage) or usage < 0
-            or saved.get("class_id") not in self.playable_classes
+            or (saved.get("class_id") not in self.playable_classes and not saved.get("custom_class"))
             or group not in _SPECIALIZATIONS or "specialization" not in profile
         ):
             return None
@@ -271,6 +273,44 @@ def _class_id(data: bytes, save: EssSaveData) -> str | None:
     return f"{fid:08X}" if not extra and 0 < fid < 0xFF000000 else None
 
 
+_CLASS_DATA = struct.Struct("<3I7I12x")  # attributes, specialization, majors; then flags, services, training
+
+
+def _custom_class(data: bytes, save: EssSaveData) -> tuple[str, dict[str, Any]] | None:
+    """(class ID, profile) of a class the player made. PlayerCharacter::SaveGame writes the class ID after
+    the player's name, and for the custom class TESClass::SaveGame adds its data, name and texture before
+    the class it was based on. Every byte to the end of the record has to fit that."""
+    name = save.pc_name.encode("latin-1", errors="replace") + b"\x00"
+    if len(name) > 255:
+        return None
+    marker, found = bytes([len(name)]) + name, []
+    at = data.find(marker)
+    while at >= 0:
+        pos = at + len(marker)
+        at = data.find(marker, at + 1)
+        if pos + 4 + _CLASS_DATA.size + 1 > len(data):
+            continue
+        fid = resolve_iref(struct.unpack_from("<I", data, pos)[0], save.form_ids)
+        first, second, spec, *majors = _CLASS_DATA.unpack_from(data, pos + 4)
+        end = pos + 4 + _CLASS_DATA.size
+        texts = []
+        for _ in range(2):
+            size = data[end] if end < len(data) else len(data)
+            texts.append(data[end + 1 : end + 1 + size])
+            end += 1 + size
+        if (
+            end + 4 != len(data) or not 0 < fid < 0xFF000000 or not texts[0]
+            or max(first, second) >= len(ATTRIBUTE_NAMES) or first == second or spec >= len(_SPECIALIZATIONS)
+            or len(set(majors)) != 7 or not all(12 <= m < 12 + len(SKILL_NAMES) for m in majors)
+        ):
+            continue
+        found.append((f"{fid:08X}", {
+            "class": texts[0].decode("latin-1"), "major_skills": [SKILL_NAMES[m - 12] for m in majors],
+            "specialization": _SPECIALIZATIONS[spec],
+            "favored_attributes": [ATTRIBUTE_NAMES[first], ATTRIBUTE_NAMES[second]]}))
+    return found[0] if len(found) == 1 else None
+
+
 def _record(save: EssSaveData, form_id: int, form_type: int) -> ChangeRecord | None:
     matches = [record for record in save.change_records if record.form_id == form_id]
     if len(matches) != 1:
@@ -353,6 +393,8 @@ def snapshot(path: Path) -> dict[str, Any]:
                 evidence["recharging_powers"] = powers
             if ref := _class_id(player.data, save):
                 evidence["class_id"] = ref
+            elif made := _custom_class(player.data, save):
+                evidence["class_id"], evidence["custom_class"] = made
             evidence["ready_to_level_up"] = bool(progress["ready_to_level_up"])
             evidence["skill_advance_count"] = progress["skill_advance_count"]
             counts = progress["attribute_skill_counts"]
@@ -385,6 +427,30 @@ def skill_notice(obs: dict, seen: dict[str, int]) -> bool:
                 fresh = True
             seen[key] = frame
     return fresh
+
+
+def fresh_gains(obs: dict, seen: dict[str, int]) -> list[str]:
+    """Skills the HUD says rose, each announcement once. `seen` is kept between calls."""
+    frame = obs.get("world_frame")
+    if type(frame) is not int or frame < 0:
+        return []
+    out = []
+    for line in obs.get("hud_since") or ():
+        text = " ".join(line.split()) if isinstance(line, str) else ""
+        if skill := _SKILL_NOTICES.get(text.removesuffix(_REST_SUFFIX)):
+            prior = seen.get(text)  # a line with the rest reminder is another gain than one without
+            if prior is None or frame < prior or frame - prior >= 300:
+                out.append(skill)
+            seen[text] = frame
+    return out
+
+
+def gained(obs: dict, skill: str) -> bool:
+    """The HUD just said this skill rose."""
+    return any(
+        isinstance(line, str)
+        and _SKILL_NOTICES.get(" ".join(line.split()).removesuffix(_REST_SUFFIX)) == skill
+        for line in obs.get("hud_since") or ())
 
 
 def annotate_level_menu(menu: dict | None, saved: dict) -> None:

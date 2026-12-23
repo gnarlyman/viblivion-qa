@@ -1,0 +1,581 @@
+"""Getting a naturally played character ready for Kvatch (AI-364).
+
+`view` shows how ready the character is and what it can do about it here. `refusal` holds the firm rules: no
+bought healing potions, a good level-up choice, no Kvatch before it is ready. Both act only for a goal whose
+success is `{"ready": true}`. Numbers come from `readiness`, which reads the game and the last save.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vibqa.play import belongings, bonuses, leveling, readiness
+from vibqa.play import protocol as P
+
+SHOWN = 3  # gaps named each turn
+LOOT_REACH = 1500.0
+PLANT_REACH = 2500.0  # gather's own radius
+LOW_SPARE = 40  # carry weight left at which a trip to storage pays
+
+HOW = {
+    "health": "Raise Endurance by 5 at every level-up: each level adds a tenth of it.",
+    "skills": "Skills rise by use: cast your heal at full magicka, fight with the blade, wear heavy armor.",
+    "gear": "Search armed enemies you defeat and unowned chests. Buy only what looting has not turned up.",
+    "condition": "Repair worn pieces with your own hammers. That also trains Armorer for Endurance.",
+    "potions": "Gather 10 or more of each ingredient (5 below Alchemy 25), then brew the batch. "
+               "Only your own brews count.",
+    "hammers": "Look in barrels, crates and on bodies, and in the guild basements once you are a member.",
+    "weight": "Put spares in a container you have tested. Drop or sell what you will not use.",
+    "heal_spell": "Learn Heal Major Wounds in a Mages Guild. It needs Restoration 25 and heals 25 a cast.",
+    "shield_spell": "Learn Protect from a mage. It is a cheap Alteration spell.",
+}
+
+
+def active(goal: dict[str, Any] | None) -> bool:
+    return ((goal or {}).get("success") or {}).get("ready") is True
+
+
+def potions_allowed(session: Any) -> bool:
+    """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first."""
+    if not active(getattr(session, "goal", None)):
+        return True
+    obs = getattr(session, "cur", None) or {}
+    hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
+    if not isinstance(hp, (int, float)) or not full or hp <= NEARLY_DEAD * full:
+        return True
+    # "Or predicted to die": each foe in reach beyond the first is another blow before a cast is done.
+    return hp <= full * min(MOST_AT_RISK, NEARLY_DEAD + AT_RISK_EACH * max(0, len(threats(obs)) - 1))
+
+
+def threats(obs: dict[str, Any], reach: float | None = None) -> list[dict[str, Any]]:
+    reach = reach or IN_REACH
+    return [r for r in P.nearby_raw(obs) if r["hostile"] and not r["dead"] and r["dist"] <= reach]
+
+
+def note_foes(session: Any, obs: dict[str, Any]) -> None:
+    """When each living enemy was last seen, in game frames."""
+    seen, now = session.__dict__.setdefault("_foes_seen", {}), obs.get("world_frame")
+    if type(now) is not int:
+        return
+    session.__dict__.setdefault("_foes_since", now)
+    for r in P.nearby_raw(obs):
+        if r["dead"]:
+            seen.pop(r["ref"], None)
+        elif r["hostile"]:
+            seen[r["ref"]] = now
+
+
+def note_doors(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
+    """Count the doors in a row that the same enemies came through behind the player."""
+    now = after.get("world_frame")
+    if type(now) is not int:
+        return
+    book = session.__dict__.setdefault("_doors", {})
+    if book and not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
+        book.clear()
+    if before.get("cell_id") != after.get("cell_id"):
+        if not (P.is_interior(before) or P.is_interior(after)):
+            return  # ordinary walking over an exterior cell boundary
+        # Only a confirmed arrival counts towards the next crossing. Followers can load separately.
+        last = book.get("arrived", {})
+        pending = {r["ref"]: last.get(r["ref"], 0) + 1 for r in threats(before, 1500.0)}
+        book.update(pending=pending, arrived={}, frame=now)
+    if not book:
+        return
+    for r in P.nearby_raw(after):
+        ref = r["ref"]
+        if r["dead"]:
+            book["pending"].pop(ref, None)
+            book["arrived"].pop(ref, None)
+        elif ref in book["pending"] and r["hostile"] and r["dist"] <= 1500:
+            book["arrived"][ref] = book["pending"].pop(ref)
+            book["frame"] = now
+
+
+def stand(session: Any, obs: dict[str, Any]) -> str | None:
+    """nat_01_x crossed the same doorway 15 times in 65 decisions without separating two bandits."""
+    book = getattr(session, "_doors", {})
+    now = obs.get("world_frame")
+    if not book or type(now) is not int or not 0 <= now - book["frame"] <= FOLLOW_FRAMES:
+        return None
+    foes = threats(obs, 1500.0)
+    count = max((book["arrived"].get(f["ref"], 0) for f in foes), default=0)
+    if count < 2:
+        return None
+    advice = f"A pursuer followed you through {count} doors. Going back may bring it along again."
+    if all(type(f["hp"]) in (int, float) and 0 < f["hp"] < float("inf") for f in foes):
+        left = sorted(f["hp"] for f in foes)
+        health = " and ".join(f"{h:.0f}" for h in left)
+        advice += f" Nearby enemies have {health} health left."
+        if sum(left) < (obs.get("hp") or 0):
+            return advice + " That is less than yours in all. Turn and attack the nearest one, shield up."
+    return advice + " Fight with your back to the door and heal when none is in reach."
+
+
+def followed(session: Any, ref: str) -> bool:
+    """Whether another enemy was about in the last minute. nat_01_x fled three bandits through a door, saw
+    one of them on the other side, and took its armor off to practice on it. The others came through a second
+    later."""
+    now, since = (session.cur or {}).get("world_frame"), getattr(session, "_foes_since", None)
+    if type(now) is int and type(since) is int and now - since < FOLLOW_FRAMES:
+        return True  # just loaded: a save made at a door does not say who was behind it (nat_01_x_t01672)
+    return type(now) is int and any(
+        r != ref and 0 <= now - at < FOLLOW_FRAMES for r, at in getattr(session, "_foes_seen", {}).items())
+
+
+def develops(goal: dict[str, Any] | None) -> bool:
+    """A goal that develops the character: a level to reach, or readiness."""
+    return bool(((goal or {}).get("success") or {}).get("reach_level")) or active(goal)
+
+
+def _short(name: str, row: dict[str, Any]) -> str:
+    """What is there now against what is needed, in a few words."""
+    have, target = row["have"], row["target"]
+    if name == "skills":
+        return ", ".join(f"{k} {v}" for k, v in row["missing"].items())
+    if name == "gear":
+        return ", ".join(f"{slot}: {held}" for slot, held in row["missing"].items()) or "unread"
+    if have is None:
+        return "not read yet"
+    if name == "potions":
+        return f"{have['count']}/{target['count']} brewed, restoring {have['health']}/{target['health']}"
+    if name == "shield_spell":
+        return "none known"
+    unit = "%" if name == "condition" else ""
+    return f"{have:.0f}{unit}/{target}{unit}"
+
+
+def _plants(obs: dict[str, Any], session: Any) -> int:
+    """Unpicked plants gather would visit. Whether one yields anything is not known."""
+    tried = set(getattr(getattr(session, "progress", None), "plants", ()) or ())
+    harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
+    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["dist"] <= PLANT_REACH
+               and r["ref"] not in tried for r in P.nearby_raw(obs))
+SPAR_HEALTH = 0.7  # share of full health to start with
+FULL_BATCH, PRACTICE_BATCH, PRACTICE_BELOW = 10, 5, 25
+NEARLY_DEAD = 0.25  # share of full health at which a potion may be drunk outside a duel
+AT_RISK_EACH, MOST_AT_RISK, IN_REACH = 0.08, 0.45, 350.0  # added for each enemy in reach but one
+FOLLOW_FRAMES = 3600  # a minute
+FAR_FOE = 700.0  # an enemy farther off than this has not reached us
+BREW_LOOK = 6  # pairs whose plants are looked up
+PICK_COST = 1500.0  # game units of walking one more ingredient is worth
+UNKNOWN_WALK = 60000.0
+
+
+def _bodies(obs: dict[str, Any], session: Any) -> list[dict[str, Any]]:
+    """Dead foes near enough to search that the player has not opened, nearest first."""
+    opened = getattr(session, "_opened_bodies", None) or set()
+    return sorted((r for r in P.nearby_raw(obs) if r["type"] in ("NPC_", "CREA") and r["dead"]
+                   and r["dist"] <= LOOT_REACH and r["ref"] not in opened), key=lambda r: r["dist"])
+
+
+def batch_size(session: Any) -> int:
+    """How many of each ingredient to have before brewing. The user's rule is ten, and five while a
+    preparation campaign only practices, below Alchemy 25 (2026-12-22)."""
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if active(getattr(session, "goal", None)) and type(rank) is int and rank < PRACTICE_BELOW:
+        return PRACTICE_BATCH
+    return FULL_BATCH
+
+
+def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """Carried pairs with a full batch of both, as (potions it makes, pair)."""
+    magic = getattr(session, "magic", None)
+    ingredients = getattr(magic, "ingredients", None)
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int or not belongings._mortar_held(source, magic):
+        return []
+    counts = belongings._ingredient_counts(source)
+    held: dict[str, int] = {}
+    for fid, n in counts.items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    stock = batch_size(session)
+    pairs = belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=99)
+    made = [(min(held.get(n, 0) for n in p["ingredients"]), p) for p in pairs]
+    # Healing first. A plant that will heal at a higher rank is kept for that while anything else will do.
+    heals = {name for name, effects, *_ in ingredients.values()
+             if any(e.get("effect") == "Restore Health" for e in effects[:2])}
+
+    def order(m: tuple[int, dict[str, Any]]) -> tuple[bool, bool, int]:
+        healing = "Restore Health" in m[1]["effects"]
+        return not healing, not healing and not heals.isdisjoint(m[1]["ingredients"]), -m[0]
+
+    return sorted((m for m in made if m[0] >= stock), key=order)
+
+
+def useful_ingredients(session: Any) -> set[str]:
+    """Ingredient names worth carrying: they brew something good with another known one now, or they heal
+    from Alchemy 25. Rat meat and the like do neither."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    slots = min(4, 1 + rank // 25) if type(rank) is int else 1
+    cache = session.__dict__.setdefault("_useful_ingredients", {})
+    if (slots, len(ingredients)) not in cache:
+        pairs = belongings.carried_pairs(ingredients, dict.fromkeys(ingredients, 1), slots, limit=10**6)
+        found = {n for p in pairs for n in p["ingredients"]} if (rank or 0) < 25 else {
+            n for p in pairs if "Restore Health" in p["effects"] for n in p["ingredients"]}
+        found |= {row[0] for row in ingredients.values()
+                  if any(e.get("effect") == "Restore Health" for e in row[1][:2])}
+        cache[slots, len(ingredients)] = found
+    return cache[slots, len(ingredients)]
+
+
+def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:
+    """The pairs closest to a full batch, with what is still to gather for each. nat_01_g picked plants six
+    times and never had ten of any two that match."""
+    magic = getattr(session, "magic", None)
+    ingredients = getattr(magic, "ingredients", None)
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int or source.get("items_complete") is not True:
+        return []
+    counts = belongings._ingredient_counts(source)
+    held: dict[str, int] = {}
+    for fid, n in counts.items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    plants: dict[str, set[str]] = {}
+    for fid, plant in (getattr(magic, "harvests", None) or {}).values():
+        if fid in ingredients:
+            plants.setdefault(ingredients[fid][0], set()).add(plant)
+    known = {f: 0 for f, row in ingredients.items() if row[0] in plants} | counts
+    stock = batch_size(session)
+    rows = []
+    for pair in belongings.carried_pairs(ingredients, known, min(4, 1 + rank // 25), limit=9999):
+        short = {n: stock - held.get(n, 0) for n in pair["ingredients"] if held.get(n, 0) < stock}
+        heals = "Restore Health" in pair["effects"]
+        if short and (heals or rank < 25) and any(held.get(n) for n in pair["ingredients"]):
+            rows.append((sum(short.values()), pair, short))
+    rows.sort(key=lambda r: (r[0], r[1]["ingredients"]))
+    out = []
+    for total, pair, short in rows[:BREW_LOOK]:
+        walks = {n: min((w for p in plants.get(n, ())
+                         if (w := belongings._nearest_plant_walk(session, p)) is not None), default=None)
+                 for n in short}
+        far = sum(w if w is not None else UNKNOWN_WALK for w in walks.values())
+        out.append((total * PICK_COST + far, {
+            "have": {n: held.get(n, 0) for n in pair["ingredients"]}, "makes": pair["effects"],
+            "still_need": short, "nearest_plant_walk": {n: w for n, w in walks.items() if w is not None}}))
+    return [row for _, row in sorted(out, key=lambda r: r[0])[:2]]
+
+
+def _spar_offer(obs: dict[str, Any], level: dict[str, Any]) -> list[dict[str, Any]]:
+    """Beside a live foe only this is offered: train Block on it while it is alone, weak and we are fit."""
+    from vibqa.play import chores  # it imports this module
+
+    foe, hp = chores.spar_foe(obs), obs.get("hp")
+    full = (obs.get("possessions") or {}).get("max_hp")
+    if (foe is None or level.get("hold") or "Endurance" not in (level.get("need") or {}) or foe["dist"] > 900
+            or not isinstance(hp, (int, float)) or not full or hp < SPAR_HEALTH * full):
+        return []
+    return [{"id": "spar", "action": {"type": "spar", "ref": foe["ref"]}, "helps": ["level"], "seconds": 45,
+             "summary": "Train Block on this one weak enemy before you kill it: hold the shield until Block "
+                        "rises or you are at half health"}]
+
+
+def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
+           stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Preparation that is possible from here, each a real action: {id, summary, action, helps, seconds}.
+
+    Nothing is offered with a live hostile listed: the fight comes first."""
+    nearby = P.nearby_raw(obs)
+    if obs.get("mode") != 1:
+        return []
+    if any(r["hostile"] and not r["dead"] for r in nearby):
+        return _spar_offer(obs, level)
+    source, needs = obs.get("possessions") or {}, rep["needs"]
+    unmet = {k for k, r in needs.items() if not r["met"]}
+    short = level.get("need") or {}
+    out = []
+
+    from vibqa.play import market  # it imports this module
+
+    def offer(oid: str, summary: str, action: dict[str, Any], helps: list[str], seconds: float) -> None:
+        out.append({"id": oid, "summary": summary, "action": action, "helps": helps, "seconds": seconds})
+
+    from vibqa.play import loot  # both import this module
+
+    if spots := loot.places(session, obs=obs):
+        n = min(len(spots), loot.MOST)
+        offer("loot", f"Search the {n} places here that can hold something you need, in one action",
+              {"type": "loot"}, sorted(unmet & {"gear", "hammers"}) or ["supplies"],
+              n * 6 + spots[n - 1]["dist"] / 300)
+    if heap := market.pile(session):
+        offer("sell", f"You carry {heap['weight']} weight of things you will never use, worth about "
+              f"{heap['base_value']} gold. Find a {heap['buyer']}, open Barter and use sell",
+              {"type": "survey", "query": heap["buyer"]}, ["weight", "gold"], 120)
+    if level.get("state") == "waiting":
+        offer("rest", "A level is earned and its bonuses are fixed. Sleep now, in any bed or bedroll without "
+              "a crime warning, in a cleared cave too. Endurance first",
+              {"type": "survey", "query": "bed"}, ["health"], 60)
+    for makes, pair in _batches(session, source)[:1]:
+        heals = "Restore Health" in pair["effects"]
+        what = f"{' and '.join(pair['effects'])} from {' + '.join(pair['ingredients'])}"
+        offer("brew", f"Brew {makes} potions of {what} in one action",
+              {"type": "brew"}, ["potions" if heals else "alchemy practice"], makes * 2)
+    worst, hammers = needs["condition"]["have"], needs["hammers"]["have"] or 0
+    if worst is not None and hammers and ("condition" in unmet or worst < 100 and "Endurance" in short):
+        # Any wear will do for practice: Armorer is a minor skill and counts toward Endurance.
+        offer("repair", f"Repair worn gear in one action, the worst at {worst}%", {"type": "repair"},
+              ["condition", *(["level"] if "Endurance" in short else [])], 10)
+    if n := _plants(obs, session):
+        offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
+    weight, cap = source.get("carry_weight"), source.get("carry_capacity")
+    # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing. A trip to trusted
+    # storage needs something to put there. A storage test does not.
+    heap = market.spare(session)
+    empty = str((stash or {}).get("visit", "")).startswith("Store") and (
+        sum(w for w, _ in heap) < market.WORTH_STORING)
+    if stash and stash.get("visit") and not empty:
+        spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
+        offer("store", f"{stash['visit']}. {spare}".strip(". "), stash.get("action") or
+              {"type": "consult", "topic": "goals"}, ["weight"], 120)
+    room = readiness.practice_room(leveling.current(session))
+    if (
+        ("Restoration" in (needs["skills"].get("missing") or {}) or "Willpower" in short)
+        and room and P.is_interior(obs) and _knows_heal(session, source)
+    ):
+        offer("practice_healing", f"Practice healing here until Restoration rises, in one action. {room} "
+              "more gains count toward this level's Willpower", {"type": "practice"},
+              ["skills", *(["level"] if "Willpower" in short else [])], 60)
+    return out
+
+
+def _knows_heal(session: Any, source: dict[str, Any]) -> bool:
+    return any(_is_heal(session, row.get("id")) for row in source.get("spells") or ())
+
+
+def _heal_selected(session: Any, source: dict[str, Any]) -> bool:
+    """Whether the selected spell is a self heal, so the cast key trains Restoration."""
+    return _is_heal(session, source.get("selected_spell"))
+
+
+def _is_heal(session: Any, spell: Any) -> bool:
+    fid = P.fmt_id(P.parse_hex_id(spell)) if spell else None
+    info = session.magic.describe(fid) if fid and getattr(session, "magic", None) else {}
+    return info.get("kind") == "spell" and any(
+        e.get("effect") == "Restore Health" and e.get("range") == "self" for e in info.get("effects") or ())
+
+
+TRAIN = {  # what adds to each attribute without a major gain, for this build
+    "Endurance": "repair your own gear (Armorer), block blows (Block)",
+    "Strength": "fight with the sword (Blade) while major gains are left, else with a mace (Blunt)",
+    "Willpower": "cast your heal (Restoration), cast an attack spell (Destruction)",
+    "Intelligence": "brew (Alchemy)",
+}
+NO_HAMMERS = "block blows (Block). You have no hammers, so repair does nothing yet: loot cellars for some"
+GUILDS = {"0002228F": "Fighters Guild", "00022296": "Mages Guild"}
+
+
+def _capped(saved: dict[str, Any]) -> str | None:
+    """nat_01_g asked for `practice` four times after Willpower had its ten."""
+    if readiness.practice_room(saved) == 0:
+        return "Willpower has its full +5. Leave practice for the next level."
+    return None
+
+
+def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
+    if level["state"] == "waiting":
+        return {"earned": "Sleep in a safe bed or bedroll without a crime warning. Choose these bonuses "
+                          "first. Further gains count toward the level in progress.",
+                "choose": level["raise"], "bonuses": level["bonuses"], "queued": level["queued"],
+                "open": _level_card(level["open"])}
+    if level["state"] != "building" or not level["need"]:
+        return None if level["state"] != "building" else {"on_track": level["raise"],
+                                                          "major_gains_left": level["majors_left"]}
+    card = {"major_gains_left": level["majors_left"], "gains_so_far": level["counts"],
+            "gains_needed": level["need"], "train": {a: TRAIN[a] for a in level["need"] if a in TRAIN},
+            "weapon": level["weapon"]}
+    if level["hold"]:
+        card["note"] = (f"This level is almost over: {level['majors_left']} major gains left, and a fight "
+                        f"can make two. {level['minors']} minor gains are missing. "
+                        "Do not fight with the sword or take hits in heavy armor before that.")
+    elif level["tight"]:
+        card["note"] = (f"{level['minors']} of these gains have to come from minor skills before the last of "
+                        f"the {level['majors_left']} major gains. Do those first.")
+    return card
+
+
+def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
+    """One-handed weapons carried that are not broken at the last save."""
+    gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
+    held = [P.fmt_id(P.parse_hex_id(i.get("id"))) for i in (obs.get("possessions") or {}).get("items") or ()]
+    found = [gear.weapons[f] for f in held if f in gear.weapons and f not in gone] if gear else []
+    return [f"{w.name} ({w.skill})" for w in found if not w.two_handed]
+
+
+def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The compact readiness card for the model."""
+    rep = readiness.report(session, obs)
+    saved = leveling.current(session)
+    level = leveling.plan(saved)
+    order = readiness.gaps(rep)
+    card: dict[str, Any] = {"ready_for_kvatch": rep["ready"], "score": rep["score"]}
+    if order:
+        card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": HOW[k]}
+                           for k in order[:SHOWN]]
+        if len(order) > SHOWN:
+            card["also_missing"] = order[SHOWN:]
+    if this_level := _level_card(level):
+        card["this_level"] = this_level
+        # While a level waits, practice and equipment advice apply to the row still being filled.
+        building = this_level.get("open") or this_level
+        if capped := _capped(saved):
+            building["capped"] = capped
+        if "Endurance" in building.get("train", {}) and rep["needs"]["hammers"]["have"] == 0:
+            building["train"]["Endurance"] = NO_HAMMERS
+    if obs.get("mode") == 1 and (turn := stand(session, obs)):
+        card["fight_now"] = turn
+    if arms := _arms(session, obs):
+        card["weapons_that_work"] = arms  # nat_01_n called two whole swords broken for 100 decisions
+    if extra := bonuses.view(session):
+        card["bonus_gear"] = extra
+    # nat_01_g asked Teekeeus four times whether it had joined.
+    if joined := [n for f, n in GUILDS.items() if (saved.get("faction_ranks") or {}).get(f, -1) >= 0]:
+        card["member_of"] = joined
+    if "potions" in order and obs.get("mode") == 1 and (pairs := brew_targets(
+            session, obs.get("possessions") or {})):
+        card["next_batch"] = pairs
+    if now := do_now(session, obs, rep, level, stash):
+        card["do_now"] = now
+    return card
+
+
+def _no(hint: str) -> dict[str, Any]:
+    return {"outcome": "refused", "frames": 0, "steps": 0, "hint": hint}
+
+
+def _level_choice(
+    menu: dict[str, Any], choice: dict[str, Any], saved: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Leave the level-up screen only with Endurance chosen, and no poor bonus while a better one is open."""
+    if menu.get("kind") != "level_up" or choice.get("label") != "Exit":
+        return None
+    rows = {r["attribute"]: r for r in menu.get("options") or () if r.get("attribute")}
+    base = saved.get("attributes") or {}
+    if any("selected" not in r or a not in base for a, r in rows.items()):
+        return None  # what is chosen, or what it adds to, was not read: never lock the player in this screen
+    picked = [a for a, r in rows.items() if r["selected"]]
+    if "Endurance" in rows and base.get("Endurance", 0) < readiness.CAP and "Endurance" not in picked:
+        return _no("Choose Endurance before you exit: it sets the health this level gives, and that is never "
+                   "paid back later.")
+
+    # The same order as the plan. A bonus the screen shows counts, not the one planned.
+    def order(name: str) -> tuple[bool, bool, float]:
+        room = readiness.CAP - base.get(name, 0)
+        return leveling.rank(name, min(rows[name].get("bonus", 0), room), room)
+
+    worst = max((a for a in picked if a != "Endurance"), key=order, default=None)
+    free = [a for a in rows if a not in picked and base.get(a, 0) < readiness.CAP]
+    best = min(free, key=order, default=None)
+    if worst and best and order(best) < order(worst):
+        return _no(f"{worst} is worth less here. Choose {best} instead: "
+                   f"+{min(rows[best].get('bonus', 0), readiness.CAP - base.get(best, 0))}.")
+    return None
+
+
+def _buys_healing(session: Any, menu: dict[str, Any], choice: dict[str, Any]) -> dict[str, Any] | None:
+    item = (menu.get("purchase") or {}).get("item")
+    if not item or str(choice.get("label", "")).casefold() not in ("yes", "ok"):
+        return None
+    effects = session.magic.lookup(item, potion=True) if getattr(session, "magic", None) else []
+    if not any(e.get("effect") == "Restore Health" for e in effects):
+        return None
+    return _no(f"Never buy healing potions: {item} is one. Brew your own from what you gather. Answer No.")
+
+
+def refusal(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
+    """A firm rule this action breaks, for a preparation goal only."""
+    if not active(getattr(session, "goal", None)):
+        return None
+    typ = action.get("type")
+    if typ == "fast_travel" and "kvatch" in str(action.get("query", "")).casefold():
+        rep = readiness.report(session, session.cur)
+        if not rep["ready"]:
+            return _no(f"Kvatch comes last, and you are {rep['score']}% ready. Still missing: "
+                       f"{', '.join(readiness.gaps(rep))}.")
+    if typ == "activate":
+        target = (session.cur or {}).get("target") or {}
+        name = str(session.name_of(target.get("ref"), target.get("base")) or "").casefold()
+        if "oblivion gate" in name and not readiness.report(session, session.cur)["ready"]:
+            return _no("This is an Oblivion gate and you are not ready for it. Turn back and keep preparing.")
+    if refused := _ends_the_level(session, action):
+        return refused
+    if typ == "menu_select":
+        menu = getattr(session, "_shown_menu", None) or {}
+        choice = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+        return (_level_choice(menu, choice, leveling.current(session))
+                or _buys_healing(session, menu, choice))
+    return None
+
+
+def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
+    """Optional work that could make the last major gains while this level still misses something. Defense,
+    flight, healing and sleep are never refused."""
+    level = leveling.plan(leveling.current(session))
+    row = level.get("open") or level
+    if action.get("type") == "attack" and set(row.get("need") or ()) == {"Strength"} and (
+            row["majors_left"] <= leveling.RESERVE):
+        # One gain in reserve is enough only when the heavy armor comes off, and that takes one weak foe.
+        from vibqa.play import chores
+
+        row = {**row, "hold": row["hold"] or not chores.practice_fight(session, action.get("ref"))}
+    if not row.get("hold"):
+        return None
+    typ, missing = action.get("type"), ", ".join((level.get("open") or level)["need"])
+    why = f"This level is almost over and {missing} still needs gains. "
+    if typ == "spar":
+        return _no(why + "A blow that gets through trains Heavy Armor. Repair gear or use practice instead.")
+    if typ == "attack":
+        foe = next((r for r in P.nearby_raw(session.cur) if r["ref"] == action.get("ref")), None)
+        if foe and foe["dist"] > FAR_FOE:
+            return _no(why + "Leave this enemy alone: it is far off. Repair gear or use practice instead.")
+    if typ == "menu_select":
+        menu = getattr(session, "_shown_menu", None) or {}
+        if menu.get("kind") == "lockpick" and any(
+                o.get("i") == action.get("option") and o.get("label") == "Auto Attempt"
+                for o in menu.get("options") or ()):
+            return _no(why + "Picking locks trains Security, a major skill. Close this menu.")
+    return None
+
+
+def note_opened(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
+    """Remember a body whose container opened, so it is offered for looting once."""
+    note_foes(session, after)
+    note_doors(session, before, after)
+    target = before.get("target") or {}
+    ref = P.fmt_id(P.parse_hex_id(target.get("ref")))
+    # Its container, not the Wait menu over a body (nat_01_w t1263).
+    container = after.get("mode") == 2 and after.get("top_menu") in (None, 1008)
+    if ref and before.get("mode") == 1 and container and any(
+            r["ref"] == ref and r["dead"] for r in P.nearby_raw(before)):
+        session.__dict__.setdefault("_opened_bodies", set()).add(ref)
+    elif ref and before.get("mode") == after.get("mode") == 1:
+        # A thing picked up by hand is gone, like one that `loot` took. Else its place is advised again.
+        from vibqa.play import loot
+
+        row = next((r for r in P.nearby_raw(before) if r["ref"] == ref and r["type"] in loot.LOOSE), None)
+        base = P.parse_hex_id(row["base"]) if row else None
+        if base and _held(after, base) > _held(before, base):
+            loot.searched(session)[ref] = loot._hours(session)
+
+
+def _held(obs: dict[str, Any], base: int) -> int:
+    return sum(i.get("count") or 0 for i in (obs.get("possessions") or {}).get("items") or ()
+               if P.parse_hex_id(i.get("id")) == base)
+
+
+def unsafe_deposit(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
+    """The storage rule at dispatch: what validation found with the whole menu in view, or a fresh check."""
+    if not active(getattr(session, "goal", None)):
+        return None
+    if found := getattr(session, "_deposit_refused", None):
+        session._deposit_refused = None
+        return _no(found)
+    from vibqa.play import stash
+
+    try:
+        stash.check_action(session, session.cur, {}, action)
+    except P.ActionError as exc:
+        return _no(str(exc))
+    return None

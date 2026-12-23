@@ -2285,7 +2285,8 @@ def _parse_player_achr_tail(rec: ChangeRecord, ess: EssSaveData) -> dict[str, An
         return None
     name_bytes = ess.pc_name.encode("latin-1", errors="replace") + b"\x00"
     needle = bytes([len(name_bytes)]) + name_bytes
-    name_off = d.rfind(needle, max(0, len(d) - 128))
+    # The class follows the name. A custom one adds its 52-byte data, name and texture (TESClass::SaveGame).
+    name_off = d.rfind(needle, max(0, len(d) - 128 - 52 - 2 * 256))
     if name_off < 550:
         return None
 
