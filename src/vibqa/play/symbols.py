@@ -211,6 +211,14 @@ SLEEP_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("off_proc_cur_package", "BaseProcess", "pCurrentPackage"),
     ("off_cc_target_los", "CombatController", "bTargetLineOfSight"),
     ("off_cc_strategy", "CombatController", "eCurrentStrategy"),
+    # AI-364: whom it is after, whether it has a way to them (CombatController::CanReachTarget), and what it
+    # is doing (4 advance, 5 withdraw, 6 take cover, 11 on station, 14 stand off...).
+    ("off_cc_target_list", "CombatController", "pTargetList"),
+    ("off_cc_can_reach", "CombatController", "bCanReachTarget"),
+    ("off_cc_maneuver", "CombatController", "eManeuverState"),
+    # AI-370: the centre and radius of what is drawn. A fallen body lies away from its reference's position.
+    ("off_ref_3d", "TESObjectREFR", "m_spData3D"),
+    ("off_av_bound", "NiAVObject", "m_kWorldBound"),
 )
 SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
     "vt_mid_high_proc": ("MiddleHighProcess::`vftable'",),

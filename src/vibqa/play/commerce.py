@@ -19,6 +19,8 @@ _BUYERS = {
     "ARMO": "armor merchant", "CLOT": "clothing merchant",
     "WEAP": "weapon merchant", "MISC": "general merchant",
     "BOOK": "book merchant",
+    # A service of its own: Seed-Neeus's general store refused six kinds of potion (nat_01_zl).
+    "ALCH": "potion merchant", "INGR": "potion merchant",
 }
 _KEEP = {0xF, 0xA, 0xC}  # Gold, lockpicks, repair hammers.
 
@@ -85,6 +87,19 @@ def catalog(esm: Path) -> dict[str, dict]:
                 )
     result.update({key: row for key, (link, row) in scrolls.items() if link in enchantments})
     return result
+
+
+_QUEST_ITEM = 0x400
+
+
+def quest_items(esm: Path) -> set[str]:
+    """Things the game lets nobody drop, sell or store. Burz lends three weapons for The Desolate Mine, and
+    nat_01_zzzb spent twenty decisions on putting them in a chest."""
+    kinds = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO",
+             b"SLGM"}
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            return {f"{fid:08X}" for _, fid, _ in E.group_records(kinds, buf, 0, len(buf), _QUEST_ITEM)}
 
 
 def annotate_sale(menu: dict | None, held: dict, name_of, heal_spell: str = "") -> None:

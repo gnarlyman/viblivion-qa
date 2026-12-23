@@ -148,6 +148,7 @@ def _gear():
 def _hammers(monkeypatch, broken, *, gold=242, held=0, carried=(), lairs=0):
     s = _session(monkeypatch, hammers=held)
     s.apparel, s.broken_items = _gear(), set(broken)
+    readiness.report(s, {})["needs"]["condition"]["have"] = 95  # the rest is sound
     names = {f: x.name for f, x in (*s.apparel.by_id.items(), *s.apparel.weapons.items())}
     s.name_of = lambda ref, base: names.get(base)
     monkeypatch.setattr(tracker, "lair", lambda session: {
@@ -156,17 +157,16 @@ def _hammers(monkeypatch, broken, *, gold=242, held=0, carried=(), lairs=0):
     items = [dict(id="0000000F", ft=27, count=gold)]
     items += [dict(id=f, ft=20, count=1) for f in (*broken, *carried)]
     rows = tracker.build(s, {"possessions": {"items_complete": True, "items": items}})
-    return "last resort" in next(r["how"] for r in rows if r["id"] == "hammers")
+    return "Sabine" in next(r["how"] for r in rows if r["id"] == "hammers")
 
 
 @pytest.mark.parametrize("broken,extra,buy", [
-    (["00000A01"], dict(lairs=2), True),  # the only shield, two lairs searched for nothing
-    (["00000A01"], dict(lairs=0), False),  # bandits close by come first
-    (["00000A01"], dict(lairs=2, carried=["00000A02"]), False),  # replaced already (nat_01_r)
-    (["00000A03"], dict(lairs=2), False),  # light boots
-    (["00000B01"], dict(lairs=2), True), (["00000B01"], dict(lairs=2, carried=["00000B02"]), False),
-    (["00000A01"], dict(lairs=2, gold=10), False), (["00000A01"], dict(lairs=2, held=2), False)])
-def test_hammers_are_bought_only_for_gear_that_is_really_missed(monkeypatch, broken, extra, buy):
+    (["00000A01"], {}, True),  # the only shield
+    (["00000A01"], dict(carried=["00000A02"]), False),  # replaced already (nat_01_r)
+    (["00000A03"], {}, False),  # light boots
+    (["00000B01"], {}, True), (["00000B01"], dict(carried=["00000B02"]), False),
+    (["00000A01"], dict(gold=30), False), (["00000A01"], dict(held=2), False)])
+def test_hammers_are_bought_for_gear_that_is_really_missed(monkeypatch, broken, extra, buy):
     assert _hammers(monkeypatch, broken, **extra) is buy
 
 
@@ -306,7 +306,11 @@ def test_hammers_wait_until_gear_needs_them_or_levels_are_done(monkeypatch, hamm
     s = _session(monkeypatch, hammers=hammers)
     needs = readiness.report(s, {})["needs"]
     needs["health"]["met"], needs["condition"]["have"] = strong, worst
+    needs["skills"]["met"] = True
     assert _state(s)["hammers"] == state
+    if strong:
+        needs["skills"]["met"] = False  # the fights for Blade use hammers up
+        assert _state(s)["hammers"] == "later"
 
 
 @pytest.mark.parametrize("case", [
@@ -381,3 +385,97 @@ def test_steel_shields_are_for_sale_from_level_three(monkeypatch, level, whole, 
     assert preparation.wants_shield(s, needs, 200) is buy
     needs["gear"]["missing"]["shield"] = "Iron Shield"
     assert preparation.wants_shield(s, needs, 200) is (not whole)
+
+
+@pytest.mark.parametrize("heavy,mends", [(True, "Iron Shield"), (False, None)])
+def test_a_broken_iron_shield_is_mended_not_replaced(monkeypatch, heavy, mends):
+    from vibqa.play import apparel, preparation
+
+    s = _session(monkeypatch)
+    s.apparel = apparel.Catalog({"000000A1": apparel.Piece("Iron Shield", 1 << 13, 12.0, 12.0, False, heavy)})
+    s.broken_items = {"000000A1"}
+    s.cur = {"possessions": {"items": [{"id": "000000A1", "equipped": False}]}}
+    assert preparation.mendable_shield(s) == mends
+    needs = {"gear": {"missing": {"shield": "Fur Shield"}}}
+    assert preparation.wants_shield(s, needs, 300) is (not heavy)
+
+
+def test_a_smith_mends_cheap_gear_and_hammers_the_steel():
+    from vibqa.play import apparel, preparation
+
+    ids = {"000000A1": ("Iron Shield", 1 << 13, 45, 100), "000000A2": ("Steel Cuirass", 4, 180, 200),
+           "000000A3": ("Iron Gauntlets", 1 << 4, 25, 100), "000000A4": ("Steel Boots", 1 << 5, 50, 100)}
+    s = SimpleNamespace(
+        apparel=apparel.Catalog({
+            f: apparel.Piece(n, m, 5.0, 5.0, False, True) for f, (n, m, _, _) in ids.items()}),
+        commerce={f: {"name": n, "base_value": v} for f, (n, _, v, _) in ids.items()},
+        training=SimpleNamespace(durability={
+            f: ("ARMO", n, top, False) for f, (n, _, _, top) in ids.items()}),
+        broken_items={"000000A1"}, saved_wear={"000000A2": 80.0, "000000A3": 20.0, "000000A4": 95.0},
+        cur={"possessions": {"items": [dict(id=f, equipped=f != "000000A1") for f in ids]}})
+    smith, own = preparation.mending(s)
+    assert smith == [(18, "Iron Gauntlets"), (40, "Iron Shield")]
+    assert own == [(97, "Steel Cuirass")]  # too dear for the smith, and the boots are sound
+
+
+def test_a_new_shield_shop_reopens_the_armor_goal_and_goes_first(monkeypatch):
+    # nat_01_zzr: the goal was parked for searching bodies, so 846 gold went past every smith.
+    s = _session(monkeypatch)
+    s.cur = {"possessions": {"items": [{"id": "0000000F", "name": "Gold", "count": 846}]}}
+    needs = readiness.report(s, {})["needs"]
+    needs["gear"]["missing"] = {"shield": "Iron Shield"}
+    needs["heal_spell"]["met"] = True
+    shops = iter(["first smith. ", "first smith. ", "second smith. ", ""])
+    monkeypatch.setattr(tracker, "_shield_shop", lambda *a: next(shops))
+    rows = tracker.build(s, {})
+    assert rows[0]["id"] == "armor" and "first smith" in rows[0]["how"]
+    book = tracker.memory(s)
+    book["rest"]["armor"] = book["count"] + 40
+    assert _state(s)["armor"] == "later"  # the same errand stays parked
+    assert _state(s)["armor"] == "open"
+
+
+@pytest.mark.parametrize("hour,said", [(1.0, "wait_hour with until 9"), (12.0, "if you are not there")])
+def test_the_shield_errand_knows_when_shops_are_shut(hour, said):
+    s = SimpleNamespace(cur={"game_hour": hour}, _stash={}, saved_stats=None)
+    how = tracker._shield_shop(s, {"shield": "Iron Shield"}, 846)
+    assert "Agnete" in how and said in how
+    assert not tracker._shield_shop(s, {"shield": "Iron Shield", "head": "empty"}, 846)
+
+
+@pytest.mark.parametrize("hour,region,near,action", [
+    (6.0, "Skingrad", False, {"type": "wait_hour", "until": 9}),
+    (6.0, "Chorrol", False, {"type": "survey", "query": "Agnete the Pickled"}),
+    (10.0, "Skingrad", False, {"type": "survey", "query": "Agnete the Pickled"}),
+    (10.0, "Skingrad", True, {"type": "ask", "ref": "00000B01"})])
+def test_the_shield_errand_is_offered_one_real_step_at_a_time(
+        monkeypatch, hour, region, near, action):
+    from vibqa.play import curiosity, preparation
+
+    obs = {"mode": 1, "game_hour": hour, "cell_id": "0x00000001", "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0]}
+    monkeypatch.setattr(curiosity, "unasked", lambda session, known: [
+        {"ref": "00000B01", "name": "Agnete the Pickled"}] if near else [])
+    s = SimpleNamespace(cur=obs, _stash={}, saved_stats=None, world=SimpleNamespace(region=lambda c: region))
+    needs = {"gear": {"missing": {"shield": "Iron Shield"}}}
+    assert preparation._shield_errand(s, obs, needs, 846)[1] == action
+    assert preparation._shield_errand(s, obs, needs, 100) is None
+
+
+def test_a_disease_is_cured_before_the_last_packing(monkeypatch):
+    # nat_01_zzzh: 97 percent ready with Blood Lung and Helljoint, on its way to pack for Kvatch.
+    from vibqa.play import care, preparation
+
+    s = _session(monkeypatch)
+    s.magic, s._stash = SimpleNamespace(), {}
+    for name, row in readiness.report(s, {})["needs"].items():
+        row["met"] = name != "weight"
+    sick = {"diseases": ["Blood lung", "Helljoint"]}
+    monkeypatch.setattr(care, "conditions", lambda obs, magic: sick)
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    first = next(r["id"] for r in tracker.build(s, {}) if r["state"] == "open")
+    assert first == "cure" and "Altar of the Nine" in rows["cure"]["how"]
+    assert rows["weight"]["state"] == "later"
+    sick.clear()
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert "cure" not in rows and rows["weight"]["state"] == "open"
+    assert preparation.only_weight(readiness.report(s, {}))

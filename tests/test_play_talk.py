@@ -1,0 +1,217 @@
+"""One action asks a person everything new, and quests pile up in the log (AI-364)."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import curiosity, loot, market, preparation, protocol, quest_log, skills, talk, tracker, v3
+
+REF = "0002350D"
+
+
+def _session(monkeypatch, replies, mode=2):
+    """`replies` is topic -> (reply, quest title or None, what comes next: list, choice or closed)."""
+    memory = curiosity.Memory()
+    s = SimpleNamespace(
+        cur={"mode": mode, "top_menu": 1009 if mode == 2 else 0, "nearby": []}, saved_journal=None,
+        progress=SimpleNamespace(curiosity=memory), quest_updates=SimpleNamespace(pending=set()),
+        quest_catalog={}, completed_quests=[], name_of=lambda ref, base: "Sabine Laul", clicked=[])
+    at = {"screen": "list", "line": None}
+
+    def menu(session):
+        if s.cur["mode"] == 1:
+            return {}
+        if at["screen"] == "choice":
+            return {"kind": "dialogue", "text": ["Sabine Laul"],
+                    "options": [dict(i=0, label="Yes, I'll help."), dict(i=1, label="No.")]}
+        if at["screen"] == "notice":
+            return {"kind": "message", "text": ["Quest added"], "options": [dict(i=0, label="Ok")]}
+        rows = [dict(i=i, label=t) for i, t in enumerate(replies)]
+        return {"kind": "dialogue", "text": ["Sabine Laul"], "options": [*rows, dict(i=99, label="Goodbye")]}
+
+    def pick(session, i):
+        if at["screen"] == "notice":
+            at["screen"] = "list"
+        elif i == 99:
+            s.clicked.append("Goodbye")
+            s.cur = {"mode": 1, "nearby": []}
+        else:
+            topic = list(replies)[i]
+            s.clicked.append(topic)
+            at["line"], quest, after = replies[topic]
+            if quest:
+                s.quest_updates.pending.add(quest)
+            at["next"] = after
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    def advance(session):
+        line, at["line"] = at["line"], None
+        at["screen"] = at["next"]
+        if at["screen"] == "closed":
+            s.cur = {"mode": 1, "nearby": []}
+        return {"lines": [line], "waits": 1, "outcome": "topics"}
+
+    def step(self, action, kind, frames=6):
+        assert action == {"type": "activate"}
+        s.cur = {"mode": 2, "top_menu": 1009}
+
+    monkeypatch.setattr(loot, "_menu", menu)
+    monkeypatch.setattr(skills, "menu_select", pick)
+    monkeypatch.setattr(skills, "waiting_for_dialogue", lambda session: at["line"] is not None)
+    monkeypatch.setattr(skills, "advance_dialogue", advance)
+    monkeypatch.setattr(skills, "_hostiles", lambda *a: [])
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: dict(outcome="arrived", steps=1, frames=1))
+    monkeypatch.setattr(loot._Search, "step", step)
+    return s
+
+
+TOPICS = {
+    "Chorrol": ("A fine town.", None, "list"), "Barter": ("", None, "list"),
+    "Missing Daughter": ("She is gone.", "Sins of the Father", "notice"),
+    "Rumors": ("A door in the bay.", None, "list"), "Reynald Jemane": ("Always drunk.", None, "list")}
+
+
+def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    out = talk.ask(s, REF)
+    # No service, no town talk. Paid work first (Reynald's), then rumors.
+    assert s.clicked == ["Reynald Jemane", "Rumors", "Missing Daughter", "Goodbye"]
+    assert out["outcome"] == "done" and s.cur["mode"] == 1
+    assert out["quest_news"] == ["Sins of the Father"] and out["services"] == ["Barter"]
+    assert [r["topic"] for r in out["asked"]] == s.clicked[:-1]
+
+    memory = s.progress.curiosity
+    memory.observe(dict(action=dict(type="ask", ref=REF), result=dict(go_to=out),
+                        model_obs=dict(place="Guild"), model_obs_after=dict(mode="game", place="Guild")))
+    assert memory.contacts[REF]["asked"] and memory.contacts[REF]["person"] == "Sabine Laul"
+    assert not talk.topics(s, {"options": [dict(i=0, label="Rumors")]}, REF, set())
+    # Another person can say something else on the same topic: the quest giver among the gossips.
+    memory._answers["00000003", "Reynald Jemane"] = curiosity._Answer("Drunk.", False, 1)
+    for topic in ("Rumors", "Reynald Jemane"):
+        assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
+
+
+def test_a_question_is_left_to_the_player(monkeypatch):
+    s = _session(monkeypatch, {"Rumors": ("Will you help?", None, "choice"), "Bandits": ("x", None, "list")})
+    out = talk.ask(s)
+    assert out["outcome"] == "choice" and out["choose"] == ["Yes, I'll help.", "No."]
+    assert s.clicked == ["Rumors"] and s.cur["mode"] == 2
+
+
+def test_an_open_conversation_stays_open_and_a_closed_one_ends_it(monkeypatch):
+    s = _session(monkeypatch, {"Rumors": ("Nothing.", None, "list")})
+    assert talk.ask(s)["outcome"] == "done" and s.clicked == ["Rumors"] and s.cur["mode"] == 2
+    s = _session(monkeypatch, {"Rumors": ("Go away.", None, "closed"), "Bandits": ("x", None, "list")})
+    assert talk.ask(s)["outcome"] == "closed" and s.clicked == ["Rumors"]
+
+
+def test_nobody_is_asked_with_an_enemy_near(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(skills, "_hostiles", lambda *a: [1])
+    assert talk.ask(s, REF)["outcome"] == "hostile_near" and not s.clicked
+
+
+def test_ask_needs_a_person_in_the_world_and_none_in_a_conversation():
+    def reply(menu=None, **action):
+        return v3.validate_reply_v3(dict(action=dict(type="ask", **action), why="w"), clean=True,
+                                    menu_kind=menu, nearby_refs={REF})["action"]
+
+    assert reply(ref=REF) == {"type": "ask", "ref": REF} and reply("dialogue") == {"type": "ask"}
+    for menu, action in ((None, {}), (None, {"ref": "00000009"}), ("inventory", {})):
+        with pytest.raises(protocol.ActionError):
+            reply(menu, **action)
+
+
+def _journal():
+    quest = quest_log.Quest
+    return {1: quest("A Rat Problem", ((10, "See Arvena."),)),
+            2: quest("Sins", ((10, "Find her."), (100, "Done.")), frozenset({1})),
+            3: quest("Tutorial", ((10, "Tip."),)), 4: quest("Deliver the Amulet", ((10, "Go."),))}
+
+
+def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
+    s = SimpleNamespace(quest_catalog=_journal(), completed_quests=[], cur={}, saved_journal=(
+        quest_log.SavedJournal(((1, 10, 0), (2, 100, 1), (2, 10, 0), (3, 10, 0), (4, 10, 0)), 4)))
+    mine = talk.open_quests(s)
+    assert [q["title"] for q in mine] == ["A Rat Problem"]
+    assert mine[0]["entry"] == "See Arvena." and "Mountain lions" in mine[0]["risk"]
+    assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
+    text = tracker._quests(s)
+    assert "In your log: A Rat Problem (Mountain lions" in text and "when you feel ready" in text
+
+
+def test_a_chest_in_the_wild_is_worth_opening_for_gold_until_there_is_enough(monkeypatch):
+    chest = dict(type="CONT", base="000000C0", ref="1")
+    s = SimpleNamespace(holders={"000000C0": frozenset({loot.GOLD})}, commerce={}, magic=None,
+                        world=SimpleNamespace(region=lambda cell: s.town), town="", name_of=lambda *a: "Gold",
+                        cur={"cell_id": "0x1", "possessions": {"items": [dict(id=loot.GOLD, count=300)]}})
+    assert loot.can_hold(s, chest, None)
+    s.town = "Chorrol"
+    assert not loot.can_hold(s, chest, None)
+    s.town, s.cur["possessions"]["items"][0]["count"] = "", loot.GOLD_ENOUGH
+    assert not loot.can_hold(s, chest, None)
+
+
+def test_the_offer_to_talk_names_someone_near_who_was_not_asked(monkeypatch):
+    s = SimpleNamespace(cur={"mode": 1}, progress=SimpleNamespace(curiosity=curiosity.Memory()))
+    s.progress.curiosity.contacts = {
+        "1": {"asked": talk.RULES}, "2": {"person": "Met"}, "3": {"asked": 1}}
+    seen = {}
+    monkeypatch.setattr(curiosity, "unasked", lambda session, known: seen.setdefault("known", known) and [])
+    talk.people(s)
+    assert seen["known"] == {"1"}  # someone only traded with is still worth asking
+    assert preparation.TALK_NEAR == 1500.0
+
+
+def test_a_search_leaves_out_what_belongs_to_someone_else(monkeypatch):
+    owners = {"000000C1": False, "000000C2": True, "000000C3": None}  # another's, her guild's, nobody's
+    s = SimpleNamespace(cur={"cell_id": "0x1", "pos": [0, 0, 0]}, saved_stats={}, holders=None, apparel=None,
+                        world=SimpleNamespace(owner_match=lambda ref, cell, ranks: owners.get(ref)))
+    rows = [dict(ref=r, type="CONT", base="1", dist=10, dead=None, pos=None) for r in owners]
+    rows.append(dict(ref="000000C4", type="NPC_", base="1", dist=10, dead=1, pos=None))
+    owners["000000C4"] = False  # a body is searched whatever room it lies in
+    monkeypatch.setattr(protocol, "nearby_raw", lambda obs: rows)
+    monkeypatch.setattr(loot, "can_hold", lambda *a: True)
+    assert [r["ref"] for r in loot.places(s)] == ["000000C2", "000000C3", "000000C4"]
+
+
+def test_asking_a_merchant_does_the_business_too(monkeypatch):
+    s = _session(monkeypatch, {"Rumors": ("Nothing.", None, "list"), "Barter": ("", None, "list")}, mode=1)
+    s.goal = {}
+    monkeypatch.setattr(preparation, "active", lambda goal: True)
+    monkeypatch.setattr(preparation, "mending", lambda session: ([], []))
+    visits = []
+    monkeypatch.setattr(market, "business", lambda session, name: (False, True, 3))
+    monkeypatch.setattr(market, "visit", lambda session, i: visits.append(i) or dict(
+        outcome="done", steps=9, frames=9, bought={"Steel Gauntlets": 1}, your_gold=520))
+    out = talk.ask(s, REF)
+    assert visits == [1] and out["bought"] == {"Steel Gauntlets": 1} and out["your_gold"] == 520
+    assert s.clicked == ["Rumors", "Goodbye"]
+    monkeypatch.setattr(market, "business", lambda session, name: (False, False, 0))
+    s.cur = {"mode": 1, "nearby": []}
+    assert "bought" not in talk.ask(s, REF) and visits == [1]
+
+
+@pytest.mark.parametrize("query,tried", [
+    ("path to Cloud Top", ["path to Cloud Top", "Cloud Top"]),
+    ("path to the Great Hall", ["path to the Great Hall", "the Great Hall", "Great Hall", "Hall"]),
+    ("Aloe Vera and Lady's Mantle", ["Aloe Vera and Lady's Mantle", "Aloe Vera"]),
+    ("Rasheda", ["Rasheda"])])
+def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, query, tried):
+    from vibqa.play import vision
+
+    asked = []
+    monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
+    assert vision.survey(None, query) == [] and asked == tried
+    monkeypatch.setattr(vision, "_survey", lambda session, q: [q] if q == tried[-1] else [])
+    assert vision.survey(None, query) == [tried[-1]]
+
+
+def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):
+    magic = SimpleNamespace(ingredients={"000000A1": ("Amanita", [], []), "000000A2": ("Aloe", [], [])})
+    s = SimpleNamespace(goal={}, magic=magic, cur={"possessions": {"items": [
+        dict(id="000000A1", ft=25, count=43), dict(id="000000A2", ft=25, count=6)]}})
+    monkeypatch.setattr(preparation, "active", lambda goal: True)
+    assert preparation.glut(s) == {"000000A1"}
+    monkeypatch.setattr(preparation, "active", lambda goal: False)
+    assert preparation.glut(s) == set()

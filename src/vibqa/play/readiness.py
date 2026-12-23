@@ -74,6 +74,9 @@ def _condition(session: Any, worn: dict[str, dict[str, Any]]) -> int | None:
     durability = getattr(getattr(session, "training", None), "durability", None) or {}
     seen = [int(100 * saved[p["id"]] / durability[p["id"]][2]) for p in worn.values()
             if p["id"] in saved and p["id"] in durability and durability[p["id"]][2]]
+    whole = getattr(session, "saved_whole", None) or ()
+    seen += [100 for p in worn.values() if p["id"] in whole and p["id"] not in saved
+             and (durability.get(p["id"]) or (0, 0, 0))[2]]
     return min(seen, default=None)
 
 

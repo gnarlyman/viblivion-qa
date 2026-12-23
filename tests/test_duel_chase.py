@@ -542,6 +542,7 @@ def _tether_case(monkeypatch, *, anchor, foe_pos=(0.0, 600.0, 0.0), **foe):
 
 def test_near_the_rockfall_we_walk_back_to_the_staging_point_and_wait(monkeypatch):
     # AI-352 p52/c02/c07: the rockfall in 0x00021083 knocked us off the ramp mid-fight.
+    monkeypatch.setattr(duel, "RETREAT_FIRST", True)
     fwd = f"key_down 0x{duel.P.KEY_DIK['forward']:02X}"
     sent, result = _tether_case(monkeypatch, anchor=[0.0, -400.0, 0.0])
     assert sent[0][0] == "duel_tether" and result.get("tethered")
@@ -558,6 +559,7 @@ def test_no_tether_without_a_rockfall_or_against_a_foe_shooting_at_us(monkeypatc
 
 def test_a_block_does_not_step_back_away_from_the_staging_point(monkeypatch):
     # c11: deliberate backsteps away from the staging point began the fall.
+    monkeypatch.setattr(duel, "RETREAT_FIRST", True)
     back = f"key_down 0x{duel.P.KEY_DIK['back']:02X}"
     near = dict(foe_pos=(0.0, 60.0, 0.0), act=duel.ACT_ATTACK, los=1)
     sent, _ = _tether_case(monkeypatch, anchor=[0.0, 500.0, 0.0], **near)  # anchor ahead, past the foe

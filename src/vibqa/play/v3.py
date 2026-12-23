@@ -75,8 +75,10 @@ ACTION_TYPES_CLEAN = (
     "loot",
     "brew",
     "repair",
+    "ask",
     "practice",
     "sell",
+    "buy",
     "spar",
     "stash",
 )
@@ -104,7 +106,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "protect": {"type": True},
     "charm": {"type": True, "ref": True},
     "recover_magicka": {"type": True},
-    "wait_hour": {"type": True},
+    "wait_hour": {"type": True, "until": False},
     "plan": {"type": True, "goals": True},
     "consult": {"type": True, "topic": True, "query": False, "page": False},
     "retreat": {"type": True, "ref": True},
@@ -126,8 +128,10 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "loot": {"type": True, "ref": False},
     "brew": {"type": True, "query": False},
     "repair": {"type": True},
+    "ask": {"type": True, "ref": False},
     "practice": {"type": True},
     "sell": {"type": True},
+    "buy": {"type": True, "item": False, "count": False},
     "spar": {"type": True, "ref": True},
     "stash": {"type": True, "direction": True, "item": False, "count": False},
 }
@@ -406,6 +410,12 @@ def validate_reply_v3(
             if action["topic"] == "guide" and "query" in action:
                 raise P.ActionError("request a guide page or search by query")
             out["page"] = page
+    elif typ == "wait_hour" and "until" in action:
+        if menu_kind:
+            raise P.ActionError("wait_hour requires game mode")
+        if type(action["until"]) is not int or not 0 <= action["until"] <= 23:
+            raise P.ActionError("wait_hour until must be an hour of the day, 0 to 23")
+        out["until"] = action["until"]
     elif typ in ("listen", "survey", "travel", "heal", "protect", "recover_magicka", "wait_hour"):
         if menu_kind and not (typ == "listen" and menu_kind == "dialogue"):
             raise P.ActionError(f"{typ} requires game mode")
@@ -443,7 +453,7 @@ def validate_reply_v3(
         out["direction"] = direction
         if "count" in action:
             out["count"] = count
-        if direction != "test" or "item" in action:
+        if direction == "withdraw" or "item" in action:  # a deposit without an item packs for Kvatch
             item = action.get("item")
             if not isinstance(item, str) or not re.fullmatch(r"[0-9a-fA-F]{8}", item) or not int(item, 16):
                 raise P.ActionError("Use the eight-digit item ID from the pack or stash")
@@ -452,11 +462,27 @@ def validate_reply_v3(
         if menu_kind:
             raise P.ActionError("spar requires game mode")
         out["ref"] = _ref(action["ref"], nearby_refs)
+    elif typ == "ask":
+        if menu_kind and menu_kind != "dialogue":
+            raise P.ActionError("ask works in a conversation, or in the world with a ref")
+        if not menu_kind:
+            out["ref"] = _ref(action.get("ref"), nearby_refs)
+    elif typ == "buy":
+        if menu_kind != "container":
+            raise P.ActionError("buy works in a merchant's open trade menu: choose Barter first")
+        if "item" in action:
+            if not isinstance(action["item"], str) or not 1 <= len(action["item"].strip()) <= 60:
+                raise P.ActionError("buy item must be the name of one thing they sell")
+            out["item"] = action["item"].strip()
+        if "count" in action:
+            if type(action["count"]) is not int or not 1 <= action["count"] <= 20 or "item" not in action:
+                raise P.ActionError("buy count must be 1 to 20, with an item")
+            out["count"] = action["count"]
     elif typ == "sell":
         if menu_kind != "container":
             raise P.ActionError("sell works in a merchant's open trade menu: choose Barter first")
     elif typ in ("repair", "practice"):
-        if menu_kind:
+        if menu_kind and not (typ == "repair" and menu_kind == "item_selection"):
             raise P.ActionError(f"{typ} requires game mode; close this menu first")
     elif typ in ("gather", "brew"):
         if menu_kind:
@@ -1121,7 +1147,12 @@ def menu_of(
             if money := visible.get("cont_player_money_text"):
                 footer_y = money.get("y", footer_y)
                 player_gold = _shown_number(money)
+                # A merchant without any gold shows none: Candice Corgine's shop was not taken for one, and
+                # the visit pressed on in her drinks (nat_01_zzl).
                 merchant_gold = _shown_number(visible.get("cont_npc_money_text", {}))
+                if merchant_gold is None and "cont_button_haggle" in visible and not any(
+                        t.get("n") == "cont_npc_money_text" and t.get("s") for t in tiles):
+                    merchant_gold = 0
                 if player_gold is not None and merchant_gold is not None:
                     out["barter"] = {"your_gold": player_gold, "merchant_gold": merchant_gold}
             showing_inventory = "cont_icon_cont_off" in visible
@@ -1287,7 +1318,7 @@ def menu_of(
                 # Aim for the row itself where the whole list is known. The end of the track can pass it by.
                 rows = [k for k in kids.get(int(pane.get("i", -1)), ()) if int(k.get("li", -1)) >= 0]
                 content = max(k["y"] + k["h"] for k in rows) - min(k["y"] for k in rows) if rows else 0
-                long_list = content > bar["h"] and "repair_hammers" not in out and "repair_service" not in out
+                long_list = content > bar["h"]
                 if gear or top == 1009 or spell_offer or long_list:
                     # Move toward the row, then recheck the topic or offer before clicking.
                     opt["_scroll_edge_y"] = end * sy

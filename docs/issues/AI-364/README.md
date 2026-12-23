@@ -1,7 +1,8 @@
 # AI-364: A naturally played character, ready for Kvatch
 
 **Domain:** AI Play / preparation (`src/vibqa/play/`)
-**Status:** OPEN
+**Status:** DONE (2026-12-23). Ready at level 6, then closed the gate and took the Sigil Stone in 3 of 3 runs from the same save.
+The harness was changed between preparation sessions. Only the three Kvatch runs share one frozen version.
 
 ## Goal
 
@@ -145,7 +146,9 @@ Each used a scripted driver on an older save, so it shows that the action works,
 | `nat_01_zg` | `nat_01_zf_t05651` | `natural_40` | stopped by me | Endurance gains 7 to 9, Blade 35, Armorer 25. 2,500 steps against a bowman with a mine post between them: fights now step aside. She did not cast for Intelligence, because the card still said to leave practice for the next level. The Fur Shield broke again. |
 | `nat_01_zh` | `nat_01_zg_t05270` | `natural_42` | stopped by me | Stood at Sabine Laul in Chorrol, who sells armor and hammers, looked for hammers only, and left without either. Then after carrots. Buying the shield is an action on the card now, and hammers wait for it. |
 | `nat_01_zi` | `nat_01_zh_t00632` | `natural_44` | stopped by me | **Endurance 10 of 10. Bought an Iron Shield from Rasheda** and put it on. Steel shields are sold from level 3. First Mysticism gain. Long walks for one more carrot or beef: the batch search stopped at the first 99 of her 201 ingredient pairs, and the three she could brew came later (Codex). |
-| `nat_01_zj` | `nat_01_zi_t01361` | `natural_45` | running | **Level 3 with +5, +5, +5** (Endurance 75, Willpower 65, Intelligence 45; 164 health, 90 magicka). Three brews and seven casting actions gave the ten Intelligence gains and ended the level: 14 decisions. **Alchemy 25.** The bed took another 25 decisions. |
+| `nat_01_zj` | `nat_01_zi_t01361` | `natural_45` | stopped by me | **Level 3 with +5, +5, +5** (Endurance 75, Willpower 65, Intelligence 45; 164 health, 90 magicka). Three brews and seven casting actions gave the ten Intelligence gains and ended the level: 14 decisions. **Alchemy 25.** The bed took another 25 decisions. Then Restoration 29 to 39 and Willpower 10 of 10. Back to the Bruma hammer once more, as "not reached" ran out after three days. It is kept for good now. |
+| `nat_01_zk` | `nat_01_zj_t03466` | `natural_46` | stopped by me | Capstone Cave: eight foes. Endurance gains 4, Heavy Armor 47, Block 43. First dagger fights: 7 to 8 swings a foe, but 10 of 18 swings missed. The Iron Shield broke in block practice. |
+| `nat_01_zl` | `nat_01_zk_t04691` | `natural_48` | stopped by me | Sell practice potions, let a smith mend the cheap pieces, then on toward level 4. |
 
 No deaths so far. Each stop by me was to move her to a newer version of the harness.
 
@@ -248,6 +251,124 @@ Found on the way, and fixed in `natural_22`:
 - A locked or unreachable place is no longer recorded as searched.
 - The best heavy piece for each slot is never stored or sold, also while it is off.
 
+## Reach of the practice weapon
+
+The user saw it: with the dagger she misses after a block stagger. In `nat_01_zk` all eight hits came within 115 units and
+all ten misses at 120 to 144. The duel swung from where a longsword lands (150), as it knew one distance for every weapon.
+Reach is now read from the weapon (`WEAP` data: longsword 1.0, shortsword 0.8, dagger 0.6), kept apart for each, and after
+a stagger she steps in before she swings. Not yet seen in play.
+
+## Smith or hammers
+
+The user: a smith is usually cheaper than buying hammers, but some things are very expensive to repair. He takes 0.9 of the
+item's value for the part that is gone (`fRepairCostMult`): 40 gold for a broken Iron Shield, 162 for a Steel Cuirass. A
+hammer costs 18 and gave back 53 percent of an item on average (50 repairs, 17 hammers). So the smith mends pieces below 70
+percent for up to 45 gold each, and hammers do the rest (`preparation.mending`).
+
+In `nat_01_zl` none of it was mended. A repair list was the one long list that jumped from end to end when scrolled, so
+rows 6 and 7 of twelve were never on the screen: 11 clicks ended in `outside_list`. It now scrolls to the row, and in a
+smith's list `repair` pays for all the cheap pieces in one action (`chores.smith`). In `smith_live_01` it mended the
+gauntlets, Iron Shield, boots and greaves for 91 gold, nine clicks, and left the Steel Cuirass (91 gold alone).
+
+Rasheda and Seed-Neeus also refused her practice potions. Buying potions is a service of its own in the game data, so
+the goal now names a potion merchant.
+
+## Talking and quests
+
+The user asked whether curiosity was still set up. It was, and no Shara session had ever used it: her short prompt names
+it once in a list, and no goal led to it. She had met nine people in 38 sessions and left "Missing Daughter", "Reynald
+Jemane" and "Rumors" unasked. The user: investigate dialogue options, seek quests out, pile them up in the log, do one only
+when ready, and loot, forage and pick locks on the way.
+
+- **`ask` (`talk.py`).** Walks up to a person, asks every topic that is new and leaves, in one action. It skips services,
+  town talk and what two others already said. A question that commits her is left to her. In a conversation it needs no ref.
+- **Goal `quests`.** Lists what is in the saved journal with the reviewed risk, and up to three known quests to start.
+  Main quest entries stay out: Kvatch comes last.
+- **`do_now`** offers someone near who was not asked yet, also one she only traded with.
+- **Curiosity** gives new leads for the town she stands in. Of 105 uses, 77 had a search term, mostly a town, and got past
+  visits only.
+- **Loot.** Below 1,000 gold, a container that can hold gold is worth opening outside towns. In town need still decides.
+
+`ask_live_01`: five topics from Sabine Laul in one action (36 steps, 4 s of game time), and Separated at Birth was added.
+
+`nat_01_zm` opened the smith's list twice and closed it unpaid: the goal text said to repair before buying, and the prompt
+called `repair` a job for her own hammers. Both now say that a smith's cheap repairs are money well spent.
+
+## Aim and reach from the body
+
+The user: at an Imp she aimed at the feet, and the dagger missed most blows. The duel aimed 45 above any creature's feet,
+and an Imp's middle is at 80. It also never looked down more than 35 degrees: an Imp 80 lower on a slope needs 56.
+`bodies.py` reads each creature's box (BSBound) from its skeleton in the mesh archive. On `imp_live_08` the view was within
+one degree of the middle for most of the fight (median 0, before that -7).
+
+The game ignores aim height for a blow: only heading (20 degrees) and distance count. Distance is 128 times the weapon's
+reach plus half of both bodies. For people that gives 112 with a dagger and 163 with a longsword. Recorded: dagger hits to
+115, misses from 120. Longsword hits to 168, misses from 175. So the reach of a short weapon is computed, not learned.
+
+In `nat_01_zm` she stood in reach of the Imp for 18 s and struck twice, because the duel waits for a foe to recoil from the
+shield and an Imp does not. In a practice fight she now strikes right after a foe's blow, or when it waits. Same Imp:
+17 of 20 blows landed in 35 s (`imp_live_07`), for 26 health.
+
+## Shops
+
+From `nat_01_zn`, reported by the user: in and out of Rasheda's shop and menus, no repair of a cuirass at 37 percent, one page
+of her stock seen. Rasheda had mended the Iron Shield on the first visit. It stayed in the pack, so the goals went on asking
+for a shield, for about 60 decisions.
+
+- A whole piece better than the one worn is put on by `repair`, `loot` and the smith action (`chores.better_carried`).
+- Choosing Repair in a talk mends everything worth it in one action. Without hammers that includes a piece below 50 percent
+  for up to a third of the purse. By the game's formula four strikes, some 1.4 hammers, would mend the cuirass for about
+  25 gold. She had none, and fought on in it.
+- `buy` looks through the whole stock and names what beats her gear. With an item it finds and buys it.
+
+`shop_live_01`: five pieces for 226 gold in one decision, the shield on her arm, then all 11 pieces of armor seen. No steel
+shield was for sale.
+
+In The Grey Mare a search ran 636 steps. A step covers 48 units and a turning point had to be met within 45, so she ran past
+it and back 560 times. Four turns right round in one spot now count as having met it, and then as stuck
+(`skills._Bounce`). Places out of reach are left alone for a day, not an hour. Same search: 172 steps (`mare_live_01`).
+
+## Gates, the altar and waiting
+
+Also from `nat_01_zn`, reported by the user. Two causes at the churchyard. A gate swings toward her and pushed her 81 units
+in front of its post, and the code that takes her back into line ran indoors only. On the next walk she pressed the same
+gate again and shut it. The shim already reports `open_state` for each door (1 open, 2 opening, 3 closed, 4 closing), and
+nothing used it. `skills.gate_state` now reads it, and the player sees "open" or "shut". Walks of 8 s were a decision each:
+now 30 s, and danger still ends them. From the Fighters Guild to the chapel door: nine decisions before, two after (`gate_live_01`).
+
+The base of the Altar of the Nine stops her 143 from its middle, and she only began to aim within 110. A fixture that
+blocks the way within 210 is now aimed at from there (`altar_live_02`). She has been cured of Helljoint.
+
+- `wait_hour {"until": 9}` waits for a shop to open in one action, and Wait in the menu runs to the end.
+- Choosing Barter sells what she never uses, looks through the armor and buys up to three hammers for the field. Choosing
+  Repair does the same after the repairs (`visit_live_01`: one decision).
+- Searches leave out what the game data gives to someone else. She had walked 209 steps round The Grey Mare for nothing.
+- Armor below 50 percent comes before foraging and fighting in her goals.
+
+The user: do not let her get ahead of my attention. She now plays legs of about 15 decisions and is paused while each is read.
+
+## Level 4 and what it took (nat_01_zo to zzh, 2026-12-23)
+
+Level 4 in `nat_01_zx` with +5 Endurance, +5 Willpower, +5 Intelligence: 182 health. At `nat_01_zzh_t01586`: Restoration 49,
+Heavy Armor 50, Blade 38 of 46, 11 of 20 healing potions, steel in every slot but the shield. No deaths. All in legs of 12 to
+25 decisions, read one by one. Faults found that way and fixed:
+
+| Seen | Cause | Now |
+|---|---|---|
+| Pressed Cancel on a rest that was running, left the bed | the menu shows only Cancel meanwhile | Rest and Wait run to the end (`chores.count_down`) |
+| 44 potions possible, none offered | ten of each needed | three of each while Intelligence is short, all pairs in one `brew` |
+| Dagger missed 4 of 6 on a Rat | recoil throws it 135 away before the blow lands | she runs with it (`duel.run_with`): 4 of 4 |
+| Quest giver Teekeeus not asked about Earana | two townspeople had gossiped about her | every topic is asked of everyone |
+| 22 potions no merchant took | tries were counted by name, and eight stacks shared one | counted by stack |
+| Left Steel Gauntlets at 86 gold with 620 | buying was left to a decision | a missing slot is bought at under 30 percent of the purse |
+| Asked Sabine everything, never traded | two separate decisions | `ask` does the business too |
+| Session crashed in a fight | `chores.around` left out `stop_on_target`, and the test had a stand-in for it | fixed, and the tests compile real turns |
+| 13 swings at a bandit behind the cave door | the player's blow needs a line of sight, and her own steps reset the check | the check ignores her steps |
+| Shield held first, then one sword blow | sparring and Blade practice were separate | a weak foe is fought with the dagger: Block and Blade together |
+| 1,260 steps without a save | no event | a routine save every eight decisions |
+
+Hammers in the field: five found or bought were used for repairs that raised Armorer, which finished Endurance.
+
 ## Ending a level on time
 
 The user asked whether staying at level 1 was planned efficiency or poor planning. Mostly the second. At
@@ -341,3 +462,27 @@ Endurance 17, Willpower 13.
 
 - **Pace.** 75 earlier self-directed preparation runs with recorded outcomes made 2 level-ups in 6,856 model turns. Many were short tests.
 - ~~**Character creation.** No recorded run made a custom class.~~ `nat_01_d` did, with the right race, sex, sign and seven majors ([AI-366](../AI-366/README.md)).
+
+## Ready, and Kvatch closed (2026-12-23)
+
+**Ready:** 100 percent at `nat_01_zzzi_t00634`, level 6, no deaths. 219 health, Restoration 69, Blade 46, Heavy Armor 56, steel in
+every slot, 22 home-brewed healing potions (798 health), 10 hammers, 106 spare weight, both spells.
+
+**The bar, set by the user on 2026-12-23:** take the Sigil Stone, then repeat the whole run unaided, without big mistakes or
+getting stuck. It replaces "2 of 3 runs".
+
+| Run | From | Result | What stopped it |
+|---|---|---|---|
+| `shara_kv_01` | the ready save | Failed, stalled at full health | A Scamp on a ledge that could not reach her ([AI-369](../AI-369/README.md)) |
+| `shara_kv_a1` | the portal | Failed, stopped | Retreated from one Clannfear seven times ([AI-371](../AI-371/README.md)) |
+| `shara_kv_p1` to `p3` | later saves | Practice. Stone taken in `p3` | Could not aim at the Keeper's body ([AI-370](../AI-370/README.md)) |
+| **`shara_kv_full1`** | **the portal** | **Passed.** 26 of 26 attackers dead, lowest health 100 of 219, 176 decisions, 32 min | |
+| **`shara_kv_full2`** | **the portal** | **Passed.** 22 of 23 attackers dead, lowest 91, 180 decisions, 32 min | The one left, `FF001879`, had no way to her when last seen, nor she to it |
+| **`shara_kv_full3`** | **the portal** | **Passed.** 30 of 30 attackers dead, lowest 101, 202 decisions, 36 min | |
+
+**Three of three**, one life each, same save, same frozen code. No healing potion was used in any of them. So the older bar
+(2 of 3, every attacker dead) is met as well, by the first and the third.
+
+`shara_kv_full1` ran on frozen code (`kvatch_shara_5`) with no pause and no help: 176 decisions, 32 minutes.
+Still slow, not harmful: stops at trap warnings and at the walk timer ([AI-368](../AI-368/README.md)), and a Churl one level
+up in the top chamber that she waited for.

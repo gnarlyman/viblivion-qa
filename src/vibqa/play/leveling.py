@@ -71,8 +71,34 @@ def finisher(session: Any, attribute: str | None = None) -> tuple[str, str] | No
     return best[1:] if best else None
 
 
+BLADE_GOAL = 46  # readiness.SKILLS
+
+
+def blade_short(saved: dict[str, Any]) -> bool:
+    """Blade is ranks away from what Kvatch needs: major gains go to it, Intelligence comes from brewing.
+
+    A blow is worth half a point whatever it does, so nine ranks are some 480 blows. Casting Mysticism with
+    the same gains only added a level (nat_01_zzd had Blade 37 at level 4)."""
+    blade = (saved.get("skills") or {}).get("Blade")
+    return saved.get("caster") is True and (saved.get("level") or 0) >= 4 and (
+        type(blade) is int and blade < BLADE_GOAL - 1)
+
+
+BLADE_LEAD = 10.0  # points, some twenty blows
+
+
+def blade_next(saved: dict[str, Any]) -> bool:
+    """Blade is so far ahead of Heavy Armor within its rank that a fight brings Blade first. nat_01_zzzd had
+    20 points in Blade, 2 in Heavy Armor, one gain left and one Strength missing: a Blade rank gives both."""
+    used = saved.get("skill_usage") or {}
+    blade, armor = used.get("Blade"), used.get("Heavy Armor")
+    return isinstance(blade, (int, float)) and isinstance(armor, (int, float)) and blade - armor >= BLADE_LEAD
+
+
 def casting(session: Any) -> bool:
     """Whether to cast for Intelligence now."""
+    if blade_short(current(session)):
+        return False
     level = plan(current(session))
     return may_cast(level.get("open") or level) and finisher(session, "Intelligence") is not None
 
@@ -198,9 +224,13 @@ def _open_row(saved: dict[str, Any]) -> dict[str, Any]:
     # With only Strength missing the heavy pieces come off for practice (chores.ready_armor), so a fight
     # raises one of the two at most, and one gain in hand is enough.
     reserve = {("Strength",): 1, ("Intelligence",): 0}.get(tuple(need), RESERVE)
+    if need == {"Strength": 1} and blade_next(saved):
+        reserve = 0
     minors = sum(need.values()) - min(by_major, max(0, left - reserve))
     safe = left - reserve if need else left
-    if tuple(need) == ("Intelligence",):
+    if tuple(need) == ("Intelligence",) and blade_short(saved):
+        safe = left - 1  # brewing fills it. The last gain waits for that
+    elif tuple(need) == ("Intelligence",):
         safe = max(0, left - need["Intelligence"])  # cast the rest: a fight would take gains from it
     # Blade can cover Strength only with the major gains Heavy Armor does not need.
     blunt = need.get("Strength", 0) > max(0, left - reserve - need.get("Endurance", 0))

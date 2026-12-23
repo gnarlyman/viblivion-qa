@@ -73,6 +73,9 @@ def test_damaged_equipment_matches_only_saved_and_current_single_worn_items(tmp_
     monkeypatch.setattr(probe_saves, "_player_contents", lambda *_: (rows, ()))
     saved = probe_saves.worn_health(tmp_path)
     assert saved == {"00000001": 4.315, "00000002": 27.9}
+    assert probe_saves.worn_whole(tmp_path) == set()
+    rows += [(8, 1, [((0x1B, True),)]), (9, 1, [((0x12, 0),)])]
+    assert probe_saves.worn_whole(tmp_path) == {"00000008"}
     shield = dict(id="00000001", ft=20, count=1, equipped=True)
     sword = dict(id="00000002", ft=33, count=1, equipped=True)
     hammer = dict(id="0000000C", ft=27, count=2, equipped=False)

@@ -116,3 +116,112 @@ def test_steel_taken_off_for_training_is_neither_stored_nor_sold():
     s = SimpleNamespace(apparel=gear, cur={"possessions": {"items": [
         dict(id=f, ft=20, count=1, equipped=False) for f in (steel, iron)]}})
     assert market.kept(s) == {steel} and market.spare(s) == [(30.0, "Iron Cuirass")]
+
+
+def test_practice_potions_are_for_sale_and_healing_ones_are_not(monkeypatch):
+    # nat_01_zk carried about 65 home-made potions. They have IDs of their own, so no name was found for them.
+    s = _session(monkeypatch)
+    brews = {"FF000D82": "Restore Fatigue", "FF000F4B": "Restore Fatigue", "FF000F50": "Restore Health"}
+    s.magic = SimpleNamespace(ingredients={}, describe=lambda fid: {
+        "name": brews.get(fid), "kind": "potion", "effects": [{"effect": brews.get(fid)}]})
+    s.cur["possessions"]["items"] = [
+        dict(id=f, ft=40, count=n) for f, n in zip(brews, (10, 4, 6), strict=True)]
+    found = market.unused(s)
+    assert set(found) == {"Restore Fatigue"} and found["Restore Fatigue"]["count"] == 14
+    assert market.pile(s)["base_value"] == 14 * market.BREW_VALUE
+
+
+def test_every_stack_of_one_name_is_sold(monkeypatch):
+    """Eight brews were all called Restore Fatigue. After two of them the rest counted as refused."""
+    s = _session(monkeypatch)
+    stacks = [(7, 4), (5, 7), (4, 10), (3, 5), (2, 1)]
+    gold = [100]
+    monkeypatch.setattr(market, "unused", lambda session: {"Restore Fatigue": {
+        "count": sum(n for _, n in stacks)}} if stacks else {})
+
+    def menu_of(session):
+        rows = [dict(i=i, label="Restore Fatigue", stats={"value": v, "count": n})
+                for i, (v, n) in enumerate(stacks)]
+        return {"kind": "container", "showing": "inventory", "text": ["Potions", "800", "Seed-Neeus", "100"],
+                "options": [*rows, dict(i=99, label="Weapons tab")], "barter": {"your_gold": gold[0]}}
+
+    def menu_select(session, i):
+        if i != 99:
+            gold[0] += stacks[i][0] * stacks[i][1]
+            stacks.pop(i)
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    monkeypatch.setattr(loot, "_menu", menu_of)
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    out = market.sell(s)
+    assert not stacks and out["gold_gained"] == 28 + 35 + 40 + 15 + 2 and "not_bought_here" not in out
+
+
+def test_a_far_town_is_reached_on_the_map(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation
+    from vibqa.play import protocol as P
+
+    foes = []
+    monkeypatch.setattr(preparation, "active", lambda goal: True)
+    monkeypatch.setattr(P, "nearby_raw", lambda obs: foes)
+    world = SimpleNamespace(area_kind=lambda cell: "open world", region=lambda cell: "")
+    s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "0x1", "cflags": 0})
+    far = {"region": "Chorrol", "estimated_walk": 63303}
+    assert preparation.far_town(s, far) == "Chorrol"
+    assert preparation.far_town(s, {**far, "estimated_walk": 9000}) is None
+    assert preparation.far_town(s, {"estimated_walk": 63303}) is None  # a plant or a cave: on foot
+    foes.append({"hostile": 1, "dead": 0})
+    assert preparation.far_town(s, far) is None
+    foes.clear()
+    s.world.area_kind = lambda cell: "separate exterior"  # inside a walled city already
+    assert preparation.far_town(s, far) is None
+
+
+def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):
+    from types import SimpleNamespace
+
+    fatigue = [{"effect": "Restore Fatigue"}]
+    heal = [{"effect": "Restore Health"}, *fatigue]
+    magic = SimpleNamespace(ingredients={
+        "000000A1": ("Apple", fatigue, []), "000000A2": ("Bread Loaf", fatigue, []),
+        "000000A3": ("Ham", heal, [])})
+    s = SimpleNamespace(magic=magic, cur={"possessions": {"items": [dict(id="000000A1", ft=25, count=5)]}})
+    need = {"Intelligence": 2}
+    monkeypatch.setattr(market.leveling, "current", lambda session: {})
+    monkeypatch.setattr(market.leveling, "plan", lambda saved: {"need": need})
+    monkeypatch.setattr(market.preparation, "mind_short", lambda session: bool(need))
+    names, count = market.mind_food(s)
+    assert names == {"Apple", "Bread Loaf"} and count == 2 * 2 * 7 - 5
+    need.clear()
+    assert market.mind_food(s) == (set(), 0)
+
+
+@pytest.mark.parametrize("gold,trip", [(34, True), (929, False)])
+def test_a_few_pelts_are_no_trip_for_someone_rich(monkeypatch, gold, trip):
+    s = _session(monkeypatch)
+    s.cur["possessions"]["items"][0]["count"] = gold
+    monkeypatch.setattr(market, "unused", lambda session: {
+        "Wolf Pelt": {"why": "goods", "count": 5, "buyer": "general merchant", "weight": 1.0, "value": 10}})
+    assert bool(market.pile(s)) is trip
+
+
+def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
+    # nat_01_zzzb: Burz lent it three weapons for The Desolate Mine. The game lets nobody store them.
+    import struct
+
+    from vibqa.play import commerce
+
+    def rec(kind, fid, flags):
+        return struct.pack("<4sIII4x", kind, 0, flags, fid)
+
+    body = rec(b"WEAP", 5, 0x400) + rec(b"WEAP", 6, 0) + rec(b"WEAP", 7, 0x420)
+    esm = tmp_path / "a.esm"
+    esm.write_bytes(rec(b"TES4", 0, 0) + struct.pack("<4sI4sI4x", b"GRUP", 20 + len(body), b"WEAP", 0) + body)
+    assert commerce.quest_items(esm) == {"00000005"}
+    s = _session(monkeypatch)
+    before = set(market.unused(s)), {n for _, n in market.spare(s)}
+    s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
+    assert before[0] - set(market.unused(s)) == {"Shirt"}
+    assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}

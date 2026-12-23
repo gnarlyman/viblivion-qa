@@ -34,6 +34,7 @@ from vibqa.play import (
     attacker_route,
     attackers,
     belongings,
+    bodies,
     bonuses,
     breadcrumbs,
     care,
@@ -64,11 +65,13 @@ from vibqa.play import (
     passage,
     preparation,
     quest_log,
+    reach,
     readiness,
     skills,
     stash,
     store,
     supply_lists,
+    talk,
     tracker,
     vision,
     work_history,
@@ -92,6 +95,7 @@ from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
 from vibqa.procinfo import own_process_identity, probe_process
+from vibqa.runners import freeze_dump
 from vibqa.runners.common import kill_process_tree
 from vibqa.runners.viblivion_runner import pdb_rvas_env_value, shim_dll_identity
 from vibqa.sandbox import create_junction, get_ini_key, safe_remove_sandbox, write_instance_ini
@@ -141,6 +145,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
 )
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
+ROUTINE_SAVE = 8  # decisions in a preparation campaign without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
 TRANSPORT_ERRORS = ("launch_failed", "empty output", "chat_transport_")
@@ -553,6 +558,7 @@ class PlaySession:
         self.peak_hp = 0.0
         self.saved_stats: dict[str, Any] = {}
         self.saved_wear: dict[str, float] = {}
+        self.saved_whole: set[str] = set()  # worn and at full health
         self.broken_items: set[str] = set()
         self.quest_catalog: dict[int, quest_log.Quest] = {}
         self.dialogue_gates: dialogue_gates.Gates | None = None
@@ -587,6 +593,7 @@ class PlaySession:
         self.magic = None
         self.supply_lists = None
         self.commerce = None
+        self.quest_items: set[str] = set()
         self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
@@ -610,6 +617,8 @@ class PlaySession:
         # people open and shut them (AI-259 v17f).
         self.gate_toggles: dict[str, int] = {}
         self.gate_known: dict[str, str] = {}
+        # Each walk of 8 s was a decision of its own: seven to one chapel (nat_01_zn). Danger still ends it.
+        self.walk_frames = 30 * P.SHIM_FPS if preparation.active(self.goal) else None
         # Ref -> where the target stood at each failed approach this session (skills.given_up).
         self.stuck_where: dict[str, list[list[float]]] = {}
         self.blocked_approaches = []
@@ -684,6 +693,7 @@ class PlaySession:
                     self._saved_completions = len(self.completed_quests)
                     self.saved_stats = advancement.snapshot(Path(self.node["save"]))
                     self.saved_wear = probe_saves.worn_health(Path(self.node["save"]))
+                    self.saved_whole = probe_saves.worn_whole(Path(self.node["save"]))
                     self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
@@ -1260,8 +1270,23 @@ class PlaySession:
                 visible["paused_fight"] = (
                     f"{len(close)} living enemies stand {round(min(r['dist'] for r in close))} away or more. "
                     "Closing this menu goes on with the fight: attack, or leave at once.")
+            for row in (visible.get("menu") or {}).get("options") or ():
+                if row.get("label") == "Repair Hammer":
+                    row.pop("buy_warning", None)  # she may buy them: the goal says how many
+            if (visible.get("menu") or {}).get("kind") in ("lockpick", "sleep_wait"):
+                visible["menu"]["if_it_is_a_shop"] = (
+                    "Shut for the night. Close this and use wait_hour {\"until\": 9}, one action.")
             if (visible.get("menu") or {}).get("barter") and (goods := market.unused(self)):
                 visible["menu"]["sell"] = {"never_used": list(goods), "action": {"type": "sell"}}
+            if (visible.get("menu") or {}).get("barter"):
+                visible["menu"]["buy"] = {
+                    "note": "A page shows only part of the stock. buy looks through all of their armor and "
+                            "says what beats yours. buy with an item finds and buys it.",
+                    "action": {"type": "buy"}}
+            if (visible.get("menu") or {}).get("repair_service") and (
+                    cheap := preparation.mending(self)[0]):
+                visible["menu"]["repair"] = {"worth_paying_for": [n for _, n in cheap],
+                                             "action": {"type": "repair"}}
         attacker_route.annotate(self, obs, visible, turn)
         if attackers.objective_enabled(self) and (pending := attackers.reminder(self, obs)):
             visible["unresolved_attackers"] = pending
@@ -1367,6 +1392,7 @@ class PlaySession:
                             self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
                         self.training = advancement.training(esm)
                         self.commerce = commerce.catalog(esm)
+                        self.quest_items = commerce.quest_items(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
@@ -1375,6 +1401,7 @@ class PlaySession:
                             )
                         self.apparel = apparel.load(esm)
                         self.holders = contents.load(esm)
+                        self.bodies = bodies.load(esm)
                         self.lairs = foes.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -1507,6 +1534,7 @@ class PlaySession:
             if self.new_game:
                 earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
                 self.saved_wear = probe_saves.worn_health(earned)
+                self.saved_whole = probe_saves.worn_whole(earned)
                 self.broken_items = probe_saves.broken_gear(earned)
                 self.progress.practice.checkpoint(earned)
                 if self.quest_catalog:
@@ -1722,7 +1750,9 @@ class PlaySession:
                 raise SessionEnd("game_exited", f"exit code {self.proc.poll()} before obs {seq}")
             self._check_wall()
             if time.monotonic() - t0 > timeout_s:
-                raise SessionEnd("obs_timeout", f"no obs {seq} after {timeout_s:.0f} s")
+                saved = self.proc is not None and freeze_dump.write(self.proc.pid, self.dir / "freeze.dmp")
+                raise SessionEnd("obs_timeout", f"no obs {seq} after {timeout_s:.0f} s"
+                                 + (". The game's stacks are in freeze.dmp" if saved else ""))
             time.sleep(0.005)
 
     def _check_wall(self) -> None:
@@ -1809,6 +1839,7 @@ class PlaySession:
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
+            reach.observe(self, after)  # AI-364: who is after us, and has a way to us
             attackers.observe(self, after)  # AI-352: attackers must die before the goal's finish
             if preparation.active(getattr(self, "goal", None)):  # AI-364
                 stash.observe(self, before, after, action)
@@ -4266,6 +4297,12 @@ class PlaySession:
                     and model_turn - self._last_save_turn >= 10
                 ):
                     self._ck_event = "encounter_ended"
+                elif (
+                    not self._ck_event and preparation.active(self.goal) and not self.progress.alert
+                    and model_turn - self._last_save_turn >= ROUTINE_SAVE and self.cur.get("mode") == 1
+                ):
+                    # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
+                    self._ck_event = "routine"
                 if (
                     self._entered_world
                     and isinstance(self.cur.get("hp"), (float, int))
@@ -4385,6 +4422,12 @@ class PlaySession:
             or PlaySession._locked_exit_in_fight(self, action)
         ):
             return lambda: refusal
+        if typ == "menu_select" and preparation.starts_wait(self, action):
+            return lambda: chores.count_down(self, action["option"])
+        if typ == "menu_select" and preparation.trades(self, action):
+            return lambda: market.visit(self, action["option"])
+        if typ == "menu_select" and preparation.asks_smith(self, action):
+            return lambda: self._chore(chores.visit_smith(self, action["option"]))
         if typ == "menu_select" and (refusal := PlaySession._lock_beyond_skill(self, action)):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
@@ -4445,6 +4488,10 @@ class PlaySession:
             return lambda: self._chore(loot.loot(self, action.get("ref")))
         if typ == "brew":
             return lambda: self._chore(chores.brew(self, action.get("query")))
+        if typ == "buy":
+            return lambda: self._chore(market.buy(self, action.get("item"), action.get("count", 1)))
+        if typ == "ask":
+            return lambda: self._chore(talk.ask(self, action.get("ref")))
         if typ == "repair":
             return lambda: self._chore(chores.repair(self))
         if typ == "practice":
@@ -4455,6 +4502,9 @@ class PlaySession:
             return lambda: market.sell(self)
         if typ == "spar":
             def train() -> dict[str, Any]:
+                if chores.duel_instead(self, action["ref"]):
+                    return PlaySession._skill_for(
+                        self, {"type": "attack", "ref": action["ref"], "style": "tactical"})()
                 worn = PlaySession._worn_gear(getattr(self, "cur", None))
                 out = chores.spar(self, action["ref"])
                 PlaySession._note_broken_gear(self, worn, out)  # its shield broke in nat_01_zf, unannounced
@@ -4486,6 +4536,8 @@ class PlaySession:
             return lambda: care.charm(self, action["ref"])
         if typ == "recover_magicka":
             return lambda: care.recover_magicka(self)
+        if typ == "wait_hour" and "until" in action:
+            return lambda: chores.wait_until(self, action["until"])
         if typ == "wait_hour":
             return self._wait_or_mend
         if typ == "fast_travel":
@@ -4708,6 +4760,19 @@ class PlaySession:
                 return result
 
             return search
+        if typ == "travel" and not action.get("on_foot") and (
+            town := preparation.far_town(self, self.survey[action["option"]])
+        ):
+            def ride() -> dict[str, Any]:
+                out = world_map.travel(self, town)
+                if out["outcome"] == "travelled":
+                    return {**out, "hint": f"You took the map to {town}. Survey again and go on from here."}
+                walk = PlaySession._skill_for(self, {**action, "on_foot": True})
+                more = walk()
+                return {**more, "steps": more.get("steps", 0) + out["steps"],
+                        "frames": more.get("frames", 0) + out["frames"]}
+
+            return ride
         if typ == "travel":
             hit = self.survey[action["option"]]
             if hit.get("signpost"):  # AI-275 follow-up: a sign is never a destination
@@ -4730,13 +4795,14 @@ class PlaySession:
             return lambda: skills.go_to(self, action["ref"])
         if typ == "attack":
             if self.new_game:
-                if refusal := self._known_too_strong(action["ref"]):
+                if refusal := reach.refusal(self.cur, action["ref"]) or self._known_too_strong(action["ref"]):
                     return lambda: refusal
                 def fight() -> dict[str, Any]:
                     before = chores.outfit(self)
                     ref = action["ref"]
                     self._practice_fight = chores.practice_fight(self, ref)
-                    self._practice_over = (lambda obs: chores.practice_over(obs, ref)) if (
+                    start = chores.practice_start(self.cur, ref)
+                    self._practice_over = (lambda obs: chores.practice_over(obs, ref, start)) if (
                         self._practice_fight) else None
                     # Armor first: drawing the other weapon bars taking it off (nat_01_za t2061, Codex).
                     dressed = chores.ready_armor(self, action["ref"])
@@ -4754,6 +4820,8 @@ class PlaySession:
                         out = chores.run_down(self, action["ref"], strike) if lone else strike()
                         if out.get("outcome") == "practice_over":
                             self._practice_fight, self._practice_over = False, None
+                            if out.get("why") == "costs too much" and (foe := skills._find(self.cur, ref)):
+                                self.__dict__.setdefault("_dear_foes", set()).add(foe["base"])
                             PlaySession._note_broken_gear(self, self._fight_worn, out)
                             back = chores.redress(self, before, during)
                             chores.ready_weapon(self, ref)
@@ -4914,6 +4982,7 @@ class PlaySession:
                     self._launch()
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
                     self._derive_body(self.cur)
+                    reach.observe(self, self.cur)
                     attackers.observe(self, self.cur)  # a foe already swinging on the loaded frame
                     self.world0 = int(self.cur.get("world_frame", 0))
                     self.frame0 = self._frame_png(0)

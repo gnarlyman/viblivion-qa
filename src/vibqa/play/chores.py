@@ -13,6 +13,7 @@ from typing import Any
 from vibqa.play import (
     advancement,
     belongings,
+    bodies,
     care,
     combat_magic,
     field_repair,
@@ -25,7 +26,10 @@ from vibqa.play import (
 
 MOST_POTIONS = 40  # per action, so the player regains control
 STUCK = 3  # potions in a row that used nothing up
-HAMMER, KEEP_HAMMERS, WORN_DOWN = 0xC, 2, 80  # base ID, spares for the field, percent that needs mending
+HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
+# Percent. The user: mend gear in the field only below 90. At Kvatch she stopped after each fight to polish a
+# sword from 97 (shara_kv_01).
+WORN_DOWN = 90
 CAST_FRAMES = 150  # a heal's animation; its magicka goes about 40 frames in
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
@@ -40,10 +44,10 @@ CHARGES = 4  # it runs too: run it down again this often
 STRIKE = 220.0
 IDLE, SETTLE_TICKS = -1, 12  # the player's own action. Any other bars taking gear off (InventoryMenu.cpp 640)
 RETRY_CLEAR = 350.0  # a foe nearer than this leaves no time to try the change of clothes again
-LIGHT_HEALTH = 0.8  # share of full health needed to fight a weak foe without the heavy pieces
+LIGHT_HEALTH = 0.6  # share of full health needed to fight a weak foe without the heavy pieces
 MEND_FRAMES = 18000  # five minutes of healing by magic
-PRACTICE_FOE_HP = 40.0  # a ringleader of 44 took 22 blows of a club and gave back 60 health
-TRAIN_HEALTH = 0.6  # below this share of full health a practice fight turns into a real one
+PRACTICE_FOE_HP = 90.0  # a ringleader of 44 took 22 blows of a club and gave back 60 health of 130
+TRAIN_HEALTH = 0.4  # below this share of full health a practice fight turns into a real one
 COMPANY = 1200.0  # so does another enemy this near
 
 
@@ -64,6 +68,8 @@ def recipes(session: Any, query: str | None = None) -> list[tuple[int, dict[str,
 class _Brew(loot._Search):
     """The mortar's menus. Every step reads the menu again and gives up on anything unexpected."""
 
+    used: set[str] = set()
+
     def menu(self) -> dict[str, Any]:
         for _ in range(loot.OPEN_WAITS):
             menu = loot._menu(self.s)
@@ -82,12 +88,14 @@ class _Brew(loot._Search):
         return next((o for label in labels for o in menu["options"] if o.get("label") == label), None)
 
     def scroll_to(self, kind: str, *labels: str) -> dict[str, Any] | None:
-        for _ in range(12):
-            if (row := self.row(kind, *labels)) is not None:
-                return row
-            down = self.row(kind, "Scroll down")
-            if down is None or self.pick(down["i"]) not in ("scrolled", "clicked"):
-                return None
+        # Down, then up: the list opens where it was left. Bread Loaf lay above that (nat_01_zzp).
+        for way in ("Scroll down", "Scroll up"):
+            for _ in range(16):
+                if (row := self.row(kind, *labels)) is not None:
+                    return row
+                on = self.row(kind, way)
+                if on is None or self.pick(on["i"]) not in ("scrolled", "clicked"):
+                    break
         return None
 
     def open(self) -> bool:
@@ -113,6 +121,15 @@ class _Brew(loot._Search):
 
         In any order: the shim shows 160 tiles of a menu, and a long list needs more. nat_01_z had Apple on
         the screen and not in the view. With one in, the game lists only what goes with it (Codex)."""
+        old, self.used = self.used - set(names), set(names)
+        for name in old:  # the last recipe's other half is still in its slot, and its list offers Remove
+            if (slot := self.row("alchemy", name)) is None:
+                continue
+            self.pick(slot["i"])
+            out = self.row("item_selection", "Remove")
+            if out is None:
+                return False
+            self.pick(out["i"])
         for _ in names:
             missing = [n for n in names if self.row("alchemy", n) is None]
             if not missing:
@@ -167,9 +184,26 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
     run = _Brew(session)
     made = idle = 0
     outcome = "done"
+    # Practice goes on with the next pair until nothing is left or the mind has its gains.
+    healing = "Restore Health" in pair["effects"]
+    chain = healing or preparation.mind_short(session)
+    session.__dict__["_brew_on"] = chain and not healing  # a batch once begun is used up to the last pair
+    earlier: list[dict[str, Any]] = []
+    done_before = 0
     if not run.open():
         outcome = "no_mortar"
-    while outcome == "done" and made < min(makes, MOST_POTIONS):
+    while outcome == "done" and made < MOST_POTIONS:
+        if made - done_before >= makes or not all(_held(session, names)):
+            following = [m for m in recipes(session, query)
+                         if healing == ("Restore Health" in m[1]["effects"])
+                         and m[1]["ingredients"] != names] if chain and made > done_before and (
+                healing or preparation.mind_short(session)) else []
+            if not following:
+                break
+            earlier.append({"brewed": made - done_before, "ingredients": names, "effects": pair["effects"]})
+            done_before = made
+            makes, pair = following[0]
+            names = pair["ingredients"]
         before = _held(session, names)
         if not all(before) or not run.mix(names):
             outcome = "done" if made or not all(before) else "mixture_failed"
@@ -185,9 +219,11 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
             idle += 1
             if idle >= STUCK:
                 outcome = "no_progress"
+    session.__dict__.pop("_brew_on", None)
     closed = run.leave()
     return {"outcome": outcome if closed else "menu_opened", "steps": run.steps, "frames": run.frames,
             "brewed": made, "effects": pair["effects"], "ingredients": names,
+            **({"before_that": earlier} if earlier else {}),
             "ingredients_left": dict(zip(names, _held(session, names), strict=True))}
 
 
@@ -196,27 +232,246 @@ def _mend_round(session: Any, percent: int, keep: int = 0) -> dict[str, Any]:
                                  whole_round=True, keep=keep)
 
 
+def better_carried(session: Any) -> list[str]:
+    """Whole heavy pieces in the pack that beat what is worn in their slot.
+
+    nat_01_zn had its Iron Shield mended and left it in the pack, a Fur Shield on its arm. The goals went on
+    asking for a shield, and it went in and out of that shop five times."""
+    gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
+    if gear is None:
+        return []
+    worn: dict[int, float] = {}
+    spare: dict[int, Any] = {}
+    for item in (session.cur.get("possessions") or {}).get("items") or ():
+        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
+        piece = gear.by_id.get(fid)
+        if piece is None or not piece.base:
+            continue
+        if item.get("equipped") is True:
+            worn[piece.mask] = piece.base if piece.heavy else 0.0
+        elif piece.heavy and fid not in gone and "Ceremonial" not in piece.name and (
+                piece.mask not in spare or piece.base > spare[piece.mask].base):
+            spare[piece.mask] = piece
+    # A set that fills several slots is left to the player.
+    return [s.name for m, s in spare.items() if s.base > worn.get(m, 0.0)
+            and not any(m & w and m != w for w in worn)]
+
+
+def practice_blade(session: Any) -> tuple[str, str] | None:
+    """(ID, name) of the weak blade carried to train with, broken or not. None when it is the only one."""
+    from vibqa.play import preparation
+
+    catalog = getattr(session, "apparel", None)
+    if catalog is None or not preparation.active(getattr(session, "goal", None)):
+        return None
+    found = []
+    for item in (session.cur.get("possessions") or {}).get("items") or ():
+        fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
+        arm = catalog.weapons.get(fid)
+        if arm and arm.skill == "Blade" and not arm.two_handed:
+            found.append((arm.rating, fid, arm.name))
+    return min(found)[1:] if len({r for r, _, _ in found}) > 1 else None
+
+
+def blade_to_mend(session: Any) -> tuple[str, str] | None:
+    """The practice blade when it broke. With the sword a foe is dead in three swings, with a rusty dagger in
+    thirty, and each one trains the same (nat_01_zzr to zzw went on without it)."""
+    tool = practice_blade(session)
+    return tool if tool and tool[0] in (getattr(session, "broken_items", None) or ()) else None
+
+
 def repair(session: Any) -> dict[str, Any]:
-    """Repair worn gear with carried hammers. It trains Armorer, and so Endurance."""
+    """Repair worn gear with carried hammers. It trains Armorer, and so Endurance. At a smith, pay him."""
+    if session.cur.get("mode") == 2:
+        return smith(session)
     if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
         return {"outcome": "hostile_near", "steps": 0, "frames": 0}
     broken = {session.name_of(None, f) for f in getattr(session, "broken_items", None) or ()}
-    # First what needs it. Then every point restored is practice, down to the last hammers: nat_01_ze spent
-    # its last three on steel at 96, 97 and 98 percent, and went back to town for more.
+    if tool := blade_to_mend(session):
+        broken.discard(tool[1])  # mended, but the sword stays in hand
+    before = loot._Search(session)
+    spare = better_carried(session) if session.cur.get("mode") == 1 else []
+    on = before.wear(spare) if spare else []
     result = _mend_round(session, WORN_DOWN)
-    left = sum(i.get("count") or 0 for i in (session.cur.get("possessions") or {}).get("items") or ()
-               if protocol.parse_hex_id(i.get("id")) == HAMMER)
-    if left > KEEP_HAMMERS and session.cur.get("mode") == 1:
-        more = _mend_round(session, 100, KEEP_HAMMERS)
-        result = {**more, "repairs": [*(result.get("repairs") or ()), *(more.get("repairs") or ())],
-                  **{k: result.get(k, 0) + more.get(k, 0) for k in ("steps", "frames")}}
+    result["steps"] = result.get("steps", 0) + before.steps
+    result["frames"] = result.get("frames", 0) + before.frames
+    if result["outcome"] == "hammer_unavailable" and any(
+            "enemies are nearby" in str(line) for line in session.cur.get("hud") or ()):
+        result.update(outcome="enemies_near", hint="The game allows no repairs with an enemy about. Find it, "
+                      "or leave.")
+    if result["outcome"] == "no_eligible_gear":
+        if on:
+            result["outcome"] = "complete"
+        else:
+            result["hint"] = (f"Everything you wear is at {WORN_DOWN} percent or better. Not worth a hammer: "
+                              "ask again after several hard fights, not after each one.")
+    if on:
+        result["put_on"] = on
     mended = [r["label"] for r in result.get("repairs") or () if r["label"] in broken]
     if mended and session.cur.get("mode") == 1:
         run = loot._Search(session)  # the game took it off when it broke
-        result["put_on"] = run.wear(mended)
+        result["put_on"] = on + run.wear(mended)
         result["steps"] += run.steps
         result["frames"] += run.frames
     return result
+
+
+def visit_smith(session: Any, option: int) -> dict[str, Any]:
+    """Choose Repair in a smith's talk and have the pieces worth it mended, in one action. By hand it was
+    eleven decisions, and nat_01_zm closed the list twice without paying."""
+    run = loot._Search(session)
+    if (picked := run.pick(option)) != "clicked":
+        return {"outcome": picked, "steps": run.steps, "frames": run.frames}
+    for _ in range(loot.OPEN_WAITS):
+        if loot._menu(session).get("kind") == "item_selection":
+            break
+        run.step(None, "smith_wait")
+    from vibqa.play import market, preparation
+
+    shield = preparation.mendable_shield(session)
+    out = smith(session, stay=True)
+    # They sell too: hammers for the field, and better armor. One stop, one decision.
+    barter = next((o for o in loot._menu(session).get("options") or () if o.get("label") == "Barter"), None)
+    if out["outcome"] == "done" and barter is not None and any(market.business(
+            session, str((loot._menu(session).get("text") or [""])[-1]))):
+        shop = market.visit(session, barter["i"])
+        out = {**shop, **out, "steps": out["steps"] + shop["steps"], "frames": out["frames"] + shop["frames"]}
+    if (shield and any(r["label"] == shield for r in out.get("repairs") or ())
+            and loot._menu(session).get("kind") == "dialogue" and _leave_smith(run)):
+        out["put_on"] = run.wear([shield])
+    return {**out, "steps": out["steps"] + run.steps, "frames": out["frames"] + run.frames}
+
+
+WAIT_S = 3  # seconds of countdown to look at a time
+
+
+def wait_until(session: Any, hour: int) -> dict[str, Any]:
+    """Wait in the game's own menu until this hour of the day, in one action. A shop that was shut took
+    nat_01_zr ten decisions: the menu, the slider, the button and seven looks at the countdown."""
+    run = loot._Search(session)
+    now = session.cur.get("game_hour")
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": run.steps, "frames": run.frames,
+                "game_hour": session.cur.get("game_hour"), **more}
+
+    if session.cur.get("mode") != 1 or not isinstance(now, (int, float)):
+        return end("menu_opened")
+    if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+        return end("hostile_near")
+    hours = max(1, math.ceil((hour - now) % 24 - 0.01))
+    run.step({"type": "press", "key": "wait_menu"}, "wait_open")
+    if loot._menu(session).get("kind") != "sleep_wait":
+        run.steps += care._close_message(session)
+        return end("wait_blocked", hint="The game does not allow waiting here. Try somewhere else.")
+    put = skills.set_hours(session, hours)
+    run.steps += put["steps"]
+    run.frames += put["frames"]
+    go = next((o for o in loot._menu(session).get("options") or () if o.get("label") == "Wait"), None)
+    if put["outcome"] != "set" or go is None:
+        run.close()
+        return end("wait_unconfirmed")
+    out = count_down(session, go["i"])
+    return {**out, "hours": hours, "steps": out["steps"] + run.steps, "frames": out["frames"] + run.frames}
+
+
+def count_down(session: Any, option: int) -> dict[str, Any]:
+    """Select Wait and let the hours pass. The only button meanwhile is Cancel, which nat_01_zl pressed."""
+    run = loot._Search(session)
+    outcome = run.pick(option)
+    if outcome == "clicked":
+        outcome = "menu_opened"
+        for _ in range(40):
+            if session.cur.get("mode") == 1 and not session.cur.get("fade_lock"):
+                outcome = "waited"
+                break
+            if session.cur.get("mode") == 2 and loot._menu(session).get("kind") not in (None, "sleep_wait"):
+                break  # a message: an enemy came, or the player was arrested
+            run.step(None, "waiting", WAIT_S * protocol.SHIM_FPS)
+    return {"outcome": outcome, "steps": run.steps, "frames": run.frames,
+            "game_hour": session.cur.get("game_hour")}
+
+
+def smith(session: Any, stay: bool = False) -> dict[str, Any]:
+    """In a smith's open Repair list, pay for the worn pieces that are cheap to mend, the broken shield first.
+
+    The user: a smith costs less than hammers, but some things are very expensive to repair."""
+    from vibqa.play import preparation
+
+    if not (loot._menu(session).get("repair_service")):
+        return {"outcome": "no_smith", "steps": 0, "frames": 0,
+                "hint": "This is not a smith's list. Close it: repair then uses your hammers."}
+    run = _Brew(session)
+    cheap, dear = preparation.mending(session)
+    names, shield = {n for _, n in cheap + dear}, preparation.mendable_shield(session)
+    purse = loot._menu(session)["repair_service"].get("gold") or 0
+    most = preparation.smith_most(session, purse)
+    paid: list[dict[str, Any]] = []
+    left: dict[str, int] = {}
+    outcome, tried = "done", set()
+    for _ in range(len(names) + 1):
+        menu = run.menu()
+        if menu.get("kind") != "item_selection" or not menu.get("repair_service"):
+            outcome = "menu_changed"
+            break
+        gold = menu["repair_service"].get("gold") or 0
+        rows = [(o["stats"].get("repair_gold"), o) for o in menu["options"]
+                if o.get("label") in names - tried and o.get("stats")
+                and (o["stats"].get("condition") or 0) < preparation.SOUND]
+        rows = [(cost, o) for cost, o in rows if cost is not None]
+        left = {o["label"]: cost for cost, o in rows}
+        rows = [(cost, o) for cost, o in rows
+                if preparation.worth_paying(cost, (o["stats"].get("condition") or 0) / 100, most)
+                and cost <= gold - preparation.SMITH_KEEPS]
+        if not rows:
+            break
+        cost, row = min(rows, key=lambda r: (r[1]["label"] != shield, r[0]))
+        tried.add(row["label"])
+        if run.pick(row["i"]) != "clicked":
+            continue
+        ask = run.menu()
+        if ask.get("kind") == "message":
+            text = " ".join(ask.get("text") or ())
+            answer = "Yes" if f" {cost} gold" in text else "No"
+            button = next((o for o in ask["options"] if o.get("label") == answer), None)
+            if button is None or run.pick(button["i"]) != "clicked":
+                outcome = "stuck"
+                break
+        now = run.menu().get("repair_service") or {}
+        if (now.get("gold") if now.get("gold") is not None else gold) < gold:
+            paid.append({"label": row["label"], "gold": gold - now["gold"]})
+            left.pop(row["label"], None)
+    put_on: list[str] = []
+    if not stay and shield and any(r["label"] == shield for r in paid) and _leave_smith(run):
+        put_on = run.wear([shield])  # the game took it off when it broke
+    elif paid:  # back to the talk: they may sell something too
+        out = next((o for o in run.menu().get("options") or () if o.get("label") == "Exit"), None)
+        if out is not None:
+            run.pick(out["i"])
+    return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "repairs": paid,
+            **({"put_on": put_on} if put_on else {}),
+            **({"not_mended": left} if left else {})}
+
+
+def _leave_smith(run: _Brew) -> bool:
+    """Out of the list, then out of the talk. A merchant says goodbye first, and until then there is no
+    button: ask_live_03 stood there with new gauntlets in the pack."""
+    for _ in range(6):
+        if run.s.cur.get("mode") == 1:
+            return True
+        if skills.waiting_for_dialogue(run.s):
+            said = skills.advance_dialogue(run.s)
+            run.steps += said.get("waits") or 0
+            continue
+        menu = loot._menu(run.s)
+        out = next((o for o in menu.get("options") or () if o.get("label") in ("Exit", "Goodbye")), None)
+        if out is None or run.pick(out["i"]) != "clicked":
+            break
+        for _ in range(loot.OPEN_WAITS):
+            if run.s.cur.get("mode") == 1 or loot._menu(run.s).get("kind") == "dialogue":
+                break
+            run.step(None, "smith_wait")
+    return run.s.cur.get("mode") == 1
 
 
 def practice(session: Any) -> dict[str, Any]:
@@ -336,6 +591,9 @@ def _los(obs: dict[str, Any], ref: str) -> Any:
                  if protocol.fmt_id(protocol.parse_hex_id(n.get("ref"))) == ref), None)
 
 
+SPAR_REACH = 700.0  # from here a foe that means to fight comes by itself
+
+
 def spar(session: Any, ref: str) -> dict[str, Any]:
     """Face a foe behind the shield and strike nothing, until Block rises or it gets costly.
 
@@ -356,6 +614,16 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
     if (obs.get("body") or {}).get("weapon_out") != 1:
         session.step(protocol.compile_action({"type": "press", "key": "ready"}, session.seq), "spar_ready")
         out["steps"] += 1
+    foe = skills._find(obs, ref)
+    if foe and not foe["dead"] and foe["dist"] > SPAR_REACH:
+        # A crab at the far end of Cursed Mine had not seen her: she held the shield up for ten seconds and
+        # left it alive (nat_01_zzs).
+        walk = skills.go_to(session, ref)
+        out["steps"] += walk["steps"]
+        out["frames"] += walk["frames"]
+        foe = skills._find(session.cur, ref)
+        if foe and not foe["dead"] and foe["dist"] > SPAR_REACH and not foe["hostile"]:
+            return end(walk["outcome"])
     away = 0
     held, hidden = False, 0
     while out["frames"] < SPAR_FRAMES:
@@ -382,11 +650,13 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
             return end("blocked_view", hint="Something stands between you. Use attack: it steps around.")
         flat = max(foe["dist"], 1.0)
         pitch = math.degrees(math.atan2(
-            float(obs["pos"][2]) + skills.EYE_HEIGHT - (foe["pos"][2] + 45.0), flat))
+            float(obs["pos"][2]) + skills.EYE_HEIGHT - (
+                foe["pos"][2] + bodies.middle(session, foe, 45.0)), flat))
         turn = protocol.bearing_deg(obs["pos"], protocol.yaw_deg_of(obs) or 0.0, foe["pos"])
         dx, dy = protocol.look_counts(
             max(-60.0, min(60.0, turn)),
-            max(-30.0, min(30.0, max(-35.0, min(35.0, pitch)) - (protocol.pitch_deg_of(obs) or 0.0))))
+            max(-30.0, min(30.0, max(bodies.LOOK_UP, min(bodies.LOOK_DOWN, pitch))
+                             - (protocol.pitch_deg_of(obs) or 0.0))))
         lines, n = skills._mouse_lines(dx, dy)
         if not held:
             lines.append("0 mouse_button 1 down")
@@ -412,7 +682,7 @@ def shield_ready(session: Any) -> bool:
         for i in (session.cur.get("possessions") or {}).get("items") or ())
 
 
-def practice_fight(session: Any, ref: str) -> bool:
+def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     """Whether this fight is worth drawing out for skill: one weak foe, and health to spare.
 
     A blow that lands is worth half a point whatever its damage (SKIL data, PlayerCharacter::UseSkill), and a
@@ -421,20 +691,57 @@ def practice_fight(session: Any, ref: str) -> bool:
     from vibqa.play import preparation
 
     full, foe = (session.cur.get("possessions") or {}).get("max_hp") or 0, spar_foe(session.cur) or {}
+    if foe and foe["base"] in session.__dict__.get("_dear_foes", ()):
+        return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
-                and not preparation.followed(session, ref)
+                # Another enemy in the last minute matters before the armor comes off. With it on, the sword
+                # is drawn as soon as one is near (practice_over).
+                and not (strict and preparation.followed(session, ref))
                 and (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full)
 
 
-def practice_over(obs: dict[str, Any], ref: str) -> str | None:
+WORTH_BLOWS = 10.0  # health of a foe that gives a few blows with a dagger. A Rat has 4: hold the shield
+
+
+def duel_instead(session: Any, ref: str) -> bool:
+    """Fight with the practice weapon rather than only hold the shield: it trains Block and Blade at once.
+
+    Holding the shield first cost a third of her health, and then the sword killed in one blow. That is how
+    fourteen foes gave one Blade rank between them (nat_01_zy to zzd)."""
+    foe = spar_foe(session.cur) or {}
+    blade = (leveling.current(session).get("skills") or {}).get("Blade")
+    # To the very goal: at 45 of 46 nat_01_zzzf went back to holding the shield, 43 health a bout.
+    return foe.get("ref") == ref and foe["hp_base"] >= WORTH_BLOWS and (
+        type(blade) is int and blade < leveling.BLADE_GOAL) and practice_fight(session, ref)
+
+
+DEAR = 0.15  # share of health lost before a practice fight is judged by what it costs
+
+
+def practice_start(obs: dict[str, Any], ref: str) -> tuple[Any, Any]:
+    """(her health, its health) as a practice fight begins."""
+    return obs.get("hp"), next((r["hp"] for r in protocol.nearby_raw(obs) if r["ref"] == ref), None)
+
+
+def practice_over(obs: dict[str, Any], ref: str, start: tuple[Any, Any] = (None, None)) -> str | None:
     """Why a practice fight has to turn into a real one. nat_01_x was at 40% health without its armor when two
-    more bandits came."""
+    more bandits came.
+
+    nat_01_zzzc practiced on a Timber Wolf: 9 health a bite against 1.2 a blow. At 40% it had 34 of its 60
+    left, and she ended at 30 of 200. So go by the cost so far of what is left."""
     full, hp = (obs.get("possessions") or {}).get("max_hp") or 0, obs.get("hp") or 0
     if any(r["hostile"] and not r["dead"] and r["ref"] != ref and r["dist"] <= COMPANY
            for r in protocol.nearby_raw(obs)):
         return "another enemy came"
-    return "hurt" if full and hp < TRAIN_HEALTH * full else None
+    if full and hp < TRAIN_HEALTH * full:
+        return "hurt"
+    left = practice_start(obs, ref)[1]
+    if full and all(isinstance(v, (int, float)) for v in (*start, left)) and start[0] - hp >= DEAR * full:
+        lost, dealt = start[0] - hp, max(start[1] - left, 0.1)
+        if hp - lost / dealt * left < TRAIN_HEALTH * full:
+            return "costs too much"
+    return None
 
 
 def worn_names(session: Any, kinds: str = "both") -> list[str]:
@@ -540,7 +847,7 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     # Only when each major gain left is needed for Strength. Else one for Heavy Armor is welcome, and the
     # steel stays on. The user asked why nat_01_za fought a bandit in leather gauntlets: for nothing, by then.
     light = (set(need) == {"Strength"} and need["Strength"] >= level.get("majors_left", 0)
-             and practice_fight(session, ref))
+             and practice_fight(session, ref, strict=True))
     gone = getattr(session, "broken_items", None) or ()
     worn: dict[int, Any] = {}
     spare: dict[tuple[int, bool], Any] = {}  # by slots and weight class: a heavy one hides no light one
@@ -645,8 +952,8 @@ def around(session: Any, strike: Any, ref: str | None = None) -> dict[str, Any]:
         if out.get("outcome") != "blocked_view" or session.cur.get("mode") != 1:
             break
         for way, ms in ((side, 900), ("forward", 400)):
-            obs = session.step(protocol.compile_action({"type": "move", "dir": way, "ms": ms}, session.seq),
-                               "duel_around")
+            obs = session.step(protocol.compile_action(
+                {"type": "move", "dir": way, "ms": ms, "stop_on_target": False}, session.seq), "duel_around")
             steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
             if way == side and (ref is None or _los(session.cur, ref) != 0 or session.cur.get("mode") != 1):
                 break  # in sight again: no blind step toward it, another may have come (Codex)
@@ -654,7 +961,8 @@ def around(session: Any, strike: Any, ref: str | None = None) -> dict[str, Any]:
         out = {**again, **{k: (out.get(k) or 0) + (again.get(k) or 0) for k in ("steps", "frames", "swings")}}
     if out.get("outcome") == "blocked_view":
         out = {**out, "outcome": "stuck", "hint": "Something stands between you and this enemy, and stepping "
-                                                  "aside did not help. Go around it or leave."}
+                                                  "aside did not help. Go around it or leave. Behind a door "
+                                                  "it cannot reach you either: heal, or go on."}
     return {**out, "steps": (out.get("steps") or 0) + steps, "frames": (out.get("frames") or 0) + frames}
 
 

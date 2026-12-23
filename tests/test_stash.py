@@ -870,3 +870,39 @@ def test_stash_action_round_trip_and_recheck(s):
 def test_stash_reply_rejects_bad_transfers(fields):
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(dict(action=dict(type="stash", **fields), note="Try"), clean=True)
+
+
+def test_the_last_step_packs_ingredients_until_there_is_room(s, monkeypatch):
+    # nat_01_zzx: 44 weight of herbs and 16 of alchemy tools stood between her and Kvatch, one action each.
+    from vibqa.play import market, skills
+
+    deposit(s)
+    away(s, 73)
+    open_sack(s, menu(label="Apple"))
+
+    def loaded(screen, load):
+        screen["possessions"].update(carry_weight=load, carry_capacity=270.0)
+        return screen
+
+    inside = loaded(inv_button(), 176.0)
+    inside["menu_tiles_ok"] = False
+    s.cur = loaded(menu("inventory", "Apple", [(PROBE, 90)], count=90), 176.0)
+    assert market.to_pack(s) == {}  # not before everything else is ready
+    s._packing = True
+    assert market.to_pack(s) == {"Apple": (PROBE, 90)}
+    simulate(s, monkeypatch, [
+        ("stash_open", inside),
+        ("click", loaded(menu("inventory", "Apple", [(PROBE, 90)], count=90), 176.0)),
+        ("click", loaded(quantity(90, carried=[(PROBE, 90)]), 176.0)),
+        ("click", loaded(menu("inventory"), 165.0)),
+        ("loot_close", game()),
+    ])
+    monkeypatch.setattr(skills, "set_quantity", lambda session, count: dict(outcome="set", frames=0, steps=0))
+    action = v3.validate_reply_v3({"action": {"type": "stash", "direction": "deposit"}, "note": "Pack"},
+                                  clean=True)["action"]
+    done = stash.transfer(s, action)
+    assert done["outcome"] == "deposited" and done["stored"] == {"Apple": 90} and done["spare_weight"] == 105
+    assert entry(s)["items"][PROBE]["count"] >= 90
+    s._packing = False
+    simulate(s, monkeypatch, [("stash_open", inv_button()), ("loot_close", game())])
+    assert stash.transfer(s, action)["outcome"] == "refused"

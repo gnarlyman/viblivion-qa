@@ -91,7 +91,8 @@ def test_found_gear_is_put_on_but_a_mace_stays_in_the_pack(monkeypatch):
     s.step = step
     monkeypatch.setattr(skills, "menu_select", menu_select)
     monkeypatch.setattr(v3, "menu_of", menu_of)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
     assert loot._Search(s).wear(["Steel Boots", "Iron Mace"]) == ["Steel Boots"]
     assert s.cur["mode"] == 1
 
@@ -141,7 +142,8 @@ def _world(monkeypatch, contents, *, owned=(), locked=(), kinds=None):
     monkeypatch.setattr(skills, "_target_ref", lambda obs: state["at"])
     monkeypatch.setattr(skills, "locked_target", lambda obs: state["at"] if state["at"] in locked else None)
     monkeypatch.setattr(v3, "menu_of", menu_of)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
     return s, log
 
 
@@ -222,7 +224,8 @@ def test_a_loose_hammer_on_another_level_is_fetched_and_owned_things_are_left(mo
     monkeypatch.setattr(skills, "go_to", go_to)
     monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
     monkeypatch.setattr(skills, "locked_target", lambda obs: None)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
     out = loot.loot(s)
     assert walked == [("go_to", "00000A03"), ("travel", -260.0), ("go_to", "00000A01")]
     assert out["took"] == {"Repair Hammer": 1} and out["skipped"] == {"owned": 1}
@@ -248,7 +251,8 @@ def test_a_lock_menu_is_closed_and_the_chest_left(monkeypatch):
     s = _session()
     shown = {"menu": {}}
     monkeypatch.setattr(loot, "_menu", lambda session: shown["menu"])
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
 
     def step(turn, kind):
         shown["menu"] = {"kind": "lockpick", "options": [dict(i=0, label="Auto Attempt"),
@@ -301,7 +305,8 @@ def test_every_piece_found_is_put_on_when_the_armor_tab_is_already_open(monkeypa
     s.step = lambda turn, kind: s.cur.update(mode=2 if kind == "loot_wear" else 1) or {"frames_run": 1}
     monkeypatch.setattr(skills, "menu_select", menu_select)
     monkeypatch.setattr(v3, "menu_of", menu_of)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
     assert loot._Search(s).wear(["Fur Boots", "Steel Boots", "Iron Boots"]) == [
         "Fur Boots", "Steel Boots", "Iron Boots"]
 

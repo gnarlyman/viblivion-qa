@@ -2140,6 +2140,11 @@ struct PdbTelemetryConfig {
     uint32_t offCcTargetLos;   // CombatController::bTargetLineOfSight, AI-352
     uint32_t offCcStrategy;    // CombatController::eCurrentStrategy, AI-352
     uint64_t rvaVtCombatCtrl;  // CombatController::`vftable', AI-352
+    uint32_t offCcTargetList;  // CombatController::pTargetList, AI-364: whom it is after
+    uint32_t offCcCanReach;    // CombatController::bCanReachTarget, AI-364: the game's own path test
+    uint32_t offCcManeuver;    // CombatController::eManeuverState, AI-364
+    uint32_t offRef3d;         // TESObjectREFR::m_spData3D, AI-370: what is drawn for a reference
+    uint32_t offAvBound;       // NiAVObject::m_kWorldBound (centre, then radius), AI-370
     uint64_t rvaVtMidHighProc; // MiddleHighProcess::`vftable'
     uint64_t rvaVtHighProc;    // HighProcess::`vftable'
 };
@@ -2418,6 +2423,11 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_cc_target_los") == 0) { g_pdb.offCcTargetLos = (uint32_t)val; return true; }
     if (_stricmp(key, "off_cc_strategy") == 0) { g_pdb.offCcStrategy = (uint32_t)val; return true; }
     if (_stricmp(key, "vt_combat_ctrl") == 0) { g_pdb.rvaVtCombatCtrl = val; return true; }
+    if (_stricmp(key, "off_cc_target_list") == 0) { g_pdb.offCcTargetList = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cc_can_reach") == 0) { g_pdb.offCcCanReach = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cc_maneuver") == 0) { g_pdb.offCcManeuver = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_ref_3d") == 0) { g_pdb.offRef3d = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_av_bound") == 0) { g_pdb.offAvBound = (uint32_t)val; return true; }
     if (_stricmp(key, "vt_mid_high_proc") == 0) { g_pdb.rvaVtMidHighProc = val; return true; }
     if (_stricmp(key, "vt_high_proc") == 0) { g_pdb.rvaVtHighProc = val; return true; }
     if (_stricmp(key, "pers_tile_menu") == 0) { g_persuasion.tileMenu = (uint32_t)val; return true; }
@@ -4165,6 +4175,7 @@ struct NearbyEnt {
     int life;      // Actor::eLifeState, -1 for non-actors
     int hostile;   // in pPlayerCombatList: 1/0, -1 for non-actors or unknown
     uintptr_t actor;   // the Actor (ACHR / ACRE), 0 otherwise: health is read for the listed ones only
+    uintptr_t any;     // TESObjectREFR* of every entry, for the drawn shape's bound (AI-370)
     uintptr_t refPtr;  // TESObjectREFR* for doors (ft == 24) when VIBQA_OBS_EXT=1 reads GetOpenState
     int destroyed;     // TESForm::SetDestroyed (form flag 0x2000): cannot be activated, e.g. a desecrated altar
 };
@@ -4224,6 +4235,7 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
         e.life = -1;
         e.hostile = -1;
         e.actor = 0;
+        e.any = ref;
         e.refPtr = (ft == 24) ? ref : 0;
         e.destroyed = (flags & 0x2000u) ? 1 : 0;
         if ((e.refType == 50 || e.refType == 51) && g_pdb.offActorLife) {   // ACHR / ACRE
@@ -4243,6 +4255,26 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
                 if (g_nearby[i].d2 > g_nearby[farI].d2) farI = i;
             if (d2 < g_nearby[farI].d2) g_nearby[farI] = e;
         }
+    }
+}
+
+// The centre and radius of what is drawn for a reference (AI-370). Its own position is where it was placed, or for
+// a fallen actor a point that its body can lie well away from.
+static bool ReadDrawnBound(uintptr_t ref, float out[4]) {
+    if (!ref || !g_pdb.offRef3d || !g_pdb.offAvBound)
+        return false;
+    __try {
+        uintptr_t node = *(volatile uintptr_t*)(ref + g_pdb.offRef3d);
+        if (!IsValidUserPtr(node))
+            return false;
+        for (int i = 0; i < 4; ++i) {
+            out[i] = *(volatile float*)(node + g_pdb.offAvBound + 4u * (uint32_t)i);
+            if (!IsFiniteFloat(out[i]))
+                return false;
+        }
+        return out[3] > 0.0f && out[3] < 20000.0f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -4317,6 +4349,15 @@ static void TurnAddNearby(const TurnSample& t) {
         const NearbyEnt& e = g_nearby[i];
         TurnObsAdd("%s{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"ft\":%d,\"pos\":[%.2f,%.2f,%.2f]", i ? "," : "",
                    (unsigned)e.ref, (unsigned)e.base, e.ft, (double)e.pos[0], (double)e.pos[1], (double)e.pos[2]);
+        static int g_obsExt = -1;
+        if (g_obsExt < 0) {
+            char ev[8] = {};
+            g_obsExt = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
+        }
+        float drawn[4];
+        if (g_obsExt && (e.actor || e.d2 < 600.0f * 600.0f) && ReadDrawnBound(e.any, drawn))
+            TurnObsAdd(",\"mid\":[%.1f,%.1f,%.1f],\"rad\":%.1f", (double)drawn[0], (double)drawn[1],
+                       (double)drawn[2], (double)drawn[3]);
         if (e.life >= 0)
             TurnObsAdd(",\"life\":%d,\"dead\":%d", e.life, (e.life == 1 || e.life == 2) ? 1 : 0);
         if (e.hostile >= 0)
@@ -4342,11 +4383,6 @@ static void TurnAddNearby(const TurnSample& t) {
         }
         // Optional assist-tier combat sensors for experimental Situation Model (VIBQA_OBS_EXT=1).
         // Completely off for Classic runs so baseline observation JSON stays byte-identical.
-        static int g_obsExt = -1;
-        if (g_obsExt < 0) {
-            char ev[8] = {};
-            g_obsExt = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
-        }
         if (g_obsExt && e.actor && e.hostile == 1 && e.life == 0 && g_pdb.rvaAvCond) {
             typedef bool (*PFN_AvCond)(void*, void*, void*, double*);
             double mp = -1.0, fat = -1.0;
@@ -4383,7 +4419,8 @@ static void TurnAddNearby(const TurnSample& t) {
             g_pdb.rvaVtHighProc) {
             // AI-294: sit/sleep state, read only from a middle-high or high process (the byte is beyond the
             // end of a low process). A vampire feeds on a sleeper; nothing else said who was asleep.
-            int sit = -1, weap = -1, act = -99, los = -1, strat = -1;
+            int sit = -1, weap = -1, act = -99, los = -1, strat = -1, canReach = -1, maneuver = -1;
+            uint32_t after = 0;
             float yaw = 1e9f;
             __try {
                 uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
@@ -4408,6 +4445,18 @@ static void TurnAddNearby(const TurnSample& t) {
                                 *(volatile uintptr_t*)pkg == exeBase + (uintptr_t)g_pdb.rvaVtCombatCtrl) {
                                 los = *(volatile uint8_t*)(pkg + g_pdb.offCcTargetLos) ? 1 : 0;
                                 strat = *(volatile int32_t*)(pkg + g_pdb.offCcStrategy);
+                                if (g_pdb.offCcCanReach)
+                                    canReach = *(volatile uint8_t*)(pkg + g_pdb.offCcCanReach) ? 1 : 0;
+                                if (g_pdb.offCcManeuver)
+                                    maneuver = *(volatile int32_t*)(pkg + g_pdb.offCcManeuver);
+                                if (g_pdb.offCcTargetList && g_pdb.offFormId) {
+                                    // CombatController::GetTarget: the actor of the first entry (both at +0).
+                                    uintptr_t list = *(volatile uintptr_t*)(pkg + g_pdb.offCcTargetList);
+                                    uintptr_t item = IsValidUserPtr(list) ? *(volatile uintptr_t*)list : 0;
+                                    uintptr_t whom = IsValidUserPtr(item) ? *(volatile uintptr_t*)item : 0;
+                                    if (IsValidUserPtr(whom))
+                                        after = *(volatile uint32_t*)(whom + g_pdb.offFormId);
+                                }
                             }
                         }
                     }
@@ -4415,8 +4464,9 @@ static void TurnAddNearby(const TurnSample& t) {
                 if (g_obsExt && g_pdb.offYaw)
                     yaw = *(volatile float*)(e.actor + g_pdb.offYaw);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                sit = weap = los = strat = -1;
+                sit = weap = los = strat = canReach = maneuver = -1;
                 act = -99;
+                after = 0;
             }
             if (sit >= 0)
                 TurnObsAdd(",\"sit_sleep\":%d", sit);
@@ -4430,6 +4480,12 @@ static void TurnAddNearby(const TurnSample& t) {
                 TurnObsAdd(",\"los\":%d", los);
             if (strat >= 0 && strat <= 13)
                 TurnObsAdd(",\"strat\":%d", strat);
+            if (after)
+                TurnObsAdd(",\"after\":\"0x%08X\"", after);
+            if (canReach >= 0)
+                TurnObsAdd(",\"can_reach\":%d", canReach);
+            if (maneuver >= 0 && maneuver <= 16)
+                TurnObsAdd(",\"maneuver\":%d", maneuver);
         }
         TurnObsAdd("}");
     }

@@ -23,7 +23,9 @@ import math
 import os
 from typing import Any
 
+from vibqa.play import bodies
 from vibqa.play import protocol as P
+from vibqa.play import reach as out_of_play
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -48,6 +50,7 @@ HIT_CONE = 20.0  # fCombatHitConeAngle
 AIM_OK = 9.0  # our own heading error that still lands comfortably inside the cone
 OUR_REACH0 = 150.0  # feet-to-feet distance at which a longsword blow is first assumed to land
 FOE_REACH0 = 175.0  # assumed until a blow on us is measured
+STEP_IN = 70.0  # a staggered foe this far past a short weapon's reach is stepped up to
 ENGAGE_SLACK = 20.0  # close to this much inside our reach before swinging at a waiting foe
 BASH_IDLE_FRAMES = 40  # a foe that stands in reach this long without attacking is bashed
 MAX_FRAMES = 45 * P.SHIM_FPS
@@ -69,6 +72,7 @@ LEDGER = os.environ.get("VIBQA_DUEL_LEDGER", "1") == "1"
 STRIKE_PRIOR = {
     "spell_open": (10.8, 3.5),  # Cold Touch into a recoil or stagger (q42: 21 casts, 23 magicka each)
     "tap_recoil": (4.0, 1.2),
+    "tap_idle": (3.0, 1.5),  # practice only (see jab), never weighed
     "power_recoil": (10.0, 3.0),
     "lunge_follow": (7.5, 4.0),
     "lunge_idle": (6.0, 6.5),  # Scamp 10.8 for 12.3, Runt 10 for 13.8, Caitiff 4.3 for 5.8, Churl 7.1 for 4.9
@@ -264,7 +268,14 @@ LURE_FRAMES = 30 * P.SHIM_FPS
 # through the door it follows from 1675 (bait5b). So a door within KITE_WALK is the end even past clear
 # ground, no wait on the way, and an alert pursuer within KITE_CROSS_FAR is taken through at once.
 # VIBQA_DUEL_KITE=0 turns it off.
-KITE = os.environ.get("VIBQA_DUEL_KITE", "1") != "0"
+# Off since 2026-12-23. The user, on shara_kv_a1: "are they hostile? are they targeting us?" Seven duels led
+# one Clannfear back to the entry door for idle ones about, without a swing. Then all 1,470 recorded fights
+# were compared, same enemy, company and health: standing and fighting killed more in 7 of 9 groups and cost
+# less in 8 of 9. 26 of 331 retreats were the last fight before a death, 27 of 813 plain fights.
+# A losing fight is still left (see PROJECT). VIBQA_DUEL_RETREAT_FIRST=1 brings back this, the door pull and
+# the wait at a ramp for idle guards (61 fights: 74 percent killed, 78 without).
+RETREAT_FIRST = os.environ.get("VIBQA_DUEL_RETREAT_FIRST") == "1"
+KITE = RETREAT_FIRST and os.environ.get("VIBQA_DUEL_KITE", "1") != "0"
 KITE_OTHERS_R = 2500.0
 KITE_CLEAR = 1500.0
 KITE_WALK = 5000.0  # trail walked back at most (c29: the door was 2800 back, up two ramps)
@@ -711,6 +722,42 @@ def _rim_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[s
     return frozenset(out)
 
 
+def arm_reach(session: Any, obs: dict[str, Any]) -> float:
+    """The reach of the weapon in hand, 1.0 for a longsword or when it is not known."""
+    gear = getattr(session, "apparel", None)
+    for item in ((obs.get("possessions") or {}).get("items") or ()) if gear is not None else ():
+        if item.get("equipped") is True and (
+                held := gear.weapons.get(P.fmt_id(P.parse_hex_id(item.get("id"))) or "")):
+            return min(1.0, held.reach)
+    return 1.0
+
+
+FOLLOW_NEAR = 45.0  # nearer than this there is no need to run after a foe that reels back
+
+
+def run_with(opp: Any, arm: float, *, faced: bool, clear: bool) -> bool:
+    """Keep up with a foe thrown back from the shield, or a short weapon lands behind it.
+
+    A Rat went from 65 to 200 away in a quarter second, before the stab came down, and a dagger reaches 150:
+    four of six missed (nat_01_zu). A run covers some 85 in that time."""
+    return bool(arm < 1.0 and faced and clear and opp.act in (ACT_RECOIL, ACT_STAGGER)
+                and opp.d > FOLLOW_NEAR and abs(opp.b) < HIT_CONE - 4)
+
+
+JAB_IDLE_FRAMES = 12  # a practice blow at a foe that waits this long. One that has just struck is hit at once
+
+
+def jab(session: Any, opp: Any, arm: float, *, clear: bool, faced: bool, idle: int) -> bool:
+    """Strike a foe that stands in reach, without waiting for it to reel.
+
+    nat_01_zm stood 18 s before an Imp with a dagger, 84 to 99 away and in reach throughout, and struck twice:
+    an Imp does not recoil from a shield, and power attacks are off in practice. Each blow trains."""
+    return bool(
+        (arm < 1.0 or getattr(session, "_practice_fight", False)) and clear and faced
+        and opp.act in (ACT_FOLLOW, ACT_NONE) and abs(opp.b) < HIT_CONE - 4
+        and opp.d <= opp.reach.ours - 6.0 and (opp.act == ACT_FOLLOW or idle >= JAB_IDLE_FRAMES))
+
+
 def fight_heal(spells: Any, magic: Any, selected: str | None) -> tuple[str | None, str | None]:
     """(ID, name) of the self heal for a fight: the smallest on purpose, not whichever is listed first.
 
@@ -727,6 +774,39 @@ def fight_heal(spells: Any, magic: Any, selected: str | None) -> tuple[str | Non
             if best is None or key < best[0]:
                 best = key, sid, spell["name"]
     return best[1:] if best else (None, None)
+
+
+PRESSED_GAIN = 1.5  # a heal with a foe at our heels has to give this many times what the bites meanwhile take
+PRESSED_BITE = 8.0  # health a blow takes, until this fight has shown it
+
+
+def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
+    """The self heal that gives most a cast, with an estimate of its cost. None when it is the only one.
+
+    The small one gives more for its magicka, the strong one three times as much a second. nat_01_zzzc went
+    from 78 to 28 of 200 with a wolf at its heels and full magicka, and drank two potions."""
+    from vibqa.play import care
+
+    found = []
+    for item in spells or ():
+        sid = _spell_id(item.get("id"))
+        spell = magic.describe(sid) if sid and magic else {}
+        if spell.get("kind") == "spell" and spell.get("name") and care.restores_health(spell.get("effects")):
+            gain = sum((e.get("magnitude") or 0) * max(1, e.get("duration") or 0) for e in spell["effects"]
+                       if e.get("effect") == "Restore Health")
+            found.append((gain, sid, spell["name"]))
+    if len({g for g, _, _ in found}) < 2:
+        return None
+    gain, sid, name = max(found)
+    skill = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
+    ease = 1.4 - 0.012 * min(100.0, float(skill)) if isinstance(skill, (int, float)) else 1.4
+    return {"id": sid, "name": name, "gain": float(gain), "cost": gain ** 1.28 * ease}
+
+
+def heal_pressed(gain: float, bites: list[float], near: int) -> bool:
+    """Whether a cast of about 1.5 s with `near` foes in reach is worth what they take meanwhile."""
+    bite = sum(bites) / len(bites) if bites else PRESSED_BITE
+    return near <= 2 and gain >= PRESSED_GAIN * bite * max(1, near)
 
 
 def _power_floor(session: Any, fat: float) -> float:
@@ -856,8 +936,11 @@ def hostiles(obs: dict[str, Any], radius: float) -> list[dict[str, Any]]:
 class Reach:
     """Feet-to-feet distances at which blows landed or missed, per attacker base."""
 
-    def __init__(self, ours: float = OUR_REACH0, theirs: float = FOE_REACH0):
+    def __init__(self, ours: float = OUR_REACH0, theirs: float = FOE_REACH0, slack: float = 25.0,
+                 floor: float = 110.0):
         self.ours = ours
+        self.slack = slack  # how far past our reach a staggered foe is still struck at
+        self.floor = floor  # misses never teach a shorter reach than this
         self.theirs = theirs
         self.our_hits: list[float] = []
         self.our_misses: list[float] = []
@@ -919,7 +1002,7 @@ class Reach:
         # A miss with good aim beyond the best hit says the reach is shorter than assumed.
         best = max(self.our_hits, default=0.0)
         if d > best:
-            self.ours = max(110.0, min(self.ours, d - 8.0))
+            self.ours = max(self.floor, min(self.ours, d - 8.0))
 
     @property
     def melee_max(self) -> float:
@@ -1258,7 +1341,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     drawing_on = DRAW != "0" and (eng is not None or DRAW == "1")
     leash = CHASE_LEASH_ON != "0" and (eng is not None or CHASE_LEASH_ON == "1")
     tether: list[float] | None = None
-    if eng is not None:
+    if eng is not None and RETREAT_FIRST:
         planned_tether = _eng_call(eng, "ramp_anchor", session, obs)
         if isinstance(planned_tether, (list, tuple)) and len(planned_tether) >= 3:
             tether = [float(v) for v in planned_tether[:3]]
@@ -1356,6 +1439,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     star_cast: list[dict[str, Any]] = []
     bolt: dict[str, Any] | None = None  # see LAST_HIT: the strongest target damage spell
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
+    big_heal: dict[str, Any] | None = None  # see strong_heal
+    mend_big, bites = False, []
     if MEND or ZAP or LAST_HIT:
         try:
 
@@ -1364,7 +1449,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             # retreat_spells() answers only when hurt; the duel starts at any health. The Magic menu pauses
             # the game, so a heal need not be the selected spell: it is selected when it is needed.
             if MEND:
-                mend_spell, mend_name = fight_heal((obs.get("possessions") or {}).get("spells"), magic, sel)
+                known = (obs.get("possessions") or {}).get("spells")
+                mend_spell, mend_name = fight_heal(known, magic, sel)
+                big_heal = strong_heal(session, known, magic)
             for item in (obs.get("possessions") or {}).get("spells") or []:
                 sid = _spell_id(item.get("id"))
                 spell = magic.describe(sid) if sid and magic else {}
@@ -1391,8 +1478,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     spells0 = (mend_spell, zap, bolt, star)  # see SILENCE
     silenced_ticks = 0
 
+    arm = arm_reach(session, obs)
+
     def reach_of(e: dict[str, Any]) -> Reach:
         base = str(e.get("base") or "")
+        if arm < 1.0:
+            # Its own distances: with a dagger all ten misses of nat_01_zk came at 120 to 144, and all eight
+            # hits within 115. It swung from where a longsword lands, after each stagger (the user saw it).
+            base = f"{base}@{arm:g}"
+            if base not in memory:
+                # The game's own rule, so nothing is left to learn from misses.
+                lands = bodies.strike(session, arm, e.get("base"))
+                memory[base] = Reach(ours=lands, slack=0.0, floor=lands)
+            return memory[base]
         if base not in memory:
             memory[base] = seeded_reach(base) if LEDGER_SEED else Reach()
         return memory[base]
@@ -1571,8 +1669,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             return done("invalid_sample")
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
-        scene = (*(round(v / 8) for v in ppos), *(round(v / 8) for v in e.get("pos") or ()), e.get("hp"),
-                 obs.get("hp"))
+        # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
+        if gone := e.get("away"):  # it lost its way to us, or turned on someone else (reach.py)
+            return done("unreachable", hint=out_of_play.HINTS[gone])
+        scene = e.get("hp"), obs.get("hp")
         apart = math.dist(ppos, e["pos"]) if e.get("pos") else math.inf
         if e.get("los") != 0 or apart > BLOCKED_NEAR or scene != blocked_scene:
             blocked_scene, blocked_from = scene, frames
@@ -1718,6 +1818,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             our_blow = prev["our_act"] == ACT_ATTACK and our_act != ACT_ATTACK
             if isinstance(hp_prev, (int, float)) and isinstance(hp, (int, float)) and hp < hp_prev - 0.5:
                 lost_total += hp_prev - hp
+                if hp_prev - hp >= 2.0:
+                    bites.append(hp_prev - hp)
                 # Who struck: a foe that was winding up last tick (or is now in follow-through / recoil).
                 strikers = [
                     by_ref[r] for r in prev["winding"] if r in by_ref
@@ -1764,7 +1866,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         mp_now = obs.get("mp") if isinstance(obs.get("mp"), (int, float)) else None
         if mend_mp is not None and mp_now is not None and mp_now < mend_mp - 3.0:
             mended += 1
-            mend_cost = max(5.0, mend_mp - mp_now)
+            if mend_big and big_heal:
+                big_heal["cost"] = max(5.0, mend_mp - mp_now)
+            else:
+                mend_cost = max(5.0, mend_mp - mp_now)
             mend_mp = None
         elif mend_mp is not None and frames - mend_t > MEND_GAP:
             mend_mp = None  # it never left the hand
@@ -1929,10 +2034,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
 
         tick = TICK if min(v.d for v in views) < 600 else FAR_TICK
         lines: list[str] = []
-        aim_z = float(face.e["pos"][2]) + AIM_RISE.get(face.type, 50.0)
+        aim_z = float(face.e["pos"][2]) + bodies.middle(session, face.e, AIM_RISE.get(face.type, 50.0))
         fpos = face.e["pos"]
         flat = max(math.hypot(float(fpos[0]) - float(ppos[0]), float(fpos[1]) - float(ppos[1])), 1.0)
-        want_p = max(-35.0, min(35.0, math.degrees(math.atan2(float(ppos[2]) + EYE_HEIGHT - aim_z, flat))))
+        want_p = max(bodies.LOOK_UP, min(
+            bodies.LOOK_DOWN, math.degrees(math.atan2(float(ppos[2]) + EYE_HEIGHT - aim_z, flat))))
         dp = want_p - (P.pitch_deg_of(obs) or 0.0)
         dx, dy = P.look_counts(max(-60.0, min(60.0, face.b)), max(-30.0, min(30.0, dp)))
         mlines, n = skills._mouse_lines(dx, dy)
@@ -2154,6 +2260,17 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 v.act == ACT_ATTACK and not v.ranged
                 and v.d < min(v.reach.theirs + 60.0, MEND_SWING_REACH) for v in views))
         )
+        big = bool(big_heal and mend_spell and hp_frac_low
+                   and mp_now is not None and mp_now >= big_heal["cost"])
+        if big and not mend_ready:
+            close = [v for v in views if v.d < min(v.reach.theirs, MEND_REACH) + 120.0]
+            mend_ready = bool(
+                others_clear and frames - mend_t > MEND_GAP and close and not cast_threats and not drawing
+                and heal_pressed(big_heal["gain"], bites, len(close))
+                and not any(v.act == ACT_ATTACK for v in close)
+                and not (opp.hp is not None and opp.hp <= opp.reach.per_strike)  # one blow ends it
+            )
+        heal_id, heal_name = (big_heal["id"], big_heal["name"]) if big else (mend_spell, mend_name)
         mend_urgent = mend_ready and isinstance(hp, (int, float)) and hp < MEND_URGENT * max_hp
         finish_dire = not dire or (LAST_DIRE and not mend_ready)  # see LAST_DIRE
         window = opp.act in (ACT_RECOIL, ACT_STAGGER) and opp.d <= opp.reach.ours + 25.0
@@ -2229,6 +2346,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             kind = "swing_follow"
             if melee_threats and melee_threats[0].d < melee_threats[0].reach.theirs + 10.0:
                 back()
+            elif run_with(opp, arm, faced=face is opp, clear=others_clear):
+                hold("forward")
+                hold("run")
             elif opp.d > opp.reach.ours - 10.0 and not melee_threats:
                 hold("forward")
                 if ((ARCHER_CHASE and opp.strat == STRAT_RANGED_WEAPON) or last_one) and (
@@ -2261,19 +2381,20 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             bolts += 1
             bolt_t, bolt_mp = frames, mp_now
             idle_frames = 0
-        elif mend_urgent and _select_spell(session, obs, mend_spell, mend_name, counts):
+        elif mend_urgent and _select_spell(session, obs, heal_id, heal_name, counts):
             # Below half health a recoil window buys a heal before it buys a blow (sig_p13: 165 -> 27 HP
             # against one Caitiff without a single heal attempt; every window went to the sword).
             kind = "mend"
             mends += 1
             mend_t, mend_mp = frames, mp_now
+            mend_big = big
             hold("cast", 0, 3)
             if opp.d < min(opp.reach.theirs, MEND_REACH) + 120.0:
                 hold("back")
             idle_frames = 0
         elif (
-            opp.open and opp.d <= opp.reach.ours + 25.0 and abs(opp.b) < HIT_CONE - 4 and face is opp
-            and others_clear
+            opp.open and opp.d <= opp.reach.ours + opp.reach.slack and abs(opp.b) < HIT_CONE - 4
+            and face is opp and others_clear
             and not (opp.reach.blocker and opp.act == ACT_RECOIL and act_age.get(opp.ref, 0) > 1)
         ):
             # Its blow met the shield (recoil) or it is staggered: strike now.
@@ -2335,16 +2456,29 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             else:
                 kind = "punish"
                 button(LMB, 1, min(tick, 7))
-                if opp.d > opp.reach.ours - 15.0:
+                if run_with(opp, arm, faced=face is opp, clear=others_clear):
+                    hold("forward")
+                    hold("run")
+                elif opp.d > opp.reach.ours - 15.0:
                     hold("forward")
             swings += 1
             swing_ref, swing_hp = opp.ref, opp.hp
             idle_frames = 0
-        elif mend_ready and _select_spell(session, obs, mend_spell, mend_name, counts):
+        elif (
+            arm < 1.0 and opp.open and opp.d <= opp.reach.ours + STEP_IN and face is opp and others_clear
+            and abs(opp.b) < HIT_CONE - 4
+        ):
+            # Reeling back, out of a short weapon's reach: step in first, the blow comes next.
+            kind = "step_in"
+            hold("forward")
+            hold("run")
+            idle_frames = 0
+        elif mend_ready and _select_spell(session, obs, heal_id, heal_name, counts):
             # Nothing can reach us before the cast lands: heal now rather than after the fight.
             kind = "mend"
             mends += 1
             mend_t, mend_mp = frames, mp_now
+            mend_big = big
             hold("cast", 0, 3)
             if melee_threats or opp.d < opp.reach.theirs + 120.0:
                 hold("back")
@@ -2808,7 +2942,15 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 idle_need = 3 * POWER_IDLE_FRAMES
             else:
                 idle_need = POWER_IDLE_FRAMES
-            if can_power and idle_frames >= idle_need:
+            if jab(session, opp, arm, clear=others_clear and shield_clear, faced=face is opp,
+                   idle=idle_frames):
+                kind = "jab"
+                strike_cls = "tap_idle"
+                button(LMB, 1, min(tick, 7))
+                swings += 1
+                swing_ref, swing_hp = opp.ref, opp.hp
+                idle_frames = 0
+            elif can_power and idle_frames >= idle_need:
                 kind = "power"
                 strike_cls = idle_cls
                 tick = max(tick, POWER_HOLD + 2)
@@ -3466,6 +3608,8 @@ def pull(session: Any, ref: str) -> dict[str, Any] | None:
     not follow in time), or the walk's own outcome when the door was not reached."""
     from vibqa.play import skills
 
+    if not RETREAT_FIRST:
+        return None
     plan = pull_plan(session, session.cur, ref)
     if plan is None:
         return None

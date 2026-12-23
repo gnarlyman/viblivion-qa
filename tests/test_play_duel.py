@@ -418,7 +418,8 @@ def test_escape_fights_the_first_to_follow_and_rests_when_none_do(monkeypatch):
             return self.cur
 
     monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
-    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq, real=duel.P.compile_action: (
+        real(a, seq) and None))
     out = duel.escape(S(True), "0001D11A")
     assert out["outcome"] == "pulled" and out["first"] == "FF00209C"
     s = S(False)
@@ -531,6 +532,7 @@ def test_hp_low_with_a_planned_exit_leaves_by_it_instead_of_handing_back(monkeyp
 def test_at_the_door_a_second_alert_keeps_us_on_this_side(monkeypatch):
     # AI-352 c10 t1582-t2093: a second foe woke during the walk back to the entry door; we crossed and both
     # arrived 25 frames apart. The planner's last check at the door keeps the fight here, with the first.
+    monkeypatch.setattr(duel, "RETREAT_FIRST", True)
     from vibqa.play import engagement, skills
 
     steps = []
@@ -549,7 +551,8 @@ def test_at_the_door_a_second_alert_keeps_us_on_this_side(monkeypatch):
 
     monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
     monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
-    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq, real=duel.P.compile_action: (
+        real(a, seq) and None))
     monkeypatch.setattr(engagement, "plan",
                         lambda s, obs, ref: {"door": "0001D0E3", "crowd": [], "quiet": []})
     monkeypatch.setattr(engagement, "safe_to_cross", lambda s, obs, ref: False, raising=False)
@@ -588,6 +591,29 @@ def test_a_door_that_lifts_us_within_the_cell_is_a_crossing(monkeypatch):
             return self.cur
 
     monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
-    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq, real=duel.P.compile_action: (
+        real(a, seq) and None))
     assert duel.escape(S(1267.0), "000C529F")["outcome"] == "escaped"
     assert duel.escape(S(0.0), "000C529F")["outcome"] == "escape_door_failed"
+
+
+def test_the_strong_heal_is_found_with_its_cost_at_her_skill():
+    # Live (heal_live_03): Heal Major Wounds took 42 magicka at Restoration 59 and gave 25 health.
+    heal = {"effect": "Restore Health", "code": "REHE", "range": "self", "duration": 0, "detrimental": False,
+            "hostile": False}
+    book = {"000A9822": {"kind": "spell", "name": "Heal Major Wounds", "effects": [dict(heal, magnitude=25)]},
+            "00000136": {"kind": "spell", "name": "Heal Minor Wounds", "effects": [dict(heal, magnitude=8)]}}
+    magic = SimpleNamespace(describe=lambda fid: book.get(fid, {}))
+    her = SimpleNamespace(saved_stats={"skills": {"Restoration": 59}})
+    known = [{"id": "00000136"}, {"id": "000A9822"}]
+    found = duel.strong_heal(her, known, magic)
+    assert found["id"] == "000A9822" and found["gain"] == 25 and found["cost"] == pytest.approx(42, abs=1.5)
+    assert duel.fight_heal(known, magic, None)[0] == "00000136"
+    assert duel.strong_heal(her, known[:1], magic) is None
+
+
+@pytest.mark.parametrize("bites,near,worth", [
+    ([], 1, True), ([9.0, 10.0], 1, True), ([9.0], 2, False), ([20.0], 1, False), ([4.0], 2, True),
+    ([2.0], 3, False)])
+def test_a_heal_with_a_foe_at_our_heels_has_to_outweigh_the_bites(bites, near, worth):
+    assert duel.heal_pressed(25.0, bites, near) is worth

@@ -21,12 +21,16 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
         (item, catalog[item["id"]]) for item in inventory.get("items", ()) if item.get("id") in catalog
     ]
     names = Counter(gear[1] for _, gear in carried)
+    from vibqa.play import chores  # it imports this module
+
+    tool = broken and chores.blade_to_mend(session)
     return {
         label: kind for item, (kind, label, _, enchanted) in carried
         if kind in _THRESHOLD and names[label] == 1 and not enchanted
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
         and item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
-                                        and item["id"] in getattr(session, "broken_items", ()))
+                                        and item["id"] in getattr(session, "broken_items", ())
+                                        or bool(tool) and item["id"] == tool[0])
     }
 
 
