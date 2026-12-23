@@ -230,6 +230,9 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
     return getattr(session, "heal_cost", None)
 
 
+SELECT_TRIES = 6
+
+
 def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
     """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
     through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
@@ -268,8 +271,12 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
         cat = r.get("category")
         return cat not in ("Scrolls",) if power else cat in ("Spells", None)
 
-    row = next((r for r in rows if r["label"] == name and kind_ok(r)), None)
-    if row is not None and not row.get("equipped"):
+    # A click on a row out of view only scrolls to it, and may go past it. cast_live_02: with eleven spells
+    # Minor Life Detection was clicked twice and never selected.
+    for _ in range(SELECT_TRIES):
+        row = next((r for r in menu() if r["label"] == name and kind_ok(r)), None)
+        if row is None or row.get("equipped"):
+            break
         click(row)
     ok = any(r["label"] == name and r.get("equipped") for r in menu())
     if menu():
@@ -277,10 +284,59 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
     return ok and session.cur.get("mode") == 1, steps, frames
 
 
-def drink(session: Any, effect: str) -> tuple[str | None, int, int]:
+def healing_potions(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Carried potions that restore our health and do no harm, strongest first (AI-364). A home-brewed one
+    heals over seconds and can carry a second, helpful effect. `total` is the health one restores."""
+    out = []
+    magic = getattr(session, "magic", None)
+    for item in ((obs.get("possessions") or {}).get("items") or ()) if magic is not None else ():
+        count = item.get("count")
+        if item.get("ft") != 40 or type(count) is not int or count < 1:
+            continue
+        info = magic.describe(P.fmt_id(P.parse_hex_id(item.get("id"))) or "")
+        effects = info.get("effects") or []
+        if not info.get("name") or info.get("kind", "potion") != "potion" or not all(
+            e.get("range") == "self" and e.get("hostile") is False and e.get("detrimental") is False
+            for e in effects
+        ):
+            continue
+        total = seconds = 0.0
+        for e in effects:
+            if e.get("effect") == "Restore Health" and isinstance(e.get("magnitude"), (int, float)):
+                lasts = e.get("duration") if isinstance(e.get("duration"), (int, float)) else 0
+                total += e["magnitude"] * max(1, lasts)
+                seconds = max(seconds, float(lasts))
+        if total > 0:
+            out.append({"id": item["id"], "name": info["name"], "count": count,
+                        "total": total, "seconds": seconds})
+    return sorted(out, key=lambda p: -p["total"])
+
+
+def drink_health(session: Any) -> tuple[dict[str, Any] | None, int, int]:
+    """Drink the strongest carried healing potion. Returns the one the inventory lost, or None."""
+    from vibqa.play.magic import _key
+
+    def counts() -> dict[str, dict[str, Any]]:
+        return {p["id"]: p for p in healing_potions(session, session.cur)}
+
+    before = counts()
+    if not before:
+        return None, 0, 0
+    want = _key(max(before.values(), key=lambda p: p["total"])["name"])
+    _, steps, frames = drink(
+        session, "Restore Health", fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) == want,
+        stock=lambda: sum(p["count"] for p in counts().values()),
+    )
+    after = counts()
+    drunk = next((p for fid, p in before.items() if after.get(fid, {}).get("count", 0) < p["count"]), None)
+    return drunk, steps, frames
+
+
+def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None) -> tuple[str | None, int, int]:
     """Drink one carried potion whose only effect is the beneficial self effect `effect` (for example
     "Restore Magicka"), through the inventory (the game is paused while it is open). Returns the
-    potion's name (None when none was drunk), steps and frames."""
+    potion's name (None when none was drunk), steps and frames. `fits` and `stock` choose another kind of
+    row and its count (see drink_health)."""
     from vibqa.play.care import annotate, self_restoration
 
     steps = frames = 0
@@ -299,10 +355,10 @@ def drink(session: Any, effect: str) -> tuple[str | None, int, int]:
         annotate(view, session.magic)
         return view["options"]
 
-    def fits(row: dict) -> bool:
+    def restores(row: dict) -> bool:
         return row.get("category") == "Potions" and self_restoration(row.get("effects"), effect)
 
-    def stock() -> int | None:
+    def carried() -> int | None:
         book = session.cur.get("possessions") or {}
         if not book.get("items_complete") or not isinstance(book.get("items"), list):
             return None
@@ -312,6 +368,7 @@ def drink(session: Any, effect: str) -> tuple[str | None, int, int]:
             and self_restoration(session.magic.describe(item.get("id")).get("effects"), effect)
         )
 
+    fits, stock = fits or restores, stock or carried
     before = stock()
     if not before:
         return None, 0, 0

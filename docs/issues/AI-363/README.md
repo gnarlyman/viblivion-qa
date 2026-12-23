@@ -617,3 +617,20 @@ Codex's evidence, with frames: [group23.md](group23.md) (the c80 vetoes, repeate
 - `PRESSURED_RETURN` never triggered in this group (Codex), so the result says nothing about it.
 - Runs are not independent. c80 and c82 have the same first 1,542 duel ticks, and c78, c79, c80 and c82 share the first 875.
 - Settings: [trial_settings.md](trial_settings.md).
+
+### Group 24
+
+`consistent_24` (hash `ca65b6f37246`) = group 23 + `EDGE_GUARD` (Part S) + `KITE_OWN_SUMMON` (Part T). Source is PR #37, `775fd0f`.
+
+| Session | End | Model turns | Kills | Notes |
+|---|---|---:|---:|---|
+| `sig_c83` | dead (`00021072`, outside the tower) | 55 | 8 | Killed `2092` with a second foe within 400 for 233 of 291 ticks (176 → 34.9), then `2094` was on it at once: 34.9 → 1.1, no damage dealt. It carried no healing potions. |
+| `sig_c84` | dead (`0001D0C8`, fell) | 184 | 18 | All 18 engaged attackers were dead, and it was at 176 health at `[142, 742, 4935]`. Then `travel` walked it into the shaft: model turn 172 fell to z 4,598, turn 174 tried another mapped route and fell again, and it died at z ~334 (Codex). Not a combat slide, as first written here. `EDGE_GUARD` and `SHAFT_GUARD` only act inside a duel. **Fixed in the working tree, not yet live-tested:** the ledge (z 4,935) has no mapped route, so `travel` walked straight at the door above. It now refuses a step across the open shaft (`no_safe_route`). She got onto the ledge when a forward power attack at radius 671–693 started a slide off the outside of the ring, and no later key can stop a slide. `RIM_GUARD` only covered z 4,150–4,400. In the working tree it now also covers the narrow bridge one storey up (z 5,120–5,400, 40–110°, radius 740) and refuses that lunge (unit test, not yet live). There is no known way back up from the ledge ([Codex's analysis](c84_ledge.md)). |
+| `sig_c85` | **goal met**: gate closed, 176/176 HP | 168 | 21 | `tools.kvatch_audit`: PASS, 23/23, min HP 17.6. |
+
+**Group 24: 1 of 3** (c85). Groups 16–24: 10 of 27. Groups 22–24: 5 of 9.
+
+- `EDGE_GUARD` stopped 45 backsteps in c85's Keeper fight, for 19.4 health lost on those ticks. It never acted in c84's (Codex).
+- `KITE_OWN_SUMMON` acted once, c85 on `20CB`: a win, but 122.9 health lost. The same foe had already timed out twice, so this is not comparable with the 76.0 average in Part T.
+- `KITE_CARRY` acted for the first time in c85 (`kite.carried` 4).
+- Two of the last six runs died by falling (c80, c84), not to a foe.

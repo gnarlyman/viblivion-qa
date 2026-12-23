@@ -20,7 +20,7 @@
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
-| **Open AI Play Issues (`AI-*`)** | **38** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **40** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
 | **~~Resolved Harness / QA / Oracle Items~~** | **136** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -466,7 +466,7 @@
 
 ---
 
-## Open AI Play Issues (38)
+## Open AI Play Issues (40)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -478,7 +478,9 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-360](issues/AI-360/README.md)** | AI Play / combat tactics | **OPEN (design).** | Single-out framework: know which foes are grouped, pull one, retreat to the arrival door (including same-cell teleport doors; c47 missed `000C529F`), keep retreating while two follow, and fight only one. Staged: awareness + replay, same-cell door anchor in KITE, state machine, probe. | [Design](issues/AI-360/README.md) |
 | **[AI-361](issues/AI-361/README.md)** | AI Play / combat tactics | **OPEN.** | Summoned Clannfears killed c31, c49 and c64 before estimated expiry. No Clannfear crossing observed. Summoned Scamps followed through c64’s door in under five seconds in c32 and c33. | [Lab](issues/AI-361/README.md) · [Door evidence](issues/AI-361/doors.md) |
 | **[AI-362](issues/AI-362/README.md)** | AI Play / goal navigation | **Verified with flag on. Open by default.** | ~~No return route for the missing Scamp.~~ `sig_c58` returned, killed `FF00205C` and closed the gate with 29/29 dead (trial `a02fdf5f9b2b`). | [Live route](issues/AI-362/navigation.md#live-check-in-group-16) |
-| **[AI-363](issues/AI-363/README.md)** | AI Play / combat tactics | **OPEN.** | Kvatch gate trials, groups 14–23. Groups 16–23 closed the gate in 9 of 24 runs, and 22–23 in 4 of 6, each with every engaged attacker confirmed dead. New tactics are off by default. `EDGE_GUARD` and `KITE_OWN_SUMMON` are not yet tried live. | [Settings](issues/AI-363/trial_settings.md) |
+| **[AI-363](issues/AI-363/README.md)** | AI Play / combat tactics | **OPEN.** | Kvatch gate trials, groups 14–24. Groups 16–24 closed the gate in 10 of 27 runs, and 22–24 in 5 of 9, each with every engaged attacker confirmed dead. New tactics are off by default. Falls killed c80 (in a duel) and c84 (`travel` walked into the shaft; open). | [Settings](issues/AI-363/trial_settings.md) |
+| **[AI-364](issues/AI-364/README.md)** | AI Play / preparation | **OPEN.** | Play a new character until it is ready for Kvatch, then close the gate with it. Readiness score, preparation options, storage, in-fight healing potions and one-step loot, brew and repair are built. Shara (`nat_01`) is level 3, on clean main build 357 since `nat_01_u`. Levels are ended on time with a spell of an unused major skill. | [World data](issues/AI-364/world_data.md) |
+| **[AI-367](issues/AI-367/README.md)** | AI Play / checkpoints | **OPEN.** | Checkpoints keep the `.ess` but not the OBSE co-save. No effect without OBSE mods. Holds the health check of the AI-364 campaign: no crashes in play, all 426 saves readable. | `nat_01_zj` |
 | **[AI-76](issues/AI-76/README.md)** <br>(was H-267) | Harness / QA Runner | **OPEN.** | Later concurrent launches exceeded 12 games during an admitted play session. | [L5_terra_08 and host counts](issues/AI-76/README.md) |
 | **[AI-33](issues/AI-33/README.md)** <br>(was H-222) | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Unexpected Codex CLI event made an otherwise recovered decision ineligible for learning | [Sol decision 9, Terra control and model trial](issues/AI-33/README.md) |
 | **[AI-1](issues/AI-1/README.md)** <br>(was H-190) | Harness / QA Shim (turn gate) | **OPEN (cosmetic)** | First Play Hold Captures a Darker Frame Than the Next (Fade-In / Eye Adaptation Outlasts the Settle Check) | [hold 0](issues/AI-1/hold0-t0000.png), [hold 1](issues/AI-1/hold1-t0001.png) |
@@ -560,6 +562,8 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-354](issues/AI-354/README.md)**~~ | ~~AI Play / combat~~ | **Fixed in QA.** | ~~Restoration promotion stopped the duel in `duel_survival_ccperk_a1`.~~ Build 323 `duel_survival_ccperk_b3` dismissed it and killed the same Scamp. |
 | ~~**[AI-355](issues/AI-355/README.md)**~~ | ~~AI Play / combat~~ | **Fixed in QA.** | ~~Chased an unreachable Runt in `sig_p24/p25`.~~ Build 323 `duel_chase_cc5` returned after 12 vs 116 steps with 18 HP saved. The reachable `sig_p26` replay still killed it. |
 | ~~**[AI-356](issues/AI-356/README.md)**~~ | ~~AI Play / lab isolation~~ | **Fixed in QA.** | ~~A prior loss blocked both `duel_chase_cc3` arms.~~ Build 323 `duel_chase_cc4` entered both duels with the shared warning still present. |
+| ~~**[AI-365](issues/AI-365/README.md)**~~ | ~~AI Play / navigation~~ | **Fixed in QA.** | ~~No mapped way off the upper platform in the Imperial Subterrane; `nat_01_c` spent about 35 model turns at a wall.~~ The stairs are now a known link. Live: `nat_01_d` got down in two moves. |
+| ~~**[AI-366](issues/AI-366/README.md)**~~ | ~~AI Play / save reading~~ | **Fixed in QA.** | ~~A custom class hid the class, majors and level counters, so the level plan was `unknown`.~~ Read correctly from `nat_01_d_t00985`. |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

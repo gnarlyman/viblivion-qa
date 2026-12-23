@@ -554,3 +554,24 @@ def test_a_long_plan_reason_is_trimmed_at_a_word_and_a_stray_page_key_is_dropped
         dict(action=dict(type="plan", goals=[_goal()], page=1), why="Restate goals"), clean=True,
     )
     assert "page" not in reply["action"]
+
+
+def _campaign(*goals, source=None):
+    """Shara's campaign, just after planning."""
+    s = _session()
+    s.id, s.goal = "nat_x", {"success": {"reach_level": 5}}
+    s.saved_stats = dict(level=1, skills={}, attributes={"Endurance": 65}, faction_ranks={},
+                         attribute_skill_counts=[{"Endurance": 4}])
+    action = _plan(*goals)
+    s.progress.remember_visit(dict(action=action, result=dict(go_to=_run(s, action)), actor="model",
+                                   phase="play", seq=None), source_session=source)
+    return s
+
+
+def test_an_attribute_goal_counts_gains_this_level_not_the_attribute():
+    # Shara planned 6 more Endurance gains. Her 65 Endurance passed as "at least 6".
+    s = _campaign(_goal("Full Endurance bonus", need="Endurance", minimum=6))
+    check = s.progress.agenda._rows(s)[0]["personal_check"]
+    assert (check["observed"], check["minimum"], check["met"]) == (4, 10, False)
+    s.saved_stats["attribute_skill_counts"] = [{"Endurance": 10}]
+    assert s.progress.agenda._rows(s)[0]["personal_check"]["met"] is True

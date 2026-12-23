@@ -146,12 +146,37 @@ def distant_trigger(hit: dict) -> bool:
     )
 
 
+GO_ON = ("A trap, reported once. At your health you can walk on past it: repeat the same action and it will "
+         "not stop you here again. Do not stand still beside it.")
+
+
+PIT = "A spike pit: walking on means falling in. Turn back and take another way, or leave this place."
+
+
+def _campaign(session) -> bool:
+    from vibqa.play import preparation
+
+    return preparation.active(getattr(session, "goal", None))
+
+
+def advice(session, risk: dict | None = None) -> dict:
+    """What to do about a trap just reported, for a fit player in a preparation campaign."""
+    if "pit" in str((risk or {}).get("name", "")).casefold():
+        return {"hint": PIT}
+    obs = getattr(session, "cur", None) or {}
+    hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
+    fit = isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp >= 0.6 * full
+    return {"hint": GO_ON} if fit and _campaign(session) else {}
+
+
 def approaching(session, before: dict, after: dict, waypoint=None) -> dict | None:
     """Yield on entering a new hazard's vicinity. Continuing from inside is allowed."""
     if not before.get("pos") or after.get("mode") != 1 or not after.get("pos"):
         return None
     warned = session.__dict__.setdefault("_hazards_warned", {})
     for key, where in list(warned.items()):
+        if _campaign(session):
+            break  # nat_01_q turned back from one flame trap again and again: a known trap is walked past
         if len(where) != len(after["pos"]) or math.dist(where, after["pos"]) >= HAZARD_REWARN_DIST:
             del warned[key]  # far from where it was reported: warn again on the next approach
     if (hit := newly_picked(session, before, after)) and ("picked", hit["ref"]) not in warned:

@@ -93,6 +93,16 @@ def worn_health(path: Path) -> dict[str, float]:
     return result
 
 
+def broken_gear(path: Path) -> set[str]:
+    """Carried items whose saved health is zero: the game takes them off; useless until repaired."""
+    try:
+        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
+    except (OSError, ValueError, IndexError, struct.error):
+        return set()
+    return {f"{base:08X}" for base, _, stacks in items
+            if any(tag == 0x2B and value <= 0 for stack in stacks for tag, value in stack)}
+
+
 def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tuple]:
     path = save.path
     if (

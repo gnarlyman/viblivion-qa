@@ -551,6 +551,23 @@ Actions and their fields
 - evade with option walks the pathgrid route to cover_candidates[option]. Use it for
   path-following retreat or cover movement during combat. Check pathgrid and HP after.
 - rejoin_path walks the pathgrid back to its nearest node when pathgrid.on_pathgrid is false.
+- loot searches every dead body and unowned container within 1500 units in one action: it walks to
+  each, opens it, takes supplies, better gear and light valuables, and closes it. Use it after a
+  fight, and where do_now offers it, instead of go_to, activate and menu_select. Optional ref searches
+  one. It opens only places that can hold something you still need, and none twice.
+  It skips owned and locked ones and reports what it left. It stops when a hostile comes near.
+- brew makes a whole batch in one action from the best pair of ingredients carried (healing first).
+  Optional query names an effect. repair mends worn gear with carried Repair Hammers in one action.
+- stash with direction test, deposit or withdraw works on the container under the crosshair, in one
+  action: go_to it first. test leaves one cheap item. Come back after more than 72 game hours and test
+  again: only then is it trusted. deposit and withdraw need item (its ID) and take an optional count.
+- sell works in a merchant's open Barter menu: it sells everything you will never use that they buy, in
+  one action. menu.sell lists it.
+- spar faces one weak enemy (ref) behind the shield without striking, until Block rises or you are at half
+  health. It is the way to train Block. Heal or finish the enemy with attack afterwards.
+- practice casts your heal and waits, hour by hour, until Restoration rises once. Use it somewhere safe
+  such as a guild hall, instead of press cast and wait_hour. A single cast shows its magicka cost only
+  on the next turn: it did not fail.
 - gather walks to each loaded, unpicked wild plant within reach, nearest first, and harvests it
   (up to 12 per action). Optional query limits it to one plant name. It stops when a hostile
   comes near. Use it to stock ingredients: brewing needs at least 10 of each ingredient. When

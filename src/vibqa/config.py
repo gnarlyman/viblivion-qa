@@ -125,6 +125,9 @@ class PlayConfig:
     # Oblivion64 processes or, if larger, running sweeps' pool widths plus running play sessions.
     max_total_games: int = 12
     slot_wait_s: float = 1800.0
+    # Free space on the artifacts drive a session needs to start; each game already running keeps another
+    # 10 GB. A running session ends itself below half of this. One Kvatch run writes 4-5 GB (2026-12-22).
+    min_free_gb: float = 100.0
 
 
 def _parse_play(raw: object) -> PlayConfig:
@@ -147,6 +150,7 @@ def _parse_play(raw: object) -> PlayConfig:
         web_shim=str(raw.get("web_shim", "")),
         max_total_games=int(raw.get("max_total_games", base.max_total_games)),
         slot_wait_s=float(raw.get("slot_wait_s", base.slot_wait_s)),
+        min_free_gb=float(raw.get("min_free_gb", base.min_free_gb)),
     )
 
 

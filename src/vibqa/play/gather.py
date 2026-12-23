@@ -1,6 +1,7 @@
 """Sweep nearby wild plants in one action (AI-274).
 
-The user's rule is to stock at least 10 of each ingredient before brewing, by scouring the landscape.
+The user's rule is to stock at least 10 of each ingredient before brewing, by scouring the landscape
+(5 while practicing below Alchemy 25: `preparation.batch_size`).
 With one model turn to walk to a plant and another to activate it, DeepSeek v15bj
 (`20261218_203916_060b`) gained 6 ingredients in 84 turns. This skill walks to each loaded, unpicked,
 unowned plant nearest first, harvests it, and stops on danger or a menu.
@@ -11,10 +12,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play import belongings, skills
+from vibqa.play import belongings, preparation, skills
 from vibqa.play import protocol as P
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
+PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
 
 
@@ -125,11 +127,17 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         if walk.get("outcome") not in ("arrived", "at_target") or _key(skills._target_ref(obs)) != _key(ref):
             if walk.get("outcome") in ("hostile_near", "hp_drop", "menu_opened", "hazard_near"):
                 outcome = walk["outcome"]
+                if outcome == "hostile_near":
+                    picked.discard(_key(ref))  # return to this plant after the fight
                 break
             continue
         if obs.get("crime_warning"):
             row["skipped"] = "owned"
             continue
+        if skills._hostiles(obs, PICK_CLEAR):
+            picked.discard(_key(ref))
+            outcome = "hostile_near"  # picking holds still for three seconds: nat_01_s lost 17 health to it
+            break
         have = belongings._ingredient_counts(obs.get("possessions") or {})
         obs = session.step(P.compile_action({"type": "activate"}, session.seq), "gather_activate")
         steps += 1
@@ -172,7 +180,12 @@ def _next_ground(session: Any) -> dict | None:
     """The nearest healing-plant ground away from here, from the master file's placements."""
     ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
     rank = (((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")) or 0
-    slots = min(4, 2 + int(rank) // 25)  # include what the next rank unlocks
+    # In preparation, once Aloe is usable, walk to plants we can brew now. At 25 the next
+    # rank would send us to Fly Amanita and Lavender, whose healing effect needs Alchemy 50.
+    slots = min(4, 2 + int(rank) // 25)
+    preparing = preparation.active(getattr(session, "goal", None))
+    if preparing:
+        slots = max(2, min(4, 1 + int(rank) // 25))
     grounds = belongings._gathering_grounds(session, ingredients, "restore health", slots)
     swept = getattr(session, "__dict__", {}).get("swept_grounds") or []
     away = [
@@ -182,5 +195,9 @@ def _next_ground(session: Any) -> dict | None:
     if not away:
         return None
     best = min(away, key=lambda g: g["dist"])
+    if preparing:
+        walk = math.dist(session.cur["pos"][:2], best["pos"][:2])
+        how = ("Travel closer before gathering." if walk > GROUND_WALK_MAX else "Gather again to walk there.")
+        return {**best, "hint": f"Next ground ({best['near'] or 'wilderness'}), {round(walk)} away. {how}"}
     return {**best, "hint": f"Nothing left to pick here. The next ground is near {best['near'] or 'here'}, "
                             f"{best['dist']} away: call gather again and it walks there."}

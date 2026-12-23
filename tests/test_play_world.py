@@ -206,6 +206,38 @@ def test_loose_supply_map_offers_only_nearby_untried_accessible_placements(tmp_p
     assert vision.compact(vision.survey(s, "supplies repair"))[0]["ref"] == "0000001F"
 
 
+@pytest.mark.parametrize("query", ["repair hammer", "supplies repair"])
+@pytest.mark.parametrize("manual", [True, False])
+def test_prior_pickups_hide_only_the_mapped_item(tmp_path, query, manual):
+    # nat_01_zh m15 walked to 000C861A, which had left the world on this save in nat_01_g.
+    from vibqa.play.progress import Progress
+    from vibqa.play.supply_lists import SupplyLists
+
+    path = tmp_path / "picked.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"MISC", _rec(b"MISC", 12, _full("Repair Hammer")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL", _cell(1, "Hall", _placed(21, 13, (100, 0, 0), link=22)),
+                 _cell(2, "Basement", _placed(22, 13, (0, 0, 0), link=21),
+                       *(_placed(i, 12, (i, 0, 0)) for i in range(31, 40))))
+    )
+    s = SimpleNamespace(
+        cur=dict(cell_id="00000001", cflags=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]),
+        world=world.load(path, tmp_path), supply_lists=SupplyLists.load(path, None), saved_stats={"level": 2},
+        progress=Progress(), name_of=lambda *_: "Repair Hammer", nav=None, _stash={"searched": {}},
+    )
+    assert vision.survey(s, query)[0]["ref"] == "0000001F"
+    for fid in range(31, 39):
+        if manual:
+            s.progress.picked_loose.add((f"{fid:08X}", "0000000C"))
+        else:
+            s._stash["searched"][f"{fid:08X}"] = 1.0
+    assert [h["ref"] for h in vision.survey(s, query)] == ["00000027"]
+    s.cur.update(cell_id="00000002", nearby=[dict(ft=27, ref="1F", base="C", pos=[10, 0, 0])])
+    first = vision.survey(s, query)[0]
+    assert first["ref"] == "0000001F" and not first["static"]
+
+
 def test_city_exit_and_last_sighting_do_not_claim_that_a_character_left():
     cells = {1: world._Cell("", 42, (0, 0)), 2: world._Cell("", 0x3C, (-1, 0))}
     atlas = world.World(cells, {42: "Port", 0x3C: ""}, [

@@ -20,6 +20,7 @@ IntentKind = Literal[
     "retreat",
     "hold_range",
     "windup",
+    "in_reach",
     "recover",
     "block",
     "cast",

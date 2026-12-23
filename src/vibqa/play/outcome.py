@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import v3
+from vibqa.play import advancement, checkpoints, v3
 
 GOLD = "0000000F"
 KILL_RADIUS = 1500.0  # a foe that dies this close to the player counts as defeated in this run
@@ -66,12 +66,32 @@ def _gold(obs: dict) -> int | None:
     return n if isinstance(n, int) and n >= 0 else None
 
 
+def _skill_delta(start: dict | None, nodes: list[dict] | None) -> tuple[int, dict[str, int]]:
+    """A checkpoint covers the turns up to the quicksave. A class change can grant unearned ranks."""
+    if not start or not start.get("class_id") or not start.get("skills"):
+        return -1, {}
+    for node in reversed(nodes or ()):
+        end = node.get("advancement") or {}
+        turn = node.get("turn")
+        if type(turn) is not int or turn < 0 or not end.get("skills"):
+            continue
+        if any(start.get(k) != end.get(k) for k in ("class_id", "custom_class")):
+            break
+        return turn, {
+            name: max(0, end["skills"][name] - rank)
+            for name, rank in start["skills"].items()
+            if type(rank) is int and type(end["skills"].get(name)) is int
+        }
+    return -1, {}
+
+
 def run_outcome(
     turns: list[dict[str, Any]],
     *,
     stop_reason: str | None,
     verdict: str | None,
     start_level: int | None = None,
+    start_stats: dict | None = None,
     nodes: list[dict[str, Any]] | None = None,
     name_of: Callable[[str | None, str | None], str | None] | None = None,
     place_of: Callable[[str | None], str | None] | None = None,
@@ -89,7 +109,9 @@ def run_outcome(
 
     completed: list[str] = []
     updated: list[str] = []
-    skills: Counter = Counter()
+    saved_turn, gains = _skill_delta(start_stats, nodes)
+    skills = Counter({name: n for name, n in gains.items() if n})
+    notices: dict[str, int] = {}
     found: list[str] = []
     afflictions: list[str] = []
     seen_lines: set[tuple[int, str]] = set()
@@ -111,12 +133,21 @@ def run_outcome(
         if not isinstance(obs, dict):
             continue
         frame = obs.get("frame") if isinstance(obs.get("frame"), int) else id(obs)
+        # Track notices even inside the saved interval. A line can linger across the save.
+        # nat_01_w t663, 664, 666 were one Destruction rank, confirmed by t669.
+        sampled = type(obs.get("world_frame")) is int and obs["world_frame"] >= 0
+        if sampled:
+            for name in advancement.fresh_gains(obs, notices):
+                if name not in gains or (type(t.get("turn")) is int and t["turn"] > saved_turn):
+                    skills[name] += 1
         for line in _hud_lines(obs):
             if (frame, line) in seen_lines:
                 continue
             seen_lines.add((frame, line))
             if m := _SKILL_UP.match(line):
-                skills[m.group(1)] += 1
+                # Older logs have no world clock. Retain their per-frame fallback.
+                if not sampled and (m[1] not in gains or t.get("turn", -1) > saved_turn):
+                    skills[m[1]] += 1
             elif m := _FOUND.match(line):
                 if m.group(1) not in found:
                     found.append(m.group(1))
@@ -297,8 +328,16 @@ def summarize_session(
                 turns.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
+    start_stats = None
+    nid = res.get("from_node")
+    if isinstance(nid, str) and re.fullmatch(r"[A-Za-z0-9_.-]+_t[0-9]+", nid):
+        try:
+            parent = checkpoints.load(session_dir.parent, nid, verify=True)
+            start_stats = advancement.snapshot(Path(parent["save"]))
+        except (OSError, ValueError):
+            pass  # Archived reports can outlive their save tree.
     return run_outcome(
-        turns, stop_reason=res.get("stop_reason"), verdict=res.get("verdict"),
+        turns, start_stats=start_stats, stop_reason=res.get("stop_reason"), verdict=res.get("verdict"),
         start_level=(res.get("judge_checks") or {}).get("initial_level"), nodes=res.get("nodes"),
         name_of=name_of, place_of=place_of, label_of=label_of,
     )

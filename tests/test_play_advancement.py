@@ -58,6 +58,26 @@ def test_saved_standard_class_requires_named_tail_and_resolved_reference():
         assert advancement._class_id(tail[:-8] + struct.pack("<II", ref, 0), save) is None
 
 
+def test_a_custom_class_brings_its_majors_from_the_save():
+    save = SimpleNamespace(pc_name="A", form_ids=(0, 0x1234))
+    majors = [14, 18, 30, 32, 25, 23, 26]
+
+    def tail(skills, based_on=0, label=b"Adventurer"):
+        return (b"xx\x02A\x00" + struct.pack("<I3I7I12x", 1, 0, 5, 0, *skills)
+                + bytes([len(label)]) + label + b"\x03dds" + struct.pack("<I", based_on))
+
+    fid, made = advancement._custom_class(tail(majors), save)
+    assert fid == "00001234" and made["class"] == "Adventurer" and made["specialization"] == "Combat"
+    assert made["favored_attributes"] == ["Strength", "Endurance"]
+    assert made["major_skills"] == [advancement.SKILL_NAMES[m - 12] for m in majors]
+    assert advancement._custom_class(tail(majors, based_on=1), save)
+    assert advancement._class_id(tail(majors), save) is None
+    for bad in (tail(majors) + b"!", tail(majors[:6] + [14]), tail(majors[:6] + [40]), tail(majors)[:-1]):
+        assert advancement._custom_class(bad, save) is None
+    training = advancement.Training(classes={}, gear={}, schools={})
+    assert training.profile({"class_id": fid, "custom_class": made})["major_skills"] == made["major_skills"]
+
+
 def test_forecast_uses_the_master_and_omits_the_pre_class_placeholder(tmp_path):
     def setting(fid, name, number):
         return _rec(b"GMST", fid, _sub(b"EDID", name + b"\0") + _sub(b"DATA", struct.pack("<f", number)))
@@ -919,3 +939,12 @@ def test_continuation_reads_verified_save_bytes_even_if_metadata_claims_other_ra
     (saved / "save.ess").write_bytes(raw + b"x")
     with pytest.raises(ValueError, match="sha256"):
         _session(cfg, goal="deliver_amulet", from_node=node["node_id"])
+
+
+def test_a_gain_with_the_rest_reminder_is_another_gain():
+    line, seen = "Your Blade skill increased.", {}
+    assert advancement.fresh_gains({"world_frame": 100, "hud_since": [line]}, seen) == ["Blade"]
+    assert advancement.fresh_gains({"world_frame": 120, "hud_since": [line]}, seen) == []  # still on screen
+    rest = line + "  You should rest and meditate on what you've learned."
+    tenth = {"world_frame": 200, "hud_since": [rest]}
+    assert advancement.fresh_gains(tenth, seen) == ["Blade"]

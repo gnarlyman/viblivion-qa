@@ -178,3 +178,83 @@ def select(session: Any, query: str) -> dict:
                 return result("travel_unconfirmed", hint="Check the map or walk. No confirmation opened.")
             return result("location_clicked")
     return result("pan_limit")
+
+
+def _names(places: list, query: str) -> list[str]:
+    """The places meant: the exact name, else the visited ones with the query in their name. A town's gates
+    count as the town. They come first: nat_01_u asked for Leyawiin, got its castle at the edge of the map,
+    and the map could not be dragged that far."""
+    want = " ".join(query.casefold().split())
+    names = [n for n, _ in places]
+    if exact := next((n for n in names if n.casefold() == want), None):
+        return [exact]
+    return sorted((n for n, t in places if want in n.casefold() and _access(t) == "fast_travel"),
+                  key=lambda n: ("gate" not in n.casefold(), n))
+
+
+def travel(session: Any, query: str) -> dict:
+    """The whole trip in one action: open the map, find the place, confirm, and arrive.
+
+    nat_01_s wanted to go back to Chorrol, saw no destinations on the local map, and closed it again five
+    times until the session ended as stalled."""
+    out: dict[str, Any] = {"destination": query, "steps": 0, "frames": 0}
+
+    def step(turn: protocol.TurnFile, kind: str) -> None:
+        obs = session.step(turn, kind)
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run", 0))
+
+    def menu() -> dict:
+        return v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
+
+    def click(label: str) -> bool:
+        row = next((o for o in menu().get("options") or () if o.get("label") == label), None)
+        if row is None:
+            return False
+        part = skills.menu_select(session, row["i"])
+        out["steps"] += part["steps"]
+        out["frames"] += part["frames"]
+        return part["outcome"] == "clicked"
+
+    def leave(outcome: str, **extra: Any) -> dict:
+        if session.cur.get("mode") == 2 and menu().get("kind") == "map":
+            step(protocol.compile_action({"type": "press", "key": "tab"}, session.seq), "map_close")
+        return {**out, "outcome": outcome, **extra}
+
+    if session.cur.get("mode") == 1:
+        step(protocol.compile_action({"type": "press", "key": "map"}, session.seq), "map_open")
+    if menu().get("kind") != "map":
+        return leave("map_unavailable")
+    if _destinations(session.cur) is None:
+        click("World map tab")
+    state = _destinations(session.cur)
+    if state is None:
+        return leave("map_unavailable")
+    names = _names(state[1], query)
+    if not names:
+        known = sorted(n for n, t in state[1] if _access(t) == "fast_travel")
+        return leave("no_match", you_can_travel_to=known[:20],
+                     hint="You can fast travel only to places you have found.")
+    start = session.cur.get("cell_id")
+    for name in names[:4]:
+        chosen = select(session, name)
+        out["steps"] += chosen["steps"]
+        out["frames"] += chosen["frames"]
+        if chosen["outcome"] not in ("pan_blocked", "pan_limit"):
+            break
+    if any("cannot fast travel from this location" in str(line).casefold()
+           for line in session.cur.get("hud") or ()):
+        return leave("refused_by_game", hint="Fast travel works outdoors only. Survey \"exit\", go through "
+                                             "the door outside, then use fast_travel again.")
+    if chosen["outcome"] != "location_clicked":
+        return leave(chosen["outcome"], **({"hint": chosen["hint"]} if chosen.get("hint") else {}))
+    if not click("Yes"):
+        text = " ".join(menu().get("text") or ())
+        click("Ok")
+        return leave("refused_by_game", hint=text or "No confirmation opened.")
+    for _ in range(40):
+        obs = session.cur
+        if obs.get("mode") == 1 and not obs.get("fade_lock") and obs.get("cell_id") != start:
+            return {**out, "outcome": "travelled", "place": name}
+        step(protocol.TurnFile(session.seq, 30, False), "map_wait")
+    return {**out, "outcome": "travel_unconfirmed", "place": name}

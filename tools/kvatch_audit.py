@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from tools.duel_audit import AttackerAudit
+from vibqa.play import retention
 from vibqa.play.protocol import bearing_deg, fmt_id, parse_hex_id
 from vibqa.play.session import goal_with_archetype
 
@@ -169,7 +170,10 @@ def evaluate(folder: Path) -> dict:
                     if action["arrow"] or action["mp_spent"] > 3:
                         item["releases"].append(action)
         for event in audit.events.keys() - milestones.keys():
-            milestones[event] = dict(audit.events[event], seq=seq, frame=frame, cell=obs["cell_id"])
+            milestones[event] = dict(
+                audit.events[event], seq=seq, frame=retention.resolve_frame(folder, frame),
+                cell=obs["cell_id"],
+            )
             if event == "sigil_acquired":
                 milestones[event]["stones"] = [
                     [item["id"], item["count"]] for item in obs["possessions"]["items"]
@@ -199,9 +203,12 @@ def evaluate(folder: Path) -> dict:
         "completed": result["stop_reason"] == "complete" and outcome == "goal_met"
         and checks.get("forced_stop") is False,
     }
+    crossings = door_pulls(observations)
+    for crossing in crossings:
+        crossing["frame"] = retention.resolve_frame(folder, crossing["frame"])
     return {
         "passed_from_save": all(criteria.values()), "criteria": criteria,
-        "door_pulls": door_pulls(observations),
+        "door_pulls": crossings,
         **{k: manifest[k] for k in (
             "session_id", "goal", "from_node", "origin_assisted", "seed_save_sha256", "driver",
             "model", "decision_mode", "reasoning_effort", "senses", "prompt_sha256",

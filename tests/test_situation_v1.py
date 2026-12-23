@@ -124,6 +124,21 @@ def test_classic_defaults_unchanged() -> None:
     assert "Situation Model v1" in sit_rules
 
 
+def test_nearby_hostiles_only_wind_up_during_observed_attack() -> None:
+    # The shim uses a hex prefix, while the visible row has the normalized ID.
+    actor = dict(ref="0xFF000D78", ft=35, pos=[0.0, 33.0, 0.0], hostile=1, dead=0)
+    model = _model_obs(nearby=[
+        dict(ref="FF000D78", type="NPC_", name="Bandit", dist=33.0, hostile=True, dead=False)
+    ])
+    tracker = SituationTracker(PriorRegistry().lookup, save_lineage_id="mine")
+    for frame, act in enumerate((None, -1, 2, 3, 6, 7, 8, None), start=1):
+        raw = _raw_obs(world_frame=frame * 10, nearby=[{**actor, **({} if act is None else {"act": act})}])
+        track = tracker.update(raw, model).tracks["FF000D78"]
+        assert track.hostile and track.time_to_contact_s == 0
+        assert track.intent.value == ("windup" if act == 2 else "in_reach")
+        assert track.intent.source == ("engine" if act == 2 else "inferred")
+
+
 def test_tracker_world_frame_kinematics_and_lineage_rollback() -> None:
     tracker = SituationTracker(PriorRegistry().lookup, save_lineage_id="node_A")
     # Frame 60: wolf 400u away
@@ -1309,6 +1324,35 @@ def test_pull_and_isolate_uses_doorway_and_suppresses_indoor_escape_travel() -> 
     assert "escape_via_travel" not in opt_map
     assert opt_map["pull_and_isolate"].action == {"type": "go_to", "ref": "0001D126"}
     assert opt_map["pull_and_isolate"].progress_score >= 0.94
+
+    # AI-364 nat_01_x. Both enemies are still here after crossing out and back.
+    def crossing(cell, destination, door, rows):
+        return dict(action={"type": "activate"}, before=dict(cell_id="0x" + cell, world_frame=40),
+                    after=dict(cell_id="0x" + destination),
+                    model_obs=dict(cell=cell, target=dict(ref=door, type="DOOR"), nearby=rows))
+
+    foes = mod_2v1["nearby"][:2]
+    out = crossing("0001D0C8", "000180B3", "0001D126", foes)
+    back = crossing("000180B3", "0001D0C8", "0001C59B", foes)
+    s_2v1.player.target_ref = "0001D126"
+    mod = {**mod_2v1, "readiness": {}}
+
+    def choices(turns, obs=mod):
+        opts, _ = generate_options(s_2v1, obs, turns=turns)
+        return {o.option_id: o for o in opts}
+
+    filtered = choices([out, back])
+    assert not any(o.action.get("ref") == "0001D126" for o in filtered.values())
+    assert "activate_target" not in filtered
+    assert "followed both ways" in filtered["engage_tactical"].summary
+    assert filtered["pull_and_isolate"].action["type"] == "retreat"
+    assert not filtered["pull_and_isolate"].action["heal"]
+    other = crossing("000180B3", "0001D0C8", "0001C59B", [foes[0], dict(foes[1], ref="00000099")])
+    old = {**out, "before": dict(cell_id="0x0001D0C8", world_frame=-3000)}
+    for control in (choices([back]), choices([out, other]), choices([old, back]),
+                    choices([out, back], mod_2v1)):
+        assert control["pull_and_isolate"].action == {"type": "go_to", "ref": "0001D126"}
+    s_2v1.player.target_ref = None
 
     # When 1 foe is close (140u) and the other is far (700u), spatial isolation boosts engage_tactical
     raw_split = _raw_obs(

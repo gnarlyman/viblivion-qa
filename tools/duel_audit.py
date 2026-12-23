@@ -15,6 +15,7 @@ from pathlib import Path
 from statistics import mean
 
 from vibqa.config import load_config
+from vibqa.play import retention
 from vibqa.play.protocol import bearing_deg, fmt_id, parse_hex_id
 from vibqa.play.session import sessions_root
 from vibqa.play.store import SESSION_ID_RE
@@ -69,7 +70,9 @@ def audit(folder: Path, *, expected: int) -> dict:
                     if ref in group and "death" not in record:
                         record["hp"] = group[ref].get("hp")
                         if group[ref].get("dead") == 1:
-                            record.update(death=turn["turn"], frame=turn.get("frame"))
+                            record.update(
+                                death=turn["turn"], frame=retention.resolve_frame(folder, turn.get("frame"))
+                            )
     killed = sum("death" in entry for entry in spawned.values())
     invalid = nspawn != expected or len(spawned) != expected or stop == "error"
     status = "invalid" if invalid else "cleared" if killed == expected and stop == "done" else "incomplete"
@@ -528,7 +531,7 @@ def audit_session(folder: Path) -> dict:
                         "action": (turn.get("action") or {}).get("kind") or action,
                         "cell": after.get("cell_id"),
                         "hp": hp,
-                        "frame": turn.get("frame"),
+                        "frame": retention.resolve_frame(folder, turn.get("frame")),
                     }
                 if action == "skill_step":
                     if turn["action"].get("kind") == "probe":
@@ -537,7 +540,8 @@ def audit_session(folder: Path) -> dict:
                             "turn": turn["turn"], "cell": before.get("cell_id"),
                             "from": before.get("pos"), "to": after.get("pos"),
                             "hp": [before.get("hp"), hp], "stop": after.get("stop_reason"),
-                            "target": (after.get("target") or {}).get("ref"), "frame": turn.get("frame"),
+                            "target": (after.get("target") or {}).get("ref"),
+                            "frame": retention.resolve_frame(folder, turn.get("frame")),
                         })
                     if turn["action"].get("kind") == "escape_door":
                         door = turn
@@ -585,6 +589,8 @@ def audit_session(folder: Path) -> dict:
     # A lethal step can end the session before the outer attack record is written.
     if low := below_30(decisions, "in_progress" if not result else "incomplete"):
         low_duels.append({"attack_turn": None, "ref": None, **low})
+    for drop in cliffs.drops:
+        drop["frame"] = retention.resolve_frame(folder, drop["frame"])
     claims = [claim for attack in attacks for claim in attack["claims"]]
     return {
         "id": folder.name,

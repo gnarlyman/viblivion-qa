@@ -31,6 +31,7 @@ from vibqa.play.situation_v1.belief import (
 SIM_FPS = float(P.SHIM_FPS)
 TRACK_MISSING_TTL_FRAMES = 30 * P.SHIM_FPS  # 30s simulated time before forgetting a missing hostile
 MELEE_REACH_DEFAULT = 145.0
+ACT_ATTACK = 2  # HighProcess::sAnimAction, also used by duel.py
 OPEN_STATE_NAMES: dict[int, str] = {1: "open", 2: "opening", 3: "closed", 4: "closing"}
 RANGED_KEYWORDS = ("archer", "mage", "imp", "necromancer", "conjurer", "shaman", "spriggan", "wisp", "lich")
 # AI-352 sig_p30 t2187: Scamp FF002058 fought us for 4347 frames, the duel timed out, and the game then
@@ -462,7 +463,7 @@ class SituationTracker:
                     track.door_state = "open"
                 elif "shut" in sw or "closed" in sw:
                     track.door_state = "closed"
-            track.intent = self._infer_intent(track, sim_frame)
+            track.intent = self._infer_intent(track, sim_frame, ext.get("act"))
             track.history.append(TrackSample(sim_frame, epos, dist, hp, hostile, dead))
 
         # Mark unseen tracks; retain missing hostiles across doors/occlusion until TTL expires
@@ -484,7 +485,7 @@ class SituationTracker:
             del self.state.tracks[ref]
 
     @staticmethod
-    def _infer_intent(track: EntityTrack, sim_frame: int) -> Belief[IntentKind]:
+    def _infer_intent(track: EntityTrack, sim_frame: int, act: int | None = None) -> Belief[IntentKind]:
         if track.dead:
             return Belief("dead", 1.0, "engine", sim_frame, 600)
         if not track.hostile:
@@ -499,8 +500,12 @@ class SituationTracker:
             if track.mp is not None and track.mp < 12.0:
                 return Belief("approach", 0.80, "engine", sim_frame, 180)  # caster out of magicka
             return Belief("cast", 0.65, "inferred", sim_frame, 180)
-        if track.dist <= track.threat.reach * 1.15:
-            return Belief("windup", 0.6, "inferred", sim_frame, 120)
+        # nat_01_x m25: two enemies at 33 and 81 units, both act=-1. Proximity is a risk,
+        # but only the attack animation is evidence of a windup, and even it can miss.
+        if act == ACT_ATTACK and track.dist <= track.threat.reach * 1.15:
+            return Belief("windup", 1.0, "engine", sim_frame, 12)
+        if track.dist <= track.threat.reach:
+            return Belief("in_reach", 0.6, "inferred", sim_frame, 120)
         return Belief("hold_range", 0.55, "inferred", sim_frame, 180)
 
     @staticmethod

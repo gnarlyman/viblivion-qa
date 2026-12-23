@@ -19,6 +19,7 @@ _TEXT = {"goal": 70, "reason": 120}
 # Model decisions without any saved gain before a planning turn asks for a different place (AI-251 v9
 # cycled the same Leyawiin guilds and plants for ~150 decisions).
 RUT_DECISIONS = 120
+FULL_BONUS = 10  # skill gains in one attribute that give +5 at the next level
 RUT_RECHECK = 40  # decisions before asking again when the review kept the same first short goal
 
 
@@ -79,6 +80,18 @@ def check_planning_action(view: dict, reply: Any) -> None:
     action = reply.get("action") if isinstance(reply, dict) else None
     if not isinstance(action, dict) or action.get("type") not in ("plan", "done", "give_up"):
         raise ActionError("Planning turn. Submit plan with your ranked goals before taking another action.")
+
+
+def _leveling(session: Any) -> bool:
+    from vibqa.play import preparation
+
+    return preparation.develops(getattr(session, "goal", None) or {})
+
+
+def _level_gains(session: Any) -> dict[str, int]:
+    """Skill gains toward each attribute since the last level: the first row is the one being filled."""
+    rows = (session.saved_stats or {}).get("attribute_skill_counts")
+    return rows[0] if rows and isinstance(rows[0], dict) else {}
 
 
 def _values(session: Any, needs: set[str]) -> dict:
@@ -347,6 +360,7 @@ class Agenda:
         if (
             not (view.get("your_plan") or {}).get("same_journal_entry")
             or view.get("mode") != "game" or view.get("pending_checkpoint") or view.get("stalled")
+            or view.get("planning_turn")
         ):
             return
         from vibqa.play import opportunities
@@ -415,8 +429,12 @@ class Agenda:
                     "need": need, "minimum": goal["minimum"],
                     "source": "inventory" if need in ("gold", "healing") else "last save",
                 }
+                if need in ATTRIBUTE_NAMES and goal["minimum"] <= FULL_BONUS and _leveling(session):
+                    # Shara asked for 6 more Endurance gains, and her 65 Endurance passed as "6 or more".
+                    check.update(minimum=FULL_BONUS, source="skill gains this level, 10 give +5")
+                    values = {**values, need: _level_gains(session).get(need)}
                 if type(value := values.get(need)) is int:
-                    check.update(observed=value, met=value >= goal["minimum"])
+                    check.update(observed=value, met=value >= check["minimum"])
                 if need == "healing" and check.get("met") is False and (spell := values.get("heal_spell")):
                     # An unmet potion count kept DeepSeek chasing unreachable recipes, then browsing shop
                     # potions in v15b despite an "optional" note (AI-251). A heal spell meets the need.

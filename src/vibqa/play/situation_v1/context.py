@@ -38,10 +38,42 @@ Core rules:
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
    `wait_hour`, `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
    `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
-   `plan {"goals": [...]}`, `fast_travel {"place"}`,
+   `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.
+"""
+
+# AI-364: added for a goal that prepares a character over many hours.
+PREPARATION_PROMPT = """
+Preparing a character:
+6. `readiness` is measured from the game: what is still `missing`, how to get it, and what you can `do_now`.
+   Raise it. The `prepare_*` options are those same jobs with their time and risk. A foe comes first.
+7. Make every level count: ten gains each in Endurance, Strength and Willpower skills, before the TENTH major
+   gain fixes the level. Your majors are Blade (Strength), Heavy Armor (Endurance), Security, Speechcraft,
+   Illusion, Conjuration and Mysticism. The last five help none of the three: leave locks, persuasion and
+   those spells alone. Follow `readiness.this_level`. With all three full, finish the level by fighting and
+   sleep in the nearest legal bed, a bedroll in a cleared cave too.
+8. Everything is free if you look: search defeated enemies and unowned chests, barrels and sacks. Never take
+   or use what is owned by others (`crime_warning`), and never buy healing potions. After you join the Mages
+   and Fighters Guilds, their supplies are yours to take.
+9. Pick every plant you pass. Stock 10 or more of each ingredient (5 below Alchemy 25), then
+   brew the batch. Loot by need, not everywhere: `do_now` offers `loot` where something you need can be.
+   Sell what you will never use.
+10. `your_goals` is kept from game data: progress, what is open, and what has to wait and why. With every
+    reply, put in `goal` the ID of the goal this action serves. Pick an open one, and stay with it until it
+    moves. Follow its `how`, places included. Never work on one listed under `later`. "none" is for when no
+    goal fits.
+11. More actions: `loot` searches the bodies and containers around you that can hold what you need, and picks
+    up loose supplies. `spar {"ref"}` trains Block on a single weak enemy: do it before you kill it, while
+    Endurance needs gains. `gather` sweeps the plants. `sell` sells all you never use in an open Barter menu.
+    `brew` makes a whole batch from what you carry. `repair` mends what you wear with your hammers.
+    `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
+    `name_character {"name"}`, `listen`, `follow {"ref"}`,
+    `inspect {"yaw_deg","pitch_deg"}`. In `look` and `inspect`, positive yaw turns right and positive pitch
+    looks down. `dz` counts from your feet, not your eyes. `consult` topics: journal, jobs, opportunities,
+    attributes, alchemy, supplies, trade, curiosity, guide. `survey` finds beds, containers, plants, people
+    and places.
 """
 
 # Keys already synthesized into `situation` whose raw Classic prose/dicts are redundant.

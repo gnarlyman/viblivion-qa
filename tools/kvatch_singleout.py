@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from vibqa.config import load_config
-from vibqa.play import navgrid, singleout, world
+from vibqa.play import navgrid, retention, singleout, world
 from vibqa.play.esm_names import load_index
 from vibqa.play.session import sessions_root
 
@@ -39,7 +39,7 @@ def _trace(folder: Path) -> tuple[list[dict], dict]:
     return duels, ticks
 
 
-def _sample(s, row, tick, duel, n, watch):
+def _sample(s, row, tick, duel, n, watch, *, folder: Path):
     obs = row["before"]
     events = []
     if n == 0:
@@ -62,9 +62,10 @@ def _sample(s, row, tick, duel, n, watch):
         decision = singleout.assess(s, obs, duel["lead"], foes)
         for a in decision["foes"].values():
             a["gap"] = round(a["gap"])
-        event = dict(seq=row["seq"], turn=row["turn"], tick=n, frame=row.get("frame"),
-                     actual=tick["k"], opponent=tick["opp"], partner=active[0] if active else None,
-                     **decision)
+        event = dict(
+            seq=row["seq"], turn=row["turn"], tick=n, frame=retention.resolve_frame(folder, row.get("frame")),
+            actual=tick["k"], opponent=tick["opp"], partner=active[0] if active else None, **decision,
+        )
         for name in events:
             duel[name] = event
         for ref in new:
@@ -104,7 +105,7 @@ def replay(folder: Path, assets: dict, watch: set[int]) -> dict:
                 s.turns.clear()
             if seq in pending:
                 duel, n, tick = pending.pop(seq)
-                _sample(s, row, tick, duel, n, watch)
+                _sample(s, row, tick, duel, n, watch, folder=folder)
             if not pending:
                 break
             # Retain a bounded history of walk segments, activation targets and actor samples.

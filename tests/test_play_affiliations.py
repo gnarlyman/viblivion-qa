@@ -101,3 +101,14 @@ def test_missing_identity_keeps_known_membership_without_inventing_titles(tmp_pa
         "guilds": [{"name": "Arena", "rank": 99, "title": None},
                    {"name": "Order of the Virtuous Blood", "rank": 0, "title": None}],
     }
+
+
+def test_a_custom_class_is_shown_from_the_save(tmp_path, monkeypatch):
+    majors = ["Blade", "Conjuration", "Heavy Armor", "Illusion", "Mysticism", "Security", "Speechcraft"]
+    monkeypatch.setattr(affiliations, "_cached_catalog", lambda root: {})
+    monkeypatch.setattr(affiliations, "_identity", lambda save: (None, None, "00022843", ()))
+    sheet = affiliations.profile(tmp_path, tmp_path / "save.ess", {
+        "class_id": "00022843",
+        "custom_class": {"class": "Adventurer", "specialization": "Combat", "major_skills": majors}})
+    assert sheet["class_name"] == "Adventurer" and sheet["specialization"] == "Combat"
+    assert sheet["major_skills"] == majors

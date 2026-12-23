@@ -1625,6 +1625,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-goals { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
 .ai-goals .ai-sheet-body h4 { color: var(--accent); }
 .ai-goals ol { padding-left: 21px; margin: 0; }
+.ai-goals ul { padding-left: 0; margin: 0; list-style: none; }
 .ai-goals li { padding: 7px 0; line-height: 1.4; }
 .ai-goals li + li { border-top: 1px solid var(--border); }
 .ai-goals li::marker { font-weight: 600; color: var(--accent); }

@@ -1,0 +1,13 @@
+{
+  "id": "prepare_kvatch",
+  "requires_new_game_node": true,
+  "self_directed": true,
+  "goal_text": "Become ready for the Oblivion gate at Kvatch, starting from nothing. You are an Orc knight: sword and shield, heavy armor, and your own healing magic. `readiness` shows what is measured and missing. Ready means 176 health, Restoration 49, Blade 46, Heavy Armor 50, a full set of steel or better in good repair, 20 healing potions you brewed yourself that restore 600 health together, 10 repair hammers, 100 spare carry weight, Heal Major Wounds and a shield spell. Practice healing and brewing early. Make every level count and never sleep on a wasted one. Join the Mages Guild and the Fighters Guild, and use what they give members. Forage, loot and repair before you ever buy. No theft. Keep spares in containers that never reset, tested first. Stay alive and set your own goals with plan. Kvatch comes after you are ready.",
+  "walkthrough": "field_training.txt",
+  "private": {
+    "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
+  },
+  "success": {
+    "ready": true
+  }
+}

@@ -25,6 +25,11 @@ LimitMode = Literal["combined", "turns", "wall", "active", "unlimited"]
 def add_play_parser(sub: Any) -> None:
     play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
     psub = play.add_subparsers(dest="play_cmd", required=True)
+    usage = psub.add_parser("storage", help="Read-only session disk usage and potential frame savings")
+    usage.add_argument("--session", help="Inspect one session including exact frame references")
+    usage.add_argument("--scan-turns", action="store_true", help="Read full turn logs for savings estimates")
+    usage.add_argument("--limit", type=int, default=20, help="Largest sessions to print (default 20)")
+    usage.add_argument("--json", action="store_true", help="Full report including every session and day")
 
     inv = psub.add_parser("investigate", help="Find and test a checkpoint interaction on both engines")
     inv.add_argument("sessions", nargs="+", help="Clean New Game or earned continuation sessions to search")
@@ -306,6 +311,12 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
         from vibqa.play.v3 import reply_schema_v3
 
         schema = reply_schema_v3(clean=is_new_game_lineage(getattr(args, "goal", "")))
+        if getattr(args, "goal", "") == "prepare_kvatch":
+            # Goals are kept from game data. Each decision names the one it serves.
+            from vibqa.play import tracker
+
+            schema["properties"]["goal"] = {"type": "string", "enum": list(tracker.IDS)}
+            schema["properties"]["action"]["properties"]["type"]["enum"].remove("plan")
     else:
         schema = reply_schema(senses)
 
@@ -634,6 +645,11 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
 
 def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
+    if cmd == "storage":
+        from vibqa.play.retention import storage_cli
+        from vibqa.play.session import sessions_root
+
+        return storage_cli(sessions_root(cfg), args)
     if cmd == "start":
         return _start(cfg, args)
     if cmd == "investigate":

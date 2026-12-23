@@ -1,0 +1,383 @@
+"""AI-364: goals come from game data, and the first one shown is the one being worked on."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import market, readiness, tracker
+
+
+def _need(have, target, met=False, **extra):
+    return dict(have=have, target=target, met=met, share=0.0, **extra)
+
+
+def _session(monkeypatch, *, endurance=4, willpower=10, restoration=15, alchemy=12, hammers=0, used=3):
+    needs = {"health": _need(130, 176), "skills": _need({}, {}), "condition": _need(60, 85),
+             "gear": _need(1, 7, missing={"head": "empty"}),
+             "potions": _need({"count": 0, "health": 0}, {"count": 20, "health": 600}),
+             "hammers": _need(hammers, 10), "weight": _need(73, 100), "heal_spell": _need(8, 25),
+             "shield_spell": _need(False, True)}
+    report = {"ready": False, "score": 30, "needs": needs}
+    monkeypatch.setattr(readiness, "report", lambda session, obs: report)
+    monkeypatch.setattr(market, "pile", lambda session: None)
+    names = ("Strength", "Intelligence", "Willpower", "Agility", "Speed", "Endurance", "Personality", "Luck")
+    row = {**dict.fromkeys(names, 0), "Endurance": endurance, "Willpower": willpower, "Speed": 10}
+    return SimpleNamespace(id="nat_x", cur={}, saved_stats={
+        "skills": {"Restoration": restoration, "Alchemy": alchemy, "Blade": 32, "Heavy Armor": 41},
+        "attributes": dict.fromkeys(names, 50), "skill_advance_count": used, "ready_to_level_up": used >= 10,
+        "attribute_skill_counts": [row]})
+
+
+def _state(s):
+    return {r["id"]: r["state"] for r in tracker.build(s, {})}
+
+
+def test_goals_follow_the_game_and_say_what_has_to_wait(monkeypatch):
+    s = _session(monkeypatch)
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert rows["endurance"]["have"] == 4 and rows["endurance"]["target"] == 10  # gains, not the attribute
+    state = _state(s)
+    assert state["endurance"] == state["strength"] == state["hammers"] == state["alchemy"] == "open"
+    assert state["restoration"] == "later" and "next level" in rows["restoration"]["why"]
+    assert state["potions"] == state["heal_spell"] == "later" and state["willpower"] == "done"
+    assert state["blade"] == state["heavy_armor"] == "open"  # major gains left to spend on the targets
+    assert "finish_level" not in state
+
+
+def test_one_major_gain_before_the_end_the_missing_gains_come_first(monkeypatch):
+    s = _session(monkeypatch, endurance=8, used=9)
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert rows["blade"]["state"] == "later" and "minor gains come first" in rows["blade"]["why"]
+
+
+def test_a_full_level_is_finished_and_slept_on_before_anything_else(monkeypatch):
+    s = _session(monkeypatch, endurance=10)
+    s.saved_stats["attribute_skill_counts"][0]["Strength"] = 10
+    assert [r["id"] for r in tracker.build(s, {})][0] == "finish_level"
+    s.saved_stats.update(ready_to_level_up=True, skill_advance_count=10)
+    first = tracker.build(s, {})[0]
+    assert first["id"] == "level_up" and "Endurance +5" in first["how"] and "bedroll" in first["how"]
+
+
+@pytest.mark.parametrize("action,named,counted", [
+    ("loot", "restoration", "hammers"),  # what the user saw: healing practice named, looting done
+    ("loot", "armor", "armor"), ("brew", "endurance", "alchemy"), ("practice", "hammers", "willpower"),
+    ("travel", "hammers", "hammers"), ("travel", None, "none"), ("attack", "endurance", "endurance"),
+])
+def test_the_goal_shown_is_the_one_the_action_serves(monkeypatch, action, named, counted):
+    s = _session(monkeypatch)
+    assert tracker.serve(s, {"type": action}, named) == counted
+
+
+def test_the_goal_being_worked_on_comes_first(monkeypatch):
+    s = _session(monkeypatch)
+    tracker.serve(s, {"type": "loot"}, "hammers")
+    tracker.serve(s, {"type": "look"}, None)  # a look round goes on with it
+    view = tracker.view(s, {})
+    assert view["working_on"]["id"] == "hammers" and view["working_on"]["progress"] == "0/10"
+    assert "hammers" not in [r["id"] for r in view["open"]]
+    assert tracker.status(s, 7)["goals"][0]["horizon"] == "now"
+
+
+def test_recording_and_presenting_the_same_observation_spend_one_decision(monkeypatch):
+    s = _session(monkeypatch)
+    # nat_01_k_t03821 -> nat_01_m_t01648: 11 decisions, including 9 for hammers.
+    s._stash = {"goals": {"count": 324, "spent": {"hammers": {"n": 9, "value": 0}}, "rest": {}}}
+    for goal in ["hammers"] * 8 + ["alchemy", "armor", "hammers"]:
+        tracker.view(s, {})  # next driver prompt
+        tracker.serve(s, {"type": "travel"}, goal)
+        view = tracker.view(s, {})  # model_obs_after
+    book = tracker.memory(s)
+    assert book["count"] == 335
+    assert book["spent"]["hammers"]["n"] == 18
+    assert "hammers" not in view["later"]
+
+
+def test_going_back_and_forth_between_two_goals_does_not_hide_that_neither_moves(monkeypatch):
+    # nat_01_i: one shop and one cellar in turn, for 60 decisions.
+    s = _session(monkeypatch)
+    for n in range(2 * tracker.STALLED + 9):
+        tracker.serve(s, {"type": "travel"}, "hammers" if n // 5 % 2 else "alchemy")
+        view = tracker.view(s, {})
+    assert "without progress" in view["later"]["hammers"] and "without progress" in view["later"]["alchemy"]
+    assert "endurance" in [r["id"] for r in view["open"]]
+    s.saved_stats["attribute_skill_counts"][0]["Endurance"] = 5  # nothing was spent on it, so no news
+    assert "hammers" in tracker.view(s, {})["later"]
+    s.saved_stats["skills"]["Alchemy"] = 14  # a step forward opens the others again
+    assert "hammers" in [r["id"] for r in tracker.view(s, {})["open"]]
+
+
+def test_a_level_that_is_earned_asks_for_a_bed(monkeypatch):
+    assert _state(_session(monkeypatch, used=10))["level_up"] == "open"
+
+
+def test_pending_spar_updates_the_tracker_without_changing_the_save(monkeypatch):
+    s = _session(monkeypatch, endurance=9)
+    s._unsaved_gains = ["Block"]
+    assert _state(s)["endurance"] == "done"
+    assert s.saved_stats["attribute_skill_counts"][0]["Endurance"] == 9
+    s._unsaved_gains = []
+    assert _state(s)["endurance"] == "open"
+
+
+def test_storage_reentry_keeps_the_test_open_until_the_probe_is_seen(monkeypatch):
+    s = _session(monkeypatch)
+    box = dict(state="testing", hours_away=72, due=False)
+    stash = {"containers": {"00024B4B": box}}
+    assert "storage" in tracker.view(s, {}, stash)["later"]
+    box["due"] = True
+    assert "storage" in {row["id"] for row in tracker.view(s, {}, stash)["open"]}
+    del box["hours_away"]  # re-entry into the tower stops the absence clock
+    rows = {row["id"]: row for row in tracker.view(s, {}, stash)["open"]}
+    assert "00024B4B" in rows["storage"]["how"]
+    box["state"] = "trusted"
+    assert "storage" in tracker.view(s, {}, stash)["done"]
+
+
+def _gear():
+    from vibqa.play import apparel
+
+    return apparel.Catalog(
+        {"00000A01": apparel.Piece("Rough Leather Shield", 1 << 13, 5, 5.0, False, False),
+         "00000A02": apparel.Piece("Fur Shield", 1 << 13, 5, 4.0, False, False),
+         "00000A03": apparel.Piece("Rough Leather Boots", 1 << 5, 2, 2.0, False, False)},
+        {"00000B01": apparel.Weapon("Steel Shortsword", "Blade", False, 10, 1.0, 100, 12, False),
+         "00000B02": apparel.Weapon("Silver Shortsword", "Blade", False, 12, 1.0, 100, 12, False)})
+
+
+def _hammers(monkeypatch, broken, *, gold=242, held=0, carried=(), lairs=0):
+    s = _session(monkeypatch, hammers=held)
+    s.apparel, s.broken_items = _gear(), set(broken)
+    names = {f: x.name for f, x in (*s.apparel.by_id.items(), *s.apparel.weapons.items())}
+    s.name_of = lambda ref, base: names.get(base)
+    monkeypatch.setattr(tracker, "lair", lambda session: {
+        "place": "Broken Promises Cave", "distance": 20000, "foes": {"Bandit": 9}, "survey": "path"})
+    tracker.memory(s)["lairs"] = {str(n): 0.0 for n in range(lairs)}
+    items = [dict(id="0000000F", ft=27, count=gold)]
+    items += [dict(id=f, ft=20, count=1) for f in (*broken, *carried)]
+    rows = tracker.build(s, {"possessions": {"items_complete": True, "items": items}})
+    return "last resort" in next(r["how"] for r in rows if r["id"] == "hammers")
+
+
+@pytest.mark.parametrize("broken,extra,buy", [
+    (["00000A01"], dict(lairs=2), True),  # the only shield, two lairs searched for nothing
+    (["00000A01"], dict(lairs=0), False),  # bandits close by come first
+    (["00000A01"], dict(lairs=2, carried=["00000A02"]), False),  # replaced already (nat_01_r)
+    (["00000A03"], dict(lairs=2), False),  # light boots
+    (["00000B01"], dict(lairs=2), True), (["00000B01"], dict(lairs=2, carried=["00000B02"]), False),
+    (["00000A01"], dict(lairs=2, gold=10), False), (["00000A01"], dict(lairs=2, held=2), False)])
+def test_hammers_are_bought_only_for_gear_that_is_really_missed(monkeypatch, broken, extra, buy):
+    assert _hammers(monkeypatch, broken, **extra) is buy
+
+
+def test_free_gear_in_a_town_comes_before_a_fight_for_it(monkeypatch):
+    from vibqa.play import free_gear
+
+    s = _session(monkeypatch)
+    assert tracker.build(s, {})[0]["id"] != "armor"
+    row = {"place": "2nd Floor", "city": "Leyawiin", "guild": True, "things": ["Steel Cuirass"]}
+    monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [row])
+    first = tracker.build(s, {})[0]
+    assert first["id"] == "armor" and 'fast_travel "Leyawiin"' in first["how"]
+    monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [{**row, "city": None}])
+    assert tracker.build(s, {})[0]["id"] != "armor"  # a ruin is a fight as well
+    only = {**row, "things": ["2 Repair Hammer"]}
+    monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [only])
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert next(iter(rows)) == "hammers" and "Leyawiin" not in rows["armor"]["how"]
+
+
+def test_a_stored_practice_weapon_is_named_when_it_beats_the_one_carried():
+    from vibqa.play import apparel
+
+    def arm(name, skill, damage):
+        return apparel.Weapon(name, skill, False, damage, 1.0, 150, 20, False)
+
+    gear = apparel.Catalog({}, {"000000B1": arm("Iron Mace", "Blunt", 10),
+                                "000000B2": arm("Longsword", "Blade", 13),
+                                "000000B3": arm("Rusty Iron Dagger", "Blade", 3)})
+    box = {"00024B4B": {"state": "trusted", "place": "Tower", "items": {"000000B1": {}, "000000B3": {}}}}
+    s = SimpleNamespace(apparel=gear, _stash={"containers": box})
+    sword = [{"id": "000000B2"}]
+    assert "no Blunt weapon" in (got := tracker._practice_arm(s, sword, {"weapon": "Blunt"})) and (
+        "Iron Mace is in your storage 00024B4B (Tower)" in got)
+    assert "Rusty Iron Dagger" in tracker._practice_arm(s, sword, {"weapon": "Blade"})
+    both = [*sword, {"id": "000000B3"}]
+    assert "drawn by itself" in tracker._practice_arm(s, both, {"weapon": "Blade"})
+
+
+def test_carry_weight_waits_when_all_of_the_load_is_in_use(monkeypatch):
+    s = _session(monkeypatch)
+    monkeypatch.setattr(market, "spare", lambda session: [(3.0, "Club")])
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert rows["weight"]["state"] == "later" and "Strength" in rows["weight"]["why"]
+    monkeypatch.setattr(market, "spare", lambda session: [(35.0, "Iron Cuirass"), (3.0, "Club")])
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert rows["weight"]["state"] == "open" and "Iron Cuirass (35)" in rows["weight"]["how"]
+
+
+def test_one_trip_fetches_the_club_and_the_dagger(monkeypatch):
+    from vibqa.play import apparel
+
+    def arm(name, skill, damage):
+        return apparel.Weapon(name, skill, False, damage, 1.0, 150, 20, False)
+
+    s = _session(monkeypatch, endurance=10, used=7)
+    s.saved_stats["attribute_skill_counts"][0]["Strength"] = 7
+    s.apparel = apparel.Catalog({}, {
+        "000000B1": arm("Club", "Blunt", 4), "000000B2": arm("Dagger", "Blade", 3),
+        "000000B3": arm("Iron Mace", "Blunt", 10), "000000B4": arm("Longsword", "Blade", 13)})
+    s._stash = {"containers": {"00024B4B": {"state": "trusted", "place": "Tower", "items": {
+        "000000B1": {}, "000000B2": {}}}}}
+    s.name_of = lambda ref, base: None
+    pack = {"possessions": {"items": [{"id": "000000B3"}, {"id": "000000B4"}]}}
+    first = tracker.build(s, pack)[0]
+    assert first["id"] == "practice_weapon"
+    assert "Club is in" in first["how"] and "Dagger is in" in first["how"]
+
+
+@pytest.mark.parametrize("used,gains,skill", [(7, 7, "Blunt"), (7, 8, "Blade"), (9, 9, "Blunt")])
+def test_strength_training_matches_the_next_weapon(monkeypatch, used, gains, skill):
+    # nat_01_y m36. Seven gains, three majors left, one reserved. Both cards must say Blunt first.
+    from vibqa.play import leveling, preparation
+
+    s = _session(monkeypatch, endurance=10, used=used)
+    s.saved_stats["attribute_skill_counts"][0]["Strength"] = gains
+    card = preparation._level_card(leveling.plan(s.saved_stats))
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert card["weapon"] == skill
+    assert skill in card["train"]["Strength"]
+    assert rows["strength"]["how"].startswith(card["train"]["Strength"])
+    if skill == "Blunt":
+        assert "sword" not in rows["strength"]["how"]
+        assert "Blunt first" in rows["blade"]["how"]
+
+
+@pytest.mark.parametrize("strength,expected,points,done", [
+    (7, 8, 4, "open"), (8, 8, 4, "done"), (10, 10, 5, "done"),
+])
+def test_overdue_cards_show_the_bonus_being_earned(monkeypatch, strength, expected, points, done):
+    # nat_01_za_t02484. Endurance and Willpower have already earned +5.
+    s = _session(monkeypatch, endurance=20, willpower=14, used=7)
+    s.saved_stats["attribute_skill_counts"][0]["Strength"] = strength
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    card = rows["strength"]
+    assert (card["target"], card["state"], card["goal"]) == (expected, done, f"Strength +{points} this level")
+    for name in ("endurance", "willpower"):
+        assert rows[name]["target"] == 10 and "+5" in rows[name]["goal"]
+
+
+@pytest.mark.parametrize("cast,expected", [(True, 3), (False, 2)])
+def test_starlight_and_blade_do_not_spend_the_same_major_gains(monkeypatch, cast, expected):
+    # One Blade rank after nat_01_za_t02484. Use the last two gains for Illusion or combat.
+    s = _session(monkeypatch, endurance=20, willpower=14, used=8)
+    s.saved_stats["attribute_skill_counts"][0]["Strength"] = 8
+    s.saved_stats["skills"].update({"Blade": 34, "Heavy Armor": 44})
+    spell = ("Starlight", "Illusion") if cast else None
+    monkeypatch.setattr(tracker.leveling, "finisher",
+                        lambda session, attribute=None: None if attribute else spell)
+    rows = {r["id"]: r for r in tracker.build(s, {})}
+    assert f"On course for level {expected}." in rows["blade"]["how"]
+    assert s.saved_stats["skill_advance_count"] == 8
+
+
+def test_a_guild_member_sleeps_in_the_hall(monkeypatch):
+    s = _session(monkeypatch, endurance=10, used=10)
+    assert "cleared cave" in tracker.build(s, {})[0]["how"]
+    s.saved_stats["faction_ranks"] = {"0002228F": 0}
+    how = tracker.build(s, {})[0]["how"]
+    assert "In a guild hall, survey bed here" in how and "Choose Endurance" in how
+
+
+@pytest.mark.parametrize("gold,rank,first", [(532, 29, True), (532, 20, False), (300, 29, False)])
+def test_a_better_heal_comes_before_one_more_hammer(monkeypatch, gold, rank, first):
+    s = _session(monkeypatch, restoration=rank)
+    pack = {"possessions": {"items": [{"id": "0000000F", "count": gold}], "items_complete": True}}
+    top = tracker.build(s, pack)[0]
+    assert (top["id"] == "heal_spell") is first
+    if first:
+        assert "Cheydinhal" in top["how"] and "532" in top["how"]
+
+
+@pytest.mark.parametrize("hammers,worst,strong,state", [
+    (4, 60, False, "later"), (2, 60, False, "open"), (0, 95, False, "later"), (0, None, False, "later"),
+    (4, 95, True, "open")])
+def test_hammers_wait_until_gear_needs_them_or_levels_are_done(monkeypatch, hammers, worst, strong, state):
+    s = _session(monkeypatch, hammers=hammers)
+    needs = readiness.report(s, {})["needs"]
+    needs["health"]["met"], needs["condition"]["have"] = strong, worst
+    assert _state(s)["hammers"] == state
+
+
+@pytest.mark.parametrize("case", [
+    "deep", "no_history", "near", "survey", "target", "blocked", "missing", "unsafe", "outside",
+])
+def test_the_way_out_is_a_live_door_toward_the_exterior(monkeypatch, case):
+    from vibqa.play import vision, world
+
+    # Deep room -> entrance hall -> outside. The hall also has a much closer door back inside.
+    pos, far = (0, 0, 0), (3153, 0, 0)
+    atlas = world.World(
+        {1: world._Cell("Deep", None, None), 2: world._Cell("Hall", None, None),
+         3: world._Cell("Out", 60, None)}, {}, [
+            world._Record(10, 1, "DOOR", "Front", pos, 11, (*pos, 0)),
+            world._Record(11, 2, "DOOR", "Back", pos, 10, (*pos, 0)),
+            world._Record(12, 2, "DOOR", "Exit", far, 13, (*far, 0)),
+            world._Record(13, 3, "DOOR", "Entrance", pos, 12, (*pos, 0)),
+        ])
+    deep = case in {"deep", "no_history"}
+    here = 1 if deep else 3 if case == "outside" else 2
+    s = _session(monkeypatch)
+    s.world = atlas
+    s.area_history = [f"{c:08X}" for c in ([3, 2, 1] if deep else [1, 2])] if case != "no_history" else []
+    s.name_of = lambda ref, base: "Door"
+    s.cur = dict(cell_id=str(here), cflags=int(here != 3), mode=1, pos=pos, nearby=[
+        dict(ref=f"{d.ref:08X}", ft=24, pos=d.pos) for d in atlas._by_ref.values()
+        if d.cell == here and (case != "missing" or d.ref != 12)])
+    if case in {"blocked", "target"}:
+        s.cur.update(target=dict(ref="0x0000000C", form_type=24), crime_warning=case == "blocked")
+    if case in {"survey", "unsafe"}:
+        s.survey_query = "exits"
+        s.survey = vision.survey(s, "exits")
+        next(h for h in s.survey if h["ref"] == "0000000C")["can_approach"] = case == "survey"
+    monkeypatch.setattr(tracker, "build", lambda *args: [
+        dict(id="hammers", goal="Hammers", state="open", target=None, have=0, how='fast_travel "Chorrol"')])
+    hint = tracker.view(s, s.cur).get("way_out")
+    if case in {"outside", "missing", "unsafe", "blocked"}:
+        assert hint is None
+    elif case == "target":
+        assert "activate" in hint and "0000000C" in hint and "survey" not in hint
+    elif case == "survey":
+        assert "option 0" in hint and "0000000C" in hint
+    else:
+        assert 'survey "exits"' in hint
+        assert ("0000000A" if deep else "0000000C") in hint
+
+
+@pytest.mark.parametrize("gold,missing,first", [
+    (179, "shield", True), (40, "shield", False), (179, "head", False)])
+def test_a_better_shield_is_bought_before_the_next_fight(monkeypatch, gold, missing, first):
+    from vibqa.play import chores
+
+    s = _session(monkeypatch)
+    monkeypatch.setattr(chores, "shield_ready", lambda session: False)
+    readiness.report(s, {})["needs"]["gear"]["missing"] = {missing: "Fur Shield"}
+    pack = {"possessions": {"items": [{"id": "0000000F", "count": gold}], "items_complete": True}}
+    rows = tracker.build(s, pack)
+    top = rows[0]
+    assert (top["id"] == "armor" and "shield" in top["goal"]) is first
+    assert not first or next(r for r in rows if r["id"] == "hammers")["state"] == "later"
+    assert not first or "Rasheda" in top["how"]
+
+
+@pytest.mark.parametrize("level,whole,buy", [(2, True, False), (2, False, True), (3, True, True)])
+def test_steel_shields_are_for_sale_from_level_three(monkeypatch, level, whole, buy):
+    from vibqa.play import chores, preparation
+
+    s = _session(monkeypatch)
+    s.saved_stats["level"] = level
+    monkeypatch.setattr(chores, "shield_ready", lambda session: whole)
+    needs = {"gear": {"missing": {"shield": "Fur Shield"}}}
+    assert preparation.wants_shield(s, needs, 200) is buy
+    needs["gear"]["missing"]["shield"] = "Iron Shield"
+    assert preparation.wants_shield(s, needs, 200) is (not whole)

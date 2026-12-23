@@ -488,6 +488,18 @@ HEAL_PER = 7.0  # Heal Minor Wounds: +5 to +10 a cast
 DRINK = os.environ.get("VIBQA_DUEL_DRINK", "1") == "1"
 DRINK_GAP = 900  # frames: one potion's effect runs about 13 s
 DRINK_FATIGUE = 0.35  # of the highest fatigue seen
+# DRINK_HEALTH (AI-364): healing potions as a last resort. They are brewed from scarce plants, so magic does
+# the ordinary healing (the user: "when you're nearly dead or predicted to die"). Drink only
+#   nearly dead: below DRINK_NEAR_DEATH of our health, or
+#   predicted to die: finish_margin, which already counts the heals magicka still buys, is below zero and we
+#   are under DRINK_AT_RISK. A forecast alone, at good health, is too early to be sure of.
+# and only as many as that takes, up to DRINK_MAX at once (iMagicMaxPotions*: four). Home-brewed ones restore
+# over seconds, so what is still coming counts. VIBQA_DUEL_DRINK_HEALTH=1 on.
+DRINK_HEALTH = os.environ.get("VIBQA_DUEL_DRINK_HEALTH") == "1"
+DRINK_NEAR_DEATH = 0.2
+DRINK_AT_RISK = 0.4
+DRINK_CLEAR = 0.35  # nearly dead: enough once this much is in hand or on its way
+DRINK_MAX = 4
 POTION_MP = 39.0  # magicka a carried Restore Magicka potion is counted as, for the projection
 # Meet a wind-up with our own power attack instead of the shield (it cannot block while it swings).
 TRADE = os.environ.get("VIBQA_DUEL_TRADE", "0") == "1"
@@ -641,6 +653,7 @@ def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
 # to z 2463, 123.7 -> 67.2 and later 23.3 HP, with the Sigil key in hand. Only close_in and the chase
 # checked the shaft. VIBQA_DUEL_SHAFT_GUARD=1 on.
 SHAFT_GUARD = os.environ.get("VIBQA_DUEL_SHAFT_GUARD") == "1"
+BLOCKED_FRAMES, BLOCKED_NEAR = 360, 160.0  # six seconds of standing face to face out of sight
 SHAFT_PROBE = 160.0  # a power attack's lunge plus a tick of running
 
 
@@ -667,6 +680,12 @@ def _shaft_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset
 RIM_GUARD = os.environ.get("VIBQA_DUEL_RIM_GUARD") == "1"
 RIM_R = 820.0
 RIM_Z = (4150.0, 4400.0)
+# The storey above, sig_c84 log turn 9385: a power attack held forward from radius 671, and we slid off the
+# outside to a bare ledge 300 below. That ring is flat out to radius 840-900 (positions of 22 runs), except
+# over this arc: there it is a narrow bridge, stood on out to 740, and a slope past 760.
+BRIDGE_R = 740.0
+BRIDGE_Z = (5120.0, 5400.0)
+BRIDGE_ARC = (40.0, 110.0)  # degrees from +x
 
 
 def _rim_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[str]:
@@ -674,7 +693,11 @@ def _rim_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[s
     if len(ppos) < 3 or P.parse_hex_id(obs.get("cell_id")) != 0x1D0C8:
         return frozenset()
     x, y, z = float(ppos[0]), float(ppos[1]), float(ppos[2])
-    if not RIM_Z[0] <= z <= RIM_Z[1]:
+    if RIM_Z[0] <= z <= RIM_Z[1]:
+        rim = RIM_R
+    elif BRIDGE_Z[0] <= z <= BRIDGE_Z[1] and BRIDGE_ARC[0] <= math.degrees(math.atan2(y, x)) <= BRIDGE_ARC[1]:
+        rim = BRIDGE_R
+    else:
         return frozenset()
     here = math.hypot(x, y)
     r = math.radians(yaw)
@@ -683,15 +706,35 @@ def _rim_keys(obs: dict[str, Any], ppos: list[float], yaw: float) -> frozenset[s
     out = set()
     for key, (ux, uy) in dirs.items():
         there = math.hypot(x + ux * SHAFT_PROBE, y + uy * SHAFT_PROBE)
-        if there > RIM_R and there > here:  # outward past the rim; a step back in is always allowed
+        if there > rim and there > here:  # outward past the rim; a step back in is always allowed
             out.add(key)
     return frozenset(out)
+
+
+def fight_heal(spells: Any, magic: Any, selected: str | None) -> tuple[str | None, str | None]:
+    """(ID, name) of the self heal for a fight: the smallest on purpose, not whichever is listed first.
+
+    Heal Major Wounds takes 64 of Shara's 80 magicka for 25 health (nat_01_zd). That is less for each point
+    than Heal Minor Wounds, and then nothing is left."""
+    from vibqa.play import care
+
+    best = None
+    for item in spells or ():
+        sid = _spell_id(item.get("id"))
+        spell = magic.describe(sid) if sid and magic else {}
+        if spell.get("kind") == "spell" and spell.get("name") and care.restores_health(spell.get("effects")):
+            key = max(e.get("magnitude") or 0 for e in spell["effects"]), sid != selected
+            if best is None or key < best[0]:
+                best = key, sid, spell["name"]
+    return best[1:] if best else (None, None)
 
 
 def _power_floor(session: Any, fat: float) -> float:
     """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of the highest fatigue seen."""
     peak = max(float(getattr(session, "_fatigue_peak", 0.0) or 0.0), float(fat))
     session._fatigue_peak = peak
+    if getattr(session, "_practice_fight", False):
+        return math.inf  # it does the work of four blows and trains like one
     return max(POWER_FATIGUE, FATIGUE_SHARE * peak)
 
 
@@ -1291,6 +1334,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     counts: dict[str, int] = {}  # steps and frames spent in the Magic menu (paused) selecting spells
     mend_why = "off"
     mend_name: str | None = None
+    blocked_scene: tuple | None = None
+    blocked_from = 0
     zap: dict[str, Any] | None = None  # the strongest learned touch damage spell (Cold Touch: 15)
     zap_cost = 15.0
     zap_t = -10**9
@@ -1301,6 +1346,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     potions = _potions(session, obs) if DRINK else {}
     drink_t: dict[str, int] = {}
     drinks: list[str] = []
+    from vibqa.play import combat_magic
+
+    health_potions = len(combat_magic.healing_potions(session, obs)) if DRINK_HEALTH else 0
+    healing: list[tuple[float, float]] = []  # (frame it ends, health per frame) of each potion at work
+    drunk_health = 0.0
     margin: float | None = None
     star: dict[str, Any] | None = None  # the learned Absorb Fatigue power, while it is unspent
     star_cast: list[dict[str, Any]] = []
@@ -1308,21 +1358,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     if MEND or ZAP or LAST_HIT:
         try:
-            from vibqa.play import care, combat_magic
 
             sel = _spell_id((obs.get("possessions") or {}).get("selected_spell"))
             magic = getattr(session, "magic", None)
             # retreat_spells() answers only when hurt; the duel starts at any health. The Magic menu pauses
             # the game, so a heal need not be the selected spell: it is selected when it is needed.
+            if MEND:
+                mend_spell, mend_name = fight_heal((obs.get("possessions") or {}).get("spells"), magic, sel)
             for item in (obs.get("possessions") or {}).get("spells") or []:
                 sid = _spell_id(item.get("id"))
                 spell = magic.describe(sid) if sid and magic else {}
                 if spell.get("kind") not in ("spell", "power") or not spell.get("name"):
                     continue
                 is_spell = spell.get("kind") == "spell"
-                if (MEND and is_spell and care.restores_health(spell.get("effects"))
-                        and (mend_spell is None or sid == sel)):
-                    mend_spell, mend_name = sid, spell["name"]
                 if STAR and spell.get("kind") == "power" and any(
                     e.get("effect") == "Absorb Fatigue" for e in spell.get("effects") or ()
                 ):
@@ -1338,6 +1386,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             mend_why = f"error: {exc!r}"[:120]
         else:
             mend_why = "ok" if mend_spell else "no heal spell"
+    if getattr(session, "_practice_fight", False):
+        zap = bolt = None  # each blow of the weapon is wanted (chores.practice_fight)
     spells0 = (mend_spell, zap, bolt, star)  # see SILENCE
     silenced_ticks = 0
 
@@ -1346,6 +1396,29 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if base not in memory:
             memory[base] = seeded_reach(base) if LEDGER_SEED else Reach()
         return memory[base]
+
+    def book_strike() -> None:
+        nonlocal strike
+        if strike is not None:
+            strike["reach"].book(strike["cls"], strike["dealt"], strike["lost"])
+            booked.append([strike["cls"], round(strike["dealt"], 1), round(strike["lost"], 1)])
+            strike = None
+
+    def note_death(r: str, dead: dict[str, Any]) -> None:
+        """A corpse can lack HP. Only add what was left after earlier damage (nat_01_zf t3831)."""
+        nonlocal dealt_total
+        if prev is None or r not in prev["alive"]:
+            return
+        released = (swing_ref == r and swing_hp is not None and prev["our_act"] == ACT_ATTACK
+                    and _body_act(obs) == ACT_FOLLOW)
+        if strike is not None and strike["ref"] == r:
+            strike["dealt"] += max(0.0, strike["fhp"] or 0.0)
+        elif not released:
+            return  # e.g. a summon expiring while chased
+        remaining = max(0.0, foe_hp_seen.pop(r, 0.0))
+        dealt_total += remaining
+        if remaining and released:
+            reach_of(dead).landed(prev["dist"][r])
 
     if (obs.get("body") or {}).get("weapon_out") != 1:
         dik = P.KEY_DIK["ready"]
@@ -1406,6 +1479,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["bolts"] = bolts
         if drinks:
             out["drank"] = drinks
+        if drunk_health:
+            out["drank_health"] = round(drunk_health)
         if star_cast:
             out["star"] = star_cast
         hp_now = obs.get("hp")
@@ -1480,15 +1555,37 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if e is None:
             return done("lost")
         if e.get("dead") == 1:
+            killed = P.fmt_id(want)
+            note_death(killed, e)
+            if prev is not None:
+                before_hp, after_hp = _hp(prev), _hp(obs)
+                lost = max(0.0, before_hp - after_hp) if None not in (before_hp, after_hp) else 0.0
+                if lost > 0.5:
+                    lost_total += lost
+                if strike is not None and strike["ref"] == killed:
+                    strike["lost"] += lost
+                    book_strike()
             return done("killed")
         ppos = obs.get("pos")
         if not ppos:
             return done("invalid_sample")
+        # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
+        # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
+        scene = (*(round(v / 8) for v in ppos), *(round(v / 8) for v in e.get("pos") or ()), e.get("hp"),
+                 obs.get("hp"))
+        apart = math.dist(ppos, e["pos"]) if e.get("pos") else math.inf
+        if e.get("los") != 0 or apart > BLOCKED_NEAR or scene != blocked_scene:
+            blocked_scene, blocked_from = scene, frames
+        elif frames - blocked_from > BLOCKED_FRAMES:
+            return done("blocked_view")
         # Time out only when the fight has stalled: a foe losing health is progress (sig_p5: the 45 s limit
         # handed back a fight with both Caitiffs at a third of their health, and the run fled to its death).
         if frames >= MAX_FRAMES and (frames - progress_t > STALL_FRAMES or frames >= 4 * MAX_FRAMES):
             return done("timeout")
         hp = obs.get("hp")
+        stop = getattr(session, "_practice_over", None)
+        if stop is not None and (why := stop(obs)):
+            return done("practice_over", why=why)  # armor and sword back on, then go on (session `fight`)
         silenced = SILENCE and _silenced(obs)
         mend_spell, zap, bolt, star = (None, None, None, None) if silenced else spells0
         silenced_ticks += int(silenced)
@@ -1615,6 +1712,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if v is None and r != P.fmt_id(want):
                     dead = _raw(obs, r)
                     if dead is not None and dead.get("dead") == 1:
+                        note_death(r, dead)
                         kills.append(r)
             hp_prev = prev["hp"]
             our_blow = prev["our_act"] == ACT_ATTACK and our_act != ACT_ATTACK
@@ -1655,14 +1753,12 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if isinstance(prev["hp"], (int, float)) and isinstance(hp, (int, float)) and hp < prev["hp"]:
                 strike["lost"] += prev["hp"] - hp
             sv = by_ref.get(strike["ref"])
-            now_f = sv.hp if sv is not None else 0.0  # gone from the views: dead
+            now_f = sv.hp if sv is not None else None  # a missing view alone does not prove death
             if isinstance(now_f, (int, float)) and isinstance(strike["fhp"], (int, float)):
                 strike["dealt"] += max(0.0, strike["fhp"] - now_f)
                 strike["fhp"] = now_f
             if frames - strike["t"] > STRIKE_FRAMES or sv is None:
-                strike["reach"].book(strike["cls"], strike["dealt"], strike["lost"])
-                booked.append([strike["cls"], round(strike["dealt"], 1), round(strike["lost"], 1)])
-                strike = None
+                book_strike()
         moved = _d3(last_pos, ppos)
         last_pos = list(ppos)
         mp_now = obs.get("mp") if isinstance(obs.get("mp"), (int, float)) else None
@@ -1976,7 +2072,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if opp.d < opp.reach.theirs + 60.0:
             hide_cycles.pop(opp.ref, None)  # it came to us: hiding works on this one
         last_one = LAST_HIT and _finishable(opp, landed_dmg.get(id(opp.reach), []))
-        hide_ok = HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one
+        # AI-364: a lone weak shooter is run down (chores.charge). Hiding from one only gives it more shots.
+        run_down = opp.ref in getattr(session, "_run_down", ())
+        hide_ok = HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
         # See SUMMON_WAIT: a strong summon, not on us yet, with time left.
         summon_hold: tuple[_View, float] | None = None
         if SUMMON_WAIT:
@@ -2085,8 +2183,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             ):
                 want_drink = "Restore Fatigue"
             if want_drink and frames - drink_t.get(want_drink, -10**9) > DRINK_GAP:
-                from vibqa.play import combat_magic
-
                 drink_t[want_drink] = frames
                 name, d_steps, d_frames = combat_magic.drink(session, want_drink)
                 counts["steps"] = counts.get("steps", 0) + d_steps
@@ -2096,6 +2192,27 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     potions[want_drink] -= 1
                 else:
                     potions[want_drink] = 0
+                obs = session.cur
+                if _dead_now(obs):
+                    return done("hp_low", dead=True)
+        if health_potions and isinstance(hp, (int, float)) and 0 < hp < DRINK_AT_RISK * max_hp:
+            healing = [(end, rate) for end, rate in healing if end > frames]
+            coming = sum((end - frames) * rate for end, rate in healing)
+            near_death = hp < DRINK_NEAR_DEATH * max_hp and hp + coming < DRINK_CLEAR * max_hp
+            doomed = margin is not None and margin + coming < 0.0
+            if len(healing) < DRINK_MAX and (near_death or doomed):
+                # See DRINK_HEALTH. The game is paused, so this needs no opening either.
+                drunk, d_steps, d_frames = combat_magic.drink_health(session)
+                counts["steps"] = counts.get("steps", 0) + d_steps
+                counts["frames"] = counts.get("frames", 0) + d_frames
+                if drunk:
+                    lasts = max(1.0, drunk["seconds"]) * P.SHIM_FPS
+                    healing.append((frames + lasts, drunk["total"] / lasts))
+                    drinks.append(drunk["name"])
+                    drunk_health += drunk["total"]
+                    health_potions = len(combat_magic.healing_potions(session, session.cur))
+                else:
+                    health_potions = 0  # the menu did not give one: do not open it again this fight
                 obs = session.cur
                 if _dead_now(obs):
                     return done("hp_low", dead=True)
@@ -2726,9 +2843,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hold("left" if strafe < 0 else "right")
                     flank_frames += tick
         if strike_cls is not None and LEDGER:
-            if strike is not None:  # a new blow before the last one's account closed: book what it has
-                strike["reach"].book(strike["cls"], strike["dealt"], strike["lost"])
-                booked.append([strike["cls"], round(strike["dealt"], 1), round(strike["lost"], 1)])
+            book_strike()  # a new blow before the last one's account closed: book what it has
             strike = {"cls": strike_cls, "ref": opp.ref, "reach": opp.reach, "t": frames, "fhp": opp.hp,
                       "dealt": 0.0, "lost": 0.0}
         if shield_want and not shield_held:

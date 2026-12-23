@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import gather, skills
 from vibqa.play import protocol as P
 
@@ -89,3 +91,76 @@ def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
     out = gather.gather(s)
     assert out["outcome"] == "ground_unreachable" and s.gather_ground is None
     assert s.swept_grounds == [[9000, 0, 0]]
+
+
+def test_no_plant_is_picked_with_a_hostile_near(monkeypatch):
+    # nat_01_s t2601: two foes at 562 closed in during the three seconds of picking, and took 17 health.
+    plant = {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [plant],
+                                    "possessions": {"items": []}}, magic=SimpleNamespace(
+        harvests={"0000F001": ("000A7924", "Aloe Vera")},
+        ingredients={"000A7924": ("Aloe Vera Leaves", [], ["Aloe Vera"])}))
+    s.step = lambda turn, kind: pytest.fail("the plant was picked")
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "arrived", "steps": 1, "frames": 1})
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: "00000B02")
+    # Nothing near enough to stop the walk, but near enough to arrive while she picks.
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: [{"dist": 562}] if reach >= 562 else [])
+    assert gather.gather(s)["outcome"] == "hostile_near"
+
+
+@pytest.mark.parametrize("interruption", ["walk", "before_pick", "stuck"])
+def test_a_plant_can_be_retried_after_a_fight_but_not_a_failed_walk(monkeypatch, interruption):
+    ref = "00000B02"
+    plant = {"ref": ref, "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "hp": 100, "nearby": [plant]},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Aloe Vera")}))
+    walks, activations = [], []
+
+    def walk(session, target):
+        walks.append(target)
+        if len(walks) == 1 and interruption != "before_pick":
+            return {"outcome": "hostile_near" if interruption == "walk" else "stuck"}
+        session.cur["target"] = {"ref": target}
+        return {"outcome": "arrived"}
+
+    monkeypatch.setattr(skills, "go_to", walk)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: (
+        [plant] if interruption == "before_pick" and len(walks) == 1 and reach == gather.PICK_CLEAR else []))
+    monkeypatch.setattr(gather, "_next_ground", lambda session: None)
+    s.step = lambda turn, kind: activations.append(kind) or s.cur
+    first = gather.gather(s)
+    assert not activations
+    if interruption == "stuck":
+        assert first["outcome"] == "none_left"
+        assert gather.gather(s)["outcome"] == "no_plants" and walks == [ref]
+        return
+    assert first["outcome"] == "hostile_near"
+    assert gather.gather(s)["outcome"] == "none_left"
+    assert walks == [ref, ref] and activations == ["gather_activate"]
+    assert gather.gather(s)["outcome"] == "no_plants"  # an empty harvest still counts
+
+
+@pytest.mark.parametrize(("ready", "rank", "expect"), [
+    (True, 24, "Aloe"), (True, 25, "Aloe"), (True, 49, "Aloe"),
+    (True, 50, "Lavender"), (True, 75, "Lavender"), (False, 25, "Lavender"),
+])
+def test_preparing_walks_to_known_healing_plants_once_aloe_is_usable(ready, rank, expect):
+    # An attractive patch of third-effect plants should not displace the usable one (nat_01_zi map).
+    from vibqa.play import world as W
+
+    cells = {1: W._Cell("", 60, (0, 0)), 2: W._Cell("", 60, (2, 0)), 3: W._Cell("", 60, (7, 0))}
+    plants = [("Aloe", 2, 7), ("Lady's Mantle", 1, 7), ("Lavender", 3, 2), ("Fly Amanita", 3, 2)]
+    ingredients, records = {}, []
+    for i, (plant, slot, gx) in enumerate(plants):
+        heal = {"effect": "Restore Health", "hostile": False, "detrimental": False}
+        effects = [{"effect": "Other"}] * (slot - 1) + [heal]
+        ingredients[str(i)] = (plant, effects, [plant])
+        records.append(W._Record(100 + i, 2 if gx == 2 else 3, "FLOR", plant, (gx * 4096, 2048, 0)))
+    s = SimpleNamespace(world=W.World(cells, {60: "Tamriel"}, records),
+                        cur={"cell_id": "00000001", "pos": [2048, 2048, 0]},
+                        magic=SimpleNamespace(ingredients=ingredients), goal={"success": {"ready": ready}},
+                        saved_stats={"skills": {"Alchemy": rank}})
+    ground = gather._next_ground(s)
+    assert expect in ground["plants"]
+    if ready:
+        assert ("Travel closer" in ground["hint"]) == (expect == "Aloe")

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import math
+from types import SimpleNamespace
+
+import pytest
 
 from vibqa.play import duel
 
@@ -114,6 +118,54 @@ def test_reach_learns_landed_blows():
         r.landed(d)
     assert r.ours >= 140.0
     assert r.to_json()["our_hits"]
+
+
+@pytest.mark.parametrize("case", [
+    "kill", "zero_first", "unknown_hp", "other_kill", "other_gone", "other_live", "lost",
+])
+def test_lethal_power_requires_a_confirmed_death(monkeypatch, tmp_path, case):
+    # nat_01_zf t3831: the foe's last 5.3 HP vanished with the live actor stats.
+    monkeypatch.setattr(duel, "LEDGER", True)
+    monkeypatch.setattr(duel, "LEDGER_SEED", "")
+    other = case.startswith("other")
+    foe = dict(ref="FF000EBA", base="0003DC25", ft=35, pos=[0, 80, 0], dead=0, hostile=1,
+               act=duel.ACT_RECOIL, hp_base=44, hp=None if case == "unknown_hp" else 8.6)
+    far = dict(foe, ref="FF000EBB", base="00000007", pos=[0, 1200, 0], hp=44, act=duel.ACT_NONE)
+
+    def obs(act, hp, *near):
+        return dict(mode=1, pos=ME, rot=[0, 0], hp=hp, fatigue=219, frames_run=4,
+                    body=dict(weapon_out=1, act=act), nearby=[*near, *([far] if other else [])])
+
+    s = SimpleNamespace(cur=obs(duel.ACT_NONE, 100, foe), seq=0, dir=tmp_path)
+    left = {"unknown_hp": None, "zero_first": 0.0}.get(case, 5.3)
+    end = [] if case in ("other_gone", "lost") else [dict(foe, dead=1, hp=None)]
+    if case == "other_live":
+        end = [dict(foe, hostile=0, hp=left)]  # still present, no longer in the hostile views
+    samples = iter([obs(duel.ACT_ATTACK, 99, dict(foe, hp=left, pos=[0, 107, 0])),
+                    obs(duel.ACT_FOLLOW, 97, *end), dict(mode=2)])
+
+    def step(turn, kind):
+        if not s.seq:
+            assert kind == "duel_power"
+        s.seq += 1
+        s.cur = next(samples)
+        return s.cur
+
+    s.step = step
+    result = duel.duel(s, far["ref"] if other else foe["ref"])
+    trace = json.loads((tmp_path / "duel_trace.jsonl").read_text().splitlines()[-1])
+    reach = s._duel_reach[foe["base"]].to_json()
+    if case == "lost":
+        assert result["outcome"] == "lost" and not reach["our_hits"] and not trace["strikes"]
+        assert trace["dealt_lost"] == [3.3, 1.0]
+        return
+    assert result["outcome"] == ("menu_opened" if other else "killed")
+    assert result.get("also_killed", []) == ([foe["ref"]] if case == "other_kill" else [])
+    damage = {"unknown_hp": 0.0, "other_gone": 3.3, "other_live": 3.3}.get(case, 8.6)
+    assert trace["strikes"] == [["power_recoil", damage, 3.0]]
+    assert trace["dealt_lost"] == [damage, 3.0]
+    assert reach["ledger"] == {"power_recoil": [1, damage, 3.0]}
+    assert reach["our_hits"] == ([107] if case in ("kill", "other_kill") else [])
 
 
 class _Walkway:

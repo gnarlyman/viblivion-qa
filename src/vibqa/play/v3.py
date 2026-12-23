@@ -72,6 +72,13 @@ ACTION_TYPES_CLEAN = (
     "bind_hotkey",
     "console",
     "gather",
+    "loot",
+    "brew",
+    "repair",
+    "practice",
+    "sell",
+    "spar",
+    "stash",
 )
 CHARACTER_CREATION_MENU = "character_creation"
 # Fight-lab setup commands (AI-276). The session refuses them unless it was started with `lab`.
@@ -116,6 +123,13 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "bind_hotkey": {"type": True, "option": True, "slot": True},
     "console": {"type": True, "command": True},
     "gather": {"type": True, "query": False},
+    "loot": {"type": True, "ref": False},
+    "brew": {"type": True, "query": False},
+    "repair": {"type": True},
+    "practice": {"type": True},
+    "sell": {"type": True},
+    "spar": {"type": True, "ref": True},
+    "stash": {"type": True, "direction": True, "item": False, "count": False},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
 PRESS_KEYS_V3 = (*P.PRESS_KEYS, "tab", "map")
@@ -160,6 +174,7 @@ MENU_NAMES = {
     1036: CHARACTER_CREATION_MENU,
     1040: "alchemy",
     1044: "title",
+    1051: "text_entry",  # the custom class name, filled in already (AI-364)
 }
 
 
@@ -413,13 +428,44 @@ def validate_reply_v3(
     elif typ == "snap_pathgrid":
         if menu_kind:
             raise P.ActionError("snap_pathgrid requires game mode")
-    elif typ == "gather":
+    elif typ == "loot":
         if menu_kind:
-            raise P.ActionError("gather requires game mode")
+            raise P.ActionError("loot requires game mode; close this menu first")
+        if "ref" in action:
+            out["ref"] = _ref(action["ref"], nearby_refs)
+    elif typ == "stash":
+        direction = action["direction"]
+        if menu_kind or direction not in ("test", "deposit", "withdraw"):
+            raise P.ActionError("stash requires game mode and a direction of test, deposit or withdraw")
+        count = action.get("count", 1)
+        if type(count) is not int or not 1 <= count <= 999999 or (direction == "test" and count != 1):
+            raise P.ActionError("Use a positive count up to 999999, or one item for a test")
+        out["direction"] = direction
+        if "count" in action:
+            out["count"] = count
+        if direction != "test" or "item" in action:
+            item = action.get("item")
+            if not isinstance(item, str) or not re.fullmatch(r"[0-9a-fA-F]{8}", item) or not int(item, 16):
+                raise P.ActionError("Use the eight-digit item ID from the pack or stash")
+            out["item"] = item.upper()
+    elif typ == "spar":
+        if menu_kind:
+            raise P.ActionError("spar requires game mode")
+        out["ref"] = _ref(action["ref"], nearby_refs)
+    elif typ == "sell":
+        if menu_kind != "container":
+            raise P.ActionError("sell works in a merchant's open trade menu: choose Barter first")
+    elif typ in ("repair", "practice"):
+        if menu_kind:
+            raise P.ActionError(f"{typ} requires game mode; close this menu first")
+    elif typ in ("gather", "brew"):
+        if menu_kind:
+            raise P.ActionError(f"{typ} requires game mode")
         if "query" in action:
             query = action["query"]
             if not isinstance(query, str) or not 1 <= len(query.strip()) <= 90:
-                raise P.ActionError("gather query must be a plant name of 1 to 90 characters")
+                what = "a plant name" if typ == "gather" else "an effect"
+                raise P.ActionError(f"{typ} query must be {what} of 1 to 90 characters")
             out["query"] = query.strip()
     elif typ == "bind_hotkey":
         if menu_kind != "magic":
@@ -492,6 +538,8 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
+        act["direction"] = {"type": "string", "enum": ["test", "deposit", "withdraw"]}
+        act["item"] = {"type": "string", "pattern": "^[0-9a-fA-F]{8}$"}
         act["style"] = {
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
         }
@@ -687,6 +735,9 @@ def dialogue_speaking(obs: dict[str, Any]) -> bool:
         if isinstance(t, dict) and t.get("n") == "dialog_topics":
             return int(t.get("vt", 0)) == 1
     return False
+
+
+LIST_INSET = 40.0  # a list's rows start at most this far above its scroll track
 
 
 def _inventory_scroll(track, marker, tiles, by_i, scale, gear):
@@ -1170,7 +1221,7 @@ def menu_of(
         bar = None
         if bars and pane_name.endswith("_list_pane") and int(t.get("li", -1)) >= 0:
             bar = bars.get(pane_name.removesuffix("_pane") + "_scroll_bar")
-            if pane_name == "rep_list_pane" and ("repair_hammers" in out or "repair_service" in out):
+            if pane_name == "rep_list_pane":
                 # This pane extends behind the footer. The track and its two
                 # equal insets span the actual list of accessible rows.
                 bar = bars.get("rep_scroll_bar") or bar
@@ -1215,7 +1266,10 @@ def menu_of(
             "_tile": int(t["i"]),
         }
         if bar:
-            first = float(bar["y"] if gear or top == 1009 or spell_offer else pane.get("y", 0))
+            # The pane moves with its rows once scrolled, so its own y is the list's top only at rest.
+            # nat_01_d clicked Conjuration above the skill list, nat_01_h Flour below the ingredients.
+            first = float(bar["y"] if gear or top == 1009 or spell_offer
+                          else max(pane.get("y", 0), bar["y"] - LIST_INSET))
             # The track is inset at both ends of the pane by the same amount.
             last = bar["y"] + bar["h"] + (bar["y"] - first)
             if not first <= y + h / 2 < last:
@@ -1230,13 +1284,19 @@ def menu_of(
                     continue
                 half = marker["h"] / 2
                 end = bar["y"] + (bar["h"] - half if y + h / 2 >= last else half)
-                if gear or top == 1009 or spell_offer:
+                # Aim for the row itself where the whole list is known. The end of the track can pass it by.
+                rows = [k for k in kids.get(int(pane.get("i", -1)), ()) if int(k.get("li", -1)) >= 0]
+                content = max(k["y"] + k["h"] for k in rows) - min(k["y"] for k in rows) if rows else 0
+                long_list = content > bar["h"] and "repair_hammers" not in out and "repair_service" not in out
+                if gear or top == 1009 or spell_offer or long_list:
                     # Move toward the row, then recheck the topic or offer before clicking.
                     opt["_scroll_edge_y"] = end * sy
                     offset = y + h / 2 - (first + last) / 2
                     ratio = marker["h"] / bar["h"]
                     if spell_offer and pane.get("h", 0) > bar["h"]:
                         ratio = (bar["h"] - marker["h"]) / (pane["h"] - bar["h"])
+                    if long_list and not (gear or top == 1009 or spell_offer):
+                        ratio = (bar["h"] - marker["h"]) / (content - bar["h"])
                     desired = marker["y"] + half + offset * ratio
                     end = max(first + half, min(last - half, desired))
                 opt["_scroll_px"] = [

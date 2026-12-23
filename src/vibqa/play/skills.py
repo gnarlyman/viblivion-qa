@@ -935,16 +935,16 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "hint": "Unreachable this session. Drop it from your plan and choose another goal.",
         }
     failure = getattr(session, "failed_walk", None)
-    if (
+    recent_miss = (
         failure
         and failure["ref"] == ref
         and failure["cell"] == start_cell
         and initial.get("pos")
         and _target_ref(obs) != ref
         and 0 <= session.seq - failure["seq"] < 30
-        and math.dist(failure["pos"], obs["pos"]) < WAYPOINT_ARRIVE
         and math.dist(failure["target"], initial["pos"]) < WAYPOINT_ARRIVE
-    ):
+    )
+    if recent_miss and math.dist(failure["pos"], obs["pos"]) < WAYPOINT_ARRIVE:
         return {
             "outcome": "same_blocked_route",
             "steps": 0,
@@ -952,6 +952,13 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "ref": ref,
             "hint": "Change position or interact with the obstacle before trying the same target.",
         }
+    # Bruma, nat_01_zd m48. Rejoining the street left the load door inside the
+    # direct-walk radius. Try its mapped approach once after a short straight walk failed.
+    retry_door = bool(
+        recent_miss and failure.get("direct") and not start_interior and approach
+        and initial.get("type") == "DOOR" and initial["dist"] <= OUTDOOR_ROUTE_MIN
+        and is_load_door(session, ref)
+    )
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
     avoid: list[list[float]] = []
@@ -1009,7 +1016,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         if outcome == "stuck" and ent and getattr(session, "new_game", False):
             session.failed_walk = dict(
-                ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq
+                ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
+                direct=not replans and not recent_miss,
             )
         failed = outcome in ("stuck", "arrived_no_target", "locked_door")
         if outcome == "locked_door" and getattr(session, "new_game", False):
@@ -1101,8 +1109,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                         "goal": planned_for, "from": seg_from, "remaining": wps,
                         "realign": gates.realign, "align_steps": max(0, gates.align_until - steps),
                     }
-                    return done("hazard_near", hazard=risk, route_paused=True)
-                return done("hazard_near", hazard=risk)
+                    return done(
+                        "hazard_near", hazard=risk, route_paused=True, **hazards.advice(session, risk))
+                return done("hazard_near", hazard=risk, **hazards.advice(session, risk))
             prior, previous = previous, obs
             if (met := locked_target(obs)) and met != ref:
                 locks_met.add(met)
@@ -1247,16 +1256,21 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         # The last corner can lie inside the radius at which we would start a direct walk.
         # Finish the existing approach to fixed scenery. Never chase a moving actor's old route.
         on_path = bool(wps) and (rejoined or ent["type"] not in ("NPC_", "CREA"))
+        if retry_door and replans and planned_for is None:
+            on_path = False  # The new leg also hit an obstacle. Do not keep planning the same short detour.
         routed = (
             grid is not None
             and obs.get("pos")
             and (start_interior or (
-                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path) and _can_walk_path(obs)
+                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or (retry_door and not replans))
+                and _can_walk_path(obs)
             ))
         )
         if routed:
             goal = door_anchor or (approach if not approach_cleared else None) or ent["pos"]
             if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
+                if retry_door:
+                    failure["direct"] = False
                 if not plan(obs, goal):
                     if start_interior and (chain := floorroute.for_target(session, obs, ent)):
                         return done("wrong_floor", **chain)
@@ -2026,6 +2040,10 @@ def _escape_pause(obs: dict, pursuers: set[str], frames: int) -> dict | None:
     return None
 
 
+ACROSS_SHAFT = ("The straight way there crosses an open shaft: a fatal fall. Do not walk or jump toward it. "
+                "Keep to the outside of the ring, and use rejoin_path or survey to find a way back up.")
+
+
 def travel(session: Any, pos: list[float], *, door: str | None = None,
            escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to a fixed position, or the approach of the first door on the route.
@@ -2033,6 +2051,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
     The caller activates the destination door. A verified local obstruction can be
     tried en route. Positions describe this space or its first door. No compass is needed.
     """
+    from vibqa.play import navguide  # navguide imports this module
+
     frames = steps = rung = replans = 0
     # AI-352: a caster can attack well outside HOSTILE_NEAR. Offer a decision once, then
     # allow deliberate repositioning even while the same attacker is still alive.
@@ -2107,7 +2127,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             leg = (wps[0] if wps else goal) if start_interior and grid is not None else None
             if risk := hazards.approaching(session, previous, obs, leg):
-                return done("hazard_near", hazard=risk)
+                return done("hazard_near", hazard=risk, **hazards.advice(session, risk))
         prior, previous = previous, obs
         p = obs.get("pos")
         if (
@@ -2192,6 +2212,10 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
             chain = floorroute.for_target(session, obs, {"ref": door, "pos": goal})
             return done("wrong_floor", **(chain or {}))
         aim = edge_aim(list(p), seg_from, wps[0]) if wps and seg_from is not None else goal
+        if navguide.crosses_shaft(obs, list(p), aim):
+            # sig_c84 log turn 9452: on a bare ledge under the upper ring, with no route off it, this walked
+            # straight at a door across the open shaft and fell 5000 units with every attacker dead.
+            return done("no_safe_route", hint=ACROSS_SHAFT)
         aim = gates.steer(list(p), aim, steps, history)
         b = P.bearing_deg(list(p), P.yaw_deg_of(obs) or 0.0, aim)
         if abs(b) <= WALK_MAX_BEARING:

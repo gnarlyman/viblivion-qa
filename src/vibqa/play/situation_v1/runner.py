@@ -14,14 +14,19 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import attackers, engagement, journal
+from vibqa.play import attackers, engagement, journal, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
-from vibqa.play.situation_v1.context import SITUATION_SYSTEM_PROMPT, compile_situation_observation
+from vibqa.play.situation_v1.context import (
+    PREPARATION_PROMPT,
+    SITUATION_SYSTEM_PROMPT,
+    compile_situation_observation,
+)
 from vibqa.play.situation_v1.dynamics import PriorRegistry, update_priors_from_step
 from vibqa.play.situation_v1.memory import SituationMemory
 from vibqa.play.situation_v1.options import OptionForecast, generate_options
+from vibqa.play.situation_v1.preparation_options import preparation_options
 from vibqa.play.situation_v1.reflex import (
     HP_RESERVE_RATIO,
     arm_commitment,
@@ -150,8 +155,12 @@ class SituationController:
             state.active_commitment and state.active_commitment.option_id.startswith("engage_")
         )
         options, exchange = generate_options(
-            state, model_obs, masked_kinds=masked, was_committed=was_committed
+            state, model_obs, masked_kinds=masked, was_committed=was_committed,
+            turns=getattr(self.session, 'turns', None),
         )
+        if not state.live_hostiles() and state.player.mode != "menu":
+            # AI-364: with no foe listed, getting ready competes with moving on.
+            options += [o for o in preparation_options(model_obs) if o.kind not in masked]
         self.last_options = options
         self.last_masked = masked
 
@@ -270,7 +279,8 @@ class SituationController:
 
         # Swap in the lean cacheable Situation system prompt for this decision call
         orig_rules = self.session.rules
-        self.session.rules = SITUATION_SYSTEM_PROMPT
+        self.session.rules = SITUATION_SYSTEM_PROMPT + (
+            PREPARATION_PROMPT if preparation.active(getattr(self.session, "goal", None)) else "")
         try:
             reply, dec = self.session._decide_classic(
                 compiled_obs,

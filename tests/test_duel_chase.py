@@ -2262,6 +2262,9 @@ def test_a_kite_stuck_short_of_the_entry_goes_on_to_the_door(monkeypatch, on):
     (0.0, [0.0, 600.0, 4272.0], set()),  # well inside
     (180.0, [0.0, 880.0, 4250.0], {"back", "left", "right"}),  # out on the slope: only the step back in
     (0.0, [0.0, 760.0, 5090.0], set()),  # a level above
+    (64.0, [7.0, 671.0, 5281.0], {"forward", "left"}),  # sig_c84: the lunge that slid off the narrow bridge
+    (280.0, [0.0, 676.0, 5260.0], {"right"}),  # along the bridge is fine
+    (0.0, [-740.0, 0.0, 5232.0], set()),  # the flat part of the same storey is wide
 ])
 def test_rim_keys_keep_us_on_the_upper_ring_walkway(yaw, pos, refused):
     assert duel._rim_keys({"cell_id": SHAFT_CELL}, pos, yaw) == refused
@@ -2394,3 +2397,77 @@ def test_a_pelted_door_hold_crosses_to_break_their_sight(monkeypatch, dest, on):
     else:
         assert crossed == [("0001D118", False)]
         assert result["outcome"] == "held_door" and "break their sight" in result["hint"]
+
+
+@pytest.mark.parametrize("on,hp,foe_hp,total,seconds,expected", [
+    (True, 30.0, 10.0, 39.0, 13.0, 1),  # nearly dead (17%), the foe almost beaten: one covers it
+    (True, 30.0, 10.0, 5.0, 5.0, 4),  # weak ones: the game allows four at once
+    (True, 30.0, 10.0, 60.0, 0.0, 1),  # an instant one
+    (True, 60.0, 90.0, 39.0, 13.0, 1),  # 34%, and 90 of foe left at even exchange: predicted to die by 30
+    (True, 60.0, 40.0, 39.0, 13.0, 0),  # as hurt, but this fight will be won
+    (True, 79.0, 300.0, 39.0, 13.0, 0),  # 45%: hurt and outmatched, too early for the last resort
+    (False, 30.0, 10.0, 39.0, 13.0, 0),
+])
+def test_healing_potions_are_a_last_resort(monkeypatch, on, hp, foe_hp, total, seconds, expected):
+    from vibqa.play import combat_magic
+
+    monkeypatch.setattr(duel, "DRINK_HEALTH", on)
+    left = {"n": 9}
+    potion = dict(id="FF000002", name="Aloe Brew", total=total, seconds=seconds)
+    monkeypatch.setattr(combat_magic, "healing_potions",
+                        lambda session, obs: [dict(potion, count=left["n"])] if left["n"] else [])
+
+    def drink_health(session):
+        left["n"] -= 1
+        left["gained"] = left.get("gained", 0.0) + (0.0 if seconds else total)  # an instant one lands now
+        return dict(potion, count=left["n"] + 1), 3, 0
+
+    monkeypatch.setattr(combat_magic, "drink_health", drink_health)
+
+    def at(dead=0):
+        o = _obs(pos=[0.0, 160.0, 0.0], strat=1, los=1, act=duel.ACT_NONE, hp=foe_hp, hp_base=foe_hp,
+                 dead=dead)
+        o.update(pos=[0.0, 0.0, 0.0], hp=hp + left.get("gained", 0.0), frames_run=4,
+                 possessions={"max_hp": 176.0})
+        return o
+
+    s = _session(None)
+    s.cur = at()
+    frames = (at(dead=int(n >= 6)) for n in range(9))  # made as they are asked for: health moves
+
+    def advance(turn, kind):
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    assert 9 - left["n"] == expected
+    assert result.get("drank", []) == ["Aloe Brew"] * expected
+    assert result.get("drank_health", 0) == round(total * expected)
+
+
+def test_a_failed_drink_is_not_repeated_in_the_same_fight(monkeypatch):
+    from vibqa.play import combat_magic
+
+    monkeypatch.setattr(duel, "DRINK_HEALTH", True)
+    brew = dict(id="FF000002", name="Brew", count=3, total=39.0, seconds=13.0)
+    monkeypatch.setattr(combat_magic, "healing_potions", lambda session, obs: [brew])
+    tries = []
+    monkeypatch.setattr(combat_magic, "drink_health", lambda session: tries.append(1) or (None, 2, 0))
+
+    def at(dead=0):
+        o = _obs(pos=[0.0, 160.0, 0.0], strat=1, los=1, act=duel.ACT_NONE, hp=75.0, dead=dead)
+        o.update(pos=[0.0, 0.0, 0.0], hp=35.0, possessions={"max_hp": 176.0})
+        return o
+
+    s = _session(None)
+    s.cur = at()
+    frames = iter([at() for _ in range(5)] + [at(dead=1)] * 3)
+
+    def advance(turn, kind):
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert tries == [1]

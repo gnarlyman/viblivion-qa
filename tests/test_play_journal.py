@@ -170,6 +170,11 @@ _ALLOWED = {
         "found.replace(target)",
     ],
     "viewer.py": ["os.rename(tmp, out)"],
+    # Only the opt-in retention hook, after journal closure. Repoint the offline timeline, clean
+    # its temporary file and remove verified skill PNGs. Live sessions are covered in test_play_retention.
+    "retention.py": [
+        'os.replace(temp, path.parent / "timeline.html")', "temp.unlink(missing_ok=True)", "src.unlink()",
+    ],
     "drivers.py": ["os.rename(tmp, p)"],
     "esm_names.py": ["tmp.replace(cache)"],
     "navgrid.py": ["tmp.replace(cache)", "tmp.unlink(missing_ok=True)"],  # static map cache only

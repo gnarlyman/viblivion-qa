@@ -336,6 +336,23 @@ EMERGENCY_RADIUS = 2 * skills.ATTACK_REACH
 LAST_STAND_HP_FRAC = 0.15
 
 
+def health_potion_allowed(session: Any) -> bool:
+    """Require a measured emergency for automatic recovery on the Kvatch campaign."""
+    from vibqa.play import duel, preparation
+
+    goal = getattr(session, "goal", None) or {}
+    preparing = preparation.active(goal)
+    if not preparing and not (goal.get("id") == "kvatch_sigil" and duel.DRINK_HEALTH):
+        return True
+    # AI-364, nat_01_k t1451. A blocked wait after a kill says nothing about
+    # survival odds. Only duel.py has a live forecast. Care needs near-death HP.
+    hp = session.cur.get("hp")
+    maximum = (session.cur.get("possessions") or {}).get("max_hp")
+    if not (_number(hp) and _number(maximum) and hp > 0 and maximum > 0):
+        return False
+    return preparation.potions_allowed(session) if preparing else hp < maximum * duel.DRINK_NEAR_DEATH
+
+
 class _Recovery:
     def __init__(self, session: Any, purpose: str = "heal"):
         self.s = session
@@ -611,6 +628,9 @@ class _Recovery:
         return "restored"
 
     def may_have_potion(self) -> bool:
+        """Check the reserve before either inventory path, including a failed spell fallback."""
+        if not health_potion_allowed(self.s):
+            return False
         source = self.s.cur.get("possessions") or {}
         if not source.get("items_complete") or "items" not in source:
             return True
