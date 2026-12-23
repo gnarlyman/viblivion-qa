@@ -5,7 +5,7 @@
 | **ID** | `G-167` (promoted from [`S-4`](../S-4/README.md)) |
 | **Domain** | Game Issue (`viblivion`) / Raw Pointer Lifetime & Save (Vanilla defect) |
 | **PR Relation** | **`OVERLAPS_OPEN_PR(#144)_STILL_PRESENT`** — empirically reproduced crashing identically on PR `#144` Build `#349` |
-| **Status** | **OPEN — Runtime-confirmed on `origin/main` @ `81c0ecd` (Build `#355`) AND PR `#144` (Build `#349`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#47`](https://github.com/gnarlyman/viblivion/pull/47)) — Runtime-confirmed on `origin/main` @ `81c0ecd` (Build `#355`), PR `#144` (Build `#349`), and `fork/main` @ `515fed2`; verified fixed on `da91054`** |
 | **Root Cause** | `src/Oblivion/AI/ProcessLists.cpp:3573-3576`; `src/Oblivion/AI/HighProcess.cpp:1122-1133`; `src/TESShared/ExtraDataList.cpp:1141-1150` |
 
 ## Evidence

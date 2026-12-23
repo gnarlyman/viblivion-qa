@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Format-String Bug & OBSE Runtime (`PB-004`) |
 | **Severity** | `HIGH` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#46`](https://github.com/gnarlyman/viblivion/pull/46)) — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
 | **Root Cause** | `src/OBSE/ScriptUtils.cpp:28-40` (`ShowError` / `ShowWarning`), `src/OBSE/GameAPI.cpp:35-39` (`Console_Print`), `src/OBSE/common/IDebugLog.cpp:128-131` (`_MESSAGE`), `src/OBSE/Utilities.cpp:512-528` (`ErrOutput::vShow`) |
 
 ## Evidence

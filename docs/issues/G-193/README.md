@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Unhandled Exception & OBSE Runtime (`PB-004`) |
 | **Severity** | `HIGH` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` abort on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#46`](https://github.com/gnarlyman/viblivion/pull/46)) — Runtime-confirmed `0xC0000409` abort on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
 | **Root Cause** | `src/OBSE/ScriptTokens.cpp:253-260` (`AssignableStringArrayElementToken`), `src/OBSE/ScriptUtils.cpp:766-787` (`Eval_Subscript_Elem_Number` / `Eval_Subscript_Elem_Slice`) |
 
 ## Evidence

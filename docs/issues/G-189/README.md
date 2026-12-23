@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Null-Pointer Dereference (`PB-012`) |
 | **Severity** | `HIGH` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000005` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** Captured during the [H-511](../H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#45`](https://github.com/gnarlyman/viblivion/pull/45)) — Runtime-confirmed `0xC0000005` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** Captured during the [H-511](../H-511/README.md) game-data outage; this crash path does not use the missing folders. |
 | **Root Cause** | `src/Oblivion/AI/Actor.cpp:9798-9830` (`Actor::DropAddOnObjects`) |
 
 ## Evidence
