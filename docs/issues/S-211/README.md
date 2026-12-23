@@ -7,7 +7,7 @@
 | **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `OBSE_RUNTIME`) |
 | **Severity** | `CRITICAL` |
 | **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |
-| **Status** | **OPEN — Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |
+| **Status** | **CONFIRMED -> [`G-195`](../G-195/README.md) (PR [`gnarlyman/viblivion#49`](https://github.com/gnarlyman/viblivion/pull/49))** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Static Proof

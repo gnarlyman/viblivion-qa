@@ -4,7 +4,7 @@
 | --- | --- |
 | **ID** | `G-168` (promoted from [`S-3`](../S-3/README.md)) |
 | **Domain** | Game Issue (`viblivion`) / Save & Load Swizzle (Vanilla defect) |
-| **Status** | **OPEN — Runtime-confirmed on `origin/main` @ `81c0ecd` (Build `#355`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#44`](https://github.com/gnarlyman/viblivion/pull/44)) — Runtime-confirmed on `origin/main` @ `81c0ecd` (Build `#355`)** |
 | **Root Cause** | `src/TESShared/ExtraDataList.cpp:5955-5965, 1046-1054` |
 
 ## Evidence

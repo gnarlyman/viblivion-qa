@@ -5,7 +5,7 @@
 | **ID** | `G-172` (promoted from [`S-26`](../S-26/README.md)) |
 | **Domain** | Game Issue (`viblivion`) / OBSE Runtime / Expression Evaluator |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000005` on `origin/main` @ `81c0ecd` (Build `#355`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#46`](https://github.com/gnarlyman/viblivion/pull/46)) — Runtime-confirmed `0xC0000005` on `origin/main` @ `81c0ecd` (Build `#355`)** |
 | **Root Cause** | `src/OBSE/ExpressionEvaluator.cpp:769-815` (plus sibling off-by-one at `:324, 337` and `ExpressionEvaluator.h:82-85`) |
 
 ## Evidence

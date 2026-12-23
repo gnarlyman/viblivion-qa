@@ -5,7 +5,7 @@
 | **ID** | `G-183` (promoted from [`S-106`](../S-106/README.md)) |
 | **Domain** | Game Issue (`viblivion`) / Use-After-Free & OBSE (`PB-001`, `PB-011`) |
 | **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000005` UAF on `origin/main` @ `81c0ecd` (Build `#355`)** |
+| **Status** | **FIX PR OPEN ([`gnarlyman/viblivion#48`](https://github.com/gnarlyman/viblivion/pull/48)) — Runtime-confirmed `0xC0000005` UAF on `origin/main` @ `81c0ecd` (Build `#355`) and `fork/main` @ `515fed2`; verified fixed on `899c181`** |
 | **Root Cause** | `src/OBSE/Commands_MiscReference.cpp:91, 95-119`, `src/Oblivion/AI/ProcessLists.cpp:3604-3605` |
 
 ## Evidence
