@@ -218,6 +218,28 @@ def test_preparing_walks_to_known_healing_plants_once_aloe_is_usable(ready, rank
     assert "Gather again" in ground["hint"]
 
 
+@pytest.mark.parametrize(("met", "mates", "expect"), [
+    (True, {"Foxglove": "Bugloss"}, "Foxglove"), (True, {}, "Aloe"), (False, {"Foxglove": "Bugloss"}, "Aloe"),
+    (True, {"Moon Sugar": "Bugloss"}, "Aloe"),  # grows nowhere
+])
+def test_with_her_potions_brewed_she_gathers_what_goes_with_her_piles(monkeypatch, met, mates, expect):
+    from vibqa.play import world as W
+
+    cells = {1: W._Cell("", 60, (0, 0)), 2: W._Cell("", 60, (2, 0)), 3: W._Cell("", 60, (9, 0))}
+    heal = {"effect": "Restore Health", "hostile": False, "detrimental": False}
+    ingredients = {"0": ("Aloe", [heal], ["Aloe"]), "1": ("Lady's Mantle", [heal], ["Lady's Mantle"]),
+                   "2": ("Foxglove", [{**heal, "effect": "Night-Eye"}], ["Foxglove"])}
+    records = [W._Record(100 + i, 3 if name == "Foxglove" else 2, "FLOR", name, (x, 2048, 0))
+               for i, (name, x) in enumerate((("Aloe", 9000), ("Lady's Mantle", 9000), ("Foxglove", 37000)))]
+    s = SimpleNamespace(world=W.World(cells, {60: "Tamriel"}, records),
+                        saved_stats={"skills": {"Alchemy": 39}},
+                        cur={"cell_id": "00000001", "pos": [2048, 2048, 0]},
+                        magic=SimpleNamespace(ingredients=ingredients), goal={"success": {"ready": True}})
+    monkeypatch.setattr(gather.preparation, "potions_met", lambda session: met)
+    monkeypatch.setattr(gather.preparation, "mates", lambda session: mates)
+    assert expect in gather._next_ground(s)["plants"]
+
+
 def test_a_plant_is_known_by_what_it_yields_too(monkeypatch):
     """life_01_016 asked for Aloe Vera Leaves, and the plant is called Aloe Vera."""
     plants = [{"ref": f"00000B0{n}", "base": f"0000F00{n}", "ft": FLOR, "pos": [100.0 * n, 0.0, 0.0]}

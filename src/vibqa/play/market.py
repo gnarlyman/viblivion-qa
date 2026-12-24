@@ -471,7 +471,8 @@ MIND_PRICE, POTIONS_A_GAIN, MIND_MOST = 3, 7, 40
 
 
 def mind_food(session: Any) -> tuple[set[str], int]:
-    """(cheap foods that brew with each other, how many) while the level waits for Intelligence.
+    """(cheap foods that brew with each other or with what she has, how many) while the level waits for
+    Intelligence.
 
     Restore Fatigue potions sell for more than an apple and a loaf cost. Without them the last major gains,
     and Blade with them, wait for wild plants (nat_01_zzn)."""
@@ -484,7 +485,8 @@ def mind_food(session: Any) -> tuple[set[str], int]:
              if any(e.get("effect") == "Restore Fatigue" for e in effects[:1])}
     counts = belongings._ingredient_counts(session.cur.get("possessions") or {})
     held = sum(n for f, n in counts.items() if f in magic.ingredients and magic.ingredients[f][0] in foods)
-    return foods, max(0, min(MIND_MOST, 2 * POTIONS_A_GAIN * missing) - held)
+    return foods | set(preparation.mates(session)), max(
+        0, min(MIND_MOST, 2 * POTIONS_A_GAIN * missing) - held)
 
 
 def business(session: Any, merchant: str) -> tuple[bool, bool, int]:
