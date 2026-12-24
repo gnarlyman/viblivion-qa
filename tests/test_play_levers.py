@@ -73,8 +73,8 @@ def test_she_pulls_the_lever_on_her_side_and_walks_on():
 
 
 def test_a_drawbridge_is_lowered_before_she_steps_on_it():
-    # shara_after_044 and 045 fell off the edge before the one in Fangs of the Serpent. Its handle stood beside
-    # their way. The first fall had put the bridge out of all later plans.
+    # shara_after_044 and 045 fell off the edge before the one in Fangs of the Serpent. Its handle stood
+    # beside their way. The first fall had put the bridge out of all later plans.
     hall = _Hall(NEAR)
     bridge = hall.levers.cells[1][0]._replace(name="Drawbridge", hole=True)
     hall.levers = levers.Levers({1: (bridge,)}, {NEAR.ref: (bridge,)})
