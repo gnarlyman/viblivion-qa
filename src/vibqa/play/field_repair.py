@@ -29,14 +29,17 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
         label: kind for item, (kind, label, _, enchanted) in carried
         if kind in _THRESHOLD and names[label] == 1 and not enchanted
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
-        and item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
-                                        and item["id"] in getattr(session, "broken_items", ())
-                                        or bool(tool) and item["id"] == tool[0])
+        and (item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
+                                         and item["id"] in getattr(session, "broken_items", ()))
+             or bool(tool) and item["id"] == tool[0])
     }
 
 
-def _row(menu: dict, label: str) -> dict:
+def _row(menu: dict, label: str, best: bool = False) -> dict:
+    """The one row with this label. Of several, none, or the one in the `best` condition."""
     matches = [row for row in menu.get("options", ()) if row["label"] == label]
+    if best and len(matches) > 1:
+        return max(matches, key=lambda row: _condition(row) or 0)
     return matches[0] if len(matches) == 1 else {}
 
 
@@ -57,6 +60,9 @@ class _Visit:
                  whole_round: bool = False, keep: int = 0):
         self.session, self.whole_round, self.keep = session, whole_round, keep
         self.threshold, self.limit = threshold or _THRESHOLD, limit
+        from vibqa.play import chores  # it imports this module
+
+        self.tool = (whole_round and chores.blade_to_mend(session) or ("", ""))[1]
         self.cell = session.cur.get("cell_id")
         self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
 
@@ -133,7 +139,7 @@ class _Visit:
             if active is None:
                 candidates = []
                 for label, kind in worn.items():
-                    row = _row(menu, label)
+                    row = _row(menu, label, label == self.tool)
                     condition = _condition(row)
                     if condition is not None and (0 < condition or self.whole_round) and (
                             condition < self.threshold[kind]):
@@ -143,7 +149,7 @@ class _Visit:
                 _, condition, label = min(candidates)
                 active = {"label": label, "before": condition, "after": condition, "hammers_spent": 0}
             label = active["label"]
-            row = _row(menu, label)
+            row = _row(menu, label, label == self.tool)
             before = _condition(row)
             if before is None or label not in _worn_gear(self.session, self.whole_round):
                 return "condition_unconfirmed"
@@ -162,7 +168,9 @@ class _Visit:
                         self.result["repairs"].append(active)
                     active.update(after=None, hammers_spent=active["hammers_spent"] + hammers - remaining)
                 return "interrupted"
-            after = _condition(_row(updated, label))
+            after = _condition(_row(updated, label, label == self.tool))
+            if label == self.tool and after is not None and after < before:
+                after = None  # that one is whole and left the list, and another like it stands there
             spent = hammers - updated["repair_hammers"]
             if spent < 0:
                 return "condition_unconfirmed"

@@ -274,3 +274,23 @@ def test_the_check_after_a_fight_mends_every_piece_below_ninety(monkeypatch):
     mended = [(r["label"], r["before"]) for r in result["repairs"]]
     assert mended == [("Steel Longsword", 80), ("Steel Shield", 77)]
     assert not session.transitions
+
+
+def test_of_two_practice_daggers_one_is_mended(monkeypatch):
+    # onward_try_015 carried two. It was told twice to mend one, and heard "no eligible gear".
+    from vibqa.play import chores
+
+    def menu(hammers, *conditions):
+        return _repair(hammers, *(_option(4 + n, "Dagger", c) for n, c in enumerate(conditions)))
+
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(8, 0, 8), "clicked"), (5, menu(8, 0, 60), "clicked"),
+        (5, menu(7, 0), "clicked"), *_CLOSE,
+    ])
+    items = session.cur["possessions"]["items"]
+    items[1:] = [{"id": "00000014", "ft": 33, "count": 2, "equipped": False}]
+    session.training.durability["00000014"] = ("WEAP", "Dagger", 90, False)
+    monkeypatch.setattr(chores, "blade_to_mend", lambda s: ("00000014", "Dagger"))
+    result = chores.mend_worn(session)
+    assert result["outcome"] == "complete" and not session.transitions
+    assert result["repairs"] == [dict(label="Dagger", before=8, after=None, hammers_spent=1, left_list=True)]
