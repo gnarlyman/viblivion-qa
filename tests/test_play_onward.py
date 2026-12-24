@@ -180,6 +180,33 @@ def test_a_locked_door_on_the_way_is_opened_with_its_key(monkeypatch, carried):
     assert onward.decide(s, view, "") is None  # the key did not fit: once is enough
 
 
+@pytest.mark.parametrize("carried", [1, 0])
+def test_a_key_in_hand_answers_the_crime_mark_of_a_locked_door(monkeypatch, carried):
+    """shara_after_014 had the Countess' key to the private quarters. The lock is on the door's far side."""
+    monkeypatch.setattr(onward.skills.P, "LOCK_PROMPTS", {"easy"}, raising=False)
+    s = player([smith(via=GATE)], progress=SimpleNamespace(access_warnings={GATE: "DOOR", DOOR: "DOOR"}))
+    s.names_index = SimpleNamespace(lock_keys={}, reciprocal_lock_keys={GATE: "0000AAAA"})
+    s.name_of = lambda ref, fid: "Chorrol Castle Private Area"
+    held = {"max_hp": 100.0, "items": [{"id": "0000AAAA", "count": carried}], "items_complete": True}
+    at_door = world(HALL, GATE, hud=["Easy"], possessions=held, crime_warning=True)
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = at_door
+    if not carried:
+        assert onward.decide(s, seen(), "") is None
+        assert set(onward.vision.access_warnings(s, s.cur)) == {GATE, DOOR}
+        return
+    assert set(onward.vision.access_warnings(s, s.cur)) == {DOOR}  # a door whose key she lacks stays marked
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    menu = {"kind": "message", "text": ["Door opened with Chorrol Castle Private Area."],
+            "options": [{"i": 0, "label": "Ok"}]}
+    assert onward.decide(s, {"mode": "menu", "menu": menu}, "")[0]["action"]["type"] == "menu_select"
+    s.cur = world(SHOP, possessions=held)
+    assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    onward.asked(s, {"type": "travel", "option": 0}, world())
+    s._onward["tried"], s.cur = GATE, at_door
+    assert onward.decide(s, seen(), "") is None  # it did not open
+
+
 def test_a_place_is_reached_once_she_is_in_it():
     door = {"ref": GATE, "type": "DOOR", "name": "Door to Guild 2nd Floor", "can_approach": True}
     room = {"name": "Guild 2nd Floor", "cell": "00000003", "type": "CELL", "can_approach": True,
@@ -243,6 +270,20 @@ def test_a_door_that_leads_back_ends_it():
     onward.decide(s, seen(), "")
     s.cur = world(HALL)
     assert onward.decide(s, seen(None), "") is None
+
+
+def test_the_street_side_of_her_own_door_means_outside():
+    # Two of the girls left Arvena Thelas' house like this, and were taken in again.
+    hit = {"name": "Oak Door", "type": "DOOR", "cell": STREET, "can_approach": True}
+    s = player([{**hit, "getting_there": {"type": "DOOR", "ref": GATE, "name": "Oak Door"}}],
+               world=SimpleNamespace(door_destination=lambda ref: HALL))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "")[0]["action"]["type"] == "survey"
+    s.survey = [{**hit, "ref": "000000F1", "cell": None}]
+    assert onward.decide(s, seen("searched"), "") is None
 
 
 def test_the_door_itself_was_the_goal():

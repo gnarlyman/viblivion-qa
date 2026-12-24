@@ -643,6 +643,13 @@ class World:
         rank = ranks.get(fmt_id(owner))
         return type(rank) is int and rank >= required
 
+    def bed_rights(self, ref: str, cell_id: str, ranks: dict[str, int]) -> str:
+        """Whose bed it is by the game's data: "rented" (a script hands it to the player), "member", "nobody"
+        or "other". All 915 recorded looks at a bed agree: only "other" ever carried the crime mark."""
+        if self._owners.get(fmt_id(parse_hex_id(ref)), ()) is None:
+            return "rented"
+        return {True: "member", False: "other", None: "nobody"}[self.owner_match(ref, cell_id, ranks)]
+
     def _cell_name(self, cell: int) -> str:
         info = self._cells[cell]
         return info.name or self._worlds.get(info.world or 0, "")

@@ -45,13 +45,17 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `009` | Getting ready | Stopped to load fixes, 109 decisions, 35 min | Fort Blueblood, Telepe, Onyx Caverns. Level 2 with the full +5 in Endurance, Willpower and Intelligence. [AI-382](../AI-382/README.md) comes from here |
 | `010` | Getting ready | Stopped to load fixes, 34 decisions | Practised healing until she could learn Heal Major Wounds, then bought it and Protect in Cheydinhal, from Chorrol with one request |
 | `011` | Getting ready | Stopped to load fixes, 139 decisions, 42 min | Crumbling Mine: four bandits, two drawn out one by one through a doorway. Brewed to Alchemy 20, trained Block on rats, mended her own gear, and had two diseases cured, the second a day after the first because an altar blesses once a day. 14 kills, no death |
-| `012` | Getting ready | Playing | Broken Promises Cave, with the new code |
+| `012` | Getting ready | Stopped to load fixes, 132 decisions, 34 min | Broken Promises Cave and Crumbling Mine again. One level, 15 skill gains, 8 kills, +258 gold, no death |
+| `013` | Getting ready | Stopped to load fixes, 29 decisions, 24 min | Two bandits in Crumbling Mine. Practice there was blocked by one she could not see, so she went to Chorrol for it. Nine skill gains |
+| `014` | Getting ready | Playing | Level 2, readiness 62 of 100: still short of healing potions, hammers, gauntlets and a shield of steel |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
 she drowned in the well of the Mages Guild in Cheydinhal ([AI-381](../AI-381/README.md)). The career took an earlier save and
 went on by itself, and she left the well alone. In 245 decisions since then she earned the recommendation of the Mages Guild in
-Chorrol, bought a steel shield, sold her brews and spare armor in the Imperial City, and did not die.
+Chorrol, bought a steel shield, sold her brews and spare armor in the Imperial City, and did not die. Session `009` brought a
+level and 19 skill gains in 63 decisions. In `010` she sold what she did not need, brewed 15 potions, and took on the recommendation of
+the Mages Guild in Anvil.
 
 A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
 
@@ -68,7 +72,9 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `009` | Own life | Stopped to load fixes, 57 decisions | Brewed 29 potions, joined the Blades, asked about the Amulet, took the map to the Imperial City and found Baurus. Then she could not get up from her stool: [AI-384](../AI-384/README.md) |
 | `010` | Own life | Stalled, 11 decisions | Looked for a free stool by eye. `sit` does that now |
 | `011` | Own life | Stopped to load fixes, 13 decisions | |
-| `012` | Own life | Playing | Sat down beside Baurus, killed the agent who followed him, and brought the first book to Tar-Meena at the Arcane University. She gave her the second. Phintias sent her on to Gwinas, she waited an hour for him, let him buy his book, and talked him into giving her the third. The Path of Dawn, further than any run before |
+| `012` | Own life | Stopped to load fixes, 225 decisions, 37 min | Sat down beside Baurus, killed the agent who followed him, and brought the first book to Tar-Meena at the Arcane University. She gave her the second. Phintias sent her on to Gwinas, she waited an hour for him, let him buy his book, and talked him into giving her the third. In the ambush in the sewers the harness refused her attack on Raven Camoran, and Baurus died. She has the fourth book |
+| `013` | Own life | Stopped to load fixes, 135 decisions, 30 min | Read the riddle of the four books by herself and stood at the tomb in Green Emperor Way at noon: "Dagon Shrine" began. She put it in the log, talked Countess Valga round, and began "Canvas the Castle" |
+| `014` | Own life | Playing | Questioning the people of Castle Chorrol |
 
 ## Inefficiencies seen
 
@@ -123,4 +129,12 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `wait_hour` at full health and magicka passed no time. She stood at the tomb in Green Emperor Way at 11:06 to see it at noon: 4 decisions | The hour passes |
 | Practising in Crumbling Mine was blocked by an enemy out of sight, and she walked back to Chorrol to practise there, with two of the bandits she had come for still in the mine. In all four recorded cases a blocked practice ended the visit | In such a place practice and its goals wait until it is cleared or left (`chores.py`, `tracker.py`) |
 | "Countess Valga" led to the door of her bedroom, while Countess Arriana Valga stood in the same hall | Left alone: the only search of all sessions that missed a person this way |
-| The persuasion wheel, one decision for each wedge | Left alone: 7 of some 10,600 decisions |
+| The persuasion wheel, one decision for each wedge. `shara_after_014` spent 23 on two people for "Canvas the Castle" | Open, next: a round as one step |
+| A long list takes two drags for each page: the first goes three pages too far, the second comes back. 328 of 882 drags | Open. All scrolling is 2 percent of the playing time |
+| The rented bed was never found again: the search listed eight beds, and hers was not marked. 17 decisions, and the recommendation set aside | A search for beds says whose each one is: rented to you, nobody's, your guild's or someone else's. Of 915 looks at beds the rule agrees with every crime mark but none it lacks (`world.bed_rights`) |
+| With the Countess' own key she kept out of the castle's private rooms for 25 decisions: the game marks every locked door that is not hers as a crime, key or no key | The door says that she has the key and that opening it is no crime. A walk opens it by itself (`skills.key_held`) |
+| Fort Wariel: the walk ended on the roof, 285 above the door. 14 decisions, and the fort given up | Outdoors a last leg steeper than 45 degrees costs its height, and a door is not reached from another level (`navgrid.climb`). Of 1,617 recorded walks 23 change. Fort Ash had the same roof |
+| Orok gro-Ghoth "could not be reached", because four walks had ended at his locked door. He unlocked it and walked past her | Failures at a locked door count while it is shut and in the way. Someone out of sight has left, and is followed (`skills.given_up`) |
+| "Mountain Lions" was marked as heard, so `onward_try_010` left out the one question that moved the quest on. Some 60 decisions | A quest step in a box of its own clears what was heard, like one on the screen's edge (`curiosity.py`) |
+| She asked for the door to a house from inside it, to get out, and was led in again. In both games | The way ends outside (`onward._leads_back`) |
+| An open door across the path: 13 decisions of pushing at it | A waypoint no route can do without is tried from another side first (`navgrid.other_side`) |

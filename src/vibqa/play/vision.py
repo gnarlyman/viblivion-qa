@@ -624,7 +624,9 @@ def access_warnings(session: Any, obs: dict) -> dict[str, str]:
             warned[ref] = kind
         elif obs.get("crime_warning") is False:
             warned.pop(ref, None)
-    return warned
+    # A locked door carries the mark with the key in hand as well (`skills.key_held`).
+    return {ref: kind for ref, kind in warned.items()
+            if kind != "DOOR" or not (skills.lock_hint(session, obs, ref) or {}).get("carried")}
 
 
 def _mark_access(session: Any, obs: dict, hits: list[dict]) -> list[dict]:
@@ -931,8 +933,31 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
     hits = _survey(session, query) or next(
         (hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
-    return [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
+    hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
+    return _beds(session, hits)
+
+
+BED_RIGHTS = {
+    "rented": "the one the innkeeper rents out: yours for a day once you have paid",
+    "member": "free for members of your guild",
+    "nobody": "nobody's, free to use",
+    "other": "someone else's: a crime",
+}
+
+
+def _beds(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Whose each bed is, and those of other people last. onward_try_010 rented a room at the Brina Cross Inn,
+    stood before its bed, and 17 decisions later had tried every other bed of the house and given up."""
+    ask = getattr(getattr(session, "world", None), "bed_rights", None)
+    saved = getattr(session, "saved_stats", None)
+    if not ask or not saved:
+        return hits
+    ranks, here = saved.get("faction_ranks") or {}, session.cur.get("cell_id")
+    marked = [
+        {**hit, "sleep": BED_RIGHTS[ask(hit["ref"], hit.get("cell") or here, ranks)]}
+        if hit.get("ref") and _is_bed(hit) else hit for hit in hits]
+    return sorted(marked, key=lambda hit: hit.get("sleep") == BED_RIGHTS["other"])
 
 
 def _sells_again(session: Any, ref: str) -> dict[str, str]:
@@ -1267,6 +1292,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "hostile",
                 "possible_services",
                 "sells_again",
+                "sleep",
                 "last_dialogue",
                 "healing_seen",
                 "possible_spells",

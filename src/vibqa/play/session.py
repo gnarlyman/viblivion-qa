@@ -1059,6 +1059,9 @@ class PlaySession:
                     visible["target"] = {**visible["target"], "lock_note": note}
                 if block and (note := vision.shop_shut(self, block)):
                     visible["target"] = {**visible["target"], "lock_note": note}
+                if block and visible.get("target") and (held := skills.key_held(self, obs, block)):
+                    visible["target"] = {**visible["target"], "lock_note": skills.KEY_NOTE.format(held) + (
+                        skills.KEY_NO_CRIME if obs.get("crime_warning") else "")}
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]

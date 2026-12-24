@@ -595,3 +595,19 @@ def test_towns_require_live_map_access_and_prioritize_unvisited(monkeypatch):
     towns = _ask(s, query="towns")["towns"]
     assert [t["destination"] for t in towns] == ["New East Gate", "Here"]
     assert towns[0]["interiors_seen"] == 0 and towns[1]["interiors_seen"] == 1
+
+
+def test_a_step_of_a_quest_makes_what_was_heard_worth_asking_again():
+    # onward_try_010: "Mountain Lions" had been heard before Quill-Weave was seen with the meat.
+    memory = curiosity.Memory()
+    memory.contacts["00000001"], memory._speaker = {"person": "Pat"}, "00000001"
+    options = [dict(i=0, label="Mountain Lions")]
+    for box in (False, True):
+        memory._answers["00000001", "Mountain Lions"] = curiosity._Answer("I know nothing.", False, 1)
+        after = {**_obs(2, 2), "top_menu": 1011, "menu_tiles": [
+            dict(n="qadd_quest_message", s="Quest updated", v=1)]} if box else _obs()
+        memory.observe(dict(action=dict(type="loot"), before=_obs(), after=after))
+        memory._speaker = "00000001"
+        menu = dict(kind="dialogue", text=["Pat"], options=[dict(o) for o in options])
+        memory.annotate(menu)
+        assert menu["options"][0].get("already_heard") is (None if box else True)

@@ -211,6 +211,37 @@ def test_a_search_for_a_shop_at_night_says_when_it_opens(tmp_path):
         assert atlas.shop_opens("0000001E", 12.0) is None and atlas.shop_opens("0000001E", None) is None
 
 
+def test_a_search_for_a_bed_says_whose_it_is(tmp_path):
+    """onward_try_010 rented a bed, and had no way to tell it from the other three in the house."""
+    def bed(ref, x, *extra):
+        return _placed(ref, 60, (x, 0, 0), extra=b"".join(extra))
+
+    def owned(ref):
+        return _sub(b"XOWN", struct.pack("<I", ref))
+
+    path = tmp_path / "Inn.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 70, _sub(
+            b"SCTX", b"if rent == 1\r\n InnBed.setownership\r\nendif")))
+        + _group(0, b"FURN", _rec(b"FURN", 60, _full("Bed")))
+        + _group(0, b"CELL", _cell(30, "Brina Cross Inn", bed(91, 10, owned(500)),
+                                   bed(92, 20, _sub(b"EDID", b"InnBed\0"), owned(500)),
+                                   bed(93, 30, owned(501)), bed(94, 40)))
+    )
+    for _ in range(2):  # first build, then the cache
+        s = SimpleNamespace(world=world.load(path, tmp_path), name_of=lambda *_: "", new_game=True,
+                            saved_stats={"faction_ranks": {"000001F5": 0}}, cur=dict(
+                                cell_id="0000001E", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]))
+        rows = vision.survey(s, "bed")
+        assert [r["ref"] for r in rows] == ["0000005C", "0000005D", "0000005E", "0000005B"]
+        assert ["paid" in rows[0]["sleep"], "guild" in rows[1]["sleep"], "nobody" in rows[2]["sleep"],
+                "crime" in rows[3]["sleep"]] == [True] * 4
+        assert vision.compact([{**rows[0], "can_approach": False}])[0]["sleep"] == rows[0]["sleep"]
+        s.saved_stats = None  # no word on her guilds
+        assert not any("sleep" in r for r in vision.survey(s, "bed"))
+
+
 def test_a_locked_shop_door_says_when_it_opens():
     atlas = SimpleNamespace(door_destination=lambda ref: "0000001E" if ref == "0002C3D3" else None,
                             shop_opens=lambda cell, hour: 8 if hour > 20 else None)

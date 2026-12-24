@@ -227,3 +227,26 @@ def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
         assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
     world = World(grid=network(_line((0, 0), (0, 9000), 30)))
     assert _go(world, "travel", (0, 9000))["outcome"] == "arrived"
+
+
+@BOTH
+def test_a_waypoint_she_needs_is_reached_from_another_side(walker):
+    # Arvena Thelas' house: the open door stands across the link from the east, and the stairs lie behind it.
+    behind, stairs = (-326, 8), (-316, 144)
+    grid = network([(-161, -83), (-218, -9), behind, stairs, (188, 156)], [(-161, -83), (-260, -172), behind])
+    walls = [((-262, -38), (-262, 60)), ((-262, 60), (100, 60)), ((-380, -250), (-380, 220)),
+             ((-380, 220), (300, 220)), ((-380, -250), (0, -250)), ((0, -250), (0, 60))]
+    world = World(walls=walls, grid=grid, refs=[_row(CHEST, (188, 156))])
+    world.pos = at(-83, -73)
+    world.cur = world.obs(0)
+    out = _go(world, walker, (188, 156))
+    assert out["outcome"] == "arrived" and not out.get("unstuck"), out
+
+
+def test_a_roof_over_the_door_is_not_the_way_to_it():
+    # Fort Wariel: the roof is 37 from the door across the ground, and 287 above it. The ramp lies nearer.
+    ground = [(0, 0, 0), (0, 300, 0), (0, 600, 0), (300, 900, 0), (600, 900, 0), (600, 700, 0)]
+    grid = network(ground, [(0, 300, 0), (300, 300, 140), (600, 480, 290)])
+    grid.z_tol = None  # outdoors
+    way = grid.route(at(0, 0), at(600, 520), off_factor=skills.OFF_GRID_LAND)
+    assert {p[2] for p in way} == {0.0} and way[-2] == at(600, 700)

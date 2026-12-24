@@ -496,8 +496,8 @@ def test_nav_for_never_hands_the_worldspace_graph_indoors() -> None:
     other = {**room.cur, "cell_id": "0x00012345"}
     assert skills.nav_for(room, other) is None  # an interior without a pathgrid: straight walking
     # Control: the session's graph as it is (what go_to_marker used before) is Tamriel's, indoors too, and
-    # routes onto its nodes at (150, y).
-    assert any(p[0] == 150.0 for p in g.route([0.0, 0.0, 914.0], [0.0, 420.0, 915.0], off_factor=6.0))
+    # routes onto its nodes at (150, y). Their height alone would tell, so it is left out.
+    assert any(p[0] == 150.0 for p in g.route([0.0, 0.0], [0.0, 420.0], off_factor=6.0))
 
 
 def test_go_to_marker_indoors_routes_on_the_cells_graph_only() -> None:
@@ -556,9 +556,9 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     assert all(900.0 <= p[2] <= 990.0 for p in nodes), route  # entry and main floor only
     length = sum(math.dist(a[:2], b[:2]) for a, b in zip([start, *nodes], route, strict=True))
     assert length > 1.5 * math.dist(start[:2], nerussa[:2])
-    # Control: without the floor filter the route climbs to the gallery above her and steps off it.
+    # Control: without the heights the route climbs to the gallery above her and steps off it.
     inn.z_tol = None
-    naive = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
+    naive = inn.route(start, nerussa[:2], off_factor=skills.OFF_GRID_LAND)
     assert any(p[2] > 1050.0 for p in naive[:-1])
 
 

@@ -160,16 +160,18 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
-        if (not ref or ref == plan.get("tried") or skills.locked_target(obs) != ref
-                or obs.get("crime_warning") or ref in vision.access_warnings(session, obs)
-                or not (key := skills.lock_hint(session, obs, ref) or {}).get("carried")):
+        if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):
             return None
         plan.update(next="unlock", tried=ref)
-        return {"action": {"type": "activate"}, "why": f"she has the key: {key['name']}"}
+        return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
     if plan["next"] == "walk":
         ref = plan["door"]
-        if (not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref
-                or obs.get("crime_warning") or skills.locked_target(obs) == ref
+        if not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref:
+            return None
+        if ref != plan.get("tried") and (key := skills.key_held(session, obs, ref)):
+            plan.update(next="through", tried=ref)
+            return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
+        if (obs.get("crime_warning") or skills.locked_target(obs) == ref
                 or ref in vision.access_warnings(session, obs)):
             return None
         plan["next"] = "through"
@@ -194,8 +196,20 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     hit = session.survey[i]
     plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in KEPT}}
+    if _leads_back(session, plan):
+        return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _leads_back(session: Any, plan: dict[str, Any]) -> bool:
+    """Whether the door she asked for leads to where she was. Two of the girls asked for the door to Arvena
+    Thelas' house to leave it, and were taken in again."""
+    ref, world = plan["to"].get("ref"), getattr(session, "world", None)
+    if plan["to"].get("type") != "DOOR" or not ref or not hasattr(world, "door_destination"):
+        return False
+    dest = world.door_destination(ref)
+    return bool(dest) and P.parse_hex_id(dest) in {P.parse_hex_id(c) for c in plan["cells"]}
 
 
 def _way_out(session: Any, obs: dict[str, Any]) -> str | None:

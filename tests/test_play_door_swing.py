@@ -124,6 +124,27 @@ def test_failures_against_a_person_count_only_where_they_failed():
     assert skills.given_up(s, "00000777", "BOOK", None) == 4  # an object stays put
 
 
+def test_failures_at_a_locked_door_count_while_it_bars_the_way(monkeypatch):
+    # shara_after_014: Orok gro-Ghoth unlocked his door and walked past her, and could "not be reached".
+    s = _session()
+    s.cur = _obs()
+    s.stuck_targets = {CHANEL: 4, "00000777": 4}
+    s.stuck_where = {ref: [[0.0, 0.0, 0.0, GATE]] * 3 + [[0.0, 0.0, 0.0]] for ref in s.stuck_targets}
+    way = {"through": True, "seen": "shut"}
+    monkeypatch.setattr(skills, "_through", lambda *a: way["through"])
+    monkeypatch.setattr(skills, "gate_seen", lambda *a: way["seen"])
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: {"pos": [0.0, 0.0, 0.0]})
+    monkeypatch.setattr(skills, "nav_for", lambda *a: None)
+    s.cur["pos"] = [0.0, -100.0, 0.0]
+    for ref, kind in ((CHANEL, "NPC_"), ("00000777", "BOOK")):
+        way.update(through=True, seen="shut")
+        assert skills.given_up(s, ref, kind, [100.0, 0.0, 0.0]) == 4
+        way.update(seen="open")
+        assert skills.given_up(s, ref, kind, [100.0, 0.0, 0.0]) == 1
+        way.update(through=False, seen="shut")  # he has come out, and it has fallen shut behind him
+        assert skills.given_up(s, ref, kind, [100.0, 0.0, 0.0]) == 1
+
+
 def test_activations_that_swing_nothing_are_not_counted():
     s = _session()
     cases = [

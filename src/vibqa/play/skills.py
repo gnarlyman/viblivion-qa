@@ -188,6 +188,19 @@ def _avoid_waypoint(grid: Any, avoid: list, wps: list, goal: list[float]) -> Non
     avoid.append(list(wps[0]))
 
 
+def _another_side(grid: Any, here: list[float], wps: list, goal: list[float], avoid: list,
+                  turned: set) -> list[list[float]]:
+    """The rest of the way, coming at the next waypoint from another side, when no route does without it.
+    Once for each waypoint."""
+    spot = tuple(wps[0])
+    if spot in turned or not hasattr(grid, "other_side") or not grid.splits(
+            wps[0], wps[1] if len(wps) > 1 else goal):
+        return []
+    turned.add(spot)
+    way = grid.other_side(here, wps[0], avoid)
+    return [*way, *wps] if way and route_length(here, way, wps[0]) <= ROUND_MAX else []
+
+
 def detour(session, grid, obs, goal, avoid, bypassing=None):
     """Remember a locked approach in this area only. Never disable targeting the gate itself."""
     if not getattr(session, "new_game", False) or not hasattr(grid, "detour"):
@@ -247,6 +260,21 @@ def lock_hint(session, obs, ref):
     if getattr(index, "reciprocal_lock_keys", None) and (key := esm_names.reciprocal_key(index, ref)):
         return {**_key_status(session, obs, key), "source": "opposite side of paired door"}
     return None
+
+
+KEY_NOTE = "You carry its key ({}): activate opens it."
+KEY_NO_CRIME = (" The game marks every locked door that is not yours as a crime. With the key it is none, "
+                "and nobody is alarmed.")
+
+
+def key_held(session, obs, ref):
+    """The name of the key to the locked door under the crosshair, if she carries it. The crime mark says
+    nothing there: IsCrimeToActivate never asks for a key, and opening with one raises no alarm. It kept
+    shara_after_014 out of the castle's private quarters for 25 decisions, with the Countess' own key."""
+    if not ref or locked_target(obs) != ref:
+        return None
+    key = lock_hint(session, obs, ref) or {}
+    return key["name"] if key.get("carried") else None
 
 
 def _key_status(session, obs, key):
@@ -994,15 +1022,30 @@ MOVER_FAIL_RADIUS = 400.0  # a person's failed approach counts only while they s
 def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) -> int:
     """Failed approaches that still count against `ref`. People and creatures move: a failure recorded
     with them somewhere else (or replayed from a parent session, where no position is kept) is no
-    evidence that they cannot be reached now (bb60 v15y: refused Chanel with a mapped 2,037 route)."""
+    evidence that they cannot be reached now (bb60 v15y: refused Chanel with a mapped 2,037 route).
+    A failure at a locked door counts while the door is shut and still in the way: Orok gro-Ghoth unlocked his
+    and walked past shara_after_014, who was told that he could not be reached."""
     stuck = getattr(session, "stuck_targets", None)
     n = stuck.get(ref, 0) if isinstance(stuck, dict) else 0
-    if not n or kind not in ("NPC_", "CREA"):
+    if not n:
         return n
     where = (getattr(session, "stuck_where", None) or {}).get(ref) or []
-    if not pos:
+    mover = kind in ("NPC_", "CREA")
+    if mover and not pos:
         return 0
-    return sum(1 for p in where if math.dist(p[:2], pos[:2]) <= MOVER_FAIL_RADIUS)
+    here = [p for p in where if not mover or math.dist(p[:2], pos[:2]) <= MOVER_FAIL_RADIUS]
+    past = {door for door in {p[3] for p in here if len(p) > 3} if _lets_by(session, door, pos)}
+    return (len(here) if mover else n) - sum(1 for p in here if len(p) > 3 and p[3] in past)
+
+
+def _lets_by(session: Any, door: str, pos: list[float] | None) -> bool:
+    """Whether a door that ended a walk no longer bars the way to `pos`."""
+    if gate_seen(session, door) == "open":
+        return True
+    obs = getattr(session, "cur", None) or {}
+    row = _find(obs, door)
+    return bool(pos and row and obs.get("pos")) and not _through(
+        nav_for(session, obs), obs["pos"], pos, row["pos"], [])
 
 
 SHEATHE_CLEAR = 1500.0  # no living hostile this close before the weapon is put away
@@ -1113,7 +1156,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         }
     counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
     if (
-        counted >= TARGET_GIVE_UP and _target_ref(obs) != ref
+        counted >= TARGET_GIVE_UP and _target_ref(obs) != ref and initial  # one out of sight has left
         and getattr(session, "new_game", False)
         # A load door may be the only way out (AI-251 v15e: a tent exit was refused). Give up on one
         # only after it was seen locked.
@@ -1218,7 +1261,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 out.update(chain)  # it is on a part of this place that no walk from here reaches (AI-385)
         if who:
             out["hint"] = "Someone stands in the way. Give them a moment: wait 3000 ms, then try again."
-        failed = not who and outcome in ("stuck", "arrived_no_target", "locked_door")
+        failed = not who and (outcome in ("stuck", "arrived_no_target", "locked_door")
+                              or outcome == "wrong_floor" and not start_interior)
         if outcome == "locked_door" and getattr(session, "new_game", False):
             locked = getattr(session, "locked_refs", None)
             if not isinstance(locked, set):
@@ -1232,7 +1276,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if isinstance(stuck, dict):
                 stuck[ref] = stuck.get(ref, 0) + 1
                 if ent.get("pos") and isinstance(where := getattr(session, "stuck_where", None), dict):
-                    where.setdefault(ref, []).append(list(ent["pos"]))
+                    door = extra.get("blocked_by") if outcome == "locked_door" else None
+                    where.setdefault(ref, []).append([*ent["pos"][:3], *([door] if door else [])])
                 if (count := given_up(session, ref, ent.get("type"), ent.get("pos"))) >= 3:
                     out["repeated_stuck"] = {
                         "count": count,
@@ -1298,6 +1343,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     bounce = _Bounce()
     tried_offset = False
     offset_path = False
+    turned: set[tuple] = set()  # waypoints she has come at from another side
     gate_tries: dict[str, int] = {}
     bypassing: set[str] = set()
     # Locked doors under the crosshair at any step of this walk, and where she stood (AI-288).
@@ -1466,8 +1512,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 ent["type"] in ("CONT", "ACTI") and ent["pos"][2] < obs["pos"][2]):
             # No chest was ever opened from more than 25 above it. life_01_011 aimed at a sack 179 below her.
             landing = ent["pos"]
+        # Outdoors the game's data says where one stands before a load door, and a roof or a terrace may lie
+        # over it. All but 7 of 3,904 arrivals were within 150 of that height.
         other_floor = (
-            start_interior and getattr(session, "new_game", False)
+            (start_interior or ent["type"] == "DOOR" and approach and not way)
+            and getattr(session, "new_game", False)
             and landing is not None and abs(obs["pos"][2] - landing[2]) > PICK_DIST
         )
         at_anchor = (
@@ -1561,10 +1610,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     hist.clear()
                     continue
                 return result
-            return done(
-                "wrong_floor", approach_dz=round(landing[2] - obs["pos"][2]),
-                **(floorroute.for_target(session, obs, ent) or {}),
-            )
+            dz = round(landing[2] - obs["pos"][2])
+            return done("wrong_floor", approach_dz=dz, **(
+                (floorroute.for_target(session, obs, ent) or {}) if start_interior else
+                {"hint": BALCONY_HINT.format(abs(dz), "above" if dz > 0 else "below")}))
         if not wps:
             rung = _fresh_ladder(rung, obs["pos"], climbed, LADDER_RESET_OPEN)
         aim = gates.steer(obs["pos"], aim, steps, hist)
@@ -1624,6 +1673,12 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     replans += 1
                     hist.clear()
                     continue
+            if routed and start_interior and wps and (
+                    around := _another_side(grid, obs["pos"], wps, goal, avoid, turned)):
+                wps, seg_from, planned_for, offset_path = around, list(obs["pos"]), list(goal), True
+                replans += 1
+                hist.clear()
+                continue
             if routed and not rejoined and not bypassing and (
                 escape := _rejoin(session, grid, obs, aim, goal)
             ):
@@ -1704,6 +1759,7 @@ MARKER_MAX_FRAMES = 120 * P.SHIM_FPS  # hard cap; a walk that keeps gaining grou
 NO_GAIN_FRAMES = 20 * P.SHIM_FPS  # ...but `timeout` after this long without getting NO_GAIN_UNITS closer (the
 # detour ladder alone runs ~750 frames: it ends `stuck` first)
 NO_GAIN_UNITS = 50.0
+ROUND_MAX = 900.0  # so far she goes to come at a waypoint from another side
 WAYPOINT_ARRIVE = 120.0
 ARRIVED_IDLE_FRAMES = 3 * P.SHIM_FPS  # go_to a marker already reached: wait this long instead
 REPLAN_MARKER_MOVED = 800.0
@@ -1719,6 +1775,10 @@ ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
 # In live traces another cast at 61â€“73 frames often had no magicka cost.
 # Allow a little under two seconds from the prior successful input.
 TOUCH_INTERVAL = 7 * P.SHIM_FPS // 4
+BALCONY_HINT = (
+    "This door opens {} units {} you, and no mapped path leads there (a balcony, a roof or a terrace). Use "
+    "another door of the same place."
+)
 LOCKED_ROUTE_HINT = (
     "A locked door blocks this route, so walking there again will fail the same way. An inn room "
     "opens only after you rent it from the innkeeper (Rent in their dialogue). Otherwise use its key, "
@@ -2488,6 +2548,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
     hazards.prepare(session, obs, grid)
     # AI-345: the edges a walk here fell off before stay out of every plan in this cell.
     falls = getattr(session, "fall_spots", None)
+    turned: set[tuple] = set()  # waypoints she has come at from another side
     avoid: list[list[float]] = [list(q) for q in (falls or {}).get(start_cell, ())]
     wps: list[list[float]] = []
     seg_from: list[float] | None = None
@@ -2623,7 +2684,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
                     hint="The target is far below with no mapped path: walking straight at it means a "
                          "fatal fall. Follow the walkway or ramp you came by, or pick another target.",
                 )
-        while wps and waypoint_passed(p, wps, interior=bool(start_interior), rejoined=rejoined):
+        while wps and waypoint_passed(
+                p, wps, interior=bool(start_interior), rejoined=rejoined, detouring=bool(turned)):
             seg_from = wps.pop(0)
             rung = _fresh_ladder(rung, p, climbed)
         if not wps:
@@ -2664,6 +2726,12 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             continue
         if blocked:
             trip.another_way(session)
+            if start_interior and wps and (
+                    around := _another_side(grid, list(p), wps, goal, avoid, turned)):
+                wps, seg_from = around, list(p)
+                replans += 1
+                history.clear()
+                continue
             if not rejoined and (escape := _rejoin(session, grid, obs, aim, goal)):
                 wps, seg_from = escape, list(p)
                 rejoined = True

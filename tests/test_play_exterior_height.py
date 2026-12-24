@@ -15,7 +15,7 @@ def test_exterior_anchor_cannot_confirm_a_goal_overhead():
     start, goal = [0, 0, 0], [1200, 0, 600]
 
     assert grid.anchored_route(start, goal) == []
-    assert grid.route(start, goal) == [start, [1200, 0, 0], goal]
+    assert grid.route(start, goal, off_factor=6) == [start, [1200, 0, 0], goal]
 
 
 def test_exterior_route_accepts_a_goal_without_height():
