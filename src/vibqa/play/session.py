@@ -2910,14 +2910,13 @@ class PlaySession:
         AI-275 relabelled survey hits only. Haiku v17aq (`20261218_214615_eac6`) still saw the arms
         `Cheydinhal`, `Bruma` and `Chorrol` 72 units away in `nearby` and kept walking back to them.
         """
-        world = getattr(self, "world", None)
         signs = self.__dict__.setdefault("_signpost_refs", set())
         for row in [visible.get("target"), *(visible.get("nearby") or ())]:
             if not isinstance(row, dict) or row.get("type") != "ACTI" or row.get("signpost"):
                 continue
             row.update(levers.row_note(self, P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""))
             name = str(row.get("name") or "")
-            if vision.is_road_sign(world, name):
+            if vision.is_road_sign(name):
                 row.update(name=f"Road sign: {name}", signpost=True,
                            note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
                 signs.add(str(row.get("ref") or "").upper().replace("0X", ""))

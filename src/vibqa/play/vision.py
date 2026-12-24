@@ -9,7 +9,7 @@ from typing import Any
 
 from vibqa.play import floorroute, hazards, skills, whereabouts
 from vibqa.play import protocol as P
-from vibqa.play.world import service_info
+from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
 _BED_NAME = re.compile(r"\b(?:beds?|bedrolls?)\b", re.IGNORECASE)
@@ -27,19 +27,15 @@ _GROUPS = {
 }
 
 
-# The road-sign arms (`CitySigns*` activators) carry the bare city name. `World.known_place` misses
-# most cities (Skingrad, Bruma, Chorrol, Cheydinhal, Leyawiin...), and one sign is spelt "SkinGrad".
-CITY_SIGNS = frozenset({
-    "anvil", "bravil", "bruma", "cheydinhal", "chorrol", "imperial city", "kvatch", "leyawiin", "skingrad",
-})
-
-
-def is_road_sign(world: Any, name: str) -> bool:
-    """An activator named exactly after a city or a known place: a road sign pointing there."""
-    key = " ".join(str(name or "").casefold().split())
-    if not key:
-        return False
-    return key in CITY_SIGNS or bool(hasattr(world, "known_place") and world.known_place(name))
+def _mark_sign(hit: dict[str, Any]) -> dict[str, Any]:
+    """A road sign's activator is named after the town it points to. Haiku v17ak (`20261218_202744_4ef3`
+    t46-t52) travelled to the "Chorrol" sign outside the town again and again and arrived with nothing to do.
+    onward_try_016 walked to the first "Cheydinhal" of eight, a sign from the master files."""
+    name = hit["name"]
+    if hit["type"] == "ACTI" and is_road_sign(name):
+        hit.update(name=f"Road sign: {name}", signpost=True,
+                   note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
+    return hit
 
 
 SLEEP_QUERIES = frozenset({"sleeping", "asleep", "sleeper", "sleepers"})
@@ -80,13 +76,7 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
         ):
             continue
         hit = dict(ref=obj["ref"], type=kind, name=name, pos=obj["pos"], static=False)
-        world = getattr(session, "world", None)
-        if kind == "ACTI" and is_road_sign(world, name):
-            # A road sign's activator is named after the town it points to. Haiku v17ak
-            # (`20261218_202744_4ef3` t46-t52) travelled to the "Chorrol" sign outside the town
-            # again and again and arrived with nothing to do.
-            hit.update(name=f"Road sign: {name}", signpost=True,
-                       note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
+        _mark_sign(hit)
         if actor:
             hit["dead"] = bool(obj["dead"])
             if obj["hostile"] is not None:
@@ -1205,7 +1195,7 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                     and term != hit["type"].lower()
                 ):
                     continue
-                hits.append(hit)
+                hits.append(_mark_sign(hit))
             # In an interior, a distant namesake can hide a local fixture that
             # has no interaction name. Keep both choices and prefer live evidence.
             if (

@@ -877,6 +877,19 @@ def test_a_person_comes_before_the_house_that_bears_their_name() -> None:
     assert names[:2] == ["Vilena Donton", "Vilena Donton's House"]
 
 
+def test_the_signs_on_the_roads_do_not_hide_the_city() -> None:
+    # onward_try_016 asked for "Cheydinhal": two signs came first, and it walked to one of them.
+    cells = {1: world._Cell("Hills", None, None), 2: world._Cell("Cheydinhal", None, None)}
+    signs = [world._Record(ref, 1, "ACTI", "Cheydinhal", (ref, 0, 0), None, None) for ref in range(10, 20)]
+    gate = world._Record(30, 1, "DOOR", "Door to Cheydinhal", (9000, 0, 0), None, None)
+    shrine = world._Record(40, 1, "ACTI", "Shrine of Sanguine", (0, 0, 0), None, None)
+    atlas = world.World(cells, {}, [*signs, gate, shrine])
+    assert [hit["ref"] for hit in atlas.search("Cheydinhal", "1", [0, 0, 0])] == ["0000001E"]
+    assert world.World(cells, {}, signs).search("Cheydinhal", "1", [0, 0, 0])  # nothing else bears the name
+    # A Daedric shrine has a place on the map of the same name, and is no sign.
+    assert atlas.search("Shrine of Sanguine", "1", [0, 0, 0]) and not world.is_road_sign("Shrine of Sanguine")
+
+
 def test_type_search_keeps_source_priority_and_distance_name_ref_ties() -> None:
     atlas = world.World(
         {

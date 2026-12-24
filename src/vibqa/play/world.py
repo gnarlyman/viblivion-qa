@@ -96,6 +96,18 @@ class _Arrival(NamedTuple):
     walk_to_second: float = 0
 
 
+# The arms of road signs (`CitySigns*` activators) carry the bare name of a city, and one is spelt "SkinGrad".
+# Only cities have them: with any name on the map counted, the Shrine of Sanguine was a road sign too.
+CITY_SIGNS = frozenset({
+    "anvil", "bravil", "bruma", "cheydinhal", "chorrol", "imperial city", "kvatch", "leyawiin", "skingrad",
+})
+
+
+def is_road_sign(name: str) -> bool:
+    """An activator named exactly after a city: a road sign pointing there."""
+    return " ".join(str(name or "").casefold().split()) in CITY_SIGNS
+
+
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", text.casefold()))
 
@@ -1096,6 +1108,8 @@ class World:
                 matches = self._where_now([*matches, *late], where, seen)
         else:
             return []
+        # A city's name stands on the signs of every road to it, all nearer than its gates.
+        matches = [r for r in matches if r.kind != "ACTI" or not is_road_sign(r.name)] or matches
         # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
         person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
