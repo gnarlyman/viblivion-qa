@@ -32,6 +32,7 @@ OK = ("ok", "continue", "done")
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
+MARKER_NEAR = 5000.0  # units from its map marker she is at a place, and the marker is only a point beside it
 
 
 def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +122,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan.pop("read", False) and plan["next"] == "walk" and plan["to"]:
         return _look(plan)  # a notice stopped her on the way
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
+        if str(last.get("place")).casefold() == str(plan["to"].get("name")).casefold():
+            return None  # that was all she asked for
         plan["cells"].append(cell)
         return _look(plan)
     if plan["next"] == "unlock" or plan["next"] == "follow" and last.get("outcome") == "lost" and (
@@ -193,8 +196,11 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
         want = to["query"].casefold().removeprefix("path to ").strip()
+        # shara_after_006 stood at the gate of Cloud Ruler Temple, asked for it, and went down to its marker.
         fits = [i for i, hit in enumerate(hits)
-                if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold()]
+                if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold() and not (
+                    hit.get("type") == "PLACE" and (hit.get("dist") or 0.0) <= MARKER_NEAR
+                    and not hit.get("getting_there"))]
         # "Jauffre" is the person, not Jauffre's Chest.
         fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
             i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]

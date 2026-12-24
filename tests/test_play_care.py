@@ -1582,7 +1582,10 @@ def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
     s.opt, s.goal = SimpleNamespace(goal="deliver_amulet"), judge.load_goal("deliver_amulet")
     s.driver = SimpleNamespace(name="codex-cli")
     assert play.PlaySession._hasty_give_up(s, {"type": "done"})["outcome"] == "refused"
-    s.turns = [{"actor": "model", "action": {"type": "done"}}]
+    # shara_after_006 was done twice while Martin was being welcomed. The game ends the session itself.
+    s.turns = [{"actor": "model", "action": {"type": "done"}}] * (play.PlaySession.DONE_MEANT - 1)
+    assert "listen" in play.PlaySession._hasty_give_up(s, {"type": "done"})["hint"]
+    s.turns.append(s.turns[0])
     assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None
     s.turns, s.opt, s.goal = [], SimpleNamespace(goal="other"), {}
     assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None  # nothing to check it by

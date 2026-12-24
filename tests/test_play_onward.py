@@ -220,6 +220,22 @@ def test_the_map_to_her_town_is_part_of_the_way():
     assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
 
 
+def test_a_place_she_is_at_is_more_than_its_map_marker():
+    # shara_after_006 stood at the gate of Cloud Ruler Temple, asked for it, and went down to its marker.
+    temple = {"name": "Cloud Ruler Temple", "type": "PLACE", "cell": "4", "can_approach": True}
+    wings = [{**temple, "name": f"Door to Cloud Ruler Temple {n} Wing", "type": "DOOR", "ref": ref}
+             for n, ref in (("East", "00000D03"), ("West", "00000D04"))]
+    asked = {"query": "Cloud Ruler Temple"}
+    assert onward._found([*wings, {**temple, "dist": 100184}], asked) == 2
+    assert onward._found([*wings, {**temple, "dist": 1603}], asked) is None
+    s = player([{**temple, "dist": 100184}])
+    onward.asked(s, {"type": "travel", "query": "Cloud Ruler Temple"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur, there = world(SHOP), {"mode": "game", "last": {"result": {"outcome": "travelled",
+                                                                   "place": "Cloud Ruler Temple"}}}
+    assert onward.decide(s, there, "") is None  # the map took her there, and that was all
+
+
 def test_a_door_that_leads_back_ends_it():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

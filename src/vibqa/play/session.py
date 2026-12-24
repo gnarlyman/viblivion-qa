@@ -3610,6 +3610,7 @@ class PlaySession:
 
     WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
 
+    DONE_MEANT = 5
     PLACEHOLDER_REASONS = ("placeholder", "none", "n/a", "na", "tbd", "todo", "reason", "-")
 
     def _hasty_give_up(self, action: dict[str, Any]) -> dict | None:
@@ -3617,7 +3618,8 @@ class PlaySession:
         foe is close; a second give_up in a row goes through. Haiku 269e (t66) sent give_up with
         reason "placeholder" while its `why` said it would drink a Weak Potion of Healing.
         The same for `done` while the game does not show the goal as reached: life_01_001 said it one frame
-        after leaving the sewers, and the career would have played the tutorial's end again."""
+        after leaving the sewers, and the career would have played the tutorial's end again. shara_after_006
+        said it twice while Martin was being welcomed, so there it takes DONE_MEANT in a row."""
         if action.get("type") not in ("give_up", "done") or not getattr(self, "new_game", False):
             return None
         cur = getattr(self, "cur", None) or {}
@@ -3625,16 +3627,19 @@ class PlaySession:
         if not isinstance(hp, (int, float)) or hp <= 0:
             return None
         turns = getattr(self, "turns", None) or []
-        last = next((r for r in reversed(turns) if r.get("actor") == "model"), {})
-        if (last.get("action") or {}).get("type") == action["type"]:
-            return None  # asked twice: it means it
+        said = [(r.get("action") or {}).get("type") for r in turns if r.get("actor") == "model"]
+        times = PlaySession.DONE_MEANT if action["type"] == "done" else 1
+        if said[-times:] == [action["type"]] * times:
+            return None  # asked again and again: it means it
         if action["type"] == "done":
             if self.driver.name not in MODEL_DRIVERS or judge_for(self.opt.goal, self.goal) is None:
                 return None  # a script ends where it was told to
             return {
                 "outcome": "refused", "steps": 0, "frames": 0,
                 "hint": "The game does not show this goal as finished yet. When it is, the session ends by "
-                        "itself. Read the goal again and do what is left.",
+                        "itself. If people are still arriving or talking, stay beside them and listen until "
+                        "they are through, then talk to whoever is waiting for you. Otherwise read the goal "
+                        "and the walkthrough again and do what is left.",
             }
         reason = str(action.get("reason") or "").strip()
         placeholder = len(reason) < 12 or reason.casefold() in PlaySession.PLACEHOLDER_REASONS
