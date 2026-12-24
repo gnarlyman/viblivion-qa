@@ -117,6 +117,16 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
         plan["cells"].append(cell)
         return _look(plan)
+    if plan["next"] == "unlock":
+        return _look(plan)
+    if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
+        ref = last.get("blocked_by")
+        if (not ref or ref == plan.get("tried") or skills.locked_target(obs) != ref
+                or obs.get("crime_warning") or ref in vision.access_warnings(session, obs)
+                or not (key := skills.lock_hint(session, obs, ref) or {}).get("carried")):
+            return None
+        plan.update(next="unlock", tried=ref)
+        return {"action": {"type": "activate"}, "why": f"she has the key: {key['name']}"}
     if plan["next"] == "walk":
         ref = plan["door"]
         if (not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref

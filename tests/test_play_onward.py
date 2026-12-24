@@ -123,6 +123,27 @@ def test_a_notice_on_the_way_does_not_end_the_way():
     assert onward.decide(s, view, "") is None
 
 
+@pytest.mark.parametrize("carried", [1, 0])
+def test_a_locked_door_on_the_way_is_opened_with_its_key(monkeypatch, carried):
+    """life_01_001 had Baurus' Key and took four decisions for the gate it was given for."""
+    monkeypatch.setattr(onward.skills.P, "LOCK_PROMPTS", {"needs a key"}, raising=False)
+    s = player([smith()])
+    s.names_index, s.name_of = SimpleNamespace(lock_keys={GATE: "0000AAAA"}), lambda ref, fid: "Baurus' Key"
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    held = {"max_hp": 100.0, "items": [{"id": "0000AAAA", "count": carried}], "items_complete": True}
+    s.cur = world(HALL, GATE, hud=["Needs a key"], possessions=held)
+    view = seen(last={"result": {"outcome": "locked_door", "blocked_by": GATE}})
+    if not carried:
+        assert onward.decide(s, view, "") is None
+        return
+    assert onward.decide(s, view, "")[0]["action"] == {"type": "activate"}
+    s.cur = world(HALL, GATE, possessions=held)
+    assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, GATE, hud=["Needs a key"], possessions=held)
+    assert onward.decide(s, view, "") is None  # the key did not fit: once is enough
+
+
 def test_a_place_is_reached_once_she_is_in_it():
     door = {"ref": GATE, "type": "DOOR", "name": "Door to Guild 2nd Floor", "can_approach": True}
     room = {"name": "Guild 2nd Floor", "cell": "00000003", "type": "CELL", "can_approach": True,
