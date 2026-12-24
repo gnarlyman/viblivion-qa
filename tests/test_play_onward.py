@@ -293,6 +293,41 @@ def test_fast_travel_leaves_the_building_first():
     assert onward.asked(s, trip_, s.cur) == trip_  # outdoors already
 
 
+def test_a_balcony_door_is_left_for_the_other_one():
+    """life_01_016 stood below the upper door of the smith in Skingrad, and the next look named the lower."""
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    assert onward.decide(s, seen("wrong_floor"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    s.survey = [smith(via=DOOR)]
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    onward.decide(s, seen("wrong_floor"), "")
+    assert onward.decide(s, seen("searched"), "") is None  # the same door again
+
+
+def test_herbs_beyond_the_town_wall_are_gone_to():
+    """onward_try_012 asked for herbs in Chorrol and in a cave, where none were left."""
+    ways = {HALL: GATE, STREET: DOOR}  # a house in the town, the town, and the open land
+    s = player(obs=world(HALL, cflags=1), world=SimpleNamespace(
+        way_out=lambda cell, pos, shut: ways[cell],
+        open_land=lambda cell, pos, shut: (ways[cell], SHOP, [0, 0, 0]) if cell in ways else None))
+    herbs = {"type": "gather", "query": "Aloe Vera"}
+    assert onward.asked(s, herbs, s.cur) == herbs
+    exits, outside = {"type": "survey", "query": "exits"}, seen(onward.gather.OUTSIDE)
+    assert onward.decide(s, outside, "")[0]["action"] == exits
+    for cell, door, after in ((HALL, GATE, STREET), (STREET, DOOR, SHOP)):
+        s.survey = [{"ref": door, "type": "DOOR", "name": "Door", "can_approach": True}]
+        assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+        s.cur = world(cell, door, cflags=int(cell == HALL))
+        assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+        s.cur = world(after)
+        then = onward.decide(s, seen(None), "")[0]["action"]
+        assert then == (herbs if after == SHOP else exits)
+    assert onward.decide(s, seen("done"), "") is None
+    onward.asked(s, herbs, s.cur)
+    assert onward.decide(s, seen("none_left"), "") is None
+
+
 def test_the_map_to_her_town_is_part_of_the_way():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

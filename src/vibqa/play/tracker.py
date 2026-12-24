@@ -413,7 +413,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
             "cheaply: ask one (Emfrid at The Grey Mare or Talasma at the Oak and Crosier in Chorrol), and "
             "it buys them. Then brew. " if (food := market.healing_food(session)[1]) else "")
-        + "Gather ten Aloe Vera and ten Lady's Mantle, then brew.", done=potions["met"],
+        + "Gather ten Aloe Vera and ten Lady's Mantle, then brew. Use gather, more than once: with none left "
+        "around you it goes to where they grow.", done=potions["met"],
         later=None if alchemy >= ALCHEMY else "The common healing plants need Alchemy 25.")
     room = readiness.practice_room(saved)
     add("restoration", "Restoration", resto, readiness.SKILLS["Restoration"],

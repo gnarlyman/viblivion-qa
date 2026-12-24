@@ -8,11 +8,11 @@ A trapdoor to the floor where the goal is was taken in 7 cases of 7.
 So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
 asked for. `travel` also takes a name, and looks it up itself. A `survey` for somebody or some place by its
 whole name goes there too: that was the next decision in 122 of 130 cases. Arrived at a person, she asks them
-what there is to ask, as she did in 57 of 73. `fast_travel` leaves the building first. A
-notice with nothing to choose is acknowledged, and she is given its text. The level-up screen is filled in by
-the plan she has followed for the whole level. A round of persuasion is played out by the sizes of its wedges,
-and played again while it helps and a topic is still out of reach. A long story is heard to its end, and the
-only answer there is gets given.
+what there is to ask, as she did in 57 of 73. `fast_travel` leaves the building first, and so does `gather`
+when nothing grows in here. A notice with nothing to choose is acknowledged, and she is given its text. The
+level-up screen is filled in by the plan she has followed for the whole level. A round of persuasion is played
+out by the sizes of its wedges, and played again while it helps and a topic is still out of reach. A long
+story is heard to its end, and the only answer there is gets given.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -25,7 +25,7 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import leveling, loot, skills, trip, vision, whereabouts
+from vibqa.play import gather, leveling, loot, skills, trip, vision, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -80,7 +80,9 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
             (r for r in P.nearby_raw(obs) if r["ref"] == action.get("ref")), None)):
         if name := session.name_of(whom["ref"], whom["base"]):
             to, beyond, following = {"query": name}, True, "ask"
-    if door or to or action["type"] == "go_to" and action.get("ref"):
+    elif action["type"] == "gather":
+        following = "gather"
+    if door or to or action["type"] == "gather" or action["type"] == "go_to" and action.get("ref"):
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
                            "asked": action, "floors": [],
                            "whom": whom and whom["ref"], "ask": following == "ask",
@@ -229,6 +231,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan)
     if plan["next"] in ("follow", "ask"):
         return None
+    if plan["next"] == "gather":
+        if last.get("outcome") != gather.OUTSIDE or not (door := _way_out(session, obs, land=True)):
+            return None
+        plan.update(to=_exit(door), then=plan["asked"], beyond=True)
+        return _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "arrived" and (whom := _to_ask(session, obs, plan)):
         plan.update(next="ask", whom=whom)
         return {"action": {"type": "ask", "ref": whom}, "why": f"asking {plan['to']['name']}"}
@@ -238,6 +245,10 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None
         plan.update(next="unlock", tried=ref)
         return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
+    if plan["next"] == "walk" and last.get("outcome") == "wrong_floor" and not last.get("via_ref") and (
+            plan["to"] and plan["door"] and plan["door"] not in plan["floors"]):
+        plan["floors"].append(plan["door"])
+        return _look(plan)  # a balcony door. The next look leads to another one of the same place
     if plan["next"] == "walk" and (via := last.get("via_ref")) and via not in plan["floors"]:
         plan["floors"].append(via)
         plan["next"] = "climb"
@@ -272,10 +283,13 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if cell in plan["cells"] or not plan["beyond"]:
             return None  # it did not open, the way leads in a ring, or this was all she asked for
         if plan["then"]:
-            if not P.is_interior(obs):
+            herbs = plan["then"]["type"] == "gather"  # the plants grow outside the town wall too
+            door = _way_out(session, obs, land=herbs) if herbs or P.is_interior(obs) else None
+            if not (door or P.is_interior(obs)):
                 session._onward = None
-                return {"action": plan["then"], "why": f"outside now, on to {plan['then']['query']}"}
-            if not (door := _way_out(session, obs)):
+                what = plan["then"].get("query") or ("the herbs" if herbs else "it")
+                return {"action": plan["then"], "why": f"outside now, on to {what}"}
+            if not door:
                 return None
             plan["to"] = _exit(door)
         if plan["to"].get("type") == "CELL" and P.parse_hex_id(plan["to"]["cell"]) == P.parse_hex_id(cell):
@@ -290,7 +304,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             _by_name(hit, plan["to"]["query"]))):
         return None  # she was looking round
     plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in KEPT}}
-    if _leads_back(session, plan):
+    if _leads_back(session, plan) or _door(session, hit) in plan["floors"]:
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
@@ -333,10 +347,14 @@ def _leads_back(session: Any, plan: dict[str, Any]) -> bool:
     return bool(dest) and P.parse_hex_id(dest) in {P.parse_hex_id(c) for c in plan["cells"]}
 
 
-def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
+def _way_out(session: Any, obs: dict[str, Any], land: bool = False) -> str | None:
+    """The next door towards the open air, or with `land` towards the open land beyond a town wall."""
     world = getattr(session, "world", None)
     if not hasattr(world, "way_out") or not obs.get("pos"):
         return None
+    if land and not P.is_interior(obs):
+        out = world.open_land(obs["cell_id"], obs["pos"], vision.no_go(session, obs))
+        return out[0] if out else None
     if ways := vision.ways_out(session, obs):
         return ways[0][1][0]["ref"]
     return world.way_out(obs["cell_id"], obs["pos"], vision.no_go(session, obs))

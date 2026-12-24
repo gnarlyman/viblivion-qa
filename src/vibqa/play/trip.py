@@ -98,6 +98,7 @@ class _Trip:
         self.session, self.where, self.goal = session, where, goal
         self.hp0, self.quest = obs.get("hp"), _quest(obs)
         self.best, self.ground = self.gap(), {self.square()}
+        self.left = math.inf  # the least there was still to go along the planned way
         # The frames at which she was last nearer than ever, and last on ground this trip had not seen.
         self.gained = self.fresh = obs.get("world_frame")
         # Where the goal was LATELY, and she.
@@ -135,12 +136,16 @@ class _Trip:
         went = math.dist(goal[:3], then[:3])
         return went > MOVES and (not pos or not mine or went >= PACE * math.dist(pos[:3], mine[:3]))
 
-    def stalled(self, obs: dict[str, Any]) -> bool:
-        """Whether she gets nowhere: not even on new ground for a while, or no nearer for a long while."""
+    def stalled(self, obs: dict[str, Any], left: float | None = None) -> bool:
+        """Whether she gets nowhere: not even on new ground for a while, or no nearer for a long while. Nearer
+        is also less to go than ever along the planned way, `left`. shara_after_018 walked from Anvil's
+        harbor round the town, away from her goal for 88 seconds, and was stopped with half the way done."""
         now = obs.get("world_frame")
         if not isinstance(now, int) or not isinstance(self.gained, int):
             return False
         gap, square = self.gap(), self.square()
+        if left is not None and left < self.left - GAIN:
+            self.left, self.gained, self.fresh = left, now, now
         if goal := self.where():
             self.goals.append((now, list(goal), self.session.cur.get("pos")))
             while len(self.goals) > 1 and now - self.goals[1][0] >= LATELY:
@@ -275,8 +280,9 @@ def new_traps(session: Any, obs: dict[str, Any], grid: Any) -> bool:
     return len(grid.risk) > known
 
 
-def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
-    """Asked at each step of a walk: has something come up that ends this leg?"""
+def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[str, Any] | None:
+    """Asked at each step of a walk: has something come up that ends this leg? `left` is what is still to go
+    along the planned way."""
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
@@ -290,7 +296,7 @@ def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if _quest(obs) != trip.quest:
         return {"outcome": "quest_moved_on", "hint": MOVED_ON}
-    if trip.stalled(obs):
+    if trip.stalled(obs, left):
         return {"outcome": "timeout"}
     if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
             math.dist(at[:2], obs["pos"][:2]) >= AWAY):

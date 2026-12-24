@@ -31,6 +31,7 @@ _VERSION = 21
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
+_SWEPT = 3000.0  # units: a gathering ground nearer than this to one that was swept is the same
 _REGION_MAX_DOORS = 3
 _DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
@@ -421,19 +422,36 @@ class World:
         cell = parse_hex_id(cell_id)
         if cell not in self._cells or self._space(cell)[0]:
             return None
+        way = self._way(cell, pos, shut, lambda space: space[0])
+        return fmt_id(way[0].ref) if way else None
+
+    def open_land(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
+                  ) -> tuple[str, str, Point] | None:
+        """From a room or a walled city to the open world: the first door on the way, and the cell and the
+        place where she comes out."""
+        cell, land = parse_hex_id(cell_id), (True, _OPEN_WORLDSPACE)
+        if cell not in self._cells or self._space(cell) == land or not (
+                way := self._way(cell, pos, shut, lambda space: space == land)):
+            return None
+        out = self._by_ref[way[1].link]
+        return (fmt_id(way[0].ref), fmt_id(out.cell), out.pos) if out.pos else None
+
+    def _way(self, cell: int, pos: list[float], shut: set[str] | dict[str, Any],
+             there: Callable[[Space], bool]) -> tuple[_Record, _Record] | None:
+        """The first and the last door on the way with the fewest doors to a space that is `there`."""
         reached: dict[Space, _Record | None] = {self._space(cell): None}
         frontier = list(reached)
         while frontier:
             found = sorted(
-                ((self._distance(pos, first or door), (first or door).ref, dest, first or door)
+                ((self._distance(pos, first or door), (first or door).ref, dest, first or door, door)
                  for space in frontier for dest, door in self._edges.get(space, ())
                  for first in (reached[space],)
                  if door.link and dest not in reached and fmt_id(door.ref) not in shut),
                 key=lambda row: row[:2])
-            if out := next((first for _, _, dest, first in found if dest[0]), None):
-                return fmt_id(out.ref)
+            if out := next(((first, last) for _, _, dest, first, last in found if there(dest)), None):
+                return out
             frontier = []
-            for _, _, dest, first in found:
+            for _, _, dest, first, _ in found:
                 if dest not in reached:
                     reached[dest] = first
                     frontier.append(dest)
@@ -899,18 +917,26 @@ class World:
 
     def plant_grounds(
         self, wanted: dict[str, str], cell_id: str, position: list[float], limit: int = 3,
-        max_dist: float = 60 * _CELL_SIZE,
+        max_dist: float = 60 * _CELL_SIZE, kinds: int = 2, skip: Sequence[Sequence[float]] = (),
+        picked: set[str] | tuple = (), stops: Sequence[str] = (),
     ) -> list[dict[str, Any]]:
         """Rank exterior areas (3x3 cells) by how many unowned plants of the wanted kinds grow there.
 
         `wanted` maps a plant name to the ingredient it yields. An area must hold at least two
         ingredients, since a potion needs two that share the effect. Placements are static: a plant
         can be picked bare or respawn later, so this is where to look, not a promise of a yield.
+        From a room or a walled city it counts from where she comes out. onward_try_012 asked in Chorrol
+        and in a cave, and was told of no place at all. The map takes her to any of `stops`, so what counts
+        is the walk from the nearest: from Chorrol the next Aloe Vera is 133,000 units off, and 18,000 from
+        Anvil. Areas around a place in `skip` and plants in `picked` are left out.
         """
         source = parse_hex_id(cell_id)
         here = self._cells.get(source) if source is not None else None
+        if here is not None and (out := self.open_land(cell_id, position)):
+            here, position = self._cells[parse_hex_id(out[1])], out[2]
         if here is None or here.world is None or not wanted or limit <= 0:
             return []
+        starts = [("", position), *(self._set_down(stops) if here.world == _OPEN_WORLDSPACE else ())]
         names = {name.casefold(): ingredient for name, ingredient in wanted.items()}
         cells: dict[tuple[int, int], Counter] = defaultdict(Counter)
         sample: dict[tuple[int, int], list[float]] = {}
@@ -920,7 +946,8 @@ class World:
                 continue
             for record in records:
                 ingredient = names.get(record.name.casefold())
-                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)):
+                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)) or (
+                        fmt_id(record.ref) in picked):
                     continue
                 grid = (int(info.grid[0]), int(info.grid[1]))
                 cells[grid][ingredient] += 1
@@ -931,32 +958,51 @@ class World:
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     total.update(cells.get((gx + dx, gy + dy), Counter()))
-            if len(total) < 2:
+            if len(total) < kinds:
                 continue
             centre = [(gx + 0.5) * _CELL_SIZE, (gy + 0.5) * _CELL_SIZE]
-            dist = math.dist(position[:2], centre)
+            dist, start = min((math.dist(at[:2], centre), name) for name, at in starts)
             if dist > max_dist:
                 continue
             pair = sum(sorted(total.values(), reverse=True)[:2])
-            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), total))
+            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), start, total))
         areas.sort()
         out: list[dict[str, Any]] = []
-        for _, dist, grid, total in areas:
+        for _, dist, grid, start, total in areas:
             centre = [(grid[0] + 0.5) * _CELL_SIZE, (grid[1] + 0.5) * _CELL_SIZE]
             if any(math.dist(centre, row["_centre"]) < 3 * _CELL_SIZE for row in out):
+                continue
+            spot = sample.get(grid, centre)
+            if any(math.dist(spot[:2], there[:2]) < _SWEPT for there in skip):
                 continue
             cell = self._grid_cell(here.world, grid)
             out.append({
                 "_centre": centre,
                 "near": self.location_label(fmt_id(cell), sample.get(grid)) if cell is not None else "",
                 "plants": dict(total.most_common(4)),
+                "cell": fmt_id(cell),
                 "dist": round(dist),
-                "pos": [round(v) for v in sample.get(grid, centre)],
+                "pos": [round(v) for v in spot],
+                **({"by_map_from": start} if start else {}),
             })
             if len(out) >= limit:
                 break
         for row in out:
             row.pop("_centre")
+        return out
+
+    def _set_down(self, stops: Sequence[str]) -> list[tuple[str, Point]]:
+        """Where the map sets her down, seen from the open world: outside the gate of a walled city."""
+        out = []
+        for name in stops:
+            points = self._map_points.get(_words(name), ())
+            if len(points) != 1 or not points[0].pos:
+                continue
+            cell, pos = points[0].cell, points[0].pos
+            if self._cells[cell].world == _OPEN_WORLDSPACE:
+                out.append((name, pos))
+            elif gate := self.open_land(fmt_id(cell), list(pos)):
+                out.append((name, gate[2]))
         return out
 
     def _grid_cell(self, world: int, grid: tuple[int, int]) -> int | None:

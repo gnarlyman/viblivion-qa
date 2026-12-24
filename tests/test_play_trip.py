@@ -64,6 +64,24 @@ def test_a_way_round_leads_away_first_but_not_for_ever():
     assert back.run()["outcome"] == "arrived"
 
 
+def test_a_way_that_gets_shorter_is_walked_to_its_end():
+    """shara_after_018 rounded the walls of Anvil for 88 seconds, and half of the way was done."""
+    game, ends = _Game(), {}
+    for name, lengths in {"shorter": range(9000, 0, -500), "the same": [9000] * 18}.items():
+        game.cur = {**game.cur, **_at(0), "world_frame": 1000}
+        way = iter(lengths)
+
+        def leg(way=way):
+            for i, left in enumerate(way):
+                game.cur = {**game.cur, **_at(-600 * i), "world_frame": game.cur["world_frame"] + 480}
+                if news := trip.heed(game, game.cur, left):
+                    return {**news, "steps": 1, "frames": 480}
+            return {"outcome": "arrived", "steps": 1, "frames": 480}
+
+        ends[name] = trip.run(game, leg, lambda: GOAL)["outcome"]
+    assert ends == {"shorter": "arrived", "the same": "timeout"}
+
+
 def test_losing_health_ends_the_trip_at_the_timer_but_setting_out_wounded_does_not():
     poisoned = _Game(("timeout", _at(2000, hp=170.0)), ("timeout", _at(4000, hp=130.0)))
     assert poisoned.run()["outcome"] == "timeout" and poisoned.walked == 2

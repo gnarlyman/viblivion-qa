@@ -1415,7 +1415,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     obs = session.cur
                     hist.clear()
                     continue
-            if steps and not following and (news := trip.heed(session, obs)):
+            known = wps and planned_for and obs.get("pos")
+            left = route_length(obs["pos"], wps, planned_for) if known else None
+            if steps and not following and (news := trip.heed(session, obs, left)):
                 return done(**news)
             if steps and wps and not offset_path and trip.new_traps(session, obs, grid):
                 planned_for = None
@@ -2635,7 +2637,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             obs = session.cur
             history.clear()
             continue
-        if steps and (news := trip.heed(session, obs)):
+        if steps and (news := trip.heed(session, obs, route_length(p, wps, goal) if wps else None)):
             return done(**news)
         if steps and wps and trip.new_traps(session, obs, grid):
             need_plan = True

@@ -13,7 +13,7 @@ import dataclasses
 import math
 from typing import Any
 
-from vibqa.play import belongings, preparation, skills
+from vibqa.play import belongings, preparation, skills, trip, world_map
 from vibqa.play import protocol as P
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
@@ -30,7 +30,7 @@ def _key(ref: Any) -> str:
 
 
 GROUND_REACHED = 1500.0  # within this of a ground's centre, sweep it
-GROUND_WALK_MAX = 20000.0  # farther grounds need a trip (travel or fast travel), not a gather walk
+GROUND_WALK_MAX = 30000.0  # a ground farther than this, from where the map sets her down, is not worth it
 GROUND_PROGRESS = 200.0  # a gather walk that closes less than this is stuck
 
 
@@ -39,13 +39,28 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
 
     DeepSeek v15bn (`20261218_213003_ee58`) was told to "travel to Near Gottshaw Inn" while
     standing at Gottshaw Inn, and called gather nine more times on the swept ground. The place
-    name does not lead anywhere, so gather now walks to the ground's position itself.
+    name does not lead anywhere, so gather now walks to the ground's position itself. A far one it goes to
+    by the map. From a room or a walled city she has to leave first, and onward.py does that.
     """
     res = _sweep(session, only)
-    if res["outcome"] not in ("no_plants", "none_left"):
-        return res
-    ground = getattr(session, "gather_ground", None) or res.get("next_ground")
+    ground = getattr(session, "gather_ground", None)
+    if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
+        ground = res.get("next_ground")
     if not ground or res["outcome"] != "no_plants":
+        return res
+    if went := _by_map(session, ground):
+        res["steps"] += went.get("steps", 0)
+        res["frames"] += went.get("frames", 0)
+        if went["outcome"] == "travelled":  # from here another may be nearer
+            res["took_the_map_to"], ground = went["place"], _next_ground(session, only) or ground
+        elif int(session.cur.get("mode", 1) or 0) != 1:
+            return {**res, "outcome": "menu_opened"}
+    if _outside(session, ground):
+        session.gather_ground = ground
+        res["outcome"] = OUTSIDE
+        res["hint"] = (f"The next plants grow near {ground.get('near') or 'here'}, outside. Go out through "
+                       "the door or the gate, then gather again: it walks there.")
+        res.pop("next_ground", None)
         return res
     start = math.dist(session.cur["pos"][:2], ground["pos"][:2])
     # Haiku v17bc (`20261219_003437_ac51` t130-t168) was sent from inside Skingrad to a ground near
@@ -60,7 +75,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         res.pop("next_ground", None)
         return res
     session.gather_ground = ground
-    walk = skills.travel(session, [float(v) for v in ground["pos"]])
+    walk = trip.errand(session, lambda: skills.travel(session, [float(v) for v in ground["pos"]]))
     res["steps"] += walk.get("steps", 0)
     res["frames"] += walk.get("frames", 0)
     left = math.dist(session.cur["pos"][:2], ground["pos"][:2])
@@ -87,10 +102,25 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     session.gather_ground = None
     session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
     again = _sweep(session, only)
-    again["walked_to_ground"] = res["walked_to_ground"]
+    again.update({k: res[k] for k in ("walked_to_ground", "took_the_map_to") if k in res})
     again["steps"] += res["steps"]
     again["frames"] += res["frames"]
     return again
+
+
+def _outside(session: Any, ground: dict) -> bool:
+    """Whether a load door lies between her and this ground."""
+    world, here = getattr(session, "world", None), session.cur.get("cell_id")
+    return bool(ground.get("cell") and here and hasattr(world, "same_space")
+                and not world.same_space(here, ground["cell"]))
+
+
+def _by_map(session: Any, ground: dict) -> dict[str, Any]:
+    """The map, if a place she has been to spares her much of the way."""
+    hit = {"name": ground.get("near"), "cell": ground.get("cell"), "pos": ground["pos"]}
+    if not hit["cell"] or not preparation.by_map(session, hit):
+        return {}
+    return world_map.travel(session, str(hit["name"]), to=hit, saves=preparation.FAR)
 
 
 def pick(session: Any, ref: str) -> dict[str, Any]:
@@ -104,6 +134,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
+    names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
     picked: set[str] = session.__dict__.setdefault("gathered_plants", set())
     wanted = only.strip().casefold() if only else None
     enough = preparation.glut(session) if not only else set()
@@ -126,7 +157,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             kind, name = harvests[row["base"]]
             if kind in enough:
                 continue
-            if wanted and wanted not in name.casefold():
+            if wanted and not belongings._named(wanted, [name, (names.get(kind) or ("",))[0]]):
                 continue
             dist = math.dist(obs["pos"][:3], row["pos"][:3])
             if dist <= GATHER_RADIUS:
@@ -174,13 +205,12 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             outcome = "hp_drop"
             break
     after = belongings._ingredient_counts(session.cur.get("possessions") or {})
-    names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
     gained = {
         (names.get(fid) or (fid,))[0]: after[fid] - before.get(fid, 0)
         for fid in after if after[fid] > before.get(fid, 0)
     }
     extra = {}
-    if not one and outcome in ("no_plants", "none_left") and (ground := _next_ground(session)):
+    if not one and outcome in ("no_plants", "none_left") and (ground := _next_ground(session, only)):
         # DeepSeek v15bk (`20261218_205320_faeb`) called gather 12 more times in the same spot
         # after it came back empty; name the next place to go instead.
         extra["next_ground"] = ground
@@ -188,17 +218,18 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         **extra,
         "outcome": outcome, "steps": steps, "frames": frames, "plants_visited": len(visited),
         "harvested": harvested, "gained": gained, "visited": visited[-6:],
-        **({"hint": "No unpicked wild plants are loaded nearby. Travel on to new ground, or consult alchemy "
-                    "for where the plants you need grow thickest."} if outcome in ("no_plants", "none_left")
+        **({"hint": "No unpicked wild plants are loaded nearby."} if outcome in ("no_plants", "none_left")
            else {}),
     }
 
 
+OUTSIDE = "ground_outside"
 MOVE_ON_DIST = 3000.0  # a gathering ground closer than this is the one just swept
 
 
-def _next_ground(session: Any) -> dict | None:
-    """The nearest healing-plant ground away from here, from the master file's placements."""
+def _next_ground(session: Any, only: str | None = None) -> dict | None:
+    """The nearest healing-plant ground away from here, from the master file's placements, or the nearest
+    where the plant she asked for grows."""
     ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
     rank = (((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")) or 0
     # In preparation, once Aloe is usable, walk to plants we can brew now. At 25 the next
@@ -207,18 +238,14 @@ def _next_ground(session: Any) -> dict | None:
     preparing = preparation.active(getattr(session, "goal", None))
     if preparing:
         slots = max(2, min(4, 1 + int(rank) // 25))
-    grounds = belongings._gathering_grounds(session, ingredients, "restore health", slots)
-    swept = getattr(session, "__dict__", {}).get("swept_grounds") or []
-    away = [
-        g for g in grounds if g.get("dist", 0) > MOVE_ON_DIST
-        and not any(math.dist(g["pos"][:2], s[:2]) < MOVE_ON_DIST for s in swept)
-    ]
+    grounds = belongings._gathering_grounds(
+        session, ingredients, "restore health", slots, only=(only or "").strip().casefold() or None,
+        skip=getattr(session, "__dict__", {}).get("swept_grounds") or [])
+    away = [g for g in grounds if g.get("dist", 0) > MOVE_ON_DIST or _outside(session, g)]
     if not away:
         return None
     best = min(away, key=lambda g: g["dist"])
-    if preparing:
-        walk = math.dist(session.cur["pos"][:2], best["pos"][:2])
-        how = ("Travel closer before gathering." if walk > GROUND_WALK_MAX else "Gather again to walk there.")
-        return {**best, "hint": f"Next ground ({best['near'] or 'wilderness'}), {round(walk)} away. {how}"}
-    return {**best, "hint": f"Nothing left to pick here. The next ground is near {best['near'] or 'here'}, "
-                            f"{best['dist']} away: call gather again and it walks there."}
+    way = f"the map to {best['by_map_from']}, then " if best.get("by_map_from") else ""
+    return {**best, "hint": f"Nothing left to pick here. The way to the next ground "
+                            f"({best['near'] or 'wilderness'}): {way}{best['dist']} units on foot. "
+                            "Gather again and it goes there."}
