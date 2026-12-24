@@ -49,7 +49,7 @@ def memory(session: Any) -> dict[str, Any]:
 
 def lair(session: Any) -> dict[str, Any] | None:
     """The nearest place with bandits or marauders that was not visited in the last days."""
-    from vibqa.play import foes, loot, outings
+    from vibqa.play import foes, loot, outings, skills
 
     world, rooms = getattr(session, "world", None), getattr(session, "lairs", None)
     obs = getattr(session, "cur", None) or {}
@@ -60,6 +60,12 @@ def lair(session: Any) -> dict[str, Any] | None:
     if cell in rooms and P.is_interior(obs):
         been[str(cell)] = now
         return {"place": "here", "foes": dict(rooms[cell]), "here": True}
+    if (door := skills.locked_target(obs)) and hasattr(world, "door_destination"):
+        # The North Tunnel: the one lair of 43 with a locked door to the open. life_01_018 crossed the map
+        # for it, and would have been sent there again.
+        shut = P.parse_hex_id(world.door_destination(door))
+        if shut in rooms:
+            been[str(shut)] = now + SHUT_HOURS
     recent = {int(room) for room, hour in been.items() if now - hour < loot.REFILL_HOURS}
     if not _armored(session, obs):
         recent |= {room for room, kinds in rooms.items() if sum(kinds.values()) >= CROWD}
@@ -75,6 +81,7 @@ def _armored(session: Any, obs: dict[str, Any]) -> bool:
 
 
 CROWD, ARMORED = 8, 5
+SHUT_HOURS = 24 * 30  # her Security will be better, or a key turns up
 FEW_HAMMERS = 3
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
 SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. Use '

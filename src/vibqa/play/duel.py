@@ -2203,7 +2203,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         last_one = LAST_HIT and _finishable(opp, landed_dmg.get(id(opp.reach), []))
         # AI-364: a lone weak shooter is run down (chores.charge). Hiding from one only gives it more shots.
         run_down = opp.ref in getattr(session, "_run_down", ())
-        hide_ok = HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
+        # An archer does not come round the corner: in 27 waits of two seconds and more it did twice, while a
+        # caster did in nine of 38 (life_01_018 stood behind a post for 24 of 33 seconds with two bowmen).
+        hide_ok = (HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
+                   and opp.strat != STRAT_RANGED_WEAPON)
         # See SUMMON_WAIT: a strong summon, not on us yet, with time left.
         summon_hold: tuple[_View, float] | None = None
         if SUMMON_WAIT:
