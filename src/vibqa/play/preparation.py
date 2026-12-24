@@ -652,6 +652,8 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
         offer("store", f"{stash['visit']}. {spare}".strip(". "), stash.get("action") or
               {"type": "consult", "topic": "goals"}, ["weight"], 120)
+    if chores.restless(session, obs):
+        return out
     room = readiness.practice_room(leveling.current(session))
     if leveling.finishing(session) and (spell := leveling.finisher(session)):
         offer("finish_level", f"All bonuses of this level are ready. End it now: cast {spell[0]} until the "

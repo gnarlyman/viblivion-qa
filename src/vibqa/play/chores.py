@@ -521,6 +521,16 @@ def practice(session: Any) -> dict[str, Any]:
     return out
 
 
+RESTLESS = ("The game allows no waiting while an enemy is somewhere near. Go on with what you came here for. "
+            "Practice once this place is cleared, or when you are back in town anyway.")
+
+
+def restless(session: Any, obs: dict[str, Any]) -> bool:
+    """Practice was cut short here by an enemy out of sight. In four of four cases she left the mine at once,
+    with the bandits she had come for still in it, and went back to town to practice."""
+    return bool(obs.get("cell_id")) and getattr(session, "_restless", None) == obs.get("cell_id")
+
+
 def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     """Cast the selected spell until `skill` has risen and `enough()` says so."""
     result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "gains": 0}
@@ -577,6 +587,9 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             return end("done")
         waited = care.wait_hour(session)
         add(waited)
+        if waited["outcome"] == "wait_blocked":
+            session._restless = session.cur.get("cell_id")
+            return end("wait_blocked", hint=RESTLESS)
         if waited["outcome"] not in ("restored", "partial"):
             return end(waited["outcome"], **({"hint": waited["hint"]} if waited.get("hint") else {}))
         result["hours"] += 1

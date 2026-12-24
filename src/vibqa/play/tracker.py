@@ -521,6 +521,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         book["shield_shop"] = shop
         book["rest"].pop("armor", None)
         book["spent"].pop("armor", None)
+    if chores.restless(session, obs):
+        for r in rows:
+            if r["state"] == "open" and r["id"] in ("willpower", "restoration") or (
+                    r["id"] == "finish_level" and spell):
+                r.update(state="later", why=chores.RESTLESS)
     resting = {g for g, until in book["rest"].items() if until > book["count"]}
     if not any(r["state"] == "open" and r["id"] not in resting for r in rows):
         book["rest"].clear()

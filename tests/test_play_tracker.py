@@ -39,6 +39,11 @@ def test_goals_follow_the_game_and_say_what_has_to_wait(monkeypatch):
     state = _state(s)
     assert state["endurance"] == state["strength"] == state["hammers"] == state["alchemy"] == "open"
     assert state["restoration"] == "later" and "next level" in rows["restoration"]["why"]
+    mine = _session(monkeypatch, willpower=4)
+    mine._restless = "0x00000A01"  # practice was blocked here by an enemy out of sight
+    for cell, want in (("0x00000A02", "open"), ("0x00000A01", "later")):
+        there = {r["id"]: r["state"] for r in tracker.build(mine, {"cell_id": cell})}
+        assert there["restoration"] == there["willpower"] == want and there["endurance"] == "open"
     assert state["potions"] == state["heal_spell"] == "later" and state["willpower"] == "done"
     assert state["blade"] == state["heavy_armor"] == "open"  # major gains left to spend on the targets
     assert "finish_level" not in state

@@ -104,13 +104,16 @@ def test_healing_is_practiced_indoors_while_the_level_has_room_for_it(monkeypatc
                             describe=lambda f: heal if f == "00000136" else {})
     rep = _report(skills=_need({}, {}, False, missing={"Restoration": "12/49"}))
 
-    def offered(willpower=6, spell="00000136", cflags=1):
+    def offered(willpower=6, spell="00000136", cflags=1, **more):
         s = _session(monkeypatch, rep, _level(Willpower=willpower), magic=magic)
-        card = preparation.view(s, _obs(cflags=cflags, possessions=dict(spells=[{"id": spell}])))
+        s.__dict__.update(more)
+        card = preparation.view(s, _obs(
+            cflags=cflags, cell_id="0x00000A01", possessions=dict(spells=[{"id": spell}])))
         return "practice_healing" in _ids(card)
 
     assert offered()
     assert not offered(willpower=10) and not offered(spell="00000999") and not offered(cflags=0)
+    assert offered(_restless="0x00000A02") and not offered(_restless="0x00000A01")  # an enemy is about
 
 
 def _level(used=5, **counts):

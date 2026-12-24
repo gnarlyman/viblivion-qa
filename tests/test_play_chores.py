@@ -246,6 +246,19 @@ def test_practice_stops_when_the_level_has_no_room_or_a_foe_comes(monkeypatch):
     assert chores.practice(_practice(monkeypatch, foe_after=2))["outcome"] == "hostile_near"
 
 
+def test_practice_cut_short_by_an_enemy_out_of_sight_waits_until_the_place_is_cleared(monkeypatch):
+    # life_01_013 walked back to Chorrol from Crumbling Mine with two of its bandits alive.
+    s = _practice(monkeypatch)
+    s.cur["cell_id"] = "0x00000A01"
+    blocked = {"outcome": "wait_blocked", "steps": 2, "frames": 30, "hint": "Move away first."}
+    monkeypatch.setattr(care, "wait_hour", lambda session: blocked)
+    assert not chores.restless(s, s.cur)
+    out = chores.practice(s)
+    assert out["outcome"] == "wait_blocked" and out["hint"] == chores.RESTLESS and out["casts"] == 4
+    assert chores.restless(s, s.cur) and not chores.restless(s, {"cell_id": "0x00000A02"})
+    assert not chores.restless(s, {})
+
+
 def test_practice_tries_again_when_the_first_input_after_a_load_is_swallowed(monkeypatch):
     assert chores.practice(_practice(monkeypatch, swallow=[1]))["outcome"] == "gained"
     assert chores.practice(_practice(monkeypatch, swallow=[1] * 9))["outcome"] == "cast_failed"
