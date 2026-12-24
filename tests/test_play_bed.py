@@ -154,7 +154,7 @@ def _tile(i, name, *, parent=0, text=None, target=False, alpha=200):
 @pytest.mark.parametrize("query", ["living", "Living Captain", "path to living Shopkeeper"])
 def test_absent_actor_search_distinguishes_missing_sample_from_dead_actor(query):
     hint = vision.empty_survey_hint(query)
-    assert "wait_menu" in hint and "does not establish death" in hint
+    assert "wait_hour" in hint and "does not establish death" in hint
     assert "surface" not in hint
     assert "surface" in vision.empty_survey_hint("window")
 

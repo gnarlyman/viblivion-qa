@@ -3177,8 +3177,8 @@ class PlaySession:
             "outcome": "refused", "steps": 0, "frames": 0,
             "hint": f"{name} already said it is locked and no one is home. Trying again now gives the same "
                     "message. Check the journal for where and when to go: the people you need may be "
-                    "elsewhere or come later. Wait a few hours (wait_menu), look around outside, or do "
-                    "something else. Picking the lock of a home is trespassing.",
+                    "elsewhere or come later. Wait a few hours (wait_hour with until), look around outside, "
+                    "or do something else. Picking the lock of a home is trespassing.",
         }
 
     def _locked_exit_in_fight(self, action: dict[str, Any]) -> dict | None:
@@ -4823,6 +4823,8 @@ class PlaySession:
                         result["schedule_leads"] = schedule
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
+                elif routine := vision.routine(self, action["query"]):
+                    result["routine"] = routine
                 return result
 
             return search

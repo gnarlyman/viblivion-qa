@@ -41,6 +41,8 @@ def test_daily_cell_and_reference_schedules_are_conditional_leads(tmp_path):
         assert not vision.schedule_hint(sample, "living Mira Wrong")
         sample.cur = {"game_hour": 8.0}
         assert vision.schedule_hint(sample, "living Mira Vale")["possible_places"][0]["place"] == "Old Inn"
+        assert any(row.endswith("Old Inn") for row in vision.routine(sample, "living Mira Vale"))
+        assert vision.routine(sample, "Mira") is None
 
 
 def test_conditional_lead_names_the_unconditional_place_to_try_next():

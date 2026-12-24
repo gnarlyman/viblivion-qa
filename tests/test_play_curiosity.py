@@ -507,7 +507,7 @@ def test_heard_hours_survive_without_a_quest_notice_and_qualify_a_schedule_miss(
     assert not p.briefings("", 1)["count"] and not p.recent_briefing()
     leads = check()["schedule_leads"]
     assert leads["reported_hours"] == report and "20:00" in leads["possible_places"][0]["hours"]
-    assert "wait_menu" in leads["check"]
+    assert "wait_hour" in leads["check"]
     s.world.schedule = lambda *a: {"name": "Captain Holtson"}
     assert "reported_hours" not in check()["schedule_leads"]
     s.world.schedule = lambda *a: {"name": "Captain Joan Holt"}

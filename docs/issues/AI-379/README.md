@@ -55,4 +55,5 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Jauffre gave her his chest (iron armor, two healing potions, steel weapons), and `loot` never offered it: the house belongs to the priory | What a script can hand to the player counts as nobody's until she looks at it (`world.py`). 60 places: rented beds, houses for sale, rewards |
 | Every survey in a cave told of ruined chapels, because the game marks a picked mushroom as destroyed too | Only an altar brings that note |
 | Deetsan: "Find me when Falcar's not around". `ask` never raised a topic twice, so she did it by hand, 7 decisions | `ask` raises work again after an hour |
+| Waiting for an hour of the day: menu, slider, button, three decisions, 18 times in 5,462 | `wait_hour` with `until` was there, and the prompt named the menu instead. `survey "living Name"` now also tells the daily routine of someone who is present |
 | Six notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |

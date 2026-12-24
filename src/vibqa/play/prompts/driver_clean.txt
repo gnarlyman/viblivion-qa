@@ -71,7 +71,7 @@ Only a live sighting confirms a person is there. People can be behind locked doo
 (24-hour local time) or the Wait menu and seek them in public during working hours. Do
 useful work elsewhere or wait until then. Survey their live location again.
 If their current place is empty, follow if_not_seen_now: short waits of a few seconds never
-move a schedule; use wait_menu for the hours it names.
+move a schedule; use wait_hour with until for the hour it names.
 When you have
 no useful target, explore new ground and use landmarks, dialogue, and visible instructions
 to decide where to go. Read last before retrying a failed action. Change your approach
@@ -538,6 +538,9 @@ Actions and their fields
   Swimming with full air allows one selected self-heal per request. If unsafe, seek shore.
 - wait_hour opens Wait and confirms only a verified one-hour Wait for low mp. Check
   mp_after. If blocked or no gain, read any message and change strategy before retrying.
+  With until, an hour of the day from 0 to 23, it waits for that hour in one action, whatever your mp:
+  for a shop to open, for daylight, or for somebody to come or leave. When someone has to be gone
+  first, survey "living Name": their routine tells when they are elsewhere.
 - recover_magicka allows up to 24 seconds of safe natural recovery. Check the gain.
   Repeat if still low and gaining. It stops for danger and never casts or sleeps.
 - look with yaw_deg and pitch_deg turns relative to your current view. Positive yaw
@@ -637,8 +640,8 @@ Actions and their fields
 - wait with ms lets 50 to 5000 ms pass. Use this for brief events. Check game_clock
   and consult the guide by job title before spending many turns on a schedule.
 - People move between rooms and follow schedules. If a person is absent, check nearby
-  rooms or return during working hours. For hours of game time, press with key wait_menu
-  in a safe place. Read the clock. In sleep_wait, set_hours with hours (1 to 24)
+  rooms or return during working hours. For hours of game time, use wait_hour with until
+  in a safe place. In a sleep_wait menu, as at a bed, set_hours with hours (1 to 24)
   adjusts the slider only. Check wait_preview against your appointment before confirming.
   Verify the duration, then menu_select Wait, Rest or Cancel.
   When only Cancel remains, let the countdown finish with wait ms=5000 as needed.

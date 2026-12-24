@@ -539,7 +539,7 @@ class World:
                     "hint": (
                         "This survey is where they should be now. Short waits of a few seconds do not "
                         "move a schedule: people may still be on their way or held by something else. "
-                        f"Do something useful nearby, or press wait_menu and wait about {wait} hours, "
+                        f"Do something useful nearby, or use wait_hour with until {nxt % 24}, "
                         f"then look {'in ' + place if place else 'again'} after {nxt:02d}:00."
                     ),
                 }
@@ -558,8 +558,8 @@ class World:
                         f"No recorded routine places {person.name} anywhere at this hour: they may be "
                         "asleep, in a private and often locked room, or on a routine the map does not "
                         "record. If a survey here does not show them, stop searching room to room. Do "
-                        "other nearby tasks, or in a safe place press wait_menu and wait about "
-                        f"{wait} hours, then look in the place whose hours start at {nxt:02d}:00."
+                        f"other nearby tasks, or in a safe place use wait_hour with until {nxt % 24}, "
+                        f"then look in the place whose hours start at {nxt:02d}:00."
                     ),
                 }
         # A conditional package applies only while its unknown condition holds; otherwise the

@@ -460,10 +460,18 @@ def schedule_hint(session: Any, query: str) -> dict | None:
             schedule = dict(
                 schedule, reported_hours=hours,
                 check="Compare the spoken hours with your clock. A routine may be private. "
-                      "If safe, use press wait_menu to try another time and check for a live sighting.",
+                      "If safe, use wait_hour with until to try another time and check for a live sighting.",
             )
         return _in_another_town(session, schedule)
     return None
+
+
+def routine(session: Any, query: str) -> list[str] | None:
+    """Where someone who is here spends the day. Deetsan would talk once Falcar was gone (onward_try_003), and
+    his hours in the basement were only told of a person who could not be found."""
+    seen = schedule_hint(session, query)
+    return [f"{p['hours']} {p['place']}" + (" (on some days)" if p["conditional"] else "")
+            for p in (seen or {}).get("possible_places") or ()] or None
 
 
 def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
@@ -496,7 +504,7 @@ def empty_survey_hint(query: str) -> str:
     if term == "living" or term.startswith("living "):
         return (
             "No matching living actor in the current sample. This does not establish death. "
-            "Check adjacent rooms or other places, or use press wait_menu to check the time. "
+            "Check adjacent rooms or other places, or look at game_clock and use wait_hour with until. "
             "People follow schedules. Try again during working hours."
         )
     return (
