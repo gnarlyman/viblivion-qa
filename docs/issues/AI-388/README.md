@@ -1,6 +1,8 @@
 # AI-388: she left the battle for the castle to sell a spare cuirass
 
-**Status: FIXED on 2026-12-24, live check open.**
+**Status: FIXED on 2026-12-24, seen live.** `shara_after_026`, decision 1: "The knight is at full health, and
+finding the Count is the next step in the Battle for Castle Kvatch." She stayed for 32 decisions, through a lost fight in the
+Great Hall, and killed the three Flame Atronachs one at a time.
 
 ## Seen
 

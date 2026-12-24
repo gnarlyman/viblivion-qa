@@ -97,7 +97,9 @@ def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
                                     "possessions": {"items": []}},
                         magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Bergamot")},
                                               ingredients={}))
-    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {},
+              "hint": "Nothing left to pick here. "
+                      "The way to the next ground (Near Skingrad): 9000 units on foot."}
     monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
     monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "frames": 9999})
 
@@ -106,6 +108,11 @@ def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
         return {"outcome": "arrived"}
 
     monkeypatch.setattr(skills, "travel", travel)
+    # life_01_018 decision 150: two mushrooms by the road, and it took the map to Kvatch for the next ones.
+    first = gather.gather(s)
+    assert first["outcome"] == "out_of_reach" and "walked_to_ground" not in first
+    assert first["hint"].endswith("The way to the next ground (Near Skingrad): 9000 units on foot.")
+    s.cur["nearby"] = [{**plant, "ref": "00000C02"}]
     assert gather.gather(s)["walked_to_ground"]["outcome"] == "arrived"
 
 

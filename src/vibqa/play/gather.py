@@ -46,9 +46,18 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     ground = getattr(session, "gather_ground", None)
     if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
         ground = res.get("next_ground")
-    # life_01 and onward_try called it seven times on slopes where every plant was out of reach.
+    # life_01 and onward_try called it seven times on slopes where every plant was out of reach. life_01 also
+    # asked for two mushrooms beside the road to Cloud Top, and the next ground was a map journey to Kvatch.
+    # So the first time it says where the next one is, and it goes there when asked again.
     if beyond := _beyond_reach(res):
+        told = bool(getattr(session, "gather_ground", None))
         ground = ground or res.get("next_ground") or _next_ground(session, only)
+        if ground and not told:
+            session.gather_ground = ground
+            res.pop("next_ground", None)
+            return {**res, "outcome": "out_of_reach", "hint": (
+                "None of the plants here can be reached. " + str(ground.get("hint") or "").replace(
+                    "Nothing left to pick here. ", "")).strip()}
     if not ground or res["outcome"] != "no_plants" and not beyond:
         return res
     if went := _by_map(session, ground):
