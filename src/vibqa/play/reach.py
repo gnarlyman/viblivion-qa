@@ -22,6 +22,10 @@ makes it count again.
 
 Such an enemy is marked `away` and its `hostile` is cleared, so travel, fights and choices all pass it by.
 `hostile_game` keeps what the game said. It counts again as soon as it has a way to us or comes close.
+
+A deer is on the game's list of enemies for a moment and then runs (onward_try_003: it ended two walks). It
+never runs a combat package. All 933 enemies of 147 recorded sessions ran one from the first look, and the 15
+that never did were deer. Such an animal is `calm` and no enemy, however near.
 """
 
 from __future__ import annotations
@@ -99,6 +103,9 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     seen = set()
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
+        # The shim tells `los` of whoever runs a combat package, and `act` (from the same shim) of everyone.
+        if actor.get("hostile") == 1 and "act" in actor and "los" not in actor:
+            actor.update(hostile=0, calm=1)
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
