@@ -46,8 +46,10 @@ Core rules:
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
    `go_to` and `travel` walk the whole way, and take what you need close beside it (`took_on_the_way`).
-   They end early when an enemy comes, you are hurt, the quest moves on or the way is blocked. Then decide
-   anew.
+   They go through the doors on it too, into other places, until you are where you asked to be: ask for the
+   last place, not for the first door. `went_on` lists what was done for that, `just_read` the notices on
+   the way. They end early when an enemy comes, you are hurt, the quest moves on or the way is blocked.
+   Then decide anew.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.
 """

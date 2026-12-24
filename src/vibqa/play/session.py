@@ -64,6 +64,7 @@ from vibqa.play import (
     market,
     navgrid,
     navguide,
+    onward,
     opportunities,
     outcome,
     passage,
@@ -592,6 +593,8 @@ class PlaySession:
         self._saved_completions = 0
         self.progress = Progress()
         self.gains = circles.Gains()
+        self._onward: dict[str, Any] | None = None
+        self._onward_told: dict[str, list[str]] = {}
         self.note = ""
         self._ck_event: str | None = None
         self._level_menu_pending = False
@@ -1136,6 +1139,7 @@ class PlaySession:
                     elif "Scroll down" in labels:
                         wear["check"] = "Scroll down past Books and Keys to look for Repair Hammer in Misc."
                 visible["maintenance"] = wear
+            visible.update(self._onward_told)
             if self.progress.alert:
                 visible["stalled"] = self.progress.alert
             elif circling := self.gains.told():
@@ -3915,7 +3919,10 @@ class PlaySession:
         n_options: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Dispatch to Classic (default) or lazy experimental Situation Model v1."""
-        if getattr(self.opt, "decision_mode", None) == "situation-v1":
+        if getattr(self.opt, "decision_mode", None) != "situation-v1":
+            if going := onward.decide(self, mobs, note):
+                return going
+        else:
             ctrl = getattr(self, "_situation_ctrl", None)
             if ctrl is None:
                 from vibqa.play.situation_v1.runner import SituationController
@@ -4213,6 +4220,8 @@ class PlaySession:
             )
             action = reply["action"]
             self.note = reply.get("note") or ""
+            if dec.get("source") != "onward":
+                onward.asked(self, action, self.cur)
             actor = "human" if dec.get("source") == "external" else "model"
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
             if action["type"] in ("done", "give_up") and not hasty:

@@ -1,0 +1,115 @@
+"""Going through the doors to where she asked to be, without a question at each one (AI-380)."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import onward
+
+HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
+GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch):
+    monkeypatch.setattr(onward, "ON", True)
+
+
+def world(cell=HALL, target=None, **more):
+    return {"mode": 1, "cell_id": cell, "pos": [0, 0, 0], "hp": 100.0, "active_quest": "1",
+            "active_quest_stage": 10, "hud": [], "nearby": [], "possessions": {"max_hp": 100.0},
+            "target": {"ref": f"0x{target}", "form_type": 24} if target else None, **more}
+
+
+def seen(outcome="arrived", **more):
+    return {"mode": "game", "target": {"name": "Oak Door"}, "last": {"result": {"outcome": outcome}}, **more}
+
+
+def smith(*, via=None):
+    hit = {"ref": SMITH, "name": "Rasheda", "type": "NPC_", "cell": "00000003", "can_approach": True}
+    return {**hit, "getting_there": {"type": "DOOR", "ref": via, "name": "Oak Door"}} if via else hit
+
+
+def player(survey=(), obs=None, **more):
+    return SimpleNamespace(new_game=True, driver=SimpleNamespace(name="codex-cli"), survey=list(survey),
+                           survey_query="Rasheda", cur=obs or world(), names_index=None, _onward=None,
+                           _onward_told={}, **more)
+
+
+def test_one_request_goes_through_two_doors_to_the_person():
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "n")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    s.survey = [{"ref": "00000C01", "name": "Rasheda's sign", "can_approach": True}, smith(via=DOOR)]
+    assert onward.decide(s, seen("searched"), "n")[0]["action"] == {"type": "travel", "option": 1}
+    s.cur = world(STREET, DOOR)
+    reply, record = onward.decide(s, seen("at_door"), "n")
+    assert reply["action"] == {"type": "activate"} and record["source"] == "onward"
+    s.cur, s.survey = world(SHOP), [smith()]
+    assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "n")[0]["action"] == {"type": "travel", "option": 0}
+    assert onward.decide(s, seen(), "n") is None
+    assert len(s._onward_told["went_on"]) == 6
+
+
+@pytest.mark.parametrize("obs, view", [
+    (world(HALL, GATE), seen("hostile_near")),
+    (world(HALL, DOOR), seen()),  # the crosshair is on something else
+    (world(HALL, GATE, crime_warning=True), seen()),
+    (world(HALL, GATE, hud=["Locked"]), seen()),
+    (world(HALL, GATE, hp=80.0), seen()),
+    (world(HALL, GATE, mp=20.0, possessions={"max_hp": 100.0, "max_mp": 90.0}), seen()),
+    (world(HALL, GATE, active_quest_stage=20), seen()),
+    (world(HALL, GATE), seen(stalled="You are going in circles")),
+    (world(HALL, GATE), seen(pursuit="A nearby hostile may follow")),
+    (world(HALL, GATE, nearby=[{"ref": "0x5", "ft": 35, "hostile": 1, "pos": [300, 0, 0]}]), seen()),
+])
+def test_anything_unexpected_is_hers_to_decide(obs, view, monkeypatch):
+    monkeypatch.setattr(onward.skills.P, "LOCK_PROMPTS", {"locked"}, raising=False)
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, world())
+    s.cur = obs
+    assert onward.decide(s, view, "") is None
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "") is None  # and it is not taken up again
+
+
+def test_a_door_that_leads_back_ends_it():
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    onward.decide(s, seen(), "")
+    s.cur = world(HALL)
+    assert onward.decide(s, seen(None), "") is None
+
+
+def test_the_door_itself_was_the_goal():
+    row = {"ref": f"0x{GATE}", "ft": 24, "pos": [100, 0, 0], "dist": 100}
+    s = player(obs=world(nearby=[row]))
+    onward.asked(s, {"type": "go_to", "ref": GATE}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "") is None
+
+
+def test_a_notice_is_acknowledged_and_she_gets_its_text():
+    s = player()
+    box = {"kind": "message", "text": ["Door opened with Iron Key."], "options": [{"i": 0, "label": "Ok"}]}
+    assert onward.decide(s, {"mode": "menu", "menu": box}, "")[0]["action"] == {
+        "type": "menu_select", "option": 0}
+    assert s._onward_told == {"just_read": ["Door opened with Iron Key."]}
+    question = {**box, "options": [{"i": 0, "label": "Yes"}, {"i": 1, "label": "No"}]}
+    assert onward.decide(s, {"mode": "menu", "menu": question}, "") is None
+    talk = {**box, "kind": "dialogue", "options": [{"i": 0, "label": "What's going on?"}]}
+    assert onward.decide(s, {"mode": "menu", "menu": talk}, "") is None
+
+
+def test_a_person_who_plays_takes_every_step_alone():
+    s = player([smith(via=GATE)], obs=world(HALL, GATE))
+    s.driver.name = "external"
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    assert onward.decide(s, seen(), "") is None

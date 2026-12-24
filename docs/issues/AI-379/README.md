@@ -26,7 +26,7 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 
 - After a loss she is told where it was and who was near (`lost_before`): at the start, and whenever she is back in that place,
   until she is two levels further.
-- The state is `ai_sessions/_careers/<name>/career.json`. Each launch plays on a copy of the code, so edits do not reach a
+- The state is `ai_sessions/_careers/<name>/career.jsonl`, one line for every step, the last one counts. Each launch plays on a copy of the code, so edits do not reach a
   running game. A new launch takes the current code.
 - The character is a file (`play/characters/knight.json`): who she is, and a few words for each part.
 - The combat settings the Kvatch runs passed with are in `knowledge/duel/`. Before, they lived in untracked folders only.

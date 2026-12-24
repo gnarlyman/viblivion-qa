@@ -49,15 +49,20 @@ def fresh(name: str, character: str, build_id: int) -> dict[str, Any]:
 
 
 def load(home: Path) -> dict[str, Any] | None:
-    path = home / "career.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    """The state is the last whole line. The lines before it are the character's history."""
+    path = home / "career.jsonl"
+    for line in reversed(path.read_text(encoding="utf-8").splitlines() if path.is_file() else []):
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue  # cut off while it was written
+    return None
 
 
 def save(home: Path, state: dict[str, Any]) -> None:
     home.mkdir(parents=True, exist_ok=True)
-    tmp = home / "career.tmp"
-    tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
-    os.replace(tmp, home / "career.json")
+    with (home / "career.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(state) + "\n")
 
 
 # --- What comes next ---
@@ -208,14 +213,12 @@ def snapshot(home: Path, source: Path) -> Path:
         digest.update(p.relative_to(source).as_posix().encode())
         digest.update(p.read_bytes())
     target = home / "code" / digest.hexdigest()[:12]
-    if not target.exists():
-        part = target.with_suffix(".part")
-        shutil.rmtree(part, ignore_errors=True)
+    if not (whole := target / "complete").exists():
         for p in files:
-            to = part / p.relative_to(source)
+            to = target / p.relative_to(source)
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, to)
-        part.rename(target)
+        whole.touch()
     return target
 
 
