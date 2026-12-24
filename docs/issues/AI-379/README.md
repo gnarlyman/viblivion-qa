@@ -46,4 +46,6 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Fast travel by hand in the story parts, five times in a ring | [AI-380](../AI-380/README.md) |
 | Selling the first set of armor piece by piece, 13 decisions | [AI-380](../AI-380/README.md) |
 | Birthsign menu: the first click on The Lady gave The Apprentice, 4 decisions more | Open |
-| A guarded attack on a caster (Goblin Witch) ran out of time twice | Open |
+| 16 of 82 guarded fights stopped on a ten second limit with the foe nearly dead, 15 went on with the same attack | The limit now counts from the foe's last wound, while she is healthy |
+| A locked gate she had the key for: 4 decisions | [AI-380](../AI-380/README.md) |
+| Nine notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |

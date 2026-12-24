@@ -2690,6 +2690,7 @@ def attack(
     opponent_start = _live_opponent_hp(_find(obs, ref)) if guarded else None
     opponent_low = opponent_start
     opponent_recovered = 0.0
+    hurt_at = 0  # when the foe last lost health
     frames = steps = swings = guards = 0
     half_health = 0.0
     if getattr(session, "new_game", False):
@@ -2762,6 +2763,8 @@ def attack(
         opponent_hp = _live_opponent_hp(ent) if guarded else None
         if opponent_hp is not None and opponent_low is not None:
             opponent_recovered = max(opponent_recovered, opponent_hp - opponent_low)
+            if opponent_hp <= opponent_low - 0.5:
+                hurt_at = frames
             opponent_low = min(opponent_low, opponent_hp)
         else:
             opponent_low = opponent_hp
@@ -2819,7 +2822,10 @@ def attack(
         if bp is not None and bp < LOW_BREATH_PCT - 10:
             return done("low_breath")
         max_frames = getattr(session, "_attack_max_frames", None) or ATTACK_MAX_FRAMES
-        if frames >= max_frames:
+        # A fight that goes well is not cut short. All 16 guarded fights of nat_01 and life_01 that ran out
+        # of time had hurt the foe, and 15 went on with the same attack.
+        going_well = isinstance(hp, (int, float)) and 0 < half_health < hp
+        if frames - (hurt_at if going_well else 0) >= max_frames:
             return done("timeout")
         player_hp = _measured_hp(hp) if guarded else None
         if (
