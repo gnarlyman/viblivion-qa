@@ -27,6 +27,11 @@ otherwise she sees the results and chooses. In 300 recorded lookups that were fo
 only one that fit, and with two of the same name sometimes the second. A person in another town is one request too: out of the
 building, over the map, and in at the door. The goal texts name the person or place now, not the steps.
 
+Two more cases count as settled since `onward_try_007`. If one thing of that name is here and the others are elsewhere, the one
+here is meant: there are eight Altars of the Nine. In the recordings she then took it 364 times of 453, and most of the others
+were about one book in a locked case. And if nothing bears the name she gave, a longer name will do: Great Chapel of Stendarr
+for the Chapel of Stendarr, 139 of 155.
+
 `VIBQA_ONWARD=0` turns it off.
 
 Also, each of these was several decisions before:
@@ -44,6 +49,8 @@ Also, each of these was several decisions before:
 |---|---|
 | `onward_try_002` | From Leyawiin's streets to the smith on an upper floor of the guild hall: 6 steps in a row without a question. She had a full set of steel by decision 18 |
 | `amulet_try_001` | From the sewer exit she opened and closed the map five times, and the session ended as stalled |
+| `shara_after_006` | From the garden of Weynon Priory to Cloud Ruler Temple with Martin and Jauffre: one request, 7 steps |
+| `life_01_010` | From a room in the Mages Guild in Chorrol to a mage inside the one in Cheydinhal: one request, 9 steps |
 | `amulet_try_002` | The same save with the fast travel fix: at Weynon Priory with decision 5, and talking to Jauffre with decision 15. She had headed for "Jauffre's Chest" first, which is fixed too |
 
 ## Replayed over the recorded games (`nat_01*`, `shara_kv_*`)

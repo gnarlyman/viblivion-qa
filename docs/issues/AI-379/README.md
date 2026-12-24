@@ -42,10 +42,13 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `006` | Getting ready | Stopped to load fixes, 162 decisions, 49 min | Jauffre's gift, both guilds, free tools and hammers, the guild's steel armor in Leyawiin, spare gear sold twice, first bandit cave. No death. She chose every step herself |
 | `007` | Getting ready | Stopped to load fixes, 29 decisions | Went on with the code for unlocked chests and long rides |
 | `008` | Getting ready | The game crashed, 35 decisions | [G-198](../G-198/README.md), a fault of the game. The career took the last save and went on by itself |
-| `009` | Getting ready | Playing | Fort Blueblood, Telepe, Onyx Caverns. [AI-382](../AI-382/README.md) comes from here |
+| `009` | Getting ready | Stopped to load fixes, 109 decisions, 35 min | Fort Blueblood, Telepe, Onyx Caverns. Level 2 with the full +5 in Endurance, Willpower and Intelligence. [AI-382](../AI-382/README.md) comes from here |
+| `010` | Getting ready | Playing | Practised healing until she could learn Heal Major Wounds, then bought it and Protect in Cheydinhal, from Chorrol with one request |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
-contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence, 210 decisions, no death.
+contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
+she drowned in the well of the Mages Guild in Cheydinhal ([AI-381](../AI-381/README.md)). The career took an earlier save and
+went on by itself, and she left the well alone.
 
 A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
 
@@ -54,6 +57,9 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `001` | Finding the heir | Stopped, 82 decisions | I had named the wrong part: she still carried the Amulet. The save now decides |
 | `002` | Amulet | Delivered, 17 decisions | The career went on to the heir by itself |
 | `003` | Finding the heir | Stopped, 1 decision | A conversation opened on the last frame of a step, and she turned on the spot for two minutes. Fixed |
+| `004` | Finding the heir | Done, 28 decisions | Martin agreed to come. Eight decisions went into looking for Savlian Matius ([AI-383](../AI-383/README.md)) |
+| `005` | Weynon Priory | Stopped to load fixes, 13 decisions | On the road with Martin, on foot |
+| `006` | Weynon Priory | Playing | Three Mythic Dawn agents killed at the priory, Jauffre found, and with him and Martin to Cloud Ruler Temple by the map |
 
 ## Inefficiencies seen
 
@@ -84,3 +90,8 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | A career started from a save in which the Amulet was not delivered went looking for the heir, 82 decisions | The next part is the first one that the journal in the save does not prove done (`career.upcoming`) |
 | Eight decisions at a gate with its lever on the other side; bandits who had not noticed her were not in her list | [AI-382](../AI-382/README.md) |
 | Putting things in storage: one item for every two decisions, the inventory and then the deposit | Open |
+| Martin walked from Kvatch to Weynon Priory. First the map was not looked at in this part of the story. Then the game refused it, because a bear cub was near, and she walked all the 88,000 units | The map is used in every part. Whoever follows her comes along on it, however far behind (read in the game's code). Refused because of enemies, she walks on and looks again 4,000 units further, with nobody after her |
+| `gather` went to twelve mushrooms that had been picked in the session before | The game marks a picked plant. In four sessions, all 175 plants had the mark after they were picked, and the 15 that had it before gave nothing. They are skipped now, and no longer in her list |
+| Jauffre said "come along" and left the chapel by its door. The search led back to where the last save had him: 24 decisions until she found him in the house | [AI-383](../AI-383/README.md) |
+| "Altar of the Nine", asked for in a chapel, and "Great Chapel of Stendarr" outside it: the names fitted several things, or none, so she was asked again, 4 decisions | [AI-380](../AI-380/README.md) |
+| A conversation with someone in a chair, approached from behind it: the back of the chair was in the way, 2 decisions | Left alone: 3 of some 270 approaches to people |
