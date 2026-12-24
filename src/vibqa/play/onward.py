@@ -12,7 +12,7 @@ what there is to ask, as she did in 57 of 73. `fast_travel` leaves the building 
 when nothing grows in here. A notice with nothing to choose is acknowledged, and she is given its text. The
 level-up screen is filled in by the plan she has followed for the whole level. A round of persuasion is played
 out by the sizes of its wedges, and played again while it helps and a topic is still out of reach. A long
-story is heard to its end, and the only answer there is gets given.
+story is heard to its end, the only answer there is gets given, and with nothing left to ask she says goodbye.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -25,7 +25,7 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import gather, leveling, loot, skills, trip, vision, whereabouts
+from vibqa.play import gather, leveling, loot, skills, talk, trip, vision, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -115,7 +115,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     if out := (_level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
-               or _only_answer(session, seen)):
+               or _only_answer(session, seen) or _goodbye(session, seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -183,6 +183,24 @@ def _only_answer(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if session._onward_told.get("went_on", ()).count(why) >= LISTENS:
         return None
     return {"action": {"type": "menu_select", "option": rows[0]["i"]}, "why": why}
+
+
+def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She has had her answer, and there is nothing else to ask here and nothing to buy. She left 17 times out
+    of 22 then. The other times she asked about what she had heard from somebody else, which counts as new."""
+    menu, last = seen.get("menu") or {}, seen.get("last") or {}
+    rows = menu.get("options") or ()
+    bye = next((r for r in rows if r.get("label") == "Goodbye"), None)
+    if menu.get("kind") != "dialogue" or not bye or seen.get("stalled") or (
+            last.get("clicked_label") in (None, "Goodbye")):
+        return None
+    if (menu.get("persuasion") or {}).get("opens_at_higher_disposition") or any(
+            r is not bye and r["label"] != "Persuasion" and talk.is_service(r["label"]) for r in rows):
+        return None
+    speaker = getattr(talk._memory(session), "_speaker", None)
+    if any(not r.get("answered") for r in talk.topics(session, menu, speaker, set())):
+        return None
+    return {"action": {"type": "menu_select", "option": bye["i"]}, "why": "nothing left to ask here"}
 
 
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

@@ -27,6 +27,10 @@ NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the sieg
            "weynon priory", "defense of bruma"}
 
 
+def is_service(label: str) -> bool:
+    return bool(_SERVICE.search(label))
+
+
 def _memory(session: Any) -> Any:
     return getattr(getattr(session, "progress", None), "curiosity", None)
 
@@ -48,7 +52,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
         key = label.casefold()
-        if not key or key in asked or _SERVICE.search(label):
+        if not key or key in asked or is_service(label):
             continue
         out.append(row)
     marked = {**menu, "options": [dict(r) for r in menu.get("options") or ()]}

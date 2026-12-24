@@ -540,6 +540,24 @@ def test_the_only_answer_there_is_gets_given():
     assert onward.decide(s, talk, "n") is None  # a choice is hers
 
 
+def test_with_nothing_left_to_ask_she_says_goodbye():
+    # onward_try_011: Arvena had her answer, Norbert had paid, and each time one more question to the model.
+    memory = SimpleNamespace(_answers={("7", "Rumors")}, _speaker="7")
+    s = player(progress=SimpleNamespace(curiosity=memory))
+
+    def after(*labels, clicked="Quill-Weave was behind it.", **more):
+        rows = [{"i": i, "label": label} for i, label in enumerate((*labels, "Persuasion", "Goodbye"))]
+        s._onward_told = {}
+        return onward.decide(s, {"mode": "menu", "last": {"clicked_label": clicked}, "menu": {
+            "kind": "dialogue", "text": ["Arvena Thelas"], "options": rows, **more}}, "n")
+
+    assert after("Anvil", "Rumors")[0]["action"] == {"type": "menu_select", "option": 3}
+    assert after("Rumors", "Stolen Painting") is None  # somebody else told her of it
+    assert after("Rumors", "Barter") is None
+    assert after("Rumors", clicked=None) is None  # she has only just begun
+    assert after("Rumors", persuasion={"opens_at_higher_disposition": {"topics": [1]}}) is None
+
+
 def test_looking_for_somebody_by_name_is_going_there_and_asking():
     # Of 94 lookups of a person by name, 88 were followed by "go there", and 57 of 73 arrivals by speaking.
     here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}
