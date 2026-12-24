@@ -14,7 +14,7 @@
 
 | Bucket | Count | Details |
 | --- | ---: | --- |
-| **Open / investigating game issues** | **67** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
+| **Open / investigating game issues** | **68** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
 | **Game issues covered by open upstream PRs** | **22** | [#115](https://github.com/new-coke/viblivion/pull/115) (20), [#126](https://github.com/new-coke/viblivion/pull/126) (G-104), [#131](https://github.com/new-coke/viblivion/pull/131) (G-149) |
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (67)
+## Open Game Issues (68)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -104,7 +104,8 @@
 | **[G-193](issues/G-193/README.md)** | Game Issue (`viblivion`) / Unhandled Exception & OBSE Runtime | **FIX PR OPEN ([`gnarlyman/viblivion#46`](https://github.com/gnarlyman/viblivion/pull/46)) — confirmed `0xC0000409` abort on `81c0ecd` (`#1`, `vib_run_19`, promoted from `S-207`).** | `AssignableStringArrayElementToken` uncaught `std::out_of_range` abort (`eval (ar_List "abc")[0][10]`, `ScriptTokens.cpp:258`). | `8860.dmp` |
 | **[G-194](issues/G-194/README.md)** | Game Issue (`viblivion`) / 64-bit / x64 & OBSE Runtime | **OPEN — confirmed `0xC0000095` on `81c0ecd` (`#1`, `vib_run_20`, promoted from `S-210`).** | `Eval_Integer` unhandled `EXCEPTION_INT_OVERFLOW` on `INT64_MIN % -1` (`eval (0 - (2 ^ 63)) % -1`, `ScriptUtils.cpp:317`). | `27320.dmp` |
 | **[G-195](issues/G-195/README.md)** | Game Issue (`viblivion`) / Console / Script Dispatch & OBSE Runtime | **FIX PR OPEN ([`gnarlyman/viblivion#49`](https://github.com/gnarlyman/viblivion/pull/49)) — confirmed `0xC0000005` UAF on `515fed2` (`vib_run_57`, promoted from `S-211`); verified fixed on `4e1f0de` (`vib_run_66`/`67`).** | `VarMap::State::Delete` re-poisons `VarCache` with freed `ArrayVar*` (`eval (ar_List ar_Null)` -> `eval ar_Size (ar_Construct "array")`, `ArrayVar.cpp:688`). | `27276.dmp` |
-| **[G-196](issues/G-196/README.md)** | Game Issue (candidate) / Save & Serialization | **OPEN. Seen once, not reproduced.** | The game froze on the autosave of a wait, with the save written. The harness now dumps a frozen game before killing it. | `nat_01_zzy`, build 357 |
+| **[G-196](issues/G-196/README.md)** | Game Issue (candidate) / Save & Wait | **OPEN. Seen once, not reproduced; autosave and S-67 ruled out.** | Froze inside Turn 1583 wait execution/completion after `autosave.ess` finished intact. Primary suspect: [G-197](issues/G-197/README.md) ([fork #67](https://github.com/gnarlyman/viblivion/pull/67)); awaiting `freeze.dmp` if it recurs. | `nat_01_zzy`, build 357 |
+| **[G-197](issues/G-197/README.md)** | Game Issue (`viblivion`, original bug) / Concurrency & Task Loading | **FIX PR OPEN ([`gnarlyman/viblivion#67`](https://github.com/gnarlyman/viblivion/pull/67)) — deterministically reproduced via Win32 C++ harness; in-game `@repro` passed on fix.** | `NiSemaphore::Signal()` + `BSTaskThread::SignalSemaphore()` non-atomic check-then-act race permanently deadlocks background loading workers on `m_iMaxCount=1`; `NiSemaphore::Test()` leaks `PauseSemaphore.m_iCount`. | Found via AI play investigating [G-196](issues/G-196/README.md) (`nat_01_zzy`) · `01bcc425` · [fork #67](https://github.com/gnarlyman/viblivion/pull/67) |
 
 ---
 
