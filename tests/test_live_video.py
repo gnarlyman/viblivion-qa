@@ -10,6 +10,7 @@ import json
 import mmap
 import os
 import re
+import socket
 import struct
 import sys
 import threading
@@ -19,12 +20,14 @@ from pathlib import Path
 import av
 import numpy as np
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vibqa.live import encoder, fmp4, frames, recorder, settings, sound, state, streamer
 from vibqa.play import store
 from vibqa.web import ai_video
+from vibqa.web.protocol import PromptHTTPProtocol
 
 SHIM = Path(__file__).resolve().parents[1] / "tools" / "vib_shim"
 HEADERS = {"X-Vibqa-Action": "play"}
@@ -41,7 +44,7 @@ def _frame(value: int, width: int = 66, height: int = 40) -> tuple[frames.Frame,
     pixels = np.full((height, width, 4), value, np.uint8)
     pixels[:, : width // 2] = 255 - value
     buffer = ctypes.create_string_buffer(pixels.tobytes(), pixels.nbytes)
-    return frames.Frame(1, 0, width, height, width * 4, 44, ctypes.addressof(buffer)), buffer
+    return frames.Frame(1, 0, 1, width, height, width * 4, 44, ctypes.addressof(buffer)), buffer
 
 
 def _stream(count: int, fps: int = 30) -> tuple[encoder.Encoder, list[tuple[bytes, int, int, bool]]]:
@@ -176,20 +179,57 @@ def test_sound_track_fills_pauses_drops_surplus_and_follows_drift() -> None:
     assert abs(track.at - (50400 + 199 * 808)) <= track.SLACK // 2
 
 
-def test_sound_feed_speeds_up_with_the_game_and_fades_when_it_is_held() -> None:
+def _hum(count: int) -> np.ndarray:
+    wave = 6000 * np.sin(2 * np.pi * 150 * np.arange(count) / 48000)
+    return np.stack([wave, wave / 2], axis=1).astype(np.int16)
+
+
+def _play(pieces: list[tuple[int, np.ndarray]], until: int) -> np.ndarray:
+    """What the smoother plays when `pieces` come at these times, on a clock in samples."""
+    smoother, heard = sound.Smoother(), np.zeros((until, 2), np.int16)
+    for now in range(0, until, 160):
+        while pieces and pieces[0][0] <= now:
+            smoother.put(pieces.pop(0)[1], now)
+        if out := smoother.take(now):
+            heard[out[1] - len(out[0]) : out[1]] = out[0]
+    return heard
+
+
+def test_even_sound_passes_unchanged() -> None:
+    hum = _hum(48000)
+    heard = _play([(n * 800, hum[n * 800 : n * 800 + 800]) for n in range(60)], 48000)
+    start = int(np.flatnonzero(heard[:, 0])[0])
+    late = next(n for n in range(start, start + 4000) if (heard[n + 400 : n + 9000] == hum[400:9000]).all())
+    assert late <= sound.Smoother.START + 800
+    assert (heard[late + 400 : 47000] == hum[400 : 47000 - late]).all()
+
+
+def test_short_stops_of_the_game_are_not_heard_and_long_ones_end_softly() -> None:
+    hum, pieces, now = _hum(96000), [], 0
+    for n in range(100):
+        now += 800 + (2000 if n % 15 == 14 else 0)  # 42 ms without sound, four times a second
+        pieces.append((now, hum[n * 800 : n * 800 + 800]))
+    heard = _play(pieces, now + 24000)
+    level = np.abs(heard[:, 0].astype(int)).reshape(-1, 400).max(axis=1)  # each holds more than one wave
+    first, last = np.flatnonzero(level)[[0, -1]]
+    assert (level[first + 1 : now // 400] > 5000).all()
+    assert np.abs(np.diff(heard[:, 0].astype(int))).max() < 400  # no clicks: the hum alone moves by 118
+    assert last * 400 < now + 9600 and not heard[(last + 1) * 400 :].any()
+
+
+def test_sound_feed_speeds_up_with_the_game() -> None:
     class Source:
         qpc_freq = 48000  # one tick per sample
-        pieces = [(_tone(800).tobytes(), 800), (_tone(800).tobytes(), 1600), (_tone(3200).tobytes(), 2400)]
+        made = 0
 
         def read(self):
-            return self.pieces.pop(0) if self.pieces else None
+            self.made += 800
+            return _tone(3200).tobytes(), self.made  # four times too much
 
-    feed = sound.SoundFeed(Source())
-    assert [len(feed.poll(0)[0]) for _ in range(3)] == [800, 800, 800]
-    assert feed.poll(2500) is None
-    fade, _ = feed.poll(2400 + 1300)
-    assert fade[0, 0] == 1000 and fade[-1, 0] == 0
-    assert feed.poll(9999) is None
+    feed, source = sound.SoundFeed(Source()), Source
+    feed.poll(800)
+    total = sum(len(out[0]) for n in range(2, 62) if (out := feed.poll(n * source.qpc_freq // 60)))
+    assert abs(total - 48000) < 4800
 
 
 # ---- recording ----
@@ -335,6 +375,49 @@ def test_watching_works_under_any_host_name(web: TestClient, tmp_path: Path) -> 
             answer = ws.receive_json()
         assert answer["type"] == "unavailable" and "before live video" in answer["message"]
     assert web.post("/api/ai/sessions/run/video", headers=HEADERS | {"Host": "qa.example"}).status_code == 409
+
+
+def test_accepted_connections_send_small_pieces_at_once() -> None:
+    """asyncio on Windows leaves Nagle's algorithm on there: 0.25 s late behind a proxy."""
+    seen = []
+
+    class Protocol(PromptHTTPProtocol):
+        def connection_made(self, transport) -> None:
+            super().connection_made(transport)
+            sock = transport.get_extra_info("socket")
+            seen.append(sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+
+    async def talk() -> None:
+        config = uvicorn.Config(FastAPI(), port=0, log_level="error", http=Protocol, lifespan="off")
+        server = uvicorn.Server(config)
+        task = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        _, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(b"GET / HTTP/1.0\r\n\r\n")
+        await asyncio.sleep(0.1)
+        writer.close()
+        server.should_exit = True
+        await task
+
+    asyncio.run(talk())
+    assert seen and all(seen)
+
+
+def test_viewers_hear_why_the_picture_stands_still() -> None:
+    s = streamer.Streamer.__new__(streamer.Streamer)
+    s.game, s.viewers = {"type": "game", "held": False, "speed": 1}, {viewer := streamer.Viewer()}
+
+    async def play() -> None:
+        s.loop = asyncio.get_running_loop()
+        for state_ in ({"held": True}, {"held": True}, {"held": False, "speed": 4}):
+            s.tell(**state_)
+        await asyncio.sleep(0)
+
+    asyncio.run(play())
+    assert [json.loads(item[5:]) for item in viewer.items] == [
+        {"type": "game", "held": True, "speed": 1}, {"type": "game", "held": False, "speed": 4}]
 
 
 def test_a_dead_streamer_is_not_shown(tmp_path: Path) -> None:

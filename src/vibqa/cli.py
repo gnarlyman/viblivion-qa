@@ -94,6 +94,7 @@ from vibqa.scenarios import (
     resolve_scenario_obse_plugins,
 )
 from vibqa.web.app import create_app
+from vibqa.web.protocol import PromptHTTPProtocol
 from vibqa.worker import run_worker_loop
 
 
@@ -2964,6 +2965,7 @@ def main(argv: list[str] | None = None) -> int:
                 port=port,
                 log_level="info",
                 ws_per_message_deflate=False,  # live video is compressed already
+                http=PromptHTTPProtocol,
             )
         finally:
             for worker_proc in worker_procs:

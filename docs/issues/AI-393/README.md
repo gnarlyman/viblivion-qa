@@ -36,5 +36,15 @@ The first version accepted the video connection only under an IP address, `local
 answered 403, and the page stayed at "Connecting…". The check is gone, also for starting and stopping runs, and the page now says when it
 cannot connect.
 
+Over a reverse proxy pictures and sound came in clumps, up to 0.29 s late, and the player ran fast to catch up. asyncio on Windows does
+not turn Nagle's algorithm off for accepted connections, so each small write waited for the other side's delayed confirmation
+(`vibqa/net.py`). On the PC itself nothing of it showed.
+
+The game stops for 5 to 100 ms between two actions, about twice a second, and each stop was a hole in the sound. `Smoother`
+(`live/sound.py`) plays a few waves twice instead. In 45 s of a real session 85 holes became 1. Sound that comes evenly passes
+unchanged. It adds about 50 ms to the sound.
+
+The page now says "AI is thinking" while the game waits for the model, and "4× speed" while its clock runs fast.
+
 Recordings first held H.264 in Annex B layout inside the MP4. FFmpeg plays that, other players may not. `test_live_video.py` now checks
 the layout.

@@ -28,13 +28,17 @@ from pathlib import Path
 
 from vibqa.live import fmp4, settings
 from vibqa.live.encoder import Encoder
-from vibqa.live.frames import SOUND_RATE, FrameSource, SoundSource, SourceUnavailable, qpc
+from vibqa.live.frames import FrameSource, SoundSource, SourceUnavailable, qpc
 from vibqa.live.recorder import Recorder
 from vibqa.live.sound import SoundFeed
+from vibqa.net import no_delay
 from vibqa.procinfo import probe_process
 
 LINGER_S = 20.0  # keep the encoder warm after the last viewer: coming back is instant
 REPEAT_S = 0.1  # a paused game shows its last picture again at this pace, so players never run dry
+HELD_S = 0.8  # no new picture for this long: the game waits for the model
+PACE_S = 0.4  # over this time the speed of the game is measured
+GAME_FPS = 60
 SOUND_WAIT_S = 0.02  # the game makes sound every frame
 VIEWER_BACKLOG = 45  # frames a slow viewer may fall behind before it skips to the next key frame
 _HEAD = struct.Struct("<IB")
@@ -83,6 +87,7 @@ class Streamer:
         self.header: list[bytes] = []
         self.want_key = False
         self.error = ""
+        self.game = {"type": "game", "held": False, "speed": 1}
         self.done: asyncio.Event
         self.wake = threading.Event()
         self.idle_since = time.monotonic()
@@ -152,16 +157,19 @@ class Streamer:
         position = 0  # where the next frame starts
         asked = shown = 0.0
         hearing = False
+        moved = time.monotonic()
+        pace: tuple[int, int] | None = None  # QPC and frame count at the start of a measurement
 
         while src.running():
             sound = self.sound if self.listening or self.recorder else None
             if hearing and not sound:
-                self.sound.source.release()
+                self.sound.release()
             hearing = sound is not None
             if not self.active():
                 if asked:
                     src.release()
                     asked, clock = 0.0, None
+                moved, pace = time.monotonic(), None
                 self.wake.wait(0.5)
                 self.wake.clear()
                 continue
@@ -184,11 +192,21 @@ class Streamer:
                 if not src.intact(frame):
                     continue  # overwritten while copying: the next one is already there
                 seen, stamp = frame.seq, frame.qpc
+                if time.monotonic() - moved > REPEAT_S or pace is None:
+                    pace = (stamp, frame.presents)  # a pause says nothing about the speed
+                elif (span := (stamp - pace[0]) / src.qpc_freq) >= PACE_S:
+                    self.tell(held=False, speed=max(1, round((frame.presents - pace[1]) / span / GAME_FPS)))
+                    pace = (stamp, frame.presents)
+                moved = time.monotonic()
+                if self.game["held"]:
+                    self.tell(held=False)
             elif self.encoder is None or time.monotonic() - shown < REPEAT_S:
                 continue
             else:
                 stamp = qpc()
             shown = time.monotonic()
+            if shown - moved > HELD_S:
+                self.tell(held=True)
             # A frame starts where the one before ended and lasts as long as the game took to make it. The
             # stream has no gaps, whatever the frame rate does.
             tick = int(stamp * ticks)
@@ -208,12 +226,17 @@ class Streamer:
             packed = message("F", _FRAME.pack(is_key, time.time() * 1000 - age_ms) + body)
             self.loop.call_soon_threadsafe(self.deliver, packed, is_key)
 
+    def tell(self, **state: object) -> None:
+        """Why the picture stands still or runs fast."""
+        if self.game | state != self.game:
+            self.game = self.game | state
+            self.loop.call_soon_threadsafe(self.broadcast, json_message(self.game))
+
     def hear(self, pcm, made: int, position: int) -> None:
-        """Sound made at QPC `made`, which is `position` in the stream."""
+        """Sound whose end was made at QPC `made`, which is `position` in the stream."""
         if self.recorder:
-            # It starts with the picture of the frame that made it, and that is shown until `position`.
-            length = len(pcm) * fmp4.TIMESCALE // SOUND_RATE
-            self.recorder.put_sound(pcm, position + length - fmp4.TIMESCALE // self.settings.fps)
+            # The picture made at that time is shown until `position`, so the sound belongs a frame earlier.
+            self.recorder.put_sound(pcm, position - fmp4.TIMESCALE // self.settings.fps)
         if self.listening:
             age_ms = (qpc() - made) * 1000 / self.source.qpc_freq
             packed = message("S", _SOUND.pack(time.time() * 1000 - age_ms) + pcm.tobytes())
@@ -298,6 +321,7 @@ class Streamer:
         }
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        no_delay(writer)
         try:
             request = json.loads(await asyncio.wait_for(reader.readline(), 5))
             if not hmac.compare_digest(str(request.get("token")), self.token):
@@ -321,6 +345,7 @@ class Streamer:
         for part in self.header:
             viewer.push(part)
         viewer.push(json_message({"type": "recording", "recording": self.recording()}))
+        viewer.push(json_message(self.game))
         self.viewers.add(viewer)
         self.want_key = True
         self.wake.set()

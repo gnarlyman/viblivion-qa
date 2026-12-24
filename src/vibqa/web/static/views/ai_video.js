@@ -1,18 +1,20 @@
 /** Live video of one AI session: H.264 over a WebSocket into a <video> element (Media Source Extensions,
  * which also work on plain-http LAN addresses, unlike WebCodecs).
  *
- * The player stays close to the newest frame: it plays slightly faster when it falls behind and jumps when it
- * is far behind. It keeps no connection while the tab is hidden, and the server stops encoding when nobody
+ * The player stays close to the newest frame, and further from it when the connection is uneven: it plays a
+ * little faster when it falls behind and jumps when it is far behind. It keeps no connection while the tab is hidden, and the server stops encoding when nobody
  * watches. Sound is optional and comes as plain samples, scheduled a moment ahead with Web Audio: decoding it
  * inside the <video> element would make the picture wait for it. */
 
 import { showToast } from "../api.js";
 
-const TARGET_S = 0.08; // wanted distance to the newest frame
+const TARGET_S = 0.08; // wanted distance to the newest frame, at least
+const MARGIN_S = 0.04; // and this much more than the frames arrive late
+const MOST_S = 0.4;
 const JUMP_S = 0.6;
 const RETRY_MS = 1000;
 const SOUND_RATE = 48000;
-const LEAD_S = 0.05; // how far ahead sound is scheduled
+const LEAD_S = 0.05; // how far ahead sound is scheduled, at least
 const SOUND_KEY = "vibqa.video.sound";
 const Source = window.MediaSource || window.ManagedMediaSource;
 
@@ -20,6 +22,7 @@ class Speaker {
   constructor() {
     this.context = new AudioContext({ sampleRate: SOUND_RATE, latencyHint: "interactive" });
     this.next = 0;
+    this.goal = LEAD_S;
   }
 
   /** Interleaved stereo. Returns how far ahead it was scheduled, in seconds. */
@@ -28,9 +31,9 @@ class Speaker {
     const count = samples.length / 2;
     const buffer = context.createBuffer(2, count, SOUND_RATE);
     let lead = this.next - context.currentTime;
-    if (lead > LEAD_S * 4) return lead; // far behind the picture: skip
+    if (lead > this.goal + 0.3) return lead; // far behind the picture: skip
     const restart = lead < 0.003; // the game was held, or the network was late
-    if (restart) { lead = LEAD_S; this.next = context.currentTime + lead; }
+    if (restart) { lead = this.goal; this.next = context.currentTime + lead; }
     for (let c = 0; c < 2; c++) {
       const out = buffer.getChannelData(c);
       for (let i = 0; i < count; i++) out[i] = samples[i * 2 + c] / 32768;
@@ -38,7 +41,7 @@ class Speaker {
     }
     const node = context.createBufferSource();
     node.buffer = buffer;
-    node.playbackRate.value = lead > LEAD_S * 1.8 ? 1.01 : 1;
+    node.playbackRate.value = lead > this.goal + 0.15 ? 1.03 : lead > this.goal + 0.04 ? 1.01 : 1;
     node.connect(context.destination);
     node.start(this.next);
     this.next += buffer.duration / node.playbackRate.value;
@@ -48,9 +51,9 @@ class Speaker {
 
 export class LivePlayer {
   /** onState(state, info): "connecting" | "live" | "ended" | "unavailable"; onRecording(recording | null);
-   * onInit({ width, height, sound }). */
-  constructor(video, sid, { onState, onRecording, onInit }) {
-    Object.assign(this, { video, sid, onState, onRecording, onInit });
+   * onInit({ width, height, sound }); onGame({ held, speed }). */
+  constructor(video, sid, { onState, onRecording, onInit, onGame }) {
+    Object.assign(this, { video, sid, onState, onRecording, onInit, onGame });
     this.wanted = false;
     this.sound = false;
     this.failed = 0; // connections in a row that never opened
@@ -130,12 +133,15 @@ export class LivePlayer {
     socket?.close();
     this.buffer = null;
     this.queue = [];
+    this.soonest = Infinity;
+    this.late = 0;
     this.captured.clear();
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
   }
 
   control(message) {
     if (message.type === "recording") return this.onRecording(message.recording);
+    if (message.type === "game") return this.onGame(message);
     if (message.type === "init") {
       this.mime = `video/mp4; codecs="${message.codec}"`;
       this.onInit(message);
@@ -162,12 +168,23 @@ export class LivePlayer {
       }
       return;
     }
+    this.measure(new DataView(data).getFloat64(2, true));
     if (document.hidden) return; // only listening; the picture starts afresh when the page is shown
     if (this.queue.length > 90) { this.socket?.close(); return; } // the tab cannot keep up: start afresh
     this.newest = { captured: new DataView(data).getFloat64(2, true) };
     this.queue.push(new Uint8Array(data, 10));
     this.pump();
   }
+
+  /** How unevenly frames arrive decides how far behind the newest one to stay. */
+  measure(captured) {
+    const age = Date.now() - captured; // the clocks of both machines may differ: only the change counts
+    this.soonest = Math.min(this.soonest + 0.05, age);
+    this.late = Math.max(age - this.soonest, this.late * 0.997); // forgets half of it in 8 s
+    if (this.speaker) this.speaker.goal = Math.min(MOST_S, Math.max(LEAD_S, this.late / 1000 + 0.02));
+  }
+
+  get target() { return Math.min(MOST_S, Math.max(TARGET_S, this.late / 1000 + MARGIN_S)); }
 
   open() {
     const source = new Source();
@@ -210,9 +227,11 @@ export class LivePlayer {
       this.captured.set(Math.round(end * 1000), this.newest.captured);
       if (this.captured.size > 240) this.captured.delete(this.captured.keys().next().value);
     }
+    const { target } = this;
     const behind = end - video.currentTime;
-    if (video.currentTime < start || behind > JUMP_S) video.currentTime = Math.max(start, end - TARGET_S / 2);
-    else video.playbackRate = behind > TARGET_S * 3 ? 1.15 : behind > TARGET_S * 1.5 ? 1.05 : 1;
+    if (video.currentTime < start || behind > target + JUMP_S) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
+    else video.playbackRate = behind > target + 0.2 ? 1.1 : behind > target + 0.05 ? 1.03 : 1;
+    video.dataset.targetMs = Math.round(target * 1000);
     if (video.paused) video.play().catch(() => {});
     if (!buffer.updating && end - start > 20) buffer.remove(start, end - 8);
   }
@@ -271,12 +290,17 @@ export function videoControls(root, sid, autoplay) {
   const [watch, record, sound, full] = ["watch", "record", "sound", "full"].map((n) => bar.querySelector(`[data-do=${n}]`));
   const note = bar.querySelector(".ai-video-note");
   let state = "off", message = "", recording = null, saved = null, busy = false, session = null, since = 0;
-  let hasSound = false, slow = 0;
+  let hasSound = false, slow = 0, game = null;
+  const why = document.createElement("span");
+  why.className = "live-why";
+  media.append(why);
 
   const paint = () => {
     const can = !!session?.active && !!session.video;
     const on = state === "live" || state === "connecting";
     media.classList.toggle("is-live", state === "live");
+    why.textContent = state !== "live" || !game ? "" : game.held ? "AI is thinking" : game.speed > 1 ? `${game.speed}× speed` : "";
+    why.title = game?.held ? "The game waits for the model's next decision." : "The game's clock runs faster during chores.";
     watch.textContent = state === "connecting" ? "Connecting…" : on ? "Stop live" : "Watch live";
     watch.classList.toggle("btn-primary", !on);
     watch.disabled = !on && !can;
@@ -320,6 +344,7 @@ export function videoControls(root, sid, autoplay) {
       paint();
     },
     onRecording: setRecording,
+    onGame: (next) => { game = next; paint(); },
     onInit: (init) => {
       media.style.aspectRatio = `${init.width} / ${init.height}`;
       hasSound = !!init.sound;

@@ -61,6 +61,7 @@ class SourceUnavailable(RuntimeError):
 class Frame:
     seq: int
     qpc: int
+    presents: int  # frames the game has shown so far
     width: int
     height: int
     stride: int
@@ -170,10 +171,10 @@ class FrameSource:
         if seq <= after:
             return None
         slot = self._data + (seq - 1) % self._slots * self._stride
-        got, stamp, _, width, height, stride, fmt = struct.unpack("<3q4I", ctypes.string_at(slot, 40))
+        got, stamp, presents, width, height, stride, fmt = struct.unpack("<3q4I", ctypes.string_at(slot, 40))
         if got != seq or not width or height * stride + PIXEL_OFFSET > self._stride:
             return None
-        return Frame(seq, stamp, width, height, stride, fmt, slot + PIXEL_OFFSET)
+        return Frame(seq, stamp, presents, width, height, stride, fmt, slot + PIXEL_OFFSET)
 
     def intact(self, frame: Frame) -> bool:
         return ctypes.c_int64.from_address(frame.address - PIXEL_OFFSET).value == frame.seq
