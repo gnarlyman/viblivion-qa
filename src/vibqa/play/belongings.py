@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Collection
 from itertools import combinations
 from typing import Any
 
@@ -1031,21 +1032,24 @@ def _named(term: str, names: list[str]) -> bool:
 
 
 def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int, *, only: str | None = None,
-                       skip: list = ()) -> list[dict]:
-    """Where in the world the plants for this effect grow thickest (AI-274), or those of `only`. With a batch
-    of one ingredient in her pack any other will do: life_01_016 carried 22 Cairn Bolete Caps."""
+                       skip: list = (), among: Collection[str] = ()) -> list[dict]:
+    """Where in the world the plants for this effect grow thickest (AI-274), or those of `only`, or for the
+    ingredients `among`. With a batch of one ingredient in her pack any other will do: life_01_016 carried 22
+    Cairn Bolete Caps."""
     from vibqa.play import preparation  # it imports this module
 
     world, cur = getattr(session, "world", None), session.cur or {}
     if not hasattr(world, "plant_grounds") or not cur.get("cell_id") or not cur.get("pos"):
         return []
     fits = {fid: name for fid, (name, effects, plants) in ingredients.items()
-            if (_named(only, [name, *plants]) if only else _gives(effects, term, slots))}
+            if (_named(only, [name, *plants]) if only else name in among if among
+                else _gives(effects, term, slots))}
     counts = _ingredient_counts(cur.get("possessions") or {})
-    held = set() if only else {fid for fid in fits if counts.get(fid, 0) >= preparation.batch_size(session)}
+    held = set() if only or among else {
+        fid for fid in fits if counts.get(fid, 0) >= preparation.batch_size(session)}
     wanted = {plant: name for fid, name in fits.items() if fid not in held for plant in ingredients[fid][2]}
     return world.plant_grounds(
-        wanted, cur["cell_id"], cur["pos"], kinds=1 if only or held else 2, skip=skip,
+        wanted, cur["cell_id"], cur["pos"], kinds=1 if only or among or held else 2, skip=skip,
         picked={P.fmt_id(P.parse_hex_id(ref)) for ref in getattr(session, "gathered_plants", None) or ()},
         stops=getattr(session, "map_stops", None) or ())
 

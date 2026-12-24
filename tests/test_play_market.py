@@ -297,6 +297,37 @@ def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatc
     assert market.mind_food(s) == (set(), 0)
 
 
+def test_what_brews_with_the_piles_in_her_pack_is_bought_and_gathered(monkeypatch):
+    # onward_try_016 had 24 Viper's Bugloss Leaves, and looked for bread and healing plants.
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation
+
+    def effect(name, bad=False):
+        return {"effect": name, "code": name[:4], "hostile": False, "detrimental": bad}
+
+    magic = SimpleNamespace(ingredients={
+        "1": ("Bugloss", [effect("Resist Paralysis"), effect("Night-Eye")], ["Bugloss Plant"]),
+        "2": ("Carrot", [effect("Restore Fatigue"), effect("Night-Eye")], ["Carrot Plant"]),
+        "3": ("Silk", [effect("Burden", True), effect("Night-Eye")], []),
+        "4": ("Rice", [effect("Restore Fatigue"), effect("Silence")], []),
+        "5": ("Apple", [effect("Restore Fatigue"), effect("Damage Luck", True)], []),
+        "6": ("Poison Root", [effect("Damage Luck", True)], ["Root"])})
+    pack = {"1": 24, "4": 7}
+    s = SimpleNamespace(magic=magic, saved_stats={"skills": {"Alchemy": 39}},
+                        cur={"possessions": {"items": [dict(id=k, ft=25, count=n) for k, n in pack.items()]}})
+    monkeypatch.setattr(preparation.belongings, "_ingredient_counts", lambda source: pack)
+    monkeypatch.setattr(preparation, "mind_short", lambda session: True)
+    assert preparation.mates(s) == {"Carrot": "Bugloss", "Silk": "Bugloss"}  # seven of rice can wait
+    assert preparation.mates_note(s) == "Bugloss with Carrot, Silk"
+    pack["2"] = 9  # she has what she needed
+    assert "Carrot" not in preparation.mates(s)
+    pack["1"] = 2
+    assert preparation.mates(s)["Apple"] == "Carrot" and "Poison Root" not in preparation.mates(s)
+    monkeypatch.setattr(preparation, "mind_short", lambda session: False)
+    assert preparation.mates(s) == {}
+
+
 @pytest.mark.parametrize("gold,trip", [(34, True), (929, False)])
 def test_a_few_pelts_are_no_trip_for_someone_rich(monkeypatch, gold, trip):
     s = _session(monkeypatch)

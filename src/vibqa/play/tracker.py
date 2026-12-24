@@ -170,6 +170,23 @@ def _missed(session: Any, items: Any) -> set[str]:
     return out
 
 
+def _to_brew(session: Any) -> str:
+    """Where the next batch for practice comes from. onward_try_016 asked for `brew` four times and read the
+    recipes three times, with nothing in the pack that went together."""
+    from vibqa.play import market, preparation
+
+    if preparation._batches(session, (session.cur or {}).get("possessions") or {}):
+        return "You carry a batch: use brew."
+    out = "Nothing you carry makes a batch yet, so leave brew and the recipes alone. "
+    if note := preparation.mates_note(session):
+        out += f"You have piles that wait for a partner: {note}. " + (
+            "gather goes where those grow. " if preparation.potions_met(session) else "")
+    if market.mind_food(session)[1]:
+        out += ("Innkeepers sell food for a gold or two: ask one (Emfrid at The Grey Mare in Chorrol, or any "
+                "near you), it buys what brews.")
+    return out
+
+
 def _site(session: Any) -> str:
     """Where to go for a fight, a shield and hammers: the nearest lair, else any cave or ruin."""
     from vibqa.play import foes, levers, outings
@@ -349,9 +366,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             "Strength": (leveling.strength_training(level) + " "
                          + _practice_arm(session, items, level) + _site(session)),
             "Willpower": "Use practice in a guild hall.",
-            "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now."
-            + (" Innkeepers sell food for a gold or two: ask one (Emfrid at The Grey Mare in Chorrol, or any "
-               "near you), it buys what brews. Then brew." if market.mind_food(session)[1] else "")
+            "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now. "
+            + _to_brew(session)
             if leveling.blade_short(saved) else
                             "Use practice anywhere without enemies: with Willpower full it casts a Mysticism "
                             "spell, a major skill you never fight with. Brewing counts too and uses up "

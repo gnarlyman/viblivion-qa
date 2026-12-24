@@ -220,6 +220,54 @@ def mind_short(session: Any) -> bool:
         (level.get("open") or level).get("need") or {})
 
 
+MATE_PILES = 10, 5  # of one kind in the pack, before she looks for what goes with it. The large ones first
+
+
+def mates(session: Any) -> dict[str, str]:
+    """What brews with a pile she already carries, and which pile, while the level waits for Intelligence.
+
+    onward_try_016 had 24 Viper's Bugloss Leaves, 23 Bergamot Seeds and 20 Fly Amanita Caps, and nothing to
+    brew. It asked three innkeepers for food that restores fatigue, two pieces each, and searched for healing
+    plants with 21 potions in the pack. Carrots, garlic and arrowroot were what it needed."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int or not mind_short(session):
+        return {}
+    slots = min(4, 1 + rank // 25)
+    cache = session.__dict__.setdefault("_every_pair", {})
+    if slots not in cache:
+        cache[slots] = [p["ingredients"] for p in belongings.carried_pairs(
+            ingredients, dict.fromkeys(ingredients, 1), slots, limit=10**6)]
+    held: dict[str, int] = {}
+    for fid, n in belongings._ingredient_counts((session.cur or {}).get("possessions") or {}).items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    found: dict[str, str] = {}
+    for least in MATE_PILES:
+        for pair in cache[slots]:
+            for mate, pile in (pair, pair[::-1]):
+                most = held.get(found.get(mate, ""), 0)
+                if held.get(mate, 0) < MATE_PILES[-1] and held.get(pile, 0) >= max(least, most + 1):
+                    found[mate] = pile
+        if found:
+            break
+    return found
+
+
+def potions_met(session: Any) -> bool:
+    return bool((readiness.report(session, session.cur)["needs"].get("potions") or {}).get("met"))
+
+
+def mates_note(session: Any) -> str:
+    """Three piles in the pack and what goes with each, plants before what only monsters and shops have."""
+    grows = {name: bool(plants) for name, _, plants in getattr(
+        getattr(session, "magic", None), "ingredients", {}).values()}
+    piles: dict[str, list[str]] = {}
+    for mate, pile in sorted(mates(session).items(), key=lambda row: (not grows.get(row[0]), row)):
+        piles.setdefault(pile, []).append(mate)
+    return "; ".join(f"{pile} with {', '.join(names[:4])}" for pile, names in list(piles.items())[:3])
+
+
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
     """Carried pairs with a full batch of both, as (potions it makes, pair)."""
     magic = getattr(session, "magic", None)

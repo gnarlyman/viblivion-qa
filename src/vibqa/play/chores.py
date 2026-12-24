@@ -177,10 +177,12 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         return {"outcome": "hostile_near", "steps": 0, "frames": 0}
     found = recipes(session, query)
     if not found:
-        stock = preparation.batch_size(session)
+        stock, note = preparation.batch_size(session), preparation.mates_note(session)
         return {"outcome": "no_batch", "steps": 0, "frames": 0,
                 "hint": f"You need a mortar and {stock} or more of two ingredients that share an effect you "
-                        "know. consult alchemy shows what yours do and where plants grow. gather picks them."}
+                        "know. " + (f"Your piles wait for a partner: {note}. gather and innkeepers have some."
+                                    if note else "consult alchemy shows what yours do and where plants grow. "
+                                    "gather picks them.")}
     makes, pair = found[0]
     names = pair["ingredients"]
     run = _Brew(session)

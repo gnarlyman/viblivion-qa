@@ -257,10 +257,15 @@ def _next_ground(session: Any, only: str | None = None) -> dict | None:
     preparing = preparation.active(getattr(session, "goal", None))
     if preparing:
         slots = max(2, min(4, 1 + int(rank) // 25))
-    grounds = belongings._gathering_grounds(
-        session, ingredients, "restore health", slots, only=(only or "").strip().casefold() or None,
-        skip=getattr(session, "__dict__", {}).get("swept_grounds") or [])
-    away = [g for g in grounds if g.get("dist", 0) > MOVE_ON_DIST or _outside(session, g)]
+    # With her healing potions brewed she gathers for practice: what goes with the piles in her pack.
+    mates = preparation.mates(session) if preparing and not only and preparation.potions_met(session) else {}
+    for among in ([set(mates)] if mates else []) + [set()]:
+        grounds = belongings._gathering_grounds(
+            session, ingredients, "restore health", slots, only=(only or "").strip().casefold() or None,
+            skip=getattr(session, "__dict__", {}).get("swept_grounds") or [], among=among)
+        away = [g for g in grounds if g.get("dist", 0) > MOVE_ON_DIST or _outside(session, g)]
+        if away:
+            break
     if not away:
         return None
     best = min(away, key=lambda g: g["dist"])
