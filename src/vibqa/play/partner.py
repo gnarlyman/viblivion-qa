@@ -19,7 +19,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import advancement, care, chores, combat_magic, duel_notice, leveling, protocol, skills
+from vibqa.play import (
+    advancement,
+    care,
+    chores,
+    combat_magic,
+    duel_notice,
+    leveling,
+    navguide,
+    protocol,
+    skills,
+)
 from vibqa.play import esm_names as E
 
 _RANKS = (0, 25, 50, 75, 100)  # Conjuration each class of spell needs
@@ -40,6 +50,8 @@ NO_SHOW = 3  # casts that brought nothing
 NOTICES = 8  # of a new rank in a skill, closed on the way
 STILL, GAIN = 8, 2.0  # steps toward it that each bring her less than this many units nearer: she is caught
 NO_ROOM = 400.0  # and near that spot she does not try again
+ELSEWHERE = ("people_near", "no_room")  # what a walk mends
+APART, MARGIN, WALKS = 8000.0, 500.0, 3  # how far she walks to be alone, by how much, and how often
 
 
 @dataclass(frozen=True)
@@ -170,13 +182,15 @@ def ready(session: Any) -> tuple[Partner, set[str]] | None:
 
 def offer(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     """The row for `preparation.do_now`, where it can be done at once."""
-    if unfit(session, obs) or not (found := ready(session)):
+    why = unfit(session, obs)
+    if why not in (None, *ELSEWHERE) or not (found := ready(session)) or (why and not _apart(session)):
         return None
     partner, want = found
     return {"id": "spar_partner", "action": {"type": "spar"}, "helps": ["level", "skills"], "seconds": 240,
             "summary": f"Train {' and '.join(sorted(want))} here on a {partner.creature} you summon yourself "
                        f"({partner.name}), one after the other, in one action. It needs no search for an "
-                       "enemy, and there is nothing to loot"}
+                       "enemy, and there is nothing to loot"
+                       + (". It first walks off to a place without people" if why else "")}
 
 
 def how(session: Any) -> str:
@@ -184,9 +198,9 @@ def how(session: Any) -> str:
     if not (found := ready(session)):
         return ""
     partner, want = found
-    return ("Use spar without a ref, anywhere without people or enemies near, such as outside a town gate: "
-            f"it summons a {partner.creature} and trains {' and '.join(sorted(want))} on it, one after the "
-            "other. ")
+    return ("Use spar without a ref, outside of towns and with no enemy near: it walks away from people by "
+            f"itself, summons a {partner.creature} and trains {' and '.join(sorted(want))} on it, one after "
+            "the other. ")
 
 
 def unfit(session: Any, obs: dict[str, Any], mine: str | None = None) -> str | None:
@@ -206,8 +220,8 @@ def unfit(session: Any, obs: dict[str, Any], mine: str | None = None) -> str | N
 
 
 HINTS = {
-    "people_near": "Someone is near. A guard would join in, and an enemy would come: spar where nobody is, "
-                   "such as in the country outside a town gate or a cleared cave.",
+    "people_near": "Someone is near, and a guard would join in. Leave this place and spar again: in the open "
+                   "country it finds a spot without people by itself.",
     "no_partner": "You know no spell that summons a creature fit to train on.",
     "nothing_to_train": "This level needs no more of what sparring trains.",
     "hostile_near": "An enemy came. Deal with it, then spar again.",
@@ -218,6 +232,35 @@ HINTS = {
     "no_room": "Something lies between you and what you summon here. Walk off to open, level ground, then "
                "spar again.",
 }
+
+
+def _apart(session: Any) -> list[float] | None:
+    """The nearest place on a path in the open country that is away from everyone she sees. In a town the
+    next street has people too, and a guard."""
+    obs, grid = session.cur, skills.nav_for(session, session.cur)
+    if grid is None or grid is not getattr(session, "nav", None) or protocol.is_interior(obs):
+        return None
+    people = [r["pos"] for r in protocol.nearby_raw(obs) if r["type"] == "NPC_" and not r["dead"]]
+    cell, at = getattr(session, "_no_room", (None, None))
+    return navguide.nearest_where(
+        grid, obs["pos"], lambda p: all(math.dist(p[:2], q[:2]) >= ALONE + MARGIN for q in people)
+        and not (at and math.dist(at[:2], p[:2]) <= NO_ROOM), APART)
+
+
+def _walk_apart(session: Any) -> tuple[str | None, dict[str, Any]]:
+    """life_01_025 pressed forward five times to get away from a guard, and then forgot what for."""
+    spent = {"steps": 0, "frames": 0}
+    why = unfit(session, session.cur)
+    for _ in range(WALKS):
+        if why not in ELSEWHERE or (place := _apart(session)) is None:
+            break
+        walk = skills.travel(session, place)
+        for key in spent:
+            spent[key] += int(walk.get(key) or 0)
+        why = unfit(session, session.cur)
+        if walk["outcome"] != "arrived":
+            break
+    return why, spent
 
 
 def train(session: Any) -> dict[str, Any]:
@@ -238,6 +281,9 @@ def train(session: Any) -> dict[str, Any]:
         for key in ("steps", "frames"):
             out[key] += int(part.get(key) or 0)
 
+    if ready(session):
+        _, walked = _walk_apart(session)
+        add(walked)
     before, during, spell = chores.outfit(session), None, None
     outcome, missing, ref, notices = None, 0, None, 0
     while outcome is None:

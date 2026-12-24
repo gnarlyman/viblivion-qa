@@ -157,6 +157,26 @@ def _dijkstra(grid: Any, start: int) -> dict[int, float]:
     return dist
 
 
+def nearest_where(grid: Any, pos: list[float], fits: Any, most: float) -> list[float] | None:
+    """The first node along the paths from `pos`, up to `most` units of walking, that `fits` accepts."""
+    start = _nearest_node(grid, pos)
+    if start is None:
+        return None
+    pts, best, heap = grid.pts, {start: 0.0}, [(0.0, start)]
+    while heap:
+        walked, i = heapq.heappop(heap)
+        if walked != best[i]:
+            continue
+        if fits(pts[i]):
+            return [float(v) for v in pts[i]]
+        for j in grid.adj[i]:
+            far = walked + math.dist(pts[i], pts[j])
+            if far <= most and far < best.get(j, math.inf):
+                best[j] = far
+                heapq.heappush(heap, (far, j))
+    return None
+
+
 def _path_points(grid: Any, start: list[float], goal: list[float]) -> list[list[float]]:
     try:
         path = grid.route(list(start), list(goal), off_factor=skills.OFF_GRID_LAND)

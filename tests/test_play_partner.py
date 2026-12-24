@@ -256,3 +256,45 @@ def test_the_goals_name_it():
     assert v3.validate_reply_v3({"action": {"type": "spar"}, "note": "x"}, clean=True)["action"] == {
         "type": "spar"}
     assert protocol.HURRY > 1
+
+
+def _country(s, monkeypatch, people):
+    """A road of nodes 500 apart to the east, a guard or two, and her feet."""
+    grid = SimpleNamespace(pts=[(500.0 * i, 0.0, 0.0) for i in range(30)], z_tol=None,
+                           adj=[[j for j in (i - 1, i + 1) if 0 <= j < 30] for i in range(30)])
+    s.nav, s.walks = grid, []
+    s.cur["nearby"] = [dict(ref=f"000000B{i}", base="000000C1", ft=35, pos=[x, 0.0, 0.0], dead=0, hostile=0)
+                       for i, x in enumerate(people)]
+
+    def travel(session, place):
+        s.walks.append(place[0])
+        s.cur["pos"] = list(place)
+        return {"outcome": "arrived", "steps": 4, "frames": 100}
+
+    monkeypatch.setattr(partner.skills, "nav_for", lambda session, obs: grid)
+    monkeypatch.setattr(partner.skills, "travel", travel)
+
+
+def test_she_walks_to_a_place_without_people_by_herself(monkeypatch):
+    # AI-412: life_01_025 went forward five times by hand, and then looked into a food bag instead.
+    s = _session(monkeypatch)
+    _country(s, monkeypatch, [900.0])
+    row = partner.offer(s, s.cur)
+    assert row and "walks off" in row["summary"]
+    why, spent = partner._walk_apart(s)
+    assert why is None and s.walks == [4000.0] and spent == {"steps": 4, "frames": 100}
+
+
+def test_with_people_all_along_the_road_she_stays(monkeypatch):
+    s = _session(monkeypatch)
+    _country(s, monkeypatch, [900.0, 5000.0, 9000.0])
+    assert partner.offer(s, s.cur) is None
+    assert partner._walk_apart(s)[0] == "people_near" and not s.walks
+
+
+def test_a_town_or_a_house_has_no_place_apart(monkeypatch):
+    s = _session(monkeypatch)
+    _country(s, monkeypatch, [900.0])
+    town = SimpleNamespace(pts=s.nav.pts, adj=s.nav.adj, z_tol=None)
+    monkeypatch.setattr(partner.skills, "nav_for", lambda session, obs: town)
+    assert partner._apart(s) is None and partner.offer(s, s.cur) is None
