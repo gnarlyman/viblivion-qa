@@ -92,8 +92,8 @@ def _guilds(ranks: dict[str, int], hour: Any) -> str:
     return ("Members may take the guild's steel armor, repair hammers and alchemy tools, sleep in its beds "
             "and learn its spells. Both halls are in Chorrol"
             + (f", use wait_hour with until {SHOP_HOURS[0] + 1}, as they are asleep now" if early else "")
-            + ". " + " ".join(f"Use travel with query \"{name}\" ({guild}), talk to them, choose Join and "
-                              "accept." for guild, name in who))
+            + ". " + " ".join(f"Use travel with query \"{name}\" ({guild}), then ask them: it brings up "
+                              "joining, too. Say yes with menu_select." for guild, name in who))
 
 
 WANT_ARM = "Fetch it"
