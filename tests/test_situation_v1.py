@@ -1183,6 +1183,9 @@ def test_reflex_continues_objective_goto_through_hostile_near() -> None:
     verdict = evaluate_reflex(s1, s2, last_outcome="hostile_near", nearby_refs={"00032D44", "FF002073"})
     assert verdict.continue_reflex is True
     assert verdict.reason == "reflex_continue_go_to"
+    chest = evaluate_reflex(s1, s2, last_outcome="hostile_near", nearby_refs={"00032D44", "FF002073"},
+                            supplies={"00032D44"})
+    assert chest.continue_reflex is False  # nobody opens a chest under blows
 
     # The engagement planner explicitly identified the guard to pull.
     verdict = evaluate_reflex(s1, s2, last_outcome="hostile_near", pull_contact="FF002073")

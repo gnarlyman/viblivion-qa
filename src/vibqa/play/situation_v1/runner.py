@@ -14,7 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import engagement, journal, onward, preparation
+from vibqa.play import engagement, journal, loot, onward, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -223,6 +223,7 @@ class SituationController:
             pull_contact=compiled_obs.get("pull_contact", {}).get("ref"),
             masked_kinds=self.last_masked,
             nearby_refs=nearby_refs,
+            supplies={r["ref"] for r in mobs.get("nearby") or () if r.get("type") in {"CONT", *loot.LOOSE}},
         )
         if state.active_commitment is not None:
             self._log(
