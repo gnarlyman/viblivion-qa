@@ -1509,6 +1509,20 @@ static int RhiCaughtUp() {   // 1 every frame is on screen, 0 not yet, -1 cannot
     }
 }
 
+// ---- AI play, real time (VIBQA_TURN_FLOW=1) ----
+// The game keeps running while the harness's code works out its next step, at the pace of the real clock. It is
+// held only for the model (an act file without `hold 0`), and a hold does not count as time. The clock
+// starts at the first release in the world and goes on from the simulated one without a jump.
+static bool   g_flow = false;        // asked for
+static bool   g_flowClock = false;   // running
+static LONG64 g_flowSkew = 0;        // real clock minus game clock
+
+static LONGLONG FlowQpc() {
+    LARGE_INTEGER n;
+    g_realQPC(&n);
+    return n.QuadPart - g_flowSkew;
+}
+
 static bool TurnSyncDue();   // this frame's image or hold needs every earlier frame shown and the workers idle
 
 // H-280 (main thread, rt mode, at HarnessTick): wait until the render thread has presented every job handed off.
@@ -1602,6 +1616,11 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     // Startup movies need wall time between presents. Still run the input gate above.
     if (g_turnNewGame && !g_turnEnteredWorld)
         return g_realQPC(lpPerfCount);
+    if (g_flowClock) {
+        if (lpPerfCount)
+            lpPerfCount->QuadPart = FlowQpc();
+        return TRUE;
+    }
     if (f != g_lastQpcFrame) {
         g_lastQpcFrame = f;
         g_sameFrameQpcCalls = 0;
@@ -1645,6 +1664,8 @@ static DWORD WINAPI HkGetTickCount(void) {
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realGetTickCount();
     }
+    if (g_flowClock)
+        return (DWORD)(g_baseTick + (ULONGLONG)((FlowQpc() - g_baseQpc) / (g_realQpf / 1000)));
     LONG64 f = g_frame;
     if (f != g_lastTickFrame) {
         g_lastTickFrame = f;
@@ -1665,6 +1686,8 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realGetTickCount64();
     }
+    if (g_flowClock)
+        return g_baseTick + (ULONGLONG)((FlowQpc() - g_baseQpc) / (g_realQpf / 1000));
     LONG64 f = g_frame;
     ULONGLONG ms = GameTickForFrame(f);
     return ms;
@@ -3803,6 +3826,7 @@ struct DrainWorker {
     volatile LONG waitAll;
     LPCRITICAL_SECTION volatile waitCs;   // blocked entering this CS (idle only while the main thread owns it)
     PCONDITION_VARIABLE volatile waitCv;  // sleeping on this condition variable
+    volatile LONG64 wokenUs;              // when `woken` was set
     volatile LONG woken;                  // a handle / CV it waits on was signaled: runnable, not idle
     LPTHREAD_START_ROUTINE fn;
     LPVOID prm;
@@ -3863,10 +3887,28 @@ static DrainWorker* DrainSelf() {
     return nullptr;
 }
 
+static LONG64 DrainNowUs() {
+    LARGE_INTEGER n;
+    QueryPerformanceCounter(&n);
+    return n.QuadPart / (g_realQpf / 1000000LL);
+}
+
+static void DrainMarkWoken(DrainWorker* w) {
+    w->wokenUs = DrainNowUs();
+    InterlockedExchange(&w->woken, 1);
+}
+
+static const LONG64 kDrainWokenUs = 10000;
+
 static bool DrainWorkerIdle(DrainWorker* w) {
     if (!w->alive)
         return true;
-    if (!w->inWait || w->woken)
+    if (!w->inWait)
+        return false;
+    // Woken but not yet scheduled: busy. That takes no 10 ms, though: a worker still waiting after that was
+    // marked by a signal it had already taken, and has gone back to sleep. It held up 172 of the holds of
+    // shara_kv_set1 for the full 200 ms.
+    if (w->woken && DrainNowUs() - w->wokenUs < kDrainWokenUs)
         return false;
     LPCRITICAL_SECTION cs = w->waitCs;
     if (cs)
@@ -3992,7 +4034,8 @@ static void DrainWorkers() {
 // present is written to frame_<seq>.bmp) -> HOLD (the next gate: write obs_<seq>.json, wait for
 // act_<seq>.txt) -> RUN (budget of gate passes, stop conditions) -> SETTLE ... The held frame is not
 // run until an action arrives; the observation and the captured image describe the same frame.
-enum TurnState { TS_SETTLE = 0, TS_CAPTURE = 1, TS_HOLD = 2, TS_RUN = 3, TS_EXIT = 4 };
+// With `hold 0` (real time) the turn's end writes the observation and the game runs on: FLOW, until the next act.
+enum TurnState { TS_SETTLE = 0, TS_CAPTURE = 1, TS_HOLD = 2, TS_RUN = 3, TS_EXIT = 4, TS_FLOW = 5 };
 static char     g_turnDir[MAX_PATH] = {};
 static HANDLE   g_turnVitalsFile = INVALID_HANDLE_VALUE;
 static HANDLE   g_turnOwner = nullptr;
@@ -4095,7 +4138,7 @@ static void TurnPath(char* out, size_t n, const char* name) {
 }
 
 // Write through a temp file and rename, so the reader never sees a partial file.
-static bool TurnWriteFile(const char* name, const char* data, size_t len) {
+static bool TurnWriteFile(const char* name, const char* data, size_t len, bool flush = true) {
     char fin[MAX_PATH], tmp[MAX_PATH];
     TurnPath(fin, sizeof(fin), name);
     _snprintf_s(tmp, sizeof(tmp), _TRUNCATE, "%s.tmp", fin);
@@ -4105,7 +4148,7 @@ static bool TurnWriteFile(const char* name, const char* data, size_t len) {
     DWORD wr = 0;
     BOOL ok = WriteFile(h, data, (DWORD)len, &wr, nullptr) && wr == (DWORD)len;
     CloseHandle(h);
-    if (!ok || !MoveFileExA(tmp, fin, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!ok || !MoveFileExA(tmp, fin, MOVEFILE_REPLACE_EXISTING | (flush ? MOVEFILE_WRITE_THROUGH : 0))) {
         DeleteFileA(tmp);
         return false;
     }
@@ -4122,13 +4165,31 @@ static bool TurnFileExists(const char* name) {
 // (`keep_buttons <mask>` header), so a raised shield does not drop for a frame between two steps.
 static int g_turnKeepBtns = 0;
 
+// Real time. What the act file asks for at the turn's end, and what is still down from the turn before.
+static bool   g_turnHoldNext = true;      // `hold 0`: run on
+static bool   g_turnShotNext = true;      // `shot 0`: no picture
+static int    g_turnCarryNext[8] = {};    // `carry <dik>...`: movement keys that stay down for the next turn
+static int    g_turnCarryNextN = 0;
+static int    g_turnCarry[8] = {};
+static int    g_turnCarryN = 0;
+static int    g_turnGap = 0;              // frames run since the last observation, before this turn began
+static LONG64 g_flowObsUsSum = 0, g_flowObsUsMax = 0, g_flowObsN = 0, g_flowGapSum = 0;
+static const int kFlowGrace = 6;          // frames a carried key stays down without a new act: 0.1 s
+
 // Key-up / button-up for everything still down and no pending mouse motion; returns how many released.
 // `keepSdlMask` (SDL button bits) are left down.
+static bool TurnCarried(int sc) {
+    for (int i = 0; i < g_turnCarryN; ++i)
+        if (g_dikToScancode[g_turnCarry[i] & 0xFF] == sc)
+            return true;
+    return false;
+}
+
 static int TurnReleaseAll(Uint32 keepSdlMask = 0) {
     Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
     int n = 0;
     for (int sc = 0; sc < SDL_NUM_SCANCODES_VAL; ++sc) {
-        if (!g_keyState[sc])
+        if (!g_keyState[sc] || TurnCarried(sc))
             continue;
         g_keyState[sc] = 0;
         SDL_Event_Abi sev;
@@ -4160,6 +4221,15 @@ static int TurnReleaseAll(Uint32 keepSdlMask = 0) {
     g_mouseDx = 0;
     g_mouseDy = 0;
     return n;
+}
+
+// Real time: the walking keys carried between two turns go up. Only they do: a raised shield (`keep_buttons`)
+// stays up. It once went down here unseen, and she stood on guard without it (shara_kv_rt1).
+static void TurnDropCarry() {
+    if (!g_turnCarryN)
+        return;
+    g_turnCarryN = 0;
+    TurnReleaseAll(0x1F);
 }
 
 static void TurnExit(const char* reason) {
@@ -5776,7 +5846,9 @@ static void TurnWriteObs(const TurnSample& t) {
     add("{\"v\":1,\"seq\":%lld,\"frame\":%lld,\"world_frame\":%lld,\"stop_reason\":\"%s%s\",\"frames_run\":%d,"
         "\"settle_frames\":%d",
         (long long)g_turnSeq, (long long)g_frame, (long long)world, g_turnStopReason,
-        g_turnSettleTimeout ? "+settle_timeout" : "", g_turnFramesRun, g_turnSettle);
+        g_turnSettleTimeout ? "+settle_timeout" : "", g_turnGap + g_turnFramesRun, g_turnSettle);
+    if (g_flowClock)
+        add(",\"gap_frames\":%d,\"held\":%d", g_turnGap, g_turnState == TS_HOLD ? 1 : 0);
     if (t.im.hasIm)
         add(",\"mode\":%d,\"fade_lock\":%d,\"top_menu\":%d", t.im.mode, t.im.fade ? 1 : 0, t.im.top);
     if (t.s.hasCell)
@@ -5815,6 +5887,7 @@ static void TurnWriteObs(const TurnSample& t) {
         add(",\"opening_skip_requested\":true");
     if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 512)
         add(",\"obs_truncated\":1");
+    add(",\"buttons\":%u", (unsigned)g_mouseBtnMask);   // SDL: 1 left, 4 right. What is down now
     add(",\"delivered\":{\"key_down\":%lld,\"key_up\":%lld,\"mouse_dx\":%lld,\"mouse_dy\":%lld,\"btn_down\":%lld,"
         "\"btn_up\":%lld,\"forced_release\":%lld}",
         (long long)g_turnDel.keyDown, (long long)g_turnDel.keyUp, (long long)g_turnDel.mouseDx,
@@ -5827,7 +5900,7 @@ static void TurnWriteObs(const TurnSample& t) {
 #undef add
     char name[64];
     _snprintf_s(name, sizeof(name), _TRUNCATE, "obs_%06lld.json", (long long)g_turnSeq);
-    if (g_turnObsLen <= 0 || !TurnWriteFile(name, g_turnObsBuf, (size_t)g_turnObsLen))
+    if (g_turnObsLen <= 0 || !TurnWriteFile(name, g_turnObsBuf, (size_t)g_turnObsLen, !g_flowClock))
         ShimLog("TURN f=%lld obs write FAILED seq=%lld", (long long)g_frame, (long long)g_turnSeq);
 }
 
@@ -5850,7 +5923,8 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     LONG64 turn = -1;
     long frames = -1;
     long sot = 0;
-    long keep = 0;
+    long keep = 0, hold = 1, shot = 1;
+    int carry[8] = {}, carryN = 0;
     bool haveEnd = false;
     static char line[1024];
     for (const char* p = text; *p;) {
@@ -5873,6 +5947,20 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
             sot = strtol(q + 15, nullptr, 10);
         else if (strncmp(q, "keep_buttons ", 13) == 0)
             keep = strtol(q + 13, nullptr, 10);
+        else if (strncmp(q, "hold ", 5) == 0)
+            hold = strtol(q + 5, nullptr, 10);
+        else if (strncmp(q, "shot ", 5) == 0)
+            shot = strtol(q + 5, nullptr, 10);
+        else if (strncmp(q, "carry ", 6) == 0) {
+            for (char* c = line + (q - line) + 6; *c && carryN < 8;) {
+                char* e = nullptr;
+                long dik = strtol(c, &e, 0);
+                if (e == c)
+                    break;
+                carry[carryN++] = (int)(dik & 0xFF);
+                c = e;
+            }
+        }
         p = eol ? eol + 1 : p + len;
     }
     if (!haveEnd)
@@ -5922,12 +6010,134 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     *outFrames = (int)frames;
     *outStopOnTarget = sot != 0;
     g_turnKeepBtns = (int)(keep & 0x1F);
+    g_turnHoldNext = hold != 0 || !g_flow || (g_turnNewGame && !g_turnEnteredWorld);
+    g_turnShotNext = shot != 0 || g_turnHoldNext;
+    g_turnCarryNextN = g_turnHoldNext ? 0 : carryN;
+    memcpy(g_turnCarryNext, carry, sizeof(carry));
     *outEvents = g_numEvents - saved;
     return 1;
 }
 
-static void TurnHold(const TurnSample& t) {
+// The keys still down from the turn before: one that this turn presses at once just stays down, the rest go up.
+static void TurnTakeOverKeys(LONG64 rel) {
+    int left[8], n = 0;
+    for (int i = 0; i < g_turnCarryN; ++i) {
+        bool again = false;
+        for (int e = g_evCursor; e < g_numEvents && g_events[e].frame <= rel; ++e) {
+            if (g_events[e].type == EV_KEY_DOWN && (g_events[e].a & 0xFF) == g_turnCarry[i]) {
+                again = true;
+                for (int k = e; k + 1 < g_numEvents; ++k)
+                    g_events[k] = g_events[k + 1];
+                --g_numEvents;
+                break;
+            }
+        }
+        if (!again)
+            left[n++] = g_turnCarry[i];
+    }
+    g_turnCarryN = 0;
+    for (int i = 0; i < n; ++i) {   // released in this same frame, before the turn's own events
+        AddEvent(rel, EV_KEY_UP, left[i], 0);
+        ScriptEv up = g_events[g_numEvents - 1];
+        for (int k = g_numEvents - 1; k > g_evCursor; --k)
+            g_events[k] = g_events[k - 1];
+        g_events[g_evCursor] = up;
+    }
+}
+
+static void TurnStart(const TurnSample& t, LONG64 rel, int frames, int events, bool sot, ULONGLONG waitedMs) {
+    TurnTakeOverKeys(rel);
+    g_turnDel = {};
+    g_hudSinceN = 0;
+    g_turnBudget = frames;
+    g_turnFramesRun = 0;
+    g_turnSettle = 0;
+    g_turnSettleTimeout = false;
+    g_turnStopOnTarget = sot;
+    g_turnStartMode = t.im.mode;
+    g_turnStartMenu = t.im.top;
+    g_turnStartCell = t.s.cellId;
+    g_turnStartTarget = TurnTargetId(t);
+    vkcap::g_turnShotOk = -1;
+    ShimLog("TURN start seq=%lld f=%lld rel=%lld frames=%d events=%d stop_on_target=%d held_ms=%llu gap=%d",
+            (long long)g_turnSeq, (long long)g_frame, (long long)rel, frames, events, (int)sot,
+            (unsigned long long)waitedMs, g_turnGap);
+    ++g_turnSeq;
+    g_turnState = TS_RUN;
+}
+
+// An act file that does not fit: set it aside, and tell the harness when it was meant for this turn.
+static void TurnRefuse(const char* actPath, int r, const char* why) {
+    ShimLog("TURN %s act seq=%lld: %s", r == -2 ? "ignored" : "rejected", (long long)g_turnSeq, why);
+    char moved[MAX_PATH];
+    _snprintf_s(moved, sizeof(moved), _TRUNCATE, "%s.%s", actPath, r == -2 ? "ignored" : "rejected");
+    MoveFileExA(actPath, moved, MOVEFILE_REPLACE_EXISTING);
+    if (r == -1) {
+        char buf[320];
+        int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "{\"v\":1,\"seq\":%lld,\"error\":\"%s\"}\n",
+                            (long long)g_turnSeq, why);
+        char rej[64];
+        _snprintf_s(rej, sizeof(rej), _TRUNCATE, "reject_%06lld.json", (long long)g_turnSeq);
+        if (n > 0)
+            TurnWriteFile(rej, buf, (size_t)n);
+    }
+}
+
+// Real time, at the end of a turn: write what is seen and run on.
+static void TurnReport(const TurnSample& t) {
+    LARGE_INTEGER a, b;
+    g_realQPC(&a);
     TurnWriteObs(t);
+    g_realQPC(&b);
+    LONG64 us = (b.QuadPart - a.QuadPart) * 1000000LL / g_realQpf;
+    g_flowObsUsSum += us;
+    if (us > g_flowObsUsMax)
+        g_flowObsUsMax = us;
+    if (++g_flowObsN % 500 == 0) {
+        ShimLog("TURN flow f=%lld turns=%lld obs_avg_us=%lld obs_max_us=%lld gap_avg=%.2f", (long long)g_frame,
+                (long long)g_flowObsN, (long long)(g_flowObsUsSum / 500), (long long)g_flowObsUsMax,
+                (double)g_flowGapSum / 500.0);
+        g_flowObsUsSum = g_flowObsUsMax = g_flowGapSum = 0;
+    }
+    g_turnGap = 0;
+    g_turnState = TS_FLOW;
+}
+
+// Real time, each frame between two turns: take the next act the moment it is there.
+static void TurnFlow(const TurnSample& t) {
+    static ULONGLONG s_t0 = 0;
+    ULONGLONG now = GetTickCount64();
+    if (g_turnGap == 0)
+        s_t0 = now;
+    ++g_turnGap;
+    char actName[64], actPath[MAX_PATH];
+    _snprintf_s(actName, sizeof(actName), _TRUNCATE, "act_%06lld.txt", (long long)g_turnSeq);
+    TurnPath(actPath, sizeof(actPath), actName);
+    if (GetFileAttributesA(actPath) != INVALID_FILE_ATTRIBUTES) {
+        int frames = 0, events = 0;
+        bool sot = false;
+        char why[160] = {};
+        LONG64 rel = ScriptRelFrame();
+        int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
+        if (r == 1) {
+            g_flowGapSum += g_turnGap;
+            TurnStart(t, rel, frames, events, sot, now - s_t0);
+            return;
+        }
+        if (r < 0)
+            TurnRefuse(actPath, r, why);
+    }
+    if (g_turnGap >= kFlowGrace)
+        TurnDropCarry();
+    if (now - s_t0 > (ULONGLONG)g_turnHoldTimeoutMs)
+        TurnExit("hold_timeout");
+}
+
+static void TurnHold(const TurnSample& t) {
+    LARGE_INTEGER held;
+    g_realQPC(&held);
+    TurnWriteObs(t);
+    g_turnGap = 0;
     ShimLog("TURN hold seq=%lld f=%lld world=%lld reason=%s frames_run=%d settle=%d mode=%d cell=0x%08X target=0x%08X",
             (long long)g_turnSeq, (long long)g_frame, (long long)(g_frame - g_worldAnchorFrame), g_turnStopReason,
             g_turnFramesRun, g_turnSettle, t.im.mode, (unsigned)t.s.cellId, (unsigned)TurnTargetId(t));
@@ -5954,40 +6164,22 @@ static void TurnHold(const TurnSample& t) {
             LONG64 rel = ScriptRelFrame();
             int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
             if (r == 1) {
-                g_turnDel = {};
-                g_hudSinceN = 0;
-                g_turnBudget = frames;
-                g_turnFramesRun = 0;
-                g_turnSettle = 0;
-                g_turnSettleTimeout = false;
-                g_turnStopOnTarget = sot;
-                g_turnStartMode = t.im.mode;
-                g_turnStartMenu = t.im.top;
-                g_turnStartCell = t.s.cellId;
-                g_turnStartTarget = TurnTargetId(t);
-                vkcap::g_turnShotOk = -1;
-                ShimLog("TURN start seq=%lld f=%lld rel=%lld frames=%d events=%d stop_on_target=%d held_ms=%llu",
-                        (long long)g_turnSeq, (long long)g_frame, (long long)rel, frames, events, (int)sot,
-                        (unsigned long long)(now - t0));
-                ++g_turnSeq;
-                g_turnState = TS_RUN;
+                TurnStart(t, rel, frames, events, sot, now - t0);
+                if (g_flow && (!g_turnNewGame || g_turnEnteredWorld)) {
+                    LARGE_INTEGER go;
+                    g_realQPC(&go);
+                    if (g_flowClock) {
+                        g_flowSkew += go.QuadPart - held.QuadPart;   // a hold is no time
+                    } else {
+                        g_flowSkew = go.QuadPart - GameQpcForFrame(g_frame);
+                        g_flowClock = true;
+                        ShimLog("TURN flow: real clock from f=%lld", (long long)g_frame);
+                    }
+                }
                 return;
             }
-            if (r < 0) {
-                ShimLog("TURN %s act seq=%lld: %s", r == -2 ? "ignored" : "rejected", (long long)g_turnSeq, why);
-                char moved[MAX_PATH];
-                _snprintf_s(moved, sizeof(moved), _TRUNCATE, "%s.%s", actPath, r == -2 ? "ignored" : "rejected");
-                MoveFileExA(actPath, moved, MOVEFILE_REPLACE_EXISTING);
-                if (r == -1) {
-                    char buf[320];
-                    int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "{\"v\":1,\"seq\":%lld,\"error\":\"%s\"}\n",
-                                        (long long)g_turnSeq, why);
-                    char rej[64];
-                    _snprintf_s(rej, sizeof(rej), _TRUNCATE, "reject_%06lld.json", (long long)g_turnSeq);
-                    if (n > 0)
-                        TurnWriteFile(rej, buf, (size_t)n);
-                }
-            }
+            if (r < 0)
+                TurnRefuse(actPath, r, why);
         }
         if (now - lastPump >= 50 && g_realSdlPumpEvents) {
             g_realSdlPumpEvents();   // keep the window responsive; real input is filtered at PeepEvents
@@ -6005,6 +6197,11 @@ static void TurnEnd(const char* reason) {
         if (g_turnKeepBtns & (1 << i))
             keepSdl |= 1u << (ScriptBtnToSdlBtn(i) - 1);
     g_turnKeepBtns = 0;
+    g_turnCarryN = 0;
+    for (int i = 0; i < g_turnCarryNextN; ++i)
+        if (g_keyState[g_dikToScancode[g_turnCarryNext[i] & 0xFF]])
+            g_turnCarry[g_turnCarryN++] = g_turnCarryNext[i];
+    g_turnCarryNextN = 0;
     int released = TurnReleaseAll(keepSdl);
     g_turnDel.forcedRelease += released;
     strncpy_s(g_turnStopReason, sizeof(g_turnStopReason), reason, _TRUNCATE);
@@ -6098,14 +6295,24 @@ static void TurnGate() {
                                            t.im.top == 1007);
         if (transitional && g_turnSettle < kTurnSettleCap) {
             ++g_turnSettle;
+            TurnDropCarry();   // a menu or a door
             return;
         }
         if (transitional)
             g_turnSettleTimeout = true;
+        if (!g_turnHoldNext && !g_turnShotNext) {
+            TurnReport(t);
+            return;
+        }
         char name[64];
         _snprintf_s(name, sizeof(name), _TRUNCATE, "frame_%06lld.bmp", (long long)g_turnSeq);
         TurnPath(vkcap::g_turnShotPath, sizeof(vkcap::g_turnShotPath), name);
         vkcap::g_turnShotOk = -1;
+        if (!g_turnHoldNext) {   // a picture for the record only: whichever frame is shown next
+            vkcap::g_turnShotArmed = true;
+            TurnReport(t);
+            return;
+        }
         // Earlier frames may still be queued, and the next present takes the picture: let them go first.
         if (RhiCaughtUp() >= 0 || (g_rtMode && g_rtSync))
             RtShotSync();
@@ -6113,6 +6320,9 @@ static void TurnGate() {
         g_turnState = TS_CAPTURE;
         return;
     }
+    case TS_FLOW:
+        TurnFlow(t);
+        return;
     case TS_CAPTURE:
         g_turnState = TS_HOLD;
         // fall through
@@ -6134,6 +6344,7 @@ static void InitTurnGate() {
     g_turn = true;
     vkcap::g_turnHooks = true;
     char buf[64] = {};
+    g_flow = GetEnvironmentVariableA("VIBQA_TURN_FLOW", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnDrainEvery = GetEnvironmentVariableA("VIBQA_TURN_DRAIN_EVERY", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnNewGame = GetEnvironmentVariableA("VIBQA_TURN_NEW_GAME", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnVision = g_turnNewGame ||
@@ -6778,7 +6989,7 @@ static void DrainMarkHandle(HANDLE h) {
         LONG k = w->nWaitH;
         for (LONG j = 0; j < k; ++j)
             if (w->waitH[j] == h)
-                InterlockedExchange(&w->woken, 1);
+                DrainMarkWoken(w);
     }
 }
 
@@ -6786,7 +6997,7 @@ static void DrainMarkCv(PCONDITION_VARIABLE cv) {
     LONG n = g_ndw;
     for (LONG i = 0; i < n; ++i)
         if (g_dw[i].inWait && g_dw[i].waitCv == cv)
-            InterlockedExchange(&g_dw[i].woken, 1);
+            DrainMarkWoken(&g_dw[i]);
 }
 
 typedef BOOL (WINAPI *PFN_ReleaseSemaphore)(HANDLE, LONG, LPLONG);

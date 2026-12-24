@@ -1,7 +1,7 @@
 {
   "id": "kvatch_sigil",
   "requires_new_game_node": true,
-  "goal_text": "Close the Oblivion Gate outside Kvatch. Enter the Gate, fight your way to the top of the Sigil Keep and take the Sigil Stone. Every enemy that attacks you must die; distant enemies that never come for you can be left. Do not die: fight one enemy at a time where you can, use corners, doorways and pillars to split a group or to stop a caster's spells, and heal before the next fight (wait an hour when no enemy is near; it restores health). Use the guide for the Oblivion Gate and towers. Survive with ordinary supplies and upgrades you find along the way. No grinding or quest arrows.",
+  "goal_text": "Close the Oblivion Gate outside Kvatch. Enter the Gate, fight your way to the top of the Sigil Keep and take the Sigil Stone. The Sigil Stone comes first. Fight what bars your way or comes after you, and leave the rest. Do not die: fight one enemy at a time where you can, use corners, doorways and pillars to split a group or to stop a caster's spells, and heal before the next fight (wait an hour when no enemy is near; it restores health). Use the guide for the Oblivion Gate and towers. Survive with ordinary supplies and upgrades you find along the way. No grinding or quest arrows.",
   "walkthrough": "find_heir.txt",
   "finish_targets": ["Sigil Stone"],
   "private": {

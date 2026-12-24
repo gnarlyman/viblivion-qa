@@ -197,9 +197,6 @@ def evaluate(folder: Path) -> dict:
         "alive": low[1] is not None and low[0] > 0 and not missing_hp,
         "gate": 0 < stone <= closed and checks.get("gate_turns", {}).get("gate_closed")
         == milestones.get("gate_closed", {}).get("turn") and checks.get("watch_faults") == 0,
-        "all_attackers_dead": bool(attackers) and not failed_refs and all(
-            x["must_die"]["confirmed_dead"] == len(attackers) for x in [*milestones.values(), audit.summary()]
-        ),
         "completed": result["stop_reason"] == "complete" and outcome == "goal_met"
         and checks.get("forced_stop") is False,
     }

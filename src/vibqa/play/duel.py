@@ -393,7 +393,8 @@ FRONTIER_DZ = 150.0
 FRONTIER_SLACK = 150.0  # a foe this much further off it is still in reach of the edge
 # Leash (sig_p57 t1504-2032): the duel chased Runt 2057, idle and out of sight, from 2400 to 7000 away by the
 # pathgrid. On the way it met Runt 2058 and the Scout, the walk into new foes the planner's travel stops at.
-# Beyond CHASE_LEASH, unseen and not attacking, with no other foe near: hand back to the model. On with the
+# Beyond CHASE_LEASH, unseen and not attacking, with no other foe near: hand back to the model, also when it
+# attacked before: the quest comes first (AI-377). On with the
 # planner, or VIBQA_DUEL_LEASH=1; 0 turns it off.
 CHASE_LEASH_ON = os.environ.get("VIBQA_DUEL_LEASH", "")
 CHASE_LEASH = float(os.environ.get("VIBQA_DUEL_LEASH_D", "2000"))
@@ -665,6 +666,7 @@ def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
 # checked the shaft. VIBQA_DUEL_SHAFT_GUARD=1 on.
 SHAFT_GUARD = os.environ.get("VIBQA_DUEL_SHAFT_GUARD") == "1"
 BLOCKED_FRAMES, BLOCKED_NEAR = 360, 160.0  # six seconds of standing face to face out of sight
+RIGHT_DOWN = 4  # the shield button in `buttons` (SDL's mask), as the shim reports what is down
 DOOR_NEAR = 200.0  # from the middle of the door: near enough to open it
 DOOR_FRAMES = 30  # a shut door between us for this long, and no sight past it: open it (chores.around)
 SHAFT_PROBE = 160.0  # a power attack's lunge plus a tick of running
@@ -1691,6 +1693,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             door_since = shut, frames
         elif frames - door_since[1] >= DOOR_FRAMES:
             return done("door_shut", blocked_by=shut)
+        if shield_held and isinstance(obs.get("buttons"), int) and not obs["buttons"] & RIGHT_DOWN:
+            shield_held = False  # something let go of it: raise it again, do not stand there without
         scene = e.get("hp"), obs.get("hp")
         apart = math.dist(ppos, e["pos"]) if e.get("pos") else math.inf
         if e.get("los") != 0 or apart > BLOCKED_NEAR or scene != blocked_scene:
@@ -1785,7 +1789,6 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 )
         if (
             leash and target.d > CHASE_LEASH and target.los != 1
-            and not _attacked_us(session, attackers, target.ref)
             and target.act not in (ACT_ATTACK, *ACT_BOW)
             and not any(v is not target and v.d < CHASE_LEASH_CLEAR for v in views)
         ):
@@ -1822,7 +1825,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if cast:
                     v.reach.casts += 1
                     if v.aimed_at_us:
-                        attackers[v.ref] = "cast"  # see CHASE_LEASH: it must die
+                        attackers[v.ref] = "cast"
                     ranged_refs.add(v.ref)
                     v.ranged = v.ranged_kind = True
         if prev is not None:

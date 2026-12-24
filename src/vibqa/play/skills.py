@@ -2272,7 +2272,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
         if guard_route and (threats := set(attackers.outstanding(session)) - known):
             return done(
                 "hostile_near", hostile=sorted(threats)[0],
-                hint="An enemy just attacked. Defeat it here before resuming travel.",
+                hint="An enemy just attacked. Fight it if it bars your way or keeps after you, then go on.",
             )
         new = _hostiles(obs, HOSTILE_NEAR) - near0
         if new:

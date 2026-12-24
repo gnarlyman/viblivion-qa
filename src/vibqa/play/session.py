@@ -7,6 +7,7 @@ kills it if it does not quit, writes a terminal result.json and removes the sand
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -17,8 +18,10 @@ import subprocess
 import sys
 import time
 import urllib.request
-from dataclasses import asdict, dataclass, field
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from functools import cached_property
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -31,7 +34,6 @@ from vibqa.play import (
     advancement,
     agenda,
     apparel,
-    attacker_route,
     attackers,
     belongings,
     bodies,
@@ -145,6 +147,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
 )
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
+FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
 ROUTINE_SAVE = 8  # decisions in a preparation campaign without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
@@ -243,6 +246,7 @@ class PlayOptions:
     sample_interactions: bool = False
     allow_console: bool = False  # explicit opt-in for restricted game-console recovery (tcl)
     lab: bool = False  # fight lab (AI-276): the driver may also spawn a foe and restore stats by console
+    real_time: bool = False  # the game runs on while code is at the controls, and stops only for the model
     decision_mode: str = "classic"  # "classic" (default) or "situation-v1" (experimental)
 
 
@@ -1287,9 +1291,6 @@ class PlaySession:
                     cheap := preparation.mending(self)[0]):
                 visible["menu"]["repair"] = {"worth_paying_for": [n for _, n in cheap],
                                              "action": {"type": "repair"}}
-        attacker_route.annotate(self, obs, visible, turn)
-        if attackers.objective_enabled(self) and (pending := attackers.reminder(self, obs)):
-            visible["unresolved_attackers"] = pending
         return visible
 
     def _senses(
@@ -1415,6 +1416,8 @@ class PlaySession:
         )
         if self.new_game and not self.fresh:
             overrides.extend([("General", "bAllowConsole", "0"), ("GamePlay", "bGeneralSubtitles", "1")])
+        if getattr(self.opt, "real_time", False):  # the game's own limiter keeps the pace
+            overrides.append(("Display", "iMaxFPS", str(P.SHIM_FPS)))
         if self.opt.allow_console:
             overrides.append(("General", "bAllowConsole", "1"))
         return overrides
@@ -1608,6 +1611,8 @@ class PlaySession:
                 "VIBQA_TURN_HOLD_TIMEOUT_S": str(int(self.opt.hold_timeout_s)),
             }
         )
+        if getattr(self.opt, "real_time", False):
+            env["VIBQA_TURN_FLOW"] = "1"
         if self.new_game:
             env["VIBQA_TURN_VISION"] = "1"
         if self.fresh:
@@ -1773,6 +1778,26 @@ class PlaySession:
             return "disk_low"
         return None
 
+    def _frame_later(self, seq: int) -> str:
+        """Real time: the picture is for the record, so it is converted while the game goes on."""
+        bmp, png = self.mailbox / f"frame_{seq:06d}.bmp", self.frames / f"t{self.frame_n:04d}.png"
+        self.frame_n += 1
+
+        def convert() -> None:
+            for _ in range(200):
+                if bmp.is_file() and bmp.stat().st_size > 54 and bmp_to_png(bmp, png):
+                    with contextlib.suppress(OSError):
+                        bmp.unlink()
+                    return
+                time.sleep(0.01)
+
+        self._frame_pool.submit(convert)
+        return f"frames/{png.name}"
+
+    @cached_property
+    def _frame_pool(self) -> ThreadPoolExecutor:
+        return ThreadPoolExecutor(1, thread_name_prefix="frames")
+
     def _frame_png(self, seq: int) -> str | None:
         bmp = self.mailbox / f"frame_{seq:06d}.bmp"
         png = self.frames / f"t{self.frame_n:04d}.png"  # one numbering across attempts: written once each
@@ -1803,9 +1828,11 @@ class PlaySession:
         model_obs: dict[str, Any] | None = None,
         turnfile: P.TurnFile | None = None,
         defer: bool = False,
+        hold: bool = True,
     ) -> dict[str, Any]:
         """Compile one physical action (or run a prepared turn file), hand it to the shim, wait for the
-        next hold, record the turn. `defer`: the caller completes the record and appends it."""
+        next observation, record the turn. `defer`: the caller completes the record and appends it.
+        `hold`: the game stands still until the next one. Without it (real time) the game runs on."""
         def deliver(
             tf: P.TurnFile,
             action: dict[str, Any],
@@ -1843,7 +1870,7 @@ class PlaySession:
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
-            attackers.observe(self, after)  # AI-352: attackers must die before the goal's finish
+            attackers.observe(self, after)  # AI-352: who is attacking us
             if preparation.active(getattr(self, "goal", None)):  # AI-364
                 stash.observe(self, before, after, action)
                 preparation.note_opened(self, before, after)
@@ -1908,7 +1935,7 @@ class PlaySession:
                     )
                     if milestone and self.new_game:
                         self._ck_event = f"walkthrough:{milestone}"
-            frame = self._frame_png(self.seq)
+            frame = self._frame_png(self.seq) if tf.hold else self._frame_later(self.seq) if tf.shot else None
             rec = {
                 "turn": self.turn_index,
                 "attempt": self.attempt,
@@ -1939,6 +1966,12 @@ class PlaySession:
 
         before = self.cur
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
+        if not hold:
+            now = time.monotonic()
+            if shot := now - self._last_shot >= FLOW_SHOT_S:
+                self._last_shot = now
+            tf = replace(tf, hold=False, shot=shot)
+        self._running = not hold
         manual_move = self.new_game and turnfile is None and action["type"] == "move"
         # Interruptible movement keeps each key hold short while the character is exposed.
         check_frames = P.SHIM_FPS // 4
@@ -2044,13 +2077,25 @@ class PlaySession:
 
     def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
         """One harness turn of an authored skill (skills.go_to); recorded with actor `skill`."""
+        if self._running and self._control() == "pause":
+            self.stand_still()
         self._honour_control()
         self._check_wall()
         self.execute(
-            {"type": "skill_step", "kind": kind}, actor="skill", phase=self._skill_phase, turnfile=tf
+            {"type": "skill_step", "kind": kind}, actor="skill", phase=self._skill_phase, turnfile=tf,
+            hold=not self._in_skill,
         )
         self._status()
         return self.cur
+
+    _in_skill = False  # real time: a skill is at the controls, so the game need not wait for the next step
+    _running = False  # the game went on after the last observation
+    _last_shot = 0.0
+
+    def stand_still(self) -> None:
+        """Real time: stop the game for the model to look and choose. Nothing to do when it stands."""
+        if self._running:
+            self.execute({"type": "wait", "ms": 1000.0 / P.SHIM_FPS}, actor="harness", phase="hold")
 
     def _first_obs_check(self, obs: dict[str, Any]) -> dict[str, Any]:
         if self.fresh:
@@ -4128,7 +4173,7 @@ class PlaySession:
             if limit := self._play_limit(model_turn):
                 return limit
             mobs = self._model_obs(self.cur, model_turn, last)
-            if self.trail and "attacker_search" not in mobs:
+            if self.trail:
                 self.breadcrumb = self.trail.offer(self.cur, mobs)
                 if self.breadcrumb:
                     mobs["breadcrumb"] = breadcrumbs.for_driver(self.breadcrumb)
@@ -4137,8 +4182,7 @@ class PlaySession:
                 locked = _guide_lock(mobs)
                 if sent.get("reason") == "locked" or (mobs["mode"] == "game" and not locked):
                     self._shown_lock = locked
-                override = "page" in sent or "attacker_search" in mobs
-                self.guidance = self.guide.guidance(model_turn, sent if override else None)
+                self.guidance = self.guide.guidance(model_turn, sent if "page" in sent else None)
                 self.guidance["driver"] = self.driver.name
                 if mobs["mode"] == "game":
                     self._arrival = False
@@ -4158,10 +4202,6 @@ class PlaySession:
             self.note = reply.get("note") or ""
             actor = "human" if dec.get("source") == "external" else "model"
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
-            if hasty is None and actor == "model":
-                hasty = attackers.finish_refusal(self, action, self.cur)
-                if hasty:
-                    attacker_route.begin(self, model_turn)
             if action["type"] in ("done", "give_up") and not hasty:
                 rec = {
                     "turn": self.turn_index,
@@ -4642,9 +4682,6 @@ class PlaySession:
                     )
                     return {**answer, **matches}
                 if action["topic"] == "guide":
-                    search = getattr(self, "_attacker_search", None)
-                    if search and search.instruction:
-                        return {**answer, "outcome": "read", "passage": {"instruction": search.instruction}}
                     if not self.guide:
                         return {**answer, "outcome": "unavailable"}
                     place = ""
@@ -4865,7 +4902,12 @@ class PlaySession:
         before = self.cur
         first_index = self.turn_index
         self._skill_phase = action["type"]
-        res = fn() if fn is not None else skills.go_to(self, action["ref"])
+        self._in_skill = bool(getattr(self.opt, "real_time", False))
+        try:
+            res = fn() if fn is not None else skills.go_to(self, action["ref"])
+        finally:
+            self._in_skill = False
+        self.stand_still()
         rec = {
             "turn": self.turn_index,
             "attempt": self.attempt,

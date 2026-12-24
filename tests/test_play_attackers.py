@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import attackers
 
 
@@ -24,49 +26,6 @@ def test_a_spell_aimed_at_us_from_above_counts_even_with_cover():
     assert not attackers.outstanding(session)
     attackers.observe(session, dict(obs, nearby=[dict(a, act=3, mp=40.1) for a in obs["nearby"]]))
     assert set(attackers.outstanding(session)) == {"FF002056"}
-
-
-def test_objective_survives_cell_change_and_local_threats_until_confirmed_dead(monkeypatch):
-    s = _session()
-    s.opt = SimpleNamespace(goal="kvatch_sigil")
-    foe = dict(_foe("0xFF00205C", [300, 0, 0], act=2), hp=75.6)
-    obs = dict(cell_id="0x00021082", pos=[0, 0, 0], nearby=[foe], world_frame=90)
-    attackers.observe(s, obs)
-    monkeypatch.delenv("VIBQA_DUEL_RETURN_ATTACKER", raising=False)
-    legacy = attackers.reminder(s, obs)
-    assert "objective" not in legacy and "last_seen" not in legacy["foes"][0]
-    monkeypatch.setenv("VIBQA_DUEL_RETURN_ATTACKER", "1")
-    # c50. Even a nonhostile sighting updates the position. It never confirms death.
-    moved = dict(foe, pos=[3197.03, 19651.98, 2102.58], hp=70.0, hostile=0)
-    attackers.observe(s, dict(obs, cell_id="0x00021072", nearby=[moved], world_frame=150))
-    tower = dict(obs, cell_id="0x0001D0C8", world_frame=765,
-                 nearby=[dict(foe, ref=f"FF0020{i:02X}") for i in range(7)])
-    attackers.observe(s, tower)
-    reminder = attackers.reminder(s, tower)
-    row = reminder["foes"][0]
-    assert reminder["count"] == 8 and len(reminder["foes"]) == 6
-    assert reminder["objective"] == row["ref"] == "FF00205C"
-    assert not row["nearby"] and "last_bearing_deg" not in row
-    assert row["last_seen"] == dict(cell="00021072", pos=[3197, 19652, 2103], hp=70, seconds_ago=10.2)
-    assert attackers.reminder(s, tower) == reminder
-    attackers.observe(s, dict(tower, nearby=[dict(foe, dead=1)]))
-    assert attackers.reminder(s, tower)["objective"] == "FF002000"
-
-
-def test_objective_keeps_route_target_and_omits_unobserved_health_and_age(monkeypatch):
-    monkeypatch.setenv("VIBQA_DUEL_RETURN_ATTACKER", "1")
-    s = _session()
-    s.opt = SimpleNamespace(goal="kvatch_sigil")
-    s._attacker_search = SimpleNamespace(ref="FF00205C")
-    guards = [_foe(ref, [200, 0, 0], act=2) for ref in ("FF002091", "FF00205C")]
-    obs = dict(cell_id="0001D0C8", pos=[0, 0, 0], nearby=guards, world_frame=100)
-    attackers.observe(s, obs)
-    attackers.observe(s, dict(obs, nearby=[dict(guards[1], pos=None)], world_frame=110))
-    view = attackers.reminder(s, dict(obs, world_frame=1, nearby=[]))
-    assert view["objective"] == "FF00205C"
-    assert view["foes"][0]["last_seen"] == dict(cell="0001D0C8", pos=[200, 0, 0])
-    s.opt.goal = "different"
-    assert "objective" not in attackers.reminder(s, obs)
 
 
 def test_alerted_scamp_remains_selectable_when_other_floors_fill_the_list():
@@ -100,26 +59,6 @@ def test_alerted_scamp_remains_selectable_when_other_floors_fill_the_list():
     assert "FF00208E" not in refs()
 
 
-def test_an_attacker_left_in_another_cell_blocks_the_sigil_until_seen_dead():
-    s = _session()
-    here = [0.0, 0.0, 0.0]
-    attackers.observe(s, {"pos": here, "hp": 100.0, "cell_id": "0x0001D0C8",
-                          "nearby": [_foe("0xFF0020B2", [300.0, 0.0, 0.0], act=2),
-                                     _foe("0xFF0020B3", [2000.0, 0.0, 0.0])]})
-    assert set(attackers.outstanding(s)) == {"FF0020B2"}  # the far one never came for us
-    stone = {"target": {"ref": "0x0001D4E0", "base": "0x000CA21D", "form_type": 18}}
-    attackers.observe(s, {"pos": here, "hp": 100.0, "cell_id": "0x0001D4D5", "nearby": []})
-    refusal = attackers.finish_refusal(s, {"type": "activate"}, stone)
-    assert refusal["outcome"] == "refused" and "FF0020B2" in refusal["hint"]
-    assert "The Blood Feast" in refusal["hint"]
-    assert attackers.finish_refusal(s, {"type": "go_to", "ref": "0001D4E0"}, stone) is None
-    door = {"target": {"ref": "0x00085F69", "base": "0x000182E8"}}
-    assert attackers.finish_refusal(s, {"type": "activate"}, door) is None
-    attackers.observe(s, {"pos": here, "hp": 100.0, "cell_id": "0x0001D0C8",
-                          "nearby": [_foe("0xFF0020B2", [300.0, 0.0, 0.0], dead=1, hostile=0)]})
-    assert attackers.finish_refusal(s, {"type": "activate"}, stone) is None
-
-
 def test_a_loosed_arrow_and_a_hit_in_reach_count_but_a_drawn_bow_does_not():
     s = _session()
     far = [0.0, 1000.0, 0.0]
@@ -144,70 +83,31 @@ def test_an_empty_observation_still_resets_the_hit_baseline():
     assert not attackers.outstanding(s)
 
 
-def test_search_the_other_side_of_the_door_where_a_foe_disappeared():
+@pytest.mark.parametrize("change", [dict(hostile=0), dict(hostile=0, hostile_game=1, away="no_way"),
+                                    dict(hostile=0, hostile_game=1, away="after_someone_else")])
+def test_an_attacker_that_is_no_longer_after_us_is_let_go_until_it_comes_back(change):
+    """The user: if an enemy is not targeting her, she should not be focusing on it."""
     s = _session()
-    door = dict(ref="0001D4F0", destination="00085E4F", destination_name="Corridors",
-                approach=[160, 860, 2356, -3.05])
-    s.world.exits = lambda *_: [door]
-    enemy = _foe("0xFF00207A", [106, 834, 2354], act=2)
-    here = dict(cell_id="0x0001D0C8", pos=[-176, 757, 2354], nearby=[enemy, door])
-    attackers.observe(s, here)
-    assert "check_exit" not in attackers.reminder(s, here)["foes"][0]
-    gone = dict(here, nearby=[door])
-    attackers.observe(s, gone)
-    assert attackers.reminder(s, gone)["foes"][0]["check_exit"] == {"ref": "0001D4F0", "to": "Corridors"}
-    assert "FF00207A" in attackers.outstanding(s)
-    door["approach"][2] += 900
-    assert "check_exit" not in attackers.reminder(s, gone)["foes"][0]
+    foe = _foe("0xFF00186C", [300, 0, 0], act=2)
+    obs = dict(cell_id="0x00021082", pos=[0, 0, 0], nearby=[foe], world_frame=90)
+    attackers.observe(s, obs)
+    assert "FF00186C" in attackers.outstanding(s)
+    attackers.observe(s, dict(obs, nearby=[dict(foe, **change)], world_frame=150))
+    assert not attackers.outstanding(s)
+    attackers.observe(s, dict(obs, nearby=[], world_frame=200))
+    assert not attackers.outstanding(s)
+    attackers.observe(s, dict(obs, world_frame=250))
+    assert "FF00186C" in attackers.outstanding(s)
 
 
-def test_return_to_an_attackers_floor_through_a_seen_door(monkeypatch):
-    from vibqa.play import floorroute
+def test_no_goal_makes_her_go_back_for_an_enemy():
+    """The user: she should primarily seek to complete the quest, always, any quest. AI-377."""
+    from pathlib import Path
 
-    session = _session()
-    session.world._by_ref = {}
-    session._attackers = {"FF002085": dict(pos=[-909, 107, -247], cell="0x0001D0C8", dead=False)}
-    step = dict(ref="0001D104", leads_to="Rending Halls")
-    calls = []
+    from vibqa.play import session as S
 
-    def route(nav, world, cell, pos, goal_cell, goal):
-        calls.append((cell, goal_cell, goal))
-        return [step, dict(ref="0001D118", leads_to="The Blood Feast")]
-
-    monkeypatch.setattr(floorroute, "chain", route)
-    obs = dict(cell_id="0x0001D0C8", cflags=1, pos=[-584, 381, 434], nearby=[dict(ref="0x0001D104")])
-    report = attackers.reminder(session, obs)
-    assert calls == [(0x1D0C8, 0x1D0C8, [-909, 107, -247])]
-    assert report["foes"][0]["return_door"] == step
-    actor = dict(ref="0xFF002085", los=0)
-    near = dict(obs, nearby=[*obs["nearby"], actor])
-    report = attackers.reminder(session, near)
-    assert report["foes"][0]["separate_floor"] and "separate_floor" in report["hint"]
-    actor["los"] = 1
-    assert "separate_floor" not in attackers.reminder(session, near)["foes"][0]
-    assert "return_door" not in attackers.reminder(session, dict(obs, nearby=[]))["foes"][0]
-    assert "return_door" not in attackers.reminder(session, dict(obs, cflags=16))["foes"][0]
-    assert "return_door" not in attackers.reminder(session, dict(obs, pos=[0, 0, -250]))["foes"][0]
-    assert "FF002085" in attackers.outstanding(session)
-
-
-def test_remember_a_missing_attacker_across_exterior_cells_but_do_not_aim_through_doors():
-    session = _session()
-    session.world.same_space = lambda a, b: {a, b} == {"00021084", "00021085"}
-    foe = _foe("0xFF002039", [300, 0, 0], act=2)
-    start = {"cell_id": "0x00021084", "pos": [0, 0, 0], "rot": [0, 0, 0], "nearby": [foe]}
-    attackers.observe(session, start)
-    assert attackers.reminder(session, start)["foes"][0]["nearby"]
-    outside = {**start, "cell_id": "0x00021085", "pos": [-7000, 0, 0], "nearby": []}
-    attackers.observe(session, outside)
-    last = attackers.reminder(session, outside)["foes"][0]
-    assert not last["nearby"] and last["ref"] == "FF002039"
-    assert last["last_distance"] == 7300 and last["last_bearing_deg"] == 90
-    inside = {**outside, "cell_id": "0x0001D0C8"}
-    last = attackers.reminder(session, inside)["foes"][0]
-    assert "last_bearing_deg" not in last and "last_distance" not in last
-    session.goal = {}
-    assert attackers.reminder(session, start) is None
-    session.goal = {"finish_targets": ["Sigil Stone"]}
-    attackers.observe(session, {**start, "nearby": [{**foe, "dead": 1}]})
-    assert attackers.reminder(session, start) is None
+    folder = Path(S.__file__).parent
+    files = [*folder.glob("goals/*.json"), *folder.glob("prompts/*.txt")]
+    texts = [p.read_text(encoding="utf-8") for p in files]
+    assert texts and not any("must die" in t for t in texts)
+    assert not any(hasattr(attackers, name) for name in ("finish_refusal", "reminder", "objective_enabled"))

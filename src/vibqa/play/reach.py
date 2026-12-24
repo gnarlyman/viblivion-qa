@@ -8,6 +8,10 @@ The game knows both facts. `after` is the target of the enemy's combat controlle
 test (CombatController::CanReachTarget: a straight way, a drop it dares, or a path). They need a shim from
 2026-12-23. With an older one nothing here applies.
 
+The game renews `can_reach` only now and then: rt_door_b1 was bitten by a Clannfear that "could not reach" her
+all the while. So an enemy that comes closer by its own steps has a way, whatever the flag says, and so has
+one that stood beside us a moment ago.
+
 Such an enemy is marked `away` and its `hostile` is cleared, so travel, fights and choices all pass it by.
 `hostile_game` keeps what the game said. It counts again as soon as it has a way to us or comes close.
 """
@@ -21,7 +25,15 @@ from vibqa.play import protocol as P
 
 NO_WAY, OTHER = "no_way", "after_someone_else"
 SETTLE = 120  # frames without a way: a controller starts with False before its first test
+COMING = 150.0  # units nearer to us within SETTLE by its own steps: it is on its way
+LATELY, SETS_OUT = 30, 50.0  # or this much nearer in the last half second: it has just set out
+LEVEL, PROVEN = 100.0, 600  # near us and this level with us: it had a way, and we believe it for 10 s
 CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
+
+
+def _nearer(then: Any, now: Any, us: Any) -> float:
+    """How much nearer to where we stand now an enemy came between two of its places."""
+    return math.dist(then[:3], us[:3]) - math.dist(now[:3], us[:3]) if then and now and us else 0.0
 
 
 def observe(session: Any, obs: dict[str, Any] | None) -> None:
@@ -35,22 +47,33 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     if any(doors.get(ref) in (1, 2) for ref in shut):  # opened, whoever did it: there may be a way now
         since.clear()
     session.__dict__["_shut_doors"] = {ref for ref, state in doors.items() if state == 3}
+    beside = session.__dict__.setdefault("_was_beside", {})
     seen = set()
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
-        if actor["can_reach"]:
+        spot = actor.get("pos")
+        if pos and spot and math.dist(pos[:3], spot[:3]) <= CLOSE and abs(pos[2] - spot[2]) <= LEVEL:
+            beside[ref] = now
+        if actor["can_reach"] or isinstance(now, int) and 0 <= now - beside.get(ref, -PROVEN) < PROVEN:
             since.pop(ref, None)
         elif isinstance(now, int):
-            since[ref] = min(since.get(ref, now), now)
+            began = since.get(ref)
+            if began is None or now < began["at"]:
+                began = since[ref] = {"at": now, "pos": spot, "no_way": False, "track": []}
+            track = began["track"] = [t for t in began["track"] if now - t[0] <= LATELY] + [(now, spot)]
+            if now - began["at"] >= SETTLE:
+                coming = (_nearer(began["pos"], spot, pos) >= COMING
+                          or _nearer(track[0][1], spot, pos) >= SETS_OUT)
+                since[ref] = {"at": now, "pos": spot, "no_way": not coming, "track": track}
         if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE:
             continue
         target = P.parse_hex_id(actor.get("after"))
         if target and target != P.PLAYER_REF:
             why = OTHER
-        elif ref in since and isinstance(now, int) and now - since[ref] >= SETTLE:
+        elif ref in since and since[ref]["no_way"]:
             why = NO_WAY
         else:
             continue

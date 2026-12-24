@@ -24,6 +24,10 @@ You receive a structured `situation` brief computed from live telemetry: persist
 `ttd_p10_s`, `survival_margin`, `recommendation`), named tactical spots (`P1`, `P2`, ...),
 grounded executable `options`, and context-matched `cards`.
 
+The quest comes first, whatever the quest is. Each decision should bring you nearer to its next step.
+Fight an enemy that bars your way or keeps after you, when that helps you get there. Never go back for
+one, search for one or wait for one: an enemy left behind is no unfinished business.
+
 Core rules:
 1. Use ordinary player controls only. Never invent refs or option indices absent from the current
    observation or `options`.
