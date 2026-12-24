@@ -26,7 +26,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 17
+_VERSION = 18
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C

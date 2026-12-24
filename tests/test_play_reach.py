@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import attackers, reach, skills
+from vibqa.play import protocol as P
 
 FOE = "0xFF00186E"
 
@@ -51,6 +52,66 @@ def test_an_older_shim_changes_nothing():
     s = SimpleNamespace(_no_way_since={"FF00186E": {"at": 0, "pos": None, "no_way": False, "track": []}})
     reach.observe(s, obs)
     assert skills._hostiles(obs, 1500.0)
+
+
+def _stand(s, start, frames, pos=(0.0, 100.0, 611.0), **more):
+    for frame in range(start, start + frames + 1, 10):
+        obs = _obs(frame, **{"can": 1, "los": 0, "pos": pos, "hp": 80.0, **more})
+        reach.observe(s, obs)
+    return obs
+
+
+def test_an_enemy_and_we_who_get_no_nearer_part_after_eight_seconds():
+    # shara_kv_set2: 45 s behind the shield, an enemy 611 above and out of sight, its `can_reach` at yes.
+    s = SimpleNamespace()
+    assert not reach.away(_stand(s, 1000, reach.STAND_OFF - 10), "FF00186E")
+    obs = _stand(s, 1000 + reach.STAND_OFF, 0)
+    assert reach.away(obs, "FF00186E") == reach.STANDS_OFF and not skills._hostiles(obs, 1500.0)
+    assert "keep moving" in reach.refusal(obs, "FF00186E")["hint"]
+    assert P.nearby_raw(obs)[0]["away"] in P.AWAY
+    # Walking on below it does not bring it back. Its own steps do.
+    below = _stand(s, 1490, 100, pos=(0.0, 0.0, 420.0))
+    assert not reach.away(below, "FF00186E")
+    s = SimpleNamespace()
+    _stand(s, 1000, reach.STAND_OFF)
+    us = _obs(1490, can=1, los=0, pos=(0.0, 100.0, 611.0), hp=80.0)
+    us["pos"] = [0.0, 0.0, 150.0]
+    reach.observe(s, us)
+    assert reach.away(us, "FF00186E") == reach.STANDS_OFF
+
+
+@pytest.mark.parametrize("pos,more", [
+    ((0.0, 700.0, 0.0), {}),  # on our level it can come at any time
+    ((0.0, 700.0, 200.0), dict(los=1)),  # a little above: a ramp, a few steps
+    ((0.0, 100.0, 280.0), {})])  # near enough to matter
+def test_on_our_level_or_near_it_stays_a_fight(pos, more):
+    assert not reach.away(_stand(SimpleNamespace(), 1000, 3 * reach.STAND_OFF, pos=pos, **more), "FF00186E")
+
+
+def test_one_that_sees_us_from_high_up_is_left_too():
+    # The user: "the enemy is hostile, sees us, wants to kill us but can't reach us, and we end up aiming at
+    # the enemy from a distance". climb_a_3: 932 above, in sight on and off, `can_reach` at yes.
+    obs = _stand(SimpleNamespace(), 1000, reach.STAND_OFF, pos=(0.0, 820.0, 932.0), los=1)
+    assert reach.away(obs, "FF00186E") == reach.STANDS_OFF
+
+
+def test_blows_that_land_keep_the_fight_going_and_our_own_wounds_do_not():
+    s = SimpleNamespace()
+    for i in range(6):
+        obs = _stand(s, 1000 + 200 * i, 190, hp=80.0 - 5 * i)
+        obs["hp"] = 200.0 - 10 * i
+    assert not reach.away(obs, "FF00186E")
+    assert reach.away(_stand(s, 2200, reach.STAND_OFF, hp=55.0), "FF00186E") == reach.STANDS_OFF
+
+
+def test_time_in_a_menu_is_no_time_apart():
+    s = SimpleNamespace()
+    _stand(s, 1000, 60)
+    for frame in range(1070, 1070 + 2 * reach.STAND_OFF, 60):
+        obs = _obs(frame, can=1, los=0, pos=(0.0, 100.0, 611.0), hp=80.0)
+        reach.observe(s, {**obs, "mode": 2})
+    assert not reach.away(_stand(s, frame + 10, 0), "FF00186E")
+    assert reach.away(_stand(s, frame + 20, reach.STAND_OFF), "FF00186E") == reach.STANDS_OFF
 
 
 def test_an_unreachable_attacker_does_not_bar_the_way_until_it_can_come():

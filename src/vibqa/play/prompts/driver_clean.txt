@@ -484,6 +484,8 @@ Actions and their fields
   opening a door, or searching a body. Send only {"type":"activate"}; never add ref
   or target fields. Check the observation's target before sending it.
 - go_to with ref approaches a live nearby, survey or curiosity target and tries to aim at it.
+  go_to and travel walk the whole way and take what you need close beside it (took_on_the_way). They end
+  early when an enemy comes, you are hurt, the quest moves on or the way is blocked. Then decide anew.
 - follow with ref tracks a live nonhostile actor for up to 12 seconds, pausing to
   keep some distance. Useful for escorts and observing where someone goes. Keeps
   your current stance. Stops on danger, loss or a stationary leader. Check leader_moved

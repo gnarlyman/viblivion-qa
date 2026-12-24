@@ -601,6 +601,7 @@ def bearing_deg(player_pos: list[float], yaw_deg: float, pos: list[float]) -> fl
 AWAY = {  # see reach.py
     "no_way": "an enemy with no way to you, nor you to it",
     "after_someone_else": "fighting someone else, not you",
+    "stands_off": "an enemy on another level that does not come any nearer",
 }
 
 

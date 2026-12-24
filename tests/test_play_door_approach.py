@@ -50,7 +50,8 @@ def _walk(*, grid=True, pick=True, hazard=False, exhausted=False, start=START, l
         return session.cur
 
     session.step = step
-    return skills.go_to(session, REF), trace
+    # One walk, not a whole trip (trip.py): that one goes on after the timer.
+    return (skills._go_to if exhausted else skills.go_to)(session, REF), trace
 
 
 @pytest.mark.parametrize("case_ft", [23, 28])

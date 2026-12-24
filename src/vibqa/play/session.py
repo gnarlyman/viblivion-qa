@@ -75,6 +75,7 @@ from vibqa.play import (
     supply_lists,
     talk,
     tracker,
+    trip,
     vision,
     work_history,
     world,
@@ -4826,13 +4827,13 @@ class PlaySession:
                 ctrl = getattr(self, "_situation_ctrl", None)
                 if ctrl and ctrl.critical_escape(action):
                     return lambda: vision.approach(self, hit, escape=True)
-            return lambda: vision.approach(self, hit)
+            return lambda: trip.errand(self, lambda: vision.approach(self, hit))
         if typ == "drop":
             return lambda: skills.menu_select(self, action["option"], drop=True)
         if typ == "go_to":
             if "marker" in action:
                 return lambda: skills.go_to_marker(self, int(action["marker"]))
-            return lambda: skills.go_to(self, action["ref"])
+            return lambda: trip.errand(self, lambda: skills.go_to(self, action["ref"]))
         if typ == "attack":
             if self.new_game:
                 if refusal := reach.refusal(self.cur, action["ref"]) or self._known_too_strong(action["ref"]):

@@ -9,6 +9,7 @@ unowned plant nearest first, harvests it, and stops on danger or a menu.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from typing import Any
 
@@ -18,6 +19,7 @@ from vibqa.play import protocol as P
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
 PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
+PICK_FRAMES = 30  # the game hands it over at once. The usual 180 had her stand there for three seconds
 
 
 def _key(ref: Any) -> str:
@@ -88,7 +90,13 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     return again
 
 
-def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
+def pick(session: Any, ref: str) -> dict[str, Any]:
+    """This one plant."""
+    return _sweep(session, ref=ref)
+
+
+def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dict[str, Any]:
+    one = _key(ref) if ref else None
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
@@ -107,6 +115,8 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         plants = []
         for row in P.nearby_raw(obs):
             if row.get("type") != "FLOR" or _key(row.get("ref")) in picked or row.get("base") not in harvests:
+                continue
+            if one and _key(row["ref"]) != one:
                 continue
             kind, name = harvests[row["base"]]
             if kind in enough:
@@ -128,7 +138,7 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         row = {"ref": ref, "plant": name, "walk": walk.get("outcome")}
         visited.append(row)
         if walk.get("outcome") not in ("arrived", "at_target") or _key(skills._target_ref(obs)) != _key(ref):
-            if walk.get("outcome") in ("hostile_near", "hp_drop", "menu_opened", "hazard_near"):
+            if walk.get("outcome") in ("hostile_near", "hp_drop", "menu_opened", "hazard_near", "fell"):
                 outcome = walk["outcome"]
                 if outcome == "hostile_near":
                     picked.discard(_key(ref))  # return to this plant after the fight
@@ -142,7 +152,8 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
             outcome = "hostile_near"  # picking holds still for three seconds: nat_01_s lost 17 health to it
             break
         have = belongings._ingredient_counts(obs.get("possessions") or {})
-        obs = session.step(P.compile_action({"type": "activate"}, session.seq), "gather_activate")
+        press = dataclasses.replace(P.compile_action({"type": "activate"}, session.seq), frames=PICK_FRAMES)
+        obs = session.step(press, "gather_activate")
         steps += 1
         frames += int(obs.get("frames_run", 0))
         if int(obs.get("mode", 1) or 0) != 1:
@@ -162,7 +173,7 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         for fid in after if after[fid] > before.get(fid, 0)
     }
     extra = {}
-    if outcome in ("no_plants", "none_left") and (ground := _next_ground(session)):
+    if not one and outcome in ("no_plants", "none_left") and (ground := _next_ground(session)):
         # DeepSeek v15bk (`20261218_205320_faeb`) called gather 12 more times in the same spot
         # after it came back empty; name the next place to go instead.
         extra["next_ground"] = ground

@@ -45,6 +45,9 @@ Core rules:
    `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
+   `go_to` and `travel` walk the whole way, and take what you need close beside it (`took_on_the_way`).
+   They end early when an enemy comes, you are hurt, the quest moves on or the way is blocked. Then decide
+   anew.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.
 """

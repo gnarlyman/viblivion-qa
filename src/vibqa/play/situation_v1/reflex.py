@@ -47,6 +47,7 @@ _TERMINAL_OUTCOMES = frozenset(
         "invalid_sample",
         "hostile_near",
         "hazard_near",
+        "quest_moved_on",
     }
 )
 

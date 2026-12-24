@@ -665,7 +665,9 @@ def test_retry_nearby_load_door_after_a_direct_miss(case):
         s.cur["cell_id"] = "0x0000450D"
     if case == "swimming":
         s.cur["body"] = {"swimming": 1}
-    result = skills.go_to(s, other if case == "other_door" else door)
+    # One walk of the trip for the case that ends at the timer.
+    walk = skills._go_to if case == "rejoin" else skills.go_to
+    result = walk(s, other if case == "other_door" else door)
     if case == "same_spot":
         assert result["outcome"] == "same_blocked_route"
     if case == "rejoin":

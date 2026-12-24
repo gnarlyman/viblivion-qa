@@ -215,7 +215,7 @@ def test_a_loose_hammer_on_another_level_is_fetched_and_owned_things_are_left(mo
         return {"outcome": "arrived", "steps": 2, "frames": 20}
 
     def step(turn, kind):
-        assert kind == "loot_pick_up"
+        assert kind == "loot_pick_up" and turn.frames == 30  # not three seconds
         s.cur["possessions"]["items"].append(dict(id="0000000C", ft=27, count=1))
         return {"frames_run": 6}
 
@@ -224,8 +224,6 @@ def test_a_loose_hammer_on_another_level_is_fetched_and_owned_things_are_left(mo
     monkeypatch.setattr(skills, "go_to", go_to)
     monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
     monkeypatch.setattr(skills, "locked_target", lambda obs: None)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
-        real(action, seq) and None))
     out = loot.loot(s)
     assert walked == [("go_to", "00000A03"), ("travel", -260.0), ("go_to", "00000A01")]
     assert out["took"] == {"Repair Hammer": 1} and out["skipped"] == {"owned": 1}
@@ -337,7 +335,7 @@ def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0):
     """One locked chest. Auto Attempt opens it at the `opens_at`th try and breaks a pick before that."""
     s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
     names = ("Strength", "Willpower", "Endurance", "Intelligence", "Speed", "Agility", "Personality", "Luck")
-    s.goal = {"success": {"ready": True}}
+    s.new_game = True  # on any quest, not only while preparing
     s.saved_stats = {"skills": {"Security": security}, "attributes": dict.fromkeys(names, 50),
                      "skill_advance_count": used, "attribute_skill_counts": [dict.fromkeys(names, 0)]}
     s.cur["possessions"]["items"].append(dict(id="0000000A", ft=27, count=picks))

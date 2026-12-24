@@ -646,7 +646,7 @@ def test_outdoor_door_keeps_its_remaining_path_when_the_last_corner_is_close(mon
     s.step = step
     s.nav = SimpleNamespace(route=route)
     monkeypatch.setattr(skills, "walk_step", observe)
-    result = skills.go_to(s, ref)
+    result = skills._go_to(s, ref)  # one walk of a trip
     if case == "picked":
         assert result["outcome"] == "arrived" and bearings == [0]
     elif case == "lost":

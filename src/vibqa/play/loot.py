@@ -8,10 +8,11 @@ reported, so the player can still go back for it.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import bonuses, care, preparation, skills, v3
+from vibqa.play import bonuses, care, gather, preparation, skills, v3
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -141,6 +142,8 @@ class _Search:
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
+        if kind == "loot_pick_up":
+            turn = dataclasses.replace(turn, frames=gather.PICK_FRAMES)
         obs = self.s.step(turn, kind)
         self.steps += 1
         self.frames += int(obs.get("frames_run", 0))
@@ -314,8 +317,8 @@ def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None) -> 
     from vibqa.play import leveling
 
     need = LOCK_SKILL.get(str(level or "").casefold())
-    if need is None or not preparation.active(getattr(session, "goal", None)):
-        return False
+    if need is None or not getattr(session, "new_game", False):
+        return False  # the user, 2026-12-23: she may pick any lock that is no crime to open, on any quest
     if type(skill) is not int:
         skill = (leveling.current(session).get("skills") or {}).get("Security")
     if type(picks) is not int:
@@ -510,7 +513,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             skipped["trap near"] = skipped.get("trap near", 0) + 1  # leave that one, search the others
             not_opened(row["ref"])
             continue
-        if walk.get("outcome") in ("hostile_near", "hp_drop", "hazard_near", "menu_opened"):
+        if walk.get("outcome") in ("hostile_near", "hp_drop", "hazard_near", "menu_opened", "fell"):
             done.discard(row["ref"])
             seen.pop(row["ref"], None)
             outcome = walk["outcome"]

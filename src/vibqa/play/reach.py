@@ -12,6 +12,14 @@ The game renews `can_reach` only now and then: rt_door_b1 was bitten by a Clannf
 all the while. So an enemy that comes closer by its own steps has a way, whatever the flag says, and so has
 one that stood beside us a moment ago.
 
+The other way round, too: a way may be so long that nobody takes it. shara_kv_set2 held her shield up for
+45 seconds towards an enemy 611 units above, out of sight, with `can_reach` at yes. The user: "the enemy is
+hostile, sees us, wants to kill us but can't reach us, and we end up aiming at the enemy from a distance". So
+what counts is whether the two are getting together. With a STOREY between them and neither nearer nor hurt
+for STAND_OFF, it is let go. Our own wounds do not count: being shot at is no reason to stand there. Of 1,979
+recorded fights this ends 164. 137 of them were not won, and in the other 27 the enemy came down later, which
+makes it count again.
+
 Such an enemy is marked `away` and its `hostile` is cleared, so travel, fights and choices all pass it by.
 `hostile_game` keeps what the game said. It counts again as soon as it has a way to us or comes close.
 """
@@ -19,21 +27,57 @@ Such an enemy is marked `away` and its `hostile` is cleared, so travel, fights a
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from vibqa.play import protocol as P
 
-NO_WAY, OTHER = "no_way", "after_someone_else"
+NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
 SETTLE = 120  # frames without a way: a controller starts with False before its first test
 COMING = 150.0  # units nearer to us within SETTLE by its own steps: it is on its way
 LATELY, SETS_OUT = 30, 50.0  # or this much nearer in the last half second: it has just set out
 LEVEL, PROVEN = 100.0, 600  # near us and this level with us: it had a way, and we believe it for 10 s
 CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
+# Frames of neither getting nearer nor hurting it. At 360 it cut twice as many later wins. VIBQA_STAND_OFF=0
+# switches it off.
+STAND_OFF = 480 if os.environ.get("VIBQA_STAND_OFF", "1") != "0" else math.inf
+NEARER = 40.0  # units nearer than ever before: the two are getting together
+STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
 
 
 def _nearer(then: Any, now: Any, us: Any) -> float:
     """How much nearer to where we stand now an enemy came between two of its places."""
     return math.dist(then[:3], us[:3]) - math.dist(now[:3], us[:3]) if then and now and us else 0.0
+
+
+def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
+    """Whether height keeps this enemy and us from each other. Of 380 over a STOREY up or down in all Kvatch
+    runs 24 were beside her within 8 seconds, of 605 nearer to her level 324. Whether it sees her tells less:
+    11 of the 48 that did came."""
+    pos, spot = obs.get("pos"), actor.get("pos")
+    return bool(pos and spot) and abs(spot[2] - pos[2]) > STOREY and math.dist(pos[:3], spot[:3]) > CLOSE
+
+
+def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
+    """Whether this enemy and we have been apart for STAND_OFF with nothing coming of it."""
+    state = session.__dict__.setdefault("_stand_offs", {})
+    now, pos, spot = obs.get("world_frame"), obs.get("pos"), actor.get("pos")
+    if not isinstance(now, int) or not pos or not spot:
+        return False
+    gap, hp = math.dist(pos[:3], spot[:3]), actor.get("hp")
+    row = state.get(ref)
+    if row is not None and obs.get("mode", 1) != 1:
+        row.update(since=row["since"] + now - row["seen"], seen=now)  # nobody moves while a menu is open
+        return row["over"]
+    if not apart(obs, actor) or row is None or not 0 <= now - row["seen"] <= SETTLE:
+        state[ref] = {"since": now, "seen": now, "gap": gap, "hp": hp, "over": False}
+        return False
+    hurt = isinstance(hp, (int, float)) and isinstance(row["hp"], (int, float)) and hp < row["hp"] - 0.5
+    # Once let go, only its own steps bring it back: our way may lead past below it.
+    if hurt or closing(session, obs, ref) or not row["over"] and gap < row["gap"] - NEARER:
+        row.update(since=now, gap=min(gap, row["gap"]), over=False)
+    row.update(seen=now, hp=hp, over=row["over"] or now - row["since"] >= STAND_OFF)
+    return row["over"]
 
 
 def observe(session: Any, obs: dict[str, Any] | None) -> None:
@@ -47,13 +91,19 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     if any(doors.get(ref) in (1, 2) for ref in shut):  # opened, whoever did it: there may be a way now
         since.clear()
     session.__dict__["_shut_doors"] = {ref for ref, state in doors.items() if state == 3}
+    session.__dict__.setdefault("_doorways", {}).update(  # see skills.doorway
+        (P.fmt_id(P.parse_hex_id(row["ref"])), row["mid"]) for row in obs.get("nearby") or ()
+        if row.get("ft") == 24 and row.get("open_state") == 3 and row.get("mid"))
     beside = session.__dict__.setdefault("_was_beside", {})
+    paths = session.__dict__.setdefault("_foe_paths", {})
     seen = set()
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
+        if isinstance(now, int) and actor.get("pos"):
+            paths[ref] = [t for t in paths.get(ref, ()) if 0 <= now - t[0] <= LATELY] + [(now, actor["pos"])]
         spot = actor.get("pos")
         if pos and spot and math.dist(pos[:3], spot[:3]) <= CLOSE and abs(pos[2] - spot[2]) <= LEVEL:
             beside[ref] = now
@@ -68,6 +118,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
                 coming = (_nearer(began["pos"], spot, pos) >= COMING
                           or _nearer(track[0][1], spot, pos) >= SETS_OUT)
                 since[ref] = {"at": now, "pos": spot, "no_way": not coming, "track": track}
+        stands_off = _stands_off(session, obs, ref, actor)
         if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE:
             continue
         target = P.parse_hex_id(actor.get("after"))
@@ -75,11 +126,21 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             why = OTHER
         elif ref in since and since[ref]["no_way"]:
             why = NO_WAY
+        elif stands_off:
+            why = STANDS_OFF
         else:
             continue
         actor.update(hostile=0, hostile_game=1, away=why)
     for ref in [r for r in since if r not in seen]:
         since.pop(ref)
+    for ref in [r for r in paths if r not in seen]:
+        paths.pop(ref)
+
+
+def closing(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """Whether this enemy came nearer by its own steps in the last half second."""
+    path = (session.__dict__.get("_foe_paths") or {}).get(ref) or ()
+    return len(path) > 1 and _nearer(path[0][1], path[-1][1], obs.get("pos")) >= SETS_OUT
 
 
 def away(obs: dict[str, Any] | None, ref: str) -> str | None:
@@ -93,6 +154,8 @@ HINTS = {
     NO_WAY: "There is no way between you: it cannot come to you, and you cannot get to it. Leave it and go "
             "on with your route. If it shoots, keep moving. It counts again when it finds a way down.",
     OTHER: "It is after someone else, not you. Leave it unless it turns on you.",
+    STANDS_OFF: "It is on another level and neither of you gets any nearer. Do not wait for it or aim at it. "
+                "Go on with your route. If it shoots, keep moving. It counts again when it comes.",
 }
 
 

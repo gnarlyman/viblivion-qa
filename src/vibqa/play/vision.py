@@ -163,7 +163,13 @@ def orient(session: Any, visible: dict[str, Any]) -> None:
             if getattr(session, "new_game", False) and ref:
                 if doors is None:
                     doors = {e["ref"]: e["pos"] for e in P.nearby_raw(session.cur) if e["type"] == "DOOR"}
-                if door := doors.get(ref):
+                if way := skills.doorway(session, session.cur, ref):
+                    # What she can walk to is the way through, not the reference beside or above it.
+                    here, yaw = session.cur["pos"], P.yaw_deg_of(session.cur) or 0.0
+                    item.update({k: v for k, v in (
+                        ("dist", round(math.dist(here[:2], way[:2]))), ("dz", round(way[2] - here[2])),
+                        ("bearing_deg", round(P.bearing_deg(here, yaw, way), 1))) if k in item})
+                elif door := doors.get(ref):
                     approach = skills.interaction_approach(session, ref, "DOOR", door)
                     item.update(_approach_height(session.cur["pos"], door, approach))
 
