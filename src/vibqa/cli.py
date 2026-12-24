@@ -83,8 +83,16 @@ from vibqa.sandbox import (
     filter_retail_ini_overrides,
     ini_overrides_dict,
     normalize_ini_overrides,
+    normalize_scenario_mod_overlays,
+    normalize_scenario_obse_plugins,
+    normalize_scenario_plugins,
 )
-from vibqa.scenarios import import_confirmed_scenarios, load_scenario_index
+from vibqa.scenarios import (
+    import_confirmed_scenarios,
+    load_scenario_index,
+    resolve_scenario_mod_config,
+    resolve_scenario_obse_plugins,
+)
 from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
 
@@ -244,13 +252,37 @@ def _retail_oracle_matches(
     base_fp = summary.get("oracle_fingerprint") if isinstance(summary, dict) else None
     if not isinstance(base_fp, dict):
         return False
+    eff_expected = dict(expected_fp)
+    if cfg is not None:
+        sc_name = str(retail_run.get("scenario_name") or "")
+        if sc_name:
+            raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, sc_name)
+            norm_plugins = normalize_scenario_plugins(raw_plugins)
+            if norm_plugins:
+                eff_expected.setdefault("extra_plugins", [p.lower() for p in norm_plugins])
+            try:
+                norm_overlays = normalize_scenario_mod_overlays(
+                    raw_overlays, artifacts_root=cfg.artifacts_root
+                )
+            except FileNotFoundError:
+                norm_overlays = []
+            if norm_overlays:
+                eff_expected.setdefault("mod_overlays", [str(p) for p in norm_overlays])
+            norm_obse = normalize_scenario_obse_plugins(
+                resolve_scenario_obse_plugins(cfg.scenarios_dir, sc_name)
+            )
+            if norm_obse:
+                eff_expected.setdefault("obse_plugins", [p.lower() for p in norm_obse])
     if not reuse_any_retail:
-        return base_fp == expected_fp
+        return base_fp == eff_expected
     return (
-        base_fp.get("width") == expected_fp.get("width")
-        and base_fp.get("height") == expected_fp.get("height")
-        and base_fp.get("ini_sha256") == expected_fp.get("ini_sha256")
-        and base_fp.get("ini_overrides_sha256") == expected_fp.get("ini_overrides_sha256")
+        base_fp.get("width") == eff_expected.get("width")
+        and base_fp.get("height") == eff_expected.get("height")
+        and base_fp.get("ini_sha256") == eff_expected.get("ini_sha256")
+        and base_fp.get("ini_overrides_sha256") == eff_expected.get("ini_overrides_sha256")
+        and base_fp.get("extra_plugins") == eff_expected.get("extra_plugins")
+        and base_fp.get("mod_overlays") == eff_expected.get("mod_overlays")
+        and base_fp.get("obse_plugins") == eff_expected.get("obse_plugins")
     )
 
 
@@ -2656,7 +2688,7 @@ def main(argv: list[str] | None = None) -> int:
             if r["status"] == "ok" and retail_inputs_current(cfg, r)
         ]
         retail_run = next(
-            (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+            (r for r in retail_runs if _retail_oracle_matches(r, expected_fp, cfg=cfg)),
             None,
         )
         reused_retail = False

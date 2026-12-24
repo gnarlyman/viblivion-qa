@@ -4396,6 +4396,69 @@
       }
     },
     {
+      "name": "s_ocov2_cities_and_racemenu",
+      "subsystem": "Mods & OBSE",
+      "intent": "OCOv2 + Blockhead interior/exterior daylight & ShowRaceMenu validation; captures aged Breton Jauffre (0001CB98) inside WeynonPrioryHouse, Brother Martin (0001E745) and High Elf M Ancotar (000975B8) on flat ChorrolExterior14 cobblestones in midday Clear sunlight, then opens ShowRaceMenu to exercise live OCOv2 gender/race/eye switching (Dark Elf F -> High Elf F) and confirms Return -> Done -> Yes cleanly back to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4953,
+      "shot_frames": [
+        2040,
+        3488,
+        4048,
+        4351,
+        4539,
+        4631,
+        4888
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "OCOv2 v2.03 + Blockhead Weynon Priory, midday exterior sunlight, and ShowRaceMenu validation",
+      "source": "viblivion-qa",
+      "plugins": [
+        "Oblivion_Character_Overhaul.esp"
+      ],
+      "mod_overlays": [
+        "mods/ocov2/Data"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll"
+      ],
+      "source_sha256": "273a65a3e281880daf79eee41877d10a6c76e59c4a2500ec16d1f2bbfe62faf9"
+    },
+    {
+      "name": "s_ocov2_races_and_ages",
+      "subsystem": "Mods & OBSE",
+      "intent": "OCOv2 + Blockhead portrait validation in Weye (tgm, global tai, Clear weather + noon); verifies IsPluginInstalled/GetPluginVersion Blockhead and captures 12 deterministic close-up portraits across all 10 playable races, both sexes, vampire, and aged FaceGen overlays (Dark Elf M/F, aged Imperial M Uriel Septim, Imperial F, High Elf F, Wood Elf M, Breton M vampire, Nord F, Redguard M, Orc F, Khajiit F, Argonian M) to confirm Tier-3 gender/age overrides, custom Nuska meshes/eyes/lashes, and zero INSTALL BLOCKHEAD fallback textures.",
+      "status": "confirmed",
+      "exit_frame": 8331,
+      "shot_frames": [
+        2022,
+        2578,
+        3134,
+        3690,
+        4246,
+        4802,
+        5358,
+        5914,
+        6470,
+        7026,
+        7582,
+        8138
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "OCOv2 v2.03 + Blockhead 12-portrait race/sex/age validation gallery",
+      "source": "viblivion-qa",
+      "plugins": [
+        "Oblivion_Character_Overhaul.esp"
+      ],
+      "mod_overlays": [
+        "mods/ocov2/Data"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll"
+      ],
+      "source_sha256": "031aa5cf67d36c810d3de068a297de0f1c62cdc5b56ed9564acddef5ab3efef4"
+    },
+    {
       "name": "s_phys_arrow_long_drop",
       "subsystem": "Physics & Traps",
       "intent": "G-86: High-arc long-range (7,288 u horizontal, Angle X -75.0, T~18.76 s) full-draw steel-bow Iron Arrow shot onto static TargetHeavy01 (00000CED) at (4300, 63424, 1024) on Talos Bridge, verifying Frame-1 projectile gravity parity where Retail 60 Hz, PR #92 60 Hz, and PR #92 240 Hz pin the top beam center identically while 240 Hz BEFORE loses ~18.1 u elevation, falls ~4.85 u short, and drops onto the bridge cobblestones underneath.",

@@ -17,10 +17,14 @@ from vibqa.sandbox import (
     get_ini_key,
     ini_overrides_dict,
     normalize_ini_overrides,
+    normalize_scenario_obse_plugins,
     safe_remove_sandbox,
     snapshot_host_dirs,
+    stage_retail_obse_overlay,
+    stage_sandbox_data,
     verify_sandbox_config,
 )
+from vibqa.scenarios import resolve_scenario_obse_plugins
 
 
 def test_pinned_sandbox_config_hashes() -> None:
@@ -178,3 +182,70 @@ def test_normalize_and_filter_ini_overrides() -> None:
         normalize_ini_overrides("InvalidLineWithoutEquals")
     with pytest.raises(ValueError):
         normalize_ini_overrides({"NoSectionKey": "1"})
+
+
+def test_scenario_obse_plugins_isolation_and_fingerprint(tmp_path: Path) -> None:
+    cfg_dir = DEFAULT_REPO_ROOT / "sandbox_config"
+    assert normalize_scenario_obse_plugins(None) == []
+    assert normalize_scenario_obse_plugins([]) == []
+    assert normalize_scenario_obse_plugins(["Blockhead.dll", "blockhead.dll", "SkyBSA.dll"]) == [
+        "Blockhead.dll",
+        "SkyBSA.dll",
+    ]
+    for bad in ("../Blockhead.dll", "sub/Blockhead.dll", "sub\\Blockhead.dll", "Blockhead.esp", ".dll"):
+        with pytest.raises(ValueError):
+            normalize_scenario_obse_plugins([bad])
+
+    fp_base = compute_retail_oracle_fingerprint(cfg_dir)
+    assert "obse_plugins" not in fp_base
+    assert compute_retail_oracle_fingerprint(cfg_dir, obse_plugins=[]) == fp_base
+    fp_blkd = compute_retail_oracle_fingerprint(cfg_dir, obse_plugins=["Blockhead.dll"])
+    assert fp_blkd["obse_plugins"] == ["blockhead.dll"]
+    assert {k: v for k, v in fp_blkd.items() if k != "obse_plugins"} == fp_base
+
+    # Verify stage_retail_obse_overlay + stage_sandbox_data never writes into game_data or mod_overlay
+    game_data = tmp_path / "GameData"
+    game_data.mkdir()
+    (game_data / "Oblivion.esm").write_text("master", encoding="utf-8")
+
+    mod_data = tmp_path / "ModOverlay" / "Data"
+    (mod_data / "Textures" / "Characters").mkdir(parents=True)
+    (mod_data / "Oblivion_Character_Overhaul.esp").write_text("esp", encoding="utf-8")
+    (mod_data / "Textures" / "Characters" / "head.dds").write_text("dds", encoding="utf-8")
+
+    retail_obse = tmp_path / "obse_retail"
+    (retail_obse / "Plugins").mkdir(parents=True)
+    (retail_obse / "obse_1_2_416.dll").write_bytes(b"MZ_OBSE")
+    (retail_obse / "Plugins" / "Blockhead.dll").write_bytes(b"MZ_BLKD")
+    (retail_obse / "Plugins" / "Blockhead.ini").write_text("[HeadOverride]\n", encoding="utf-8")
+
+    sb = tmp_path / "retail_sandbox"
+    obse_ov = stage_retail_obse_overlay(sb, retail_obse, ["Blockhead.dll"])
+    assert obse_ov is not None
+    assert (sb / "obse_1_2_416.dll").read_bytes() == b"MZ_OBSE"
+
+    stage_sandbox_data(sb / "Data", game_data, mod_overlays=[mod_data, obse_ov])
+    assert (sb / "Data" / "Oblivion.esm").is_file()
+    assert (sb / "Data" / "Oblivion_Character_Overhaul.esp").is_file()
+    assert (sb / "Data" / "OBSE" / "Plugins" / "Blockhead.dll").read_bytes() == b"MZ_BLKD"
+    assert (sb / "Data" / "OBSE" / "Plugins" / "Blockhead.ini").is_file()
+
+    #Neither game_data nor mod_data acquired an OBSE directory
+    assert not (game_data / "OBSE").exists()
+    assert not (mod_data / "OBSE").exists()
+
+    # Safe sandbox teardown leaves game_data and mod_data intact
+    safe_remove_sandbox(sb)
+    assert not sb.exists()
+    assert (game_data / "Oblivion.esm").is_file()
+    assert (mod_data / "Oblivion_Character_Overhaul.esp").is_file()
+
+    # Verify index.json resolution helper
+    sc_dir = tmp_path / "scenarios"
+    sc_dir.mkdir()
+    (sc_dir / "index.json").write_text(
+        '{"scenarios": [{"name": "s_ocov2_test", "obse_plugins": ["Blockhead.dll"]}]}',
+        encoding="utf-8",
+    )
+    assert resolve_scenario_obse_plugins(sc_dir, "s_ocov2_test") == ["Blockhead.dll"]
+    assert resolve_scenario_obse_plugins(sc_dir, "s_unknown") == []
