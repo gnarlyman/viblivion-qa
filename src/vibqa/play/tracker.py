@@ -465,7 +465,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     heaviest = ", ".join(f"{n} ({w:g})" for w, n in spare[:6])
     if store:
         lighten = (f"{_storage(stash)} and use stash with direction deposit and no item. That stores "
-                   + ("ingredients and alchemy tools until there is room." if packing else
+                   + ("ingredients, alchemy tools and practice gear until there is room." if packing else
                       f"the gear you do not need: {heaviest}."))
     else:
         lighten = market.advice(session) or (

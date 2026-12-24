@@ -646,7 +646,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
     # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing.
-    empty = not market.packing(session) and (
+    empty = not market.to_pack(session) and (
         sum(row[0] for row in market.to_store(session)) < market.WORTH_STORING)
     if stash and stash.get("visit") and not empty:
         spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
