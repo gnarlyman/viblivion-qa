@@ -3592,8 +3592,10 @@ class PlaySession:
     def _hasty_give_up(self, action: dict[str, Any]) -> dict | None:
         """AI-323: give_up ends the whole session. Refuse it once when it has no real reason or a
         foe is close; a second give_up in a row goes through. Haiku 269e (t66) sent give_up with
-        reason "placeholder" while its `why` said it would drink a Weak Potion of Healing."""
-        if action.get("type") != "give_up" or not getattr(self, "new_game", False):
+        reason "placeholder" while its `why` said it would drink a Weak Potion of Healing.
+        The same for `done` while the game does not show the goal as reached: life_01_001 said it one frame
+        after leaving the sewers, and the career would have played the tutorial's end again."""
+        if action.get("type") not in ("give_up", "done") or not getattr(self, "new_game", False):
             return None
         cur = getattr(self, "cur", None) or {}
         hp = cur.get("hp")
@@ -3601,8 +3603,16 @@ class PlaySession:
             return None
         turns = getattr(self, "turns", None) or []
         last = next((r for r in reversed(turns) if r.get("actor") == "model"), {})
-        if (last.get("action") or {}).get("type") == "give_up":
+        if (last.get("action") or {}).get("type") == action["type"]:
             return None  # asked twice: it means it
+        if action["type"] == "done":
+            if self.driver.name not in MODEL_DRIVERS or judge_for(self.opt.goal, self.goal) is None:
+                return None  # a script ends where it was told to
+            return {
+                "outcome": "refused", "steps": 0, "frames": 0,
+                "hint": "The game does not show this goal as finished yet. When it is, the session ends by "
+                        "itself. Read the goal again and do what is left.",
+            }
         reason = str(action.get("reason") or "").strip()
         placeholder = len(reason) < 12 or reason.casefold() in PlaySession.PLACEHOLDER_REASONS
         near = skills._hostiles(cur, skills.HOSTILE_NEAR)

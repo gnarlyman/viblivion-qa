@@ -35,6 +35,7 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 
 | Session | Part | End | What happened |
 |---|---|---|---|
+| `001` | Tutorial | Outside, 280 decisions, 55 min | Made Mazgra as told: Orc, The Lady, the custom class. 28 kills, no death. She said she was done one frame after leaving, and the check for it missed her exit: fixed |
 
 ## Inefficiencies seen
 
@@ -48,4 +49,5 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Birthsign menu: the first click on The Lady gave The Apprentice, 4 decisions more | Open |
 | 16 of 82 guarded fights stopped on a ten second limit with the foe nearly dead, 15 went on with the same attack | The limit now counts from the foe's last wound, while she is healthy |
 | A locked gate she had the key for: 4 decisions | [AI-380](../AI-380/README.md) |
-| Nine notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |
+| A `done` that the game does not confirm ended the session, and the career would have played the same part again | Refused once, with the reason |
+| Six notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |

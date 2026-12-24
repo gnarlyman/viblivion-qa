@@ -98,6 +98,16 @@ def test_model_claims_and_positions_do_not_prove_exit(change: str) -> None:
     assert judge(records)["verdict"] != "passed"
 
 
+def test_the_next_step_of_a_request_and_the_pause_after_it_count_too() -> None:
+    """The gate is walked through without asking the model again (AI-380). In a real-time run the game stands
+    still for the model to think, and life_01_001 lost its exit to that one frame."""
+    records = history()
+    records[0]["decision"]["source"] = "onward"
+    records[1]["phase"] = "hold"
+    result = judge(records)
+    assert result["verdict"] == "passed" and result["checks"]["outside_valid_samples"] == 10
+
+
 def test_single_sample_and_broken_confirmation_are_unverified() -> None:
     records = history()
     result = judge(records[:1])

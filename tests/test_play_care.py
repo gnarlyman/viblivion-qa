@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, protocol, skills, v3
+from vibqa.play import care, judge, protocol, skills, v3
 
 
 def _effect(name="Restore Health", target="self"):
@@ -1563,7 +1563,14 @@ def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
     assert play.PlaySession._hasty_give_up(s, real)["outcome"] == "refused"
     s.turns = [{"actor": "model", "action": {"type": "give_up", "reason": "placeholder"}}]
     assert play.PlaySession._hasty_give_up(s, real) is None  # asked twice
+    # life_01_001 was done one frame before the game was.
+    s.opt, s.goal = SimpleNamespace(goal="deliver_amulet"), judge.load_goal("deliver_amulet")
+    s.driver = SimpleNamespace(name="codex-cli")
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"})["outcome"] == "refused"
+    s.turns = [{"actor": "model", "action": {"type": "done"}}]
     assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None
+    s.turns, s.opt, s.goal = [], SimpleNamespace(goal="other"), {}
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None  # nothing to check it by
 
 
 def test_route_legs_that_keep_timing_out_in_the_water_are_refused_even_while_moving():

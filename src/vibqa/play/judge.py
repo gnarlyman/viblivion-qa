@@ -10,6 +10,8 @@ from typing import Any
 from vibqa.play.protocol import at_load_menu
 
 GOALS_DIR = Path(__file__).resolve().parent / "goals"
+OWN = ("model", "onward")  # decided by the player: by the model, or the next step of what it asked for
+PAUSES = ("confirm", "hold")  # the harness standing still, to look again or to let the model think
 
 
 def load_goal(goal_id: str) -> dict[str, Any]:
@@ -246,7 +248,7 @@ def judge_exit_transition(
         span = (t.get("result") or {}).get("skill_turns") or []
         if (
             t.get("actor") == "model"
-            and (t.get("decision") or {}).get("source") == "model"
+            and (t.get("decision") or {}).get("source") in OWN
             and action.get("type") == "menu_select"
             and t.get("seq") is None
             and len(span) == 2
@@ -273,7 +275,7 @@ def judge_exit_transition(
         decision = t.get("decision") or {}
         is_activate = (
             t.get("actor") == "model"
-            and decision.get("source") == "model"
+            and decision.get("source") in OWN
             and t.get("phase") == "play"
             and action.get("type") == "activate"
         )
@@ -323,8 +325,8 @@ def judge_exit_transition(
             is_wait = (
                 action.get("type") == "wait"
                 and (
-                    (t.get("actor") == "harness" and t.get("phase") == "confirm")
-                    or (count == 0 and t.get("actor") == "model" and decision.get("source") == "model")
+                    (t.get("actor") == "harness" and t.get("phase") in PAUSES)
+                    or (count == 0 and t.get("actor") == "model" and decision.get("source") in OWN)
                 )
                 and not re.search(
                     r"(?im)\b(?:key_down|mouse_button|mouse_move)\b", str(t.get("compiled", ""))
