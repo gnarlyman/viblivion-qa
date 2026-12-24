@@ -1036,6 +1036,23 @@ def test_we_stop_hiding_from_a_caster_that_never_comes_round(monkeypatch, cycles
     assert (sent[0] == "duel_ambush") is ambush
 
 
+def test_no_waiting_round_the_corner_for_an_archer(monkeypatch):
+    # life_01_018 decision 119: 24 of 33 seconds behind a post, and the two bowmen stayed where they were.
+    s = _hidden_caster(monkeypatch, 0)
+    for foe in s.cur["nearby"]:
+        foe["strat"] = duel.STRAT_RANGED_WEAPON
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert sent[0] not in ("duel_ambush", "duel_hide")
+
+
 def test_an_ambush_that_runs_out_counts_a_cycle(monkeypatch):
     s = _hidden_caster(monkeypatch, 0)
     still = dict(s.cur)

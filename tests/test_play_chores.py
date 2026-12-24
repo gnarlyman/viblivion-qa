@@ -431,6 +431,22 @@ def test_a_chase_adds_up_every_run_and_fight(monkeypatch, runs, fights, outcome,
     assert (out["outcome"], out["steps"], out["frames"], out["ran"]) == (outcome, steps, steps * 10, ran)
 
 
+def _shooters(*foes):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [
+        dict(ref=f"0xFF00000{n}", ft=35, pos=[0.0, 500.0 + 100 * n, 0.0], hostile=1, dead=0, strat=strat,
+             hp_base=hp) for n, (strat, hp) in enumerate(foes, 1)]}
+
+
+@pytest.mark.parametrize("foes,run", [
+    ([(2, 32.0)], True), ([(4, 47.0)], True),  # one bowman or caster
+    ([(2, 32.0), (2, 32.0)], True), ([(2, 32.0)] * 3, True),  # weak bowmen only
+    ([(4, 47.0), (4, 47.0)], False),  # two casters hurt
+    ([(2, 32.0), (1, 40.0)], False), ([(2, 32.0), (2, 176.0)], False), ([(2, 32.0)] * 4, False),
+    ([(1, 32.0)], False)])
+def test_weak_bowmen_are_run_down_even_a_few_at_a_time(foes, run):
+    assert chores.weak_shooter(_shooters(*foes), "FF000001") is run
+
+
 def _charge_at_door(*, warning=False, hud=(), state=3):
     door = dict(ref="0x0008D76D", ft=24, pos=[0, 50, 0], open_state=state)
     foe = dict(ref="0xFF000A85", ft=35, pos=[0, 700, 0], hostile=1, dead=0)

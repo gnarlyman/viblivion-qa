@@ -4953,9 +4953,13 @@ class PlaySession:
                         return chores.around(self, lambda: care.attack(
                             self, action["ref"], action.get("style", "auto")), action["ref"])
 
-                    lone = preparation.active(self.goal) and chores.lone_shooter(self.cur, action["ref"])
+                    def engage() -> dict[str, Any]:
+                        if preparation.active(self.goal) and chores.weak_shooter(self.cur, action["ref"]):
+                            return chores.run_down(self, action["ref"], strike)
+                        return strike()
+
                     try:
-                        out = chores.run_down(self, action["ref"], strike) if lone else strike()
+                        out = engage()
                         if out.get("outcome") == "practice_over":
                             self._practice_fight, self._practice_over = False, None
                             if out.get("why") == "costs too much" and (foe := skills._find(self.cur, ref)):
@@ -4965,7 +4969,7 @@ class PlaySession:
                             chores.ready_weapon(self, ref)
                             self._fight_worn = PlaySession._worn_gear(self.cur)
                             drawn = dressed = None  # nothing left to put back
-                            real = strike()
+                            real = engage()
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
                                      for k in ("steps", "frames", "swings")}
                             out = {**out, **real, **total, "practice_over": out.get("why"), "back_on": back}

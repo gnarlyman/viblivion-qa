@@ -988,14 +988,22 @@ def mend(session: Any) -> dict[str, Any]:
     return {**out, "hp_after": session.cur.get("hp")}
 
 
-def lone_shooter(obs: dict[str, Any], ref: str) -> bool:
-    """`ref` is the only live foe about, weak, and fights with a bow or spells."""
+def weak_shooter(obs: dict[str, Any], ref: str) -> bool:
+    """`ref` is weak and shoots, and nothing worse is about: it is alone, or one of a few weak bowmen."""
     from vibqa.play import duel
 
+    ways = {protocol.fmt_id(protocol.parse_hex_id(e.get("ref"))): e.get("strat")
+            for e in obs.get("nearby") or ()}
     foe = spar_foe(obs)
-    raw = next((e for e in obs.get("nearby") or ()
-                if protocol.fmt_id(protocol.parse_hex_id(e.get("ref"))) == ref), {})
-    return bool(foe and foe["ref"] == ref and raw.get("strat") in (duel.STRAT_RANGED_WEAPON, 3, 4))
+    if foe and foe["ref"] == ref:
+        return ways.get(ref) in (duel.STRAT_RANGED_WEAPON, 3, 4)
+    foes = [r for r in protocol.nearby_raw(obs) if r["hostile"] and not r["dead"] and r["dist"] <= 1500]
+    return any(r["ref"] == ref for r in foes) and len(foes) <= BOWMEN and all(
+        ways.get(r["ref"]) == duel.STRAT_RANGED_WEAPON and isinstance(r["hp_base"], (int, float))
+        and r["hp_base"] <= SPAR_FOE_HP for r in foes)
+
+
+BOWMEN = 3  # weak ones at a time to run down. Their arrows took 4 of her 182 health in half a minute
 
 
 def _closed_door(obs: dict[str, Any]) -> str | None:
