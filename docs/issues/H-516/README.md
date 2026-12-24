@@ -1,6 +1,6 @@
 # H-516: Retail ran a private build of Blockhead, not a release
 
-**Status:** fixed. The two OCOv2 scenarios now use the pinned Nexus release. Earlier results stay valid.
+**Status:** fixed in [QA #55](https://github.com/gnarlyman/viblivion-qa/pull/55). The two OCOv2 scenarios now use the pinned Nexus release. Earlier results stay valid.
 
 Retail loaded `<artifacts_root>\obse_retail\Plugins\Blockhead.dll`, which somebody had copied there by hand. It matches none of the 11 releases from 8.0 to 11.1 on [Nexus](https://www.nexusmods.com/oblivion/mods/43752?tab=files). Where it was built is not recorded.
 
