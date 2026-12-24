@@ -32,7 +32,7 @@ The journals retain their original frame names. The WebUI resolves those URLs an
 | ├ `scratch\`, `scratch_probes\`, `repro\` | 57 + 60 + 30 GB | ad hoc investigations | agents (manual) |
 | ├ `builds\` | 42 GB | 316 staged builds (`Oblivion64.exe` + pdb + `VkShaders`) referenced by the `builds` table | `vibqa build` |
 | ├ `sandboxes\` | 18 GB | 284 leftover sandboxes. Every `vib_run_*` belongs to a finished run (`ok` 156, `cancelled` 29, `failed` 21, `timeout` 13) | `--keep-sandbox` |
-| ├ `mods\` | 1.9 GB | Mods for scenarios: `archives\`, `packages\` ([layout](specs/nexus_mods_spec.md)) and the older hand-made `alivewaters\`, `ocov2\`. Sandboxes link into it. | `vibqa mods` |
+| ├ `mods\` | 1.9 GB | Mods for scenarios: `archives\`, `packages\` ([layout](specs/nexus_mods_spec.md)). Sandboxes link into it. The hand-made `alivewaters\` and `ocov2\` are no longer used. | `vibqa mods` |
 | ├ `golden\` | 7.6 GB | Retail golden captures (1,096 runs) | `capture-retail` |
 | ├ `archive\`, `reports\`, `notes\`, `ai_investigations\` | 8.6 + 3.7 + 1.4 + 1.3 GB | kept evidence and reports | agents |
 | ├ `tmp_g28_*`, `play\` | < 0.2 GB real | **contain junctions into the game install** (naive sizing shows ~5 GB each) | old G-28 experiments, manual play |

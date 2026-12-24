@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -56,30 +57,74 @@ def is_premium(key: str) -> bool:
     return bool(_get(key, "/v1/users/validate.json").get("is_premium"))
 
 
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """A file on a mod's page."""
+
+    file_id: int
+    name: str
+    version: str
+    category: str  # MAIN, OPTIONAL, OLD_VERSION, ...
+    size: int
+
+
+def mod_page(key: str, game: str, mod_id: int) -> tuple[str, str]:
+    """A mod's title and version."""
+    info = _get(key, _mod_path(game, mod_id) + ".json")
+    if not isinstance(info, dict):
+        raise NexusError("Nexus Mods sent an answer without the mod's name. Try again later.")
+    return str(info.get("name") or ""), str(info.get("version") or "")
+
+
+def mod_files(key: str, game: str, mod_id: int) -> list[Listed]:
+    """Every file of a mod, old versions included."""
+    listing = _get(key, _mod_path(game, mod_id) + "/files.json")
+    rows = listing.get("files") if isinstance(listing, dict) else None
+    return [
+        Listed(
+            file_id=int(r["file_id"]),
+            name=str(r.get("file_name") or ""),
+            version=str(r.get("version") or ""),
+            category=str(r.get("category_name") or ""),
+            size=int(r.get("size_in_bytes") or (int(r.get("size_kb") or 0) + 1) * 1024),
+        )
+        for r in rows or ()
+    ]
+
+
+def _mod_path(game: str, mod_id: int) -> str:
+    return f"/v1/games/{quote(game, safe='')}/mods/{mod_id}"
+
+
 def download(key: str, pin: ModPin, file: ModFile, dest: Path, progress: Progress | None = None) -> None:
     """Save a pinned file to `dest`. The caller checks its SHA-256."""
-    files = f"/v1/games/{quote(pin.game, safe='')}/mods/{pin.mod_id}/files"
-    file_id = file.file_id or _file_id(_get(key, f"{files}.json"), file)
-    links = _get(key, f"{files}/{file_id}/download_link.json")
+    file_id = file.file_id or _file_id(mod_files(key, pin.game, pin.mod_id), file)
+    download_file(key, pin.game, pin.mod_id, file_id, dest, file.size, progress)
+
+
+def download_file(
+    key: str, game: str, mod_id: int, file_id: int, dest: Path, size: int, progress: Progress | None = None
+) -> None:
+    """Save one file of a mod to `dest`, and stop if it is larger than `size`."""
+    links = _get(key, f"{_mod_path(game, mod_id)}/files/{file_id}/download_link.json")
     for link in links if isinstance(links, list) else ():
         url = str(link.get("URI")) if isinstance(link, dict) else ""
         if not url.startswith("https://"):
             continue
         try:
-            _save(url, file, dest, progress)
+            _save(url, size, dest, progress)
             return
         except (httpx.HTTPError, httpx.InvalidURL):
             continue  # the next download server
     raise NexusError("The download from Nexus Mods failed. Try again.")
 
 
-def _file_id(listing: Any, file: ModFile) -> int:
+def _file_id(listed: list[Listed], file: ModFile) -> int:
     """The ID of a file that was pinned by hand, by its name. Its SHA-256 is checked after the download."""
-    rows = listing.get("files") if isinstance(listing, dict) else None
-    same = [r for r in rows or () if str(r.get("file_name", "")).lower() == file.name.lower()]
+    same = [f for f in listed if f.name.lower() == file.name.lower()]
     if not same:
         raise NexusError(f"Nexus Mods does not list {file.name!r} any more.")
-    return int(min(same, key=lambda r: abs(int(r.get("size_kb") or 0) - file.size // 1024))["file_id"])
+    return min(same, key=lambda f: abs(f.size - file.size)).file_id
 
 
 def _agent() -> str:
@@ -123,7 +168,7 @@ def _until(headers: httpx.Headers) -> str:
     return f"until {reset.astimezone():%H:%M}"
 
 
-def _save(url: str, file: ModFile, dest: Path, progress: Progress | None) -> None:
+def _save(url: str, size: int, dest: Path, progress: Progress | None) -> None:
     timeout = httpx.Timeout(60.0, connect=15.0)
     with (
         httpx.Client(
@@ -136,8 +181,8 @@ def _save(url: str, file: ModFile, dest: Path, progress: Progress | None) -> Non
         done = 0
         for chunk in res.iter_bytes(1 << 20):
             done += len(chunk)
-            if done > file.size:
-                raise NexusError(f"Nexus Mods sent a larger file than the pinned {file.name!r}.")
+            if done > size:
+                raise NexusError("Nexus Mods sent a larger file than expected.")
             out.write(chunk)
             if progress:
-                progress(done, file.size)
+                progress(done, size)
