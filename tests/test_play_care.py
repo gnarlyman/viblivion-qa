@@ -1694,3 +1694,21 @@ def test_a_fight_uses_the_small_heal_whatever_is_listed_or_selected():
     assert duel.fight_heal(both, magic, "000A9822") == ("00000136", "Heal Minor Wounds")
     assert duel.fight_heal(both[:1], magic, None) == ("000A9822", "Heal Major Wounds")
     assert duel.fight_heal(both[2:], magic, None) == (None, None) == duel.fight_heal(None, None, None)
+
+
+def test_an_altar_blesses_again_after_midnight():
+    # life_01_011: cured, sick again within the hour, and refused after a ride across half the country.
+    done = {"kind": "message", "text": ["Rejoice! Through faith, your afflictions are banished!"]}
+    refused = {"kind": "message", "text": ["You've already received your blessing this day."]}
+    s = SimpleNamespace(_stash={"hours": 10.0})
+    assert care.next_blessing(s) == 0 and care.next_blessing(SimpleNamespace()) == 0
+    care.note_blessing(s, {"kind": "message", "text": ["Travel to Chorrol?"]}, 9.5)
+    care.note_blessing(s, done, None)
+    assert care.next_blessing(s) == 0
+    care.note_blessing(s, done, 9.5)
+    assert care.next_blessing(s) == 15
+    s._stash["hours"] = 20.0  # half past seven in the evening, and the altar says no
+    care.note_blessing(s, refused, 19.5)
+    assert care.next_blessing(s) == 5
+    s._stash["hours"] = 24.6
+    assert care.next_blessing(s) == 0

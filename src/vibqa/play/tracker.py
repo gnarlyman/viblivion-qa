@@ -259,7 +259,7 @@ def _quests(session: Any) -> str:
 
 def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every goal as {id, goal, have, target, state, how}. `state` is open, later (with `why`) or done."""
-    from vibqa.play import market, preparation  # both lead back to this module
+    from vibqa.play import care, market, preparation  # they lead back to this module
 
     rep = readiness.report(session, obs)
     saved = leveling.current(session)  # with the gains since the last save
@@ -455,10 +455,14 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     spare = market.spare(session)
     last = preparation.only_weight(rep)
     if sick := preparation.diseases(session, obs):
+        rest = care.next_blessing(session)
         add("cure", f"Cure {' and '.join(sick)}", None, None,
             "Pray at the main altar of a town chapel: use travel with query \"Great Chapel of Stendarr\", in "
             "Chorrol, and inside with query \"Altar of the Nine\". Activate it. It gives "
-            "one blessing a day: if it refuses, wait a day and pray again.")
+            "one blessing a day: if it refuses, wait until after midnight and pray again.",
+            later=f"You prayed today. The altar blesses again after midnight, in {rest} hours. Go on with "
+                  "something else until then, or use wait_hour with until 1 if nothing else is left."
+            if rest else None)
     add("weight", "Spare carry weight", needs["weight"]["have"], readiness.SPARE_WEIGHT,
         "The last thing before Kvatch. Go to your trusted storage in the Chorrol Fighters Guild Tower, aim "
         "at it and use stash with direction deposit and no item: it stores ingredients and alchemy tools "

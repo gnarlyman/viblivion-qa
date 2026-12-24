@@ -475,6 +475,10 @@ def test_a_disease_is_cured_before_the_last_packing(monkeypatch):
     first = next(r["id"] for r in tracker.build(s, {}) if r["state"] == "open")
     assert first == "cure" and "Altar of the Nine" in rows["cure"]["how"]
     assert rows["weight"]["state"] == "later"
+    s._stash.update(hours=10.0, blessing=17.0)  # prayed at five in the afternoon, sick again since
+    cure = next(r for r in tracker.build(s, {}) if r["id"] == "cure")
+    assert cure["state"] == "later" and "in 7 hours" in cure["why"]
+    s._stash.clear()
     sick.clear()
     rows = {r["id"]: r for r in tracker.build(s, {})}
     assert "cure" not in rows and rows["weight"]["state"] == "open"

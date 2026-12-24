@@ -1020,6 +1020,7 @@ class PlaySession:
             belongings.point_to_remedies(visible.get("menu"), obs, obs.get("possessions") or {}, self.magic)
             self._note_locked_home(visible.get("menu"))
             care.annotate_altar(visible.get("menu"))
+            care.note_blessing(self, visible.get("menu"), obs.get("game_hour"))
             care.annotate_charm(visible, obs.get("possessions") or {}, self.magic, self.saved_stats)
             if self.training:
                 self.training.annotate(visible.get("menu"), self.saved_stats)

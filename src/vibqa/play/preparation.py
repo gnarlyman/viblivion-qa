@@ -559,7 +559,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     short = level.get("need") or {}
     out = []
 
-    from vibqa.play import market  # it imports this module
+    from vibqa.play import care, market  # they import this module
 
     def offer(oid: str, summary: str, action: dict[str, Any], helps: list[str], seconds: float) -> None:
         out.append({"id": oid, "summary": summary, "action": action, "helps": helps, "seconds": seconds})
@@ -577,7 +577,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
               {"type": "travel", "query": "Rasheda"}, ["gear"], 90)
     if errand := _shield_errand(session, obs, needs, belongings.gold_count(source)):
         offer("steel_shield", *errand, ["gear"], 60)
-    if sick := diseases(session, obs):
+    if (sick := diseases(session, obs)) and not care.next_blessing(session):
         where = getattr(getattr(session, "world", None), "location_label", None)
         inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
         offer("cure", f"Cure {' and '.join(sick)}: they drain you in every fight. Pray at the Altar of the "

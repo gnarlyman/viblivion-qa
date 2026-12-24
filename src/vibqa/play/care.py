@@ -98,6 +98,29 @@ def annotate_altar(menu: dict | None) -> None:
         menu["note"] = SIDE_ALTAR_NOTE
 
 
+BLESSED = ("your afflictions are banished", "already received your blessing this day")
+
+
+def note_blessing(session: Any, menu: dict | None, hour: float | None) -> None:
+    """The altar has blessed today, or says that it did. Its script (`AltaroftheNine`) compares the day of the
+    week, so it blesses again after midnight. Saved with the storage state, in hours played."""
+    state = getattr(session, "_stash", None)
+    if not menu or hour is None or not isinstance(state, dict):
+        return
+    text = " ".join(str(t) for t in menu.get("text") or ()).casefold()
+    if any(words in text for words in BLESSED):
+        state["blessing"] = float(state.get("hours") or 0.0) + 24.0 - float(hour)
+
+
+def next_blessing(session: Any) -> int:
+    """Whole hours until the altar blesses again. life_01_011 was cured, caught the next disease within the
+    hour, crossed half the country for another blessing and got "already received your blessing this day"."""
+    state = getattr(session, "_stash", None)
+    if not isinstance(state, dict):
+        return 0
+    return max(0, math.ceil(float(state.get("blessing") or 0.0) - float(state.get("hours") or 0.0)))
+
+
 PORPHYRIC_HEMOPHILIA = "0003DB3D"
 _SOURCE_KINDS = {"disease": "disease", "poison": "poison", "ability": "ability", "potion": "potion",
                  "food": "food", "spell": "spell", "power": "power", "lesser_power": "power"}
