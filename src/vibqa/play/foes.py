@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.play import esm_names as E
+from vibqa.play import protocol as P
 from vibqa.play import world as atlas
 
 KINDS = ("Marauder", "Bandit")  # marauders wear heavy armor, bandits mostly light
 _ACTORS = {b"NPC_", b"CREA", b"LVLC"}
+RUTHLESS = 50  # aggression in the master file: 100 for people from a spawn list, 5 for townspeople and guards
 _PIT = "SpikePit"  # nat_01_r spent 40 decisions falling into the one in Hrotanda Vale
 
 
@@ -74,6 +76,43 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Counter]:
         if cell not in deadly and (found := kinds(base)):
             out.setdefault(cell, Counter()).update(found)
     return out
+
+
+def enemies(master: Path) -> frozenset[str]:
+    """People who attack on sight: those the game spawns from its lists of bandits, necromancers and such."""
+    stat = master.stat()
+    return _enemies(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _enemies(master: Path, size: int, mtime_ns: int) -> frozenset[str]:
+    listed: set[int] = set()
+    fierce: set[int] = set()
+    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            for kind, fid, data in E.group_records({b"NPC_", b"LVLC"}, buf, 0, len(buf)):
+                for tag, raw in E._subrecords(data):
+                    if kind == b"LVLC" and tag == b"LVLO" and len(raw) == 12:
+                        listed.add(struct.unpack_from("<I", raw, 4)[0])
+                    elif kind == b"NPC_" and tag == b"AIDT" and raw and raw[0] >= RUTHLESS:
+                        fierce.add(fid)
+    return frozenset(P.fmt_id(fid) for fid in listed & fierce)
+
+
+def mark(session: Any, obs: dict[str, Any] | None) -> None:
+    """The game calls someone hostile only once they have noticed the player. Two characters walked into
+    Telepe, read "hostile: false" beside its two bandits, or nothing at 2,500 units, and left again."""
+    known = getattr(session, "enemies", None)
+    for row in (obs or {}).get("nearby") or () if known else ():
+        if (not row.get("dead") and not row.get("hostile") and not row.get("away")
+                and P.fmt_id(P.parse_hex_id(row.get("base"))) in known):
+            row["unaware"] = 1
+
+
+def alive(session: Any) -> list[dict[str, Any]]:
+    """The living enemies of this place, the nearest first."""
+    return [r for r in P.nearby_raw(session.cur) if r["type"] == "NPC_" and not r["dead"]
+            and (r["unaware"] or r["hostile"])]
 
 
 def nearest(world: Any, rooms: dict[int, Counter], pos: list[float], *, skip: set[int] = frozenset(),

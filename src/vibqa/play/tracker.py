@@ -166,13 +166,18 @@ def _missed(session: Any, items: Any) -> set[str]:
 
 def _site(session: Any) -> str:
     """Where to go for a fight, a shield and hammers: the nearest lair, else any cave or ruin."""
-    from vibqa.play import outings
+    from vibqa.play import foes, levers, outings
 
     if near := lair(session):
         who = " and ".join(f"{n} {k.lower()}s" for k, n in near["foes"].items())
         if near.get("here"):
-            return (f"You are in a lair ({who} to begin with). Fight them one at a time and search each "
-                    "body. When a room is empty, survey doors and go through one you have not used.")
+            text = f"You are in a lair ({who} to begin with). "
+            if left := foes.alive(session):
+                name = session.name_of(left[0]["ref"], left[0]["base"]) or "enemy"
+                text += (f"{len(left)} alive in this part. The nearest is a {name}, {left[0]['ref']}, "
+                         f"{round(left[0]['dist'])} units away: go_to that ref, then fight. ")
+            return (f"{text}{levers.told(session)}Fight them one at a time and search each body. When a "
+                    "room is empty, survey doors and go through one you have not used.")
         return (f"Bandits and marauders carry shields, armor and weapons. Nearest: {near['place']} ({who}). "
                 f"Use travel with query \"{near['survey']}\". Fight them one at a time and search each body.")
     sites = outings.query(session).get("outings") or []

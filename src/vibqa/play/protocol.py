@@ -631,6 +631,7 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "dead": e.get("dead"),
                 "hostile": e.get("hostile"),
                 "away": e.get("away"),
+                "unaware": e.get("unaware"),
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
                 "sit_sleep": e.get("sit_sleep"),
@@ -671,7 +672,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
             continue
         # The shim's `hostile` is set only once an actor is aware of the player (every far fish in S7_full_r3
         # had 0), so far out the rule is: any live creature, or a person already hostile.
-        far_ok = not r.get("dead") and (r["type"] == "CREA" or (r["type"] == "NPC_" and r.get("hostile")))
+        far_ok = not r.get("dead") and (r["type"] == "CREA" or (
+            r["type"] == "NPC_" and (r.get("hostile") or r.get("unaware"))))
         if r["dist"] > (NEARBY_HOSTILE_RADIUS if far_ok else NEARBY_RADIUS):
             continue
         name = name_of(r["ref"], r["base"])
@@ -705,6 +707,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
                 item["hostile"] = bool(r["hostile"])
             if r.get("away"):
                 item["leave_it"] = AWAY[r["away"]]
+            elif r.get("unaware"):
+                item["enemy"] = "has not noticed you"
             hp, hb = r.get("hp"), r.get("hp_base")
             if isinstance(hp, (int, float)) and isinstance(hb, (int, float)) and hb > 0:
                 item["health_pct"] = int(round(100.0 * max(0.0, min(1.0, hp / hb))))  # the enemy health bar

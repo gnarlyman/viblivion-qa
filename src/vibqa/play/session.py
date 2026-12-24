@@ -59,6 +59,7 @@ from vibqa.play import (
     hazards,
     hotkeys,
     journal,
+    levers,
     loot,
     magic,
     market,
@@ -1421,6 +1422,8 @@ class PlaySession:
                         self.holders = contents.load(esm)
                         self.bodies = bodies.load(esm)
                         self.lairs = foes.load(esm)
+                        self.enemies = foes.enemies(esm)
+                        self.levers = levers.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
@@ -1887,6 +1890,8 @@ class PlaySession:
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
+            foes.mark(self, after)  # AI-382: and who would be, had they noticed us
+            levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
             if preparation.active(getattr(self, "goal", None)):  # AI-364
                 stash.observe(self, before, after, action)
@@ -2877,6 +2882,7 @@ class PlaySession:
         for row in [visible.get("target"), *(visible.get("nearby") or ())]:
             if not isinstance(row, dict) or row.get("type") != "ACTI" or row.get("signpost"):
                 continue
+            row.update(levers.row_note(self, P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""))
             name = str(row.get("name") or "")
             if vision.is_road_sign(world, name):
                 row.update(name=f"Road sign: {name}", signpost=True,

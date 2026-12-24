@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import hazards, reach
+from vibqa.play import hazards, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -197,6 +197,17 @@ class _Trip:
             self.fresh = self.session.cur.get("world_frame", since)
             self.gained += self.fresh - since
 
+    def work(self, gate: Any) -> dict[str, Any]:
+        """Go to the lever of this gate and use it."""
+        self.busy, began = True, self.session.cur.get("world_frame")
+        try:
+            out = levers.pull(self.session, gate)
+        finally:
+            self.busy = False
+        self.stood(began)
+        self.another_way()
+        return out
+
     def step_aside(self) -> dict[str, Any]:
         from vibqa.play import wayside
 
@@ -332,7 +343,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             or getattr(session, "_walk_under_fire", False) or coming(session, session.cur, walking=True)):
         return leg()
     session._trip = trip = _Trip(session, where, goal)
-    parts, passed, gates, stops = [], trip.passed, [], 0
+    parts, passed, gates, stops, worked = [], trip.passed, [], 0, set()
     way, seen = leg, None  # what she walks now, and where a target went out of sight
     # The walkers' own timer rests: `heed` tells when she gets nowhere.
     budget, session.walk_frames = getattr(session, "walk_frames", None), LONGEST
@@ -342,8 +353,14 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         gates.extend(out.get("gates") or ())
         return out
 
+    def shut(out: dict[str, Any] | None) -> Any:
+        """The gate across the way that a lever opens: it ended this walk, or she knows it from before."""
+        goal = where()
+        gate = levers.known_shut(session, goal) if out is None else levers.met(session, out, goal)
+        return gate if gate and gate.ref not in worked else None
+
     try:
-        out = walk(leg)
+        out = {} if (gate := shut(None)) else walk(leg)
         while sum(int(x.get("frames") or 0) for x in parts) < LONGEST:
             if out.get("outcome") == BESIDE:
                 stops += 1
@@ -357,6 +374,14 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 if got.get("outcome") in ENDS and not trip.goes_on(got):
                     out = {k: v for k, v in got.items() if k in ("outcome", "hazard", "hint")}
                     break
+            elif gate := gate or shut(out):
+                worked.add(gate.ref)
+                got = walk(lambda at=gate: trip.work(at))
+                if got["outcome"] != levers.OVER:
+                    out = got
+                    break
+                passed.append(f"{got['used']} opened {gate.name}")
+                gate = None
             elif out.get("outcome") == "lost" and out.get("last_seen") and go and seen is None:
                 seen = out["last_seen"]
                 way, trip.where = (lambda at=seen: go(at)), (lambda at=seen: where() or at)
