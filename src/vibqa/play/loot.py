@@ -100,7 +100,7 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
     if not stats and not row.get("category"):
         return None  # a tab or button
     weight, value = _num(stats.get("weight")), _num(stats.get("value"))
-    if name == "Repair Hammer" and pack.hammers >= HAMMERS_ENOUGH:
+    if name == "Repair Hammer" and (pack.hammers >= HAMMERS_ENOUGH or pack.room < belongings.A_THING):
         return None
     if _SUPPLY.search(name):
         return "supply"
@@ -457,6 +457,8 @@ SIGN_LATE = 24
 def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """A supply or better gear lying about. Its price is not shown, so nothing is picked up to sell."""
     if row["type"] == "BOOK":
+        if books.for_quest(session, row["base"]) and not someone_elses(session, row["ref"]):
+            return True  # read or not: somebody will ask for it (AI-452)
         # The Mysterium Xarxes lies on an altar with a cult around it. Taking that is no part of a search.
         book = books.worth(session, row["base"])
         return bool(book) and (not book.on_taking or (

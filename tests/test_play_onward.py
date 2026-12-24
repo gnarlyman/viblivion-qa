@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import curiosity, dialogue_gates, onward, talk
+from vibqa.play import curiosity, dialogue_gates, onward, talk, v3
 
 HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
 GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
@@ -694,6 +694,39 @@ def test_the_place_is_meant_and_not_one_of_its_doors():
             "getting_there": {"type": "DOOR", "ref": GATE, "name": "Oak Door"}}
     assert onward._found([*doors, room], {"query": guild}) == 3
     assert onward._found(doors, {"query": guild}) is None
+
+
+def test_a_town_is_meant_and_not_what_bears_its_name():
+    """onward_try_038 asked for Kvatch, and was sent into a tent to a shield called Kvatch Shield (AI-453)."""
+    way = {"type": "DOOR", "ref": DOOR, "name": "Oak Door"}
+    gate = {"name": "Gate to Kvatch", "type": "DOOR", "cell": STREET, "can_approach": True}
+    shield = {**gate, "name": "Kvatch Shield", "type": "ARMO", "cell": SHOP, "getting_there": way}
+    sign = {**gate, "name": "Road sign: Kvatch", "type": "ACTI", "ref": "00000C02", "signpost": True}
+    want = {"query": "Kvatch"}
+    assert onward._found([shield, {**gate, "getting_there": way}, sign, gate], want) == 1
+    assert onward._found([sign], want) is None and onward._found([shield], want) == 0
+    assert onward._found([gate, gate], want, there=True) is None  # she is in it
+    halls = [{**gate, "name": "Door to Fighters Guild"}] * 2  # every town has one
+    assert onward._found(halls, {"query": "Fighters Guild"}) is None
+
+
+@pytest.mark.parametrize("foot", [{}, {"on_foot": True}])
+def test_a_way_to_be_walked_is_walked(foot):
+    """The ambush of the Anvil Recommendation waits on the Gold Road, and the map went past it (AI-453)."""
+    s = player([smith(via=GATE)])
+    assert onward.asked(s, {"type": "travel", "query": "Rasheda", **foot}, s.cur)["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0, **foot}
+    action = {"type": "travel", "query": "Rasheda", **foot}
+    assert v3.validate_reply_v3({"action": action, "why": "w"}, clean=True)["action"] == action
+    action = {"type": "travel", "option": 0, "on_foot": bool(foot)}
+    assert v3.validate_reply_v3({"action": action, "why": "w"}, clean=True, n_results=1)["action"] == {
+        "type": "travel", "option": 0, **foot}
+
+
+def test_the_model_can_send_every_field_there_is():
+    """`wait_hour` took an hour, and no model was able to send one: it was missing from the schema."""
+    fields = v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]
+    assert {k for kind in v3.ACTION_TYPES_CLEAN for k in v3.action_keys(kind, clean=True)} <= set(fields)
 
 
 def test_a_second_place_of_that_name_without_a_way_is_not_meant():

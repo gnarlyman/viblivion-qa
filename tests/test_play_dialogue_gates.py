@@ -219,12 +219,15 @@ def test_what_an_accusation_costs_depends_on_the_person_and_the_quest(tmp_path):
     assert gates.cost("Orgnolf Hairy-Legs", said, {quest: 60}) == (30, True)
     assert gates.cost("Orgnolf Hairy-Legs", said, {quest: 40}) == (10, False)
 
-    def gate(score, *more):
+    def gate(score, *more, quest_at=60):
         rows = [dict(label=said), dict(label="No, I'm not accusing you."), *more]
         menu = dict(kind="dialogue", text=["Chanel"], options=rows)
-        dialogue_gates.annotate(menu, gates, {"chanel": score}, {quest: 60})
-        assert "lowers_disposition" not in rows[0]
+        dialogue_gates.annotate(menu, gates, {"chanel": score}, {quest: quest_at})
+        assert ("lowers_disposition" in rows[0]) is (quest_at < 60)
         return rows[0]["disposition_gate"]
 
     assert "choose Persuasion" in gate(55)["hint"] and "now" in gate(72)["hint"]
     assert "hint" not in gate(55, dict(label="Goodbye"))
+    # Nobody had shown onward_try_038 what she thinks of it. Below 70 she says that she does not trust it yet.
+    assert "costs nothing" in gate(None)["hint"] and "met" not in gate(None)
+    assert "costs nothing" not in gate(None, quest_at=40)["hint"]  # and before that it costs 20

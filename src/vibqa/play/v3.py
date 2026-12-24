@@ -114,7 +114,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "follow": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
-    "travel": {"type": True, "option": False, "query": False},
+    "travel": {"type": True, "option": False, "query": False, "on_foot": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
@@ -429,15 +429,18 @@ def validate_reply_v3(
                 raise P.ActionError("survey requires 1 to 90 characters")
             out["query"] = query.strip()
         elif typ == "travel":
+            if "on_foot" in action and type(action["on_foot"]) is not bool:
+                raise P.ActionError("travel on_foot must be true or false")
+            foot = {"on_foot": True} if action.get("on_foot") else {}
             if clean and (query := action.get("query")) and "option" not in action:
                 if not isinstance(query, str) or not query.strip() or len(query) > 90:
                     raise P.ActionError("travel by name takes a query of 1 to 90 characters")
-                return {"action": {"type": typ, "query": query.strip()}, "why": why, "note": note}
+                return {"action": {"type": typ, "query": query.strip(), **foot}, "why": why, "note": note}
             if "query" in action or "option" not in action:
                 raise P.ActionError("travel takes either the option of a survey result or a query")
             if n_results == 0:
                 raise P.ActionError("No current route. Use survey with a query before travel.")
-            out["option"] = _index(action["option"], n_results, "option", "survey")
+            out.update(option=_index(action["option"], n_results, "option", "survey"), **foot)
     elif typ == "evade":
         if menu_kind:
             raise P.ActionError("evade requires game mode")
@@ -581,6 +584,8 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
         }
         act["heal"] = {"type": "boolean"}
+        act["on_foot"] = {"type": "boolean"}
+        act["until"] = {"type": "integer", "minimum": 0, "maximum": 23}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
         act["slot"] = {"type": "integer", "minimum": 1, "maximum": 8}

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import books, leveling, loot, protocol, skills, v3
+from vibqa.play import belongings, books, leveling, loot, onward, protocol, skills, v3
 
 ARMORER, HERETICS, XARXES, PLAIN = "000243D9", "00026B1D", "00005599", "00000777"
 SHELF = {
@@ -150,6 +150,47 @@ def test_a_late_sign_of_theft_is_waited_for(monkeypatch, owner, press):
     s.step = step
     assert loot.loot(s, "000000A1")["outcome"] == "done"
     assert press in log and ("loot_look" in log) is owner
+
+
+def test_a_book_a_quest_is_after_comes_along_read_or_not(monkeypatch):
+    """shara_after_054 left the journal in the murderer's room twice, and had no proof (AI-452)."""
+    s, log = _room(monkeypatch, PLAIN, owned=False)
+    assert loot.places(s) == []
+    s.quest_items = {PLAIN, XARXES}
+    books.note(s, PLAIN)
+    assert [r["base"] for r in loot.places(s)] == [PLAIN] and not books.for_quest(s, XARXES)
+    assert loot.loot(s)["took"] == {"Book": 1} and "Take" in log
+    s, log = _room(monkeypatch, PLAIN, owned=False)
+    s.quest_items = {PLAIN}
+    monkeypatch.setattr(loot, "someone_elses", lambda session, ref: True)
+    assert loot.places(s) == []
+
+
+def test_a_notice_before_the_pages_does_not_forbid_taking_the_book():
+    raw = dict(target=dict(ref="0x000000A1", base=f"0x{PLAIN}", form_type=21), crime_warning=False)
+    look = dict(target=dict(ref="000000A1", type="BOOK", crime_warning=False))
+    opened = dict(action=dict(type="activate"), before=raw, model_obs=look)
+    clicked = dict(action=dict(type="menu_select", option=0), before={}, model_obs={})
+    s = SimpleNamespace(quest_items={PLAIN}, books={})
+
+    def shown(kind, may, decision):
+        view = dict(menu=dict(kind=kind, options=[dict(i=0, label="Take"), dict(i=1, label="Exit")]))
+        may = belongings.book_permission(view, may, decision)
+        belongings.quest_book(s, view, decision)
+        return may, view["menu"]
+
+    may, menu = shown("generic", False, opened)
+    assert may and "read_in_place" not in menu and "for_a_quest" not in menu
+    may, menu = shown("book", may, clicked)
+    assert may and "read_in_place" not in menu
+    taken = {"type": "menu_select", "option": 0}
+    assert onward._take_along({"menu": menu})["action"] == taken
+    s.quest_items = set()
+    assert onward._take_along({"menu": shown("book", may, clicked)[1]}) is None
+    raw["crime_warning"] = look["target"]["crime_warning"] = True
+    s.quest_items = {PLAIN}
+    may, menu = shown("book", shown("generic", False, opened)[0], clicked)
+    assert not may and menu["read_in_place"] and onward._take_along({"menu": menu}) is None
 
 
 def test_the_press_that_opens_a_book_leaves_it_open():

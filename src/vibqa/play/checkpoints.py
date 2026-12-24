@@ -413,6 +413,21 @@ def remember_completions(titles: list[str], obs: dict[str, Any]) -> None:
             titles.append(title)
 
 
+def code_id() -> str | None:
+    """The copy of the code a career plays with (career.snapshot), or None for the working tree."""
+    home = Path(__file__).resolve().parents[3]
+    return home.name if home.parent.name == "code" else None
+
+
+def _same_code(session: Path) -> bool:
+    """Whether this session was played with the code of this one."""
+    try:
+        manifest = json.loads((session / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    return manifest.get("code") == code_id()
+
+
 def _checkpoint_turns(
     path: Path,
     checkpoints: list[int],
@@ -426,6 +441,9 @@ def _checkpoint_turns(
     pending: dict[int, dict[str, Any]] = {}
     expected = seq = boundary = matched = 0
     assisted = False
+    # Four walks to a journal had failed before the walk was mended. shara_after_054 saw the four, and tried
+    # everything else for ten decisions (AI-455).
+    walks = visits is None or _same_code(path.parent)
     try:
         with path.open("rb") as fh:
             for line in fh:
@@ -459,7 +477,7 @@ def _checkpoint_turns(
                         seq, turn_assisted = _verify_turn(current, seq)
                     assisted |= turn_assisted
                     if visits is not None and current.get("model_turn") is not None:
-                        visits.remember_visit(current, source_session=path.parent.name)
+                        visits.remember_visit(current, source_session=path.parent.name, walks=walks)
                     if (
                         completed is not None and current.get("seq") is not None
                         and current.get("phase") != "checkpoint"

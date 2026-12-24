@@ -1188,6 +1188,14 @@ def _lets_by(session: Any, door: str, pos: list[float] | None) -> bool:
         nav_for(session, obs), obs["pos"], pos, row["pos"], [])
 
 
+def _too_heavy(obs: dict[str, Any]) -> str | None:
+    """What to do when she cannot walk for the weight she carries. Then nothing is in the way: for 30 turns
+    life_01_035 was refused the walk as a blocked one (AI-451)."""
+    from vibqa.play.care import encumbrance  # it imports this module
+
+    return (encumbrance(obs) or {}).get("alert")
+
+
 SHEATHE_CLEAR = 1500.0  # no living hostile this close before the weapon is put away
 SHEATHE_PEOPLE = 1500.0  # a living friendly person this close makes the spot a peaceful, populated one
 
@@ -1389,6 +1397,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         last = extra.pop("_obs", None) or obs
         ent = _find(last, ref)
+        if outcome == "stuck" and (alert := _too_heavy(last)):
+            outcome, extra = "over_encumbered", {"hint": alert}
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         who = {r["ref"]: r["pos"] for r in P.nearby_raw(last) if r["type"] == "NPC_" and not r["dead"]
                and not r["hostile"] and r["ref"] != ref and r["dist"] <= IN_THE_WAY
@@ -2767,6 +2777,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p[:3])
         )
         d = round(_dist_xy(p, goal)) if valid else None
+        if outcome == "stuck" and (alert := _too_heavy(obs)):
+            outcome, extra = "over_encumbered", {"hint": alert}
         if outcome == "timeout" and valid and initial_length and replans == 1 and wps:
             extra["route_progress"] = dict(start=initial_length, remaining=route_length(p, wps, goal))
         return {

@@ -72,6 +72,7 @@ class World:
         self.goal = self.failed_walk = None
         self.body = dict(in_water=0, swimming=0, underwater=0, weapon_out=0)
         self.each = lambda world: None  # called after every frame
+        self.load = {}  # carry_weight and carry_capacity
         self.cur = self.obs(0)
 
     def solid(self):
@@ -107,7 +108,8 @@ class World:
             mode=1, fade_lock=0, cell_id="0x1", cflags=int(self.interior), pos=list(self.pos), hp=self.hp,
             rot=[self.pitch, self.yaw % (2 * math.pi)], world_frame=self.frame, frames_run=frames,
             stop_reason="completed", nearby=nearby, nearby_ok=True, body=dict(self.body), hud_since=[],
-            possessions={"max_hp": 200.0, "items": [], "items_complete": True}, delivered={"key_down": 1},
+            possessions={"max_hp": 200.0, "items": [], "items_complete": True, **self.load},
+            delivered={"key_down": 1},
             hud=["Very Hard"] if locked else [],
             target=dict(ref="0x" + hit[1], form_type=hit[2]) if hit else None)
         reach.observe(self, obs)

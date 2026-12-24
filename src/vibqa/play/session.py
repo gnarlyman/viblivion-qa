@@ -1035,6 +1035,7 @@ class PlaySession:
             self.may_take_book = belongings.book_permission(
                 visible, getattr(self, "may_take_book", False), decision_turn
             )
+            belongings.quest_book(self, visible, decision_turn)
             belongings.annotate_unarmed(visible, obs.get("possessions") or {}, self.name_of)
             belongings.show_trade(visible.get("menu"), self.pending_trade, obs)
             commerce.annotate_sale(
@@ -5207,6 +5208,8 @@ class PlaySession:
         }
         # The static part, once, before admission (the WebUI shows the label while a session waits). What is
         # learnt later (symbols, admission, launches, first obs, pre-rolls) lands in result.json "run".
+        if code := checkpoints.code_id():
+            self.manifest["code"] = code
         if self.clean_origin:
             self.manifest["origin_assisted"] = self.clean_origin["assisted"]
         if self.new_game:

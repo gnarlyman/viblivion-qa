@@ -25,7 +25,19 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import dialogue_gates, gather, leveling, loot, skills, talk, trip, vision, whereabouts
+from vibqa.play import (
+    belongings,
+    dialogue_gates,
+    free_gear,
+    gather,
+    leveling,
+    loot,
+    skills,
+    talk,
+    trip,
+    vision,
+    whereabouts,
+)
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -36,7 +48,7 @@ WEAK = 0.5  # of her health or magicka: resting first is her choice
 CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
-NOTICES = ("message", "generic")
+NOTICES = belongings.NOTICES
 OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
 BED = "like to rest"  # "How long would you like to rest?"
@@ -44,6 +56,7 @@ FREE_ROUND = "a free round:"  # of persuasion, which costs nothing
 PAID, HELD = "a bribe:", "held back until she is liked better:"
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
+TOWNS = {*(c.casefold() for c in free_gear.CITIES), "kvatch"}
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
 PEOPLE = ("NPC_", "SPAWN")
 PLACES = ("CELL", "PLACE")
@@ -57,6 +70,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
+    foot = {"on_foot": True} if action.get("on_foot") else {}
     if action["type"] == "follow":
         session.__dict__.setdefault("_led_by", set()).add(action.get("ref"))
     if action["type"] == "travel" and "query" in action:
@@ -89,7 +103,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         following = "gather"
     if door or to or action["type"] == "gather" or action["type"] == "go_to" and action.get("ref"):
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
-                           "asked": action, "floors": [],
+                           "asked": action, "floors": [], "foot": foot,
                            "whom": whom and whom["ref"], "ask": following == "ask",
                            "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
@@ -122,7 +136,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
-               or _goodbye(session, seen)
+               or _goodbye(session, seen) or _take_along(seen)
                or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
@@ -204,6 +218,15 @@ def _rest(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             or leveling.plan(leveling.current(session)).get("state") != "waiting"):
         return None
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": "the level is earned: sleep"}
+
+
+def _take_along(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The open book is one a quest is after, and nobody owns it."""
+    menu = seen.get("menu") or {}
+    row = next((r for r in menu.get("options") or () if r.get("label") == "Take"), None)
+    if not menu.get("for_a_quest") or not row or seen.get("stalled"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": "a quest is after this book: taken"}
 
 
 def _hear_out(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -414,7 +437,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None  # she asked for a place and is in it
         plan["cells"].append(cell)
         return _look(plan)
-    i = _found(session.survey, plan["to"], cell)
+    i = _found(session.survey, plan["to"], cell, _is_in(session, plan["to"]["query"]))
     if i is None:
         return None
     hit = session.survey[i]
@@ -425,7 +448,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if _leads_back(session, plan) or _door(session, hit) in plan["floors"]:
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
-    return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+    return {"action": {"type": "travel", "option": i, **plan["foot"]},
+            "why": f"on to {hit.get('name') or 'it'}"}
 
 
 def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
@@ -488,12 +512,23 @@ def _look(plan: dict[str, Any]) -> dict[str, Any]:
     return {"action": {"type": "survey", "query": query}, "why": f"looking for {query} from here"}
 
 
-def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> int | None:
+def _is_in(session: Any, name: str) -> bool:
+    """Whether she is in the town of this name."""
+    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+    if not hasattr(world, "region") or not cell:
+        return False
+    return name.casefold().strip() in world.region(cell).casefold()
+
+
+def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
+           there: bool = False) -> int | None:
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
     of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one. The
     only one here is meant, not those elsewhere: onward_try_007 asked for the altar of the chapel it stood in,
     and there are seven more in other towns. And its Great Chapel of Stendarr is the Chapel of Stendarr.
-    Of several with exactly that name the person or the room is meant, not one of the doors to it."""
+    Of several with exactly that name the person or the room is meant, not one of the doors to it. A town has
+    no such name of its own, and any gate to it will do: onward_try_038 asked for Kvatch and was sent into a
+    tent, to a shield called Kvatch Shield (AI-453). `there`: she is in it already."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
@@ -506,7 +541,11 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
         # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
         fits = [i for i in fits if not hits[i].get("no_route")] or fits
         # "Jauffre" is the person, not Jauffre's Chest.
-        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
+        fits = [i for i in fits if not hits[i].get("signpost")]
+        town = not there and want.split(",")[0] in TOWNS  # "Imperial City, Market District" is one too
+        gates = [] if not town else [i for i in fits if hits[i].get("type") == "DOOR" and str(
+            hits[i].get("name")).casefold().endswith(f" to {want}")][:1]
+        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or gates or fits or [
             i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]
         for kinds in (PEOPLE, *((p,) for p in PLACES)):
             named = [i for i in fits if hits[i].get("type") in kinds

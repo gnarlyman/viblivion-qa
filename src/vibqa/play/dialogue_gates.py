@@ -322,8 +322,14 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
                         "now. Hearing it from someone else is not this person's answer."
                     )
             if not gate.get("met") and not any(o.get("label") == "Goodbye" for o in menu["options"]):
-                gate["hint"] = (f"Below {needs} they hold back. If you are not sure of it, give another "
-                                "answer for now, choose Persuasion, whose rounds are free, and ask again.")
+                # onward_try_038 had all the evidence against Chanel and backed out twice, because nobody had
+                # shown it what she thinks of it. She liked it well enough (AI-450).
+                free = type(last) is not int and not gates.cost(speaker, label, stages, needs - 1)
+                gate["hint"] = (
+                    f"What they think of you is not known. Choose it now if you mean it: below {needs} they "
+                    "only hold back, and that costs nothing. Then choose Persuasion and ask again." if free
+                    else f"Below {needs} they hold back. If you are not sure of it, give another "
+                         "answer for now, choose Persuasion, whose rounds are free, and ask again.")
             option["disposition_gate"] = gate
         if cost := gates.cost(speaker, label, stages, last):
             loss, stage = cost

@@ -84,6 +84,17 @@ def test_rocks_in_open_country_do_not_use_up_her_remedies(walker):
 
 
 @BOTH
+def test_too_much_to_carry_is_not_a_blocked_way(walker):
+    """life_01_035 picked herbs until it could not move, and was refused the walk as blocked (AI-451)."""
+    world = World(walls=[((-3000, 900), (3000, 900))], refs=[_row(CHEST, (0, 1200))],
+                  grid=network(_line((0, 0), (0, 1200), 4)))
+    world.load = {"carry_weight": 260.05, "carry_capacity": 260.0}
+    out = _go(world, walker, (0, 1200))
+    assert out["outcome"] == "over_encumbered" and "over-encumbered by" in out["hint"], out
+    assert not world.stuck_targets and not getattr(world, "failed_walk", None)
+
+
+@BOTH
 def test_a_locked_door_far_back_is_not_why_she_is_stuck(walker):
     # A street turns before a locked house and ends 6,000 units on at a fence. There she tries each remedy,
     # the jump too. Her own steps to the side used to give them back, and she went to and fro for two minutes.

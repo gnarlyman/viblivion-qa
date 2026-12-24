@@ -109,6 +109,12 @@ def worth(session: Any, base: str | None) -> Book | None:
     return book if book and base not in read(session) and fits(session, book) else None
 
 
+def for_quest(session: Any, base: str | None) -> bool:
+    """A quest is after this very book, and taking it sets nothing off."""
+    book = (getattr(session, "books", None) or {}).get(base)
+    return base in (getattr(session, "quest_items", None) or ()) and not (book and book.on_taking)
+
+
 def called(session: Any, name: str) -> Book | None:
     """The same from the name in a list. Copies of one book share it, and each copy counts once."""
     done = read(session)
