@@ -366,6 +366,9 @@ LEVEL_AFTER_MISS = 30.0  # a missed aim steeper than this is levelled before con
 
 LOW_FIXTURE_REACH = PICK_DIST - 8.0  # eye-to-center distance to stop at for a low activator
 LOW_FIXTURE_MIN = 45.0  # never ask to stand closer than this (a fixture's own body is in the way)
+OTHER_SIDE = 260.0  # a walkable point this near a thing may show it from another side
+OTHER_ANGLE = 0.7  # cosine: at least 45 degrees round it
+OTHER_WAY = 1500.0  # and no longer way than this for one more look
 
 
 def low_fixture_reach(obs: dict, ent: dict) -> float:
@@ -653,6 +656,28 @@ def _offset_approach(grid, pos, ent, avoid, *, occluded=False):
         # Keep the final corner until we are alongside the fixture. A full waypoint arrival radius
         # here can cut back across the very obstruction this detour is intended to bypass.
         return [*path, [goal[0], goal[1], floor[2]]]
+    return []
+
+
+def _other_side(grid, pos, ent, avoid):
+    """A way to look at a thing from elsewhere, when a post, a shelf or a counter is before it here.
+
+    life_01_011 stood behind a beam with a sack within arm's reach. In 60 sessions `loot` searched 263 things
+    and left 86 as out of reach."""
+    goal = ent["pos"]
+    if ent["type"] != "CONT" and ent["type"] not in P.ITEM_TYPES or not hasattr(grid, "near"):
+        return []
+    here = (pos[0] - goal[0], pos[1] - goal[1])
+    for d, i in sorted(grid.near(*goal[:2], OTHER_SIDE)):
+        spot = list(grid.pts[i])
+        there = (spot[0] - goal[0], spot[1] - goal[1])
+        if d < WAYPOINT_ARRIVE / 4 or not -60 <= goal[2] - spot[2] <= PICK_DIST:
+            continue
+        if here[0] * there[0] + here[1] * there[1] > OTHER_ANGLE * math.hypot(*here) * d:
+            continue  # the same side
+        path = _route(grid, pos, spot, avoid, off_factor=OFF_GRID_LAND)
+        if path and path[-1] == spot and route_length(pos, path, spot) <= OTHER_WAY:
+            return path
     return []
 
 
@@ -993,6 +1018,8 @@ def sheathe_if_peaceful(session: Any, *, ref: str | None = None) -> dict[str, An
 
 
 IN_THE_WAY = 130.0  # a person this near as we get stuck is likely what stopped us
+GET_UP_TRIES, GET_UP_WAITS = 3, 6
+PASSIVE_TARGETS = (28, 30, 32)  # scenery and furniture: the use key passes them by, or gets her up
 
 
 def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
@@ -1097,13 +1124,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if failure.get("who") else
             "Change position or interact with the obstacle before trying the same target.",
         }
-    # Bruma, nat_01_zd m48. Rejoining the street left the load door inside the
-    # direct-walk radius. Try its mapped approach once after a short straight walk failed.
-    retry_door = bool(
-        recent_miss and failure.get("direct") and not start_interior and approach
-        and initial.get("type") == "DOOR" and initial["dist"] <= OUTDOOR_ROUTE_MIN
-        and is_load_door(session, ref)
-    )
+    walled = False  # the straight walk outdoors met a wall: from here on the paths lead there
     diving = False
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
@@ -1144,7 +1165,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         # A door pivot can be on another storey. Try the nearby landing directly before
         # committing to a long detour. If obstructed the normal replan can still take it.
         if (
-            approach and not door_anchor and not bypassing and replans == 1
+            approach and not door_anchor and not bypassing and replans == 1 and not walled
             and abs(o["pos"][2] - goal[2]) <= ARRIVE_DIST
         ):
             distance = _dist_xy(o["pos"], goal)
@@ -1166,7 +1187,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if outcome == "stuck" and ent and getattr(session, "new_game", False):
             session.failed_walk = dict(
                 ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
-                direct=not replans and not recent_miss, **({"who": who} if who else {}),
+                **({"who": who} if who else {}),
             )
         if who:
             out["hint"] = "Someone stands in the way. Give them a moment: wait 3000 ms, then try again."
@@ -1403,7 +1424,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         landing = (door_anchor or approach) if ent["type"] == "DOOR" else None
         if ent["type"] in P.ITEM_TYPES:
             landing = approach or ent["pos"]
-        if ent["type"] in ("NPC_", "CREA"):
+        if ent["type"] in ("NPC_", "CREA") or (
+                ent["type"] in ("CONT", "ACTI") and ent["pos"][2] < obs["pos"][2]):
+            # No chest was ever opened from more than 25 above it. life_01_011 aimed at a sack 179 below her.
             landing = ent["pos"]
         other_floor = (
             start_interior and getattr(session, "new_game", False)
@@ -1417,7 +1440,20 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             (at_anchor and d <= PICK_DIST)
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
-            return _aim(session, ref, obs, steps, frames, done)
+            result = _aim(session, ref, obs, steps, frames, done)
+            if (
+                result["outcome"] != "arrived_no_target" or tried_offset or not start_interior
+                or not getattr(session, "new_game", False) or approach
+                or not (side := _other_side(grid, session.cur["pos"], ent, avoid))
+            ):
+                return result
+            tried_offset = offset_path = True
+            obs = session.cur
+            frames, steps = result["frames"], result["steps"]
+            wps, seg_from, planned_for = side, list(obs["pos"]), list(ent["pos"])
+            replans += 1
+            hist.clear()
+            continue
         aim = door_anchor or ent["pos"]
         if (
             ent["type"] == "DOOR" and approach and not door_anchor and not approach_cleared
@@ -1438,21 +1474,17 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         # The last corner can lie inside the radius at which we would start a direct walk.
         # Finish the existing approach to fixed scenery. Never chase a moving actor's old route.
         on_path = bool(wps) and (rejoined or ent["type"] not in ("NPC_", "CREA"))
-        if retry_door and replans and planned_for is None:
-            on_path = False  # The new leg also hit an obstacle. Do not keep planning the same short detour.
         routed = (
             grid is not None
             and obs.get("pos")
             and (start_interior or (
-                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or (retry_door and not replans))
+                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or walled)
                 and _can_walk_path(obs)
             ))
         )
         if routed:
             goal = door_anchor or (approach if not approach_cleared else None) or ent["pos"]
             if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
-                if retry_door:
-                    failure["direct"] = False
                 if not plan(obs, goal):
                     if start_interior and (chain := floorroute.for_target(session, obs, ent)):
                         return done("wrong_floor", **chain)
@@ -1534,11 +1566,21 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if blocked:
             trip.another_way(session)
             if (
+                not routed and not walled and not start_interior and grid is not None
+                and getattr(session, "new_game", False) and _can_walk_path(obs)
+            ):
+                # shara_after_009 picked a plant 330 from Luther Broad's door and walked at the wall beside it
+                # until the ladder ran out, twice. The street led round it in four corners.
+                walled, planned_for = True, None
+                hist.clear()
+                continue
+            if (
                 routed and start_interior and not tried_offset and not wps and not approach
                 and getattr(session, "new_game", False)
             ):
                 tried_offset = True
-                if offset := _offset_approach(grid, obs["pos"], ent, avoid):
+                if offset := (_offset_approach(grid, obs["pos"], ent, avoid)
+                              or _other_side(grid, obs["pos"], ent, avoid)):
                     offset_path = True
                     wps, seg_from, planned_for = offset, list(obs["pos"]), list(ent["pos"])
                     replans += 1
@@ -1675,6 +1717,34 @@ LMB = 0  # turn-file button index of the left mouse button (shim ScriptBtnToSdlB
 def _body(obs: dict[str, Any]) -> dict[str, Any]:
     b = obs.get("body")
     return b if isinstance(b, dict) else {}
+
+
+def seated(obs: dict[str, Any]) -> bool:
+    return _body(obs).get("sit") == P.SIT_SLEEP_SITTING
+
+
+def get_up(session: Any) -> dict[str, Any]:
+    """Leave the chair. The use key does it while the crosshair is on nothing it would use instead
+    (PlayerCharacter::ProcessControls), and no walking key does: shara_after_009 sat down beside Baurus as he
+    asked, and then walked on the spot for six decisions."""
+    steps = frames = 0
+    for _ in range(GET_UP_TRIES):
+        obs = session.cur
+        if obs.get("mode") != 1 or not seated(obs):
+            break
+        if (obs.get("target") or {}).get("form_type") not in (None, *PASSIVE_TARGETS):
+            obs = session.step(P.compile_action(
+                {"type": "look", "yaw_deg": 0.0, "stop_on_target": False,
+                 "pitch_deg": max(-60.0, -60.0 - (P.pitch_deg_of(obs) or 0.0))}, session.seq), "look_away")
+            steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+        obs = session.step(P.compile_action({"type": "activate"}, session.seq), "get_up")
+        steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+        for _ in range(GET_UP_WAITS):  # she stands once the state is back at 0
+            if seated(obs) or not _body(obs).get("sit") or obs.get("mode") != 1:
+                break
+            obs = session.step(P.compile_action({"type": "wait", "ms": 500}, session.seq), "get_up_wait")
+            steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+    return {"steps": steps, "frames": frames, "up": not seated(session.cur)}
 
 
 def swimming(obs: dict[str, Any]) -> bool:

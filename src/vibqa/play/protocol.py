@@ -140,6 +140,47 @@ def _pitch(obj: dict[str, Any]) -> float:
     return max(-60.0, min(60.0, v))
 
 
+# Names that say the direction. Of the looks whose reason named one, half went the wrong way: "aim lower" was
+# sent as a negative pitch_deg, which looks up (life_01_011 before a sack, shara_after_009 before a stool).
+TURNS = {"right_deg": ("yaw_deg", 1), "left_deg": ("yaw_deg", -1),
+         "down_deg": ("pitch_deg", 1), "up_deg": ("pitch_deg", -1)}
+
+
+def plain_turn(action: dict[str, Any]) -> dict[str, Any]:
+    """A look given as right_deg, left_deg, down_deg and up_deg, as the angles the input is made from."""
+    if not TURNS.keys() & action.keys():
+        return action
+    out = {k: v for k, v in action.items() if k not in TURNS}
+    for name, (angle, sign) in TURNS.items():
+        if name in action:
+            if angle in out:
+                raise ActionError(f"action has two turns the same way round: send one of {sorted(TURNS)}")
+            out[angle] = sign * _num(action, name, -180, 180)
+    return out
+
+
+# As the model reads it back.
+_TOLD = {"pitch_deg": "looking_down_deg",
+         "asked_pitch_deg": "asked_down_deg", "got_pitch_deg": "got_down_deg",
+         "asked_yaw_deg": "asked_right_deg", "got_yaw_deg": "got_right_deg"}
+
+
+def told(row: Any) -> Any:
+    """An observation, its `last` or a past action in the words of `plain_turn`. And a step that ran to its
+    end is `step_done`: shara_after_008 read "completed" as the goal and claimed it five times in a row."""
+    if not isinstance(row, dict):
+        return row
+    out = {_TOLD.get(k, k): v for k, v in row.items()}
+    if out.get("stop_reason") == "completed":
+        out["stop_reason"] = "step_done"
+    if row.get("type") in ("look", "inspect"):
+        out = {{"yaw_deg": "right_deg", "pitch_deg": "down_deg"}.get(k, k): v for k, v in row.items()}
+    for k in ("last", "action"):
+        if isinstance(out.get(k), dict):
+            out[k] = told(out[k])
+    return out
+
+
 def _words(text: str) -> int:
     return len(str(text).split())
 

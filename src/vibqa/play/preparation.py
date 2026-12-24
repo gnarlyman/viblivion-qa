@@ -755,7 +755,10 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
     session._packing = only_weight(rep) and not diseases(session, obs)
-    card: dict[str, Any] = {"ready_for_kvatch": rep["ready"], "score": rep["score"]}
+    # With the gate closed the same measures say whether a hard fight is wise.
+    later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
+                            "score": rep["score"]}
     if order:
         from vibqa.play import market  # it imports this module
 

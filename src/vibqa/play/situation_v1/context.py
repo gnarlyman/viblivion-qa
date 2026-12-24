@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from vibqa.play import protocol as P
 from vibqa.play.situation_v1.belief import SituationState
 from vibqa.play.situation_v1.dynamics import ExchangeForecast
 from vibqa.play.situation_v1.memory import SituationCard
@@ -41,7 +42,9 @@ Core rules:
    `attack {"ref", "style": "auto|melee|guarded|backpedal|tactical"}`, `retreat {"ref", "heal": bool}`,
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
    `wait_hour {"until"}` (hour of the day, 0 to 23, as when a shop opens),
-   `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
+   `recover_magicka`, `menu_select {"option"}`, `press {"key"}`,
+   `look {"right_deg"|"left_deg", "down_deg"|"up_deg"}` (from where you look now; to face something listed
+   in `nearby`, `go_to` its ref instead), `move {"dir": "forward|back|left|right", "ms"}`,
    `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
@@ -90,10 +93,9 @@ Preparing a character:
     a ref goes through the topics of the conversation you are in.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
     `name_character {"name"}`, `listen`, `follow {"ref"}`,
-    `inspect {"yaw_deg","pitch_deg"}`. In `look` and `inspect`, positive yaw turns right and positive pitch
-    looks down. `dz` counts from your feet, not your eyes. `consult` topics: journal, jobs, opportunities,
-    attributes, alchemy, supplies, trade, curiosity, guide. `survey` finds beds, containers, plants, people
-    and places.
+    `inspect {"right_deg","down_deg"}`, which turns first like `look`. `dz` counts from your feet, not from
+    your eyes. `consult` topics: journal, jobs, opportunities, attributes, alchemy, supplies, trade,
+    curiosity, guide. `survey` finds beds, containers, plants, people and places.
 """
 
 # Keys already synthesized into `situation` whose raw Classic prose/dicts are redundant.
@@ -147,4 +149,4 @@ def compile_situation_observation(
             annotated_nearby.append(row)
         compiled["nearby"] = annotated_nearby
     compiled["situation"] = situation_block
-    return compiled
+    return P.told(compiled)

@@ -1369,8 +1369,13 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     door = ref if leg["type"] == "DOOR" else None
     point = leg.get("approach") or leg["pos"]
     result = skills.travel(session, point[:3], door=door, **kwargs)
-    if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
-        return _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
+    if hit["static"] and leg is hit and hit.get("type") == "FURN" and result["outcome"] == "arrived":
+        # A stool too: Baurus says to sit down, and shara_after_009 looked for the one beside her nine times.
+        aimed = _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
+        if aimed["outcome"] == "arrived_no_target" and "hint" not in aimed and (
+                (P.target_of(session.cur, {}) or {}).get("type") == "NPC_"):
+            aimed["hint"] = "Somebody is on it. Take another one."
+        return aimed
     if (
         leg is hit
         and ref

@@ -327,6 +327,8 @@ def validate_reply_v3(
                     break
         for alias in (*FAST_TRAVEL_ALIASES, "reason"):
             action.pop(alias, None)
+    if typ in ("look", "inspect"):
+        action = P.plain_turn(action)
     spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
     if bad:
@@ -635,6 +637,8 @@ def body_of(obs: dict[str, Any]) -> dict[str, Any] | None:
     }
     if type(b.get("sneaking")) is int and b["sneaking"] in (0, 1):
         out["sneaking"] = bool(b["sneaking"])
+    if b.get("sit") == P.SIT_SLEEP_SITTING:
+        out["sitting"] = True
     if out["underwater"] and isinstance(b.get("breath"), (int, float)) and b["breath"] >= 0:
         bmax = float(b.get("breath_max") or BREATH_MAX_S)
         out["breath_pct"] = int(round(100.0 * max(0.0, min(1.0, float(b["breath"]) / bmax))))

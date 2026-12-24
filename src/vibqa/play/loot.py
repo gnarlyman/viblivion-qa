@@ -488,6 +488,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     found: list[dict[str, Any]] = []
     skipped: dict[str, int] = {}
     gear: list[str] = []
+    unseen: list[dict[str, Any]] = []
     owned = lost = 0
     everything = False
     hp0 = session.cur.get("hp")
@@ -551,6 +552,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         if walk.get("outcome") != "arrived" or skills._target_ref(obs) != row["ref"]:
             why = "out of reach"
+            unseen.append({"ref": row["ref"], "walk": walk.get("outcome")})
         elif obs.get("crime_warning") is not False:
             why = "owned"
         elif skills.locked_target(obs) == row["ref"] or row["type"] == "CONT" and any(
@@ -606,4 +608,5 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             took[k] = took.get(k, 0) + n
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "took": took, "searched": found,
             **hint,
-            **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {})}
+            **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {}),
+            **({"not_reached": unseen} if unseen else {})}

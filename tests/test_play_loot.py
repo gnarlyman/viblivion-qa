@@ -403,3 +403,13 @@ def test_locks_within_her_skill_are_picked_on_the_way(monkeypatch, level, extra,
     out, tried = _lock(monkeypatch, level, **extra)
     assert out["took"] == took and tried == tries
     assert took or out["skipped"] == {"locked": 1}
+
+
+def test_what_the_search_could_not_reach_is_named(monkeypatch):
+    # life_01_011 tried the same sack behind a beam eight times: the answer only counted "out of reach".
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD], "000000D2": [GOLD]})
+    reach = skills.go_to
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: (
+        {"outcome": "stuck", "steps": 1, "frames": 5} if ref == "000000D1" else reach(session, ref)))
+    out = loot.loot(s)
+    assert out["took"] == {"Gold": 1} and out["not_reached"] == [{"ref": "000000D1", "walk": "stuck"}]

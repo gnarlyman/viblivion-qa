@@ -2248,6 +2248,8 @@ class PlaySession:
                     "last": (t.get("model_obs_after") or {}).get("last"),
                 }
             )
+        if getattr(self.opt, "decision_mode", "classic") == "situation-v1":
+            out = [P.told(row) for row in out]
         return out
 
     def _kvatch_too_early(self, query: str) -> dict | None:
@@ -3360,6 +3362,8 @@ class PlaySession:
             return None
         target = cur.get("target") or {}
         ref = str(target.get("ref") or "").upper().replace("0X", "")
+        if not ref and skills.seated(cur):
+            return None  # it gets her up
         if not ref:
             return {
                 "outcome": "refused", "frames": 0, "steps": 0,
@@ -3414,6 +3418,9 @@ class PlaySession:
 
     CIRCLING_WINDOW, CIRCLING_WALKS, CIRCLING_RADIUS = 12, 10, 600.0
     _WALK_TYPES = ("move", "go_to", "rejoin_path")
+    _ON_FOOT = frozenset({  # what nobody does from a chair
+        "move", "go_to", "travel", "follow", "rejoin_path", "retreat", "evade", "attack", "spar", "loot",
+        "gather", "snap_pathgrid", "fast_travel"})
 
     def _circling(self, action: dict[str, Any]) -> dict | None:
         """Refuse walking when most recent turns were walks that stayed inside one small area.
@@ -4276,6 +4283,8 @@ class PlaySession:
             self._shown_menu = mobs.get("menu") or {}
             if self._shown_menu.get("kind") != "alchemy":
                 self._brew_batch = None  # a batch lasts while the alchemy menu stays open
+            if action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur):
+                skills.get_up(self)
             skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)
             if skill is not None:
                 rec = self._run_go_to(action, actor=actor, decision=dec, model_obs=mobs, fn=skill)
