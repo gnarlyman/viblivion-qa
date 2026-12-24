@@ -4,10 +4,12 @@
 it up again. In 774 of 821 arrivals at a door the next decision was to go through it. The rest were locked
 doors, doors that stood open, and enemies.
 
-So one request now goes the whole way: through the doors, and on to what she asked for. A notice with nothing
-to choose is acknowledged, and she is given its text. Each step is an ordinary turn, with every check and save
-that goes with it. Only the question to the model is left out. It is asked as soon as anything is not as
-expected.
+So one request now goes the whole way: through the doors, over the map to a far town, and on to what she asked
+for. `travel` also takes a name, and looks it up itself. A notice with nothing to choose is acknowledged, and
+she is given its text.
+
+Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
+left out. It is asked as soon as anything is not as expected.
 """
 
 from __future__ import annotations
@@ -28,21 +30,26 @@ NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
 
 
-def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> None:
-    """The model has decided. Keep what it asked for, if doors may lie on the way."""
+def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
+    """The model has decided. Keep where it wants to be. Returns what to do now."""
     session._onward, session._onward_told = None, {}
-    hit, door = {}, None
-    if action["type"] == "travel" and action.get("option") is not None:
+    to: dict[str, Any] = {}
+    door, beyond, following = None, False, "walk"
+    if action["type"] == "travel" and "query" in action:
+        to, beyond, following = {"query": action["query"]}, True, "look"
+        action = {"type": "survey", "query": action["query"]}
+    elif action["type"] == "travel":
         hit = session.survey[action["option"]]
-        door = _door(session, hit)
+        to = {"query": session.survey_query, **{k: hit.get(k) for k in ("ref", "name", "cell")}}
+        door, beyond = _door(session, hit), bool(hit.get("getting_there"))
     elif action["type"] == "go_to" and action.get("ref"):
         door = next((r["ref"] for r in P.nearby_raw(obs) if r["ref"] == action["ref"]
                      and r.get("type") == "DOOR" and skills.is_load_door(session, r["ref"])), None)
-    if door:
-        beyond = {"query": session.survey_query, **{k: hit.get(k) for k in ("ref", "name", "cell")}}
-        session._onward = {"door": door, "to": beyond if hit.get("getting_there") else None, "next": "door",
-                           "cells": [obs.get("cell_id")], "steps": 0, "quest": trip._quest(obs),
+    if door or to:
+        session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "steps": 0,
+                           "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
+    return action
 
 
 def _door(session: Any, hit: dict[str, Any]) -> str | None:
@@ -96,32 +103,48 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
     cell, last = obs.get("cell_id"), (seen.get("last") or {}).get("result") or {}
-    if plan["next"] == "door":
+    if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
+        plan["cells"].append(cell)
+        return _look(plan)
+    if plan["next"] == "walk":
         ref = plan["door"]
-        if (last.get("outcome") not in THERE or skills._target_ref(obs) != ref or obs.get("crime_warning")
-                or skills.locked_target(obs) == ref or ref in vision.access_warnings(session, obs)):
+        if (not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref
+                or obs.get("crime_warning") or skills.locked_target(obs) == ref
+                or ref in vision.access_warnings(session, obs)):
             return None
         plan["next"] = "through"
         name = (seen.get("target") or {}).get("name") or "the door"
         return {"action": {"type": "activate"}, "why": f"through {name}"}
     if plan["next"] == "through":
-        if cell in plan["cells"] or not plan["to"]:
+        if cell in plan["cells"] or not plan["beyond"]:
             return None  # it did not open, the way leads in a ring, or this was all she asked for
         plan["cells"].append(cell)
-        plan["next"] = "look"
-        return {"action": {"type": "survey", "query": plan["to"]["query"]},
-                "why": f"looking for {plan['to']['name']} from here"}
-    if plan["next"] == "look":
-        i = next((i for i, hit in enumerate(session.survey) if _same(hit, plan["to"])), None)
-        if i is None or not session.survey[i].get("can_approach"):
-            return None
-        hit = session.survey[i]
-        door = _door(session, hit)
-        if not hit.get("getting_there"):
-            plan["to"] = None
-        plan.update(door=door, next="door" if door else "end")
-        return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
-    return None
+        return _look(plan)
+    i = _found(session.survey, plan["to"])
+    if i is None:
+        return None
+    hit = session.survey[i]
+    plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in ("ref", "name", "cell")}}
+    plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there")), next="walk")
+    return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _look(plan: dict[str, Any]) -> dict[str, Any]:
+    plan["next"] = "look"
+    query = plan["to"]["query"]
+    return {"action": {"type": "survey", "query": query}, "why": f"looking for {query} from here"}
+
+
+def _found(hits: list[dict[str, Any]], to: dict[str, Any]) -> int | None:
+    """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
+    of thing, like a bed) she chose the second 53 times out of 300."""
+    if "name" in to:
+        fits = [i for i, hit in enumerate(hits) if _same(hit, to)][:1]
+    else:
+        want = to["query"].casefold().removeprefix("path to ").strip()
+        fits = [i for i, hit in enumerate(hits)
+                if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold()]
+    return fits[0] if len(fits) == 1 and hits[fits[0]].get("can_approach") else None
 
 
 def _same(hit: dict[str, Any], to: dict[str, Any]) -> bool:

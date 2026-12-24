@@ -4221,7 +4221,7 @@ class PlaySession:
             action = reply["action"]
             self.note = reply.get("note") or ""
             if dec.get("source") != "onward":
-                onward.asked(self, action, self.cur)
+                action = onward.asked(self, action, self.cur)
             actor = "human" if dec.get("source") == "external" else "model"
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
             if action["type"] in ("done", "give_up") and not hasty:

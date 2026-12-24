@@ -37,7 +37,7 @@ Core rules:
    health so you can heal or break off. Pick the target and the place; it does the swordwork.
 3. In menus, use `menu_select {"option": i}` or `press {"key": "tab"}`. Never send `activate`
    with extra fields — send only `{"type": "activate"}` when `target` is what you want.
-4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"option"}`, `survey {"query"}`,
+4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"query"|"option"}`, `survey {"query"}`,
    `attack {"ref", "style": "auto|melee|guarded|backpedal|tactical"}`, `retreat {"ref", "heal": bool}`,
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
    `wait_hour {"until"}` (hour of the day, 0 to 23, as when a shop opens),
@@ -46,10 +46,11 @@ Core rules:
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
    `go_to` and `travel` walk the whole way, and take what you need close beside it (`took_on_the_way`).
-   They go through the doors on it too, into other places, until you are where you asked to be: ask for the
-   last place, not for the first door. `went_on` lists what was done for that, `just_read` the notices on
-   the way. They end early when an enemy comes, you are hurt, the quest moves on or the way is blocked.
-   Then decide anew.
+   They go through the doors on it too, and over the map to another town, until you are where you asked to
+   be: ask for the last place, not for the first door. `travel {"query"}` goes to a person, a building or a
+   place by name (`{"query": "Rasheda"}`). Use `survey` to choose among several, then `travel {"option"}`.
+   `went_on` lists what was done for that, `just_read` the notices on the way. They end early when an enemy
+   comes, you are hurt, the quest moves on or the way is blocked. Then decide anew.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.
 """

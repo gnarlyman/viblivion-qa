@@ -445,8 +445,8 @@ def test_the_shield_errand_knows_when_shops_are_shut(hour, said):
 
 @pytest.mark.parametrize("hour,region,near,action", [
     (6.0, "Skingrad", False, {"type": "wait_hour", "until": 9}),
-    (6.0, "Chorrol", False, {"type": "survey", "query": "Agnete the Pickled"}),
-    (10.0, "Skingrad", False, {"type": "survey", "query": "Agnete the Pickled"}),
+    (6.0, "Chorrol", False, {"type": "travel", "query": "Agnete the Pickled"}),
+    (10.0, "Skingrad", False, {"type": "travel", "query": "Agnete the Pickled"}),
     (10.0, "Skingrad", True, {"type": "ask", "ref": "00000B01"})])
 def test_the_shield_errand_is_offered_one_real_step_at_a_time(
         monkeypatch, hour, region, near, action):

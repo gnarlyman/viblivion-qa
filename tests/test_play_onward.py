@@ -77,6 +77,35 @@ def test_anything_unexpected_is_hers_to_decide(obs, view, monkeypatch):
     assert onward.decide(s, seen(), "") is None  # and it is not taken up again
 
 
+def test_a_name_is_looked_up_and_walked_to():
+    s = player([smith(via=GATE)])
+    first = onward.asked(s, {"type": "travel", "query": "rasheda"}, s.cur)
+    assert first == {"type": "survey", "query": "rasheda"}
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+
+
+@pytest.mark.parametrize("hits", [
+    [],
+    [smith(), {**smith(), "ref": "00000B02"}],  # two of that name
+    [{**smith(), "can_approach": False}],
+    [{**smith(), "name": "Seed-Neeus"}],  # asked for a kind of person, not a name
+])
+def test_she_chooses_when_the_name_does_not_settle_it(hits):
+    s = player(hits)
+    onward.asked(s, {"type": "travel", "query": "Rasheda"}, s.cur)
+    assert onward.decide(s, seen("searched"), "") is None
+
+
+def test_the_map_to_her_town_is_part_of_the_way():
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(STREET)
+    assert onward.decide(s, seen("travelled"), "")[0]["action"]["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+
+
 def test_a_door_that_leads_back_ends_it():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

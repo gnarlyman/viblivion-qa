@@ -509,7 +509,7 @@ def _shield_errand(session: Any, obs: dict[str, Any], needs: dict[str, Any], gol
         return (f"Wait for {name} ({shop}) to open. You came to {town} for a Steel Shield",
                 {"type": "wait_hour", "until": opens})
     return (f"Go to {name} in {town} ({shop}) for a Steel Shield, the last piece you need. You have "
-            f"{gold:.0f} gold. Follow this survey", {"type": "survey", "query": name})
+            f"{gold:.0f} gold. This takes you there", {"type": "travel", "query": name})
 
 
 def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
@@ -537,30 +537,28 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     if can_learn_heal(session, rep, belongings.gold_count(source)):
         # Listed first among the goals, and nat_01_zc still tried for a hammer under a shelf 20 times.
         offer("learn_heal", "Buy Heal Major Wounds (25 health a cast, yours gives 8) from Trayvond in the "
-              "Cheydinhal Mages Guild. Outdoors, fast_travel \"Cheydinhal\" first. Then follow this survey",
-              {"type": "survey", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
+              "Cheydinhal Mages Guild. This takes you there",
+              {"type": "travel", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
     if wants_shield(session, needs, belongings.gold_count(source)):
         offer("buy_shield", "Buy a steel or iron shield from Rasheda in Chorrol, before the next fight. "
-              "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Then follow this survey, open "
-              "Barter and look under armor", {"type": "survey", "query": "Rasheda"}, ["gear"], 90)
+              "This takes you there. Then open Barter and look under armor",
+              {"type": "travel", "query": "Rasheda"}, ["gear"], 90)
     if errand := _shield_errand(session, obs, needs, belongings.gold_count(source)):
         offer("steel_shield", *errand, ["gear"], 60)
     if sick := diseases(session, obs):
         where = getattr(getattr(session, "world", None), "location_label", None)
         inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
         offer("cure", f"Cure {' and '.join(sick)}: they drain you in every fight. Pray at the Altar of the "
-              "Nine in a town chapel, once a day. " + (
-                  "Follow this survey, go to it and activate it" if inside else
-                  "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Follow this survey"),
-              {"type": "survey", "query": "Altar of the Nine" if inside else "Great Chapel of Stendarr"},
+              "Nine in a town chapel, once a day. This takes you " + (
+                  "to it. Then activate it" if inside else "to the chapel in Chorrol"),
+              {"type": "travel", "query": "Altar of the Nine" if inside else "Great Chapel of Stendarr"},
               ["health"], 60)
     cheap = mending(session)[0]
     if cheap and worst_worn(needs) < 100 * BADLY_WORN:
         total = sum(c for c, _ in cheap)
         offer("smith", f"Have {', '.join(n for _, n in cheap)} mended for about {total} gold, before the "
-              "next fight. You have the gold. Elsewhere, go outdoors and fast_travel \"Chorrol\" "
-              "first. Follow this survey, talk to her and choose Repair",
-              {"type": "survey", "query": "Rasheda"}, ["condition", "gear"], 60)
+              "next fight. You have the gold. This takes you to Rasheda in Chorrol. Talk to her and choose "
+              "Repair", {"type": "travel", "query": "Rasheda"}, ["condition", "gear"], 60)
     room = loot._indoors_in_town(session)
     done_here = room and loot._hours(session) - loot.searched(session).get(
         room, -loot.REFILL_HOURS) < loot.REFILL_HOURS

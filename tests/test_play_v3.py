@@ -1177,3 +1177,19 @@ def test_engagement_fights_a_lone_foe_and_separates_a_group():
     assert "Low HP" in danger.engagement(dict(view, hp=40.0))["advice"]
     assert danger.engagement(dict(view, nearby=[dict(foe, dist=3000)])) is None
     assert danger.engagement(dict(view, nearby=[dict(foe, dead=True)])) is None
+
+
+def test_travel_takes_an_option_or_a_name():
+    def check(action, **more):
+        return V3.validate_reply_v3({"action": {"type": "travel", **action}, "why": "x", "note": ""}, **{
+            "clean": True, "n_results": 2, **more})["action"]
+
+    assert check({"option": 1}) == {"type": "travel", "option": 1}
+    assert check({"query": " Rasheda "}, n_results=0) == {"type": "travel", "query": "Rasheda"}
+    for bad in ({}, {"option": 0, "query": "Rasheda"}, {"query": " "}):
+        with pytest.raises(P.ActionError):
+            check(bad)
+    with pytest.raises(P.ActionError):
+        check({"query": "Rasheda"}, menu_kind="dialogue")
+    with pytest.raises(P.ActionError):
+        check({"query": "Rasheda"}, clean=False)

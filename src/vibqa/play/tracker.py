@@ -78,8 +78,8 @@ def _armored(session: Any, obs: dict[str, Any]) -> bool:
 CROWD, ARMORED = 8, 5
 FEW_HAMMERS = 3
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
-SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. fast_travel '
-              '"Cheydinhal", survey "Mages Guild", then "Trayvond". Ask for Spells in the talk. ')
+SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. Use '
+              'travel with query "Trayvond". Ask for Spells in the talk. ')
 GUILD_IDS = ("0002228F", "00022296")  # Fighters, Mages
 # Who takes new members in Chorrol, where the two halls stand side by side.
 RECRUITERS = {"0002228F": ("Fighters Guild", "Vilena Donton"), "00022296": ("Mages Guild", "Teekeeus")}
@@ -90,10 +90,10 @@ def _guilds(ranks: dict[str, int], hour: Any) -> str:
     who = [RECRUITERS[g] for g in RECRUITERS if ranks.get(g, -1) < 0]
     early = isinstance(hour, (int, float)) and not SHOP_HOURS[0] <= hour < SHOP_HOURS[1]
     return ("Members may take the guild's steel armor, repair hammers and alchemy tools, sleep in its beds "
-            "and learn its spells. Both halls are in Chorrol: outdoors, fast_travel \"Chorrol\""
+            "and learn its spells. Both halls are in Chorrol"
             + (f", use wait_hour with until {SHOP_HOURS[0] + 1}, as they are asleep now" if early else "")
-            + ". " + " ".join(f"Survey \"{name}\" in the {guild}, talk to them, choose Join and accept."
-                       for guild, name in who))
+            + ". " + " ".join(f"Use travel with query \"{name}\" ({guild}), talk to them, choose Join and "
+                              "accept." for guild, name in who))
 
 
 WANT_ARM = "Fetch it"
@@ -177,12 +177,12 @@ def _site(session: Any) -> str:
             return (f"You are in a lair ({who} to begin with). Fight them one at a time and search each "
                     "body. When a room is empty, survey doors and go through one you have not used.")
         return (f"Bandits and marauders carry shields, armor and weapons. Nearest: {near['place']} ({who}). "
-                f"Survey \"{near['survey']}\", then travel. Fight them one at a time and search each body.")
+                f"Use travel with query \"{near['survey']}\". Fight them one at a time and search each body.")
     sites = outings.query(session).get("outings") or []
     site = next((s for s in sites if s.get("mapped_spawns_near_entry")), sites[0] if sites else None)
     if site is None:
         return "Leave town for a cave or ruin."
-    return f"Nearest place: {site['place']}. Survey \"{site['survey']}\", then travel."
+    return f"Nearest place: {site['place']}. Use travel with query \"{site['survey']}\"."
 
 
 # Smiths whose merchant chest can hold a Steel Shield (XMRC and the leveled lists in Oblivion.esm).
@@ -225,7 +225,7 @@ def _shield_shop(session: Any, missing: Any, gold: float | None) -> str:
             + (f"Shops are shut now. Go outside, fast_travel \"{town}\", use wait_hour with until "
                f"{SHOP_HOURS[0] + 1}, then " if shut else
                f"Go outside, fast_travel \"{town}\" if you are not there, ")
-            + f"survey \"{name}\" ({shop}), go in and ask them: it buys one if they have it. ")
+            + f"use travel with query \"{name}\" ({shop}) and ask them: it buys one if they have it. ")
 
 
 def _quests(session: Any) -> str:
@@ -343,7 +343,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     shieldless = preparation.wants_shield(session, needs, gold)
     add("hammers", "Repair hammers", hammers, readiness.HAMMERS,
         f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from Sabine Laul in the Chorrol Fighters "
-        "Guild basement (outdoors, fast_travel \"Chorrol\", then survey \"Sabine\"). Open Barter, "
+        "Guild basement (travel with query \"Sabine\"). Open Barter, "
         "Miscellaneous tab. Then use repair: "
         + (", ".join(n for _, n in to_hammers) or "what is worn most") + "." if buy else
         _free(session, "hammers")
@@ -368,7 +368,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         "Needed: " + ", ".join(f"{slot} (now {worn})" for slot, worn in (gear.get("missing") or {}).items())
         + (f". Broken: {', '.join(broken)}" if broken else "")
         + ". " + ("Use repair or loot: either puts it on. " if spare else "")
-        + ("Buy a heavy shield first, Steel or Iron: outdoors fast_travel \"Chorrol\", survey "
+        + ("Buy a heavy shield first, Steel or Iron: travel with query "
                   "\"Rasheda\", open Barter, use buy to see the whole "
                   "stock. Searching has found none, and blocking is half of this build. "
                   if shieldless else "")
@@ -448,8 +448,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     last = preparation.only_weight(rep)
     if sick := preparation.diseases(session, obs):
         add("cure", f"Cure {' and '.join(sick)}", None, None,
-            "Pray at the main altar of a town chapel: outdoors fast_travel \"Chorrol\", survey \"Great "
-            "Chapel of Stendarr\", inside survey \"Altar of the Nine\", go to it and activate it. It gives "
+            "Pray at the main altar of a town chapel: use travel with query \"Great Chapel of Stendarr\", in "
+            "Chorrol, and inside with query \"Altar of the Nine\". Activate it. It gives "
             "one blessing a day: if it refuses, wait a day and pray again.")
     add("weight", "Spare carry weight", needs["weight"]["have"], readiness.SPARE_WEIGHT,
         "The last thing before Kvatch. Go to your trusted storage in the Chorrol Fighters Guild Tower, aim "
