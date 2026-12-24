@@ -580,6 +580,21 @@ def empty_survey_hint(query: str) -> str:
     )
 
 
+def ways_instead(session: Any, query: str) -> list[dict[str, Any]]:
+    """The exits of a building or cave, for a search there that found nothing.
+
+    Half of 28 such searches were for the way on: "doors deeper into Telepe", "exit to outdoors". In the
+    passage under Kvatch shara_after_024 looked for "Castle Gatehouse". Both ladders lead to "Kvatch", and
+    she tried to climb the wrong one for thirteen decisions."""
+    term = query.casefold().strip().removeprefix("path to ").strip()
+    if not P.is_interior(session.cur) or not hasattr(session.world, "exits") or term in _GROUPS or (
+            term.startswith(("living", "scenery", "spawn", "supplies", "trade goods"))):
+        return []
+    # The way she came by is the last one to offer, whether or not it is the shortest way outside.
+    rows = sorted(survey(session, "exits"), key=lambda row: bool(row.get("back_to_previous")))
+    return [{**{k: v for k, v in row.items() if k != "note"}, "i": i} for i, row in enumerate(rows)]
+
+
 def last_seen_by_door(session: Any, query: str) -> dict | None:
     """Give an empty actor search a lead from recent observations in the same space."""
     term = query.casefold().strip().removeprefix("path to ").removeprefix("living ").strip()

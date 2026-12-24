@@ -662,6 +662,11 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
         pos, mid = [float(v) for v in e["pos"]], e.get("mid")
         if mid and e.get("dead"):
             pos = [float(v) for v in mid]  # a body lies where it is drawn (AI-370)
+        # So does a door whose reference point is outside of what is drawn: a ladder in Kvatch hangs on the
+        # wall of its tower and has its point in the middle, 256 units off (AI-387).
+        apart = bool(ft == 24 and mid and e.get("rad") and math.dist(pos[:2], mid[:2]) > float(e["rad"]))
+        if apart:
+            pos = [float(mid[0]), float(mid[1]), pos[2]]
         out.append(
             {
                 "ref": fmt_id(ref),
@@ -670,6 +675,7 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "pos": pos,
                 "mid": [float(v) for v in mid] if mid else None,
                 "rad": e.get("rad"),
+                "apart": apart,
                 "dist": math.dist(ppos[:2], pos[:2]),
                 "dead": e.get("dead"),
                 "hostile": e.get("hostile"),

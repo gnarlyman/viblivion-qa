@@ -588,7 +588,11 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
     nearest = [float(v) for v in grid.pts[idx]]
     dz = nearest[2] - float(obs["pos"][2])
-    if abs(dz) > REJOIN_MAX_DZ:
+    # In the open country a slope is no floor: 363 up and 476 away is a hillside (life_01_018 m21). Oblivion's
+    # worlds have walkways.
+    country = grid is session.nav and not P.is_interior(obs)
+    slope = math.dist(nearest[:2], obs["pos"][:2]) if country else 0.0
+    if abs(dz) > max(REJOIN_MAX_DZ, slope):
         # DeepSeek v15bd (`20261218_192133_9c65` t225) was off-grid on an Oblivion walkway with
         # the nearest node 170 above it. Walking straight at it went 351 units sideways off the
         # edge, dropped about 1500 units over the next turns, and the fall killed it.

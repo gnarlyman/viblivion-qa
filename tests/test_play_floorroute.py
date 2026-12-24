@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import floorroute, vision
+from vibqa.play import floorroute, session, vision
 from vibqa.play import world as atlas
 
 
@@ -134,6 +134,24 @@ def test_a_survey_leads_round_through_the_other_doors(monkeypatch, query, chain)
     assert first["ref"] == "0000000A" and "outside" in first["note"]  # 20 leads to private rooms
     s.stuck_targets = {"0000000A": 2}  # two walks there failed
     assert vision.no_go(s, s.cur) == {"0000000A"}
+
+
+def test_a_search_indoors_that_finds_nothing_shows_the_ways_out():
+    # shara_after_024 m14: "Castle Gatehouse", in the passage below it
+    nav, world = _sewer()
+    s = SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "",
+                        saved_stats=None, cur={"cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1,
+                                               "mode": 1, "nearby": []})
+    out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Castle Gatehouse"})()
+    assert out["count"] == 0 and "ways out" in out["hint"] and s.survey_query == "exits"
+    assert {"0000000A", "00000014"} <= {h["ref"] for h in s.survey}
+    s.area_history = ["00000002", "00000001"]  # in through 10: that one comes last
+    out = session.PlaySession._skill_for(s, {"type": "survey", "query": "Castle Gatehouse"})()
+    assert s.survey[-1]["back_to_previous"] and [h["i"] for h in s.survey] == list(range(len(s.survey)))
+    out = session.PlaySession._skill_for(s, {"type": "survey", "query": "enemy"})()
+    assert not s.survey and "ways out" not in out["hint"]
+    s.cur["cflags"] = 0
+    assert vision.ways_instead(s, "Castle Gatehouse") == []
 
 
 def test_the_doors_ahead_are_forgotten_outside():

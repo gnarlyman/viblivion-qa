@@ -384,7 +384,7 @@ def drawn_at(ent: dict[str, Any]) -> list[float] | None:
     shara_kv_p2 stood beside the Sigil Keeper it had killed and aimed at the body's reference position for 80
     steps. The body lay 11 degrees to the left, and was sliding down a ramp."""
     mid, rad = ent.get("mid"), ent.get("rad")
-    return mid if mid and isinstance(rad, (int, float)) and rad <= GLANCE else None
+    return mid if mid and isinstance(rad, (int, float)) and (rad <= GLANCE or ent.get("apart")) else None
 
 
 def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> float:
@@ -397,6 +397,8 @@ def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> floa
     aim_z = float(ent["pos"][2]) + rise
     if mid := drawn_at(ent):
         aim_z, dist = mid[2], math.dist(obs["pos"][:2], mid[:2])
+        if ent.get("apart"):  # the middle of a ladder is far overhead: its part at eye level
+            aim_z = max(mid[2] - ent["rad"], min(mid[2] + ent["rad"], eye))
     want = math.degrees(math.atan2(eye - aim_z, max(dist, 1.0)))
     return max(-60.0, min(60.0, want - cur))
 

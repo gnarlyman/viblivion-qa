@@ -4893,6 +4893,10 @@ class PlaySession:
                         result["last_seen"] = seen
                     elif schedule := vision.schedule_hint(self, action["query"]):
                         result["schedule_leads"] = schedule
+                    elif ways := vision.ways_instead(self, action["query"]):
+                        self.survey, self.survey_query = ways, "exits"
+                        result["hint"] = ("Nothing by that name is known here. The survey now lists the ways "
+                                          "out of this place instead.")
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                 elif routine := vision.routine(self, action["query"]):
