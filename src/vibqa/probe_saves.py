@@ -114,13 +114,15 @@ def worn_whole(path: Path) -> set[str]:
 
 
 def broken_gear(path: Path) -> set[str]:
-    """Carried items whose saved health is zero: the game takes them off; useless until repaired."""
+    """Carried items whose saved health is zero: the game takes them off; useless until repaired. One that
+    still has a sound copy beside it is not among them (onward_try_015 carried two practice daggers)."""
     try:
         items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
     except (OSError, ValueError, IndexError, struct.error):
         return set()
-    return {f"{base:08X}" for base, _, stacks in items
-            if any(tag == 0x2B and value <= 0 for stack in stacks for tag, value in stack)}
+    gone = {base: sum(any(tag == 0x2B and value <= 0 for tag, value in stack) for stack in stacks)
+            for base, _, stacks in items}
+    return {f"{base:08X}" for base, count, _ in items if gone[base] and gone[base] >= count}
 
 
 def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tuple]:

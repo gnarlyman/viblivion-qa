@@ -305,8 +305,11 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
            for line in session.cur.get("hud") or ()):
         return leave("refused_by_game", hint="Fast travel works outdoors only. Survey \"exit\", go through "
                                              "the door outside, then use fast_travel again.")
-    if any("cannot fast travel with enemies nearby" in str(line).casefold()
-           for line in session.cur.get("hud") or ()):
+    # The refusal waits behind "Autosaving...". life_01_019 read none, and set out on foot for a place 170,000
+    # units off. In 67 clicks the map stayed as it was six times, each time for an enemy.
+    if chosen["outcome"] == "travel_unconfirmed" or any(
+            "cannot fast travel with enemies nearby" in str(line).casefold()
+            for line in session.cur.get("hud") or ()):
         return leave("refused_by_game", enemies_near=True,
                      hint="An enemy is still after you. Get away from it or end the fight, then use "
                           "fast_travel again.")
