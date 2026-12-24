@@ -182,6 +182,7 @@ def company(session: Any, ref: str, reach: float) -> bool:
                for r in blockers(session, waiting=True))
 
 
+WHOLE = 0.9  # share of full health below which she is told to heal before she walks on
 FORBIDS = "fast_travel, brew, repair, reading, wait_hour and sleep"
 
 
@@ -205,8 +206,11 @@ def view(session: Any, obs: dict[str, Any] | None = None, *, waiting: bool = Tru
         first = (f"To wait or sleep, get {limit:.0f} units away from them, or through a door to another "
                  "area. Everything else works. Killing them is no duty")
     elif all(r["apart"] for r in fights):
-        first = ("Do not ask for any of these yet, and do not wait for them to come. Walk on, out of their "
-                 "sight and range, or through a door. Then they give up")
+        full = (obs.get("possessions") or {}).get("max_hp")
+        hurt = isinstance(full, (int, float)) and (obs.get("hp") or 0) < WHOLE * full
+        first = ("Do not ask for any of these yet, and do not wait for them to come. "
+                 + ("Use heal now, which works. Then walk on" if hurt else "Walk on")
+                 + ", out of their sight and range, or through a door. Then they give up")
     else:
         first = "End the fight first, or get away: far off or through a door they give up"
     more = len(rows) - 3

@@ -55,6 +55,9 @@ def test_a_boar_with_no_way_to_her_still_blocks_everything():
     seen = foes.view(s)
     assert "fast_travel" in seen["the_game_refuses"] and "no way between you" in seen["who"][0]
     assert "Walk on" in seen["first"] and "Boar" in foes.hint(s)
+    # AI-421: Shara read this at 100 of 255 health, with full magicka, and went through a door into a ruin
+    s.cur.update(hp=100.0, possessions={"max_hp": 255.0})
+    assert "Use heal now, which works. Then walk on" in foes.view(s)["first"]
 
 
 def test_in_combat_counts_at_any_distance_and_the_dead_do_not():

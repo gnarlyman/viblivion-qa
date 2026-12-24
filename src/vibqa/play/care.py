@@ -377,6 +377,7 @@ def health_potion_allowed(session: Any) -> bool:
 
 
 SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
+LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 
 
 class _Recovery:
@@ -387,6 +388,7 @@ class _Recovery:
         self.hp = session.cur.get("hp")
         self.frames = self.steps = 0
         self.regen_steps = 0
+        self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
         self.hint: str | None = None
         self.reserve: dict[str, Any] | None = None
@@ -741,6 +743,7 @@ class _Recovery:
         self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
         cost = spell["stats"]["magicka_cost"]
         selected = (self.s.cur.get("possessions") or {}).get("selected_spell")
+        lost = 0
         for attempt in range(MAX_CASTS):
             # The heal can land before the previous cast's animation and cooldown end.
             if attempt:
@@ -756,6 +759,10 @@ class _Recovery:
             self.step("cast")
             sent_at = self.steps
             if reason := self.measure(spell, before):
+                if reason == "no_gain" and lost < LOST_KEYS and self.not_cast(before):
+                    lost += 1
+                    self.uses.pop()
+                    continue
                 # AI-363 c61. A pursuer can arrive on the cast input itself, before the
                 # first settle step. Hand back control without waiting for the effect.
                 if reason == "unsafe" and self.steps == sent_at and self.s.cur["hp"] == before["hp"]:
@@ -766,6 +773,12 @@ class _Recovery:
                 # waiting through a recovery tick while pursuers close again.
                 return "partial"
         return "cast_limit"
+
+    def not_cast(self, before: dict[str, Any]) -> bool:
+        """The key did nothing: no magicka went. In 30 of 121 heals after a kill the first one was lost, and
+        she went on wounded. shara_after_043 entered a ruin at 100 of 255 health, magicka full (AI-421)."""
+        was, now = before.get("mp"), self.s.cur.get("mp")
+        return _number(was) and _number(now) and now >= was
 
     def surface_cast(self) -> str:
         """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
@@ -849,7 +862,8 @@ class _Recovery:
         )
         self.step(
             "settle",
-            P.SHIM_FPS // 10 if critical or last_type not in ("attack", "retreat") else P.SHIM_FPS,
+            P.SHIM_FPS // 10 if critical or not self.fought and last_type not in ("attack", "retreat")
+            else P.SHIM_FPS,
         )
         if reason := self.stop():
             return reason
@@ -1226,8 +1240,9 @@ def _standoff(session: Any) -> bool:
     )
 
 
-def heal(session: Any) -> dict[str, Any]:
+def heal(session: Any, *, fought: bool = False) -> dict[str, Any]:
     recovery = _Recovery(session)
+    recovery.fought = fought
     new_game = getattr(session, "new_game", False)
     urgent = new_game and emergency(session.cur, recovery.goal)
     desperate = not urgent and new_game and last_stand(session.cur, recovery.goal)
@@ -1369,7 +1384,7 @@ def _after_kill(session: Any, result: dict[str, Any]) -> None:
             if waited["outcome"] == "restored" or session.cur.get("mode") != 1:
                 return
     if session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5 and not risk(session.cur):
-        recovery = heal(session)
+        recovery = heal(session, fought=True)
         result["care"] = recovery
         for key in ("steps", "frames"):
             result[key] += recovery[key]
@@ -1526,7 +1541,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
         and not risk(session.cur)
         and session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5
     ):
-        recovery = heal(session)
+        recovery = heal(session, fought=True)
         result["care"] = recovery
         for key in ("steps", "frames"):
             result[key] += recovery[key]

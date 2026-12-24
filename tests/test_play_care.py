@@ -747,6 +747,27 @@ def test_restore_health_profile_requires_complete_positive_effects():
         assert not care.restores_health(effects)
 
 
+@pytest.mark.parametrize(("lost", "outcome", "casts"), [
+    (0, "restored", 3), (2, "restored", 5), (9, "no_gain", 3)])
+def test_a_cast_the_sword_swing_swallowed_is_repeated(monkeypatch, lost, outcome, casts):
+    """AI-421: no magicka went, so nothing was cast. After a kill 30 of 121 heals gave up there."""
+    s = _session(monkeypatch, hp=56, mp=80)
+    step, left = s.step, iter([True] * lost + [False] * 20)
+
+    def swallow(tf, kind):
+        magicka = s.cur["mp"]
+        raw = step(tf, kind)
+        if kind == "heal_cast" and next(left):
+            s.cur["mp"], s.pending = magicka, 0
+        return raw
+
+    s.step = swallow
+    result = care.heal(s, fought=True)
+    assert (result["outcome"], s.log.count("heal_cast")) == (outcome, casts)
+    assert len(result["uses"]) == (3 if outcome == "restored" else 1)
+    assert s.frame_log[0] == ("heal_settle", care.P.SHIM_FPS)  # the swing ends first
+
+
 def test_after_kill_retries_one_missed_cast_then_requires_progress(monkeypatch):
     monkeypatch.setenv("VIBQA_DUEL_RECOVER", "1")
     monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
@@ -755,7 +776,7 @@ def test_after_kill_retries_one_missed_cast_then_requires_progress(monkeypatch):
                         pursuit=SimpleNamespace(pending=lambda _: False))
     gains = iter([0, 56, 0])
 
-    def cast(_):
+    def cast(_, **_more):
         hp = obs["hp"]
         obs["hp"] += next(gains)
         return dict(hp_before=hp, hp_after=obs["hp"], steps=3, frames=90,

@@ -182,7 +182,7 @@ def test_only_survival_lab_suppresses_between_fight_healing(monkeypatch, lab, en
     monkeypatch.setattr(duel, "pull", lambda *_: None)
     monkeypatch.setattr(duel, "duel", lambda *_: {"outcome": "killed", "steps": 1, "frames": 4})
     monkeypatch.setattr(care, "risk", lambda _: False)
-    monkeypatch.setattr(care, "heal", lambda _: {"outcome": "healed", "steps": 1, "frames": 6})
+    monkeypatch.setattr(care, "heal", lambda _, **_more: {"outcome": "healed", "steps": 1, "frames": 6})
     result = care.attack(session, REF, style="duel")
     assert ("care" in result) == (not (lab and enabled))
 
