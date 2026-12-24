@@ -35,7 +35,7 @@ LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard":
 # Frames walked in a row for places out of reach before a search ends: the rest is on another floor or locked
 # away. Four of them cost about 600. Four behind one locked door cost 70, and life_01_006 stopped there, next
 # to the room with the guild's steel armor.
-LOST_WALK = 600
+LOST_WALK = gather.LOST_WALK
 OPEN_WAITS = 12
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
@@ -440,11 +440,12 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
 
 def _indoors_in_town(session: Any) -> str | None:
     """A key for this room when it is a town's: a hall or shop is searched once in three days. nat_01_zza went
-    round the Fighters Guild five times in one visit for a hammer."""
+    round the Fighters Guild five times in one visit for a hammer. Saves also hold "room:" marks, from when a
+    search that gave up counted as well."""
     world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
     if not hasattr(world, "region") or not cell or not P.is_interior(session.cur) or not world.region(cell):
         return None
-    return f"room:{cell}"
+    return f"emptied:{cell}"
 
 
 def someone_elses(session: Any, ref: str) -> bool:

@@ -19,6 +19,9 @@ from vibqa.play import protocol as P
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
 PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
+# Frames walked in a row for things never reached before a sweep ends. In Leyawiin the plants behind a garden
+# wall cost life_01_007 about 370 each, six times.
+LOST_WALK = 600
 PICK_FRAMES = 30  # the game hands it over at once. The usual 180 had her stand there for three seconds
 
 
@@ -106,8 +109,8 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
     enough = preparation.glut(session) if not only else set()
     start_hp = obs.get("hp")
     before = belongings._ingredient_counts(obs.get("possessions") or {})
-    visited, harvested, steps, frames, outcome = [], 0, 0, 0, "done"
-    while len(visited) < GATHER_MAX:
+    visited, harvested, steps, frames, lost, outcome = [], 0, 0, 0, 0, "done"
+    while len(visited) < GATHER_MAX and lost < LOST_WALK:
         obs = session.cur
         if skills._hostiles(obs, skills.HOSTILE_NEAR):
             outcome = "hostile_near"
@@ -143,7 +146,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
                 if outcome == "hostile_near":
                     picked.discard(_key(ref))  # return to this plant after the fight
                 break
+            lost += walk.get("frames", 0)
             continue
+        lost = 0
         if obs.get("crime_warning"):
             row["skipped"] = "owned"
             continue

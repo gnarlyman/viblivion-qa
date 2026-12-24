@@ -108,6 +108,18 @@ def test_no_plant_is_picked_with_a_hostile_near(monkeypatch):
     assert gather.gather(s)["outcome"] == "hostile_near"
 
 
+def test_a_sweep_ends_when_the_plants_are_out_of_reach(monkeypatch):
+    # life_01_007: six plants behind a garden wall in Leyawiin, six seconds of climbing each.
+    plants = [{"ref": f"00000B0{n}", "base": "0000F001", "ft": FLOR, "pos": [100.0 * n, 0.0, 0.0]}
+              for n in range(1, 7)]
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "hp": 100, "nearby": plants},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Aloe Vera")}))
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "steps": 9, "frames": 370})
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: [])
+    monkeypatch.setattr(gather, "_next_ground", lambda session: None)
+    assert [gather.gather(s)["plants_visited"] for _ in range(3)] == [2, 2, 2]  # and never the same again
+
+
 @pytest.mark.parametrize("interruption", ["walk", "before_pick", "stuck"])
 def test_a_plant_can_be_retried_after_a_fight_but_not_a_failed_walk(monkeypatch, interruption):
     ref = "00000B02"
