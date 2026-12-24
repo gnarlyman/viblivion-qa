@@ -1247,7 +1247,18 @@ def _finishable(opp: _View, blows: list[float]) -> bool:
     return LAST_LANDED and len(recent) >= 2 and opp.hp <= LANDED_SHARE * min(recent)
 
 
-def _pick_opponent(views: list[_View], target: _View, current: str | None, focus: bool = False) -> _View:
+def _shared(obs: dict[str, Any], views: list[_View]) -> set[str]:
+    """Foes that somebody on our side is after, going by the combat target the shim reports. In the Great
+    Hall of Castle Kvatch shara_after_026 hid from the casters for the first 240 steps, while Savlian Matius
+    fought them alone. He went down, and all five turned to her."""
+    foes = {v.ref for v in views}
+    return {ref for n in obs.get("nearby") or ()
+            if n.get("ft") in (35, 36) and not n.get("hostile") and not n.get("dead")
+            and (ref := P.fmt_id(P.parse_hex_id(n.get("after")))) in foes}
+
+
+def _pick_opponent(views: list[_View], target: _View, current: str | None, focus: bool = False,
+                   shared: set[str] | frozenset[str] = frozenset()) -> _View:
     """Who to fight this tick. Keep the one already engaged until it dies or is well away (a wounded foe that
     backs off is chased, not swapped for a caster 800 units off); otherwise the one in your face first, then
     the requested target."""
@@ -1273,6 +1284,8 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
             if not pressing or cur.d <= cur.reach.ours + 60.0:
                 return cur
             return pressing[0]
+    if not close and (both := [v for v in views if v.ref in shared and v.d <= max(900.0, target.d)]):
+        return min(both, key=lambda v: v.d)  # two on one, and it looks the other way
     if target.d <= target.reach.ours + 60.0 or not close:
         return target
     return close[0]
@@ -1909,7 +1922,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             bolt_mp = None
 
         # ---- decide ----
-        opp = _pick_opponent(views, target, engaged, focus=eng is not None)
+        shared = _shared(obs, views)
+        opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared)
         if SWITCH_OPEN and not opp.open:
             # Two at once: whichever just recoiled off our shield (or is staggered) is the one to hit now.
             opened = [v for v in views if v.open and v.d <= POWER_NEAR and abs(v.b) < 45.0]
@@ -2206,7 +2220,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # An archer does not come round the corner: in 27 waits of two seconds and more it did twice, while a
         # caster did in nine of 38 (life_01_018 stood behind a post for 24 of 33 seconds with two bowmen).
         hide_ok = (HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
-                   and opp.strat != STRAT_RANGED_WEAPON)
+                   and opp.strat != STRAT_RANGED_WEAPON and not shared)
         # See SUMMON_WAIT: a strong summon, not on us yet, with time left.
         summon_hold: tuple[_View, float] | None = None
         if SUMMON_WAIT:
