@@ -299,7 +299,8 @@ them hit you. After a fountain restores at least 10 HP, leave and resume the obj
 When a mapped objective door is within roughly 1000 route units and HP is at least half, go
 directly to that door instead of starting fights, detouring, or waiting; passing through the
 door is how you escape pursuit in these towers.
-At low HP, injury.emergency_potion identifies a carried instant self heal. In combat,
+At low HP, injury.emergency_potion identifies a carried instant self heal. When it names an
+action, send that action: one decision drinks what you need. Otherwise, in combat,
 open inventory and follow menu.drink_now: it names the option to choose (the potion row,
 Scroll down, or the Alchemy tab). Otherwise choose the Alchemy tab, then the potion row. Changing tabs alone
 uses nothing. Check the gain and count. injury.gradual_heal takes time. If you have

@@ -1329,6 +1329,10 @@ class PlaySession:
             if not preparation.potions_allowed(self):
                 (visible.get("menu") or {}).pop("drink_now", None)
                 (visible.get("injury") or {}).pop("emergency_potion", None)  # nat_01_x opened its pack for it
+            elif potion := (visible.get("injury") or {}).get("emergency_potion"):
+                visible["injury"]["emergency_potion"] = {
+                    **potion, "action": {"type": "heal"}, "note": "heal drinks as many as you need at once, "
+                    "with an enemy beside you too: the pack stops the game."}
             if visible.get("mode") != "game" and (close := preparation.threats(obs, 900.0)):
                 # A menu hides the list of actors, and nat_01_x read that as "no hostiles" ten times.
                 visible["paused_fight"] = (

@@ -676,6 +676,29 @@ def test_a_potion_is_drunk_with_a_foe_near_because_the_inventory_pauses(monkeypa
         assert result["outcome"] == "unsafe" and not result["uses"]
 
 
+@pytest.mark.parametrize("kinds,drunk", [([0, 0, 0], 2), ([9, 9], 1), ([0], 1)])
+def test_with_foes_near_she_drinks_until_she_is_out_of_mortal_danger(monkeypatch, kinds, drunk):
+    # onward_try_037: 42 of 219 health, two guards at her back, seven decisions for three potions.
+    s = _session(monkeypatch, hp=42, potion=True)
+    s.new_game, s.turns = True, []
+    s.cur["possessions"] = {"max_hp": 219}
+    s.cur["nearby"] = [{"ref": f"0000001{i}", "ft": 36, "dead": 0, "hostile": 1, "pos": [200, 0, 0]}
+                       for i in range(2)]
+    left = list(kinds)
+
+    def drink(session, quick):
+        if not left:
+            return None, 0, 0
+        seconds = left.pop()
+        s.cur = {**s.cur, "hp": s.cur["hp"] + (0 if seconds else 20)}
+        return {"name": "Weak Potion of Healing", "seconds": seconds, "total": 20}, 3, 40
+
+    monkeypatch.setattr(care.combat_magic, "drink_health", drink)
+    out = care.heal(s)
+    assert out["outcome"] == "partial" and len(out["uses"]) == drunk == len(kinds) - len(left)
+    assert out["frames"] >= 40 * drunk and "heal_cast" not in s.log
+
+
 def test_new_damage_during_cast_does_not_open_potion_menu(monkeypatch):
     s = _session(monkeypatch, hp=72, potion=True)
     _learned_heal(s)

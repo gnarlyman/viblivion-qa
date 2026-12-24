@@ -183,6 +183,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
     start = session.cur
+    heard: list[str] = []
 
     def end(outcome: str, **more: Any) -> dict[str, Any]:
         return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **more}
@@ -198,6 +199,16 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
         for _ in range(SPEAKS):
             walk = skills.go_to(session, ref)
             run.steps, run.frames = run.steps + walk["steps"], run.frames + walk["frames"]
+            if walk["outcome"] == "menu_opened":
+                # A quest's notice, or they spoke first. Burd turned round for the talk she had just asked for
+                # as she began to ask. That ended 11 of 398 asks, and she went on by hand (AI-447).
+                heard, _ = _settle(run)
+                if session.cur.get("mode") == 1:
+                    continue
+                who = (loot._menu(session).get("text") or [None])[-1]
+                if who != session.name_of(ref, None):
+                    return end("menu_opened", hint=f"{who or 'Something'} came first. See to it, then ask.")
+                break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
             run.step({"type": "activate"}, "talk_open")
@@ -207,6 +218,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
         memory = _memory(session)
         ref, opened = getattr(memory, "_speaker", None), False
     lines, listed = _settle(run)
+    lines = [*heard, *lines]
     menu = loot._menu(session)
     name = (menu.get("text") or [None])[-1] if menu.get("kind") == "dialogue" else None
     if memory_name := ((getattr(_memory(session), "contacts", None) or {}).get(ref) or {}).get("person"):

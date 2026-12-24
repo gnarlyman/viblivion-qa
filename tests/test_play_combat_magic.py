@@ -101,6 +101,8 @@ def test_drink_health_takes_the_strongest_and_reports_what_the_inventory_lost(mo
     drunk, _, _ = combat_magic.drink_health(s)
     assert drunk["name"] == "Aloe Brew" and stock["FF000002"]["count"] == 1
     assert sum(r["count"] for r in stock.values()) == 11
+    drunk, _, _ = combat_magic.drink_health(s, quick=True)  # what heals at once goes before what is strongest
+    assert drunk["name"] == "Potion of Healing"
 
 
 @pytest.mark.parametrize("style", ["auto", "melee", "guarded"])

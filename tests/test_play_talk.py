@@ -105,6 +105,50 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
 
 
+def test_a_talk_that_began_on_the_way_is_gone_on_with(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+
+    def met(session, ref):
+        s.cur = {"mode": 2, "top_menu": 1009}  # they spoke first
+        return dict(outcome="menu_opened", steps=1, frames=1)
+
+    monkeypatch.setattr(skills, "go_to", met)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done" and s.clicked[-1] == "Goodbye" and len(out["asked"]) == 3
+
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(skills, "go_to", met)
+    s.name_of = lambda ref, base: "Reynald Jemane"  # but someone else did
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "menu_opened" and "Sabine Laul" in out["hint"] and not s.clicked
+
+
+def test_a_notice_on_the_way_to_someone_is_closed(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    walks = []
+
+    def walk(session, ref):
+        walks.append(ref)
+        if len(walks) == 1:
+            s.cur = {"mode": 2, "top_menu": 1001}
+        return dict(outcome="menu_opened" if len(walks) == 1 else "arrived", steps=1, frames=1)
+
+    menu, pick = loot._menu, skills.menu_select
+    notice = {"kind": "generic", "text": ["The enemy agent is dead."], "options": [dict(i=0, label="Ok")]}
+
+    def click(session, i):
+        if s.cur.get("top_menu") == 1001:
+            s.cur = {"mode": 1, "nearby": []}
+            return {"outcome": "clicked", "steps": 1, "frames": 1}
+        return pick(session, i)
+
+    monkeypatch.setattr(skills, "go_to", walk)
+    monkeypatch.setattr(loot, "_menu", lambda x: notice if s.cur.get("top_menu") == 1001 else menu(x))
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = talk.ask(s, REF)
+    assert len(walks) == 2 and out["outcome"] == "done" and len(out["asked"]) == 3
+
+
 def test_work_is_asked_about_again_after_an_hour(monkeypatch):
     # onward_try_003: "Find me when Falcar's not around, and then we'll talk", and `ask` never did.
     s = _session(monkeypatch, {"Recommendation": ("Falcar is here.", None, "list"),

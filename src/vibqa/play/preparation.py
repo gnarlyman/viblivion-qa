@@ -45,8 +45,10 @@ def career(session: Any) -> bool:
 def potions_allowed(session: Any) -> bool:
     """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first. In every
     part of it: at Kvatch onward_try opened her pack at 42% health, and left it seven decisions later."""
-    if not career(session):
-        return True
+    return not career(session) or nearly_dead(session)
+
+
+def nearly_dead(session: Any) -> bool:
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
     if not isinstance(hp, (int, float)) or not full or hp <= NEARLY_DEAD * full:

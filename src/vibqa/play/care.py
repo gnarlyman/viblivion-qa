@@ -377,6 +377,7 @@ def health_potion_allowed(session: Any) -> bool:
 
 
 SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
+MOST_DRINKS = 6  # healing potions in one go, with a foe near
 LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 
 
@@ -726,7 +727,25 @@ class _Recovery:
     def potion_under_fire(self) -> str:
         """AI-323: drink with a foe near. The inventory pauses the game, so a potion is safe where
         a cast is not. Haiku 269e (t58-t66) had heal refused as unsafe five times with a Weak Potion
-        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP."""
+        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP.
+
+        As many as it takes to be out of mortal danger. onward_try_037 needed seven decisions in her pack to
+        drink three, at 42 of 219 with two guards at her back (AI-448)."""
+        from vibqa.play import preparation
+
+        while len(self.uses) < MOST_DRINKS and (not self.uses or preparation.nearly_dead(self.s)):
+            before = self.s.cur
+            drunk, steps, frames = combat_magic.drink_health(self.s, quick=True)
+            self.steps, self.frames = self.steps + steps, self.frames + frames
+            if not drunk:
+                break
+            after = self.s.cur
+            self.uses.append({"name": drunk["name"], "hp": [before["hp"], after.get("hp")],
+                              "mp": [before.get("mp"), after.get("mp")]})
+            if drunk["seconds"] or self.s.cur.get("mode") != 1:  # it goes on healing by itself
+                break
+        if self.uses:
+            return "partial"
         saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
         drunk = len(self.uses)
         try:
