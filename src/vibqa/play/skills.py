@@ -156,6 +156,7 @@ def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoi
 
 LADDER_RESET = 150.0  # xy units walked on from wherever the unstuck ladder was used
 LADDER_RESET_OPEN = 450.0  # ...where no waypoint shows that she got on
+DOORWAY, DOOR_HEIGHT = 110.0, 150.0  # a way that crosses the plane of a door this near to it leads through it
 LOCK_NEAR = 700.0  # xy units: a locked door met this near to where she is stuck may be the reason
 
 
@@ -208,6 +209,25 @@ def detour(session, grid, obs, goal, avoid, bypassing=None):
     if path and bypassing is not None:
         bypassing.update(gates)
     return path
+
+
+def _through(grid: Any, here: list[float], goal: list[float], door: list[float],
+             avoid: list[list[float]]) -> bool:
+    """Whether the way from here to `goal` leads through this door. A locked room upstairs in the Grey Mare,
+    under the crosshair, ended two walks to Valus, who stood right below it (life_01_012)."""
+    way = _route(grid, here, goal, avoid, off_factor=OFF_GRID_LAND) if grid is not None else []
+    if not way:
+        return True  # nothing is known but the straight line
+    side = [here[i] - door[i] for i in range(2)]
+    points = [here, *way, goal]
+    for a, b in zip(points, points[1:], strict=False):
+        before, after = (sum((p[i] - door[i]) * side[i] for i in range(2)) for p in (a, b))
+        if before > 0 >= after:
+            t = before / (before - after)
+            at = [a[i] + t * (b[i] - a[i]) for i in range(3)]
+            if _dist_xy(at, door) <= DOORWAY and abs(at[2] - door[2]) <= DOOR_HEIGHT:
+                return True
+    return False
 
 
 def lock_key(session, obs, ref):
@@ -1312,6 +1332,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     goal_entry
                     and block not in bypassing
                     and abs(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, goal_entry["pos"])) < 40
+                    and _through(grid, obs["pos"], door_anchor or approach or goal_entry["pos"],
+                                 (_find(obs, block) or goal_entry)["pos"], avoid)
                 ):
                     remember_gate(session, obs)
                     if (lock_key(session, obs, block) or {}).get("carried"):

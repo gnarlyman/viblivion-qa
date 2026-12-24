@@ -201,3 +201,30 @@ def test_one_that_has_just_set_out_is_not_given_up():
         obs = _obs(frame, pos=(0.0, 900.0 - 4.0 * ran, 0.0))
         reach.observe(s, obs)
     assert obs["nearby"][0]["hostile"] == 1
+
+
+def _ambush(**baurus):
+    """shara_after_012 t185: Raven Camoran at 2.4 of 75 health, 329 away, after Baurus."""
+    obs = _obs(1000, can=1, after="0x00032A17", pos=(0.0, 329.0, 0.0), hp=2.4, hp_base=75.0)
+    obs["nearby"].append(dict(dict(ref="0x00032A17", base="0x00023F2A", ft=35, pos=[60.0, 380.0, 0.0], dead=0,
+                                   hostile=0, hp=17.8, hp_base=98.0, after=FOE), **baurus))
+    return obs
+
+
+def test_she_may_help_a_friendly_person_who_is_attacked():
+    s, obs = SimpleNamespace(), _ambush()
+    reach.observe(s, obs)
+    reach.observe(s, obs)  # the same look twice changes nothing
+    assert reach.away(obs, FOE) == reach.FRIEND and reach.refusal(obs, FOE) is None
+    assert not skills._hostiles(obs, 1500.0)  # it still ends no walk
+    raven = next(r for r in P.nearby_raw(obs) if r["ref"] == "FF00186E")
+    assert raven["attacks"] == "00032A17"
+
+
+@pytest.mark.parametrize("change", [
+    dict(hostile=1, after="0x00000014"), dict(dead=1), dict(ref="0x00000099")])
+def test_an_enemy_of_an_enemy_and_one_after_nobody_in_sight_are_left_alone(change):
+    s, obs = SimpleNamespace(), _ambush(**change)
+    reach.observe(s, obs)
+    reach.observe(s, obs)
+    assert reach.away(obs, FOE) == reach.OTHER and "someone else" in reach.refusal(obs, FOE)["hint"]

@@ -95,6 +95,18 @@ def test_a_locked_door_far_back_is_not_why_she_is_stuck(walker):
     assert out["outcome"] == "stuck" and "blocked_by" not in out and out["frames"] < 2400
 
 
+@pytest.mark.parametrize("way,ends", [
+    (_line((0, 0), (600, 0), 4) + _line((600, 0), (600, 900), 6) + _line((600, 900), (0, 900), 4), "arrived"),
+    (_line((0, 0), (0, 900), 6), "locked_door")])
+def test_a_locked_door_before_her_ends_a_walk_only_if_the_way_leads_through_it(way, ends):
+    # life_01_012 stood before a guest's room in the Grey Mare. The innkeeper was right behind the door as the
+    # crow flies, a floor below. Two walks to him ended without a step.
+    world = World(walls=[((-400, 120), (-60, 120)), ((60, 120), (400, 120))], refs=[_row(CHEST, (0, 900))],
+                  grid=network(way), doors=[door("000000D5", (-60, 120), (60, 120), locked=True)])
+    out = skills.go_to(world, CHEST)
+    assert out["outcome"] == ends, out
+
+
 def test_someone_who_strolled_a_little_and_stands_still_is_no_runner():
     # In the next room, 1,500 round by the side. He takes a few steps in his first seconds.
     man = _row("00000042", (0, 900), 35, dead=0, hostile=0)

@@ -1683,7 +1683,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
-        if gone := e.get("away"):  # it lost its way to us, or turned on someone else (reach.py)
+        gone = e.get("away")  # it lost its way to us, or turned on someone else (reach.py)
+        if gone and gone != out_of_play.FRIEND:
             return done("unreachable", hint=out_of_play.HINTS[gone])
         # Behind a shut door no blow lands either way (shara_kv_set2 t2345: 24 s of swinging at one).
         shut = _shut_door(session, obs, e)

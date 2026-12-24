@@ -642,6 +642,8 @@ def bearing_deg(player_pos: list[float], yaw_deg: float, pos: list[float]) -> fl
 AWAY = {  # see reach.py
     "no_way": "an enemy with no way to you, nor you to it",
     "after_someone_else": "fighting someone else, not you",
+    "after_a_friend": "attacks this person, who is no enemy of yours. Help them if they matter to you or to "
+                      "a quest: `attack` it. Otherwise leave it",
     "stands_off": "an enemy on another level that does not come any nearer",
 }
 
@@ -672,6 +674,8 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "dead": e.get("dead"),
                 "hostile": e.get("hostile"),
                 "away": e.get("away"),
+                "attacks": (
+                    fmt_id(parse_hex_id(e.get("after"))) if e.get("away") == "after_a_friend" else None),
                 "unaware": e.get("unaware"),
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
@@ -747,7 +751,9 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
             if r.get("hostile") is not None:
                 item["hostile"] = bool(r["hostile"])
             if r.get("away"):
-                item["leave_it"] = AWAY[r["away"]]
+                item["leave_it" if not r["attacks"] else "enemy"] = AWAY[r["away"]]
+                if r["attacks"]:
+                    item["attacks"] = r["attacks"]
             elif r.get("unaware"):
                 item["enemy"] = "has not noticed you"
             hp, hb = r.get("hp"), r.get("hp_base")
