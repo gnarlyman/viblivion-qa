@@ -14,20 +14,20 @@
 
 | Bucket | Count | Details |
 | --- | ---: | --- |
-| **Open / investigating game issues** | **68** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
+| **Open / investigating game issues** | **69** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
 | **Game issues covered by open upstream PRs** | **22** | [#115](https://github.com/new-coke/viblivion/pull/115) (20), [#126](https://github.com/new-coke/viblivion/pull/126) (G-104), [#131](https://github.com/new-coke/viblivion/pull/131) (G-149) |
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
-| **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
+| **Open Harness / QA / Oracle Issues (`H-*`)** | **71** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **40** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
-| **~~Resolved Harness / QA / Oracle Items~~** | **136** | Includes H-116, H-187, H-450, H-501 and H-506. |
+| **~~Resolved Harness / QA / Oracle Items~~** | **137** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
 
 ---
 
-## Open Game Issues (68)
+## Open Game Issues (69)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -107,6 +107,7 @@
 | **[G-196](issues/G-196/README.md)** | Game Issue (candidate) / Save & Wait | **OPEN. Seen once, not reproduced; autosave and S-67 ruled out.** | Froze inside Turn 1583 wait execution/completion after `autosave.ess` finished intact. Primary suspect: [G-197](issues/G-197/README.md) ([fork #67](https://github.com/gnarlyman/viblivion/pull/67)); awaiting `freeze.dmp` if it recurs. | `nat_01_zzy`, build 357 |
 | **[G-197](issues/G-197/README.md)** | Game Issue (`viblivion`, original bug) / Concurrency & Task Loading | **FIX PR OPEN ([`gnarlyman/viblivion#67`](https://github.com/gnarlyman/viblivion/pull/67)) — deterministically reproduced via Win32 C++ harness; in-game `@repro` passed on fix.** | `NiSemaphore::Signal()` + `BSTaskThread::SignalSemaphore()` non-atomic check-then-act race permanently deadlocks background loading workers on `m_iMaxCount=1`; `NiSemaphore::Test()` leaks `PauseSemaphore.m_iCount`. | Found via AI play investigating [G-196](issues/G-196/README.md) (`nat_01_zzy`) · `01bcc425` · [fork #67](https://github.com/gnarlyman/viblivion/pull/67) |
 | **[G-198](issues/G-198/README.md)** | Game Issue (candidate) / AI & Furniture | **OPEN. Seen once, not reproduced.** | `0xC0000005` in `MiddleHighProcess::GetFurnitureMarkerID` (`MiddleHighProcess.cpp:1452`): `aMarks` is empty or `cCurrentFurnitureIndex` is past its end. | AI play `life_01_008`, build 359 |
+| **[G-199](issues/G-199/README.md)** | Game Issue (`viblivion`) / OBSE Runtime (native Blockhead) | **OPEN, only in [fork #73](https://github.com/gnarlyman/viblivion/pull/73).** Unmodded race menu matches Retail. | The real `Blockhead.dll` opens the race menu with the camera closer to the face. Native Blockhead keeps the vanilla distance, and does not return to the default view after a race change. | `R#13970`, `R#13995`, `V#13980`, build 360 |
 
 ---
 
@@ -391,7 +392,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (70)
+## Open Harness / QA / Oracle Issues (71)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -404,6 +405,7 @@
 | **[H-505](issues/H-505/README.md)** | Harness / QA Comparator (console log source) | **Open** · low priority. | Console prints appear in the game log even with the console closed. Retail only exposes visible text in captures. | `Interface.cpp` lines 2021–2034 |
 | ~~**[H-508](issues/H-508/README.md)**~~ | Harness / QA Runner / Crash dumps | **Fixed** in `518fc93`, `f46a5a9`. | A teardown crash wrote a second dump, `Oblivion64.exe(1).<pid>.dmp`, which AI play left in the dumps folder (15 such files). Lookup now matches numbered names too. | `tests/test_crash_dumps.py`, `tests/test_play_crash_dump.py` |
 | **[H-507](issues/H-507/README.md)** | QA Runner or Game candidate / Weather sync | **Open** · attribution pending. | Weather diverges after a console load on both the G-146 base and fix. Check whether weather pins are reapplied. | [`s_g146_imus_quit`](../scenarios/scripts/s_g146_imus_quit.txt) f03271 · R#12102 vs V#12106/12109 · [evidence](issues/G-146/evidence/EVIDENCE.md) |
+| **[H-513](issues/H-513/README.md)** | Harness / QA Comparator (`ess_diff.py`) | **OPEN.** | Builds with upstream [#144](https://github.com/new-coke/viblivion/pull/144) skip empty head-target entries on purpose. The save gate fails on them (88.24% vs 99.82%). | `R#13966`, `V#13976`, `V#13986` |
 | **[H-21](issues/H-21/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | `--weather-sync` Collisions, Post-Shift Frame Hook Miss & Unpaused State-Track Skew | `weather_sync.py`, `viblivion_runner.py` |
 | **[H-22](issues/H-22/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Same-Frame Shot vs Console (`0x29`) Phase Offset (`--shim`) | `s_wave2_magic_vampire_shrine.txt` |
 | **[H-23](issues/H-23/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Cross-EXE Sync Dependency (`s_wave3_persuasion_alchemy_crafting`, Load-Paused Barrier Clock & Segment Alignment Plan) | `viblivion_runner.py`, `state_diff.py` |
@@ -715,10 +717,11 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 
 ---
 
-## Resolved Harness / QA / Oracle Items (136)
+## Resolved Harness / QA / Oracle Items (137)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[H-512](issues/H-512/README.md)**~~ | Harness / QA Runner & Scripts (`sandbox.py`, mod overlays) | **Fixed** in [QA #49](https://github.com/gnarlyman/viblivion-qa/pull/49). | Archive links were dated at sandbox creation, so Retail ignored mod files that replace archived ones. OCOv2 faces in QA #47 were compared with a wrong Retail reference. | `R#13900` to `R#14009`, `R#13961` to `R#14012`, `R#14011` unchanged |
 | ~~**[H-511](issues/H-511/README.md)**~~ | Harness / QA Environment | **Restored**, preflight fixed in `8b41251`. | A move through junctions emptied game Data subfolders. All 76 restored files match. | [s_look_around](issues/H-511/README.md) V#13839 and V#13862 match 11/11. [G-190](issues/G-190/README.md) closed. |
 | ~~**[H-510](issues/H-510/README.md)**~~ | Harness / QA Runner & Scripts | **Fixed locally** in `97b93bd`. | Restored 36 scripts and index entries reverted by `5442c4d`, including quest dismissal, barter, persuasion and death/load. | [217 hashes verified, 3,165 tests passed](issues/H-510/README.md) |
 | ~~**[H-500](issues/H-500/README.md)**~~ | Harness / QA Runner & Scripts | **Merged in [#26](https://github.com/gnarlyman/viblivion-qa/pull/26) (`f6449ab`).** | Runtime weather pins interrupted `@repro` waits. V#10951 finished with weather sync and V#10952 (`s_walk`) kept its pin. | [Evidence](issues/H-500/README.md) |
