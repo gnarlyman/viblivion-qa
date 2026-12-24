@@ -107,6 +107,29 @@ def _frame_url(sid: str, frame: str | None, width: int | None = None) -> str | N
     return f"/api/ai/sessions/{sid}/frames/{name}" + (f"?w={width}" if width else "")
 
 
+def _written(p: Path) -> bool:
+    """Whether a picture is complete: the shim names it before the last byte is on disk (AI-395)."""
+    try:
+        with p.open("rb") as fh:
+            fh.seek(-8, 2)
+            return fh.read() == b"IEND\xaeB`\x82"
+    except OSError:
+        return False
+
+
+def _newest_frame(d: Path, frame: Any) -> Any:
+    """The newest picture that can be shown: the named one, or one of the few before it."""
+    name = str(frame or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not (match := re.fullmatch(r"t([0-9]{4,6})\.png", name)):
+        return frame
+    number = int(match[1])
+    for n in range(number, max(-1, number - 4), -1):
+        older = f"t{n:0{len(match[1])}d}.png"
+        if _written(d / "frames" / older):
+            return older
+    return frame  # compacted to webp, or gone
+
+
 def _model_obs(d: Path, st: dict[str, Any]) -> dict[str, Any]:
     """The observation the model sees next: the newest event's (or a legacy status.json's)."""
     ev = store.last_event(d) or {}
@@ -408,6 +431,59 @@ def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, s
     return None, ""
 
 
+def _action_target(action: Any, seen: Any) -> dict[str, Any] | None:
+    """What an action is about, in the game's own words. `seen` is the observation it was chosen from: actions
+    only carry a reference or a list position, which says nothing to somebody who watches (AI-407)."""
+    if not isinstance(action, dict) or not isinstance(seen, dict):
+        return None
+    kind, ref, option = action.get("type"), action.get("ref"), action.get("option")
+
+    def rows(value: Any) -> list[dict]:
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    aimed = seen.get("target") if isinstance(seen.get("target"), dict) else None
+    menu = seen.get("menu") if isinstance(seen.get("menu"), dict) else {}
+    found = None
+    if ref:
+        around = [*rows(seen.get("nearby")), *([aimed] if aimed else []), *rows(seen.get("survey"))]
+        found = next((row for row in around if row.get("ref") == ref), None)
+    elif kind == "activate":
+        found = aimed
+    elif option is not None:
+        listed = seen.get("survey") if kind == "travel" else menu.get("options")
+        found = next((row for row in rows(listed) if row.get("i") == option), None)
+    if not found:
+        return None
+    fields = {"name": found.get("name") or found.get("label"), "type": found.get("type"),
+              "leads_to": found.get("leads_to"), "ref": found.get("ref")}
+    out: dict[str, Any] = {key: value for key, value in fields.items() if isinstance(value, str) and value}
+    if found.get("dead") is True:
+        out["dead"] = True
+    return out if "name" in out else None
+
+
+def _turn(row: Any) -> int:
+    """The turn a log line is about: -1 without one, as turns count from 0."""
+    turn = (row or {}).get("model_turn", (row or {}).get("turn"))
+    return turn if isinstance(turn, int) else -1
+
+
+def _now(d: Path) -> dict[str, Any] | None:
+    """The turn a live session is in: the action being played, or that the model is choosing one. None when
+    the session does not log its decisions (Classic): then only the finished turns are known."""
+    decision = journal.last_line(d / "situation" / "decisions.jsonl")
+    if not isinstance(decision, dict):
+        return None
+    last = store.last_event(d) or {}
+    done = _turn(last)
+    if _turn(decision) <= done:
+        return {"turn": done + 1, "thinking": True}
+    now = {key: decision.get(key) for key in ("turn", "source", "action", "why", "note")}
+    if target := _action_target(decision.get("action"), last.get("model_obs")):
+        now["target"] = target
+    return now
+
+
 def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[str, Any] | None:
     """What a session tile shows: the current status line, the newest event's observation, result.json and
     the manifest label."""
@@ -432,6 +508,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     build = (man or {}).get("build") if isinstance(man, dict) else None
     if not isinstance(build, dict):
         build = {"id": st.get("build_id") or opts.get("build_id"), "label": build}
+    frame = st.get("latest_frame")
     card: dict[str, Any] = {
         "session_id": sid,
         "active": active,
@@ -456,7 +533,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "t_ms": st.get("t_ms"),
         "updated_at": st.get("updated_at"),
         "waiting_reason": st.get("waiting_reason"),
-        "frame": _frame_url(sid, st.get("latest_frame")),
+        "frame": _frame_url(sid, _newest_frame(d, frame) if active else frame),
         "mode": mo.get("mode"),
         "hp": vitals.get("hp"),
         "vitals": vitals,
@@ -466,6 +543,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "last_action": last.get("action"),
         "last_outcome": lres.get("outcome") or st.get("stop_reason"),
     }
+    if active:
+        card["now"] = _now(d)
     if isinstance(res, dict):
         checks = res.get("judge_checks") if isinstance(res.get("judge_checks"), dict) else {}
         card.update(
@@ -768,7 +847,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             done: list[dict[str, Any]] = []
             sig: list[Any] = []
             for d in index.dirs(recent):
-                st_sig = (_status_sig(d), _sig(d / "events.jsonl"))
+                st_sig = (_status_sig(d), _sig(d / "events.jsonl"), _sig(d / "situation" / "decisions.jsonl"))
                 card = _card(d, active_only=len(done) >= recent)
                 if card is None:
                     continue
@@ -782,7 +861,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     card.update(live_state.video_state(artifacts_root, d.name, store.current_status(d) or {}))
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
-                    card["vitals"], card.get("video"), card.get("recording"),
+                    card["vitals"], card["frame"], card.get("video"), card.get("recording"),
                 ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
@@ -810,18 +889,25 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         review_path = _local_file(root, sid, "breadcrumbs_review.json")
         review_sig = _sig(review_path) if review_path else None
         review = store.read_json_cached(review_path) if review_path else None
-        events = store.tail_events(d, since=int(since), limit=limit)
+        since = int(since)
+        events = store.tail_events(d, since=since - 1 if since >= 0 else since, limit=limit + 1)
+        seen = None  # what the model saw before the turn: the observation after the previous one
         for ev in events:
             after = ev.pop("model_obs", None)  # shown once, in the observation panel
+            if target := _action_target(ev.get("action"), seen):
+                ev["target"] = target
+            seen = after
             if "guidance" not in ev and isinstance(after, dict) and after.get("walkthrough"):
                 # Legacy events only contain the post-action observation. Never label it as delivered.
                 ev["after_hint"] = after["walkthrough"]
             ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160)
+        # The one before the first is only there for its observation.
+        events = [ev for ev in events if _turn(ev) > since][-limit:]
         mo = _model_obs(d, st)
         character = card.pop("_character")
         wear = character.pop("_wear", {}) if character else {}
         plan = card.pop("_plan")
-        sit_sig = _sig(d / "situation" / "beliefs.jsonl")
+        sit_sig = _sig(d / "situation" / "beliefs.jsonl"), _sig(d / "situation" / "decisions.jsonl")
         turns_sig = _sig(d / "turns.jsonl")
         if card["active"]:
             card.update(live_state.video_state(artifacts_root, sid, st))
@@ -879,8 +965,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         }
         tag = _etag(
             sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            turns_sig, body["character"], plan, card["vitals"], card.get("video"), card.get("recording"),
-            recordings, since, limit
+            turns_sig, body["character"], plan, card["vitals"], card["frame"], card.get("video"),
+            card.get("recording"), recordings, since, limit
         )
         return _json(request, body, tag)
 

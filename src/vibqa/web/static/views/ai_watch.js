@@ -1,0 +1,445 @@
+/** Watch one AI session (docs/AI_PLAY_DESIGN.md, "Live AI Sessions page"): the live picture as large as the
+ * window allows, beside it what the AI does and why, and the turns so far. Everything else is in panels. */
+
+import { emptyState, esc } from "../api.js";
+
+import { PANELS, panelParts, turnExtras } from "./ai_panels.js";
+import { ACTIVE_URL, ago, chipHtml, getIfChanged, lastBodies, liveWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
+import { clock, liveView, prepareVideo } from "./ai_video.js";
+import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
+
+const DETAIL_MS = 250;
+const TABS_MS = 2000;
+const FINISHED_MS = 10000;
+const MAX_TURNS = 300;
+const PANEL_KEY = "vibqa.ai.panel";
+export const WATCHED_KEY = "vibqa.ai.watched";
+
+const ICONS = {
+  menu: '<path d="M3 5.5h14M3 10h14M3 14.5h14"/>',
+  pause: '<path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z" fill="currentColor" stroke="none"/>',
+  play: '<path d="M6 4l10 6-10 6z" fill="currentColor" stroke="none"/>',
+  sound: '<path d="M3 7.5h3l4-3.5v12l-4-3.5H3zM13 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10"/>',
+  muted: '<path d="M3 7.5h3l4-3.5v12l-4-3.5H3zM13.5 8l4 4M17.5 8l-4 4"/>',
+  full: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>',
+  small: '<path d="M7 3v4H3M17 7h-4V3M13 17v-4h4M3 13h4v4"/>',
+  close: '<path d="M5 5l10 10M15 5L5 15"/>',
+};
+const icon = (name) => `<svg viewBox="0 0 20 20" aria-hidden="true">${ICONS[name]}</svg>`;
+
+export const menuButton = () => `<button type="button" class="aiw-icon ai-menu" data-do="menu" aria-label="Dashboard menu" title="Dashboard menu">${icon("menu")}</button>`;
+
+const STARTING = {
+  waiting_slot: ["Waiting", "Waiting for a free game slot"], admitted: ["Starting", "Starting the game"], starting: ["Starting", "Starting the game"],
+  booting: ["Starting", "Starting the game"], stopping: ["Stopping", "Stopping the run"],
+};
+
+function skeleton(sid) {
+  return `<div class="aiw">
+    <header class="aiw-top">
+      ${menuButton()}
+      <nav class="aiw-tabs" aria-label="Live sessions"></nav>
+      <div class="aiw-links"><a href="#ai?all=1">All sessions</a><a class="btn btn-primary" href="#ai?start=1">Start run</a></div>
+    </header>
+    <div class="aiw-body">
+      <section class="ai-view-media aiw-pic" aria-label="Game picture">
+        <img class="ai-live" alt=""><video playsinline muted></video><img class="aiw-past" alt="" hidden>
+        <div class="ai-over"><button type="button" class="btn btn-primary aiw-back" data-do="back" hidden>Back to live</button><span class="ai-chip"></span></div>
+        <p class="aiw-message" role="status"></p>
+      </section>
+      <div class="aiw-bar">
+        <div class="aiw-play">
+          <button type="button" class="aiw-icon" data-do="pause"></button>
+          <button type="button" class="aiw-icon" data-do="sound"></button>
+          <button type="button" class="aiw-icon" data-do="full"></button>
+          <button type="button" class="aiw-record" data-do="record"><i></i><span></span></button>
+        </div>
+        <div class="aiw-more" role="group" aria-label="More about this session">
+          <button type="button" data-panel="" class="aiw-turns-button">Turns</button>
+          ${PANELS.map((name) => `<button type="button" data-panel="${name}">${name}</button>`).join("")}
+        </div>
+      </div>
+      <aside class="aiw-side" aria-label="What is happening">
+        <div class="aiw-cols">
+          <div class="aiw-left">
+            <section class="aiw-now">
+              <div class="aiw-state"><span></span><span></span></div>
+              <h1 class="page-title"></h1>
+              <p class="aiw-why"></p>
+              <p class="aiw-extra"></p>
+              <div class="ai-vitals" data-vitals-id="${esc(sid)}"></div>
+              <div class="aiw-facts"></div>
+              <div class="aiw-details"></div>
+            </section>
+            <section class="aiw-turns" aria-label="Turns so far"><p class="aiw-empty"></p></section>
+          </div>
+          <section class="aiw-panel" hidden>
+            <div class="aiw-panel-head"><h2></h2><button type="button" class="aiw-icon" data-do="close" aria-label="Close and show turns" title="Close and show turns">${icon("close")}</button></div>
+            <div class="aiw-panel-body"></div>
+          </section>
+        </div>
+        <nav class="aiw-switch" aria-label="Other live sessions"></nav>
+      </aside>
+    </div>
+  </div>`;
+}
+
+function turnRow(ev) {
+  const result = outcomeWords(ev.outcome, ev.action, ev.target);
+  return `<button type="button" class="aiw-turn" data-turn="${esc(ev.model_turn)}" aria-pressed="false">
+    ${ev.frame_url ? `<img loading="lazy" src="${esc(ev.frame_url)}" alt="">` : "<i></i>"}
+    <span><span>${esc(actionWords(ev.action, ev.target).turn || "No action")}</span><small${result.tone ? ` class="tone-text-${result.tone}"` : ""}>${esc(result.text)}</small></span>
+    <b>${esc(ev.model_turn)}</b></button>`;
+}
+
+function sentence(text) {
+  const s = capital(text);
+  return s && !/[.!?…”"]$/.test(s) ? `${s}.` : s;
+}
+
+/** Older servers do not report the current turn themselves. The decision log then tells it, without names. */
+function currentTurn(d) {
+  if (d.session.now) return d.session.now;
+  const decision = d.situation?.decision;
+  if (!decision) return null;
+  const done = Number(d.latest?.model_turn ?? -1); // turns count from 0
+  return Number(decision.turn) > done ? decision : { turn: done + 1, thinking: true };
+}
+
+/** What the column beside the picture says. */
+function nowWords(d, past, view) {
+  const s = d.session;
+  const of = s.max_turns ? ` of ${Number(s.max_turns).toLocaleString()}` : "";
+  if (past) {
+    const result = outcomeWords(past.outcome, past.action, past.target);
+    return { state: "Earlier turn", tone: "dim", turn: `Turn ${past.model_turn}${of}`, title: actionWords(past.action, past.target).now, why: sentence(past.why),
+      extra: result.text ? ["Result:", sentence(result.text), result.tone] : null };
+  }
+  const last = d.latest;
+  if (!s.active) {
+    const result = resultWords(s);
+    return { state: `Ended ${ago(s.finished_at || s.updated_at)}`.trim(), tone: "dim", turn: `${s.model_turns ?? s.turn ?? 0} turns`, title: result.text, titleTone: result.tone,
+      why: sentence(didWords(s.outcome_headline)), extra: s.stop_reason ? ["Why it stopped:", sentence(stopWords(s.stop_reason))] : null };
+  }
+  if (Object.hasOwn(STARTING, s.state ?? "")) {
+    const [state, title] = STARTING[s.state];
+    return { state, tone: "warn", turn: "", title, why: sentence(s.waiting_reason) };
+  }
+  const lastWords = last ? `${actionWords(last.action, last.target).turn}: ${outcomeWords(last.outcome, last.action, last.target).text.toLowerCase()}.` : "";
+  const held = !!view.game?.held;
+  let now = currentTurn(d);
+  // Classic sessions log a turn only when it is over. The standing game tells that the next one is being chosen.
+  if (!now && last && held) now = { turn: Number(last.model_turn) + 1, thinking: true };
+  if (now?.thinking) {
+    return { state: "Thinking", tone: "warn", turn: `Turn ${now.turn}${of}`, title: "Choosing the next move",
+      why: held ? "The game waits until the AI answers." : "", extra: lastWords ? ["Last turn:", lastWords] : null };
+  }
+  if (now) {
+    // Moves the harness makes on its own carry over the note of the last decision: it is not about them.
+    const note = now.source && now.source !== "model" ? null : noteWords(now.note);
+    return { state: "Playing", tone: "live", turn: `Turn ${now.turn}${of}`, title: actionWords(now.action, now.target).now || "Playing", why: sentence(now.why),
+      extra: note ? [note.label, note.label === "Expects" ? sentenceEnd(note.text) : sentence(note.text)] : null };
+  }
+  if (!last) return { state: s.state === "paused" ? "Paused" : "Playing", tone: "live", turn: "", title: "Taking the first turn", why: "" };
+  const result = outcomeWords(last.outcome, last.action, last.target);
+  return { state: "Last finished turn", tone: "live", turn: `Turn ${last.model_turn}${of}`,
+    title: actionWords(last.action, last.target).now, why: sentence(last.why), extra: result.text ? ["Result:", sentence(result.text), result.tone] : null };
+}
+
+function sentenceEnd(text) {
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+function pastDetails(ev) {
+  const note = noteWords(ev.note);
+  return `${turnExtras(ev)}
+    <p class="aip-note">${note ? `<b>${esc(note.label)}</b> ${esc(note.text)}<br>` : ""}<span class="mono">${esc(actionCode(ev.action))}</span></p>`;
+}
+
+function tabHtml(s, sid) {
+  const place = s.active === false ? "Ended" : placeWords(s.location) || plain(s.state);
+  return `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}"${s.session_id === sid ? ' aria-current="page"' : ""}>
+    ${s.frame ? '<img alt="">' : "<i></i>"}<span><b>${esc(sessionName(s))}</b><small>${esc(place)}</small></span></a>`;
+}
+
+/** Links keep their element between polls, so their pictures swap without a flash and focus stays. */
+function patchLinks(nav, sessions, html, width) {
+  const have = new Map([...nav.children].map((el) => [el.dataset.sid, el]));
+  for (const [id, el] of have) if (!sessions.some((s) => s.session_id === id)) el.remove();
+  sessions.forEach((s, i) => {
+    let el = have.get(s.session_id);
+    const next = html(s);
+    if (!el || el.dataset.look !== next) {
+      const t = document.createElement("template");
+      t.innerHTML = next.trim();
+      const fresh = t.content.firstElementChild;
+      const old = el?.querySelector("img");
+      if (old?.src && fresh.querySelector("img")) fresh.querySelector("img").src = old.src;
+      if (el) el.replaceWith(fresh);
+      el = fresh;
+      el.dataset.look = next;
+    }
+    if (nav.children[i] !== el) nav.insertBefore(el, nav.children[i] || null);
+    if (s.frame) swapImage(el.querySelector("img"), thumb(s.frame, width));
+  });
+}
+
+export async function renderWatch(root, sid) {
+  root.innerHTML = skeleton(sid);
+  localStorage.setItem(WATCHED_KEY, sid);
+  const $ = (selector) => root.querySelector(selector);
+  const page = $(".aiw"), media = $(".aiw-pic"), still = $(".ai-live"), pastImg = $(".aiw-past");
+  const now = $(".aiw-now"), turns = $(".aiw-turns"), panelEl = $(".aiw-panel"), panelBody = $(".aiw-panel-body");
+  const button = Object.fromEntries(["pause", "sound", "full", "record", "back"].map((name) => [name, $(`[data-do=${name}]`)]));
+  const events = new Map(); // model turn -> event
+  const ask = { open: false, stopping: false };
+  let data = null, past = null, since = -1, previousPage = null, tabsAt = -Infinity;
+  let panel = PANELS.includes(sessionStorage.getItem(PANEL_KEY)) ? sessionStorage.getItem(PANEL_KEY) : "";
+
+  const updateVitals = watchVitals(root);
+  const view = liveView(root, media, sid, () => { if (data) paint(); });
+
+  // ---- painting ----
+  function paintPicture() {
+    const s = data.session;
+    page.style.setProperty("--ar", view.ratio || 4 / 3);
+    if (s.frame && view.state !== "live" && view.state !== "paused") swapImage(still, thumb(s.frame, 640));
+    pastImg.hidden = !past?.frame_url;
+    if (past?.frame_url) {
+      const full = past.frame_url.split("?")[0];
+      if (pastImg.dataset.want !== full) { pastImg.src = past.frame_url; swapImage(pastImg, full); } // the small one is there at once
+    }
+    still.alt = `${s.active ? "Newest" : "Last"} picture of ${sessionName(s)}`;
+    pastImg.alt = past ? `Picture after turn ${past.model_turn}` : "";
+    const [text, tone] = past ? [`After turn ${past.model_turn}`, "dim"] : !s.active ? ["Last picture", "dim"]
+      : !view.can && view.state === "off" ? [s.frame ? "Latest picture" : "No picture yet", "dim"] : liveWords(view);
+    setHtml($(".aiw-pic .ai-chip"), chipHtml(text, tone));
+    $(".aiw-pic .ai-chip").title = view.game?.held ? "The game waits for the model's next decision."
+      : view.game?.speed > 1 ? "The game's clock runs faster during chores." : "";
+    button.back.hidden = !past;
+    setText(button.back, s.active ? "Back to live" : "Back to the end");
+    const old = s.active && !view.can && s.state === "playing" && s.video === false;
+    setText($(".aiw-message"), past || !s.active ? "" : view.message || (old ? "This run has no live video. New runs have it." : ""));
+  }
+
+  function paintControls() {
+    const s = data.session;
+    const paused = view.state === "paused";
+    button.pause.hidden = button.record.hidden = !s.active;
+    button.sound.hidden = !s.active || !view.hasSound;
+    button.pause.disabled = !paused && !view.can;
+    button.record.disabled = view.busy || (!view.recording && !view.can);
+    const dress = (el, name, label) => {
+      if (el.dataset.icon !== name) { el.innerHTML = icon(name); el.dataset.icon = name; }
+      el.title = label;
+      el.setAttribute("aria-label", label);
+    };
+    dress(button.pause, paused ? "play" : "pause", paused ? "Resume live picture" : "Pause live picture");
+    dress(button.sound, view.sound ? "sound" : "muted", view.sound ? "Mute" : "Unmute");
+    const full = document.body.classList.contains("ai-full");
+    dress(button.full, full ? "small" : "full", full ? "Leave full screen" : "Full screen");
+    button.record.classList.toggle("is-on", !!view.recording);
+    button.record.setAttribute("aria-pressed", String(!!view.recording));
+    setText(button.record.lastElementChild, view.recording ? `Stop recording ${clock(view.recorded)}` : "Record");
+    for (const el of root.querySelectorAll("[data-panel]")) el.setAttribute("aria-pressed", String(el.dataset.panel === panel));
+  }
+
+  function paintNow() {
+    const s = data.session;
+    const words = nowWords(data, past, view);
+    const [state, turn] = now.querySelector(".aiw-state").children;
+    setText(state, words.state);
+    state.className = `tone-text-${words.tone}`;
+    setText(turn, words.turn);
+    const title = now.querySelector("h1");
+    setText(title, words.title);
+    title.className = `page-title${words.titleTone ? ` tone-text-${words.titleTone}` : ""}`;
+    setText(now.querySelector(".aiw-why"), words.why || "");
+    setHtml(now.querySelector(".aiw-extra"), words.extra ? `<b>${esc(words.extra[0])}</b> <span${words.extra[2] ? ` class="tone-text-${words.extra[2]}"` : ""}>${esc(words.extra[1])}</span>` : "");
+    setHtml(now.querySelector(".aiw-facts"), [
+      s.location || data.observation?.place ? `<span class="ai-location">${esc(placeWords(s.location) || data.observation.place)}</span>` : "",
+      `<span>Level ${esc(s.level ?? "–")}${data.character?.ready_to_level_up ? ", ready for the next" : ""}</span>`,
+      Number.isFinite(s.gold) ? `<span class="tone-text-gold">${esc(s.gold.toLocaleString())} gold</span>` : "",
+    ].join(""));
+    setHtml(now.querySelector(".aiw-details"), past ? pastDetails(past) : "");
+    // These are of this moment, not of the earlier turn on show.
+    now.querySelector(".ai-vitals").hidden = now.querySelector(".aiw-facts").hidden = !!past;
+  }
+
+  function paintPanel() {
+    page.classList.toggle("has-panel", !!panel);
+    panelEl.hidden = !panel;
+    if (!panel) return;
+    setText(panelEl.querySelector("h2"), panel);
+    panelEl.setAttribute("aria-label", panel);
+    if (panelBody.dataset.shows !== panel) {
+      panelBody.replaceChildren();
+      panelBody.dataset.shows = panel;
+      panelEl.scrollTop = 0;
+    }
+    let parts = panelParts(panel, data, { previous: previousPage, view, ask });
+    if (!parts.some(([, html]) => html)) parts = [["nothing", '<p class="aip-note">Nothing to show yet.</p>']];
+    const have = new Map([...panelBody.children].map((el) => [el.dataset.part, el]));
+    parts.forEach(([key, html], i) => {
+      let el = have.get(key);
+      if (!el) { el = document.createElement("div"); el.dataset.part = key; }
+      have.delete(key);
+      setHtml(el, html);
+      el.hidden = !html;
+      if (panelBody.children[i] !== el) panelBody.insertBefore(el, panelBody.children[i] || null);
+    });
+    for (const el of have.values()) el.remove();
+  }
+
+  function paint() {
+    paintPicture();
+    paintControls();
+    paintNow();
+    paintPanel();
+  }
+
+  function addTurns(list) {
+    const fresh = (list || []).filter((e) => Number(e.model_turn) > since);
+    if (fresh.length) {
+      for (const ev of fresh) {
+        events.set(String(ev.model_turn), ev);
+        if (ev.guidance?.hint?.page) previousPage = { driver: data.session.driver, ...ev.guidance };
+      }
+      turns.querySelector(".aiw-empty")?.remove();
+      turns.insertAdjacentHTML("afterbegin", fresh.slice().reverse().map(turnRow).join(""));
+      since = Math.max(since, ...fresh.map((e) => Number(e.model_turn)));
+      while (turns.children.length > MAX_TURNS) {
+        events.delete(turns.lastElementChild.dataset.turn);
+        turns.lastElementChild.remove();
+      }
+      data.latest = fresh.at(-1);
+    }
+    setText(turns.querySelector(".aiw-empty"), data.session.active ? "The turns appear here." : "This session has no turn log.");
+  }
+
+  function apply(d) {
+    d.latest = data?.latest || null;
+    data = d;
+    if (d.guidance?.hint?.page) previousPage = { driver: d.session.driver, ...d.guidance };
+    addTurns(d.events);
+    view.sync(d.session, d.recordings);
+    paint();
+    updateVitals([d.session]);
+  }
+
+  function paintTabs(active) {
+    const list = [...active].sort((a, b) => a.session_id.localeCompare(b.session_id));
+    if (data && !list.some((s) => s.session_id === sid)) list.unshift({ ...data.session, active: false });
+    patchLinks($(".aiw-tabs"), list, (s) => tabHtml(s, sid), 160);
+    const others = list.filter((s) => s.session_id !== sid);
+    patchLinks($(".aiw-switch"), others, (s) => `<a href="${esc(sessionHref(s.session_id))}" data-sid="${esc(s.session_id)}">
+      ${s.frame ? '<img alt="">' : "<i></i>"}<span><b>Switch to ${esc(sessionName(s))}</b><small>${esc(placeWords(s.location) || plain(s.state))}</small></span></a>`, 160);
+  }
+
+  // ---- answering clicks ----
+  function choose(turn) {
+    const next = turn == null ? null : events.get(String(turn));
+    past = next && next !== past ? next : null;
+    for (const el of turns.querySelectorAll(".aiw-turn")) el.setAttribute("aria-pressed", String(past !== null && el.dataset.turn === String(past.model_turn)));
+    now.scrollTop = 0;
+    paint();
+  }
+
+  function openPanel(name) {
+    panel = name === panel ? "" : name;
+    ask.open = false;
+    sessionStorage.setItem(PANEL_KEY, panel);
+    if (data) { paintControls(); paintPanel(); }
+  }
+
+  async function stopRun() {
+    ask.stopping = true;
+    paintPanel();
+    try {
+      const { playRequest } = await import("./ai_start.js");
+      await playRequest(`/api/ai/sessions/${encodeURIComponent(sid)}/stop`, {});
+    } catch (err) {
+      ask.stopping = false;
+      const { showToast } = await import("../api.js");
+      showToast(err.message, "error");
+    }
+    ask.open = false;
+    paintPanel();
+  }
+
+  const fullScreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    // The whole page goes full screen, not this view: switching to another session replaces the view.
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    else if (media.querySelector("video").webkitEnterFullscreen && view.state === "live") media.querySelector("video").webkitEnterFullscreen(); // iPhone
+  };
+  const fullChanged = () => {
+    document.body.classList.toggle("ai-full", !!document.fullscreenElement);
+    if (data) paintControls();
+  };
+
+  const actions = {
+    menu: () => window.dispatchEvent(new CustomEvent("vibqa:menu")),
+    back: () => choose(null),
+    pause: () => { if (past) choose(null); if (view.state === "paused") view.resume(); else view.pause(); },
+    sound: () => view.toggleSound(),
+    full: fullScreen,
+    record: () => view.record(),
+    close: () => openPanel(panel),
+    ask: () => { ask.open = true; paintPanel(); panelBody.querySelector("[data-do=keep]")?.focus(); },
+    keep: () => { ask.open = false; paintPanel(); panelBody.querySelector("[data-do=ask]")?.focus(); },
+    stop: stopRun,
+  };
+  root.addEventListener("click", (event) => {
+    const el = event.target.closest("[data-do], button[data-panel], .aiw-turn");
+    if (!el) return;
+    if (el.dataset.do) actions[el.dataset.do]?.();
+    else if (el.dataset.panel !== undefined) { if (el.dataset.panel || panel) openPanel(el.dataset.panel || panel); }
+    else choose(el.dataset.turn);
+  });
+  media.addEventListener("dblclick", (event) => { if (!event.target.closest("button")) fullScreen(); });
+  // Starting the video of another session takes a moment: do it when the pointer reaches its tab.
+  root.addEventListener("pointerover", (event) => {
+    const link = event.target.closest(".aiw-tabs a, .aiw-switch a");
+    if (link && link.dataset.sid !== sid && link.dataset.ready !== "1") { link.dataset.ready = "1"; prepareVideo(link.dataset.sid); }
+  });
+  document.addEventListener("fullscreenchange", fullChanged);
+  whenGone(root, () => {
+    document.removeEventListener("fullscreenchange", fullChanged);
+    // Another session keeps the full screen. Any other page leaves it.
+    if (!/^#ai\?(.*&)?s=/.test(location.hash) && document.fullscreenElement) document.exitFullscreen();
+  });
+  fullChanged();
+
+  // ---- following the session ----
+  const known = [...(lastBodies.get(ACTIVE_URL)?.active || [])];
+  if (known.length) paintTabs(known);
+  const url = () => `/api/ai/sessions/${encodeURIComponent(sid)}?since=${since}&limit=${since < 0 ? 120 : 40}`;
+  const refreshTabs = async () => {
+    tabsAt = performance.now();
+    const list = await getIfChanged(ACTIVE_URL);
+    if (list) paintTabs(list.active || []);
+  };
+  try {
+    const first = (await getIfChanged(url())) || lastBodies.get(url());
+    if (first) apply(first);
+  } catch (err) {
+    if (err.message.startsWith("404")) {
+      root.innerHTML = emptyState(`There is no session called ${esc(sid)}`, '<a href="#ai?all=1">All sessions</a>');
+      return;
+    }
+    setText(now.querySelector("h1"), "Connecting to the server"); // it restarts: the polls below go on asking
+  }
+  refreshTabs().catch(() => {});
+  // A finished session no longer changes: check it rarely (it could only be run again under the same name).
+  const ended = () => data?.session?.active === false;
+  let askedAt = performance.now();
+  poll(root, () => (ended() ? TABS_MS : DETAIL_MS), async () => {
+    if (performance.now() - tabsAt >= TABS_MS) await refreshTabs().catch(() => {});
+    if (ended() && performance.now() - askedAt < FINISHED_MS) return;
+    askedAt = performance.now();
+    const d = await getIfChanged(url());
+    if (d) apply(d);
+    else if (data) { view.sync(data.session, data.recordings); paintControls(); }
+  });
+}

@@ -753,7 +753,7 @@ The same comparison and general or area job listings can include [a funding alte
 
 The pilot can compare [training costs](issues/AI-156/README.md) and [activities](issues/AI-157/README.md) including [unfinished jobs](issues/AI-158/README.md). Check the [journal](issues/AI-155/README.md) before crediting an assignment. Keep [empty merchant stock](issues/AI-162/README.md) distinct from uninspected goods. The investigation framework measures [journal changes](issues/AI-161/README.md) and [paid training](issues/AI-164/README.md) across engines. [Driver validation](issues/AI-159/README.md) still requires a single accepted response.
 
-[AI Sessions](issues/AI-166/README.md) shows each run's level and location with a separate saved character and records view. The two disclosures stay open during updates. A cached sheet is bound to a verified checkpoint. Live location can advance between saves. Approximate locations are labelled “Near”. No game menu, screenshot interpretation or extra pilot action is needed.
+[AI Sessions](issues/AI-166/README.md) shows each run's level and location, with the saved character and records under **Character**. A cached sheet is bound to a verified checkpoint. Live location can advance between saves. Approximate locations are labelled “Near”. No game menu, screenshot interpretation or extra pilot action is needed.
 
 [Lock surveys](issues/AI-167/README.md) distinguish a mapped chest, a live lock, a consumed pick and an observed opening. Compare available tools without counting them as future gains. [Training checks](issues/AI-168/README.md) also compare the saved general records in both engines. A [place search](issues/AI-169/README.md) needs the full name in the reference. Free topic queries remain available.
 

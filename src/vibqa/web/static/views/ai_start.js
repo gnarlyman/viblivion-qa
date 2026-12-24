@@ -45,7 +45,7 @@ const number = (name, label, value, min, max) => field(name, label,
 
 export async function renderStart(root, from) {
   root.innerHTML = pageHeader({ eyebrow: "AI Sessions", title: from ? "Continue from save" : "Start an AI run",
-    actions: '<a class="btn" href="#ai">All sessions</a>' }) +
+    actions: '<a class="btn" href="#ai?all=1">All sessions</a>' }) +
     '<div class="ai-launch"><div class="muted">Loading builds and goals…</div></div>';
   const panel = root.querySelector(".ai-launch");
   let options;
