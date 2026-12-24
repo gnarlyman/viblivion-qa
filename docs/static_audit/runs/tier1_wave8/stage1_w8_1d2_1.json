@@ -1,0 +1,262 @@
+{
+  "audit_unit_id": "w8_1d2_1",
+  "scanned_files": [
+    "src/OBSE/Access.h",
+    "src/OBSE/CommandTable.cpp",
+    "src/OBSE/CommandTable.h",
+    "src/OBSE/CommandTable_Decls.h",
+    "src/OBSE/GameAPI.cpp",
+    "src/OBSE/GameAPI.h",
+    "src/OBSE/GameActorValues.h",
+    "src/OBSE/GameData.h",
+    "src/OBSE/GameExtraData.h",
+    "src/OBSE/GameForms.h",
+    "src/OBSE/GameMenus.cpp",
+    "src/OBSE/GameMenus.h",
+    "src/OBSE/GameOSDepend.h",
+    "src/OBSE/GameObjects.h",
+    "src/OBSE/GameTiles.h",
+    "src/OBSE/Hooks.h",
+    "src/OBSE/Hooks_Gameplay.cpp",
+    "src/OBSE/Hooks_Gameplay.h",
+    "src/OBSE/Hooks_Input.cpp",
+    "src/OBSE/Hooks_Input.h",
+    "src/OBSE/Hooks_Menu.h",
+    "src/OBSE/Hooks_Script.cpp",
+    "src/OBSE/Hooks_Script.h",
+    "src/OBSE/Loops.cpp",
+    "src/OBSE/Loops.h",
+    "src/OBSE/ParamInfos.h",
+    "src/OBSE/PluginAPI.h",
+    "src/OBSE/PluginManager.cpp",
+    "src/OBSE/PluginManager.h",
+    "src/OBSE/Script.cpp",
+    "src/OBSE/Script.h"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 1,
+    "FP-003": 1,
+    "FP-004": 2,
+    "FP-005": 1,
+    "FP-006": 6
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1d2_1-L01",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/GameAPI.cpp",
+      "lines": "635-935",
+      "symbol": "ExtractFormattedString",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf into caller buffer combined with raw %z/%Z format-string injection, unchecked writes past stack array f[20], and uncaught trailing-% std::out_of_range.",
+      "suspected_mechanism": "Line 929 calls sprintf(buffer, fmtString.c_str(), f[0]..f[19]) checking only fmtString.length() < kMaxMessageLength - 2 (0x4000), overflowing smaller caller buffers or formatted expansions exceeding 0x4000 bytes. Lines 654-667 (%z/%Z) insert StringFromStringVar(strID) directly into fmtString without ConvertLiteralPercents or advancing strIdx, enabling format-string injection (%s/%n crashes) and self-referential OBSE format-specifier loops. Lines 894 (%x) and 918 (default float) write f[argIdx++] with no argIdx < maxArgs (20) bounds check, smashing the stack. Line 648 calls fmtString.at(strIdx+1) with no end-of-string check on a trailing '%', throwing an uncaught std::out_of_range.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ExtractFormattedString and ExtractFormatStringArgs across var/audit_tree/src/OBSE to list buffer sizes (especially < kMaxMessageLength).",
+        "Verify whether ShowCompilerError (GameAPI.cpp:1205) also receives script-controlled '%' characters into Console_Print(errorHeader) and _MESSAGE(errorHeader)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L02",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/GameAPI.cpp",
+      "lines": "367-391",
+      "symbol": "v_ExtractArgsEx",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "kParamType_String copies arbitrary-length script literals and resolved string_var contents via unbounded memcpy into fixed caller stack buffers.",
+      "suspected_mechanism": "Line 377 executes memcpy(out, scriptData, len) using the 16-bit bytecode length (up to 65,535 bytes) and line 386 executes memcpy(out, resolved, resolvedLen) using strlen(resolved) with no destination capacity parameter. Callers such as PluginManager.cpp:403,416 (char pluginName[256]) or command handlers with fixed [256]/[512] stack arrays suffer deterministic stack buffer overflows when passed an oversized string literal or string_var.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ExtractArgsEx across var/audit_tree/src/OBSE with kParamType_String parameters to verify buffer sizes and check whether PluginManager.cpp:403,416 call ExtractArgs (Script::ParseParameters) vs ExtractArgsEx."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L03",
+      "rule_id": "PB-011",
+      "file": "src/OBSE/Loops.cpp",
+      "lines": "135-242",
+      "symbol": "ContainerIterLoop::ContainerIterLoop / UnsetIterator / SetIterator / ~ContainerIterLoop",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-033: ContainerIterLoop passes bValidate=false to CreateInventoryRef with an unchecked cast to TESObjectREFR*, never null-checks m_invRef, and caches raw ItemChange*/ExtraDataList*/SCRIPT_LOCAL* pointers across loop iterations.",
+      "suspected_mechanism": "Line 138 performs an unchecked C-style cast (TESObjectREFR*)LookupFormByID(context->sourceID) (instead of OBLIVION_CAST) and line 141 calls InventoryReference::CreateInventoryRef(contRef, InventoryReference::Data(), false) with bValidate=false (RIP-033). UnsetIterator (line 191), SetIterator (line 215), and ~ContainerIterLoop (line 239) dereference m_invRef without null checks. m_elements (lines 173, 177, 182) retains raw TESForm*, ItemChange*, and ExtraDataList* pointers across script loop iterations; if the loop body modifies the container (RemoveItem/AddItem/Drop) or evicts contRef, SetData dereferences freed nodes. Both ContainerIterLoop::m_refVar (line 240) and ArrayIterLoop::m_iterVar (line 102) also retain raw SCRIPT_LOCAL* pointers across loop lifetime.",
+      "needed_hops_for_stage2": [
+        "Inspect InventoryReference::CreateInventoryRef (src/OBSE/InventoryReference.cpp) to determine failure returns and bValidate=false behavior on non-REFR/null inputs (RIP-033).",
+        "Grep all callers of CreateInventoryRef across src/OBSE (Commands_InventoryRef.cpp, EventManager.cpp, Loops.cpp) to confirm all 6 RIP-033 sites.",
+        "Check whether ThreadLocalData::loopManager (Loops.cpp:17) is cleared on LoadGame/NewGame/script deletion to verify m_refVar/m_iterVar lifetime."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L04",
+      "rule_id": "PB-001",
+      "file": "src/OBSE/GameMenus.cpp",
+      "lines": "579-663",
+      "symbol": "DoBuySell / GetLastTransactionInfo / OBSEHooks::SigilStoneEnchant / GetLastSigilStoneInfo",
+      "impact": "UAF_CRASH",
+      "summary": "File-scope raw TESForm* and TESObjectREFR* transaction and sigil-stone caches have no clear/scrub hooks on form deletion, cell eviction, NewGame, or LoadGame.",
+      "suspected_mechanism": "DoBuySell (lines 594-603) stores raw item, buyer, and seller pointers in s_lastTransactionItem and s_transactionHistories[2]; OBSEHooks::SigilStoneEnchant (lines 648-653) stores raw sigilStone, oldItem, and createdItem pointers in static globals. If a bartered merchant/container or dynamically created 0xFFxxxxxx enchanted item is deleted, purged by pcb/UnLoadAllTempData, or invalidated by loading another save, subsequent calls to GetLastTransactionInfo/GetLastSigilStoneInfo hand out dangling pointers to script commands.",
+      "needed_hops_for_stage2": [
+        "Grep all references to s_lastTransactionItem, s_transactionHistories, s_lastUsedSigilStone, s_lastEnchantedSigilStoneItem, and s_lastCreatedSigilStoneItem across var/audit_tree/src/OBSE and check callers of GetLastTransactionInfo/GetLastSigilStoneInfo.",
+        "Verify whether any form-delete, cell-unload, NewGame, or LoadGame hook scrubs these caches (none exist in GameMenus.cpp)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L05",
+      "rule_id": "PB-001",
+      "file": "src/OBSE/Hooks_Gameplay.cpp",
+      "lines": "9-12",
+      "symbol": "g_LastEnchantedItem / g_LastCreatedSpell / g_LastCreatedPotion / g_LastUniqueCreatedPotion",
+      "impact": "UAF_CRASH",
+      "summary": "Four exported raw TESForm* globals storing dynamically created player items lack scrub logic in Hooks_Gameplay.cpp and risk UAF across LoadGame/NewGame/form deletion.",
+      "suspected_mechanism": "Hooks_Gameplay.cpp defines g_LastEnchantedItem, g_LastCreatedSpell, g_LastCreatedPotion, and g_LastUniqueCreatedPotion as raw TESForm* pointers with no internal clear helper. Dynamic enchanted items, spells, and potions are 0xFFxxxxxx runtime forms destroyed on LoadGame/NewGame or cleanup; any surviving pointer dereferenced by GetLastEnchantedItem/GetLastCreatedSpell/GetLastCreatedPotion triggers a UAF crash under guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Grep all writes, clears, and reads of g_LastEnchantedItem, g_LastCreatedSpell, g_LastCreatedPotion, and g_LastUniqueCreatedPotion across var/audit_tree (especially obse.cpp LoadGame/NewGame/ItemCreated and Commands_Magic/Enchantment)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L06",
+      "rule_id": "PB-001",
+      "file": "src/OBSE/Hooks_Script.cpp",
+      "lines": "152-250",
+      "symbol": "ExtractArgsOverride::PushContext / PopContext / GetCurrentContext / ExtractArgs / ExtractFormattedString",
+      "impact": "UAF_CRASH",
+      "summary": "Global ExecutingScriptContext stack retains raw TESObjectREFR* callingRef/containerRef across script execution, leaks entries on early exit/error, and returns an unlocked raw pointer.",
+      "suspected_mechanism": "PushContext (line 164) allocates an ExecutingScriptContext holding raw TESObjectREFR* callingRef and containerRef and pushes it onto global s_stack. If a compiler-override block exits early (Return, runtime script error, or save load mid-block) without running @PopExecutionContext, the stale context remains on s_stack with dangling TESObjectREFR* pointers that later override commands reuse via GetCurrentContext(). Additionally, GetCurrentContext() (lines 196-211) drops s_critSection before returning the raw ExecutingScriptContext*, racing with any concurrent PopContext() delete (line 185).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ExtractArgsOverride::PushContext, PopContext, and GetCurrentContext across var/audit_tree to verify whether s_stack is cleared on LoadGame/NewGame/script return and whether scripts can execute on multiple threads."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L07",
+      "rule_id": "PB-005",
+      "file": "src/OBSE/CommandTable.cpp",
+      "lines": "2083-2090, 2146-2154",
+      "symbol": "CommandTable::GetStart / CommandTable::GetEnd",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "GetStart() and GetEnd() return pointers into two separate individually heap-allocated SCRIPT_FUNCTION objects, causing immediate heap over-read if iterated as a contiguous range.",
+      "suspected_mechanism": "CommandTable::Slot (line 2083) allocates each entry separately with `new SCRIPT_FUNCTION` and stores pointers in `std::vector<SCRIPT_FUNCTION*> m_commands`. GetStart() (line 2148) returns `m_commands[0]` while GetEnd() (line 2153) returns `m_commands.back() + 1`. Any caller iterating `[Start(), End())` (e.g., OBSECommandTableInterface consumers or lookup loops) increments past the single heap-allocated SCRIPT_FUNCTION chunk into unrelated/unmapped heap memory.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetStart() and GetEnd() on CommandTable / g_scriptCommands / g_consoleCommands / OBSECommandTableInterface across var/audit_tree."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L08",
+      "rule_id": "PB-011",
+      "file": "src/OBSE/CommandTable.cpp",
+      "lines": "2105-2124",
+      "symbol": "CommandTable::Add / CommandTable::Replace",
+      "impact": "STATE_CORRUPTION",
+      "summary": "RIP-030: CommandTable::Add and CommandTable::Replace do not assert or guard that expression-parsed commands declare numParams <= OBSE_EXPR_MAX_ARGS.",
+      "suspected_mechanism": "CommandTable::Add (line 2105) and Replace (line 2117) forward info->numParams directly into SCRIPT_FUNCTION::sParamCount without validating against OBSE_EXPR_MAX_ARGS. Meanwhile ParamInfos.h defines SIZEOF_FMT_STRING_PARAMS = 21 (kParams_FormatString[21]). If any expression-parsed command registers more than OBSE_EXPR_MAX_ARGS parameters, OBSE's expression parser/evaluator overflows its fixed argument array.",
+      "needed_hops_for_stage2": [
+        "Grep OBSE_EXPR_MAX_ARGS and ExpressionEvaluator arg array bounds in src/OBSE/ScriptUtils.h and ScriptUtils.cpp (RIP-030 / S-22).",
+        "Audit all registered CommandInfo definitions in src/OBSE/Commands_*.cpp and extensions for numParams > OBSE_EXPR_MAX_ARGS (especially expression-parsed commands and kParams_FormatString)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L09",
+      "rule_id": "PB-010",
+      "file": "src/OBSE/Hooks.h",
+      "lines": "26-68",
+      "symbol": "OBSEHooks",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-095: OBSEHooks omits ExitToMainMenu, ExitGame, and ExitGameConsole ('qqq') lifecycle hooks despite PluginAPI.h defining the corresponding OBSEMessagingInterface events.",
+      "suspected_mechanism": "OBSEHooks declares Init, OnFrame, SaveGame, PreLoadGame, LoadGame, PostLoadGame, DeleteGame, RenameGame, and NewGame, but has no entry points for ExitToMainMenu, ExitGame, or ExitGameConsole (RIP-095). PluginAPI.h:93-99 still advertises kMessage_ExitGame, kMessage_ExitToMainMenu, and kMessage_ExitGame_Console; because no hook dispatches them, extensions and OBSE subsystems cannot release references or clear state before engine pool teardown and CRT atexit static destruction.",
+      "needed_hops_for_stage2": [
+        "Cross-check src/OBSE/obse.cpp:63-156 (unit w8_1d2_2) and all game callers of ExitGame / ExitToMainMenu / qqq to confirm RIP-095 and check whether any extension registers listeners for kMessage_ExitGame*."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L10",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/GameAPI.cpp",
+      "lines": "953-997",
+      "symbol": "ExtractFormatStringArgs",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Signed numArgs underflow wraps to ~4 GB in ScriptFormatStringArgs and va_list args is passed twice to v_ExtractArgsEx (Win64 optional trailing arg corruption).",
+      "suspected_mechanism": "Line 972 computes signed SInt16 numArgs -= fmtStringPos + 1 with no non-negative guard; if negative, line 982 converts it to UInt32 _numArgs (~0xFFFFFFFF), causing HasMoreArgs() to stay true indefinitely and Arg()/SkipArgs() to read past script bytecode. Lines 977 and 993 pass the same va_list args by value to v_ExtractArgsEx twice: on Windows x64 va_list is a char* pointer, so the second call re-reads the already-consumed fmtStringPos output pointers as optional trailing arguments and overwrites caller variables with wrong types. Early returns also omit va_end(args).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of ExtractFormatStringArgs across var/audit_tree/src/OBSE with fmtStringPos > 0 and trailing optional params (numArgs + fmtStringPos + 21)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L11",
+      "rule_id": "PB-NOVEL",
+      "file": "src/OBSE/CommandTable.cpp",
+      "lines": "32-73",
+      "symbol": "Cmd_SaveIP_Execute / Cmd_RestoreIP_Execute",
+      "impact": "STATE_CORRUPTION",
+      "summary": "Global s_savedIPTable[256] lacks script identity, bytecode-length, and initialization checks, allowing RestoreIP to jump a script runner's IP to an arbitrary out-of-bounds bytecode offset.",
+      "suspected_mechanism": "s_savedIPTable (line 33) is shared across all scripts and threads. Cmd_RestoreIP_Execute (line 67) checks only idx < kMaxSavedIPs before passing info->ip - opcodeOffset to state->AddDataDelta() (line 69) and restoring info's saved if-stack. If idx was never saved in the current script or was saved in a different script with a larger compiled buffer, the active ScriptRunner jumps to an arbitrary offset (0 or beyond scriptObj's bytecode buffer), corrupting execution or causing an out-of-bounds read crash.",
+      "needed_hops_for_stage2": [
+        "Inspect ScriptRunner::AddDataDelta and main script bytecode fetch loop (TESShared/TESScriptRunManager.cpp) to check whether negative or past-end deltas are bounds-checked."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_1-L12",
+      "rule_id": "PB-NOVEL",
+      "file": "src/OBSE/Script.cpp",
+      "lines": "178-202",
+      "symbol": "ScriptCompileData::ResolveRef",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "SCRIPT_WORD word is left uninitialized on the stack and strncpy does not NUL-terminate word.pText when refName fills the buffer.",
+      "suspected_mechanism": "Line 188 declares `SCRIPT_WORD word;` with no zero-initialization, and line 189 calls `strncpy(word.pText, refName, sizeof(word.pText) - 1);` without setting the trailing NUL byte. When strlen(refName) >= sizeof(word.pText) - 1, word.pText lacks termination and all other SCRIPT_WORD fields contain uninitialized stack garbage passed straight into GetReferencedObject(&word, ...).",
+      "needed_hops_for_stage2": [
+        "Inspect SCRIPT_WORD definition and ScriptCompileData::GetReferencedObject in src/TESShared/TESScriptCompiler.* to confirm which fields are read and whether word.pText is bounded."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L13",
+      "rule_id": "PB-NOVEL",
+      "file": "src/OBSE/Script.cpp",
+      "lines": "111-132",
+      "symbol": "Script::AddVariable",
+      "impact": "UAF_CRASH",
+      "summary": "Script::AddVariable allocates RefVariable and BSSimpleList nodes via CRT `new` and inserts them into Script::listRefObjects, risking cross-heap free if engine teardown uses FormHeap_Free.",
+      "suspected_mechanism": "Lines 113 and 125 allocate `new RefVariable` and `new BSSimpleList<RefVariable*>` via the CRT heap and splice them into the engine-owned `listRefObjects` list. If Script::~Script() or ClearRefObjects frees these nodes with FormHeap_Free / custom pool delete, freeing a CRT allocation through FormHeap corrupts heap metadata or crashes deterministically under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Inspect Script::~Script() and BSSimpleList<T> deallocation in src/TESShared/TESScript.* to confirm whether listRefObjects nodes and RefVariable* items are freed with FormHeap_Free or CRT delete.",
+        "Also verify whether ItemChange* freed via `delete item;` in GameMenus.cpp:573 (GetInventoryItemByIndex) is allocated with CRT new vs FormHeap_Allocate in TESObjectREFR::GetInventoryItem."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L14",
+      "rule_id": "PB-012",
+      "file": "src/OBSE/Hooks_Input.cpp",
+      "lines": "515-549",
+      "symbol": "PluginAPI::DisableKey / EnableKey / DisableControl / EnableControl / IsKeyPressed* / IsControlPressed*",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "PluginAPI input wrappers neither null-check g_inputGlobal nor bounds-check controlCode against kControlsMapped (29).",
+      "suspected_mechanism": "Hooks_Input.h:122 documents g_inputGlobal as null until Controls is constructed, yet all 8 PluginAPI wrappers (lines 516-548) dereference g_inputGlobal unconditionally. DisableControl, EnableControl, IsControlPressedReal, and IsControlPressedSimulated also index KeyboardInputControls[controlCode] and MouseInputControls[controlCode] without checking controlCode < kControlsMapped (29), causing out-of-bounds reads or unintended SetMask/SetUnMask writes on invalid control indices. Separately, InputPollFakeHandle (line 396) passes already-swapped idxs to SendMouseEvent(idxs), which swaps 0/1 again when oldMouseButtonSwap is set.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of PluginAPI::DisableControl, EnableControl, IsControlPressedReal, IsControlPressedSimulated, DisableKey, and EnableKey across var/audit_tree/src/OBSE to verify whether callers enforce non-null g_inputGlobal and controlCode < 29 (FP-004)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_1-L15",
+      "rule_id": "PB-012",
+      "file": "src/OBSE/GameMenus.cpp",
+      "lines": "479-509",
+      "symbol": "MapMenu_GetMarkerIconX / MapMenu_GetSelectedMarker",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "MapMenu_GetSelectedMarker dereferences InterfaceManager::Instance(false, false) without a null check, and MapMenu_GetMarkerIconX divides by unguarded map X span.",
+      "suspected_mechanism": "Line 491 executes InterfaceManager::Instance(false, false)->pOverTileTarget directly (unlike GetActiveTile at line 71 which checks `if (!intfc) return NULL;`). Line 483 computes `UInt32 diff = PRIV(menu, MapMenu_iWorldMapXMax) - xMin; markerX /= diff;` without guarding diff == 0. Also check MagicMenu_GetMagicItemForIndex (lines 28-32, 395) where global xScrollList elements are cast to local struct MagicItemAndIndexView.",
+      "needed_hops_for_stage2": [
+        "Check callers of MapMenu_GetSelectedMarker and MapMenu_UpdateMarkerName across src/OBSE and verify MagicItemAndIndex layout in Oblivion/Interface/Menus/MagicMenu.cpp matches MagicItemAndIndexView (GameMenus.cpp:28-32)."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

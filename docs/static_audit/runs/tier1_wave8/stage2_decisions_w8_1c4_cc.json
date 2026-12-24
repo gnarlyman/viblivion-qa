@@ -1,0 +1,53 @@
+{
+  "cluster_id": "w81c4cc",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c4_cc-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/BSSimpleList.cpp:57-88 (Insert rejects !item), src/Oblivion/AI/ModifierList.cpp:854-877 (Remove unlinks non-head nodes and calls RemoveHead on head), and src/TESShared/BSSimpleList.inl:115-127 (RemoveHead pulls m_pkNext->m_item forward and only zeroes m_item when m_pkNext == 0). Thus BSSimpleList<CombatMagicItem*> can never hold an interior null m_item node; SaveCombatMagicItemList (CombatController.cpp:1038-1046) cannot desync on null items. The UInt16 GetSaveSize() return ceiling is the shared TESForm::GetSaveSize interface limit already tracked in S-1/S-59/S-85/S-138."
+    },
+    {
+      "lead_id": "w8_1c4_cc-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "CombatController::HandleDismount (CombatController.cpp:1967-1982) is called solely from CombatController::Update (CombatController.cpp:1199), whose sole caller Actor::UpdateCombat (Actor.cpp:4455,4489) requires GetCombatController() != nullptr. Actor::GetCombatController (Actor.cpp:1351-1357) requires pCurrentProcess && pCurrentProcess->pCurrentPackage == this (non-null). Every StopCombat path in Update before line 1199 returns immediately (lines 1121,1135,1150,1156). MiddleHighProcess::GetPackageThatIsRunning (MiddleHighProcess.cpp:567-572, inherited by HighProcess) returns pRunOncePackage ? pRunOncePackage : pCurrentPackage (BaseProcess.h:524 returns pCurrentPackage), which is guaranteed non-null at line 1972."
+    },
+    {
+      "lead_id": "w8_1c4_cc-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "CombatController::Copy (CombatController.cpp:792-796) has a real local bug (evaluates apCopy->GetFormType() != CSTY_ID before !apCopy, and checks CSTY_ID instead of PACK_ID), but has zero reachable callers in Oblivion64.exe: CombatController inherits form type PACK_ID from TESPackage, and all virtual Copy callers (OBSE Commands_Inventory.cpp:384-386 CloneForm; TESForm.cpp:1517-1523 CreateDuplicateForm) instantiate via TESDataHandler::CreateFormOfType(PACK_ID) which constructs base TESPackage (dispatching TESPackage::Copy), never CombatController."
+    },
+    {
+      "lead_id": "w8_1c4_cc-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-011",
+      "dormant_shunt": false,
+      "kill_proof": "1) BSSimpleList<T>::CountItems() (src/TESShared/TESRace.cpp:1544-1553) is a non-virtual single-inheritance member whose loop 'for (const BSSimpleList<T>* node = this; node; node = node->m_pkNext)' explicitly guards this != nullptr and safely returns 0 on Windows MSVC x64 when pOnStationCoordinates is nullptr at CombatController.cpp:6316 (FP-011). 2) CombatController::ClearOnStationCoordinateList (CombatController.cpp:3288-3303) has only a single caller in the entire tree: CombatController::~CombatController (CombatController.cpp:3339), so pRepositionCoordinate is never read after it."
+    },
+    {
+      "lead_id": "w8_1c4_cc-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "CombatController::ChooseStrategy (CombatController.cpp:378-383) omits a null check on apAttacker->GetCurrentAIProcess() at line 383 after guarding it at lines 379-380, but 100% of its 6 callers guarantee non-null pCurrentProcess: CombatController.cpp:1801,6179,6205,6599,6632 run only on an active CombatController (requiring pCurrentProcess != nullptr via Actor::GetCombatController at Actor.cpp:1353 and Update at CombatController.cpp:1115), and MiddleHighProcess.cpp:2173 runs inside apActor->GetCurrentAIProcess()->EnterCombat (this == apActor->pCurrentProcess != nullptr)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c4cc-01",
+    "PKT-w81c4cc-02",
+    "PKT-w81c4cc-03",
+    "PKT-w81c4cc-04",
+    "PKT-w81c4cc-05",
+    "PKT-w81c4cc-06"
+  ]
+}

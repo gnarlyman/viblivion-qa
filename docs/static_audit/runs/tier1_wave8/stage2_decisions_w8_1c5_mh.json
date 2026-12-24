@@ -1,0 +1,64 @@
+{
+  "cluster_id": "w81c5mh",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c5_mh-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-9)",
+      "fp_filter_id": "DUPLICATE_EXISTING_G(S-9)",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ArrowProjectile.cpp:545-549 & docs/issues/S-9/README.md \u2014 ArrowProjectile::ClearAttachedRef() omitting pClosestObject=0 is already tracked by S-9 (PKT-projectiles-04, which explicitly lists RIP-014 MiddleHighProcess.cpp:5431). During MiddleHighProcess::Revert (MiddleHighProcess.cpp:3150-3155), ArrowProjectile::Revert (ArrowProjectile.cpp:468-476) independently deletes psCollisionData on world revert; RemoveAttachedArrow (MiddleHighProcess.cpp:444-448) is only called from ArrowProjectile detach/teardown (ArrowProjectile.cpp:1474)."
+    },
+    {
+      "lead_id": "w8_1c5_mh-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-121)",
+      "fp_filter_id": "DUPLICATE_EXISTING_G(S-121)",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/Actor.cpp:4332-4340 & docs/issues/S-121/README.md \u2014 Passing nullable ExtraDataList* plist=nullptr into Actor::DropObject from MiddleHighProcess.cpp:2379,6127,6168 is a pure repeat of S-121 (RIP-269/RIP-398)."
+    },
+    {
+      "lead_id": "w8_1c5_mh-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/MiddleHighProcess.cpp:388-398,5573-5575 & src/TESShared/InventoryChanges.cpp:1549-1565 \u2014 GetCurrentWeapon(true) returns pWeapon only when pWeapon && pWeapon->GetWorn(0), and ItemChange::GetWorn() returns true only when pExtraObjectList != nullptr and contains an ExtraDataList* with ExtraWorn. Thus pweapon->pExtraObjectList is mathematically guaranteed non-null at ProcessTravel:5575."
+    },
+    {
+      "lead_id": "w8_1c5_mh-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-131)",
+      "fp_filter_id": "DUPLICATE_EXISTING_G(S-131)",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/MiddleHighProcess.cpp:1060-1077 & docs/issues/S-131/README.md \u2014 SetCurrentWeapon clearing pTorchBone/pShieldBone when !pWeapon (RIP-298) is already covered by S-131 / G-189 (Actor::DropAddOnObjects null deref on unarmed Creatures). For pPlayer, GetBiped() is non-null so GetWeaponBone/GetTorchBone/GetShieldBone/GetQuiverBone use apBiped->GetParentBone() rather than the cleared p1stPerson*Bone statics; only GetArrowBone uses p1stPersonArrowBone (only relevant with a bow equipped). Distinct raw-NiNode* UAF across 3D rebuild/detach is tracked in PKT-w81c5mh-03."
+    },
+    {
+      "lead_id": "w8_1c5_mh-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Deferred reference deletion via SetDelete(true) keeps TESObjectREFR* allocated across synchronous Activate -> RunScript",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:7776-7832 & src/TESShared/TESObject.cpp:139-150 \u2014 TESObjectREFR::Activate / TESBoundObject::Activate -> Actor::PickUpObject and script DeleteReference only mark references with SetDelete(true) for deferred end-of-frame/unload deletion, never synchronously freeing 'this' before MiddleHighProcess::ProcessActivate:2619 calls pobj->RunScript()."
+    },
+    {
+      "lead_id": "w8_1c5_mh-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:4266-4287 & src/Oblivion/AI/HighProcess.cpp:11069 \u2014 GetDistanceFromReference(pTarget, false) explicitly guards 'if (apRef)' (:4269) so null pTarget cannot crash at :4156. Every TrespassPackage is constructed with an Actor* criminal (HighProcess.cpp:11069), so (Actor*)pTarget under 'if (pTresPack && pact)' is caller-enforced. Passing pact instead of apActor to AddToProcedureIndexRunning(pact, 2) at :4153 only sets Script::SetActionFlag(0x400) on the wrong actor's extra data (non-crashing logic quirk)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c5mh-01",
+    "PKT-w81c5mh-02",
+    "PKT-w81c5mh-03",
+    "PKT-w81c5mh-04",
+    "PKT-w81c5mh-05",
+    "PKT-w81c5mh-06",
+    "PKT-w81c5mh-07",
+    "PKT-w81c5mh-08",
+    "PKT-w81c5mh-09"
+  ]
+}

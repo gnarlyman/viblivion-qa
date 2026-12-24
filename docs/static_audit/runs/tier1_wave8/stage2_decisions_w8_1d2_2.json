@@ -1,0 +1,78 @@
+{
+  "cluster_id": "w81d22",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1d2_2-L02",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-25)",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "RIP-036 sibling of S-25. Full-tree grep shows g_mainThreadID has exactly one reader: src/OBSE/EventManager.cpp:454 (inside EventManager::HandleEvent's callback loop). OBSEHooks::Init() runs at WinMain entry (src/Oblivion/Misc/Main.cpp:4806) with zero registered callbacks; no script can call SetEventHandler before Frame 1 calls OBSEHooks::OnFrame() (src/Oblivion/Misc/Main.cpp:2762 -> src/OBSE/obse.cpp:54-57), and deferred-callback/stuck-kFlag_InUse bugs are already tracked in S-25."
+    },
+    {
+      "lead_id": "w8_1d2_2-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-48)",
+      "fp_filter_id": "FP-005",
+      "dormant_shunt": false,
+      "kill_proof": "RIP-095 exact obse.cpp/Hooks.h half of S-48 (WinMain omits OBSE ExitToMainMenu/ExitGame/ExitGameConsole hooks). Static OBSE destructors (gLog in src/OBSE/common/IDebugLog.cpp:29-33, g_ArrayMap/g_StringMap in src/OBSE/VarMap.h:191-195, ArrayVar.h:158-167, StringVar.cpp) only release CRT stdio/heap memory and never touch FormHeap or Gamebryo pools at atexit; omitting ThreadLocalData::DeInit() at process exit is a benign exit-only leak (FP-005)."
+    },
+    {
+      "lead_id": "w8_1d2_2-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESScriptCompiler.h:115 defines SCRIPT_LINE::pLine as fixed char pLine[0x200] (not expanded in Viblivion) and uiSize <= 0x200; ExpressionParser scans with Offset() <= uiSize <= 0x200, so 0x200 - oldOffset and uiSize - oldOffset in src/OBSE/ScriptUtils.cpp:2779,2785 cannot underflow. At uiOutputSize == 0x1FF, argsLenPtr (lines 2771,2794) overlaps only the low byte of adjacent intra-struct SCRIPT_LINE::uiOutputSize (+0x40C) without escaping SCRIPT_LINE or causing a heap/stack overflow."
+    },
+    {
+      "lead_id": "w8_1d2_2-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: SCRIPT_LOCAL::fValue is 8-byte double and Windows x64 never enables MXCSR DAZ",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESScript.h:2654-2664 confirms SCRIPT_LOCAL::fValue is 8-byte double (offset 0x08), so *(UInt64*)&fValue in ScriptTokens.cpp:354,369 and ScriptUtils.cpp:369-370 never overruns. Full-tree grep confirms MXCSR DAZ (bit 6) is never set on Windows x64; Havok/sdk/include/physics/hkdynamics/world/hkWorld.cpp:128-174 only sets FTZ (bit 15, 0x8000) scoped inside Havok stepping and restores savedCsr on exit, and x86-64 FTZ does not flush inputs of ucomisd comparisons in ScriptToken::GetBool() (ScriptTokens.cpp:411)."
+    },
+    {
+      "lead_id": "w8_1d2_2-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Full-tree grep confirms HandleThreadExit (src/OBSE/ThreadLocal.cpp:6) and ThreadLocalData::DeInit() (ThreadLocal.cpp:36) have zero callers in var/audit_tree/src. ThreadLocalData::Init() runs at WinMain entry (Main.cpp:4806 -> obse.cpp:42) before any script or worker thread exists, so s_tlsIndex is valid for the entire process lifetime; main-thread TLS leak on process exit is benign (FP-005)."
+    },
+    {
+      "lead_id": "w8_1d2_2-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Full-tree grep confirms only a single IDebugLog instance exists (src/OBSE/obse.cpp:21: IDebugLog gLog(\"obse.log\")), ruling out double-fclose in ~IDebugLog(); IDebugLog::OpenRelative and SetSource have zero callers; zero OBSEHooks:: calls exist under src/Oblivion/Loading and zero threads are spawned in src/OBSE/. The reachable format-string crash through IDebugLog::Log (vsprintf_s) is covered in PKT-w81d22-03."
+    },
+    {
+      "lead_id": "w8_1d2_2-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Full-tree grep confirms template Visitor<Node, Info> and Visitor::FreeNodes (src/OBSE/Utilities.h:35-81) have zero subclasses, zero instantiations, and zero call sites anywhere in var/audit_tree/src."
+    },
+    {
+      "lead_id": "w8_1d2_2-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Full-tree grep confirms IDataStream::CopyStreams, IDataStream::CopySubStreams, IDataStream::ReadString, and class IDataSubStream (src/OBSE/common/IDataStream.cpp:94-143,336-393,415-469) have zero callers or instantiations anywhere in var/audit_tree/src."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81d22-01",
+    "PKT-w81d22-02",
+    "PKT-w81d22-03",
+    "PKT-w81d22-04",
+    "PKT-w81d22-05",
+    "PKT-w81d22-06",
+    "PKT-w81d22-07"
+  ]
+}

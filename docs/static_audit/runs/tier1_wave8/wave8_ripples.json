@@ -1,0 +1,584 @@
+{
+  "consumed_ids": [
+    "RIP-007",
+    "RIP-014",
+    "RIP-030",
+    "RIP-033",
+    "RIP-034",
+    "RIP-036",
+    "RIP-069",
+    "RIP-095",
+    "RIP-229",
+    "RIP-236",
+    "RIP-255",
+    "RIP-268",
+    "RIP-269",
+    "RIP-270",
+    "RIP-273",
+    "RIP-284",
+    "RIP-289",
+    "RIP-298",
+    "RIP-299",
+    "RIP-302",
+    "RIP-306",
+    "RIP-351",
+    "RIP-355",
+    "RIP-394",
+    "RIP-398",
+    "RIP-399",
+    "RIP-402",
+    "RIP-405",
+    "RIP-406",
+    "RIP-409"
+  ],
+  "by_slice": {
+    "w8_1c6_a": [
+      {
+        "ripple_id": "RIP-007",
+        "parent_issue": "S-4",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/MobileObject.cpp:1041",
+        "reason": "Player RemoveHeadTrackTarget call also skips EXTRA_HEAD_TRACK_TARGET.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-289",
+        "parent_issue": "S-128",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/Actor.cpp & MobileObject.cpp callers of GetCharController() lacking null guards unlike MobileObject.cpp:632-634",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c5_mh": [
+      {
+        "ripple_id": "RIP-014",
+        "parent_issue": "S-9",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5431",
+        "reason": "Check whether all attached-arrow teardown paths clear pClosestObject too.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-269",
+        "parent_issue": "S-121",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/MiddleHighProcess.cpp:6127,6168",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-298",
+        "parent_issue": "S-131",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/MiddleHighProcess.cpp:1049-1064 (SetCurrentWeapon clearing pTorchBone/pShieldBone when !pWeapon even while shield/torch remain equipped)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-299",
+        "parent_issue": "S-131",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "Other callers of GetShieldBone(GetBiped()) and GetTorchBone(GetBiped()) in Actor.cpp / MiddleHighProcess.cpp / HighProcess.cpp",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-394",
+        "parent_issue": "S-116",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/TESShared/PackageList.cpp:207, src/Oblivion/AI/Actor.cpp:10831, src/Oblivion/AI/HighProcess.cpp:8455, src/Oblivion/AI/LowProcess.cpp:3579,3587,3664, src/Oblivion/AI/MiddleHighProcess.cpp:5293,5337, src/Oblivion/AI/MiddleLowProcess.cpp:392,400,462",
+        "reason": "All 10 live unchecked PackageTypeNames[(SInt8)GetPackType()] array-index sinks dereferencing wild pointers when TESPackage::Load accepts out-of-range PKDT cPackType.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-398",
+        "parent_issue": "S-121",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718; MiddleHighProcess.cpp:6127,6168; LowProcess.cpp:2566",
+        "reason": "AI Drop procedure call sites pass nullable ExtraDataList* plist into Actor::DropObject when dropping unmodified base-container items (pExtraObjectList == nullptr).",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1d2_1": [
+      {
+        "ripple_id": "RIP-030",
+        "parent_issue": "S-22",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/OBSE/ParamInfos.h & src/OBSE/CommandTable.cpp",
+        "reason": "Add registration assertion that no expression-parsed command declares numParams > OBSE_EXPR_MAX_ARGS.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-033",
+        "parent_issue": "S-24",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/OBSE/Commands_InventoryRef.cpp; Loops.cpp; EventManager.cpp",
+        "reason": "All 6 CreateInventoryRef callers pass bValidate = false.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-095",
+        "parent_issue": "S-48",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/OBSE/Hooks.h:1-22 & src/OBSE/obse.cpp:63-156 (OBSEHooks namespace)",
+        "reason": "OBSEHooks declares Init/MainLoop/Load/Save/New/Delete/Rename hooks but lacks ExitToMainMenu, ExitGame, and ExitGameConsole entry points.",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1d2_2": [
+      {
+        "ripple_id": "RIP-034",
+        "parent_issue": "S-24",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/OBSE/obse.cpp:LoadGame/NewGame",
+        "reason": "Missing InventoryReference::Clean() on world reset.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-036",
+        "parent_issue": "S-25",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/OBSE/obse.cpp:49-70",
+        "reason": "Lazy g_mainThreadID initialization on first OnFrame().",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-095",
+        "parent_issue": "S-48",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/OBSE/Hooks.h:1-22 & src/OBSE/obse.cpp:63-156 (OBSEHooks namespace)",
+        "reason": "OBSEHooks declares Init/MainLoop/Load/Save/New/Delete/Rename hooks but lacks ExitToMainMenu, ExitGame, and ExitGameConsole entry points.",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c4_hpa": [
+      {
+        "ripple_id": "RIP-069",
+        "parent_issue": "S-37",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/Process/HighProcess.h:HighProcess::SetLipAnim",
+        "reason": "Line 1131 overwrites pLipSynicAnim without deleting any previous unconsumed LipSynchAnim*, while BaseProcess::SetLipAnim (BaseProcess.h:752) drops the pointer without freeing it.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-405",
+        "parent_issue": "S-131",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:3521-3526 (HighProcess::ProcessVampireFeed)",
+        "reason": "Dereferences wornShield->GetExtraDataList()->m_item without null-checking wornShield (contrast line 3529 which checks if (wornTorch)).",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c5_pl": [
+      {
+        "ripple_id": "RIP-229",
+        "parent_issue": "S-106",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+        "reason": "Lines 3604-3605 scrub Character::pHorseRider via SetHorse(0) but omit scrubbing pactor->GetExtra()->SetTravelHorse(0) when pactor->GetTravelHorse() == apActor (including processless/unlinked actors).",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-236",
+        "parent_issue": "S-108",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::NullOutActorsPackage",
+        "reason": "Lines 800-855 scan only process lists 0..3, sharing the exact omission of `pPlayer` and unlinked/processless actors holding `ExtraPackage::pPack`.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-284",
+        "parent_issue": "S-126",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp:3509-3600 (ProcessLists::ReferDestructorNullOut \u2014 remove the '!pproc' skip before pMyKiller scrub and ensure disabled/processless actors outside HIGH..TempShouldMoveList also have pMyKiller and pDialogueItemTarget scrubbed)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-302",
+        "parent_issue": "S-132",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp:866-898 (ProcessLists::MoveActorsToReference \u2014 MIDDLE_HIGH/MIDDLE_LOW/LOW callers of MoveActorAndFollowers)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-306",
+        "parent_issue": "S-133",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp (ProcessLists::ReferDestructorNullOut \u2014 scrub pActor->pAddMovementBlocked == apRef across tracked actors)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-355",
+        "parent_issue": "S-144",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3363)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-402",
+        "parent_issue": "S-126",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/ProcessLists.cpp:3509-3600 (ProcessLists::ReferDestructorNullOut)",
+        "reason": "Scrubbing of Actor::pMyKiller, pDialogueItemTarget, and DispModifierList only walks active process lists (skipping disabled/processless persistent actors) and never scrubs pTemplateActorBase (sibling to S-108).",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c4_hpb": [
+      {
+        "ripple_id": "RIP-255",
+        "parent_issue": "S-116",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/TESShared/PackageList.cpp:207, src/TESShared/Actor.cpp:10831, src/TESShared/HighProcess.cpp:8455, and all remaining 7 live direct `PackageTypeNames[...]` indexing sites",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-268",
+        "parent_issue": "S-121",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-299",
+        "parent_issue": "S-131",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "Other callers of GetShieldBone(GetBiped()) and GetTorchBone(GetBiped()) in Actor.cpp / MiddleHighProcess.cpp / HighProcess.cpp",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-351",
+        "parent_issue": "S-143",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "HighProcess::~HighProcess (HighProcess.cpp:7785-7795)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-394",
+        "parent_issue": "S-116",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/TESShared/PackageList.cpp:207, src/Oblivion/AI/Actor.cpp:10831, src/Oblivion/AI/HighProcess.cpp:8455, src/Oblivion/AI/LowProcess.cpp:3579,3587,3664, src/Oblivion/AI/MiddleHighProcess.cpp:5293,5337, src/Oblivion/AI/MiddleLowProcess.cpp:392,400,462",
+        "reason": "All 10 live unchecked PackageTypeNames[(SInt8)GetPackType()] array-index sinks dereferencing wild pointers when TESPackage::Load accepts out-of-range PKDT cPackType.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-398",
+        "parent_issue": "S-121",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718; MiddleHighProcess.cpp:6127,6168; LowProcess.cpp:2566",
+        "reason": "AI Drop procedure call sites pass nullable ExtraDataList* plist into Actor::DropObject when dropping unmodified base-container items (pExtraObjectList == nullptr).",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-406",
+        "parent_issue": "S-134",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:9148 & PlayerCharacter.cpp:3388 & QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513",
+        "reason": "Sibling unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences crashing on 0-effect / all-disabled-effect spells.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-409",
+        "parent_issue": "S-142",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/Interface/Menus/QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513 & HighProcess.cpp:9148",
+        "reason": "Unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences on effectless/disabled spells (plus unbounded sprintf into picon in QuickKeysMenu.cpp:807).",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c5_bl": [
+      {
+        "ripple_id": "RIP-270",
+        "parent_issue": "S-121",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/LowProcess.cpp:2566",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-394",
+        "parent_issue": "S-116",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/TESShared/PackageList.cpp:207, src/Oblivion/AI/Actor.cpp:10831, src/Oblivion/AI/HighProcess.cpp:8455, src/Oblivion/AI/LowProcess.cpp:3579,3587,3664, src/Oblivion/AI/MiddleHighProcess.cpp:5293,5337, src/Oblivion/AI/MiddleLowProcess.cpp:392,400,462",
+        "reason": "All 10 live unchecked PackageTypeNames[(SInt8)GetPackType()] array-index sinks dereferencing wild pointers when TESPackage::Load accepts out-of-range PKDT cPackType.",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-398",
+        "parent_issue": "S-121",
+        "kind": "SINK_CALLSITE_SIBLING",
+        "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718; MiddleHighProcess.cpp:6127,6168; LowProcess.cpp:2566",
+        "reason": "AI Drop procedure call sites pass nullable ExtraDataList* plist into Actor::DropObject when dropping unmodified base-container items (pExtraObjectList == nullptr).",
+        "status": "QUEUED"
+      }
+    ],
+    "w8_1c4_cc": [
+      {
+        "ripple_id": "RIP-273",
+        "parent_issue": "S-122",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/Actor.cpp & src/Oblivion/AI/CombatController.cpp (audit all `Interface::PrintLine` verbose combat format strings for dropped x87 float varargs)",
+        "reason": "Carbon Stage-3 ripple target",
+        "status": "QUEUED"
+      },
+      {
+        "ripple_id": "RIP-399",
+        "parent_issue": "S-122",
+        "kind": "HORIZONTAL_SIBLING",
+        "target": "src/Oblivion/AI/Actor.cpp (lines 9001+) & src/Oblivion/AI/CombatController.cpp (all CombatController::GetShowVerboseMessages() Interface::PrintLine calls)",
+        "reason": "Audit remaining verbose combat PrintLine format strings for argument-count/type mismatches and other unbounded GMST sprintf calls.",
+        "status": "QUEUED"
+      }
+    ]
+  },
+  "ripples": [
+    {
+      "ripple_id": "RIP-007",
+      "parent_issue": "S-4",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/MobileObject.cpp:1041",
+      "reason": "Player RemoveHeadTrackTarget call also skips EXTRA_HEAD_TRACK_TARGET.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-014",
+      "parent_issue": "S-9",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5431",
+      "reason": "Check whether all attached-arrow teardown paths clear pClosestObject too.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-030",
+      "parent_issue": "S-22",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/OBSE/ParamInfos.h & src/OBSE/CommandTable.cpp",
+      "reason": "Add registration assertion that no expression-parsed command declares numParams > OBSE_EXPR_MAX_ARGS.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-033",
+      "parent_issue": "S-24",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/OBSE/Commands_InventoryRef.cpp; Loops.cpp; EventManager.cpp",
+      "reason": "All 6 CreateInventoryRef callers pass bValidate = false.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-034",
+      "parent_issue": "S-24",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/OBSE/obse.cpp:LoadGame/NewGame",
+      "reason": "Missing InventoryReference::Clean() on world reset.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-036",
+      "parent_issue": "S-25",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/OBSE/obse.cpp:49-70",
+      "reason": "Lazy g_mainThreadID initialization on first OnFrame().",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-069",
+      "parent_issue": "S-37",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/Process/HighProcess.h:HighProcess::SetLipAnim",
+      "reason": "Line 1131 overwrites pLipSynicAnim without deleting any previous unconsumed LipSynchAnim*, while BaseProcess::SetLipAnim (BaseProcess.h:752) drops the pointer without freeing it.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-095",
+      "parent_issue": "S-48",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/OBSE/Hooks.h:1-22 & src/OBSE/obse.cpp:63-156 (OBSEHooks namespace)",
+      "reason": "OBSEHooks declares Init/MainLoop/Load/Save/New/Delete/Rename hooks but lacks ExitToMainMenu, ExitGame, and ExitGameConsole entry points.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-229",
+      "parent_issue": "S-106",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+      "reason": "Lines 3604-3605 scrub Character::pHorseRider via SetHorse(0) but omit scrubbing pactor->GetExtra()->SetTravelHorse(0) when pactor->GetTravelHorse() == apActor (including processless/unlinked actors).",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-236",
+      "parent_issue": "S-108",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::NullOutActorsPackage",
+      "reason": "Lines 800-855 scan only process lists 0..3, sharing the exact omission of `pPlayer` and unlinked/processless actors holding `ExtraPackage::pPack`.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-255",
+      "parent_issue": "S-116",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/TESShared/PackageList.cpp:207, src/TESShared/Actor.cpp:10831, src/TESShared/HighProcess.cpp:8455, and all remaining 7 live direct `PackageTypeNames[...]` indexing sites",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-268",
+      "parent_issue": "S-121",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-269",
+      "parent_issue": "S-121",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/MiddleHighProcess.cpp:6127,6168",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-270",
+      "parent_issue": "S-121",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/LowProcess.cpp:2566",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-273",
+      "parent_issue": "S-122",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp & src/Oblivion/AI/CombatController.cpp (audit all `Interface::PrintLine` verbose combat format strings for dropped x87 float varargs)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-284",
+      "parent_issue": "S-126",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:3509-3600 (ProcessLists::ReferDestructorNullOut \u2014 remove the '!pproc' skip before pMyKiller scrub and ensure disabled/processless actors outside HIGH..TempShouldMoveList also have pMyKiller and pDialogueItemTarget scrubbed)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-289",
+      "parent_issue": "S-128",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp & MobileObject.cpp callers of GetCharController() lacking null guards unlike MobileObject.cpp:632-634",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-298",
+      "parent_issue": "S-131",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/MiddleHighProcess.cpp:1049-1064 (SetCurrentWeapon clearing pTorchBone/pShieldBone when !pWeapon even while shield/torch remain equipped)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-299",
+      "parent_issue": "S-131",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "Other callers of GetShieldBone(GetBiped()) and GetTorchBone(GetBiped()) in Actor.cpp / MiddleHighProcess.cpp / HighProcess.cpp",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-302",
+      "parent_issue": "S-132",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:866-898 (ProcessLists::MoveActorsToReference \u2014 MIDDLE_HIGH/MIDDLE_LOW/LOW callers of MoveActorAndFollowers)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-306",
+      "parent_issue": "S-133",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp (ProcessLists::ReferDestructorNullOut \u2014 scrub pActor->pAddMovementBlocked == apRef across tracked actors)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-351",
+      "parent_issue": "S-143",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "HighProcess::~HighProcess (HighProcess.cpp:7785-7795)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-355",
+      "parent_issue": "S-144",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3363)",
+      "reason": "Carbon Stage-3 ripple target",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-394",
+      "parent_issue": "S-116",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/TESShared/PackageList.cpp:207, src/Oblivion/AI/Actor.cpp:10831, src/Oblivion/AI/HighProcess.cpp:8455, src/Oblivion/AI/LowProcess.cpp:3579,3587,3664, src/Oblivion/AI/MiddleHighProcess.cpp:5293,5337, src/Oblivion/AI/MiddleLowProcess.cpp:392,400,462",
+      "reason": "All 10 live unchecked PackageTypeNames[(SInt8)GetPackType()] array-index sinks dereferencing wild pointers when TESPackage::Load accepts out-of-range PKDT cPackType.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-398",
+      "parent_issue": "S-121",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718; MiddleHighProcess.cpp:6127,6168; LowProcess.cpp:2566",
+      "reason": "AI Drop procedure call sites pass nullable ExtraDataList* plist into Actor::DropObject when dropping unmodified base-container items (pExtraObjectList == nullptr).",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-399",
+      "parent_issue": "S-122",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp (lines 9001+) & src/Oblivion/AI/CombatController.cpp (all CombatController::GetShowVerboseMessages() Interface::PrintLine calls)",
+      "reason": "Audit remaining verbose combat PrintLine format strings for argument-count/type mismatches and other unbounded GMST sprintf calls.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-402",
+      "parent_issue": "S-126",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:3509-3600 (ProcessLists::ReferDestructorNullOut)",
+      "reason": "Scrubbing of Actor::pMyKiller, pDialogueItemTarget, and DispModifierList only walks active process lists (skipping disabled/processless persistent actors) and never scrubs pTemplateActorBase (sibling to S-108).",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-405",
+      "parent_issue": "S-131",
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:3521-3526 (HighProcess::ProcessVampireFeed)",
+      "reason": "Dereferences wornShield->GetExtraDataList()->m_item without null-checking wornShield (contrast line 3529 which checks if (wornTorch)).",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-406",
+      "parent_issue": "S-134",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:9148 & PlayerCharacter.cpp:3388 & QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513",
+      "reason": "Sibling unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences crashing on 0-effect / all-disabled-effect spells.",
+      "status": "QUEUED"
+    },
+    {
+      "ripple_id": "RIP-409",
+      "parent_issue": "S-142",
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/Interface/Menus/QuickKeysMenu.cpp:807 & SpellPurchaseMenu.cpp:513 & HighProcess.cpp:9148",
+      "reason": "Unchecked GetCostliestEffect((MagicSystem::Range)3, false)->... dereferences on effectless/disabled spells (plus unbounded sprintf into picon in QuickKeysMenu.cpp:807).",
+      "status": "QUEUED"
+    }
+  ]
+}

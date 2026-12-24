@@ -1,0 +1,50 @@
+{
+  "cluster_id": "w81c4hpb",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c4_hpb-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Check InsertIntoDetectionList internal deduplication before claiming duplicate list entries from caller lookup typos",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:1177-1189 \u2014 HighProcess::InsertIntoDetectionList(ptargetact, ...) immediately calls GetDetectionState(apActor) (ptargetact) at line 1179 and reuses the existing DetectionState* if present; no duplicate nodes are ever appended, so RemoveDetectionActor (lines 521-535) purges the sole entry."
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-134 / S-142; RIP-406 / RIP-409)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:9148 \u2014 Unchecked pCurrentPackageSpell->GetCostliestEffect((MagicSystem::Range)3, false)->data.iRange is an exact duplicate already queued verbatim under RIP-406 (S-134) and RIP-409 (S-142) with no distinct root cause."
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: TESObjectREFR::GetDistanceFromReference(apRef, ...) explicitly guards if (apRef) and returns g_fFloatMax on nullptr",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:4266-4287 \u2014 TESObjectREFR::GetDistanceFromReference initializes fretval = g_fFloatMax and wraps all apRef accesses inside if (apRef) (line 4269). Passing null pcombattarget at HighProcess.cpp:11126,11169 safely returns g_fFloatMax (no dereference)."
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Actor::GetDisposition(apTargetActor) guards null arg; IsEventinSpectatorList guarantees member presence",
+      "dormant_shunt": false,
+      "kill_proof": "1) src/Oblivion/AI/Actor.cpp:1086-1087 guards if (!apTargetActor) return 0; refuting HighProcess.cpp:10384. 2) src/Oblivion/AI/SpectatorPackage.cpp:788-794 ensures pevent from IsEventinSpectatorList(PTYPE_COMBAT, pactor) contains pactor, guaranteeing pspecactor != nullptr at HighProcess.cpp:10457. 3) Local bool bspectatorstart in RunDetection is only set true immediately alongside storing a freshly IsEventStillActive()-validated pevent into global pSpecEvent within the same tick before InitiateSpectator(pSpecEvent) at lines 11181/11269."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c4hpb-01",
+    "PKT-w81c4hpb-02",
+    "PKT-w81c4hpb-03",
+    "PKT-w81c4hpb-04",
+    "PKT-w81c4hpb-05",
+    "PKT-w81c4hpb-06",
+    "PKT-w81c4hpb-07",
+    "PKT-w81c4hpb-08",
+    "PKT-w81c4hpb-09",
+    "PKT-w81c4hpb-10",
+    "PKT-w81c4hpb-11"
+  ]
+}

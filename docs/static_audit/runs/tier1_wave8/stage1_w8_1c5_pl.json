@@ -1,0 +1,237 @@
+{
+  "audit_unit_id": "w8_1c5_pl",
+  "scanned_files": [
+    "src/Oblivion/AI/ProcessLists.h",
+    "src/Oblivion/AI/ProcessLists.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 1,
+    "FP-002": 0,
+    "FP-003": 13,
+    "FP-004": 1,
+    "FP-005": 0,
+    "FP-006": 2
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c5_pl-L01",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3604-3605",
+      "symbol": "ProcessLists::ReferDestructorNullOut",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-229] ReferDestructorNullOut scrubs Character::pHorseRider via SetHorse(0) but omits scrubbing ExtraTravelHorse via SetTravelHorse(0) when apActor is destroyed, leaving dangling travel-horse pointers on surviving actors (including processless/unlinked actors).",
+      "suspected_mechanism": "At lines 3604-3605, ReferDestructorNullOut checks only `if (pactor->GetHorse() == apActor) pactor->SetHorse(0);` and never checks `pactor->GetTravelHorse() == apActor` or calls `pactor->GetExtra()->SetTravelHorse(0)`. When a ridden/travel horse (e.g., temporary or deleted creature) is freed, surviving actors retain a raw dangling pointer in ExtraTravelHorse that faults on later mount/travel/save passes.",
+      "needed_hops_for_stage2": [
+        "Grep all reads/writes/clears of ExtraTravelHorse / GetTravelHorse / SetTravelHorse across var/audit_tree to verify whether any other teardown sink scrubs it on ref destruction or cell eviction.",
+        "Check Character::SetHorse and ExtraDataList::SetTravelHorse definitions and whether GetTravelHorse is serialized in SaveGame/GetSaveSize."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3492-3629",
+      "symbol": "ProcessLists::ReferDestructorNullOut",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-284, RIP-402] ReferDestructorNullOut skips scrubbing pMyKiller, ExtraPackage::pTarg, FleePackage::pActorRunTo, ExtraFollower, and horse/target fields when !pproc (lines 3541, 3547), only scans active lists i=0..4 (missing disabled/processless persistent actors and player non-dialogue fields), and never scrubs pTemplateActorBase.",
+      "suspected_mechanism": "First, the outer loop walks only HIGH, MIDDLE_HIGH, MIDDLE_LOW, LOW, and TempShouldMoveList (lines 3508-3520), so disabled/unloaded/processless persistent actors holding pMyKiller, pDialogueItemTarget, DispModifierList, or Extra* back-pointers are never visited when apActor is deleted. Second, even for actors inside those lists, `if (!pproc) continue;` at lines 3541 and 3547 bypasses scrubbing ExtraPackage::pTarg (3578-3580), pactor->pMyKiller (3581-3582), RemoveFleeTarget (3588), ExtraFollower::RemoveFollower (3599), SetCurrentTarget(0) (3602-3603), and SetHorse(0) (3604-3605). Third, pPlayer is only scrubbed for follower/detection/dead/dialogue-item targets (3494-3507) if pPlayer ever lacks a HIGH entry, and pTemplateActorBase is never scrubbed.",
+      "needed_hops_for_stage2": [
+        "Grep all references to pMyKiller, pDialogueItemTarget, DispModifierList, and pTemplateActorBase across var/audit_tree to check alternate teardown sinks and save-path dereferences.",
+        "Verify whether disabled/processless persistent actors retain ExtraData/pMyKiller/pDialogueItemTarget across pcb/UnLoadAllTempData and trigger UAF during tick or save."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L03",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3492-3629",
+      "symbol": "ProcessLists::ReferDestructorNullOut",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-306] ReferDestructorNullOut never scrubs Actor::pAddMovementBlocked when apActor is destroyed, leaving a raw dangling TESObjectREFR* pointer on tracked (and unlinked) actors.",
+      "suspected_mechanism": "The full loop in ProcessLists::ReferDestructorNullOut (lines 3492-3629) checks dialogue, disposition, package, detection, acquire, extra-package, killer, flee, combat, follower, target, horse, desired/dialog target, and furniture pointers, but contains zero logic checking or clearing `pactor->pAddMovementBlocked == apActor`.",
+      "needed_hops_for_stage2": [
+        "Grep all reads, writes, and clears of pAddMovementBlocked across var/audit_tree to confirm its type, lifetime, serialization, and whether any destructor/eviction path clears it."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "800-855",
+      "symbol": "ProcessLists::NullOutActorsPackage",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-236] NullOutActorsPackage scans only process lists 0..3, omitting pPlayer (if outside HIGH), TempShouldMoveList, and unlinked/processless actors that hold ExtraPackage::pPack pointing to the deleted TESPackage*.",
+      "suspected_mechanism": "Lines 802-812 iterate exclusively over HIGH, MIDDLE_HIGH, MIDDLE_LOW, and LOW process lists. Unlike ReferDestructorNullOut, it does not scan TempShouldMoveList (i=4), does not explicitly handle pPlayer, and cannot reach disabled/processless/unloaded actors whose ExtraPackage extra-data still holds apPackage. When apPackage is deleted, those actors retain a dangling ExtraPackage::pPack pointer (and queued TempShouldMoveList actors can retain dangling pCurrentPackage/pRunOncePackage).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of NullOutActorsPackage and all reads/writes/clears of ExtraPackage::pPack (GetPackageExtra / SetPackageExtra) across var/audit_tree.",
+        "Verify whether TESPackage deletion can occur for a package assigned to an actor in TempShouldMoveList, pPlayer outside HIGH, or an unloaded/processless actor."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L05",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "867-898",
+      "symbol": "ProcessLists::MoveActorsToReference",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-302] MoveActorsToReference pre-fetches plist = plist->m_pkNext before calling PlaceActorOnHorse, EndInterruptPackage, and MoveActorAndFollowers across HIGH, MIDDLE_HIGH, MIDDLE_LOW, and LOW lists, risking iterator invalidation and UAF when moving actors or followers mutates the list mid-walk.",
+      "suspected_mechanism": "At line 884, the loop advances `plist = plist->m_pkNext;` before invoking `pactor->PlaceActorOnHorse(...)` (line 891), `pactor->EndInterruptPackage()` (line 895), and `pactor->MoveActorAndFollowers(apMarker)` (line 896). Across all four process levels (notably MIDDLE_HIGH/MIDDLE_LOW/LOW followers entering or leaving the loaded grid), MoveActorAndFollowers can relocate followers and trigger process-level changes that remove/delete list nodes\u2014including the pre-fetched `plist` node (or shift-delete head nodes via BSSimpleList::Remove)\u2014causing UAF on the next `plist->GetItem()`.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::MoveActorAndFollowers and Actor::PlaceActorOnHorse across var/audit_tree to verify whether they synchronously call ChangeProcessLevel, AddReference, or RemoveReference on the actor or its followers.",
+        "Check ProcessLists::MoveFollowersOnToPlayer (lines 665-678) as an analogous sibling caller of MoveActorAndFollowers."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L06",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3337-3379",
+      "symbol": "ProcessLists::MoveActorsToJailMarker",
+      "impact": "UAF_CRASH",
+      "summary": "[RIP-355] MoveActorsToJailMarker caches stale phead and pre-fetches plist->m_pkNext before WaitforPlayerAtJailMarker (iterator invalidation/UAF), and omits null checks on pLastRiddenHorse->GetCurrentAIProcess(), pactor->GetCurrentAIProcess(), ppack, and apMarkercheck->GetTeleport()->GetLinkedDoor().",
+      "suspected_mechanism": "Line 3354 caches `phead = plist` before the loop and line 3360 pre-fetches `plist = plist->m_pkNext`. At line 3365, `pactor->WaitforPlayerAtJailMarker(pInsideprison, abSetWaiting)` can mutate the process list: if it removes/frees the head node, `plist = phead` (line 3367) resets to a dangling pointer; if it removes/moves a different actor (e.g., follower sitting at the pre-fetched `plist`) without changing `pactor->GetCurrentProccesType()`, the pre-fetched `plist` dangles. Separately, line 3340 dereferences `pPlayer->pLastRiddenHorse->GetCurrentAIProcess()` without null-check, line 3372-3373 dereference `GetCurrentAIProcess()` and `ppack` without null-check, and line 3375 dereferences `apMarkercheck->GetTeleport()->GetLinkedDoor()->GetTeleport()` without checking intermediate nulls.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::WaitforPlayerAtJailMarker across var/audit_tree to verify whether it can move pactor or followers between process lists or remove head/adjacent nodes.",
+        "Verify whether pPlayer->pLastRiddenHorse is cleared on horse deletion/disable and whether callers of MoveActorsToJailMarker guarantee non-null teleport links on apMarkercheck."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L07",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "457-464",
+      "symbol": "ProcessLists::UpdateMiddleLowList",
+      "impact": "UAF_CRASH",
+      "summary": "UpdateMiddleLowList removes exited, disabled, and deleted actors from PROCESS_TYPE_LOW instead of PROCESS_TYPE_MIDDLE_LOW, leaving stale/freed actor pointers in MiddleLowReferenceProcessList.",
+      "suspected_mechanism": "During UpdateMiddleLowList, actors with form flag 11 (disabled), flag 5 (deleted), or `GetCurrentProccesType() != PROCESS_TYPE_MIDDLE_LOW` are collected into `TempList` (lines 404-409). At teardown (lines 457-463), the function fetches `pLowList = GetReferenceProcessList(PROCESS_TYPE_LOW)` and calls `pLowList->RemoveReference(plisttemp->m_item, 0)` instead of removing them from `pList` (`PROCESS_TYPE_MIDDLE_LOW`). Deleted or moved actors stay orphaned in MiddleLowReferenceProcessList until subsequent ticks or destructor scans dereference them.",
+      "needed_hops_for_stage2": [
+        "Verify whether any other path drains deleted/moved actors from MiddleLowReferenceProcessList before free (e.g., RemoveReference in ~MobileObject/ChangeProcessLevel).",
+        "Confirm whether ReferenceProcessList::RemoveReference silently no-ops when the actor is not in the LOW list."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L08",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "1215-1250, 1949-1966",
+      "symbol": "ProcessLists::NullOutReferenceInCrimeList / ProcessLists::NullOutActorInCrimeList",
+      "impact": "UAF_CRASH",
+      "summary": "Both crime-scrub helpers mis-reset their loops after deleting a matching Crime: NullOutReferenceInCrimeList skips the new head element on every removal, and NullOutActorInCrimeList skips remaining entries in GlobalCrimeListArray[0], leaving dangling Crime::pCrimeTarget/pCriminal pointers.",
+      "suspected_mechanism": "In NullOutReferenceInCrimeList (lines 1954-1964), deleting a crime sets `pHead = plist;` inside a `for` loop whose increment immediately executes `pHead = pHead->m_pkNext;`, skipping the newly promoted head node; consecutive crimes targeting apRef leave a dangling apRef pointer. In NullOutActorInCrimeList (lines 1217-1249), deleting a crime executes `i = 0; break;` inside `for (SInt32 i = 0; i < 6; i++)`, so the loop increment advances `i` directly to `1`, skipping remaining entries in `GlobalCrimeListArray[0]` (leaving stale apActor pointers and witness entries in list 0).",
+      "needed_hops_for_stage2": [
+        "Check Crime::GetCrimeTarget / GetCriminal / RemoveActorKnowList and Crime::SaveGame / GetSaveSize to confirm whether surviving entries in list 0 or consecutive head nodes are dereferenced or serialized after apRef/apActor is freed."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L09",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "1429-1456, 2206-2211, 2673-2678",
+      "symbol": "ProcessLists::GetCrimeinGlobalCrimeList / GetNumberofCrimes / IsCrimeinGlobalCrimeList",
+      "impact": "UAF_CRASH",
+      "summary": "Off-by-one bounds checks allow indexing GlobalCrimeListArray[6] (valid indices 0..5), reading out-of-bounds into GlobalTempEffectList.m_item and treating a NiPointer<BSTempEffect> as a BSSimpleList<Crime*>*.",
+      "suspected_mechanism": "GlobalCrimeListArray has length 6 (ProcessLists.h:395). While AddtoGlobalCrimeList correctly checks `>= TESPackage::CRIME_TYPE_COUNT`, four lookup methods allow index 6: GetCrimeinGlobalCrimeList (line 1431 and line 1453: `<= TESPackage::CRIME_TYPE_COUNT`), GetNumberofCrimes (line 2208: `<= TESPackage::CRIME_TYPE_COUNT`), and IsCrimeinGlobalCrimeList (line 2675: `(SInt32)aeType <= 6`). When `aeType == 6` (CRIME_TYPE_COUNT), reading `GlobalCrimeListArray[6]` reads the immediately following member (`GlobalTempEffectList`, a `BSSimpleList<NiPointer<BSTempEffect>>`) and dereferences its `BSTempEffect*` pointer as a `BSSimpleList<Crime*>*` (type confusion / AV crash).",
+      "needed_hops_for_stage2": [
+        "Confirm the exact value of TESPackage::CRIME_TYPE_COUNT in TESShared/Package.h.",
+        "Grep all callers of GetCrimeinGlobalCrimeList, GetNumberofCrimes, and IsCrimeinGlobalCrimeList across var/audit_tree to check if aeType == 6 is reachable from scripts/dialogue/gameplay."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L10",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "1254-1268, 1632-1654, 2485-2517",
+      "symbol": "ProcessLists::GetSaveSize / SaveGame / SaveTempEffectsList",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "GetSaveSize() accumulates and returns UInt16 (wrapping mod 65,536 when global crime lists exceed 64 KB), and SaveGame()/SaveTempEffectsList() truncate list element counts to UInt16 while GetTempEffectsListSaveSize() returns UInt32.",
+      "suspected_mechanism": "ProcessLists::GetSaveSize() (lines 1254-1268) declares `UInt16 isize = 4;` and adds `plist->m_item->GetSaveSize()` across all 6 crime lists, silently wrapping modulo 65,536 if total crime serialization exceeds 65,535 bytes; this under-allocates the TESSaveLoadGame buffer before SaveGame() writes full data. In SaveGame() (line 1652) and SaveTempEffectsList() (line 2515), `*pcount = (UInt16)icount;` truncates counts exceeding 65,535, desynchronizing header count from written record payload and corrupting `.ess` framing.",
+      "needed_hops_for_stage2": [
+        "Inspect callers of ProcessLists::GetSaveSize, SaveGame, LoadGame, and SaveTempEffectsList in TESSaveLoadGame.cpp to confirm whether the returned UInt16 directly sizes the save buffer allocation (heap overflow vs record corruption).",
+        "Check whether ProcessLists::LoadGame is always preceded by ProcessLists::Revert (PB-003 double-list check)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L11",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3832-3959",
+      "symbol": "ProcessLists::UpdateHighList",
+      "impact": "UAF_CRASH",
+      "summary": "UpdateHighList walks HighReferenceProcessList using member cursors pmoblist/pprevmoblist across re-entrant Process/EvaluateDetection/follower ticks; RemoveReference cannot detect shift-deleted m_pkNext nodes, pActor==null/flag21 hits an infinite loop, and pfollow->pActorlist->IsEmpty() risks UAF after RemoveFollower.",
+      "suspected_mechanism": "1) At lines 3844-3845, `if (!pActor || ((UInt8)(pActor->GetFormFlags() >> 21) & 1)) continue;` skips advancing `pmoblist`, hanging indefinitely if triggered. 2) `RemoveReference` (lines 2722-2725) only clears `pprevmoblist`/`pmoblist` if `apActor == pprevmoblist->m_item` or `apActor == pmoblist->m_item`. If re-entrant `pActor->Process()`, `EvaluateDetection()`, or follower `pact->Process()` calls `BSSimpleList::Remove` on an earlier node that uses shift-and-delete-next (copying `m_pkNext->m_item` into current and freeing `m_pkNext`), `pmoblist` or `pprevmoblist` can point to a freed node whose `m_item` no longer matches `apActor`. 3) At lines 3933-3943, `pExtra->RemoveFollower(pDrop->m_item)` may free `pfollow` (the ExtraFollower) before line 3942 reads `pfollow->pActorlist->IsEmpty()`.",
+      "needed_hops_for_stage2": [
+        "Inspect BSSimpleList<MobileObject*>::Remove / ReferenceProcessList::RemoveReference to confirm whether shift-and-delete-next is used.",
+        "Inspect ExtraDataList::RemoveFollower to verify whether removing the last follower deletes the ExtraFollower node itself before line 3942."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L12",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "346-352, 449-455, 543-549",
+      "symbol": "ProcessLists::UpdateLowList / UpdateMiddleLowList / UpdateMiddleHighList",
+      "impact": "UAF_CRASH",
+      "summary": "In all three lower process-list update loops, bContinue permanently latches false on the first iteration where the list head does not change, disabling mutation detection across all subsequent re-entrant Process() and RunScript() calls.",
+      "suspected_mechanism": "After calling `pActor->Process(afDelta)` and `pActor->RunScript()` (both able to mutate the list, promote/demote/delete actors, or move followers), the check `if (bContinue) { if (...head changed...) pNode = GetHead(); else bContinue = false; }` latches `bContinue = false` as soon as any single iteration leaves the head node unchanged. On every later iteration, mutations that free or unlink the pre-fetched `pNode` go undetected and the next loop pass dereferences freed memory (and even on iteration 1, changes to non-head nodes go undetected).",
+      "needed_hops_for_stage2": [
+        "Verify whether Actor::Process / Actor::RunScript in LOW, MIDDLE_LOW, or MIDDLE_HIGH can call RemoveReference / ChangeProcessLevel / delete on another actor in the same list (specifically the pre-fetched pNode)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L13",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "3559-3572, 3613-3615",
+      "symbol": "ProcessLists::ReferDestructorNullOut",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "In ReferDestructorNullOut, line 3565 dereferences GetCurrentPackage()->GetIsCreated() without null-checking when reached via the GetRunOncePackage() branch, and lines 3613-3615 check GetPackageThatIsRunning()->pPackLoc but clear GetCurrentPackage()->GetPackageLocation() instead.",
+      "suspected_mechanism": "At lines 3559-3566, if `pactor->GetCurrentPackageTarget() != apActor` and the `||` succeeds on `pproc->GetRunOncePackage()->GetPackageTarget()->GetTargReference() == apActor`, `pactor->GetCurrentPackage()` may be null when line 3565 calls `pactor->GetCurrentPackage()->GetIsCreated()`. At lines 3613-3615, the guard checks `pactor->pCurrentProcess->GetPackageThatIsRunning()->pPackLoc->GetLocReference() == apActor`, yet the body calls `pactor->GetCurrentPackage()->GetPackageLocation()->SetLocReference(0)`\u2014which either dereferences a null GetCurrentPackage()/GetPackageLocation() or fails to clear the running run-once package's dangling pPackLoc->pRef.",
+      "needed_hops_for_stage2": [
+        "Verify whether Actor::GetCurrentPackage() returns pRunOncePackage or pCurrentPackage and whether it can return nullptr when GetRunOncePackage() is non-null (or differs from GetPackageThatIsRunning())."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L14",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "906, 938, 946",
+      "symbol": "ProcessLists::PrintLists",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "PrintLists formats unbounded actor full names via sprintf into a fixed 300-byte stack buffer (acBuffer[300]), overflowing the stack when any actor name reaches >=279 bytes.",
+      "suspected_mechanism": "Lines 938 and 946 execute `sprintf(acBuffer, \"%s detects the player \", pActor->GetFullName());` into `char acBuffer[300]` declared at line 906 with no width clamp or snprintf. With `\" detects the player \"` (20 chars) + NUL (1 char), any mod-supplied NPC/creature full name of 279+ characters smashes the stack frame (triggered by debug/console detection listing).",
+      "needed_hops_for_stage2": [
+        "Check callers of ProcessLists::PrintLists (console command / debug toggle) and whether TESFullName strings can exceed 278 bytes from ESP/ESM or OBSE SetName."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_pl-L15",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/ProcessLists.cpp",
+      "lines": "1972-1977, 3055, 3145-3150",
+      "symbol": "ProcessLists::SendResistArresttoGuards / SendActorsYellAlarm / SendCrimetoHighList",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "SendResistArresttoGuards and SendActorsYellAlarm dereference pref/apCriminal before their null checks, and SendCrimetoHighList calls ->ItemsInList() directly on the nullable return of IsActorTargetingREFinPackage.",
+      "suspected_mechanism": "In SendResistArresttoGuards, lines 1974-1975 call `pref->GetParentCell()` and `pref->GetWorldSpace()` immediately before line 1976 `if (!pref) return preflist;`. In SendActorsYellAlarm, lines 3146-3147 call `apCriminal->GetParentCell()` and `apCriminal->GetWorldSpace()` immediately before line 3150 `if (apCriminal)`. In SendCrimetoHighList line 3055, `IsActorTargetingREFinPackage(pcriminal, PTYPE_ALARM, 0)->ItemsInList()` is called without checking for null (and leaks the allocated list), even though IsActorTargetingREFinPackage initializes `preflist = 0` and returns null when no matching guards exist.",
+      "needed_hops_for_stage2": [
+        "Check BSSimpleList<T>::ItemsInList() to confirm whether it guards `if (this)` (FP-011) or dereferences `this` unconditionally.",
+        "Grep callers of SendResistArresttoGuards and SendActorsYellAlarm to confirm whether apActor or apCrime->GetCriminal() can be nullptr (FP-004)."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

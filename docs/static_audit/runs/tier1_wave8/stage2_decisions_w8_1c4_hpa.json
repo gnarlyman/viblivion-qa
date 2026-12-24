@@ -1,0 +1,77 @@
+{
+  "cluster_id": "w81c4hpa",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c4_hpa-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/BaseProcess.cpp:175-202 calls HighProcess::HighCopy only when both dynamic_cast<HighProcess*>(this) and dynamic_cast<HighProcess*>(apProcess) succeed. All reachable BaseProcess::Copy callers prevent HighProcess->HighProcess copy: Actor::MovetoLow (Actor.cpp:4590), Actor::MovetoMiddleLow (Actor.cpp:4730), Actor::MovetoMiddleHigh (Actor.cpp:6282) construct non-High targets; PlayerCharacter::Resurrect (PlayerCharacter.cpp:1580-1581) and PlayerCharacter::PlayerCharacter (PlayerCharacter.cpp:4444-4445) copy from LowProcess; Actor::MovetoHigh (Actor.cpp:5880-5881) and ArrowProjectile::MovetoHigh (ArrowProjectile.cpp:715-716) early-return if GetProcessLevel() == PROCESS_TYPE_HIGH; MobileObject::ChangeProcessLevel (MobileObject.cpp:166) and MobileObject::LoadGame (MobileObject.cpp:283) guard GetProcessLevel() != PROCESS_TYPE_HIGH (and non-Actor MobileObjects never populate pDetectedActorList/pLipSynicAnim)."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:1510 gates the entire loop on if (apActor->GetSkillLevel(ActorValue::HEAVYARMOR) < 0), which is permanently false: Actor::GetSkillLevel (Actor.cpp:4036-4042) returns SkillLevel::GetSkillLevel (TESShared/SkillLevel.cpp:200-208), whose only return values are NOVICE(0)..MASTER(4) (never < 0). Furthermore, Actor::GetArmorBeingWorn (Actor.cpp:9574-9580) calls GetWornItem(aePart, true) with bOnlyArmor=true, and InventoryChanges::GetWornItem (InventoryChanges.cpp:4538-4539) returns 0 whenever pContainerObj->GetFormType() != ARMO_ID."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L07",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:8368 dispatches ProcessFlee solely on Procedure_Action case 10 (FleePackage, packType 0x10), and CombatController::ForceFlee / HandleFlee (CombatController.cpp:4573-4575, 4984-5012) installs a FleePackage via InitiateFlee when setting SWIM_FLEE; when the running package is no longer FleePackage, HighProcess::Update does not dispatch case 10."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-37)",
+      "fp_filter_id": "FP-CANDIDATE: LipTask::Finish overwrite/leak via SetLipAnim is already tracked under S-37; main-thread SetLipAnim(0) callers free panim first.",
+      "dormant_shunt": false,
+      "kill_proof": "RIP-069 descends directly from S-37 (LipTask::Finish overwriting/leaking pLipSynicAnim at LipSyncBackgroundManager.cpp:297). All main-thread SetLipAnim(0) callers already delete panim before clearing the pointer: Actor::SpeakSoundFunction (Actor.cpp:14800-14804) executes delete panim; pCurrentProcess->SetLipAnim(0); and DialoguePackage.cpp:360-362 invokes SpeakSoundFunction immediately prior to SetLipAnim(0). The separate Revert leak (HighProcess.cpp:2071) is consolidated into PKT-w81c4hpa-02."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: ExtraDataList::RemoveFollower does not destroy ExtraFollower; RemoveFollowerExtra is not reachable re-entrantly from follower Process().",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/ExtraDataList.cpp:5757-5765 shows ExtraDataList::RemoveFollower only calls pextra->pActorlist->Remove(apActor) and never deletes ExtraFollower* pfollow. Across var/audit_tree, RemoveFollowerExtra() has only 4 call sites (HighProcess.cpp:3239, LowProcess.cpp:2468, ProcessLists.cpp:3943, TESObjectDOOR.cpp:1106), none of which run re-entrantly on apActor during a follower's ptarget->Process(time)."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: WadingWaterData bRemoveMe tombstone prevents post-dtor pActor dereference and RenderThreadTouch is already present on origin/main.",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:2356-2358 already calls RenderThreadTouch(RT_TOUCH_GRASS_WATER) on origin/main. HighProcess::~HighProcess (HighProcess.cpp:7818-7819) sets pWadingWater->bRemoveMe = true before actor destruction; TESWaterSystem::UpdateWaterSystem (TESWater.cpp:2087-2097) checks if (pData->bRemoveMe) first and deletes pData without touching pActor, and WadingWaterData::~WadingWaterData (ShadowSceneLight.cpp:1278) guards if (!bRemoveMe && pActor && ...) so freed pActor is never dereferenced."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Null arguments to TESPackage::SetNeverRun and Actor::InitiateDeadReaction are explicitly guarded (benign vanilla logic no-op, not a crash).",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/Package.cpp:853-855 TESPackage::SetNeverRun only compares (TESForm*)GetPackageTarget()->GetTargReference() == pref without dereferencing pref; src/Oblivion/AI/Actor.cpp:3809-3812 Actor::InitiateDeadReaction immediately checks if (!apTarget || !apTarget->IsDead(false)) return;. Passing pTarget==0 at HighProcess.cpp:3829-3830 cannot fault."
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "HighProcess::CallforHelp has only two callers in Oblivion64.exe: Character::InitiateAlarm (Character.cpp:1821, NPC-only subclass; InitiateAlarm is only implemented on Character at Character.cpp:1711) and HighProcess::ProcessAlarm (HighProcess.cpp:4032), which only runs on AlarmPackage created by Character::InitiateAlarm and already dereferences apActor->GetClass()->IsGuard() at HighProcess.cpp:4020 (Actor::GetClass at Actor.cpp:9068-9077 returns 0 for non-NPCs and TESClass::IsGuard at TESClass.cpp:247-249 reads data.cClassFlags unchecked). Thus 100% of reachable callers guarantee apActor is a Character (NPC__ID) with TESNPC base."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c4hpa-01",
+    "PKT-w81c4hpa-02",
+    "PKT-w81c4hpa-03",
+    "PKT-w81c4hpa-04",
+    "PKT-w81c4hpa-05",
+    "PKT-w81c4hpa-06"
+  ]
+}

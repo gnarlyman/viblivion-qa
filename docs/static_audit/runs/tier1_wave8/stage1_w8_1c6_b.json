@@ -1,0 +1,259 @@
+{
+  "audit_unit_id": "w8_1c6_b",
+  "scanned_files": [
+    "src/Oblivion/AI/AlarmPackage.h",
+    "src/Oblivion/AI/AlarmPackage.cpp",
+    "src/Oblivion/AI/DefaultCombatStyle.h",
+    "src/Oblivion/AI/DefaultCombatStyle.cpp",
+    "src/Oblivion/AI/DialoguePackage.h",
+    "src/Oblivion/AI/DialoguePackage.cpp",
+    "src/Oblivion/AI/FleePackage.h",
+    "src/Oblivion/AI/FleePackage.cpp",
+    "src/Oblivion/AI/Procedure.h",
+    "src/Oblivion/AI/Procedure.cpp",
+    "src/Oblivion/AI/BSDoorHavokController.h",
+    "src/Oblivion/AI/BSDoorHavokController.cpp",
+    "src/Oblivion/AI/BSPlayerDistanceCheckController.h",
+    "src/Oblivion/AI/BSPlayerDistanceCheckController.cpp",
+    "src/Oblivion/AI/SpectatorPackage.h",
+    "src/Oblivion/AI/SpectatorPackage.cpp",
+    "src/Oblivion/AI/TrespassPackage.h",
+    "src/Oblivion/AI/TrespassPackage.cpp",
+    "src/Oblivion/AI/bhkCharacterListenerArrow.h",
+    "src/Oblivion/AI/bhkCharacterListenerArrow.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 5,
+    "FP-002": 0,
+    "FP-003": 8,
+    "FP-004": 0,
+    "FP-005": 1,
+    "FP-006": 5,
+    "FP-007": 0,
+    "FP-008": 3,
+    "FP-009": 0,
+    "FP-010": 0,
+    "FP-011": 0
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c6_b-L01",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/SpectatorPackage.cpp",
+      "lines": "767-799",
+      "symbol": "AllSpectatorEvents::IsEventinSpectatorList",
+      "impact": "UAF_CRASH",
+      "summary": "Pre-fetched singly-linked list cursor `plist` is freed by `BSSimpleList::Remove` when removing a non-head middle element of `AllSpectatorEvents::pEvents`, causing a deterministic use-after-free on the next loop iteration.",
+      "suspected_mechanism": "The loop saves `bool bHead = plist == pEvents;` and advances `plist = plist->m_pkNext;` (line 779) before calling `RemoveEvent(pevent)` (line 782), which calls `pEvents->Remove(pEvent)`. Because `BSSimpleList::Remove` copies `m_pkNext` into the removed node and deletes `m_pkNext`, the head case is patched by `if (bHead) plist = pEvents;`, but for a list `[A, B, C]` where `A` is active and `B` is inactive, removing `B` shifts `C` into node `B` and frees node `C`, leaving the pre-fetched `plist` pointing to freed node `C`. On the next iteration `plist->IsEmpty()` / `plist->m_item` reads freed memory (0xC0000005 under `--guard-heap 1`).",
+      "needed_hops_for_stage2": [
+        "Inspect `BSSimpleList<T>::Remove` in `src/TESShared/BSSimpleList.h` to confirm shift-copy-and-delete of `m_pkNext` on non-head nodes.",
+        "Confirm reachability of `AllSpectatorEvents::IsEventinSpectatorList` with >= 3 simultaneous `SpectatorEvent` entries in `SpectatorEventsRunning`."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L02",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/SpectatorPackage.cpp",
+      "lines": "185-191",
+      "symbol": "SpectatorEvent::IsEventStillActive",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "When a spectated actor is fleeing with `bFleeSucceeded` set, `GetClosesActor(pact)` can return `nullptr` and is passed unchecked into `pact->GetDistanceFromReference(..., false)`; `GetCurrentAIProcess()` and the C-style cast to `FleePackage*` are also unchecked.",
+      "suspected_mechanism": "At lines 185-190, `if (pact->IsFleeing(true))` casts `pact->GetCurrentAIProcess()->GetPackageThatIsRunning()` directly to `FleePackage*` without null-checking the process or verifying package type. If `pFleepack->GetFleeSucceeded()` is true, line 189 calls `pact->GetDistanceFromReference(pFleepack->GetClosesActor(pact), false)`. `FleePackage::GetClosesActor` (`FleePackage.cpp:93-96`) explicitly returns `0` whenever `!bevaluatepoint || !apActor->GetRefPersists()` (every non-persistent `0xFFxxxxxx` spawned/summoned actor or fixed-destination flee package) or when all pursuers are dead/disabled, passing `nullptr` straight into `GetDistanceFromReference`.",
+      "needed_hops_for_stage2": [
+        "Inspect `TESObjectREFR::GetDistanceFromReference(TESObjectREFR*, bool)` to verify whether a null target pointer dereferences and crashes.",
+        "Inspect `Actor::IsFleeing(bool)` and `BaseProcess::GetPackageThatIsRunning()` to verify whether `GetCurrentAIProcess()` can be null or return a non-`FleePackage` while `IsFleeing(true)` is true."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L03",
+      "rule_id": "PB-008",
+      "file": "src/Oblivion/AI/BSDoorHavokController.cpp",
+      "lines": "104-133",
+      "symbol": "BSDoorHavokController::Update / ReenableDoors / ReleaseDoor",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "`BSDoorHavokController::Update` acquires `ListCritSection` before mutating the static `DoorsToReenable` list, but `ReenableDoors` and `ReleaseDoor` read and mutate `DoorsToReenable` without acquiring `ListCritSection`.",
+      "suspected_mechanism": "In `Update` (lines 106-108), `DoorsToReenable.AddHead(pref)` is guarded by `ListCritSection.Enter/Leave`. In `ReenableDoors` (lines 118-125), the loop checks `IsEmpty()`, calls `DoorsToReenable.m_item->InitHavok()`, and only then calls `RemoveHead()` with no lock held. `ReleaseDoor` (lines 129-133) likewise calls `DoorsToReenable.Remove(apDoor)` unlocked. Concurrent `Update` vs `ReenableDoors`/`ReleaseDoor` corrupts the singly-linked list or frees/nulls `m_item` between `IsEmpty()` and `InitHavok()` / `RemoveHead()`. Also, if `InitHavok()` re-enters `ReleaseDoor` or `ReenableDoors`, the unlocked head node is mutated mid-step.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `BSDoorHavokController::ReenableDoors`, `BSDoorHavokController::ReleaseDoor`, and `NiTimeController::Update` / scenegraph update paths to determine which threads invoke each function.",
+        "Check whether `TESObjectREFR::InitHavok()` can re-enter `ReleaseDoor` or `AttachController` on the same door."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/AlarmPackage.h",
+      "lines": "94-104",
+      "symbol": "Crime::pcrimetarget / pcriminal / pObjectStolen / pOwnership / pActorsknowofCrime",
+      "impact": "UAF_CRASH",
+      "summary": "`Crime` stores raw non-refcounted pointers (`pcrimetarget`, `pcriminal`, `pObjectStolen`, `pOwnership`, and `pActorsknowofCrime` entries) that are dereferenced in `Crime::SaveGame` and `Crime::ModActorKnowListDispositionBack` with no clear/scrub visible in this unit.",
+      "suspected_mechanism": "If a crime's victim, criminal, stolen object, owner form, or any witnessing `Actor*` (especially a `0xFFxxxxxx` temporary/spawned actor purged by `pcb`/`UnLoadAllTempData`) is deleted or evicted without scrubbing every `Crime` owned by `g_processManager`, subsequent `Crime::SaveGame` calls (`AlarmPackage.cpp:345,349,353,357,366`) invoke `GetFormID()` on freed memory (crashing or corrupting `.ess` FormIDs), and `Crime::ModActorKnowListDispositionBack` (`AlarmPackage.cpp:293-308`) invokes `IsActoraGuard()` and `ModifyDispositionTowardActor()` on freed `Actor*` pointers.",
+      "needed_hops_for_stage2": [
+        "Grep all references to `pcrimetarget`, `pcriminal`, `pObjectStolen`, `pOwnership`, `pActorsknowofCrime`, and `RemoveActorKnowList` across `var/audit_tree` to verify coverage across form-delete, cell-unload (`UnLoadAllTempData` / `pcb`), actor-disable/reset, and `Revert` sinks.",
+        "Check `ProcessLists` cleanup/scrub routines (e.g. `CleanUpOtherMobileObjects`, `ReferDestructorNullOut`, `RemoveReference`) for `Crime` pointer scrubbing."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L05",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/SpectatorPackage.h",
+      "lines": "21, 80",
+      "symbol": "SpectatorEventActor::pActor / SpectatorEvent::pLookatActor",
+      "impact": "UAF_CRASH",
+      "summary": "`SpectatorEvent` and `SpectatorEventActor` hold raw non-refcounted `Actor*` pointers (`pActor`, `pLookatActor`) dereferenced during `IsEventStillActive`, `ComputeCenterPoint`, and `SaveGame` with no scrub visible in this unit.",
+      "suspected_mechanism": "If a participating or look-at actor (including `0xFFxxxxxx` spawned/summoned actors evicted by `pcb`/`UnLoadAllTempData`) is deleted or freed without removing it from `SpectatorEventsRunning` and clearing `pLookatActor`, `SpectatorEvent::IsEventStillActive` (`SpectatorPackage.cpp:181-193`), `SpectatorEvent::SaveGame` (`SpectatorPackage.cpp:221,230-231`), and `SpectatorPackage::ComputeCenterPoint` (`SpectatorPackage.cpp:548-560`) dereference freed `Actor*` pointers (UAF crash or corrupt `.ess` FormID). Additionally, `ComputeCenterPoint` line 560 dereferences `pFirst` (`plist->m_item->pActor`) without a null check even though the inner loop checks `if (!pEntry->pActor) continue;` at line 555.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `SpectatorEventsRunning.RemoveActor`, `RemoveActorforEvent`, `SetLookAtActor`, and direct writes to `pActor` / `pLookatActor` across `var/audit_tree`.",
+        "Verify whether form-delete, cell-unload (`UnLoadAllTempData` / `pcb`), and actor-reset/disable sinks scrub both `pActorList` and `pLookatActor` (and check `NullOutSpectatorPackage` for `pSpecPackage` / `pSpecEvent` holders)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L06",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/DialoguePackage.h",
+      "lines": "73, 81-82",
+      "symbol": "DialoguePackage::pTalkingActor / pActor / pTargetActor",
+      "impact": "UAF_CRASH",
+      "summary": "`DialoguePackage` holds raw non-refcounted `Actor*` pointers (`pTalkingActor`, `pActor`, `pTargetActor`) dereferenced in `Speak`, `DeleteSoundHandle`, `DialoguePackage` ctor, and `SaveGame` with no scrub visible in this unit.",
+      "suspected_mechanism": "If a conversing or talking actor is deleted, evicted (`pcb`/`UnLoadAllTempData`), or disabled mid-conversation without clearing `DialoguePackage::pTalkingActor`, `pActor`, and `pTargetActor` (or ending the package), subsequent `SaveGame` (`DialoguePackage.cpp:137,141,145`), `DeleteSoundHandle` (`DialoguePackage.cpp:62-63`), or `Speak` (`DialoguePackage.cpp:296-381`, which also dereferences `GetCurrentAIProcess()` unchecked at lines 346, 357, 373, 381) calls virtual/member methods on freed `Actor*` memory or null AI process pointers.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of `pTalkingActor`, `pActor`, `pTargetActor`, and `pClosesConversation` across `var/audit_tree` covering form-delete, `UnLoadAllTempData`/`pcb`, actor-disable/death/reset, and `Revert` sinks.",
+        "Check whether `DialoguePackage::Speak` can be called when `pact`, `pActor`, or `pTargetActor` has a null `GetCurrentAIProcess()`."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L07",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/FleePackage.h",
+      "lines": "100-102",
+      "symbol": "FleePackage::pTeleportDoor / pActorRunTo / pActorList",
+      "impact": "UAF_CRASH",
+      "summary": "`FleePackage` retains raw non-refcounted pointers (`pTeleportDoor`, `pActorRunTo`, and `pActorList` entries) dereferenced in `SaveGame`, `GetClosesActor`, and `CalculateFleePointInterior/Exterior` with no delete/eviction scrub in this unit.",
+      "suspected_mechanism": "`FleePackage::GetClosesActor` (`FleePackage.cpp:93-117`) removes dead/disabled actors only after calling `pactor->GetDistanceFromReference(apActor)` and never removes deleted/`pcb`-evicted `0xFFxxxxxx` actors. `EvaluateReferenceforTeleportDoor` (`FleePackage.cpp:355-378`) only checks `!apRef->GetTemporary()` (flag `0x4000`, not `0xFFxxxxxx` cell-temp refs per FP-010). If `pTeleportDoor`, `pActorRunTo`, or a pursuing actor is freed or evicted, `SaveGame` (`FleePackage.cpp:240-258`) and `CalculateFleePointInterior/Exterior` (`FleePackage.cpp:449,476`) dereference freed memory.",
+      "needed_hops_for_stage2": [
+        "Grep all references/clears of `pTeleportDoor`, `pActorRunTo`, `pActorList`, and `RemovePursingActor` across `var/audit_tree` to verify delete, `UnLoadAllTempData`/`pcb`, and actor-reset scrub coverage.",
+        "Check `ProcessLists` cleanup helpers for `FleePackage` scrubbing."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_b-L08",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/BSDoorHavokController.h",
+      "lines": "20",
+      "symbol": "BSDoorHavokController::DoorsToReenable",
+      "impact": "UAF_CRASH",
+      "summary": "Static `DoorsToReenable` stores raw `TESObjectREFR*` pointers across frames until `ReenableDoors` calls `InitHavok()`, requiring every door teardown/eviction/load sink to call `ReleaseDoor`.",
+      "suspected_mechanism": "When a door's Open/Close animation finishes, `BSDoorHavokController::Update` (`BSDoorHavokController.cpp:104-109`) appends the raw `TESObjectREFR*` to global `DoorsToReenable`. Later, `ReenableDoors` (`BSDoorHavokController.cpp:118-125`) calls `InitHavok()` on each queued pointer. If a door is deleted, evicted via `pcb`/`UnLoadAllTempData`, or cleared during `LoadGame`/`Revert` without invoking `ReleaseDoor(apDoor)`, `ReenableDoors` invokes `InitHavok()` on a freed `TESObjectREFR*`.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `BSDoorHavokController::ReleaseDoor` across `var/audit_tree` and confirm coverage in `TESObjectREFR::~TESObjectREFR`, `Release3D`, `ClearData`, `UnLoadAllTempData`, and `TESSaveLoadGame` load/revert paths."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L09",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/bhkCharacterListenerArrow.h",
+      "lines": "64",
+      "symbol": "bhkCharacterListenerArrow::pProj",
+      "impact": "UAF_CRASH",
+      "summary": "`bhkCharacterListenerArrow` stores a raw non-refcounted `ArrowProjectile* pProj` on a Havok-refcounted `bhkCharacterController` subclass and dereferences it inside `contactPointAddedCallback`.",
+      "suspected_mechanism": "If an `ArrowProjectile` (often a `0xFFxxxxxx` runtime ref purged by `pcb`/`UnLoadAllTempData` or deleted on expiry) is freed while its `bhkCharacterListenerArrow` controller remains registered in the Havok world or receives a deferred contact callback, `contactPointAddedCallback` (`bhkCharacterListenerArrow.cpp:154-162`) calls `pprojectile->GetState()` on freed memory.",
+      "needed_hops_for_stage2": [
+        "Grep all references to `bhkCharacterListenerArrow` and `pProj` across `var/audit_tree`.",
+        "Inspect `ArrowProjectile` destructor, `Release3D`, `Disable`, and cell-unload paths to verify the listener is unregistered from Havok and/or `pProj` is cleared before `ArrowProjectile` is freed."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L10",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/TrespassPackage.h",
+      "lines": "57-58",
+      "symbol": "TrespassPackage::pOwner / pObjectOwned",
+      "impact": "UAF_CRASH",
+      "summary": "`TrespassPackage` retains raw non-refcounted `TESForm*` pointers (`pOwner`, `pObjectOwned`) serialized via `GetFormID()` in `SaveGame` with no destructor or scrub visible in this unit.",
+      "suspected_mechanism": "If an owner actor/faction or trespassed reference/object is deleted or evicted via `pcb`/`UnLoadAllTempData` while a guard still holds the `TrespassPackage`, `TrespassPackage::SaveGame` (`TrespassPackage.cpp:89,93`) calls `pOwner->GetFormID()` or `pObjectOwned->GetFormID()` on freed memory.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears/reads of `TrespassPackage::pOwner` and `TrespassPackage::pObjectOwned` across `var/audit_tree` to check delete, cell-unload, and `ProcessLists` scrub sinks."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L11",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/DialoguePackage.cpp",
+      "lines": "317-325",
+      "symbol": "DialoguePackage::Speak",
+      "impact": "UAF_CRASH",
+      "summary": "`DialoguePackage::Speak` calls `pCurrentItem->RunResult()` and immediately dereferences `this->pConversation->NextItem()` and `this->pCurrentItem` with no lifetime guard if the result script destroys or replaces the active `DialoguePackage`.",
+      "suspected_mechanism": "At line 320, `pCurrentItem->RunResult()` runs the topic info's result script synchronously. If that script invokes a command that ends/replaces the conversation (e.g., triggering `evp`, disabling/killing `pActor`/`pTargetActor`, or starting a new conversation), `~DialoguePackage()` runs and executes `delete pConversation;` (`DialoguePackage.cpp:103`). Control then returns directly to line 321 (`pConversation->NextItem()`) and line 322 (`this->pCurrentItem = ...`), dereferencing freed `this` and freed `pConversation`.",
+      "needed_hops_for_stage2": [
+        "Inspect `DialogueItem::RunResult()` to verify whether topic-info result scripts execute synchronously inline and can delete the owning `DialoguePackage` or `Conversation` during `Speak`.",
+        "Check callers of `DialoguePackage::Speak` to see if the package is pinned or deferred-deleted during execution."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L12",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/SpectatorPackage.cpp",
+      "lines": "386-398",
+      "symbol": "AllSpectatorEvents::LoadGame",
+      "impact": "STATE_CORRUPTION",
+      "summary": "`AllSpectatorEvents::LoadGame` allocates and appends loaded `SpectatorEvent*` entries directly into `pEvents` without clearing prior entries via `RemoveAllSpectatorEvents()`.",
+      "suspected_mechanism": "If any load/reload path invokes `AllSpectatorEvents::LoadGame` without first calling `RemoveAllSpectatorEvents()`, stale `SpectatorEvent` objects (containing raw `Actor*` pointers from the previous session) remain in `SpectatorEventsRunning.pEvents` alongside the newly loaded events, causing duplicate entries and potential UAF on subsequent ticks or saves.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `SpectatorEventsRunning.LoadGame` and `SpectatorEventsRunning.RemoveAllSpectatorEvents` across `var/audit_tree` (especially `ProcessLists::Revert`, `ProcessLists::LoadGame`, and `TESSaveLoadGame`)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L13",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/DialoguePackage.cpp",
+      "lines": "253-272",
+      "symbol": "DialoguePackage::InitLoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "In the legacy save (`version < 0x20`) branch of `DialoguePackage::InitLoadGame`, `pCurrentItem->SetCurrentResponse(pCurrentResponse)` is invoked unconditionally even when `pCurrentItem` is explicitly `nullptr`.",
+      "suspected_mechanism": "When loading a pre-`0x20` save with `oldData != 0`, lines 261-264 set `pCurrentItem = 0` when `icurrentItemIndex == -1` (or if `GetDialogueItemByIndex` returns `nullptr`). Line 265 guards `if (pCurrentItem && icurrentResponseIndex != -1)`, confirming `pCurrentItem` may be null, yet line 270 unconditionally dereferences `pCurrentItem->SetCurrentResponse(pCurrentResponse)`.",
+      "needed_hops_for_stage2": [
+        "Check whether `DialogueItem::SetCurrentResponse` is non-virtual with an `if (this)` guard (FP-011) or dereferences `this` directly, and whether saves with version `< 0x20` are accepted by `TESSaveLoadGame`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L14",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/DialoguePackage.cpp",
+      "lines": "44-46",
+      "symbol": "DialoguePackage::DialoguePackage",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "The `DialoguePackage` constructor dereferences `pPlayer->pClosesConversation->pTargetActor` without null-checking `pTargetActor`.",
+      "suspected_mechanism": "Line 45 evaluates `(!pPlayer->pClosesConversation || pPlayer->pClosesConversation->pTargetActor->GetDistanceFromReference(pPlayer, 0) > fdistance)`. If an existing `pPlayer->pClosesConversation` has a null `pTargetActor` (e.g., after a missing-plugin `InitLoadGame` where `GetFormByNumericID` returned `nullptr`, or after actor-clear scrub), starting any new conversation within 800 units immediately faults dereferencing `pTargetActor`.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/reads of `pClosesConversation` across `var/audit_tree` to verify whether `pClosesConversation` can ever survive with `pTargetActor == nullptr`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_b-L15",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/bhkCharacterListenerArrow.h",
+      "lines": "26-40",
+      "symbol": "bhkCharacterListenerArrow::operator new / operator delete",
+      "impact": "STATE_CORRUPTION",
+      "summary": "`bhkCharacterListenerArrow::operator new` returns a 16-byte-aligned shifted pointer storing the offset in `pRaw[-1]`, so deleting via a base `bhkCharacterController*` pointer without a matching aligned `operator delete` corrupts `g_formHeap`.",
+      "suspected_mechanism": "`operator new` allocates `uiSize + 0x10`, shifts forward by `ucPad = 0x10 - (pRaw & 0xF)`, and writes `ucPad` at `pRaw[-1]`. Its custom `operator delete` subtracts `((UInt8*)Ptr)[-1]` before calling `g_formHeap.FreeIfNotNull`. If `bhkCharacterController` (or `NiRefObject` / `hkReferencedObject`) lacks a matching aligned `operator delete` or non-virtual deletion occurs through a base pointer, `FreeIfNotNull` receives the shifted pointer instead of the allocation base, corrupting the heap or faulting under `--guard-heap 1`.",
+      "needed_hops_for_stage2": [
+        "Inspect `bhkCharacterController`'s class declaration (`operator new`, `operator delete`, and destructor) in `src/BSHavok/bhkCharacterController.h` and grep all `new bhkCharacterListenerArrow` / `delete` call sites."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

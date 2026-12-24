@@ -1,0 +1,267 @@
+{
+  "audit_unit_id": "w8_1d2_2",
+  "scanned_files": [
+    "src/OBSE/ScriptTokens.cpp",
+    "src/OBSE/ScriptTokens.h",
+    "src/OBSE/ScriptUtils.cpp",
+    "src/OBSE/ScriptUtils.h",
+    "src/OBSE/Settings.cpp",
+    "src/OBSE/Settings.h",
+    "src/OBSE/ThreadLocal.cpp",
+    "src/OBSE/ThreadLocal.h",
+    "src/OBSE/Utilities.cpp",
+    "src/OBSE/Utilities.h",
+    "src/OBSE/VarMap.h",
+    "src/OBSE/common/ICriticalSection.h",
+    "src/OBSE/common/IDataStream.cpp",
+    "src/OBSE/common/IDataStream.h",
+    "src/OBSE/common/IDebugLog.cpp",
+    "src/OBSE/common/IDebugLog.h",
+    "src/OBSE/common/IDirectoryIterator.cpp",
+    "src/OBSE/common/IDirectoryIterator.h",
+    "src/OBSE/common/IErrors.cpp",
+    "src/OBSE/common/IErrors.h",
+    "src/OBSE/common/IFileStream.cpp",
+    "src/OBSE/common/IFileStream.h",
+    "src/OBSE/common/IPrefix.h",
+    "src/OBSE/common/ISingleton.h",
+    "src/OBSE/common/ITypes.cpp",
+    "src/OBSE/common/ITypes.h",
+    "src/OBSE/obse.cpp",
+    "src/OBSE/obse_prefix.h",
+    "src/OBSE/obse_version.h"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 4,
+    "FP-004": 1,
+    "FP-005": 1,
+    "FP-006": 2
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1d2_2-L01",
+      "rule_id": "PB-011",
+      "file": "src/OBSE/obse.cpp",
+      "lines": "112-156",
+      "symbol": "OBSEHooks::PreLoadGame / LoadGame / PostLoadGame / NewGame",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-034 (S-24 sibling) CONFIRMED: OBSEHooks::PreLoadGame, LoadGame, PostLoadGame, and NewGame never call InventoryReference::Clean() (or flush DoDeferredDelete()) on world reset, unlike OnFrame() at lines 63-67.",
+      "suspected_mechanism": "If a script creates an ephemeral InventoryReference during a frame and a save load or NewGame executes before the next OBSEHooks::OnFrame() call, the InventoryReference map retains raw pointers to TESObjectREFR/ExtraDataList/container objects belonging to the destroyed world. Post-load ticks, event handlers, or plugin callbacks reading those entries before OnFrame() dereference freed memory.",
+      "needed_hops_for_stage2": [
+        "Inspect src/OBSE/InventoryReference.{h,cpp} to verify whether Serialization::HandlePreloadGame / HandleLoadGame / HandleNewGame indirectly call InventoryReference::Clean() or if raw container/ExtraDataList pointers survive world teardown.",
+        "Check TESSaveLoadGame call ordering between OBSEHooks::PreLoadGame/LoadGame/NewGame and OnFrame(), including whether EventManager::HandleEvent(kEventID_OnNewGame) or kMessage_LoadGame handlers can observe stale InventoryReference entries."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L02",
+      "rule_id": "PB-008",
+      "file": "src/OBSE/obse.cpp",
+      "lines": "26-58",
+      "symbol": "OBSEHooks::Init / OBSEHooks::OnFrame (g_mainThreadID)",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "RIP-036 (S-25 sibling) CONFIRMED: g_mainThreadID is left 0 in OBSEHooks::Init() and only lazily populated without atomic synchronization on the first OBSEHooks::OnFrame() call.",
+      "suspected_mechanism": "Any hook, OBSE subsystem, or plugin checking GetCurrentThreadId() == g_mainThreadID before the first OnFrame() (during Init, startup/autoload, early LoadGame, or worker thread execution) reads 0 and misclassifies the main thread. Concurrent reads from worker threads racing the non-atomic write at line 56 also constitute a data race, and kMessage_GameInitialized is delayed until the first frame tick.",
+      "needed_hops_for_stage2": [
+        "Grep all references to g_mainThreadID across var/audit_tree to identify every caller reachable before the first OBSEHooks::OnFrame() or from non-main threads.",
+        "Check WinMain / initialization call site of OBSEHooks::Init() to confirm Init() always executes on the main thread and can safely initialize g_mainThreadID."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L03",
+      "rule_id": "PB-010",
+      "file": "src/OBSE/obse.cpp",
+      "lines": "29-156",
+      "symbol": "OBSEHooks (missing ExitToMainMenu / ExitGame / ExitGameConsole)",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-095 (S-48 sibling) CONFIRMED: OBSEHooks defines Init/OnFrame/Save/Load/New/Delete/Rename hooks but lacks ExitToMainMenu, ExitGame, and ExitGameConsole entry points and never calls ThreadLocalData::DeInit().",
+      "suspected_mechanism": "On ExitToMainMenu, OBSE session state (g_gameLoaded, InventoryReference entries, pending DoDeferredDelete() refs, g_ArrayMap/g_StringMap temp vars, EventManager handlers, s_loadPath) is never reset until the next LoadGame/NewGame or OnFrame. On ExitGame/qqq, ThreadLocalData::DeInit() is never called and OBSE static destructors (gLog, VarMaps, EventManager globals) run during CRT atexit with no coordinated shutdown relative to engine FormHeap/pool teardown.",
+      "needed_hops_for_stage2": [
+        "Inspect src/OBSE/Hooks.h and all callers of OBSEHooks::* across var/audit_tree, plus ExitToMainMenu / ExitGame / ExitGameConsole implementations in src/Oblivion/.",
+        "Check static destructors in ArrayVar.cpp, StringVar.cpp, EventManager.cpp, and InventoryReference.cpp for FormHeap/TESForm accesses during CRT atexit."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L04",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ScriptTokens.cpp",
+      "lines": "234-260",
+      "symbol": "AssignableStringVarToken / AssignableStringArrayElementToken constructors",
+      "impact": "STATE_CORRUPTION",
+      "summary": "AssignableStringVarToken and AssignableStringArrayElementToken underflow UInt32 bounds on empty strings or post-clamp lower > upper, and AssignableStringArrayElementToken calls elemStr.substr(lbound, ubound - lbound + 1) with unclamped parameters, throwing uncaught std::out_of_range (process abort).",
+      "suspected_mechanism": "1) When string length is 0 and upper >= 1, 'upper = (upper > len) ? len - 1 : upper' underflows UInt32 upper to 0xFFFFFFFF (and leaves upper == len when equal instead of clamping at >=). 2) When lower > len and upper >= len (e.g. sv[10:20] on a 5-char string), upper clamps to 4 while lower remains 10, so 'upper - lower + 1' wraps to 0xFFFFFFFB. 3) AssignableStringArrayElementToken passes unclamped constructor args (lbound, ubound) directly to std::string::substr(); combined with Eval_Subscript_Elem_Number/Eval_Subscript_Elem_Slice (ScriptUtils.cpp:766-786) and Eval_Subscript_StringVar_Number (ScriptUtils.cpp:817-839) casting negative SInt32/double indices directly to UInt32, an out-of-range or negative index/slice crashes the process with an uncaught std::out_of_range exception.",
+      "needed_hops_for_stage2": [
+        "Inspect StringVar::SubString in src/OBSE/StringVar.cpp to check whether out-of-range lower or wrapped count also throws std::out_of_range or reads OOB.",
+        "Check whether ExpressionEvaluator wraps Eval_Subscript_* / operator evaluation in any try/catch for std::out_of_range."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L05",
+      "rule_id": "PB-NOVEL",
+      "file": "src/OBSE/ScriptUtils.cpp",
+      "lines": "28-40",
+      "symbol": "ShowError / ShowWarning",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Format-string vulnerability: ShowError and ShowWarning pass already-formatted ErrOutput messages (containing script tokens/identifiers/event names) directly as the format string argument to Console_Print(msg) and _MESSAGE(msg).",
+      "suspected_mechanism": "ErrOutput::vShow (Utilities.cpp:524) formats messages such as \"Unquoted argument '%s'\", \"Unknown variable '%s'\", \"Command '%s'\", or \"Event %s\" into msgText[0x1000] and forwards msgText to ShowError/ShowWarning. Passing msg directly to _MESSAGE(msg) invokes IDebugLog::Log -> vsprintf_s(formatBuf, 8192, msg, args) with no matching arguments; any '%' specifier (e.g. %s, %n, %x) inside the script token causes vsprintf_s to read uninitialized stack/register values as pointers, deterministically crashing Oblivion64.exe (0xC0000005). Console_Print(msg) has the same format-string sink.",
+      "needed_hops_for_stage2": [
+        "Verify Console_Print implementation in src/OBSE/GameAPI.cpp to confirm it uses printf-style formatting directly on its first argument.",
+        "Grep all CompilerMessages::Show and g_ErrOut.Show call sites across var/audit_tree to confirm user-supplied script text containing '%' reaches ShowError/ShowWarning in Oblivion64.exe (OBSE_COMPILER=1)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L06",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ScriptUtils.cpp",
+      "lines": "2770-2800",
+      "symbol": "ExpressionParser::ParseFunctionCall",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "ParseFunctionCall hardcodes a 0x200-byte stack buffer oldLineText[0x200] with unchecked memcpy(m_lineBuf->pLine, oldLineText + oldOffset, 0x200 - oldOffset) and unguarded uiSize -= oldOffset / UInt16 argsLenPtr writes.",
+      "suspected_mechanism": "If ScriptLineBuffer::pLine exceeds 0x200 bytes (or oldOffset > 0x200 on a long console/script line), '0x200 - oldOffset' underflows UInt32 to ~4 GB and memcpy immediately overflows m_lineBuf->pLine and crashes. Even if pLine is larger than 0x200, lines 2777 and 2796 blindly copy/restore only 0x200 bytes, truncating the line. Similarly, uiSize - oldOffset underflows if oldOffset > uiSize, and argsLenPtr writes a UInt16 offset directly into m_lineBuf->pOutput without checking remaining buffer capacity or >65535-byte overflow.",
+      "needed_hops_for_stage2": [
+        "Check sizeof(ScriptLineBuffer::pLine) and sizeof(ScriptLineBuffer::pOutput) in src/TESShared/TESScriptCompiler.h (and whether Viblivion expanded line lengths beyond 0x200).",
+        "Check whether ScriptLineBuffer::uiOffset can ever reach or exceed 0x200 prior to calling ParseFunctionCall via console or RunScriptLine."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L07",
+      "rule_id": "PB-012",
+      "file": "src/OBSE/ScriptUtils.cpp",
+      "lines": "2016-2038",
+      "symbol": "ExpressionParser::ParseUserFunctionCall",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ParseUserFunctionCall passes m_scriptBuf->cScriptName.m_data to _stricmp and funcScript->GetText() to GetUserFunctionParams (std::string constructor) without null checks.",
+      "suspected_mechanism": "With OBSE_COMPILER enabled in Oblivion64.exe, compiling an OBSE UDF call from an anonymous script/console/RunScriptLine buffer where cScriptName.m_data is NULL crashes immediately in _stricmp(GetEditorID(funcScript), NULL). Likewise, calling a compiled-only UDF Script whose source text was stripped (funcScript->GetText() == NULL) constructs std::string(nullptr) inside GetUserFunctionParams, causing a deterministic 0xC0000005 crash.",
+      "needed_hops_for_stage2": [
+        "Check console/RunScriptLine ScriptBuffer setup in src/Oblivion/ / src/OBSE/ to verify whether cScriptName.m_data can be NULL when ParseUserFunctionCall runs.",
+        "Check Script::GetText() implementation in src/TESShared/TESScript.{h,cpp} to verify it can return NULL on compiled scripts without source text."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L08",
+      "rule_id": "PB-005",
+      "file": "src/OBSE/ScriptTokens.cpp",
+      "lines": "348-371",
+      "symbol": "ScriptToken::GetFormID / GetTESForm / Eval_Assign_Form",
+      "impact": "STATE_CORRUPTION",
+      "summary": "ScriptToken::GetFormID (line 354), ScriptToken::GetTESForm (line 369), and Eval_Assign_Form (ScriptUtils.cpp:369-370) type-pun &SCRIPT_LOCAL::fValue as UInt64*; if fValue is 4-byte float this overflows into adjacent locals, and even if 8-byte double, raw FormIDs are subnormal floats affected by SSE DAZ/FTZ in GetBool().",
+      "suspected_mechanism": "Eval_Assign_Form writes a 32-bit FormID as UInt64 to *(UInt64*)&lh->GetVar()->fValue, and GetFormID/GetTESForm read it back as *(UInt64*)&value.var->fValue. If SCRIPT_LOCAL::fValue is 4 bytes wide, every ref variable assignment/read overruns 4 bytes into the next SCRIPT_LOCAL slot. Even if fValue is 8-byte double, storing integer FormIDs 0x00000001..0xFFFFFFFF directly in the low 32 bits produces IEEE-754 subnormal doubles (exponent=0); ScriptToken::GetBool() (ScriptTokens.cpp:411) evaluates 'value.var->fValue ? true : false', which returns false for every non-null ref variable whenever SSE FTZ/DAZ is enabled on the thread.",
+      "needed_hops_for_stage2": [
+        "Inspect definition of SCRIPT_LOCAL (especially type and offset of fValue) in src/TESShared/TESScript.h / src/OBSE/Script.h to confirm sizeof(fValue) == 8 vs 4.",
+        "Check whether _MM_SET_DENORMALS_ZERO_MODE / _MM_SET_FLUSH_ZERO_MODE / MXCSR DAZ is enabled anywhere in Viblivion (including Havok/Vulkan/audio threads or startup)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_2-L09",
+      "rule_id": "PB-NOVEL",
+      "file": "src/OBSE/ScriptUtils.cpp",
+      "lines": "308-333",
+      "symbol": "Eval_Integer",
+      "impact": "STATE_CORRUPTION",
+      "summary": "Eval_Integer performs unguarded SInt64 modulo (INT64_MIN % -1 triggers hardware 0xC0000095 EXCEPTION_INT_OVERFLOW crash on x64 MSVC), unguarded shift counts (r < 0 or r >= 64 UB), and unguarded double-to-SInt64 casts.",
+      "suspected_mechanism": "Any OBSE expression evaluating 'l % -1' when l converts to INT64_MIN (or overflowed double >= 2^63) executes signed x64 idiv, which raises an unhandled CPU integer-overflow trap (0xC0000095). Shift expressions 'l << r' and 'l >> r' pass arbitrary signed SInt64 r without checking 0 <= r < 64. (Separately, Eval_TimesEquals_String at lines 547-553 and Eval_Multiply_String_Number at lines 566-572 loop UInt32(rh->GetNumber()) times concatenating strings with no cap, enabling script-driven hang/OOM.)",
+      "needed_hops_for_stage2": [
+        "Confirm whether MSVC x64 codegen for Eval_Integer emits raw idiv without checking (l == INT64_MIN && r == -1) and whether any SEH handler catches 0xC0000095 during script execution.",
+        "Verify reachability of Eval_Integer via OBSE script operators %, <<, >>."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L10",
+      "rule_id": "PB-002",
+      "file": "src/OBSE/VarMap.h",
+      "lines": "103-139, 215-219",
+      "symbol": "VarMap::State::Delete / Reset / Insert / Preload",
+      "impact": "UAF_CRASH",
+      "summary": "VarMap::State::Delete() and Reset() delete Var* before erasing it from the vars map (exposing dangling pointers to re-entrant destructors); Insert() overwrites existing entries without deleting or invalidating VarCache; Preload() leaks m_backupState if called twice.",
+      "suspected_mechanism": "VarMap::PostLoad() (lines 224-230) intentionally swaps m_state = m_backupState before deleting it because Var::~Var() can re-enter VarMap. Yet State::Delete() (lines 115-116) and State::Reset() (lines 130-133) execute 'delete var;' BEFORE 'vars.erase(...)', so any re-entrant Get/Delete on the same ID during ~Var() observes the freed Var* and can re-cache it in VarCache. State::Insert() (line 105) writes vars[varID] = var without freeing any previous entry or calling cache.Remove(varID), leaving VarCache serving a stale pointer. Preload() (line 217) unconditionally overwrites m_backupState without freeing any prior unconsumed backup.",
+      "needed_hops_for_stage2": [
+        "Inspect ArrayVar::~ArrayVar() and StringVar::~StringVar() in src/OBSE/ArrayVar.cpp and StringVar.cpp to confirm whether destructors re-enter g_ArrayMap/g_StringMap (e.g. nested/cyclic arrays).",
+        "Check Serialization::HandlePreloadGame / HandleLoadGame / HandlePostLoadGame for any abort path that calls Preload() twice without PostLoad(), and check Insert() callers during co-save load for duplicate varIDs."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_2-L11",
+      "rule_id": "PB-001",
+      "file": "src/OBSE/ThreadLocal.cpp",
+      "lines": "6-44",
+      "symbol": "HandleThreadExit / ThreadLocalData::Init / DeInit / Get",
+      "impact": "UAF_CRASH",
+      "summary": "HandleThreadExit() frees ThreadLocalData without clearing the TLS slot (leaving a dangling TLS pointer), is never declared in ThreadLocal.h or called in obse.cpp, and ThreadLocalData::TryGet()/Get() do not guard s_tlsIndex == TLS_OUT_OF_INDEXES.",
+      "suspected_mechanism": "HandleThreadExit() calls 'delete data;' without calling TlsSetValue(s_tlsIndex, NULL) and without deleting/handling a non-null data->expressionEvaluator (only logs a warning). Neither HandleThreadExit() nor ThreadLocalData::DeInit() is wired into obse.cpp, leaking per-thread allocations on exiting worker threads. Calling ThreadLocalData::Get() before Init() or after DeInit() calls TlsSetValue(0xFFFFFFFF, data), which fails and triggers ASSERT_STR -> intentional *((int*)0) = 0xDEADBEEF crash.",
+      "needed_hops_for_stage2": [
+        "Grep all references to HandleThreadExit, ThreadLocalData::DeInit, and ThreadLocalData::Get across var/audit_tree to verify whether HandleThreadExit is invoked from any thread teardown/DLL hook or is completely orphaned.",
+        "Check whether any background thread (IO/clone/Havok/audio/plugin) invokes OBSE script execution paths calling ThreadLocalData::Get()."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_2-L12",
+      "rule_id": "PB-007",
+      "file": "src/OBSE/common/IDebugLog.cpp",
+      "lines": "7-17, 29-33, 56-67, 101-163",
+      "symbol": "IDebugLog (formatBuf / logFile / ~IDebugLog / vsprintf_s)",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "IDebugLog stores formatBuf[8192], sourceBuf[16], headerText[16], logFile, cursorPos, indentLevel, and inBlock as unlocked global statics raced by concurrent threads, calls vsprintf_s/strcpy_s/strcat_s (which abort on truncation), and ~IDebugLog() does not null logFile after fclose.",
+      "suspected_mechanism": "Concurrent _MESSAGE/_DMESSAGE/_WARNING calls from main thread, worker threads, or plugins race on the single static formatBuf[8192] (torn messages, lost NUL termination during fputs) and logFile/cursorPos state. Any formatted log line >= 8192 bytes (e.g. long OBSE string/dump), source >= 16 bytes, or OpenRelative path >= MAX_PATH triggers MSVC's invalid-parameter handler and immediately terminates Oblivion64.exe instead of truncating. If more than one IDebugLog instance is ever constructed, static destruction calls fclose(logFile) twice.",
+      "needed_hops_for_stage2": [
+        "Grep all IDebugLog instantiations and _MESSAGE/_DMESSAGE/_WARNING calls invoked from non-main threads across var/audit_tree.",
+        "Check callers of IDebugLog::OpenRelative and IDebugLog::SetSource for unbounded strings."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1d2_2-L13",
+      "rule_id": "PB-009",
+      "file": "src/OBSE/Utilities.h",
+      "lines": "42-81",
+      "symbol": "Visitor::FreeNodes",
+      "impact": "UAF_CRASH",
+      "summary": "Visitor::FreeNodes keeps its recursive linked-list rewrite state (nodeCount, numFreed, lastNode, bRemovedNext) in function-local static variables and dereferences node->Next() without checking node != NULL.",
+      "suspected_mechanism": "If a predicate compareOp.Accept() invokes Remove/RemoveIf/RemoveAll re-entrantly on the same Visitor<Node,Info,Op> instantiation, or if two threads call it concurrently, the shared statics nodeCount/numFreed/lastNode/bRemovedNext are clobbered mid-unwind and node->SetNext(lastNode) links live list heads to freed or foreign nodes, causing UAF or list corruption. Calling RemoveAll/RemoveIf on a null m_pHead immediately dereferences nullptr at line 51.",
+      "needed_hops_for_stage2": [
+        "Grep all usages of Visitor::Remove, Visitor::RemoveIf, Visitor::RemoveAll across var/audit_tree to check for re-entrant predicates, multi-thread access, or nullable head pointers."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_2-L14",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/common/IFileStream.cpp",
+      "lines": "27-135",
+      "symbol": "IFileStream::MakeAllDirs / Open / Create / Close / ReadBuf / WriteBuf",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "IFileStream::MakeAllDirs writes path bytes into a fixed stack char buf[1024] with zero bounds checking; Open/Create leave theFile == INVALID_HANDLE_VALUE on failure causing Close() to call CloseHandle(INVALID_HANDLE_VALUE); ReadBuf/WriteBuf ignore ReadFile/WriteFile return values and add uninitialized bytesRead/bytesWritten.",
+      "suspected_mechanism": "Passing any path >= 1024 bytes to IFileStream::MakeAllDirs overflows stack buf[1024] unconditionally. On failed CreateFile, theFile becomes INVALID_HANDLE_VALUE ((HANDLE)-1), which passes 'if (theFile)' in Close() (line 73), calling CloseHandle(INVALID_HANDLE_VALUE) (exception under strict handle checks / debugger). ReadBuf (line 82) and WriteBuf (line 91) leave DWORD bytesRead/bytesWritten uninitialized and ignore the Win32 BOOL return, corrupting streamOffset/streamLength on invalid-handle or I/O-error paths.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of IFileStream::MakeAllDirs across var/audit_tree to check whether arbitrary/long mod or user paths can reach it.",
+        "Grep all IFileStream::Open/Create/ReadBuf/WriteBuf callers to verify error handling when Open/Create fails."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1d2_2-L15",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/common/IDataStream.cpp",
+      "lines": "96-143, 339-393, 432-451",
+      "symbol": "IDataStream::CopyStreams / CopySubStreams / ReadString / IDataSubStream::Attach",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Note: Stage-0 UNSIGNED_REMAINING_SUB hits at lines 350 and 377 are clamped (safe from underflow). Real defects: CopyStreams casts signed SInt64 GetLength() to UInt64 remain (negative wraps to ~18 EB loop), loops forever if bufferSize == 0, truncates UInt64 transferSize to UInt32 on ReadBuf/WriteBuf; IDataSubStream::Attach omits resetting streamOffset = 0; ReadString calls Peek8() at EOF after trailing 0x0D.",
+      "suspected_mechanism": "CopyStreams (line 348) assigns signed SInt64 in->GetLength() to UInt64 remain without checking >= 0, turning a negative error length into an effectively infinite copy loop; both CopyStreams and CopySubStreams loop forever if bufferSize == 0 (transferSize stays 0) and silently truncate transferSize > 0xFFFFFFFF to UInt32 when calling ReadBuf/WriteBuf. IDataSubStream::Attach() (lines 432-439) never resets streamOffset = 0 when re-attaching a reused substream, offsetting all subsequent reads/writes. ReadString() (line 124) calls Peek8() after consuming a trailing 0x0D at EOF without checking !HitEOF(), and Read8..64() return uninitialized stack memory if ReadBuf reads 0 bytes on error/EOF.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of IDataStream::CopyStreams, CopySubStreams, IDataSubStream::Attach, and ReadString across var/audit_tree (especially OBSE Serialization and plugin helpers) to verify reachability with reused substreams, empty/truncated files, or caller-supplied bufferSize."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

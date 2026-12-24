@@ -1,0 +1,51 @@
+# Stage-0 Heatmap: `AU-1C-4-1`
+
+- **Title:** HighProcess & CombatController (part 1/4)
+- **Invariant Axes:** RAW_PTR_LIFETIME, TEARDOWN_ORDER, SAVELOAD_SYMMETRY, ITERATOR_INVALIDATION
+- **Source Files (1):** `src/Oblivion/AI/CombatController.cpp`
+- **Raw-Pointer Anchors (`[P0-RAW-PTR-ANCHOR]`):** 0 of 0 raw fields
+- **Heuristic Findings:** 41
+
+## Active-Line Heuristic Hits
+- **`UINT16_CHUNK_LEN`** `src/Oblivion/AI/CombatController.cpp:1078` — Narrowing cast to UInt16 on length/size/count; check >64KB overflow. | `if ((UInt16)icount)`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2094` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "%s Magic: %s (%s)", apLabel, apItem->pEnchantedItem->GetFullName(), pcType);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2099` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "%s Magic: %s (%s)", apLabel, apItem->pMagicItem->GetFullName(), pcType);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2244` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "COMBAT INFO: %d actors in combat with PC, %d in combat total", CombatController::GetPCTargetCount(), Co`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2252` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Magic Projectile tracking value: %.2f/%.2f", fTracking, fLimit);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2268` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Bow Timer: %.2f zoom timer: %.2f", pPlayer->GetBowTimer(), fBowZoomTimer);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2271` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "SPEEDS: Walk: %.2f Run: %.2f Swim: %.2f SwimFast: %.2f Fly: %.2f", pActor->GetWalkSpeed(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2281` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Selected Spell: %s (can cast)", pName);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2285` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "Selected Spell: %s Cannot Cast: %s", pPlayer->GetSelectedSpell()->GetFullName(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2498` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%s: %d", pTarget->m_item->pTargetActor->GetFullName(), pTarget->m_item->GetPriority());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2528` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "%.20s: (%08X) pos %.2f", pAllyActor->GetFullName(), pAllyActor->GetObjectReference()->GetFormID(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:2536` — Stream/string write into buffer (acText); verify length clamp. | `sprintf(acText, "BOUNDS: (%.2f, %.2f, %.2f)-(%.2f, %.2f, %.2f)", kMin.x, kMin.y, kMin.z, kMax.x, kMax.y,`
+- **`FIXED_ARRAY_255_256`** `src/Oblivion/AI/CombatController.cpp:4624` — Fixed 255/256-slot array; check mod/slot index bounds. | `char szBuffer[0x100];`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:4625` — Stream/string write into buffer (szBuffer); verify length clamp. | `sprintf(szBuffer, "%s %s", sContractedDisease.uValue.str, pDiseaseMagic->pMagicItem->GetFullName());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7817` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "HEALTH:%.2f/%d", (double)apActor->GetActorFloatValue(ActorValue::HEALTH), apActor->GetBaseActorValue(`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7820` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "FATIGUE:%.2f/%d", (double)apActor->GetActorFloatValue(ActorValue::FATIGUE),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7824` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "MAGICKA:%.2f/%d", (double)apActor->GetActorFloatValue(ActorValue::MAGICKA), apActor->GetBaseActorValu`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7827` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "H:%.2f/%d F:%.2f/%d M:%.2f/%d", (double)apActor->GetActorFloatValue(ActorValue::HEALTH),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7835` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Disposition to Opponent: %d", apActor->GetDisposition(apTarget));`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7849` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "INITIALIZING (%d)", (SInt8)pCombat->cUpdateFrame);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7855` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Distance: %.2f Position: %.2fdeg", (double)pCombat->GetFacingTargetDistance(),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7866` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Attack Range: %.2f(optimal) %.2f(max)", (double)fOptimal, (double)fMax);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7869` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Attack Reach: %.2f", (double)pCombat->GetCurrentAttackReach());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7893` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Strategy: %s", pName);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7914` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "%s %.2f/%.2f", pDir, (double)(pCombat->fTimer - pCombat->ManeuverTimer.fStartTime),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7920` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "%.2f/%.2f", (double)(pCombat->fTimer - pCombat->ManeuverTimer.fStartTime), (double)pCombat->ManeuverTi`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7923` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "%.2f/%.2f", (double)(pCombat->fTimer - pCombat->CloseTimer.fStartTime),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7928` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "%.2f/%.2f pkg radius/tgt val: %d/%d", (double)(pCombat->fTimer - pCombat->AdvanceTimer.fStartTime), (d`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7934` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "range %.2f", (double)pCombat->GetAttacker()->GetCombatStyle()->GetBuffStandoffDistance());`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7960` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Maneuver: %s %s", pName, acState);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7984` — Stream/string write into buffer (acState); verify length clamp. | `strcpy(acState, pDir);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:7989` — Stream/string write into buffer (acState); verify length clamp. | `sprintf(acState, "%.2f/%.2f", (double)(pCombat->fTimer - pCombat->MeleeTimer.fStartTime), (double)pCombat->MeleeTimer.fT`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8002` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Melee: %s %s", pName, acState);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8047` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "%s Power Attack Range: %.2f", apDirections[i], (double)pRanges[i]);`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8063` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "\tBottom Segment in view");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8066` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "\tMiddle Segment in view");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8069` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "\tTop Segment in view");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8072` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "\tNo Segment in view");`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8102` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "In the way: %.2f/%.2f", (double)(pCombat->fTimer - pCombat->InTheWayTimer.fStartTime),`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8110` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Movement Restrictions: L:%s R:%s F:%s B:%s", ((usRestrictions & 0x4) ? true : false) ? "N" : "Y",`
+- **`UNCHECKED_READBUF_SIZE`** `src/Oblivion/AI/CombatController.cpp:8121` — Stream/string write into buffer (acBuffer); verify length clamp. | `sprintf(acBuffer, "Detection level on current target: %d (%s)", pCombat->iLastDetectionLevel,`
+
