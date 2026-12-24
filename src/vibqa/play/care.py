@@ -307,7 +307,8 @@ def _known_charm(book: dict, catalog: Any, saved: dict | None = None) -> dict | 
 
 
 def _remedy(row: dict[str, Any], potion: bool) -> bool:
-    if row.get("category") != ("Potions" if potion else "Spells"):
+    # A list of spells that has scrolled past its heading names no kind. Scrolls and powers always do.
+    if row.get("category") not in (("Potions",) if potion else ("Spells", None)):
         return False
     if not potion:
         cost = row.get("stats", {}).get("magicka_cost")
@@ -490,13 +491,18 @@ class _Recovery:
         if not potion:
             candidates.sort(key=lambda r: r["stats"]["magicka_cost"])
         choice = next(iter(candidates), None)
-        if choice:
-            if potion or not choice.get("equipped"):
-                self.click(choice)
-            if not potion and not any(
-                r["label"] == choice["label"] and r.get("equipped") and _remedy(r, False)
-                for r in self.options(kind)
-            ):
+        if choice and potion:
+            self.click(choice)
+        elif choice:
+            def now() -> dict[str, Any]:
+                return next((r for r in self.options(kind) if r["label"] == choice["label"]
+                             and _remedy(r, False)), {})
+
+            for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
+                if not (row := now()) or row.get("equipped"):
+                    break
+                self.click(row)
+            if not now().get("equipped"):
                 choice = None
         # Never dismiss an intervening question, conversation or other unexpected menu.
         if self.s.cur.get("mode") == 2 and self.options(kind):

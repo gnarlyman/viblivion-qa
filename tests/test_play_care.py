@@ -1712,3 +1712,26 @@ def test_an_altar_blesses_again_after_midnight():
     assert care.next_blessing(s) == 5
     s._stash["hours"] = 24.6
     assert care.next_blessing(s) == 0
+
+
+def test_a_spell_list_scrolled_past_its_heading_still_offers_the_heal(monkeypatch):
+    """onward_try_009 knew two heals and read "no_heal": the heading "Spells" was above the rows shown, and a
+    first click on a row out of view only scrolls."""
+    s = _session(monkeypatch)
+    menu, click, clicks = v3.menu_of, skills.menu_select, []
+
+    def scrolled(raw, **kwargs):
+        out = menu(raw, **kwargs)
+        for row in (out or {}).get("options") or ():
+            row.pop("category", None)
+        if out and out["kind"] == "magic":
+            out["options"].insert(0, dict(i=9, label="Heal", category="Scrolls", stats={"magicka_cost": 0}))
+        return out
+
+    def scrolls_first(session, option):
+        clicks.append(option)
+        return click(session, option) if len(clicks) > 1 else dict(steps=1, frames=10)
+
+    monkeypatch.setattr(v3, "menu_of", scrolled)
+    monkeypatch.setattr(skills, "menu_select", scrolls_first)
+    assert care.heal(s)["outcome"] == "restored" and clicks == [1, 1]
