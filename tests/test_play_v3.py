@@ -606,6 +606,23 @@ def test_follow_returns_control_on_a_stop_threat_or_unconfirmed_actor():
         assert not any(tf.lines for _, tf in game.sent)
 
 
+def test_follow_steps_up_to_a_guide_who_waits_for_her():
+    """AI-422: Baurus walks on only when she is right behind him."""
+    guide = _Escort(speed=0, pos=[0, 300, -100])
+    ahead = guide.step
+
+    def step(tf, kind):
+        obs = guide.cur
+        guide.speed = 70 if math.dist(obs["pos"], obs["nearby"][0]["pos"]) < 200 else 0
+        return ahead(tf, kind)
+
+    guide.step = step
+    result = skills.follow(guide, "00000234")
+    assert result["outcome"] == "followed" and result["leader_moved"] > 300
+    there = _Escort(speed=0, pos=[0, 300, -100])  # one who has arrived still ends it
+    assert skills.follow(there, "00000234")["outcome"] == "stationary"
+
+
 def test_follow_waits_out_a_fade_instead_of_returning_an_unusable_sample():
     # L5_terra_68, turns 82 to 105: eight follows in a row ended without a frame, because nothing ran.
     game = _Escort()

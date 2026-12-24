@@ -1049,11 +1049,16 @@ def _rejoin(session, grid, obs, aim, goal):
 
 FOLLOW_FRAMES = 60 * P.SHIM_FPS  # Baurus led Shara through the sewers in legs of 12 s, a decision each
 LEADER_WAITS = 8 * P.SHIM_FPS  # one who stands this long has arrived, or has something to say
+BEHIND, BESIDE = 360.0, 150.0  # units to a leader who walks, and to one who has stopped
+GUIDE_LOOKS_BACK, STAND_BESIDE = 2 * P.SHIM_FPS, 4 * P.SHIM_FPS
 FADE_WAITS = 5 * P.SHIM_FPS
 
 
 def follow(session: Any, ref: str) -> dict[str, Any]:
-    """Use the ordinary walker to keep up, never opening doors or initiating conversation."""
+    """Use the ordinary walker to keep up, never opening doors or initiating conversation.
+
+    A guide who stops may only be waiting for her. Baurus stood in the sewers until onward_try_034 was some
+    200 units from him. She kept 281 to 328, waited in turn, and went off to find the way alone (AI-422)."""
     return go_to(session, ref, open_gates=False, following=True)
 
 
@@ -1180,7 +1185,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     resume_until = 0
     initial = _find(obs, ref) or {}
     leader_anchor = initial.get("pos")
-    leader_motion_frame = faded = 0
+    leader_motion_frame = faded = beside = 0
     way = doorway(session, obs, ref, grid)
     approach = way or interaction_approach(session, ref, initial.get("type"), initial.get("pos"))
     door_anchor = _door_path_anchor(
@@ -1485,16 +1490,19 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if steps and not obs.get("frames_run"):
                 return done("invalid_sample")
             if _dist_xy(leader_anchor, leader["pos"]) >= 30:
-                leader_motion_frame, leader_anchor = frames, leader["pos"]
+                leader_motion_frame, leader_anchor, beside = frames, leader["pos"], 0
             remaining = FOLLOW_FRAMES - frames
             if remaining < STEP_FRAMES:
                 return done("followed" if leader_motion_frame else "stationary")
-            if leader["dist"] < 360 and abs(obs["pos"][2] - leader["pos"][2]) <= PICK_DIST:
-                if frames - leader_motion_frame >= LEADER_WAITS:
-                    return done("stationary")
+            still = frames - leader_motion_frame
+            level = abs(obs["pos"][2] - leader["pos"][2]) <= PICK_DIST
+            if level and leader["dist"] < BEHIND and (beside >= STAND_BESIDE or still >= 2 * LEADER_WAITS):
+                return done("stationary")
+            if level and leader["dist"] < (BEHIND if still < GUIDE_LOOKS_BACK else BESIDE):
                 obs = session.step(P.TurnFile(session.seq, min(30, remaining), False), "watch")
                 steps += 1
                 frames += int(obs.get("frames_run", 0))
+                beside += int(obs.get("frames_run", 0)) if leader["dist"] < BESIDE else 0
                 hist.clear()
                 continue
         elif _target_ref(obs) == ref:
