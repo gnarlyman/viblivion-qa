@@ -340,6 +340,36 @@ def test_service_search_keeps_placements_distinct_from_present_providers(tmp_pat
     assert not world._services(b"")
 
 
+def test_what_a_script_can_give_her_is_nobodys_until_she_looks(tmp_path):
+    # life_01: "I keep a few things here in my chest. Help yourself." The house is the priory's, so `loot`
+    # passed the chest by. Rented beds and bought houses change hands the same way.
+    def edid(name):
+        return _sub(b"EDID", name.encode() + b"\0")
+
+    owner = _sub(b"XOWN", struct.pack("<I", 0xAA))
+    master = tmp_path / "Gifts.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 2, _sub(
+            b"SCTX", b"JauffreChest.unlock\r\nJauffreChest.setOwnership playerFaction\r\n"
+                     b"; Desk.SetOwnership\r\nset x to 1\r\nBed.SetOwnership\r\nShelf.SetOwnership Willet")))
+        + _group(0, b"QUST", _rec(b"QUST", 3, _sub(b"SCTX", b"; nothing yet")
+                                  + _sub(b"SCTX", b"SetCellOwnership HouseForSale")))
+        + _group(0, b"CONT", _rec(b"CONT", 1, _full("Chest")))
+        + _group(0, b"CELL",
+                 _rec(b"CELL", 0x100, _full("Priory") + owner), _group(6, 0x100, _group(
+                     8, 0x100, _placed(0x11, 1, (5, 0, 0), extra=edid("JauffreChest")),
+                     _placed(0x12, 1, (6, 0, 0), extra=edid("Desk")),
+                     _placed(0x13, 1, (7, 0, 0), extra=edid("Bed") + owner),
+                     _placed(0x14, 1, (8, 0, 0), extra=edid("Shelf")))),
+                 _rec(b"CELL", 0x200, _full("House") + edid("HouseForSale") + owner), _group(6, 0x200, _group(
+                     8, 0x200, _placed(0x21, 1, (5, 0, 0)), _placed(0x22, 1, (6, 0, 0), extra=owner)))))
+    atlas = world.load(master, tmp_path)
+    whose = {ref: atlas.owner_match(ref, cell, {}) for ref, cell in (
+        ("11", "100"), ("12", "100"), ("13", "100"), ("14", "100"), ("21", "200"), ("22", "200"))}
+    assert whose == {"11": None, "12": False, "13": None, "14": False, "21": None, "22": False}
+
+
 def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):
     def owner(form, rank=0):
         return _sub(b"XOWN", struct.pack("<I", form)) + _sub(b"XRNK", struct.pack("<i", rank))
@@ -828,6 +858,25 @@ def test_type_search_with_enough_source_items_does_not_scan_other_cells(
     assert [hit["ref"] for hit in hits] == ["00000191", "00000190"]
 
 
+def test_a_person_comes_before_the_house_that_bears_their_name() -> None:
+    # life_01: "Vilena Donton" gave eight doors and rooms of her home. She takes new members at the guild.
+    from vibqa.play import vision
+
+    cells = {1: world._Cell("Weynon House", None, None), 2: world._Cell("Fighters Guild", None, None)}
+    doors = [world._Record(ref, 1, "DOOR", "Vilena Donton's House", (ref, 0, 0), None, None)
+             for ref in range(10, 20)]
+    vilena = world._Record(30, 2, "NPC_", "Vilena Donton", (0, 0, 0), None, None)
+    atlas = world.World(cells, {}, [*doors, vilena])
+    first, second = atlas.search("Vilena Donton", "1", [0, 0, 0], 2)
+    assert first["type"] == "SPAWN" and first["cell_name"] == "Fighters Guild" and second["ref"] == "0000000A"
+    # Two of the doors are loaded here and are listed first otherwise.
+    near = [dict(ref=f"{ref:X}", base="1", ft=24, pos=[ref, 0, 0]) for ref in (10, 11)]
+    s = SimpleNamespace(world=atlas, cur=dict(cell_id="1", pos=[0, 0, 0], rot=[0, 0, 0], nearby=near,
+                                              nearby_ok=True), name_of=lambda *_: "Vilena Donton's House")
+    names = [h["name"] for h in vision.survey(s, "Vilena Donton")]
+    assert names[:2] == ["Vilena Donton", "Vilena Donton's House"]
+
+
 def test_type_search_keeps_source_priority_and_distance_name_ref_ties() -> None:
     atlas = world.World(
         {
@@ -1207,3 +1256,22 @@ def test_a_path_query_skips_items_named_after_the_place():
     assert vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "anvil")
     assert not vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "guide to anvil")
     assert not vision._named_item({"type": "DOOR", "name": "Door to Anvil"}, "anvil")
+
+
+def test_the_way_out_passes_the_fewest_doors_and_leaves_out_shut_ones() -> None:
+    def door(ref, cell, link, x):
+        return world._Record(ref, cell, "DOOR", "Door", (x, 0.0, 0.0), link, (x, 0.0, 0.0, 0.0))
+
+    cells = {1: world._Cell("Cellar", None, None), 2: world._Cell("Hall", None, None),
+             3: world._Cell("Tunnel", None, None), 4: world._Cell("Street", 0x3C, (0, 0))}
+    doors = [door(10, 1, 11, 500.0), door(11, 2, 10, 0.0),  # cellar and hall
+             door(20, 1, 21, 10.0), door(21, 3, 20, 0.0),  # cellar and tunnel, nearer
+             door(30, 3, 31, 9000.0), door(31, 2, 30, 50.0),  # tunnel and hall
+             door(40, 2, 41, 100.0), door(41, 4, 40, 0.0)]  # hall and street
+    atlas = world.World(cells, {}, doors)
+    here = [0.0, 0.0, 0.0]
+    assert atlas.way_out("1", here) == world.fmt_id(10)
+    assert atlas.way_out("1", here, {world.fmt_id(10)}) == world.fmt_id(20)
+    assert atlas.way_out("2", here) == world.fmt_id(40)
+    assert atlas.way_out("2", here, {world.fmt_id(40)}) is None
+    assert atlas.way_out("4", here) is None

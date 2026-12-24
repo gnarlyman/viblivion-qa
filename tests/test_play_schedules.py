@@ -3,6 +3,8 @@
 import struct
 from types import SimpleNamespace
 
+import pytest
+
 from tests.test_play_world import _cell, _full, _group, _placed, _rec, _sub
 from vibqa.play import vision, world
 
@@ -41,6 +43,8 @@ def test_daily_cell_and_reference_schedules_are_conditional_leads(tmp_path):
         assert not vision.schedule_hint(sample, "living Mira Wrong")
         sample.cur = {"game_hour": 8.0}
         assert vision.schedule_hint(sample, "living Mira Vale")["possible_places"][0]["place"] == "Old Inn"
+        assert any(row.endswith("Old Inn") for row in vision.routine(sample, "living Mira Vale"))
+        assert vision.routine(sample, "Mira") is None
 
 
 def test_conditional_lead_names_the_unconditional_place_to_try_next():
@@ -152,3 +156,105 @@ def test_a_schedule_in_another_town_says_travel_instead_of_wait():
     home = SimpleNamespace(world=atlas, cur={"game_hour": 18.8, "cell_id": here["Chorrol"]})
     near = vision.schedule_hint(home, "living Modryn")
     assert "elsewhere" not in near and "if_not_seen_now" in near
+
+
+def _p(start, hours, sells=False, *, day=-1, certain=True, locks=None):
+    return world._Plan(day, start, hours, certain, sells, sells if locks is None else locks)
+
+
+@pytest.mark.parametrize("plans, hours", [
+    ([_p(8, 12, True)], [(8, 12)]),
+    ([_p(0, 6), _p(6, 2), _p(-1, 0, True)], [(8, 16)]),  # "always open", but Phintias sleeps and eats first
+    ([_p(-1, 0, True), _p(0, 6)], [(0, 24)]),
+    ([_p(21, 0), _p(8, 12, True)], [(8, 12)]),  # Rasheda locks up at nine: done at once, not for 24 hours
+    ([_p(20, 4, day=9), _p(20, 4, day=10), _p(-1, 0, True)], [(0, 24)]),  # there at the weekend, maybe today
+    ([_p(20, 4, day=7), _p(20, 4, day=8), _p(8, 16, True)], [(8, 12)]),
+    ([_p(22, 4, day=7), _p(22, 4, day=8), _p(20, 6, True)], [(20, 2)]),  # nights run into the next day
+    ([_p(8, 12, certain=False), _p(8, 12, True)], [(8, 12)]),  # a quest may keep them. It need not
+    ([_p(18, 2), _p(14, 4, True, locks=False), _p(12, 2), _p(8, 12, True, locks=False)],
+     [(8, 4), (14, 4)]),  # Sabine Laul visits the other smith from six to eight
+    ([_p(8, 12)], []),
+])
+def test_a_shopkeeper_sells_when_no_earlier_plan_takes_them_away(plans, hours):
+    assert world._selling_hours(plans) == hours
+
+
+def test_a_search_for_a_shop_at_night_says_when_it_opens(tmp_path):
+    def plan(ref, flags, start, hours):
+        return _rec(b"PACK", ref, _sub(b"PKDT", struct.pack("<IB3x", flags, 6))
+                    + _sub(b"PSDT", struct.pack("<bbBbi", -1, -1, 0, start, hours)))
+
+    def seller(ref, name, *plans):
+        return _rec(b"NPC_", ref, _full(name) + _sub(b"AIDT", struct.pack("<4xIbB2x", 1, 0, 0))
+                    + b"".join(_sub(b"PKID", struct.pack("<I", p)) for p in plans))
+
+    path = tmp_path / "Shop.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", seller(51, "Maro", 101), seller(52, "Varnado", 102), seller(53, "Friar", 102))
+        + _group(0, b"PACK", plan(101, 0x311, 8, 12), plan(102, 0x201, 8, 12))
+        + _group(0, b"CONT", _rec(b"CONT", 60, _full("Chest")))
+        + _group(0, b"CELL", _cell(30, "The Best Defense", _placed(88, 51, (1, 2, 3), kind=b"ACHR"),
+                                   _placed(89, 52, (9, 2, 3), kind=b"ACHR")),
+                 # The chest comes after everyone who sells: shara_after_019 could not start for that.
+                 _cell(31, "Chapel", _placed(90, 53, (1, 2, 3), kind=b"ACHR"), _placed(91, 60, (9, 9, 9))))
+    )
+    for _ in range(2):  # first build, then the cache
+        atlas = world.load(path, tmp_path)
+        s = SimpleNamespace(world=atlas, name_of=lambda *_: "", new_game=True, cur=dict(
+            cell_id="0000001E", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[], game_hour=22.4))
+        rows = {r["name"]: r for r in vision.compact(vision.survey(s, "weapon merchant"))}
+        # Varnado keeps no lock of his own. He sells in the shop that Maro locks up.
+        assert rows["Maro"]["sells_again"] == rows["Varnado"]["sells_again"] == "08:00"
+        assert "sells_again" not in rows["Friar"] and vision.shut_note(list(rows.values())) is None
+        assert "until 9" in vision.shut_note([rows["Maro"], rows["Varnado"]])
+        assert atlas.shop_opens("0000001E", 22.4) == 8 and atlas.shop_opens("0000001F", 22.4) is None
+        s.cur["game_hour"] = 12.0
+        assert not any("sells_again" in r for r in vision.survey(s, "weapon merchant"))
+        assert atlas.shop_opens("0000001E", 12.0) is None and atlas.shop_opens("0000001E", None) is None
+        # The friar may sell at any hour, so nothing is said before he has shown that he does not.
+        friar = "0000005A"
+        assert atlas.sells_again(friar, 22.4) is None and atlas.serves_again(friar, 22.4) == 8
+        assert atlas.serves_again(friar, 12.0) is None and atlas.serves_again("00000000", 22.4) is None
+
+
+def test_a_search_for_a_bed_says_whose_it_is(tmp_path):
+    """onward_try_010 rented a bed, and had no way to tell it from the other three in the house."""
+    def bed(ref, x, *extra):
+        return _placed(ref, 60, (x, 0, 0), extra=b"".join(extra))
+
+    def owned(ref):
+        return _sub(b"XOWN", struct.pack("<I", ref))
+
+    path = tmp_path / "Inn.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 70, _sub(
+            b"SCTX", b"if rent == 1\r\n InnBed.setownership\r\nendif")))
+        + _group(0, b"FURN", _rec(b"FURN", 60, _full("Bed")))
+        + _group(0, b"CELL", _cell(30, "Brina Cross Inn", bed(91, 10, owned(500)),
+                                   bed(92, 20, _sub(b"EDID", b"InnBed\0"), owned(500)),
+                                   bed(93, 30, owned(501)), bed(94, 40)))
+    )
+    for _ in range(2):  # first build, then the cache
+        s = SimpleNamespace(world=world.load(path, tmp_path), name_of=lambda *_: "", new_game=True,
+                            saved_stats={"faction_ranks": {"000001F5": 0}}, cur=dict(
+                                cell_id="0000001E", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]))
+        rows = vision.survey(s, "bed")
+        assert [r["ref"] for r in rows] == ["0000005C", "0000005D", "0000005E", "0000005B"]
+        assert ["paid" in rows[0]["sleep"], "guild" in rows[1]["sleep"], "nobody" in rows[2]["sleep"],
+                "crime" in rows[3]["sleep"]] == [True] * 4
+        assert vision.compact([{**rows[0], "can_approach": False}])[0]["sleep"] == rows[0]["sleep"]
+        s.saved_stats = None  # no word on her guilds
+        assert not any("sleep" in r for r in vision.survey(s, "bed"))
+
+
+def test_a_locked_shop_door_says_when_it_opens():
+    atlas = SimpleNamespace(door_destination=lambda ref: "0000001E" if ref == "0002C3D3" else None,
+                            shop_opens=lambda cell, hour: 8 if hour > 20 else None)
+    s = SimpleNamespace(world=atlas, cur={"game_hour": 22.4})
+    note = vision.shop_shut(s, "0002C3D3")
+    assert "opens at 08:00" in note and "until 9" in note
+    assert vision.shop_shut(s, "0002C3D4") is None
+    s.cur["game_hour"] = 12.0
+    assert vision.shop_shut(s, "0002C3D3") is None

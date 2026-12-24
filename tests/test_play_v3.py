@@ -586,7 +586,7 @@ def test_follow_holds_a_gap_and_preserves_sneak_without_interaction():
     action = {"type": "follow", "ref": "00000234"}
     result = S.PlaySession._skill_for(s, action)()
     assert result["outcome"] == "followed" and result["leader_moved"] >= 700
-    assert result["frames"] <= 12 * P.SHIM_FPS and 200 < result["dist"] < 500
+    assert 12 * P.SHIM_FPS < result["frames"] <= skills.FOLLOW_FRAMES and 200 < result["dist"] < 500
     assert {k for k, _ in s.sent} == {"watch", "walk"}
     assert P.last_summary(action, before, s.cur)["moved"] > 300
     assert s.cur["body"]["sneaking"] == 1
@@ -602,8 +602,27 @@ def test_follow_returns_control_on_a_stop_threat_or_unconfirmed_actor():
         game = _Escort(**args)
         result = skills.follow(game, "00000234")
         assert result["outcome"] == outcome
-        assert result["frames"] <= 3 * P.SHIM_FPS
+        assert result["frames"] <= skills.LEADER_WAITS
         assert not any(tf.lines for _, tf in game.sent)
+
+
+def test_follow_waits_out_a_fade_instead_of_returning_an_unusable_sample():
+    # L5_terra_68, turns 82 to 105: eight follows in a row ended without a frame, because nothing ran.
+    game = _Escort()
+    game.cur["fade_lock"] = 1
+    lifted = game.step
+
+    def step(tf, kind):
+        obs = lifted(tf, kind)
+        obs["fade_lock"] = int(len(game.sent) < 6)
+        return obs
+
+    game.step = step
+    assert skills.follow(game, "00000234")["outcome"] == "followed"
+    stuck = _Escort(change={"fade_lock": 1})
+    stuck.cur["fade_lock"] = 1
+    result = skills.follow(stuck, "00000234")
+    assert result["outcome"] == "invalid_sample" and 0 < result["frames"] <= skills.FADE_WAITS
 
 
 @pytest.mark.parametrize("case", ["door", "nearby", "lost", "swimming", "picked", "actor"])
@@ -646,7 +665,7 @@ def test_outdoor_door_keeps_its_remaining_path_when_the_last_corner_is_close(mon
     s.step = step
     s.nav = SimpleNamespace(route=route)
     monkeypatch.setattr(skills, "walk_step", observe)
-    result = skills.go_to(s, ref)
+    result = skills._go_to(s, ref)  # one walk of a trip
     if case == "picked":
         assert result["outcome"] == "arrived" and bearings == [0]
     elif case == "lost":
@@ -1045,7 +1064,7 @@ def test_go_to_marker_already_here_surfaces_before_waiting() -> None:
 def test_interrupted_ascent_does_not_idle_underwater():
     sess = _Session(_fish_obs(mode=1, body={"underwater": 1, "swimming": 1, "breath": 5.0}))
     out = skills.go_to_marker(sess, 0)
-    assert out["outcome"] == "timeout"
+    assert out["outcome"] == "ceiling"  # she does not rise in this double
     assert {k for k, _ in sess.sent} == {"surface"}
 
 
@@ -1177,3 +1196,19 @@ def test_engagement_fights_a_lone_foe_and_separates_a_group():
     assert "Low HP" in danger.engagement(dict(view, hp=40.0))["advice"]
     assert danger.engagement(dict(view, nearby=[dict(foe, dist=3000)])) is None
     assert danger.engagement(dict(view, nearby=[dict(foe, dead=True)])) is None
+
+
+def test_travel_takes_an_option_or_a_name():
+    def check(action, **more):
+        return V3.validate_reply_v3({"action": {"type": "travel", **action}, "why": "x", "note": ""}, **{
+            "clean": True, "n_results": 2, **more})["action"]
+
+    assert check({"option": 1}) == {"type": "travel", "option": 1}
+    assert check({"query": " Rasheda "}, n_results=0) == {"type": "travel", "query": "Rasheda"}
+    for bad in ({}, {"option": 0, "query": "Rasheda"}, {"query": " "}):
+        with pytest.raises(P.ActionError):
+            check(bad)
+    with pytest.raises(P.ActionError):
+        check({"query": "Rasheda"}, menu_kind="dialogue")
+    with pytest.raises(P.ActionError):
+        check({"query": "Rasheda"}, clean=False)

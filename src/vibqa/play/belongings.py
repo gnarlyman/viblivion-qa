@@ -768,7 +768,7 @@ def _nearby_plants(session, obs: dict) -> dict[str, dict]:
     harvests = getattr(session.magic, "harvests", {})
     attempted = getattr(getattr(session, "progress", None), "plants", ())
     for obj in P.nearby_raw(obs):
-        if obj["type"] != "FLOR" or obj["base"] not in harvests:
+        if obj["type"] != "FLOR" or obj["base"] not in harvests or obj["destroyed"]:
             continue
         fid, name = harvests[obj["base"]]
         distance = round(math.dist(obs["pos"], obj["pos"]))
@@ -921,6 +921,17 @@ def _alchemy(session, source: dict, action: dict) -> dict:
     local = _nearby_plants(session, session.cur)
     term = action.get("query", "").strip().casefold()
     page = action.get("page", 1)
+    # onward_try_012 asked in whole sentences for Aloe Vera and Lady's Mantle for Restore Health, twice, and
+    # nothing matched.
+    labels = {n.strip().casefold() for name, effects, plants in ingredients.values()
+              for n in (name, *plants, *(e["effect"] for e in effects)) if n.strip()}
+    asked, named = action.get("query", "").strip(), []
+    if term and not any(term in label for label in labels):
+        named = sorted((n for n in labels if n in term), key=len, reverse=True)
+        effect = next((e["effect"] for n in named for _, effects, _ in ingredients.values() for e in effects
+                       if e["effect"].casefold() == n), None)
+        if effect:
+            asked, term, named = effect, effect.casefold(), []
     plan_pair = complete and rank is not None and rank < 100 and term and page == 1
     names = Counter(name.strip().casefold() for name, _, _ in ingredients.values())
     history = getattr(getattr(session, "progress", None), "past_ingredient_listings", None)
@@ -934,7 +945,8 @@ def _alchemy(session, source: dict, action: dict) -> dict:
             if target := effect.get("skill") or effect.get("attribute"):
                 label += " " + target
             known.append(label)
-        if term and not any(term in value.casefold() for value in [name, *known, *plants]):
+        if term and not any(term in value.casefold() or value.casefold() in named
+                            for value in [name, *known, *plants]):
             continue
         row = dict(name=name, effects=known, count=counts.get(fid, 0 if complete else None))
         if plants:
@@ -965,6 +977,10 @@ def _alchemy(session, source: dict, action: dict) -> dict:
         # Answers "what can I brew right now" without trial and error in the alchemy menu.
         pairs = carried_pairs(ingredients, counts, slots)
         result["carried_pairs"] = pairs or "No two carried ingredients share an effect you know yet."
+    if term and page == 1 and not candidates and 0 < len(matches) <= 2 and (
+            grounds := _gathering_grounds(session, ingredients, term, slots, only=term)):
+        result["grows"] = grounds
+        result["hint"] = "Use gather with its name as query: it goes to the nearest of these and picks them."
     if candidates:
         for row, _ in candidates:
             if not row["count"] and "possible_harvest" not in row and row.get("harvest_from"):
@@ -972,7 +988,7 @@ def _alchemy(session, source: dict, action: dict) -> dict:
                 if walk is not None:
                     row["nearest_plant_walk"] = walk
         result["recipe"] = _recipe_sources(
-            candidates, action["query"].strip(), _mortar_held(source, session.magic),
+            candidates, asked, _mortar_held(source, session.magic),
         )
         recipe = result["recipe"]
         if recipe.get("missing_distinct_ingredients") or recipe.get("status") == "no_known_pair":
@@ -987,7 +1003,7 @@ def _alchemy(session, source: dict, action: dict) -> dict:
                     recipe["next_rank_unlocks"] = {
                         "at_alchemy": 25 * slots, "also_count": new, "gathering_grounds": later,
                         "hint": f"At Alchemy {25 * slots} you see one more effect per ingredient, and "
-                                f"{', '.join(new)} also give {action['query'].strip()}. Brewing trains "
+                                f"{', '.join(new)} also give {asked}. Brewing trains "
                                 "Alchemy toward that rank: stock 10 of each ingredient of a pair, then "
                                 "brew the batch.",
                     }
@@ -997,8 +1013,8 @@ def _alchemy(session, source: dict, action: dict) -> dict:
                     recipe.pop("out_of_reach", None)
                     recipe["gather_trip"] = (
                         "Healing potions are what keep you alive in Oblivion gates and dungeons, so a "
-                        "gathering trip is worth it: travel to one of these areas, survey each plant "
-                        "name there, and harvest every one you find. Plants picked bare regrow later."
+                        "gathering trip is worth it. Use gather: it goes to the nearest of these areas, by "
+                        "the map if that is far, and picks what grows there. Plants picked bare regrow later."
                     )
     return result
 
@@ -1009,16 +1025,29 @@ def _gives(effects: list, term: str, slots: int) -> bool:
     )
 
 
-def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int) -> list[dict]:
-    """Where in the world the plants for this effect grow thickest (AI-274)."""
+def _named(term: str, names: list[str]) -> bool:
+    """Whether one of these is what she means, by the plant or by what it yields."""
+    return any(term in name.casefold() or name.casefold() in term for name in names if name)
+
+
+def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int, *, only: str | None = None,
+                       skip: list = ()) -> list[dict]:
+    """Where in the world the plants for this effect grow thickest (AI-274), or those of `only`. With a batch
+    of one ingredient in her pack any other will do: life_01_016 carried 22 Cairn Bolete Caps."""
+    from vibqa.play import preparation  # it imports this module
+
     world, cur = getattr(session, "world", None), session.cur or {}
     if not hasattr(world, "plant_grounds") or not cur.get("cell_id") or not cur.get("pos"):
         return []
-    wanted = {
-        plant: name for name, effects, plants in ingredients.values()
-        if _gives(effects, term, slots) for plant in plants
-    }
-    return world.plant_grounds(wanted, cur["cell_id"], cur["pos"])
+    fits = {fid: name for fid, (name, effects, plants) in ingredients.items()
+            if (_named(only, [name, *plants]) if only else _gives(effects, term, slots))}
+    counts = _ingredient_counts(cur.get("possessions") or {})
+    held = set() if only else {fid for fid in fits if counts.get(fid, 0) >= preparation.batch_size(session)}
+    wanted = {plant: name for fid, name in fits.items() if fid not in held for plant in ingredients[fid][2]}
+    return world.plant_grounds(
+        wanted, cur["cell_id"], cur["pos"], kinds=1 if only or held else 2, skip=skip,
+        picked={P.fmt_id(P.parse_hex_id(ref)) for ref in getattr(session, "gathered_plants", None) or ()},
+        stops=getattr(session, "map_stops", None) or ())
 
 
 # About six exterior cells. Farther plants are a journey, not a free errand.

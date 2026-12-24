@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, skills
+from vibqa.play import floorroute, hazards, skills, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.world import service_info
 
@@ -163,7 +163,13 @@ def orient(session: Any, visible: dict[str, Any]) -> None:
             if getattr(session, "new_game", False) and ref:
                 if doors is None:
                     doors = {e["ref"]: e["pos"] for e in P.nearby_raw(session.cur) if e["type"] == "DOOR"}
-                if door := doors.get(ref):
+                if way := skills.doorway(session, session.cur, ref):
+                    # What she can walk to is the way through, not the reference beside or above it.
+                    here, yaw = session.cur["pos"], P.yaw_deg_of(session.cur) or 0.0
+                    item.update({k: v for k, v in (
+                        ("dist", round(math.dist(here[:2], way[:2]))), ("dz", round(way[2] - here[2])),
+                        ("bearing_deg", round(P.bearing_deg(here, yaw, way), 1))) if k in item})
+                elif door := doors.get(ref):
                     approach = skills.interaction_approach(session, ref, "DOOR", door)
                     item.update(_approach_height(session.cur["pos"], door, approach))
 
@@ -373,13 +379,17 @@ def _floor_route(
     each door stands on (sig_p11: from the Corridors of Dark Salvation it never offered 00085FA4, the one
     door back into the upper Blood Feast)."""
     world = session.world
-    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
     here = P.parse_hex_id(cell)
+    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
+    if goal_cell is None and not hit.get("static"):
+        goal_cell = here  # a thing in sight names no cell
     rec = world._by_ref.get(P.parse_hex_id(hit.get("ref"))) if hit.get("ref") else None
     goal = (rec.approach[:3] if rec is not None and rec.approach is not None else None) or hit.get("pos")
     if goal_cell is None or here is None or not goal or not obs.get("pos"):
         return
     steps = floorroute.chain(getattr(session, "nav", None), world, here, obs["pos"], goal_cell, goal)
+    if not steps and hit.get("getting_there") and not hit.get("_interior_detour"):  # that one is confirmed
+        steps = _outward(session, obs, hit, goal_cell, goal)
     if not steps:
         return
     first = world._by_ref.get(P.parse_hex_id(steps[0]["ref"]))
@@ -391,6 +401,56 @@ def _floor_route(
         return
     session._floor_route = {"steps": steps, "at": 0, "goal": (
         goal_cell, floorroute.part_at(session.nav.for_cell(goal_cell), goal))}
+
+
+ON_FOOT = 6000.0  # so much of the ground outside counts. For anything farther she takes the map
+
+
+def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
+    """Doors to leave out of a way: a crime to open, or two walks to them have failed."""
+    failed = getattr(session, "stuck_targets", None) or {}
+    return {*access_warnings(session, obs), *(ref for ref, times in failed.items() if times >= 2)}
+
+
+def ways_out(session: Any, obs: dict[str, Any]) -> list[tuple[float, list[dict[str, Any]], Any]]:
+    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
+    if nav is None or not hasattr(world, "_cells") or not obs.get("pos"):
+        return []
+    cell = P.parse_hex_id(obs.get("cell_id"))
+    return floorroute.ways_out(nav, world, cell, obs["pos"], no_go(session, obs))
+
+
+def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
+             ) -> list[dict[str, Any]] | None:
+    """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
+    world, best = session.world, None
+    ways = ways_out(session, obs)
+    if not ways:
+        return None
+    space = world._space(goal_cell)
+    tried: dict[Any, int] = {}
+    for cost, steps, door in ways:
+        landing = world._by_ref[door.link]
+        outside = world._space(landing.cell)
+        tried[outside] = tried.get(outside, 0) + 1
+        if tried[outside] > 3 or landing.pos is None:
+            continue
+        rest, more = math.dist(landing.pos, goal), 0
+        if outside != space:
+            routes = world._routes(landing.cell, list(landing.pos), {space}).get(space)
+            if not routes:
+                continue
+            rest = min(a.walk + math.dist(a.landing.pos or goal, goal) for a in routes)
+            more = routes[0].transitions
+        score = cost + floorroute.DOOR_COST * more + min(rest, ON_FOOT)
+        if best is None or score < best[0]:
+            best = score, steps, cost - floorroute.DOOR_COST * len(steps), rest, more
+    if best is None:
+        return None
+    _, steps, inside, rest, more = best
+    hit.update(doors=len(steps) + more, estimated_walk=round(inside + rest),
+               walk_after_gate=round(max(0.0, inside + rest - steps[0].get("dist", 0))))
+    return steps
 
 
 def _rank_door_routes(session: Any, hits: list[dict[str, Any]]) -> None:
@@ -454,10 +514,31 @@ def schedule_hint(session: Any, query: str) -> dict | None:
             schedule = dict(
                 schedule, reported_hours=hours,
                 check="Compare the spoken hours with your clock. A routine may be private. "
-                      "If safe, use press wait_menu to try another time and check for a live sighting.",
+                      "If safe, use wait_hour with until to try another time and check for a live sighting.",
             )
         return _in_another_town(session, schedule)
     return None
+
+
+def routine(session: Any, query: str) -> list[str] | None:
+    """Where someone who is here spends the day. Deetsan would talk once Falcar was gone (onward_try_003), and
+    his hours in the basement were only told of a person who could not be found."""
+    seen = schedule_hint(session, query)
+    return [f"{p['hours']} {p['place']}" + (" (on some days)" if p["conditional"] else "")
+            for p in (seen or {}).get("possible_places") or ()] or None
+
+
+def day_of(session: Any, name: str) -> dict[str, Any] | None:
+    """The same for somebody behind a locked door, and when they come out. shara_after_018 found Velwyn
+    Benirus asleep in his room at four, and took three decisions to wait for the morning."""
+    seen = schedule_hint(session, f"living {name}") or {}
+    now = [p for p in seen.get("possible_places") or () if p.get("now")]
+    if not now:
+        return None
+    until = int(min(now, key=lambda p: bool(p["conditional"]))["hours"][-5:-3])
+    return {"where": routine(session, f"living {name}"),
+            "hint": f"They keep to that place until {until}:00 or so. Do something else until then, or use "
+                    f"wait_hour with until {until}, and look for them again."}
 
 
 def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
@@ -490,7 +571,7 @@ def empty_survey_hint(query: str) -> str:
     if term == "living" or term.startswith("living "):
         return (
             "No matching living actor in the current sample. This does not establish death. "
-            "Check adjacent rooms or other places, or use press wait_menu to check the time. "
+            "Check adjacent rooms or other places, or look at game_clock and use wait_hour with until. "
             "People follow schedules. Try again during working hours."
         )
     return (
@@ -556,7 +637,9 @@ def access_warnings(session: Any, obs: dict) -> dict[str, str]:
             warned[ref] = kind
         elif obs.get("crime_warning") is False:
             warned.pop(ref, None)
-    return warned
+    # A locked door carries the mark with the key in hand as well (`skills.key_held`).
+    return {ref: kind for ref, kind in warned.items()
+            if kind != "DOOR" or not (skills.lock_hint(session, obs, ref) or {}).get("carried")}
 
 
 def _mark_access(session: Any, obs: dict, hits: list[dict]) -> list[dict]:
@@ -848,9 +931,10 @@ def _named_item(hit: dict[str, Any], term: str) -> bool:
 def _rephrased(query: str) -> list[str]:
     """Plainer wordings of a search that found nothing, the closest first."""
     out, term = [], query.strip()
-    article = r"^(?:the|main|great|nearest|near)\s+"
-    for pattern in (r"^path to\s+", article, article,
-                    r"\s+(?:and|or|&)\s+.*$"):
+    article = r"^(?:the|main|great|nearest|nearby|near|lone|weak|hidden|unvisited|unexplored)\s+"
+    for pattern in (r"^path to\s+", article, article, r"\s+(?:and|or|&)\s+.*$",
+                    # "Painting in Castle Chorrol West Tower", "doors deeper into Telepe"
+                    r"\s+(?:in|inside|at|near|from|here|deeper|for|with|to)\b.*$", article, article):
         plain = re.sub(pattern, "", term, flags=re.IGNORECASE).strip()
         if plain and plain != term:
             out.append(plain)
@@ -861,9 +945,89 @@ def _rephrased(query: str) -> list[str]:
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
-    if hits := _survey(session, query):
+    hits = _survey(session, query) or next(
+        (hits for other in _rephrased(query) if (hits := _survey(session, other))), None) or (
+        _by_word(session, query))
+    hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
+            for hit in hits]
+    return _beds(session, hits)
+
+
+_NO_NAME = frozenset(
+    "path the a an of and or in inside at near from to into deeper here with for main great room rooms place "
+    "house area object objects thing things clue clues exit door doors any some nearby nearest".split())
+
+
+# Words that ask for a kind of thing. Without them the search would mean something else.
+_KINDS = frozenset(
+    "living dead hostile enemy enemies foe foes supplies scenery trade merchant trainer service services "
+    "lock locks locked skill cure disease spell unowned owned".split())
+
+
+def _by_word(session: Any, query: str) -> list[dict[str, Any]]:
+    """What is here and has one of these words in its name, those with more of them first. shara_after_015
+    asked for "paint stains" and "Chanel's room", beside the Paint Stained Carpet and Chanel's Quarters."""
+    asked = re.findall(r"[^\W\d_][\w'’]+", query.casefold())
+    words = [w for w in asked if w not in _NO_NAME and len(w) > 2]
+    if len(asked) < 2 or not words or not _KINDS.isdisjoint(asked):
+        return []
+    found: dict[str, tuple[int, dict[str, Any]]] = {}
+    for word in dict.fromkeys(words):
+        for hit in _survey(session, word) or word.endswith("s") and _survey(session, word[:-1]) or ():
+            if hit.get("static") or not (ref := hit.get("ref")):
+                continue  # one word is too little to go to another place for
+            count, _ = found.get(ref, (0, hit))
+            found[ref] = (count + 1, hit)
+    return [hit for _, hit in sorted(found.values(), key=lambda row: -row[0])][:_LIMIT]
+
+
+BED_RIGHTS = {
+    "rented": "the one the innkeeper rents out: yours for a day once you have paid",
+    "member": "free for members of your guild",
+    "nobody": "nobody's, free to use",
+    "other": "someone else's: a crime",
+}
+
+
+def _beds(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Whose each bed is, and those of other people last. onward_try_010 rented a room at the Brina Cross Inn,
+    stood before its bed, and 17 decisions later had tried every other bed of the house and given up."""
+    ask = getattr(getattr(session, "world", None), "bed_rights", None)
+    saved = getattr(session, "saved_stats", None)
+    if not ask or not saved:
         return hits
-    return next((hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
+    ranks, here = saved.get("faction_ranks") or {}, session.cur.get("cell_id")
+    marked = [
+        {**hit, "sleep": BED_RIGHTS[ask(hit["ref"], hit.get("cell") or here, ranks)]}
+        if hit.get("ref") and _is_bed(hit) else hit for hit in hits]
+    return sorted(marked, key=lambda hit: hit.get("sleep") == BED_RIGHTS["other"])
+
+
+def _sells_again(session: Any, ref: str) -> dict[str, str]:
+    """shara_after_013 went from one locked shop to the next at ten in the evening."""
+    ask = getattr(session.world, "sells_again", None)
+    hour = ask(ref, session.cur.get("game_hour")) if ask else None
+    return {} if hour is None else {"sells_again": f"{hour:02d}:00"}
+
+
+def shut_note(hits: list[dict[str, Any]]) -> str | None:
+    """What to do when nobody the search found sells now."""
+    if not hits or not all(hit.get("sells_again") for hit in hits):
+        return None
+    first = min(int(hit["sells_again"][:2]) for hit in hits)
+    return (f"By their schedules nobody here sells now, and shops are locked: see sells_again. Do something "
+            f"else first, sleep, or use wait_hour with until {first + 1}.")
+
+
+def shop_shut(session: Any, ref: str) -> str | None:
+    """A locked shop door out of hours, or None."""
+    world, hour = session.world, session.cur.get("game_hour")
+    if not hasattr(world, "shop_opens") or not (cell := world.door_destination(ref)):
+        return None
+    opens = world.shop_opens(cell, hour)
+    return None if opens is None else (
+        f"This shop is shut for the night. It opens at {opens:02d}:00: wait_hour with until {opens + 1} "
+        "waits for that in one action.")
 
 
 def _survey(session: Any, query: str) -> list[dict[str, Any]]:
@@ -927,6 +1091,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 hit = dict(result)
                 # Never expose an unloaded actor as a target.
                 ref = hit.pop("_provider_ref", None) or hit.get("ref")
+                if ref and not result.get("ref"):
+                    hit.update(_sells_again(session, ref))
                 if ref and (offered := last_service(session, ref, label)) is not None:
                     hit["last_dialogue"] = {"service": label, "shown": offered}
                 seen = getattr(getattr(session, "progress", None), "healing_seen", None)
@@ -960,6 +1126,12 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
             live_doors.get(door["ref"], door)
             for door in world.exits(cell, pos, previous, _LIMIT)
         ]
+        # shara_after_013 stood in the Waterworks before two doors to the same sewer. One of them led out.
+        if len(hits) > 1 and P.is_interior(obs) and (ways := ways_out(session, obs)):
+            first = ways[0][1][0]["ref"]
+            hits = [{**hit, "note": "The way outside starts here."} if hit.get("ref") == first else hit
+                    for hit in hits]
+            hits.sort(key=lambda hit: hit.get("ref") != first)
     elif term in ("path", "paths"):
         grid = skills.nav_for(session, obs)
         if grid:
@@ -996,11 +1168,12 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
             def gone(hit: dict[str, Any]) -> bool:
                 return hit["type"] in _ITEM_TYPES and hit.get("ref") in taken
 
-            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT)
+            people = {"where": where} if (where := whereabouts.of(session)) else {}
+            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT, **people)
             if not town and len(mapped) == _LIMIT and all(gone(hit) for hit in mapped):
-                mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken))
-            for hit in mapped:
-                if gone(hit):
+                mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken), **people)
+            for hit in whereabouts.label(session, mapped):
+                if gone(hit) or whereabouts.not_here(session, hit):
                     continue
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
@@ -1024,7 +1197,9 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
-    hits.sort(key=lambda hit: hit.get("signpost") is True)  # real places and doors first
+    # Real places and doors before signs, and whoever has that very name before all that is called after them.
+    hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
+        hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
@@ -1049,8 +1224,9 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 hit.update(getting_there=first["getting_there"], estimated_walk=round(total + final_leg),
                            walk_after_gate=round(remaining + final_leg))
         if (
-            i < 4 and hasattr(world, "_by_ref") and getattr(session, "nav", None) is not None
-            and hit.get("static") and P.is_interior(obs)
+            (i < 4 or hit["type"] == "DOOR") and hasattr(world, "_by_ref")
+            and getattr(session, "nav", None) is not None
+            and (hit.get("static") or hit["type"] == "DOOR") and P.is_interior(obs)
         ):
             _floor_route(session, obs, cell, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit
@@ -1155,8 +1331,11 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "type",
                 "static",
                 "dead",
+                "seen",
                 "hostile",
                 "possible_services",
+                "sells_again",
+                "sleep",
                 "last_dialogue",
                 "healing_seen",
                 "possible_spells",
@@ -1198,7 +1377,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if hit.get("ref") and not hit["static"]:
             row["ref"] = hit["ref"]
         if hit.get("cell_name") and (
-            hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply")
+            hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply") or hit.get("seen")
         ):
             row["cell_name"] = hit["cell_name"]
         if hit["static"] and _is_bed(hit):
@@ -1351,8 +1530,13 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
     door = ref if leg["type"] == "DOOR" else None
     point = leg.get("approach") or leg["pos"]
     result = skills.travel(session, point[:3], door=door, **kwargs)
-    if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
-        return _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
+    if hit["static"] and leg is hit and hit.get("type") == "FURN" and result["outcome"] == "arrived":
+        # A stool too: Baurus says to sit down, and shara_after_009 looked for the one beside her nine times.
+        aimed = _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
+        if aimed["outcome"] == "arrived_no_target" and "hint" not in aimed and (
+                (P.target_of(session.cur, {}) or {}).get("type") == "NPC_"):
+            aimed["hint"] = "Somebody is on it. Take another one."
+        return aimed
     if (
         leg is hit
         and ref

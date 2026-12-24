@@ -104,13 +104,16 @@ def test_healing_is_practiced_indoors_while_the_level_has_room_for_it(monkeypatc
                             describe=lambda f: heal if f == "00000136" else {})
     rep = _report(skills=_need({}, {}, False, missing={"Restoration": "12/49"}))
 
-    def offered(willpower=6, spell="00000136", cflags=1):
+    def offered(willpower=6, spell="00000136", cflags=1, **more):
         s = _session(monkeypatch, rep, _level(Willpower=willpower), magic=magic)
-        card = preparation.view(s, _obs(cflags=cflags, possessions=dict(spells=[{"id": spell}])))
+        s.__dict__.update(more)
+        card = preparation.view(s, _obs(
+            cflags=cflags, cell_id="0x00000A01", possessions=dict(spells=[{"id": spell}])))
         return "practice_healing" in _ids(card)
 
     assert offered()
     assert not offered(willpower=10) and not offered(spell="00000999") and not offered(cflags=0)
+    assert offered(_restless="0x00000A02") and not offered(_restless="0x00000A01")  # an enemy is about
 
 
 def _level(used=5, **counts):
@@ -255,6 +258,16 @@ def test_the_goal_is_judged_on_a_new_save():
     assert verdict(True, turn=6)["checks"]["complete_turn"] is None  # no save was made there
 
 
+def test_a_life_of_her_own_does_not_end_when_she_is_ready():
+    # shara_after_021 was stopped after five decisions: ready for a hard fight, and so done.
+    goal = judge.load_goal("own_life")
+    assert preparation.active(goal) and judge.judge_for("own_life", goal) is judge.judge_ready
+    save = dict(turn=5, actor="harness", phase="checkpoint", action={"type": "press", "key": "quicksave"})
+    node = {"node_id": "n5", "turn": 5, "readiness": {"score": 100, "ready": True}}
+    out = judge.judge_ready([save], goal, forced_stop=False, nodes=[node])
+    assert out["checks"]["complete_turn"] is None and out["verdict"] == "unverified"
+
+
 def test_the_closest_batch_is_named_with_what_it_still_needs(monkeypatch):
     def fx(name):
         return [dict(code=name[:4], effect=name, hostile=False, detrimental=False)]
@@ -382,6 +395,8 @@ def test_forage_skips_the_last_batch_and_plants_outside_the_sweep(monkeypatch):
     here = [_plant("000000E1"), _plant("000000E2"), dict(_plant("000000E3"), pos=[0, 0, 2501])]
     assert preparation._plants(_obs(*here), s) == 0
     here.append(dict(_plant("000000E4"), pos=[0, 0, 2500]))
+    assert preparation._plants(_obs(*here), s) == 1
+    here.append(dict(_plant("000000E5"), destroyed=1))  # picked in an earlier session
     assert preparation._plants(_obs(*here), s) == 1
 
 

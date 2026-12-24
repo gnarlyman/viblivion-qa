@@ -1,9 +1,10 @@
 """Speaker disposition gates and costly choices come from the master file's dialogue data (AI-258)."""
 
 import struct
+from types import SimpleNamespace
 
 from tests.test_play_world import _full, _group, _rec, _sub
-from vibqa.play import dialogue_gates
+from vibqa.play import dialogue_gates, opportunities, quest_log
 
 
 def _cond(function: int, value: float, param: int = 0, op: int = 3, flags: int = 0) -> bytes:
@@ -113,3 +114,69 @@ def test_or_conditions_other_functions_and_shared_names_are_not_gates(tmp_path):
     assert not _master(tmp_path, [_rec(b"INFO", 80, _cond(76, 60))]).opens
     assert not _master(tmp_path, [_rec(b"INFO", 80, info)], npcs=((51, "Guard"), (52, "Guard"))).opens
     assert not _master(tmp_path, accuse=[_rec(b"INFO", 82, _script("moddisposition player 10"))]).costs
+
+
+CONFESSION, RUMORS, LIONS, QUILL = 218899, 73, 72, 52
+
+
+def _quest_talk(tmp_path, *infos):
+    path = tmp_path / "Moves.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", _rec(b"NPC_", QUILL, _full("Quill-Weave")))
+        + _group(0, b"DIAL", _rec(b"DIAL", LIONS, _full("Mountain Lions")), _group(7, LIONS, *infos),
+                 _rec(b"DIAL", RUMORS, _full("Anvil")), _group(7, RUMORS, _rec(b"INFO", 99)))
+        + _group(0, b"QUST", _rec(b"QUST", CONFESSION, _sub(b"EDID", b"FGC01Rats\0"))))
+    dialogue_gates.catalog.cache_clear()
+    return dialogue_gates.catalog(path)
+
+
+def test_a_topic_that_moves_a_quest_on_is_known_by_its_stage(tmp_path):
+    who, stage = _cond(72, 1, QUILL, op=0), _cond(58, 80, CONFESSION, op=0)
+    gates = _quest_talk(
+        tmp_path, _rec(b"INFO", 90, who + stage + _script("SetStage FGC01Rats 90")),
+        _rec(b"INFO", 91, who + _cond(58, 70, CONFESSION, op=0)))  # says nothing of use
+    assert gates.moves == {("quill-weave", "mountain lions"): ((CONFESSION, ((0, 80.0),), 90),)}
+    assert gates.moves_on("Quill-Weave", "Mountain Lions", {CONFESSION: 80}) == CONFESSION
+    for stages in ({CONFESSION: 70}, {CONFESSION: 90}, {}):
+        assert gates.moves_on("Quill-Weave", "Mountain Lions", stages) is None
+    assert gates.moves_on("Arvena Thelas", "Mountain Lions", {CONFESSION: 80}) is None
+
+
+def test_what_moves_no_quest_is_left_out(tmp_path):
+    who, stage = _cond(72, 1, QUILL, op=0), _cond(58, 80, CONFESSION, op=0)
+    move = _script("SetStage FGC01Rats 90")
+    either = _cond(58, 80, CONFESSION, op=0, flags=1)
+    angry = _script("SetStage FGC01Rats 90\r\nModDisposition player -20")
+    for info in (stage + move, who + move, who + stage, who + either + move, who + stage + angry,
+                 who + stage + _script("SetStage Other 90")):
+        assert not _quest_talk(tmp_path, _rec(b"INFO", 90, info)).moves
+
+
+def test_the_menu_shows_what_moves_the_quest_and_goodbye_names_it(tmp_path):
+    # onward_try took the confession for the end of it and left five times without asking.
+    gates = _quest_talk(tmp_path, _rec(b"INFO", 90, _cond(72, 1, QUILL, op=0) + _cond(
+        58, 80, CONFESSION, op=0) + _script("SetStage FGC01Rats 90")))
+    log = ((10, "A contract."), (80, "Confront her."), (90, "She admitted it."))
+    s = SimpleNamespace(
+        dialogue_gates=gates, quest_catalog={CONFESSION: quest_log.Quest("A Rat Problem", log)},
+        saved_journal=quest_log.SavedJournal(((CONFESSION, 80, 1), (CONFESSION, 10, 0)), 0),
+        quest_updates=quest_log.Updates(), completed_quests=[])
+
+    def menu(**heard):
+        return {"kind": "dialogue", "text": ["Quill-Weave"], "options": [
+            {"i": 0, "label": "Anvil"}, {"i": 1, "label": "Mountain Lions", **heard},
+            {"i": 2, "label": "Goodbye"}]}
+
+    view = menu(already_heard=True, heard_before=1, heard_from=["Pinarus Inventius"])
+    opportunities.annotate_work_topics(s, view)
+    assert view["options"][1:] == [
+        {"i": 1, "label": "Mountain Lions", "moves_quest": "A Rat Problem"},
+        {"i": 2, "label": "Goodbye", "ask_first": ["Mountain Lions"]}]
+    assert "moves_quest" not in view["options"][0]
+    # She has asked, and it was not enough.
+    opportunities.annotate_work_topics(s, asked := menu(heard_from_this_npc=True))
+    assert "ask_first" not in asked["options"][2]
+    s.quest_updates.pending = {"a rat problem"}  # the log has moved on since the save
+    opportunities.annotate_work_topics(s, moved := menu())
+    assert "ask_first" not in moved["options"][2]

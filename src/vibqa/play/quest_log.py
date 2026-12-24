@@ -39,11 +39,18 @@ class SavedJournal:
     script_only: frozenset[int] = frozenset()
 
 
+CUT_AT = 300  # characters from which on a line of the screen may be cut off
+
+
 class Updates:
-    """Retire superseded journal text immediately. A notification can't supply its replacement."""
+    """Retire superseded journal text immediately. `live` has its replacement once the game has shown it: in
+    the popup of a quest, or on the page of current quests (`world_map.read_quests`)."""
 
     def __init__(self) -> None:
         self.pending: set[str] = set()
+        self.live: dict[str, str] = {}
+        self.newest: str | None = None  # the quest that moved last, for `standing`
+        self.unread: set[str] = set()  # quests that moved since the page of current quests was looked at
         self._showing: set[str] = set()
 
     def observe(self, obs: dict) -> None:
@@ -51,14 +58,29 @@ class Updates:
             line.partition(":")[2].strip().casefold() for line in obs.get("hud_since") or []
             if isinstance(line, str) and v3.quest_notice(line)
         }
-        if title := v3.quest_popup(obs).get("qadd_quest_name"):
+        popup = v3.quest_popup(obs)
+        if title := popup.get("qadd_quest_name"):
             showing.add(title.casefold())
         showing.discard("")
-        self.pending.update(showing - self._showing)
+        for new in showing - self._showing:
+            self.pending.add(new)
+            self.unread.add(new)
+            self.newest = new
+            self.live.pop(new, None)
+        if title and popup.get("map_item_body"):
+            self.live[title.casefold()] = popup["map_item_body"]
+            self.unread.discard(title.casefold())
         self._showing = showing
+
+    def shown(self, entries: dict[str, str]) -> None:
+        """The page of current quests, just read. A quest that is not on it is finished."""
+        self.unread.clear()
+        self.live.update({title: entries[title] for title in self.pending & entries.keys()})
 
     def saved(self) -> None:
         self.pending.clear()
+        self.live.clear()
+        self.unread.clear()
 
 
 def _read_quest(record: bytes) -> Quest | None:
@@ -111,6 +133,14 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
             return item in quest.completes and 0 <= item < len(quest.entries) \
                 and quest.entries[item][0] == stage
     return False
+
+
+def stages(saved: SavedJournal | None) -> dict[int, int]:
+    """Where each quest in the log stands: the latest entry of a quest comes first."""
+    out: dict[int, int] = {}
+    for form, stage, _ in getattr(saved, "entries", None) or ():
+        out.setdefault(form, stage)
+    return out
 
 
 def catalog(master_path: Path) -> dict[int, Quest]:
@@ -366,6 +396,26 @@ def earlier_entries(master: dict[int, Quest], saved: SavedJournal, row: dict) ->
     }
 
 
+def _uncut(quest: Quest, text: str) -> str:
+    """A line on the screen reaches us with 319 characters at most. The master file has the rest of it."""
+    head = " ".join(text.split())
+    whole = {e for _, e in quest.entries if e and e.startswith(head)} if len(text) >= CUT_AT else ()
+    return whole.pop() if len(whole) == 1 else text
+
+
+def standing(
+    master: dict[int, Quest], saved: SavedJournal | None, title: str | None, updates: Updates,
+) -> dict:
+    """What the journal says now about one quest: its whole entry, and which findings are still missing.
+    Nothing for a finished one. She consulted it 53 times: in 35 a notice had taken the entry out of her
+    sight, and in 11 it was cut off (AI-379)."""
+    read = query(master, saved, title or "", updates=updates) if title else {}
+    rows = [r for r in read.get("quests") or () if r["title"].casefold() == title.casefold()] if read else []
+    if read.get("outcome") != "read" or len(rows) != 1 or not rows[0].get("entry") or rows[0].get("finished"):
+        return {}
+    return {"name": rows[0]["title"], **{k: rows[0][k] for k in ("entry", "findings_set") if k in rows[0]}}
+
+
 def query(
     master: dict[int, Quest], saved: SavedJournal | None, title: str = "", *, limit: int = 5,
     updates: Updates | None = None, page: int = 1,
@@ -386,7 +436,14 @@ def query(
         term = term.removeprefix("history ")
     exact = {form for form, name in titles.items() if term and name == term}
     matches = exact if history else exact or {form for form, name in titles.items() if term in name}
-    pending = updates.pending if updates else set()
+    live = getattr(updates, "live", {}) if not history else {}
+    pending = updates.pending - live.keys() if updates else set()
+    if (fresh := [form for form in matches if titles[form] in live]) and (len(fresh) == 1 or not term):
+        rows = [{"title": master[form].title, "entry": _uncut(master[form], live[titles[form]])}
+                for form in fresh]
+        if term and len(matches) == 1:
+            return {**response, "source": "the game, just now", "outcome": "read", "quests": rows}
+        response["just_updated"] = rows
     if any(titles[form] in pending for form in matches):
         response["warning"] = (
             "Newer quest notice. Check recent dialogue and briefings, step away safely after conversation "

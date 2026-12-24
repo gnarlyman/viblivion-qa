@@ -207,7 +207,7 @@ def test_session_shares_images_only_with_enabled_model_drivers(tmp_path, driver,
     session.goal = {"goal_text": "Start"}
     session.rules = "rules"
     session.dir = tmp_path
-    session.turns = []
+    session.turns, session._onward = [], None
     session.progress = SimpleNamespace(alert=None)
     session._latest_frame = lambda: "frame.png"
     (tmp_path / "frame.png").write_bytes(b"test")

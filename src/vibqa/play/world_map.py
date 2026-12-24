@@ -183,54 +183,113 @@ def select(session: Any, query: str) -> dict:
 def _names(places: list, query: str) -> list[str]:
     """The places meant: the exact name, else the visited ones with the query in their name. A town's gates
     count as the town. They come first: nat_01_u asked for Leyawiin, got its castle at the edge of the map,
-    and the map could not be dragged that far."""
-    want = " ".join(query.casefold().split())
-    names = [n for n, _ in places]
-    if exact := next((n for n in names if n.casefold() == want), None):
+    and the map could not be dragged that far. The map writes no comma in "Imperial City Market District"."""
+    def words(name: str) -> str:
+        return " ".join(name.casefold().replace(",", " ").split())
+
+    want = words(query)
+    if exact := next((n for n, _ in places if words(n) == want), None):
         return [exact]
-    return sorted((n for n, t in places if want in n.casefold() and _access(t) == "fast_travel"),
+    return sorted((n for n, t in places if want in words(n) and _access(t) == "fast_travel"),
                   key=lambda n: ("gate" not in n.casefold(), n))
 
 
-def travel(session: Any, query: str) -> dict:
-    """The whole trip in one action: open the map, find the place, confirm, and arrive.
+def _walks(session: Any, hit: dict[str, Any], stops: list[str]) -> tuple[float, dict[str, float]]:
+    """The walk to a survey hit from here, and from each of the `stops`. One in sight names no cell."""
+    obs, world = session.cur, getattr(session, "world", None)
+    here = obs.get("cell_id")
+    walks = world.walks_to(here, obs.get("pos"), hit.get("cell") or here, hit.get("pos"), stops) \
+        if hasattr(world, "walks_to") else None
+    return walks if walks and math.isfinite(walks[0]) else (0.0, {})
+
+
+def _near(session: Any, hit: dict[str, Any], stops: list[str], saves: float) -> list[str]:
+    """Those of the visited `stops` that spare at least `saves` of the walk to `hit`, the best one first."""
+    here, left = _walks(session, hit, stops)
+    return sorted((n for n in left if here - left[n] >= saves), key=left.get)
+
+
+def spares(session: Any, hit: dict[str, Any], saves: float) -> bool:
+    """Whether a look at the map can pay for this walk. The stops of the last look decide, if any."""
+    stops = getattr(session, "map_stops", None)
+    return _walks(session, hit, [])[0] >= saves if stops is None else bool(_near(session, hit, stops, saves))
+
+
+class _Pages:
+    """The map menu, page by page. `out` counts what it took."""
+
+    def __init__(self, session: Any, **out: Any):
+        self.s, self.out = session, {**out, "steps": 0, "frames": 0}
+
+    def step(self, turn: protocol.TurnFile, kind: str) -> None:
+        obs = self.s.step(turn, kind)
+        self.out["steps"] += 1
+        self.out["frames"] += int(obs.get("frames_run", 0))
+
+    def menu(self) -> dict:
+        opt = self.s.opt
+        return v3.menu_of(self.s.cur, width=opt.width, height=opt.height, clean=True) or {}
+
+    def click(self, label: str) -> bool:
+        row = next((o for o in self.menu().get("options") or () if o.get("label") == label), None)
+        if row is None:
+            return False
+        part = skills.menu_select(self.s, row["i"])
+        self.out["steps"] += part["steps"]
+        self.out["frames"] += part["frames"]
+        return part["outcome"] == "clicked"
+
+    def open(self) -> bool:
+        if self.s.cur.get("mode") == 1:
+            self.step(protocol.compile_action({"type": "press", "key": "map"}, self.s.seq), "map_open")
+        return self.menu().get("kind") == "map"
+
+    def leave(self, outcome: str, **extra: Any) -> dict:
+        if self.s.cur.get("mode") == 2 and self.menu().get("kind") == "map":
+            self.step(protocol.compile_action({"type": "press", "key": "tab"}, self.s.seq), "map_close")
+        return {**self.out, "outcome": outcome, **extra}
+
+
+QUESTS_TAB = "Current quests tab"
+
+
+def read_quests(session: Any) -> dict:
+    """Read the page of current quests as the game shows it now, and close it. Until the next save the journal
+    of the last one is behind: shara_after_009 and 012 took four decisions each to look for themselves.
+
+    The map opens on the page that was read last, and the tab of the open page is no button. shara_after_017
+    had the page open with her quest on it, and was told that there was nothing yet."""
+    pages = _Pages(session, entries={})
+    tabs = {o.get("label") for o in pages.menu().get("options") or ()} if pages.open() else set()
+    there = "Active quest tab" in tabs and QUESTS_TAB not in tabs
+    if not there and not pages.click(QUESTS_TAB):
+        return pages.leave("map_unavailable")
+    pages.out["entries"] = {
+        " ".join(str(row["label"]).casefold().split()): row["detail"]
+        for row in pages.menu().get("options") or () if row.get("label") and row.get("detail")}
+    return pages.leave("read")
+
+
+def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: float = 0.0) -> dict:
+    """The whole trip in one action: open the map, find the place, confirm, and arrive. With `to`, a survey
+    hit, it goes to the visited place nearest to that, if one spares `saves` of the walk.
 
     nat_01_s wanted to go back to Chorrol, saw no destinations on the local map, and closed it again five
     times until the session ended as stalled."""
-    out: dict[str, Any] = {"destination": query, "steps": 0, "frames": 0}
-
-    def step(turn: protocol.TurnFile, kind: str) -> None:
-        obs = session.step(turn, kind)
-        out["steps"] += 1
-        out["frames"] += int(obs.get("frames_run", 0))
-
-    def menu() -> dict:
-        return v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
-
-    def click(label: str) -> bool:
-        row = next((o for o in menu().get("options") or () if o.get("label") == label), None)
-        if row is None:
-            return False
-        part = skills.menu_select(session, row["i"])
-        out["steps"] += part["steps"]
-        out["frames"] += part["frames"]
-        return part["outcome"] == "clicked"
-
-    def leave(outcome: str, **extra: Any) -> dict:
-        if session.cur.get("mode") == 2 and menu().get("kind") == "map":
-            step(protocol.compile_action({"type": "press", "key": "tab"}, session.seq), "map_close")
-        return {**out, "outcome": outcome, **extra}
-
-    if session.cur.get("mode") == 1:
-        step(protocol.compile_action({"type": "press", "key": "map"}, session.seq), "map_open")
-    if menu().get("kind") != "map":
+    pages = _Pages(session, destination=query)
+    out, step, menu, click, leave = pages.out, pages.step, pages.menu, pages.click, pages.leave
+    if not pages.open():
         return leave("map_unavailable")
     if _destinations(session.cur) is None:
         click("World map tab")
     state = _destinations(session.cur)
     if state is None:
         return leave("map_unavailable")
-    names = _names(state[1], query)
+    counts = Counter(n.casefold() for n, _ in state[1])
+    session.map_stops = [n for n, t in state[1] if _access(t) == "fast_travel" and counts[n.casefold()] == 1]
+    names = _near(session, to, session.map_stops, saves) if to else _names(state[1], query)
+    if to and not names:
+        return leave("no_stop_nearer")
     if not names:
         known = sorted(n for n, t in state[1] if _access(t) == "fast_travel")
         return leave("no_match", you_can_travel_to=known[:20],
@@ -246,6 +305,11 @@ def travel(session: Any, query: str) -> dict:
            for line in session.cur.get("hud") or ()):
         return leave("refused_by_game", hint="Fast travel works outdoors only. Survey \"exit\", go through "
                                              "the door outside, then use fast_travel again.")
+    if any("cannot fast travel with enemies nearby" in str(line).casefold()
+           for line in session.cur.get("hud") or ()):
+        return leave("refused_by_game", enemies_near=True,
+                     hint="An enemy is still after you. Get away from it or end the fight, then use "
+                          "fast_travel again.")
     if chosen["outcome"] != "location_clicked":
         return leave(chosen["outcome"], **({"hint": chosen["hint"]} if chosen.get("hint") else {}))
     if not click("Yes"):

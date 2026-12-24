@@ -17,3 +17,6 @@ var/
 tools/vib_shim/out/
 tools/vib_shim/out_*/
 tools/retail_standins/out/
+
+# Caches built from the game files (H-509)
+docs/issues/H-509/savescan/esm_cache/

@@ -14,7 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import engagement, journal, preparation
+from vibqa.play import engagement, journal, loot, onward, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -201,6 +201,15 @@ class SituationController:
         prev = self.prev_state
         compiled_obs, state = self.prepare_observation(self.session.cur, mobs, build_id=build_id)
 
+        if going := onward.decide(self.session, mobs, note):
+            state.active_commitment = self.tracker.state.active_commitment = None
+            self.last_action, self.last_spot_key, self.prev_state = going[0]["action"], None, state
+            self.session._attack_max_frames = None
+            self._log("decisions.jsonl", {"turn": model_turn, "revision": state.revision,
+                                          "sim_frame": state.sim_frame, "source": "onward", **going[0],
+                                          "latency_s": 0.0})
+            return going
+
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
         last_result = (mobs.get("last") or {}).get("result") or {}
         last_outcome = last_result.get("outcome")
@@ -214,6 +223,7 @@ class SituationController:
             pull_contact=compiled_obs.get("pull_contact", {}).get("ref"),
             masked_kinds=self.last_masked,
             nearby_refs=nearby_refs,
+            supplies={r["ref"] for r in mobs.get("nearby") or () if r.get("type") in {"CONT", *loot.LOOSE}},
         )
         if state.active_commitment is not None:
             self._log(

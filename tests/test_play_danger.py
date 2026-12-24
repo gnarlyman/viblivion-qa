@@ -271,7 +271,7 @@ def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
     monkeypatch.setattr(skills.hazards, "approaching", lambda *_: None)
     monkeypatch.setattr(skills, "detour", lambda *_, **__: [])
     monkeypatch.setattr(skills, "_descent", lambda *_, **__: [])
-    zs = iter([0.0, -8.0, -120.0, -300.0])
+    zs = iter([0.0, -8.0, -120.0, -300.0, -310.0])  # the walk ends in the air, and she waits until she lands
 
     def step(turn, kind):
         frame = s.cur["world_frame"] + 11

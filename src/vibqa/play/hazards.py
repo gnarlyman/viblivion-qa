@@ -16,7 +16,8 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None) -> d
     """Recognize damage and restorative activations. Ignore comments and disarm-only assignments."""
     code = re.sub(r";[^\r\n]*", "", source.casefold())
     risk = {}
-    if re.search(r"\bset\s+ftrapdamage\s+to\s*[1-9]\d*\b", code):
+    # The broken spike trap at Kvatch sets 1, and stopped a walk six times in nine runs.
+    if any(int(n) > 1 for n in re.findall(r"\bset\s+ftrapdamage\s+to\s*(\d+)\b", code)):
         risk["effect"] = "impact"
     elif casts := re.findall(r"\bcast\s+(\w+)(?:[ \t,]+(\w+))?", code):
         # A script can use the trap mechanism to restore a player's health.
@@ -116,12 +117,14 @@ def compact(hit: dict, obs: dict) -> dict:
 
 
 def prepare(session, obs: dict, grid) -> None:
-    """Bias local routes around contact plants. An activation volume can be mandatory."""
+    """Keep local routes to the safe side of traps that strike whoever comes near or touches them. An
+    activation volume can be mandatory, so this is a price on the ways past them, never a ban."""
     if not getattr(session, "new_game", False) or not hasattr(grid, "mark_risk"):
         return
     for hit in nearby(session, obs, limit=2200):
-        radius = hit.get("proximity_check", 0)
-        if hit["type"] == "FLOR" and 0 < radius <= 500:
+        # A plant without a distance in its script strikes at a touch (Spiddal Stick: 37 of 91 trap stops).
+        radius = hit.get("proximity_check", _CONTACT_MARGIN if hit["type"] == "FLOR" else 0)
+        if 0 < radius <= 500:
             grid.mark_risk(hit["pos"], radius + 50)
 
 
@@ -153,6 +156,14 @@ GO_ON = ("A trap, reported once. At your health you can walk on past it: repeat 
 PIT = "A spike pit: walking on means falling in. Turn back and take another way, or leave this place."
 
 
+HURTS = 400.0  # units: a trap this near may be what just hurt us
+
+
+def no_way_past(risk: dict | None) -> bool:
+    """A pit across the way is met by turning back, not by hurrying on."""
+    return "pit" in str((risk or {}).get("name", "")).casefold()
+
+
 def _campaign(session) -> bool:
     from vibqa.play import preparation
 
@@ -161,7 +172,7 @@ def _campaign(session) -> bool:
 
 def advice(session, risk: dict | None = None) -> dict:
     """What to do about a trap just reported, for a fit player in a preparation campaign."""
-    if "pit" in str((risk or {}).get("name", "")).casefold():
+    if no_way_past(risk):
         return {"hint": PIT}
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")

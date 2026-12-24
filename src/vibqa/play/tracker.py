@@ -12,20 +12,19 @@ from typing import Any
 
 from vibqa.play import belongings, leveling, readiness
 from vibqa.play import protocol as P
-from vibqa.play.stash import TEST_HOURS
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
 RESTED = 60  # decisions such a goal is set aside for
 ALCHEMY = 25  # the rank at which common plants show Restore Health
 HEAL_RANK = 25  # Restoration that Heal Major Wounds needs
 BUY = 5  # hammers bought at a time
-HAMMER_PRICE, KEEP_GOLD = 18, 20
+HAMMER_PRICE, KEEP_GOLD = readiness.HAMMER_PRICE, 20
 SMITH_VISIT = 60  # gold that makes going to the smith worth it
 NONE = "none"
-IDS = ("level_up", "practice_weapon", "finish_level",
+IDS = ("level_up", "guilds", "practice_weapon", "finish_level",
        "endurance", "strength", "willpower", "attributes", "hammers", "armor",
        "condition", "quests", "alchemy",
-       "potions", "restoration", "heal_spell", "shield_spell", "blade", "heavy_armor", "storage", "sell",
+       "potions", "restoration", "heal_spell", "shield_spell", "blade", "heavy_armor", "sell",
        "weight", "health", "cure", NONE)
 # What an action works on, whatever the player calls it. The first is taken when the named goal does not fit.
 SERVES = {
@@ -33,8 +32,8 @@ SERVES = {
     "practice": ("willpower", "restoration", "attributes", "finish_level"),
     "repair": ("endurance", "condition", "armor"), "buy": ("armor", "hammers"),
     "gather": ("alchemy", "potions"), "sell": ("sell", "weight"),
-    "stash": ("storage", "weight", "practice_weapon"),
-    "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests",),
+    "stash": ("weight", "practice_weapon"),
+    "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests", "guilds"),
     "spar": ("endurance",),
     "attack": ("strength", "finish_level", "endurance", "armor", "hammers", "blade", "heavy_armor",
                "quests"),
@@ -62,16 +61,40 @@ def lair(session: Any) -> dict[str, Any] | None:
         been[str(cell)] = now
         return {"place": "here", "foes": dict(rooms[cell]), "here": True}
     recent = {int(room) for room, hour in been.items() if now - hour < loot.REFILL_HOURS}
+    if not _armored(session, obs):
+        recent |= {room for room, kinds in rooms.items() if sum(kinds.values()) >= CROWD}
     starts = [at for at, _ in outings._wilderness_landings(world, cell, pos, set())]
     found = [row for at in starts for row in foes.nearest(world, rooms, list(at), skip=recent, limit=1)]
     return min(found, key=lambda r: r["distance"], default=None)
 
 
+def _armored(session: Any, obs: dict[str, Any]) -> bool:
+    """Heavy steel in most slots. Before that, no lair with many people in one room."""
+    worn = readiness.gear(session, obs)
+    return worn is None or sum(1 for piece in worn.values() if piece["ok"]) >= ARMORED
+
+
+CROWD, ARMORED = 8, 5
 FEW_HAMMERS = 3
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
-SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. fast_travel '
-              '"Cheydinhal", survey "Mages Guild", then "Trayvond". Ask for Spells in the talk. ')
+SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. Use '
+              'travel with query "Trayvond". Ask for Spells in the talk. ')
 GUILD_IDS = ("0002228F", "00022296")  # Fighters, Mages
+# Who takes new members in Chorrol, where the two halls stand side by side.
+RECRUITERS = {"0002228F": ("Fighters Guild", "Vilena Donton"), "00022296": ("Mages Guild", "Teekeeus")}
+
+
+def _guilds(ranks: dict[str, int], hour: Any) -> str:
+    """How to join what she is not in yet. nat_01 fought for days in fur with free steel two towns away."""
+    who = [RECRUITERS[g] for g in RECRUITERS if ranks.get(g, -1) < 0]
+    early = isinstance(hour, (int, float)) and not SHOP_HOURS[0] <= hour < SHOP_HOURS[1]
+    return ("Members may take the guild's steel armor, repair hammers and alchemy tools, sleep in its beds "
+            "and learn its spells. Both halls are in Chorrol"
+            + (f", use wait_hour with until {SHOP_HOURS[0] + 1}, as they are asleep now" if early else "")
+            + ". " + " ".join(f"Use travel with query \"{name}\" ({guild}), then ask them: it brings up "
+                              "joining, too. Say yes with menu_select." for guild, name in who))
+
+
 WANT_ARM = "Fetch it"
 MORE_BLOWS = "dozens of fights a level"
 WEAK_ARM = 0.7  # a stored weapon this much weaker than the one carried is worth fetching for practice
@@ -87,11 +110,8 @@ def _free(session: Any, kind: str) -> str:
     if row is None:
         return ""
     who = " It belongs to the guild, and you are a member." if row["guild"] else ""
-    # Fast travel works outdoors only: nat_01_zd and ze both tried it in a hall first.
-    out = "Go outside, then " if P.is_interior(getattr(session, "cur", None) or {}) else ""
-    return (f"Free to take in {row['city']}, {row['place']}: {', '.join(row['things'])}.{who} {out}"
-            f"fast_travel \"{row['city']}\", survey \"{row['place']}\", go there and use loot. "
-            "Leave anything with a "
+    return (f"Free to take in {row['city']}, {row['place']}: {', '.join(row['things'])}.{who} "
+            f"Use travel with query \"{row['place']}\" and there loot. Leave anything with a "
             "crime warning. ")
 
 
@@ -145,20 +165,25 @@ def _missed(session: Any, items: Any) -> set[str]:
 
 def _site(session: Any) -> str:
     """Where to go for a fight, a shield and hammers: the nearest lair, else any cave or ruin."""
-    from vibqa.play import outings
+    from vibqa.play import foes, levers, outings
 
     if near := lair(session):
         who = " and ".join(f"{n} {k.lower()}s" for k, n in near["foes"].items())
         if near.get("here"):
-            return (f"You are in a lair ({who} to begin with). Fight them one at a time and search each "
-                    "body. When a room is empty, survey doors and go through one you have not used.")
+            text = f"You are in a lair ({who} to begin with). "
+            if left := foes.alive(session):
+                name = session.name_of(left[0]["ref"], left[0]["base"]) or "enemy"
+                text += (f"{len(left)} alive in this part. The nearest is a {name}, {left[0]['ref']}, "
+                         f"{round(left[0]['dist'])} units away: go_to that ref, then fight. ")
+            return (f"{text}{levers.told(session)}Fight them one at a time and search each body. When a "
+                    "room is empty, survey doors and go through one you have not used.")
         return (f"Bandits and marauders carry shields, armor and weapons. Nearest: {near['place']} ({who}). "
-                f"Survey \"{near['survey']}\", then travel. Fight them one at a time and search each body.")
+                f"Use travel with query \"{near['survey']}\". Fight them one at a time and search each body.")
     sites = outings.query(session).get("outings") or []
     site = next((s for s in sites if s.get("mapped_spawns_near_entry")), sites[0] if sites else None)
     if site is None:
         return "Leave town for a cave or ruin."
-    return f"Nearest place: {site['place']}. Survey \"{site['survey']}\", then travel."
+    return f"Nearest place: {site['place']}. Use travel with query \"{site['survey']}\"."
 
 
 # Smiths whose merchant chest can hold a Steel Shield (XMRC and the leveled lists in Oblivion.esm).
@@ -177,12 +202,19 @@ SHIELD_PRICE = 100
 SHOP_HOURS = (8, 19)
 
 
+def opening_hour(hour: Any) -> int | None:
+    """The hour to wait for when shops are shut now, or None by day."""
+    shut = isinstance(hour, (int, float)) and not SHOP_HOURS[0] <= hour < SHOP_HOURS[1]
+    return SHOP_HOURS[0] + 1 if shut else None
+
+
 def shield_shop(session: Any, missing: Any, gold: float | None) -> tuple[str, str, str, bool] | None:
     """(smith, town, shop, whether shops are shut) to try next when only the shield is missing. Five levels of
     bodies had none."""
     from vibqa.play import chores, loot, market
 
-    if (set(missing or ()) != {"shield"} or (gold or 0) * market.SHARE < SHIELD_PRICE
+    if (set(missing or ()) != {"shield"}
+            or market.afford(session, gold or 0) < market._prices(session).get("shield", SHIELD_PRICE)
             or any("shield" in n.casefold() for n in chores.better_carried(session))):  # bought, not on yet
         return None
     seen, now = market._looked(session), loot._hours(session)
@@ -201,7 +233,18 @@ def _shield_shop(session: Any, missing: Any, gold: float | None) -> str:
             + (f"Shops are shut now. Go outside, fast_travel \"{town}\", use wait_hour with until "
                f"{SHOP_HOURS[0] + 1}, then " if shut else
                f"Go outside, fast_travel \"{town}\" if you are not there, ")
-            + f"survey \"{name}\" ({shop}), go in and ask them: it buys one if they have it. ")
+            + f"use travel with query \"{name}\" ({shop}) and ask them: it buys one if they have it. ")
+
+
+def _storage(stash: dict[str, Any] | None) -> str:
+    """Where to put things: where some are already, or a hall that is open to every member."""
+    mine = [(ref, box) for ref, box in ((stash or {}).get("containers") or {}).items()
+            if box.get("state") == "trusted" and box.get("permitted", True) and box.get("place")]
+    if not mine:
+        return ("Go to a sack or barrel in a hall of your guild, such as the Chorrol Fighters Guild Tower, "
+                "aim at it")
+    ref, box = max(mine, key=lambda pair: len(pair[1].get("items") or ()))
+    return f"Go to your storage {ref} ({box['place']}), aim at it"
 
 
 def _quests(session: Any) -> str:
@@ -227,7 +270,7 @@ def _quests(session: Any) -> str:
 
 def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every goal as {id, goal, have, target, state, how}. `state` is open, later (with `why`) or done."""
-    from vibqa.play import market, preparation  # both lead back to this module
+    from vibqa.play import care, market, preparation  # they lead back to this module
 
     rep = readiness.report(session, obs)
     saved = leveling.current(session)  # with the gains since the last save
@@ -271,6 +314,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             "Use a near bed or bedroll without a crime warning and with no enemy about, in a cleared cave "
             "too. "
             + hall + "Choose " + ", ".join(f"{n} +{level['bonuses'][n]}" for n in raising) + ".")
+    joined = saved.get("faction_ranks")
+    if joined is not None:
+        have = sum(1 for g in RECRUITERS if joined.get(g, -1) >= 0)
+        add("guilds", "Join the Fighters Guild and the Mages Guild", have, len(RECRUITERS),
+            _guilds(joined, obs.get("game_hour")), done=have == len(RECRUITERS))
     spell = None
     if building:
         left = level["majors_left"]
@@ -314,7 +362,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     shieldless = preparation.wants_shield(session, needs, gold)
     add("hammers", "Repair hammers", hammers, readiness.HAMMERS,
         f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from Sabine Laul in the Chorrol Fighters "
-        "Guild basement (outdoors, fast_travel \"Chorrol\", then survey \"Sabine\"). Open Barter, "
+        "Guild basement (travel with query \"Sabine\"). Open Barter, "
         "Miscellaneous tab. Then use repair: "
         + (", ".join(n for _, n in to_hammers) or "what is worn most") + "." if buy else
         _free(session, "hammers")
@@ -339,7 +387,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         "Needed: " + ", ".join(f"{slot} (now {worn})" for slot, worn in (gear.get("missing") or {}).items())
         + (f". Broken: {', '.join(broken)}" if broken else "")
         + ". " + ("Use repair or loot: either puts it on. " if spare else "")
-        + ("Buy a heavy shield first, Steel or Iron: outdoors fast_travel \"Chorrol\", survey "
+        + ("Buy a heavy shield first, Steel or Iron: travel with query "
                   "\"Rasheda\", open Barter, use buy to see the whole "
                   "stock. Searching has found none, and blocking is half of this build. "
                   if shieldless else "")
@@ -366,7 +414,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
             "cheaply: ask one (Emfrid at The Grey Mare or Talasma at the Oak and Crosier in Chorrol), and "
             "it buys them. Then brew. " if (food := market.healing_food(session)[1]) else "")
-        + "Gather ten Aloe Vera and ten Lady's Mantle, then brew.", done=potions["met"],
+        + "Gather ten Aloe Vera and ten Lady's Mantle, then brew. Use gather, more than once: with none left "
+        "around you it goes to where they grow.", done=potions["met"],
         later=None if alchemy >= ALCHEMY else "The common healing plants need Alchemy 25.")
     room = readiness.practice_room(saved)
     add("restoration", "Restoration", resto, readiness.SKILLS["Restoration"],
@@ -396,45 +445,43 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             how = advice + " " + _practice_arm(session, items, {"weapon": "Blade"}).strip()
         add(gid, name, have, target, how + when, done=have >= target,
             later=held)
-    boxes = (stash or {}).get("containers") or {}
-    testing = {ref: b for ref, b in boxes.items() if b.get("state") == "testing" and b.get("permitted", True)}
-    # Re-entry stops the absence clock. Only the ledger knows whether the interval qualified.
-    due = min((ref for ref, b in testing.items() if b.get("due")),
-              key=lambda ref: "hours_away" in testing[ref], default=None)
-    away = max((b.get("hours_away", 0) for b in testing.values()), default=0)
-    trusted = any(b.get("state") == "trusted" and b.get("permitted", True) for b in boxes.values())
-    wait = f"Stay away for over {TEST_HOURS} hours in total ({away:g} so far)."
-    add("storage", "A tested storage container", TEST_HOURS if due or trusted else int(away), TEST_HOURS,
-        f"Use stash test on {due} to check the item." if due else "Use stash test on a permitted container.",
-        done=trusted, later=wait if testing and not due else None)
 
-    if heap := market.pile(session):
-        add("sell", "Sell what you will never use", None, None,
-            f"Worth about {heap['base_value']} gold, weighs {heap['weight']}: {', '.join(heap['things'])}. "
-            f"Survey \"{heap['buyer']}\", open Barter, then use sell."
-            + (f" Do not go back to {', '.join(heap['refused_by'])}: refused already."
-               if heap.get("refused_by") else ""))
+    if market.pile(session):
+        add("sell", "Sell what you will never use", None, None, market.advice(session))
     # nat_01_v went through its pack at the sack for twelve decisions. All of the load was steel it wore.
     spare = market.spare(session)
     last = preparation.only_weight(rep)
     if sick := preparation.diseases(session, obs):
+        rest = care.next_blessing(session)
         add("cure", f"Cure {' and '.join(sick)}", None, None,
-            "Pray at the main altar of a town chapel: outdoors fast_travel \"Chorrol\", survey \"Great "
-            "Chapel of Stendarr\", inside survey \"Altar of the Nine\", go to it and activate it. It gives "
-            "one blessing a day: if it refuses, wait a day and pray again.")
-    add("weight", "Spare carry weight", needs["weight"]["have"], readiness.SPARE_WEIGHT,
-        "The last thing before Kvatch. Go to your trusted storage in the Chorrol Fighters Guild Tower, aim "
-        "at it and use stash with direction deposit and no item: it stores ingredients and alchemy tools "
-        "until there is room." if last else
-        "Store or sell: " + ", ".join(f"{n} ({w:g})" for w, n in spare[:6]) + ".",
+            "Pray at the main altar of a town chapel: use travel with query \"Great Chapel of Stendarr\", in "
+            "Chorrol, and inside with query \"Altar of the Nine\". Activate it. It gives "
+            "one blessing a day: if it refuses, wait until after midnight and pray again.",
+            later=f"You prayed today. The altar blesses again after midnight, in {rest} hours. Go on with "
+                  "something else until then, or use wait_hour with until 1 if nothing else is left."
+            if rest else None)
+    packing = preparation.packs(session, obs, rep)
+    store = market.to_pack(session) or sum(w for w, *_ in market.to_store(session)) >= market.WORTH_STORING
+    heaviest = ", ".join(f"{n} ({w:g})" for w, n in spare[:6])
+    if store:
+        lighten = (f"{_storage(stash)} and use stash with direction deposit and no item. That stores "
+                   + ("ingredients and alchemy tools until there is room." if packing else
+                      f"the gear you do not need: {heaviest}."))
+    else:
+        lighten = market.advice(session) or (
+            f"Store or sell: {heaviest}." if spare else
+            "Nothing spare is left. Each point of Strength carries five more.")
+    add("weight", "Spare carry weight", needs["weight"]["have"], readiness.spare_weight(session),
+        ("The last thing before Kvatch. " if packing else "") + lighten,
         done=needs["weight"]["met"],
         later="Cure yourself first. After this Kvatch begins." if last and sick else
-        None if last or sum(w for w, _ in spare) >= market.WORTH_STORING else
+        None if store or packing or sum(w for w, _ in spare) >= market.WORTH_STORING else
         "Nothing spare to store: the load is worn gear and tools. Each point of Strength carries five more.")
-    add("health", "Health", needs["health"]["have"], readiness.HEALTH, "It grows with Endurance each level.",
+    tall = readiness.health_needed(session)
+    add("health", "Health", needs["health"]["have"], tall, "It grows with Endurance each level.",
         done=needs["health"]["met"], later="It comes with the levels" + (
-            f": {readiness.HEALTH} at level {tall['level']}." if (tall := next(
-                (r for r in seen.get("levels") or () if r["health"] >= readiness.HEALTH), None)) else "."))
+            f": {tall} at level {then['level']}." if (then := next(
+                (r for r in seen.get("levels") or () if r["health"] >= tall), None)) else "."))
     now = level.get("open") or level
     # One trip for both: a mace gain now, and the sword gains after it.
     fetch = "".join(text for skill in dict.fromkeys((now.get("weapon") or "Blade", "Blade"))
@@ -468,11 +515,22 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     book = memory(session)
     if shop and not shieldless:
         rows.sort(key=lambda r: {"level_up": 0, "finish_level": 0, "armor": 1}.get(r["id"], 2))
+    if (getattr(session, "goal", None) or {}).get("id") == "own_life":
+        # Prepared for Kvatch once already. From here on the gear is there for the quests.
+        first = {"level_up": 0, "finish_level": 0, "cure": 1, "condition": 2, "quests": 3}
+        rows.sort(key=lambda r: first.get(r["id"], 4))
+    # Whatever else is urgent, the free steel, hammers, beds and spells behind it are worth more.
+    rows.sort(key=lambda r: {"level_up": 0, "finish_level": 1, "guilds": 2}.get(r["id"], 3))
     if shop and book.get("shield_shop") != shop:
         # The goal had been parked for searching bodies. Another smith is a new errand (nat_01_zzr).
         book["shield_shop"] = shop
         book["rest"].pop("armor", None)
         book["spent"].pop("armor", None)
+    if chores.restless(session, obs):
+        for r in rows:
+            if r["state"] == "open" and r["id"] in ("willpower", "restoration") or (
+                    r["id"] == "finish_level" and spell):
+                r.update(state="later", why=chores.RESTLESS)
     resting = {g for g, until in book["rest"].items() if until > book["count"]}
     if not any(r["state"] == "open" and r["id"] not in resting for r in rows):
         book["rest"].clear()

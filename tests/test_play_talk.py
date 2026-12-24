@@ -4,7 +4,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import curiosity, loot, market, preparation, protocol, quest_log, skills, talk, tracker, v3
+from vibqa.play import (
+    curiosity,
+    loot,
+    market,
+    opportunities,
+    preparation,
+    protocol,
+    quest_log,
+    skills,
+    talk,
+    tracker,
+    v3,
+    whereabouts,
+)
 
 REF = "0002350D"
 
@@ -89,6 +102,25 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
     memory._answers["00000003", "Reynald Jemane"] = curiosity._Answer("Drunk.", False, 1)
     for topic in ("Rumors", "Reynald Jemane"):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
+
+
+def test_work_is_asked_about_again_after_an_hour(monkeypatch):
+    # onward_try_003: "Find me when Falcar's not around, and then we'll talk", and `ask` never did.
+    s = _session(monkeypatch, {"Recommendation": ("Falcar is here.", None, "list"),
+                               "Rumors": ("Nothing.", None, "list")}, mode=1)
+    s._stash = {"hours": 5.0}
+
+    def ask():
+        s.clicked.clear()
+        s.cur = {"mode": 1, "nearby": []}
+        s.progress.curiosity.observe(dict(
+            action=dict(type="ask", ref=REF), result=dict(go_to=talk.ask(s, REF)),
+            model_obs=dict(place="Guild"), model_obs_after=dict(mode="game", place="Guild")))
+        return s.clicked[:-1]
+
+    assert ask() == ["Recommendation", "Rumors"] and ask() == []
+    s._stash["hours"] = 6.5
+    assert ask() == ["Recommendation"] and ask() == []
 
 
 def test_a_question_is_left_to_the_player(monkeypatch):
@@ -192,19 +224,55 @@ def test_asking_a_merchant_does_the_business_too(monkeypatch):
     assert "bought" not in talk.ask(s, REF) and visits == [1]
 
 
+def test_someone_with_goods_who_offers_none_says_when_to_come_back(monkeypatch):
+    # shara_after_018 crossed the guild with 38 weight to sell, and went back to the storage.
+    s = _session(monkeypatch, {"Rumors": ("Nothing.", None, "list")}, mode=1)
+    s.goal, s.cur["game_hour"] = {}, 19.7
+    again = {"at": 8}
+    s.world = SimpleNamespace(providers={REF: {"offers": ["Armor merchant"]}},
+                              serves_again=lambda ref, hour: again["at"])
+    out = talk.ask(s, REF)
+    assert "offered none now" in out["no_business_now"] and "from 08:00" in out["no_business_now"]
+    assert "until 9" in out["no_business_now"]
+    again["at"] = None
+    assert talk._off_duty(s, REF, ["Rumors", "Goodbye"]).endswith("offered none now.")
+    assert talk._off_duty(s, REF, ["Rumors", "Barter"]) is None  # open for business
+    assert talk._off_duty(s, "000000D9", ["Rumors", "Goodbye"]) is None  # sells nothing at all
+
+
 @pytest.mark.parametrize("query,tried", [
     ("path to Cloud Top", ["path to Cloud Top", "Cloud Top"]),
     ("path to the Great Hall", ["path to the Great Hall", "the Great Hall", "Great Hall", "Hall"]),
     ("Aloe Vera and Lady's Mantle", ["Aloe Vera and Lady's Mantle", "Aloe Vera"]),
+    ("Painting in Castle Chorrol West Tower", ["Painting in Castle Chorrol West Tower", "Painting"]),
+    ("unvisited doors deeper into Telepe", ["unvisited doors deeper into Telepe",
+                                            "doors deeper into Telepe", "doors"]),
     ("Rasheda", ["Rasheda"])])
 def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, query, tried):
     from vibqa.play import vision
 
     asked = []
+    monkeypatch.setattr(vision, "_by_word", lambda session, q: [])
     monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
-    monkeypatch.setattr(vision, "_survey", lambda session, q: [q] if q == tried[-1] else [])
-    assert vision.survey(None, query) == [tried[-1]]
+    monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
+    assert vision.survey(None, query) == [{"name": tried[-1]}]
+
+
+def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
+    from vibqa.play import vision
+
+    carpet, quarters = {"ref": "1", "name": "Paint Stained Carpet"}, {"ref": "2", "name": "Chanel's Quarters"}
+    pot = {"ref": "3", "name": "Paint Pot"}
+    far = {"ref": "4", "name": "Paint Shop", "static": True}
+    here = [pot, carpet, quarters, far]
+    monkeypatch.setattr(vision, "_survey", lambda session, q: [
+        h for h in here if q.casefold() in h["name"].casefold()])
+    s = SimpleNamespace(world=None, cur={})
+    assert vision.survey(s, "paint stains") == [carpet, pot]
+    assert vision.survey(s, "Chanel's room") == [quarters]
+    for query in ("living paint", "footprint", "path to the door", "supplies paint"):
+        assert vision.survey(s, query) == []
 
 
 def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):
@@ -215,3 +283,25 @@ def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):
     assert preparation.glut(s) == {"000000A1"}
     monkeypatch.setattr(preparation, "active", lambda goal: False)
     assert preparation.glut(s) == set()
+
+
+def test_someone_who_leaves_before_she_can_speak_is_said_to_have_left(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(loot._Search, "step", lambda self, action, kind, frames=6: None)
+    assert talk.ask(s, REF)["outcome"] == "greeting_only"
+    s._left = {REF: whereabouts.Place(5, (0.0, 0.0, 0.0), 0, False, "00000A01")}
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "left" and "before you could speak" in out["hint"]
+
+
+def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
+    topics = {"Rumors": ("A door.", None, "list"), "Kvatch": ("It burns.", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+
+    def mark(session, menu):
+        for row in menu["options"]:
+            if row["label"] == "Kvatch":
+                row["moves_quest"] = "Breaking the Siege"
+
+    monkeypatch.setattr(opportunities, "annotate_work_topics", mark)
+    assert [r["topic"] for r in talk.ask(s, REF)["asked"]] == ["Kvatch", "Rumors"]

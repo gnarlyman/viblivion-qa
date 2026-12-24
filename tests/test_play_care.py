@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, protocol, skills, v3
+from vibqa.play import care, judge, protocol, skills, v3
 
 
 def _effect(name="Restore Health", target="self"):
@@ -1335,6 +1335,21 @@ def test_destroyed_altars_are_remembered_and_marked_in_a_later_survey():
     assert refused["outcome"] == "refused" and "potion merchant" in refused["hint"]
 
 
+@pytest.mark.parametrize("name,told", [("Altar of Dibella", True), ("Cairn Bolete", False)])
+def test_a_picked_mushroom_is_no_desecrated_chapel(name, told):
+    # onward_try_003: the game marks picked plants as destroyed too, and every survey told of ruined altars.
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0003FCD0", "base": "0x0006251B", "ft": 31, "pos": [100.0, 0.0, 0.0], "destroyed": 1}]},
+        name_of=lambda ref, base: name)
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0003FCD0"})
+    assert refused["outcome"] == "refused" and ("another town" in refused["hint"]) is told
+    s.cur["nearby"], hit = [], {"ref": "0003FCD0", "name": name}
+    assert play.PlaySession._mark_destroyed(s, [hit]) is told and hit["destroyed"]
+    assert not play.PlaySession._mark_destroyed(s, [])
+
+
 def test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel():
     # AI-310: Haiku v17cl (`20261219_122104_1210` t478) found Cure Disease sellers; the spell needs 75.
     from vibqa.play import session as play
@@ -1382,17 +1397,17 @@ def test_a_locked_exit_is_refused_while_enemies_are_close():
     refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"})
     assert refused["outcome"] == "refused"
 
-def test_fast_travel_from_the_game_opens_the_map_first():
-    # AI-312: DeepSeek v15dp sent fast_travel from the game three times and the session ended.
+def test_fast_travel_from_the_game_opens_the_map_itself_in_every_goal():
+    """AI-312: DeepSeek v15dp sent it from the game three times and the session ended. amulet_try_001 opened
+    and closed the map four times, as only a preparing goal had the whole trip in one action."""
     from vibqa.play import session as play
 
-    parsed = {"action": {"type": "fast_travel", "query": "Skingrad"}, "why": "go", "note": "n"}
-    opened = play.PlaySession._map_first(parsed, {"mode": "game", "menu": None})
-    assert opened["action"] == {"type": "press", "key": "map"} and opened["why"] == "go"
-    on_map = {"mode": "menu", "menu": {"kind": "map"}}
-    assert play.PlaySession._map_first(parsed, on_map) is parsed
-    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}, "why": "", "note": ""}
-    assert play.PlaySession._map_first(walk, {"mode": "game", "menu": None}) is walk
+    s = SimpleNamespace(new_game=True, goal={"id": "deliver_amulet"})
+    fast = {"action": {"type": "fast_travel", "query": "Skingrad"}}
+    assert play.PlaySession._menu_kind_for(s, fast, {"mode": "game", "menu": None}) == "map"
+    assert play.PlaySession._menu_kind_for(s, fast, {"menu": {"kind": "dialogue"}}) == "dialogue"
+    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}}
+    assert play.PlaySession._menu_kind_for(s, walk, {"mode": "game", "menu": None}) is None
 
 def test_live_gold_reads_the_watched_count_then_the_possessions():
     from vibqa.play import session as play
@@ -1563,7 +1578,17 @@ def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
     assert play.PlaySession._hasty_give_up(s, real)["outcome"] == "refused"
     s.turns = [{"actor": "model", "action": {"type": "give_up", "reason": "placeholder"}}]
     assert play.PlaySession._hasty_give_up(s, real) is None  # asked twice
+    # life_01_001 was done one frame before the game was.
+    s.opt, s.goal = SimpleNamespace(goal="deliver_amulet"), judge.load_goal("deliver_amulet")
+    s.driver = SimpleNamespace(name="codex-cli")
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"})["outcome"] == "refused"
+    # shara_after_006 was done twice while Martin was being welcomed. The game ends the session itself.
+    s.turns = [{"actor": "model", "action": {"type": "done"}}] * (play.PlaySession.DONE_MEANT - 1)
+    assert "listen" in play.PlaySession._hasty_give_up(s, {"type": "done"})["hint"]
+    s.turns.append(s.turns[0])
     assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None
+    s.turns, s.opt, s.goal = [], SimpleNamespace(goal="other"), {}
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None  # nothing to check it by
 
 
 def test_route_legs_that_keep_timing_out_in_the_water_are_refused_even_while_moving():
@@ -1669,3 +1694,44 @@ def test_a_fight_uses_the_small_heal_whatever_is_listed_or_selected():
     assert duel.fight_heal(both, magic, "000A9822") == ("00000136", "Heal Minor Wounds")
     assert duel.fight_heal(both[:1], magic, None) == ("000A9822", "Heal Major Wounds")
     assert duel.fight_heal(both[2:], magic, None) == (None, None) == duel.fight_heal(None, None, None)
+
+
+def test_an_altar_blesses_again_after_midnight():
+    # life_01_011: cured, sick again within the hour, and refused after a ride across half the country.
+    done = {"kind": "message", "text": ["Rejoice! Through faith, your afflictions are banished!"]}
+    refused = {"kind": "message", "text": ["You've already received your blessing this day."]}
+    s = SimpleNamespace(_stash={"hours": 10.0})
+    assert care.next_blessing(s) == 0 and care.next_blessing(SimpleNamespace()) == 0
+    care.note_blessing(s, {"kind": "message", "text": ["Travel to Chorrol?"]}, 9.5)
+    care.note_blessing(s, done, None)
+    assert care.next_blessing(s) == 0
+    care.note_blessing(s, done, 9.5)
+    assert care.next_blessing(s) == 15
+    s._stash["hours"] = 20.0  # half past seven in the evening, and the altar says no
+    care.note_blessing(s, refused, 19.5)
+    assert care.next_blessing(s) == 5
+    s._stash["hours"] = 24.6
+    assert care.next_blessing(s) == 0
+
+
+def test_a_spell_list_scrolled_past_its_heading_still_offers_the_heal(monkeypatch):
+    """onward_try_009 knew two heals and read "no_heal": the heading "Spells" was above the rows shown, and a
+    first click on a row out of view only scrolls."""
+    s = _session(monkeypatch)
+    menu, click, clicks = v3.menu_of, skills.menu_select, []
+
+    def scrolled(raw, **kwargs):
+        out = menu(raw, **kwargs)
+        for row in (out or {}).get("options") or ():
+            row.pop("category", None)
+        if out and out["kind"] == "magic":
+            out["options"].insert(0, dict(i=9, label="Heal", category="Scrolls", stats={"magicka_cost": 0}))
+        return out
+
+    def scrolls_first(session, option):
+        clicks.append(option)
+        return click(session, option) if len(clicks) > 1 else dict(steps=1, frames=10)
+
+    monkeypatch.setattr(v3, "menu_of", scrolled)
+    monkeypatch.setattr(skills, "menu_select", scrolls_first)
+    assert care.heal(s)["outcome"] == "restored" and clicks == [1, 1]

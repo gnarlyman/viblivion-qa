@@ -7,6 +7,10 @@ plans between cells only, so a go_to of a door on another floor of the same cell
 returned wrong_floor (sig_p8 stalled on 0001D4F0 for 13 turns, from the floor that holds 0001D580, the
 door that climbs). Here each node is one pathgrid part of one cell, and each load door is an edge from the
 part in front of it to the part in front of its paired door.
+
+The way to a goal in the open air has the same trouble (AI-385). The Elven Garden Sewers (0000ABB3) have two
+parts, and the public exit is on the one shara_after_012 did not stand on. She walked into the wall between
+them three times. `ways_out` follows the parts to every door that leads outside.
 """
 from __future__ import annotations
 
@@ -14,12 +18,13 @@ import heapq
 import math
 from typing import Any
 
-from vibqa.play.protocol import fmt_id, parse_hex_id
+from vibqa.play.protocol import fmt_id, is_interior, parse_hex_id
 
 PART_XY = 400.0  # a point this close (xy) to a node of a part, at its level, stands on that part
 PART_DZ = 150.0
 DOOR_COST = 400.0  # a door costs as much as this much walking: prefer fewer transitions
 MAX_DOORS = 8
+PRIVATE_COST = 8000.0  # somebody's rooms, or a locked door: only when the way round is this much longer
 _CACHE: dict[tuple[str, int], tuple[Any, Any]] = {}  # (kind, id(obj)) -> (obj, value); NavGrid has slots
 
 
@@ -97,6 +102,23 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
     target = (goal_cell, part_at(goal_grid, goal))
     if start[1] is None or target[1] is None or start == target:
         return None
+    found = (path for _, node, _, path in _spread(nav, world, start, pos) if node == target)
+    return next((_steps(world, path) for path in found), None)
+
+
+def _steps(world: Any, path: tuple[Any, ...]) -> list[dict[str, Any]]:
+    return [_step(world, rec, i == 0, at) for i, (rec, at) in enumerate(path)]
+
+
+def _on(nav: Any, node: tuple[int, int | None], rec: Any) -> tuple[float, float, float] | None:
+    """Where to stand before this door of the cell, if that is on this part of it."""
+    front, here = _front(rec), nav.for_cell(node[0])
+    return front if front is not None and here is not None and part_at(here, front) == node[1] else None
+
+
+def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear: Any = None) -> Any:
+    """The parts that doors lead to from here, the nearest first: cost, part, the place in it, doors taken.
+    `dear` tells what a door costs beyond the walk, or None for one not to take."""
     doors = _doors_by_cell(world)
     best: dict[tuple[int, int | None], float] = {start: 0.0}
     heap: list[tuple[float, int, tuple[int, int | None], tuple[float, ...], tuple[Any, ...]]] = [
@@ -105,14 +127,14 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
     tie = 0
     while heap:
         cost, _, node, at, path = heapq.heappop(heap)
-        if node == target:
-            return [_step(world, rec, i == 0, at0) for i, (rec, at0) in enumerate(path)]
-        if cost > best.get(node, math.inf) or len(path) >= MAX_DOORS:
+        if cost > best.get(node, math.inf):
             continue
-        here = nav.for_cell(node[0])
+        yield cost, node, at, path
+        if len(path) >= MAX_DOORS:
+            continue
         for rec in doors.get(node[0], ()):
-            front = _front(rec)
-            if front is None or here is None or part_at(here, front) != node[1]:
+            front, extra = _on(nav, node, rec), dear(rec) if dear else 0.0
+            if front is None or extra is None:
                 continue
             other = world._by_ref[rec.link]
             there = nav.for_cell(other.cell)
@@ -122,12 +144,41 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
             nxt = (other.cell, part_at(there, landing))
             if nxt[1] is None:
                 continue
-            step_cost = cost + math.dist(at, front) + DOOR_COST
+            step_cost = cost + math.dist(at, front) + DOOR_COST + extra
             if step_cost < best.get(nxt, math.inf):
                 best[nxt] = step_cost
                 tie += 1
                 heapq.heappush(heap, (step_cost, tie, nxt, landing, (*path, (rec, at))))
-    return None
+
+
+def ways_out(nav: Any, world: Any, cell: int, pos: list[float], shut: Any = frozenset()
+             ) -> list[tuple[float, list[dict[str, Any]], Any]]:
+    """The ways from here to the open air, the best first: cost, the doors in order, the last of them.
+    `shut` are doors not to take."""
+    grid = nav.for_cell(cell) if nav is not None and world is not None else None
+    part = part_at(grid, pos)
+    if part is None:
+        return []
+
+    def dear(rec: Any) -> float | None:
+        if fmt_id(rec.ref) in shut:
+            return None
+        beyond = world._by_ref[rec.link].cell
+        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners))
+
+    out: list[tuple[float, list[dict[str, Any]], Any]] = []
+    for cost, node, at, path in _spread(nav, world, (cell, part), pos, dear):
+        if out and cost > out[0][0] + PRIVATE_COST:
+            break
+        for rec in _doors_by_cell(world).get(node[0], ()):
+            if world._cells[world._by_ref[rec.link].cell].world is None:
+                continue
+            front, extra = _on(nav, node, rec), dear(rec)
+            if front is not None and extra is not None:
+                total = cost + math.dist(at, front) + DOOR_COST + extra
+                out.append((total, _steps(world, (*path, (rec, at))), rec))
+        out.sort(key=lambda way: way[0])
+    return out
 
 
 def _step(world: Any, rec: Any, first: bool, at: tuple[float, ...]) -> dict[str, Any]:
@@ -175,7 +226,7 @@ def pending(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]] | None:
         return None
     grid = nav.for_cell(cell)
     here = (cell, part_at(grid, obs["pos"])) if grid is not None else (cell, None)
-    if here == route["goal"]:
+    if here == route["goal"] or is_interior(obs) is False:
         session._floor_route = None
         return None
     for i in range(route["at"], len(route["steps"])):

@@ -72,11 +72,11 @@ def test_how_the_run_ended_sets_the_label():
 def test_repeated_vampirism_notices_count_once():
     """AI-340: DeepSeek 5c6f's stage changes re-announced Vampirism and its gifts 13 times."""
     lines = ["Vampirism added.", "Vampire Attributes added.", "Vampirism added.", "Embrace of Shadows added.",
-             "Vampire Skills added.", "Weak Poison of Burden added."]
+             "Vampire Skills added.", "Map marker added.", "You have contracted Witbane"]
     turns = [{"actor": "model", "action": {"type": "wait"}, "before": _obs(frame=1),
               "after": _obs(frame=2, hud_since=lines)}]
     done = outcome.run_outcome(turns, stop_reason="wall", verdict="failed")["done"]
-    assert done["afflictions_added"] == ["Vampirism", "Weak Poison of Burden"]
+    assert done["afflictions_added"] == ["Vampirism", "Witbane"]
 
 
 def test_a_vampire_at_the_start_did_not_catch_vampirism():

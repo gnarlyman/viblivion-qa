@@ -8,10 +8,11 @@ reported, so the player can still go back for it.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import bonuses, care, preparation, skills, v3
+from vibqa.play import bonuses, care, gather, preparation, skills, v3
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -31,11 +32,14 @@ LOCK_TRIES = 8  # lockpicks spent on one lock at most
 # Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
 # here.
 LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
-MISSES = 4  # places out of reach in a row before a search ends: the rest is on another floor or locked away
+# Frames walked in a row for places out of reach before a search ends: the rest is on another floor or locked
+# away. Four of them cost about 600. Four behind one locked door cost 70, and life_01_006 stopped there, next
+# to the room with the guild's steel armor.
+LOST_WALK = gather.LOST_WALK
 OPEN_WAITS = 12
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
-_SUPPLY = re.compile(r"^(gold\b|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
+_SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
 _APPARATUS = ("mortar", "alembic", "retort", "calcinator")
 _GRADES = ("novice", "apprentice", "journeyman", "expert", "master")
 
@@ -82,8 +86,10 @@ class _Pack:
                     self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
 
 
-def wanted(session: Any, row: dict[str, Any], pack: _Pack) -> str | None:
-    """Why this row is worth taking, or None. One pass changes `pack` nowhere: re-read it after a take."""
+def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
+    """Why this row is worth taking, or None. One pass changes `pack` nowhere: re-read it after a take.
+    `body`: it lies on one, and papers there are what a quest is about. In 409 searches the only book on a
+    body was that of the Mythic Dawn agent in The Path of Dawn."""
     name, stats = str(row.get("label", "")), row.get("stats") or {}
     if not stats and not row.get("category"):
         return None  # a tab or button
@@ -92,8 +98,12 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack) -> str | None:
         return None
     if _SUPPLY.search(name):
         return "supply"
+    if name.casefold() in (getattr(session, "quest_names", None) or ()):
+        return "quest"
     if weight > pack.room - KEEP_FREE:
         return None
+    if body and row.get("category") == "Books":
+        return "papers"
     magic = session.magic
     if magic:
         if any(name.casefold() == i[0].casefold() for i in magic.ingredients.values()):
@@ -138,9 +148,12 @@ class _Search:
         self.steps = self.frames = 0
         self.locked = False
         self.tries = 0
+        self.notices: list[str] = []
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
+        if kind == "loot_pick_up":
+            turn = dataclasses.replace(turn, frames=gather.PICK_FRAMES)
         obs = self.s.step(turn, kind)
         self.steps += 1
         self.frames += int(obs.get("frames_run", 0))
@@ -209,9 +222,11 @@ class _Search:
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1
 
-    def take(self, gear: list[str]) -> tuple[dict[str, int], list[str]]:
+    def take(self, gear: list[str], body: bool = False) -> tuple[dict[str, int], list[str]]:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
         weapons are also listed in `gear`, to be put on afterwards."""
+        from vibqa.play import onward  # it imports the walk, and the walk this module
+
         before = belongings_counts(self.s)
         tried: set[str] = set()
         left: dict[str, None] = {}
@@ -224,6 +239,11 @@ class _Search:
                 if ok is None or self.pick(ok) != "clicked":
                     break
                 continue
+            if notice := onward._notice({"menu": menu}):  # taking it moved a quest on
+                self.notices.append(notice)
+                if self.pick(0) != "clicked":
+                    break
+                continue
             if menu.get("kind") != "container" or menu.get("showing") == "inventory":
                 break
             pack = _Pack(self.s)
@@ -231,10 +251,11 @@ class _Search:
                 break
             rows = [o for o in menu["options"] if o.get("category") or o.get("stats")]
             left.update(dict.fromkeys(str(o.get("label")) for o in rows))
-            row = next((o for o in rows if o["label"] not in tried and wanted(self.s, o, pack)), None)
+            row = next((
+                o for o in rows if o["label"] not in tried and wanted(self.s, o, pack, body=body)), None)
             if row is not None:
                 tried.add(row["label"])
-                why = wanted(self.s, row, pack)
+                why = wanted(self.s, row, pack, body=body)
                 if self.pick(row["i"]) == "clicked" and why in ("better weapon", "better armor"):
                     gear.append(row["label"])
                 continue
@@ -314,8 +335,8 @@ def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None) -> 
     from vibqa.play import leveling
 
     need = LOCK_SKILL.get(str(level or "").casefold())
-    if need is None or not preparation.active(getattr(session, "goal", None)):
-        return False
+    if need is None or not getattr(session, "new_game", False):
+        return False  # the user, 2026-12-23: she may pick any lock that is no crime to open, on any quest
     if type(skill) is not int:
         skill = (leveling.current(session).get("skills") or {}).get("Security")
     if type(picks) is not int:
@@ -377,6 +398,31 @@ def unreached(session: Any) -> dict[str, float]:
     return session.__dict__.setdefault("_missed", {})
 
 
+def _behind(session: Any) -> dict[str, list[str]]:
+    """Locked doors, with the places that could not be reached because of them. Kept like `unreached`."""
+    state = getattr(session, "_stash", None)
+    if isinstance(state, dict):
+        return state.setdefault("behind", {})
+    return session.__dict__.setdefault("_behind", {})
+
+
+def _doors_opened(session: Any) -> None:
+    """What lay behind a locked door counts as new once the door stands open. life_01_006 picked the lock and
+    was told that the building had nothing more."""
+    shut = _behind(session)
+    for door in [d for d in shut if skills.gate_seen(session, d) == "open"]:
+        for place in shut.pop(door):
+            unreached(session).pop(place, None)
+        searched(session).pop(_indoors_in_town(session) or "", None)
+
+
+def finished(session: Any) -> bool:
+    """This room is a town's, and a search in the last three days left nothing in it."""
+    _doors_opened(session)
+    room = _indoors_in_town(session)
+    return bool(room) and _hours(session) - searched(session).get(room, -REFILL_HOURS) < REFILL_HOURS
+
+
 def _pays(session: Any) -> bool:
     world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
     return (belongings_counts(session).get(GOLD, 0) < GOLD_ENOUGH and hasattr(world, "region") and bool(cell)
@@ -409,11 +455,12 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
 
 def _indoors_in_town(session: Any) -> str | None:
     """A key for this room when it is a town's: a hall or shop is searched once in three days. nat_01_zza went
-    round the Fighters Guild five times in one visit for a hammer."""
+    round the Fighters Guild five times in one visit for a hammer. Saves also hold "room:" marks, from when a
+    search that gave up counted as well."""
     world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
     if not hasattr(world, "region") or not cell or not P.is_interior(session.cur) or not world.region(cell):
         return None
-    return f"room:{cell}"
+    return f"emptied:{cell}"
 
 
 def someone_elses(session: Any, ref: str) -> bool:
@@ -456,7 +503,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     found: list[dict[str, Any]] = []
     skipped: dict[str, int] = {}
     gear: list[str] = []
-    owned = missed = 0
+    unseen: list[dict[str, Any]] = []
+    owned = lost = 0
+    everything = False
     hp0 = session.cur.get("hp")
     outcome = "done"
 
@@ -472,11 +521,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}
     room = _indoors_in_town(session) if not ref else None
-    if room and _hours(session) - searched(session).get(room, -REFILL_HOURS) < REFILL_HOURS:
+    if not ref and finished(session):
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this building already, and it has nothing more for you. Go on with "
                         "something else."}
-    while len(found) < MOST and sum(skipped.values()) < MOST_SKIPPED and missed < MISSES:
+    while len(found) < MOST and sum(skipped.values()) < MOST_SKIPPED and lost < LOST_WALK:
         if session.cur.get("mode") != 1:
             outcome = "menu_opened"
             break
@@ -487,8 +536,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if owned >= OWNED_LIMIT:
             here = [r for r in here if r["type"] in ("NPC_", "CREA")]
         if not here:
+            everything = True
             break
-        row = here[0]
+        row, before = here[0], run.frames
         done.add(row["ref"])
         seen = searched(session)
         seen[row["ref"]] = _hours(session)
@@ -510,13 +560,14 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             skipped["trap near"] = skipped.get("trap near", 0) + 1  # leave that one, search the others
             not_opened(row["ref"])
             continue
-        if walk.get("outcome") in ("hostile_near", "hp_drop", "hazard_near", "menu_opened"):
+        if walk.get("outcome") in ("hostile_near", "hp_drop", "hazard_near", "menu_opened", "fell"):
             done.discard(row["ref"])
             seen.pop(row["ref"], None)
             outcome = walk["outcome"]
             break
         if walk.get("outcome") != "arrived" or skills._target_ref(obs) != row["ref"]:
             why = "out of reach"
+            unseen.append({"ref": row["ref"], "walk": walk.get("outcome")})
         elif obs.get("crime_warning") is not False:
             why = "owned"
         elif skills.locked_target(obs) == row["ref"] or row["type"] == "CONT" and any(
@@ -536,14 +587,16 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
             owned = owned + 1 if why == "owned" else 0
-        missed = missed + 1 if why == "out of reach" else 0
+        lost = lost + run.frames - before if why == "out of reach" else 0
         if why:
             not_opened(row["ref"])
+            if why == "out of reach" and walk.get("blocked_by"):
+                _behind(session).setdefault(walk["blocked_by"], []).append(row["ref"])
             skipped[why] = skipped.get(why, 0) + 1
             if why == "did not open":
                 run.close()
         elif row["type"] not in LOOSE:
-            got, left = run.take(gear)
+            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"))
             found.append({"name": name, "took": got, **({"left": left[:6]} if left else {})})
             if not run.close():
                 outcome = "menu_opened"
@@ -554,7 +607,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * 0.75:
             outcome = "hp_drop"
             break
-    if room and outcome == "done" and len(found) < MOST:
+    if room and everything:
         searched(session)[room] = _hours(session)
     hint = {}
     if not found and not skipped and outcome == "done":
@@ -570,4 +623,6 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             took[k] = took.get(k, 0) + n
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "took": took, "searched": found,
             **hint,
-            **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {})}
+            **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {}),
+            **({"not_reached": unseen} if unseen else {}),
+            **({"notices": run.notices} if run.notices else {})}

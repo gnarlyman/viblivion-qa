@@ -8,9 +8,10 @@ success is `{"ready": true}`. Numbers come from `readiness`, which reads the gam
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import belongings, bonuses, leveling, readiness
+from vibqa.play import belongings, bonuses, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -166,7 +167,7 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     tried.update(getattr(session, "gathered_plants", ()) or ())
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     enough = glut(session)
-    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried
+    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried and not r["destroyed"]
                and harvests[r["base"]][0] not in enough
                and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS for r in P.nearby_raw(obs))
 SPAR_HEALTH = 0.7  # share of full health to start with
@@ -374,20 +375,51 @@ def mendable_shield(session: Any) -> str | None:
     return None
 
 
-FAR_TOWN = 12000.0  # a walk this long to a known town is made on the map instead
+FAR = 12000.0  # the map is used when it spares this much of a walk, about half a minute
 
 
-def far_town(session: Any, hit: dict[str, Any]) -> str | None:
-    """The town to fast travel to before walking to this. nat_01_zy walked 63,000 units back to Chorrol, three
-    minutes of road, to sell potions."""
-    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
-    town = hit.get("region")
-    if (not active(getattr(session, "goal", None)) or not town or not hasattr(world, "area_kind")
-            or (hit.get("estimated_walk") or 0) < FAR_TOWN or P.is_interior(session.cur)
-            or world.area_kind(cell) != "open world" or world.region(cell) == town
-            or any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))):
-        return None
-    return str(town)
+def by_map(session: Any, hit: dict[str, Any]) -> bool:
+    """Whether to look at the map before walking there. nat_01_zy walked 63,000 units back to Chorrol to sell
+    potions, life_01_006 set out on foot from Chorrol for Leyawiin, and onward_try_004 from Cheydinhal for a
+    cave near Leyawiin that it had been in. shara_after_005 walked Martin from Kvatch to Weynon Priory, though
+    whoever follows her comes along on the map."""
+    return ((getattr(session, "new_game", False) or active(getattr(session, "goal", None)))
+            and not P.is_interior(session.cur)
+            and "oblivion" not in str(session.world.place(session.cur.get("cell_id") or "")).casefold()
+            and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
+            and world_map.spares(session, hit, FAR))
+
+
+MAP_LOOKS = 4  # for one request
+
+
+def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Go by the map, and walk what it does not spare.
+
+    The game refuses the map while someone fights her. shara_after_006 was refused it for a bear cub, and then
+    walked Martin the 88,000 units to Weynon Priory. Away from them she looks again: see trip.heed."""
+    parts, took = [], {}
+
+    def total(out: dict[str, Any]) -> dict[str, Any]:
+        out = {**out, **{k: sum(int(p.get(k) or 0) for p in parts) for k in ("steps", "frames")}}
+        return {**out, "took_on_the_way": took} if took else out
+
+    for look in range(1, MAP_LOOKS + 1):
+        parts.append(out := world_map.travel(session, str(hit.get("name")), to=hit, saves=FAR))
+        if out["outcome"] == "travelled":
+            return total({**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
+                                         "here."})
+        session._map_refused_at = (
+            list(session.cur["pos"]) if out.get("enemies_near") and look < MAP_LOOKS else None)
+        try:
+            parts.append(out := walk())
+        finally:
+            session._map_refused_at = None
+        for name, n in (out.get("took_on_the_way") or {}).items():
+            took[name] = took.get(name, 0) + n
+        if out.get("outcome") != trip.MAP_AGAIN:
+            break
+    return total(out)
 
 
 def starts_wait(session: Any, action: dict[str, Any]) -> bool:
@@ -409,7 +441,7 @@ def asks_smith(session: Any, action: dict[str, Any]) -> bool:
     menu = getattr(session, "_shown_menu", None) or {}
     row = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
     return bool(active(getattr(session, "goal", None)) and menu.get("kind") == "dialogue"
-                and row.get("label") == "Repair" and mending(session)[0])
+                and row.get("label") == "Repair" and mending(session, sound=100)[0])
 
 
 def trades(session: Any, action: dict[str, Any]) -> bool:
@@ -437,8 +469,10 @@ def worth_paying(cost: float, left: float, most: float) -> bool:
     return cost <= SMITH_MOST or left < BADLY_WORN and cost <= most
 
 
-def mending(session: Any) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+def mending(session: Any, sound: int = SOUND) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """(what to have a smith repair, what to keep for hammers), each as (smith's price, name), cheapest first.
+    Pieces in better condition than `sound` percent are left out: they are not worth a trip, but with the
+    smith's list open (100) they are.
 
     The user: a smith is usually cheaper than buying hammers, but some things are very expensive to repair.
     He takes 0.9 of the item's value for the part that is gone (fRepairCostMult): 40 gold for a broken Iron
@@ -464,7 +498,7 @@ def mending(session: Any) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]
         else:
             continue
         cost = round((price.get("base_value") or 0) * SMITH_RATE * (1.0 - left))
-        if left < SOUND / 100:
+        if left < sound / 100:
             (smith if worth_paying(cost, left, most) else own).append((cost, name))
     return sorted(smith), sorted(own)
 
@@ -509,7 +543,7 @@ def _shield_errand(session: Any, obs: dict[str, Any], needs: dict[str, Any], gol
         return (f"Wait for {name} ({shop}) to open. You came to {town} for a Steel Shield",
                 {"type": "wait_hour", "until": opens})
     return (f"Go to {name} in {town} ({shop}) for a Steel Shield, the last piece you need. You have "
-            f"{gold:.0f} gold. Follow this survey", {"type": "survey", "query": name})
+            f"{gold:.0f} gold. This takes you there", {"type": "travel", "query": name})
 
 
 def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
@@ -527,7 +561,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     short = level.get("need") or {}
     out = []
 
-    from vibqa.play import market  # it imports this module
+    from vibqa.play import care, market  # they import this module
 
     def offer(oid: str, summary: str, action: dict[str, Any], helps: list[str], seconds: float) -> None:
         out.append({"id": oid, "summary": summary, "action": action, "helps": helps, "seconds": seconds})
@@ -537,33 +571,30 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     if can_learn_heal(session, rep, belongings.gold_count(source)):
         # Listed first among the goals, and nat_01_zc still tried for a hammer under a shelf 20 times.
         offer("learn_heal", "Buy Heal Major Wounds (25 health a cast, yours gives 8) from Trayvond in the "
-              "Cheydinhal Mages Guild. Outdoors, fast_travel \"Cheydinhal\" first. Then follow this survey",
-              {"type": "survey", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
+              "Cheydinhal Mages Guild. This takes you there",
+              {"type": "travel", "query": "Trayvond"}, ["heal_spell", "shield_spell"], 120)
     if wants_shield(session, needs, belongings.gold_count(source)):
         offer("buy_shield", "Buy a steel or iron shield from Rasheda in Chorrol, before the next fight. "
-              "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Then follow this survey, open "
-              "Barter and look under armor", {"type": "survey", "query": "Rasheda"}, ["gear"], 90)
+              "This takes you there. Then open Barter and look under armor",
+              {"type": "travel", "query": "Rasheda"}, ["gear"], 90)
     if errand := _shield_errand(session, obs, needs, belongings.gold_count(source)):
         offer("steel_shield", *errand, ["gear"], 60)
-    if sick := diseases(session, obs):
+    if (sick := diseases(session, obs)) and not care.next_blessing(session):
         where = getattr(getattr(session, "world", None), "location_label", None)
         inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
         offer("cure", f"Cure {' and '.join(sick)}: they drain you in every fight. Pray at the Altar of the "
-              "Nine in a town chapel, once a day. " + (
-                  "Follow this survey, go to it and activate it" if inside else
-                  "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Follow this survey"),
-              {"type": "survey", "query": "Altar of the Nine" if inside else "Great Chapel of Stendarr"},
+              "Nine in a town chapel, once a day. This takes you " + (
+                  "to it. Then activate it" if inside else "to the chapel in Chorrol"),
+              {"type": "travel", "query": "Altar of the Nine" if inside else "Great Chapel of Stendarr"},
               ["health"], 60)
     cheap = mending(session)[0]
     if cheap and worst_worn(needs) < 100 * BADLY_WORN:
         total = sum(c for c, _ in cheap)
         offer("smith", f"Have {', '.join(n for _, n in cheap)} mended for about {total} gold, before the "
-              "next fight. You have the gold. Elsewhere, go outdoors and fast_travel \"Chorrol\" "
-              "first. Follow this survey, talk to her and choose Repair",
-              {"type": "survey", "query": "Rasheda"}, ["condition", "gear"], 60)
+              "next fight. You have the gold. This takes you to Rasheda in Chorrol. Talk to her and choose "
+              "Repair", {"type": "travel", "query": "Rasheda"}, ["condition", "gear"], 60)
     room = loot._indoors_in_town(session)
-    done_here = room and loot._hours(session) - loot.searched(session).get(
-        room, -loot.REFILL_HOURS) < loot.REFILL_HOURS
+    done_here = loot.finished(session)
     if room and "gear" not in unmet and market.rich(session):
         done_here = True  # only hammers are missing, at 18 gold each
     if not done_here and (spots := loot.places(session, obs=obs)):
@@ -614,15 +645,15 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     if n := _plants(obs, session):
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
-    # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing. A trip to trusted
-    # storage needs something to put there. A storage test does not.
-    heap = market.spare(session)
-    empty = not market.packing(session) and str((stash or {}).get("visit", "")).startswith("Store") and (
-        sum(w for w, _ in heap) < market.WORTH_STORING)
+    # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing.
+    empty = not market.packing(session) and (
+        sum(row[0] for row in market.to_store(session)) < market.WORTH_STORING)
     if stash and stash.get("visit") and not empty:
         spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
         offer("store", f"{stash['visit']}. {spare}".strip(". "), stash.get("action") or
               {"type": "consult", "topic": "goals"}, ["weight"], 120)
+    if chores.restless(session, obs):
+        return out
     room = readiness.practice_room(leveling.current(session))
     if leveling.finishing(session) and (spell := leveling.finisher(session)):
         offer("finish_level", f"All bonuses of this level are ready. End it now: cast {spell[0]} until the "
@@ -719,14 +750,24 @@ def only_weight(rep: dict[str, Any]) -> bool:
     return {k for k, r in rep["needs"].items() if not r["met"]} == {"weight"}
 
 
+def packs(session: Any, obs: dict[str, Any], rep: dict[str, Any]) -> bool:
+    """Whether brewing is over and its tools go to the storage: for Kvatch, never in a life after it."""
+    session._packing = (only_weight(rep) and readiness.spare_weight(session) == readiness.SPARE_WEIGHT
+                        and not diseases(session, obs))
+    return session._packing
+
+
 def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> dict[str, Any]:
     """The compact readiness card for the model."""
     rep = readiness.report(session, obs)
     saved = leveling.current(session)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
-    session._packing = only_weight(rep) and not diseases(session, obs)
-    card: dict[str, Any] = {"ready_for_kvatch": rep["ready"], "score": rep["score"]}
+    # With the gate closed the same measures say whether a hard fight is wise.
+    later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    packs(session, obs, rep)
+    card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
+                            "score": rep["score"]}
     if order:
         from vibqa.play import market  # it imports this module
 

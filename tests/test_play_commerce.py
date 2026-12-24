@@ -251,6 +251,21 @@ def test_modeled_misc_goods_are_reviewable_but_tools_and_scripted_goods_are_excl
     assert reply["buyer_terms"] == ["general merchant"]
 
 
+@pytest.mark.parametrize("source,scripted", [
+    ("scn A\r\n\r\nbegin OnAdd player\r\n\tset MQ01.weapon to 1 ; seen\r\nend", False),  # its notes
+    ("scn A\nbegin OnAdd player\n set MQ01.weapon to 1\n player.additem Gold001 1\nend", True),
+    ("scn A\nbegin OnAdd player\n setstage MS16B 50\nend", True),
+])
+def test_gear_from_the_tutorial_is_ordinary_gear_afterwards(tmp_path, source, scripted):
+    """onward_try_002 sold her rusty armor piece by piece: the list of unused things left out every piece
+    with a script, and the whole first set has one."""
+    armor = _sub(b"FULL", b"Rusty\0") + _sub(b"DATA", struct.pack("<HIIf", 500, 35, 100, 12))
+    path = tmp_path / "scripts.esm"
+    path.write_bytes(_rec(b"TES4", 0) + _rec(b"SCPT", 9, _sub(b"SCTX", source.encode()))
+                     + _rec(b"ARMO", 1, armor + _sub(b"SCRI", struct.pack("<I", 9))))
+    assert commerce.catalog(path)["00000001"]["scripted"] is scripted
+
+
 def test_assessment_is_bounded_and_clothing_has_its_own_buyer(indexed):
     index = {f"{i:08X}": indexed["00000002"] for i in range(1, 10)}
     items = [dict(id=f"{i:08X}", ft=22, count=1, equipped=False) for i in range(1, 10)]

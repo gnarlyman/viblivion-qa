@@ -4691,7 +4691,7 @@ static void TurnAddMarkers(const TurnSample& t) {
 static void TurnAddBody(const TurnSample& t) {
     if (!g_pdb.offActorProcess || !g_pdb.offActorInWater || !t.s.hasPlayer)
         return;
-    int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1, act = -99;
+    int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1, act = -99, sit = -1;
     float breath = -1.0f;
     __try {
         uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
@@ -4723,6 +4723,10 @@ static void TurnAddBody(const TurnSample& t) {
                 if (s_ext)
                     act = (int)*(volatile int16_t*)(proc + g_pdb.offProcAnimAction);
             }
+            // AI-384: SIT_SLEEP_STATE. A seated player leaves the chair with the use key, not by walking.
+            if (g_pdb.offProcSitSleep && g_pdb.rvaVtHighProc &&
+                *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtHighProc)
+                sit = (int)*(volatile uint8_t*)(proc + g_pdb.offProcSitSleep);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         TurnObsAdd(",\"body_ok\":0");
@@ -4734,6 +4738,8 @@ static void TurnAddBody(const TurnSample& t) {
         TurnObsAdd(",\"sneaking\":%d", (moveMode & 0x400u) ? 1 : 0);
     if (act >= -1 && act < 13)
         TurnObsAdd(",\"act\":%d", act);
+    if (sit >= 0)
+        TurnObsAdd(",\"sit\":%d", sit);
     TurnObsAdd("}");
 }
 

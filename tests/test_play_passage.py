@@ -309,6 +309,44 @@ def test_a_gate_this_walk_opened_is_not_shut_by_the_next():
     assert s.inputs.count("open_gate") == 1 and s.open
 
 
+def test_a_shut_door_under_the_crosshair_is_opened_before_she_walks_into_it():
+    """shara_kv_tr1 t2242: a Citadel door across the way, its reference point 267 off inside the wall."""
+    s = Hall()
+    s.cur["nearby"][0].update(pos=[267, 0, 260], mid=[0, 60, 60], rad=190, open_state=3)
+    s.cur.update(pos=[0, -40, 0], target=dict(ref=GATE, form_type=24))
+    walk = skills._GateWalk(s, EXIT)
+    assert walk.in_front(s.cur, [0, 150, 0]) and not walk.in_front(s.cur, [0, -300, 0])
+    assert walk.attempt(s.cur, [0, 150, 0], 3) is not None and s.inputs.count("open_gate") == 1
+    assert not walk.in_front(s.cur, [0, 150, 0])  # once
+
+
+def test_she_watches_the_door_open_instead_of_standing_there_blind(monkeypatch):
+    s, real = Hall(), Hall.step
+    s.cur["nearby"][0].update(mid=[0, 60, 60], rad=190, open_state=3)
+    s.cur.update(pos=[0, -40, 0], target=dict(ref=GATE, form_type=24))
+    states = iter([2, 2, 2, 1])
+
+    def step(tf, kind):
+        after = real(s, tf, kind)
+        after["frames_run"] = tf.frames
+        after["nearby"] = [dict(after["nearby"][0], open_state=next(states)), *after["nearby"][1:]]
+        return after
+
+    s.step = step
+    walk = skills._GateWalk(s, EXIT)
+    after = walk.attempt(s.cur, [0, 150, 0], 3)
+    looks = skills.DOOR_LOOK
+    assert after["frames_run"] == looks and walk.waited == [3, 3 * looks] and s.inputs.count("open_gate") == 1
+    # And no longer when an enemy comes up behind it.
+    s = Hall()
+    s.cur["nearby"][0].update(mid=[0, 60, 60], rad=190, open_state=3)
+    s.cur.update(pos=[0, -40, 0], target=dict(ref=GATE, form_type=24))
+    s.step, states = step, iter([2, 2, 2, 1])
+    monkeypatch.setattr(skills.trip, "met", lambda session, obs: "FF00186E")
+    walk = skills._GateWalk(s, EXIT)
+    assert walk.attempt(s.cur, [0, 150, 0], 3) is not None and walk.waited == [0, 0]
+
+
 @pytest.mark.parametrize("state,expected", [(1, "open"), (2, "open"), (3, "shut"), (4, "shut"), (0, None)])
 def test_the_game_tells_whether_a_gate_is_open(state, expected):
     s = Hall()

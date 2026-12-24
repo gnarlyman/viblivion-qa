@@ -505,9 +505,8 @@ def _walk_points(session: Any, grid: Any, wps: list[list[float]]) -> dict[str, A
         obs = session.step(turn, "walk")
         frames += int(obs.get("frames_run", 0)) or skills.STEP_FRAMES
         steps += 1
-        sr = str(obs.get("stop_reason", ""))
-        if sr.startswith(("menu_opened", "invalid_sample")):
-            outcome = sr.split("+")[0]
+        if why := skills.interrupted(obs):
+            outcome = why
             break
         if skills._entered_other_space(obs, start_cell, start_interior):
             outcome = "cell_changed"

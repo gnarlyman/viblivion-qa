@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import attackers, reach, skills
+from vibqa.play import attackers, reach, skills, trip
+from vibqa.play import protocol as P
 
 FOE = "0xFF00186E"
 
@@ -51,6 +52,83 @@ def test_an_older_shim_changes_nothing():
     s = SimpleNamespace(_no_way_since={"FF00186E": {"at": 0, "pos": None, "no_way": False, "track": []}})
     reach.observe(s, obs)
     assert skills._hostiles(obs, 1500.0)
+
+
+def test_a_deer_on_the_list_of_enemies_does_not_end_a_walk():
+    # onward_try_003, turns 3518 and 3523: hostile for one look each, 200 units off, without a combat package.
+    deer = {"ref": "0xFF000921", "base": "0x00031550", "ft": 36, "pos": [200.0, 0.0, 0.0], "dead": 0,
+            "hostile": 1, "hp": 12.0, "mp": 0.0, "act": -1}
+    s = SimpleNamespace()
+    obs = {"world_frame": 45603, "pos": [0.0, 0.0, 0.0], "mode": 1, "nearby": [deer]}
+    assert trip.coming(s, obs, walking=True) == "FF000921"
+    reach.observe(s, obs)
+    assert trip.coming(s, obs, walking=True) is None and not skills._hostiles(obs, 1500.0)
+    assert deer["calm"] == 1 and reach.refusal(obs, "FF000921") is None  # she may still hunt it
+    wolf = {**deer, "hostile": 1, "los": 0, "can_reach": 1, "after": "0x00000014"}
+    wolf.pop("calm")
+    obs["nearby"] = [wolf]
+    reach.observe(s, obs)
+    assert trip.coming(s, obs, walking=True) == "FF000921"
+
+
+def _stand(s, start, frames, pos=(0.0, 100.0, 611.0), **more):
+    for frame in range(start, start + frames + 1, 10):
+        obs = _obs(frame, **{"can": 1, "los": 0, "pos": pos, "hp": 80.0, **more})
+        reach.observe(s, obs)
+    return obs
+
+
+def test_an_enemy_and_we_who_get_no_nearer_part_after_eight_seconds():
+    # shara_kv_set2: 45 s behind the shield, an enemy 611 above and out of sight, its `can_reach` at yes.
+    s = SimpleNamespace()
+    assert not reach.away(_stand(s, 1000, reach.STAND_OFF - 10), "FF00186E")
+    obs = _stand(s, 1000 + reach.STAND_OFF, 0)
+    assert reach.away(obs, "FF00186E") == reach.STANDS_OFF and not skills._hostiles(obs, 1500.0)
+    assert "keep moving" in reach.refusal(obs, "FF00186E")["hint"]
+    assert P.nearby_raw(obs)[0]["away"] in P.AWAY
+    # Walking on below it does not bring it back. Its own steps do.
+    below = _stand(s, 1490, 100, pos=(0.0, 0.0, 420.0))
+    assert not reach.away(below, "FF00186E")
+    s = SimpleNamespace()
+    _stand(s, 1000, reach.STAND_OFF)
+    us = _obs(1490, can=1, los=0, pos=(0.0, 100.0, 611.0), hp=80.0)
+    us["pos"] = [0.0, 0.0, 150.0]
+    reach.observe(s, us)
+    assert reach.away(us, "FF00186E") == reach.STANDS_OFF
+
+
+@pytest.mark.parametrize("pos,more", [
+    ((0.0, 700.0, 0.0), {}),  # on our level it can come at any time
+    ((0.0, 700.0, 200.0), dict(los=1)),  # a little above: a ramp, a few steps
+    ((0.0, 100.0, 280.0), {})])  # near enough to matter
+def test_on_our_level_or_near_it_stays_a_fight(pos, more):
+    assert not reach.away(_stand(SimpleNamespace(), 1000, 3 * reach.STAND_OFF, pos=pos, **more), "FF00186E")
+
+
+def test_one_that_sees_us_from_high_up_is_left_too():
+    # The user: "the enemy is hostile, sees us, wants to kill us but can't reach us, and we end up aiming at
+    # the enemy from a distance". climb_a_3: 932 above, in sight on and off, `can_reach` at yes.
+    obs = _stand(SimpleNamespace(), 1000, reach.STAND_OFF, pos=(0.0, 820.0, 932.0), los=1)
+    assert reach.away(obs, "FF00186E") == reach.STANDS_OFF
+
+
+def test_blows_that_land_keep_the_fight_going_and_our_own_wounds_do_not():
+    s = SimpleNamespace()
+    for i in range(6):
+        obs = _stand(s, 1000 + 200 * i, 190, hp=80.0 - 5 * i)
+        obs["hp"] = 200.0 - 10 * i
+    assert not reach.away(obs, "FF00186E")
+    assert reach.away(_stand(s, 2200, reach.STAND_OFF, hp=55.0), "FF00186E") == reach.STANDS_OFF
+
+
+def test_time_in_a_menu_is_no_time_apart():
+    s = SimpleNamespace()
+    _stand(s, 1000, 60)
+    for frame in range(1070, 1070 + 2 * reach.STAND_OFF, 60):
+        obs = _obs(frame, can=1, los=0, pos=(0.0, 100.0, 611.0), hp=80.0)
+        reach.observe(s, {**obs, "mode": 2})
+    assert not reach.away(_stand(s, frame + 10, 0), "FF00186E")
+    assert reach.away(_stand(s, frame + 20, reach.STAND_OFF), "FF00186E") == reach.STANDS_OFF
 
 
 def test_an_unreachable_attacker_does_not_bar_the_way_until_it_can_come():
@@ -123,3 +201,30 @@ def test_one_that_has_just_set_out_is_not_given_up():
         obs = _obs(frame, pos=(0.0, 900.0 - 4.0 * ran, 0.0))
         reach.observe(s, obs)
     assert obs["nearby"][0]["hostile"] == 1
+
+
+def _ambush(**baurus):
+    """shara_after_012 t185: Raven Camoran at 2.4 of 75 health, 329 away, after Baurus."""
+    obs = _obs(1000, can=1, after="0x00032A17", pos=(0.0, 329.0, 0.0), hp=2.4, hp_base=75.0)
+    obs["nearby"].append(dict(dict(ref="0x00032A17", base="0x00023F2A", ft=35, pos=[60.0, 380.0, 0.0], dead=0,
+                                   hostile=0, hp=17.8, hp_base=98.0, after=FOE), **baurus))
+    return obs
+
+
+def test_she_may_help_a_friendly_person_who_is_attacked():
+    s, obs = SimpleNamespace(), _ambush()
+    reach.observe(s, obs)
+    reach.observe(s, obs)  # the same look twice changes nothing
+    assert reach.away(obs, FOE) == reach.FRIEND and reach.refusal(obs, FOE) is None
+    assert not skills._hostiles(obs, 1500.0)  # it still ends no walk
+    raven = next(r for r in P.nearby_raw(obs) if r["ref"] == "FF00186E")
+    assert raven["attacks"] == "00032A17"
+
+
+@pytest.mark.parametrize("change", [
+    dict(hostile=1, after="0x00000014"), dict(dead=1), dict(ref="0x00000099")])
+def test_an_enemy_of_an_enemy_and_one_after_nobody_in_sight_are_left_alone(change):
+    s, obs = SimpleNamespace(), _ambush(**change)
+    reach.observe(s, obs)
+    reach.observe(s, obs)
+    assert reach.away(obs, FOE) == reach.OTHER and "someone else" in reach.refusal(obs, FOE)["hint"]

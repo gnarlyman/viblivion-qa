@@ -39,6 +39,11 @@ def test_goals_follow_the_game_and_say_what_has_to_wait(monkeypatch):
     state = _state(s)
     assert state["endurance"] == state["strength"] == state["hammers"] == state["alchemy"] == "open"
     assert state["restoration"] == "later" and "next level" in rows["restoration"]["why"]
+    mine = _session(monkeypatch, willpower=4)
+    mine._restless = "0x00000A01"  # practice was blocked here by an enemy out of sight
+    for cell, want in (("0x00000A02", "open"), ("0x00000A01", "later")):
+        there = {r["id"]: r["state"] for r in tracker.build(mine, {"cell_id": cell})}
+        assert there["restoration"] == there["willpower"] == want and there["endurance"] == "open"
     assert state["potions"] == state["heal_spell"] == "later" and state["willpower"] == "done"
     assert state["blade"] == state["heavy_armor"] == "open"  # major gains left to spend on the targets
     assert "finish_level" not in state
@@ -120,18 +125,36 @@ def test_pending_spar_updates_the_tracker_without_changing_the_save(monkeypatch)
     assert _state(s)["endurance"] == "open"
 
 
-def test_storage_reentry_keeps_the_test_open_until_the_probe_is_seen(monkeypatch):
+def test_the_last_step_names_the_storage_that_is_used(monkeypatch):
+    monkeypatch.setattr("vibqa.play.preparation.only_weight", lambda rep: True)
+    herbs = {"Flax Seeds": ("0002F2F2", 90)}
+    monkeypatch.setattr("vibqa.play.market.to_pack", lambda session: herbs)
     s = _session(monkeypatch)
-    box = dict(state="testing", hours_away=72, due=False)
-    stash = {"containers": {"00024B4B": box}}
-    assert "storage" in tracker.view(s, {}, stash)["later"]
-    box["due"] = True
-    assert "storage" in {row["id"] for row in tracker.view(s, {}, stash)["open"]}
-    del box["hours_away"]  # re-entry into the tower stops the absence clock
-    rows = {row["id"]: row for row in tracker.view(s, {}, stash)["open"]}
-    assert "00024B4B" in rows["storage"]["how"]
-    box["state"] = "trusted"
-    assert "storage" in tracker.view(s, {}, stash)["done"]
+
+    def how(boxes):
+        rows = tracker.view(s, {}, {"containers": boxes})
+        return next(r["how"] for r in rows["open"] if r["id"] == "weight")
+
+    assert "a sack or barrel in a hall of your guild" in how({})
+    box = dict(state="trusted", permitted=True, place="Crumbling Mine", items={"0003365D": {}})
+    assert "Go to your storage 000000CA (Crumbling Mine), aim at it" in how({"000000CA": box})
+    assert "a sack or barrel" in how({"000000CA": dict(box, state="lost")})
+    # shara_after_018 was sent back to the sack three times after everything was in it.
+    herbs.clear()
+    monkeypatch.setattr("vibqa.play.market.advice", lambda session: "To sell: 2 Chainmail Cuirass.")
+    assert how({"000000CA": box}) == "The last thing before Kvatch. To sell: 2 Chainmail Cuirass."
+
+
+def test_in_her_own_life_the_tools_stay_in_the_pack(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation
+
+    monkeypatch.setattr(preparation, "only_weight", lambda rep: True)
+    monkeypatch.setattr(preparation, "diseases", lambda session, obs: [])
+    for goal, packs, room in (("prepare_kvatch", True, 100), ("own_life", False, 50)):
+        s = SimpleNamespace(opt=SimpleNamespace(goal=goal))
+        assert preparation.packs(s, {}, {}) is packs and readiness.spare_weight(s) == room
 
 
 def _gear():
@@ -178,7 +201,7 @@ def test_free_gear_in_a_town_comes_before_a_fight_for_it(monkeypatch):
     row = {"place": "2nd Floor", "city": "Leyawiin", "guild": True, "things": ["Steel Cuirass"]}
     monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [row])
     first = tracker.build(s, {})[0]
-    assert first["id"] == "armor" and 'fast_travel "Leyawiin"' in first["how"]
+    assert first["id"] == "armor" and "Free to take in Leyawiin" in first["how"]
     monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [{**row, "city": None}])
     assert tracker.build(s, {})[0]["id"] != "armor"  # a ruin is a fight as well
     only = {**row, "things": ["2 Repair Hammer"]}
@@ -416,6 +439,7 @@ def test_a_smith_mends_cheap_gear_and_hammers_the_steel():
     smith, own = preparation.mending(s)
     assert smith == [(18, "Iron Gauntlets"), (40, "Iron Shield")]
     assert own == [(97, "Steel Cuirass")]  # too dear for the smith, and the boots are sound
+    assert preparation.mending(s, sound=100)[0][0] == (2, "Steel Boots")  # with the list open it is no trip
 
 
 def test_a_new_shield_shop_reopens_the_armor_goal_and_goes_first(monkeypatch):
@@ -440,13 +464,15 @@ def test_the_shield_errand_knows_when_shops_are_shut(hour, said):
     s = SimpleNamespace(cur={"game_hour": hour}, _stash={}, saved_stats=None)
     how = tracker._shield_shop(s, {"shield": "Iron Shield"}, 846)
     assert "Agnete" in how and said in how
+    market._prices(s)["shield"] = 900  # what a shop really asked counts, not the guess
+    assert not tracker._shield_shop(s, {"shield": "Iron Shield"}, 846)
     assert not tracker._shield_shop(s, {"shield": "Iron Shield", "head": "empty"}, 846)
 
 
 @pytest.mark.parametrize("hour,region,near,action", [
     (6.0, "Skingrad", False, {"type": "wait_hour", "until": 9}),
-    (6.0, "Chorrol", False, {"type": "survey", "query": "Agnete the Pickled"}),
-    (10.0, "Skingrad", False, {"type": "survey", "query": "Agnete the Pickled"}),
+    (6.0, "Chorrol", False, {"type": "travel", "query": "Agnete the Pickled"}),
+    (10.0, "Skingrad", False, {"type": "travel", "query": "Agnete the Pickled"}),
     (10.0, "Skingrad", True, {"type": "ask", "ref": "00000B01"})])
 def test_the_shield_errand_is_offered_one_real_step_at_a_time(
         monkeypatch, hour, region, near, action):
@@ -475,7 +501,47 @@ def test_a_disease_is_cured_before_the_last_packing(monkeypatch):
     first = next(r["id"] for r in tracker.build(s, {}) if r["state"] == "open")
     assert first == "cure" and "Altar of the Nine" in rows["cure"]["how"]
     assert rows["weight"]["state"] == "later"
+    s._stash.update(hours=10.0, blessing=17.0)  # prayed at five in the afternoon, sick again since
+    cure = next(r for r in tracker.build(s, {}) if r["id"] == "cure")
+    assert cure["state"] == "later" and "in 7 hours" in cure["why"]
+    s._stash.clear()
     sick.clear()
     rows = {r["id"]: r for r in tracker.build(s, {})}
     assert "cure" not in rows and rows["weight"]["state"] == "open"
     assert preparation.only_weight(readiness.report(s, {}))
+
+
+def test_a_newcomer_joins_both_guilds_first(monkeypatch):
+    s = _session(monkeypatch)
+    assert "guilds" not in _state(s)  # the save did not say: no guess
+    s.saved_stats["faction_ranks"] = {}
+    first = tracker.build(s, {"game_hour": 12.0})[0]
+    assert first["id"] == "guilds" and first["have"] == 0
+    assert "Vilena Donton" in first["how"] and "Teekeeus" in first["how"] and "wait_hour" not in first["how"]
+    assert "wait_hour with until 9" in tracker.build(s, {"game_hour": 23.0})[0]["how"]
+    s.saved_stats["faction_ranks"] = {"00022296": 0}
+    one = next(r for r in tracker.build(s, {}) if r["id"] == "guilds")
+    assert one["have"] == 1 and "Teekeeus" not in one["how"]
+    s.saved_stats["faction_ranks"]["0002228F"] = 0
+    assert _state(s)["guilds"] == "done"
+    assert tracker.serve(s, {"type": "ask"}, "guilds") == "guilds"
+
+
+@pytest.mark.parametrize("steel, crowded", [(0, False), (5, True)])
+def test_a_crowded_lair_waits_for_armor(monkeypatch, steel, crowded):
+    from vibqa.play import foes, outings
+
+    s = _session(monkeypatch)
+    s.world, s.lairs = SimpleNamespace(_edges={}), {1: {"Bandit": 9}, 2: {"Bandit": 3}}
+    s.cur = {"cell_id": "0x5", "pos": [0, 0, 0], "interior": False}
+    monkeypatch.setattr(outings, "_wilderness_landings", lambda *a: [([0, 0, 0], None)])
+    monkeypatch.setattr(readiness, "gear", lambda session, obs: {str(n): {"ok": n < steel} for n in range(7)})
+    seen = {}
+
+    def nearest(world, rooms, pos, *, skip, limit):
+        seen["skip"] = skip
+        return []
+
+    monkeypatch.setattr(foes, "nearest", nearest)
+    tracker.lair(s)
+    assert (1 not in seen["skip"]) is crowded and 2 not in seen["skip"]

@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play import care, chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play.session import PlaySession
 
 
 def _piece(name, base, mask=1 << 13, heavy=True):
@@ -91,7 +92,7 @@ def test_the_whole_stock_is_searched_and_the_shield_on_the_last_page_bought(monk
     _shop(monkeypatch, s, [["Fur Shield", "Iron Shield"], ["Rasheda's Special"], ["Steel Shield"]])
     out = market.buy(s)
     assert [r["item"] for r in out["better_than_yours"]] == ["Steel Shield"] and out["repair_hammers"]
-    assert out["armor_for_sale"] == 3
+    assert out["armor_for_sale"] == 3 and market._prices(s) == {"shield": 95}
     out = market.buy(s, "steel shield")
     assert out["outcome"] == "bought" and out["your_gold"] == 293 and out["put_on"] == ["Steel Shield"]
     s.cur["mode"] = 2
@@ -133,6 +134,55 @@ def test_wait_until_takes_an_hour_of_the_day():
     for bad in (24, -1, "8", True):
         with pytest.raises(protocol.ActionError):
             reply(until=bad)
+
+
+@pytest.mark.parametrize("hour,at_door,waited", [
+    (3.8, True, 9), (20.0, True, 9), (12.0, True, None), (3.8, False, None)])
+def test_waiting_at_a_locked_shop_at_night_is_waiting_for_it_to_open(monkeypatch, hour, at_door, waited):
+    """onward_try_002 waited "for business hours" with full magicka: no hour passed."""
+    s = PlaySession.__new__(PlaySession)
+    s.goal, s.cur = "", {"game_hour": hour}
+    monkeypatch.setattr(skills, "locked_target", lambda obs: "0001A2B3" if at_door else None)
+    monkeypatch.setattr(chores, "wait_until", lambda session, until: {"outcome": "waited", "until": until})
+    monkeypatch.setattr(care, "wait_hour", lambda session: {"outcome": "restored"})
+    assert s._wait_or_mend().get("until") == waited
+
+
+@pytest.mark.parametrize("hour,career,waited", [(11.1, True, 12), (23.5, True, 0), (11.1, False, None)])
+def test_an_hour_asked_for_with_nothing_to_recover_passes_all_the_same(monkeypatch, hour, career, waited):
+    s = PlaySession.__new__(PlaySession)
+    s.goal, s.new_game, s.cur = "", career, {"game_hour": hour}
+    monkeypatch.setattr(skills, "locked_target", lambda obs: None)
+    monkeypatch.setattr(chores, "wait_until", lambda session, until: {"outcome": "waited", "until": until})
+    monkeypatch.setattr(care, "wait_hour", lambda session: {"outcome": "mp_full"})
+    assert s._wait_or_mend().get("until") == waited
+
+
+def _list_that_moves(monkeypatch, *pages):
+    """Each click that fails shows the next page of (label, value) rows."""
+    pages, asked = list(pages), []
+    s = SimpleNamespace(cur={}, opt=SimpleNamespace(width=640, height=480))
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **k: {"options": [
+        dict(i=i, label=label, stats={"value": value}) for i, (label, value) in enumerate(pages[0])]})
+
+    def menu_select(session, option):
+        asked.append(option)
+        if len(pages) == 1:
+            return dict(outcome="clicked", steps=1, frames=9)
+        pages.pop(0)
+        return dict(outcome="recheck_list", steps=1, frames=9)
+
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    return s, asked
+
+
+def test_a_row_that_moved_is_picked_where_it_is_now(monkeypatch):
+    s, asked = _list_that_moves(monkeypatch, [("Club", 2), ("Boots", 3)], [("Boots", 3), ("Torch", 0)])
+    assert skills.select_row(s, 1) == dict(outcome="clicked", steps=2, frames=18) and asked == [1, 0]
+    # Two of them, or none: which one she meant is hers to say.
+    for page in ([("Boots", 3), ("Boots", 3)], [("Boots", 9)]):
+        s, asked = _list_that_moves(monkeypatch, [("Club", 2), ("Boots", 3)], page)
+        assert skills.select_row(s, 1)["outcome"] == "recheck_list" and asked == [1]
 
 
 def test_three_hammers_are_bought_for_the_field_where_they_are_sold():
@@ -202,9 +252,9 @@ def test_repair_in_a_talk_goes_to_the_whole_job_only_when_something_is_worth_it(
     s = SimpleNamespace(goal={"id": "prepare_kvatch"}, _shown_menu={
         "kind": "dialogue", "options": [dict(i=7, label="Barter"), dict(i=8, label="Repair")]})
     monkeypatch.setattr(preparation, "active", lambda goal: True)
-    monkeypatch.setattr(preparation, "mending", lambda session: ([(19, "Steel Boots")], []))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: ([(19, "Steel Boots")], []))
     assert preparation.asks_smith(s, {"option": 8}) and not preparation.asks_smith(s, {"option": 7})
-    monkeypatch.setattr(preparation, "mending", lambda session: ([], [(200, "Steel Cuirass")]))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: ([], [(200, "Steel Cuirass")]))
     assert not preparation.asks_smith(s, {"option": 8})
 
 

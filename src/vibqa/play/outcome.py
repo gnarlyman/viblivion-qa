@@ -24,7 +24,9 @@ GOLD = "0000000F"
 KILL_RADIUS = 1500.0  # a foe that dies this close to the player counts as defeated in this run
 _SKILL_UP = re.compile(r"^Your (.+?) skill increased\.?$")
 _FOUND = re.compile(r"^You found (.+?)\.?$")
-_ADDED = re.compile(r"^(.+?) added\.?$")
+# Scripts say "added" of anything they give: a map marker, a key, armor. Only vampirism comes that way.
+_CAUGHT = re.compile(r"^(?:You have contracted (.+?)"
+                     r"|((?:vampir|embrace of shadows|reign of terror).*?) added)\.?$", re.I)
 _CURED = ("afflictions are banished",)
 # The game re-announces vampirism and its gifts each time the stage advances; they are one affliction.
 _VAMPIRE_GIFTS = ("vampire", "embrace of shadows", "reign of terror")
@@ -151,8 +153,8 @@ def run_outcome(
             elif m := _FOUND.match(line):
                 if m.group(1) not in found:
                     found.append(m.group(1))
-            elif (m := _ADDED.match(line)) and m.group(1) not in afflictions:
-                afflictions.append(m.group(1))
+            elif (m := _CAUGHT.match(line)) and (m[1] or m[2]) not in afflictions:
+                afflictions.append(m[1] or m[2])
             elif v3.quest_notice(line):
                 head, _, title = line.partition(":")
                 title = title.strip()

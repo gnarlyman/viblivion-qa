@@ -2,6 +2,7 @@
 
 Coordinates describe the master file. Actor records are historical spawn placements, and the
 index has no information about current actors, loot, locks or quest-dependent accessibility.
+`search` can ask the last save where the people are by now (`whereabouts.py`).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import re
 import struct
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from functools import lru_cache
 from heapq import heappop, heappush, nsmallest
 from pathlib import Path
@@ -26,17 +27,19 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 17
+_VERSION = 22
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
+_SWEPT = 3000.0  # units: a gathering ground nearer than this to one that was swept is the same
 _REGION_MAX_DOORS = 3
 _DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
+_ABSENT = "ABSENT"  # a person who is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
-_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"PACK", b"STAT"}
+_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
     "container": {"CONT"},
@@ -51,6 +54,9 @@ _TYPE_QUERIES = {
 Point = tuple[float, float, float]
 # Walkable spaces distinguish interior cell IDs from exterior worldspace IDs.
 Space = tuple[bool, int]
+
+
+_NO_SEAT = re.compile(r"\b(?:beds?|bedrolls?|slab|altar|FURN)\b", re.IGNORECASE)
 
 
 class _Cell(NamedTuple):
@@ -132,6 +138,13 @@ def offers_service(offers: list[str], term: str) -> bool:
     return any(o.casefold() == term or (term == "trainer" and o.startswith("Trainer ")) for o in offers)
 
 
+def _next_start(windows: list, hour: float) -> int | None:
+    """The hour at which the next of these (start, hours) begins. None while one of them runs."""
+    if any((hour - s) % 24 < d for s, d in windows):
+        return None
+    return min(windows, key=lambda w: (w[0] - hour) % 24)[0]
+
+
 def service_info(provider: dict, term: str) -> dict:
     """A provider's spell list is a search lead. Only the live menu can confirm a sale."""
     offers = provider["offers"]
@@ -191,6 +204,7 @@ class World:
         self._owners = owners or {}
         self._schedules = schedules or {}
         self._people: dict[str, list[_Record]] = defaultdict(list)
+        self._absent: dict[str, list[_Record]] = defaultdict(list)  # until a quest brings them on
         self.providers = providers or {}
         self._providers = [r for r in records if r.kind == "NPC_" and fmt_id(r.ref) in self.providers]
         self._skill_books: dict[str, list[tuple[_Record, str]]] = defaultdict(list)
@@ -208,6 +222,9 @@ class World:
         self._landmarks: dict[int, list[_Record]] = defaultdict(list)
         self._incoming: dict[int, list[tuple[_Record, _Record]]] = defaultdict(list)
         for record in records:
+            if record.kind == _ABSENT:
+                self._absent[_words(record.name)].append(record)
+                continue
             if record.loose_base:
                 self._loose[record.loose_base].append(record)
             if record.kind == "NPC_":
@@ -309,22 +326,46 @@ class World:
     def walk_estimates(
         self, cell_id: str, pos: list[float], target: str, stops: list[str]
     ) -> tuple[float, dict[str, float]] | None:
-        """Estimate remaining walks from here and from eligible map stops.
+        """Estimate remaining walks from here and from eligible map stops to a named one."""
+        matches = self._map_points.get(_words(target), ())
+        return self._walks(cell_id, pos, list(matches), stops) if len(matches) == 1 else None
 
-        Work backwards from the destination through directed exterior gates. Distances
+    def walks_to(
+        self, cell_id: str, pos: list[float], place: str, spot: list[float] | None, stops: list[str]
+    ) -> tuple[float, dict[str, float]] | None:
+        """The same to a spot in the cell `place`, or to the doors it is entered by when it is indoors."""
+        cell = parse_hex_id(place)
+        if cell not in self._cells:
+            return None
+        if self._cells[cell].world is not None:
+            goals = [_Record(0, cell, "", "", tuple(spot[:3]))] if spot else []
+        else:
+            goals = self._doors_outside(cell)
+        return self._walks(cell_id, pos, goals, stops)
+
+    def _doors_outside(self, cell: int) -> list[_Record]:
+        """The doors outdoors that lead to this room, through as few rooms as there are."""
+        seen = frontier = {self._space(cell)}
+        while frontier:
+            ways = [(dest, door) for room in frontier for dest, door in self._edges.get(room, ())]
+            if out := [self._by_ref[door.link] for dest, door in ways if dest[0]]:
+                return out
+            frontier = {dest for dest, _ in ways} - seen
+            seen = seen | frontier
+        return []
+
+    def _walks(
+        self, cell_id: str, pos: list[float], goals: list[_Record], stops: list[str]
+    ) -> tuple[float, dict[str, float]] | None:
+        """Work backwards from the destination through directed exterior gates. Distances
         are straight lines within a worldspace. No coordinates cross a loading door.
         """
         cell = parse_hex_id(cell_id)
         if cell not in self._cells or not pos or self._cells[cell].world is None:
             return None
-        matches = self._map_points.get(_words(target), ())
-        if len(matches) != 1 or not matches[0].pos:
+        todo = [(0.0, g.ref, g) for g in goals if g.pos and self._cells[g.cell].world is not None]
+        if not todo:
             return None
-        goal = matches[0]
-        world = self._cells[goal.cell].world
-        if world is None:
-            return None
-        todo = [(0.0, goal.ref, goal)]
         settled = set()
         legs: dict[int, list[tuple[float, Point]]] = defaultdict(list)
         while todo:
@@ -382,12 +423,59 @@ class World:
         )
         return [self._describe(door) for _, door in ranked]
 
+    def way_out(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
+                ) -> str | None:
+        """The first door on the way with the fewest doors from a building or cave to the open air."""
+        cell = parse_hex_id(cell_id)
+        if cell not in self._cells or self._space(cell)[0]:
+            return None
+        way = self._way(cell, pos, shut, lambda space: space[0])
+        return fmt_id(way[0].ref) if way else None
+
+    def open_land(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
+                  ) -> tuple[str, str, Point] | None:
+        """From a room or a walled city to the open world: the first door on the way, and the cell and the
+        place where she comes out."""
+        cell, land = parse_hex_id(cell_id), (True, _OPEN_WORLDSPACE)
+        if cell not in self._cells or self._space(cell) == land or not (
+                way := self._way(cell, pos, shut, lambda space: space == land)):
+            return None
+        out = self._by_ref[way[1].link]
+        return (fmt_id(way[0].ref), fmt_id(out.cell), out.pos) if out.pos else None
+
+    def _way(self, cell: int, pos: list[float], shut: set[str] | dict[str, Any],
+             there: Callable[[Space], bool]) -> tuple[_Record, _Record] | None:
+        """The first and the last door on the way with the fewest doors to a space that is `there`."""
+        reached: dict[Space, _Record | None] = {self._space(cell): None}
+        frontier = list(reached)
+        while frontier:
+            found = sorted(
+                ((self._distance(pos, first or door), (first or door).ref, dest, first or door, door)
+                 for space in frontier for dest, door in self._edges.get(space, ())
+                 for first in (reached[space],)
+                 if door.link and dest not in reached and fmt_id(door.ref) not in shut),
+                key=lambda row: row[:2])
+            if out := next(((first, last) for _, _, dest, first, last in found if there(dest)), None):
+                return out
+            frontier = []
+            for _, _, dest, first, _ in found:
+                if dest not in reached:
+                    reached[dest] = first
+                    frontier.append(dest)
+        return None
+
     def door_destination(self, ref: str) -> str | None:
         door = self._by_ref.get(parse_hex_id(ref))
         if door and not door.link:
             return ""  # a known in-place gate, distinct from a missing record
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
+
+    def behind(self, ref: str) -> tuple[int, Point] | None:
+        """The cell behind a load door, and the place of the door on that side."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        other = self._by_ref.get(door.link) if door and door.link else None
+        return (other.cell, other.pos) if other else None
 
     def door_link(self, ref: str) -> str | None:
         """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
@@ -515,7 +603,7 @@ class World:
                     "hint": (
                         "This survey is where they should be now. Short waits of a few seconds do not "
                         "move a schedule: people may still be on their way or held by something else. "
-                        f"Do something useful nearby, or press wait_menu and wait about {wait} hours, "
+                        f"Do something useful nearby, or use wait_hour with until {nxt % 24}, "
                         f"then look {'in ' + place if place else 'again'} after {nxt:02d}:00."
                     ),
                 }
@@ -534,8 +622,8 @@ class World:
                         f"No recorded routine places {person.name} anywhere at this hour: they may be "
                         "asleep, in a private and often locked room, or on a routine the map does not "
                         "record. If a survey here does not show them, stop searching room to room. Do "
-                        "other nearby tasks, or in a safe place press wait_menu and wait about "
-                        f"{wait} hours, then look in the place whose hours start at {nxt:02d}:00."
+                        f"other nearby tasks, or in a safe place use wait_hour with until {nxt % 24}, "
+                        f"then look in the place whose hours start at {nxt:02d}:00."
                     ),
                 }
         # A conditional package applies only while its unknown condition holds; otherwise the
@@ -579,6 +667,13 @@ class World:
         owner, required = entry
         rank = ranks.get(fmt_id(owner))
         return type(rank) is int and rank >= required
+
+    def bed_rights(self, ref: str, cell_id: str, ranks: dict[str, int]) -> str:
+        """Whose bed it is by the game's data: "rented" (a script hands it to the player), "member", "nobody"
+        or "other". All 915 recorded looks at a bed agree: only "other" ever carried the crime mark."""
+        if self._owners.get(fmt_id(parse_hex_id(ref)), ()) is None:
+            return "rented"
+        return {True: "member", False: "other", None: "nobody"}[self.owner_match(ref, cell_id, ranks)]
 
     def _cell_name(self, cell: int) -> str:
         info = self._cells[cell]
@@ -739,6 +834,36 @@ class World:
                     return local
         return [record for group in groups for records in group.values() for record in records]
 
+    def sells_again(self, ref: str, hour: Any) -> int | None:
+        """The hour at which their schedule next has them serve customers. None when that may be now, or when
+        nothing is known. Neither conditions nor the weekday are, so what may be open counts as open."""
+        if type(hour) not in (int, float) or not (provider := self.providers.get(ref)):
+            return None
+        if not (windows := provider.get("hours")):  # Varnado sells in the shop that Maro Rufus locks up
+            place = next((r.cell for r in self._providers if fmt_id(r.ref) == ref), None)
+            return place and self.shop_opens(fmt_id(place), hour)
+        return _next_start(windows, hour)
+
+    def serves_again(self, ref: str, hour: Any) -> int | None:
+        """The same for somebody who has just shown that they serve nobody now. Then the plan of those who do
+        not lock up is worth something too: shara_after_018 met Sabine Laul on her evening visit."""
+        provider = self.providers.get(ref) or {}
+        windows = provider.get("hours") or provider.get("maybe_hours")
+        return _next_start(windows, hour) if windows and type(hour) in (int, float) else None
+
+    def also_buy(self, kind: str) -> set[str]:
+        """What nine in ten merchants of this kind buy as well. Every smith takes armor and weapons."""
+        shops = [set(p["offers"]) for p in self.providers.values() if offers_service(p["offers"], kind)]
+        return {o.casefold() for o in set().union(*shops) if "merchant" in o
+                and sum(o in shop for shop in shops) >= 0.9 * len(shops)}
+
+    def shop_opens(self, cell_id: str, hour: Any) -> int | None:
+        """When somebody sells again in this shop. None when somebody may sell there now."""
+        cell = parse_hex_id(cell_id)
+        times = [self.sells_again(ref, hour) for r in self._providers
+                 if r.cell == cell and self.providers[ref := fmt_id(r.ref)].get("hours")]
+        return None if not times or None in times else min(times, key=lambda t: (t - hour) % 24)
+
     def service_locations(self, service, cell_id, position, loaded, limit):
         """Search unobserved placements. Never resurrect a loaded actor as a static match."""
         source = parse_hex_id(cell_id)
@@ -750,6 +875,11 @@ class World:
         }
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
+
+    def seats(self, cell_id: str) -> list[dict[str, Any]]:
+        """Chairs, stools and benches in the cell. Beds and altars are furniture to the game as well."""
+        rows = self._by_type.get("FURN", {}).get(parse_hex_id(cell_id), ())
+        return [self._describe(r) for r in rows if r.pos and not _NO_SEAT.search(r.name)]
 
     def loose_locations(
         self, bases: set[str], cell_id: str, position: list[float], excluded: set[str],
@@ -805,18 +935,26 @@ class World:
 
     def plant_grounds(
         self, wanted: dict[str, str], cell_id: str, position: list[float], limit: int = 3,
-        max_dist: float = 60 * _CELL_SIZE,
+        max_dist: float = 60 * _CELL_SIZE, kinds: int = 2, skip: Sequence[Sequence[float]] = (),
+        picked: set[str] | tuple = (), stops: Sequence[str] = (),
     ) -> list[dict[str, Any]]:
         """Rank exterior areas (3x3 cells) by how many unowned plants of the wanted kinds grow there.
 
         `wanted` maps a plant name to the ingredient it yields. An area must hold at least two
         ingredients, since a potion needs two that share the effect. Placements are static: a plant
         can be picked bare or respawn later, so this is where to look, not a promise of a yield.
+        From a room or a walled city it counts from where she comes out. onward_try_012 asked in Chorrol
+        and in a cave, and was told of no place at all. The map takes her to any of `stops`, so what counts
+        is the walk from the nearest: from Chorrol the next Aloe Vera is 133,000 units off, and 18,000 from
+        Anvil. Areas around a place in `skip` and plants in `picked` are left out.
         """
         source = parse_hex_id(cell_id)
         here = self._cells.get(source) if source is not None else None
+        if here is not None and (out := self.open_land(cell_id, position)):
+            here, position = self._cells[parse_hex_id(out[1])], out[2]
         if here is None or here.world is None or not wanted or limit <= 0:
             return []
+        starts = [("", position), *(self._set_down(stops) if here.world == _OPEN_WORLDSPACE else ())]
         names = {name.casefold(): ingredient for name, ingredient in wanted.items()}
         cells: dict[tuple[int, int], Counter] = defaultdict(Counter)
         sample: dict[tuple[int, int], list[float]] = {}
@@ -826,7 +964,8 @@ class World:
                 continue
             for record in records:
                 ingredient = names.get(record.name.casefold())
-                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)):
+                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)) or (
+                        fmt_id(record.ref) in picked):
                     continue
                 grid = (int(info.grid[0]), int(info.grid[1]))
                 cells[grid][ingredient] += 1
@@ -837,32 +976,51 @@ class World:
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     total.update(cells.get((gx + dx, gy + dy), Counter()))
-            if len(total) < 2:
+            if len(total) < kinds:
                 continue
             centre = [(gx + 0.5) * _CELL_SIZE, (gy + 0.5) * _CELL_SIZE]
-            dist = math.dist(position[:2], centre)
+            dist, start = min((math.dist(at[:2], centre), name) for name, at in starts)
             if dist > max_dist:
                 continue
             pair = sum(sorted(total.values(), reverse=True)[:2])
-            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), total))
+            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), start, total))
         areas.sort()
         out: list[dict[str, Any]] = []
-        for _, dist, grid, total in areas:
+        for _, dist, grid, start, total in areas:
             centre = [(grid[0] + 0.5) * _CELL_SIZE, (grid[1] + 0.5) * _CELL_SIZE]
             if any(math.dist(centre, row["_centre"]) < 3 * _CELL_SIZE for row in out):
+                continue
+            spot = sample.get(grid, centre)
+            if any(math.dist(spot[:2], there[:2]) < _SWEPT for there in skip):
                 continue
             cell = self._grid_cell(here.world, grid)
             out.append({
                 "_centre": centre,
                 "near": self.location_label(fmt_id(cell), sample.get(grid)) if cell is not None else "",
                 "plants": dict(total.most_common(4)),
+                "cell": fmt_id(cell),
                 "dist": round(dist),
-                "pos": [round(v) for v in sample.get(grid, centre)],
+                "pos": [round(v) for v in spot],
+                **({"by_map_from": start} if start else {}),
             })
             if len(out) >= limit:
                 break
         for row in out:
             row.pop("_centre")
+        return out
+
+    def _set_down(self, stops: Sequence[str]) -> list[tuple[str, Point]]:
+        """Where the map sets her down, seen from the open world: outside the gate of a walled city."""
+        out = []
+        for name in stops:
+            points = self._map_points.get(_words(name), ())
+            if len(points) != 1 or not points[0].pos:
+                continue
+            cell, pos = points[0].cell, points[0].pos
+            if self._cells[cell].world == _OPEN_WORLDSPACE:
+                out.append((name, pos))
+            elif gate := self.open_land(fmt_id(cell), list(pos)):
+                out.append((name, gate[2]))
         return out
 
     def _grid_cell(self, world: int, grid: tuple[int, int]) -> int | None:
@@ -913,8 +1071,11 @@ class World:
                 break
         return hits
 
-    def search(self, query: str, cell_id: str, position: list[float], limit: int = 6) -> list[dict[str, Any]]:
-        """Search by name or type, prioritizing local placements and then reachable remote cells."""
+    def search(self, query: str, cell_id: str, position: list[float], limit: int = 6,
+               where: Callable[[int], Any] | None = None) -> list[dict[str, Any]]:
+        """Search by name or type, prioritizing local placements and then reachable remote cells. `where`
+        tells the place of a person in the last save."""
+        seen: dict[int, dict[str, Any]] = {}
         term = _words(query)
         if not term or limit <= 0:
             return []
@@ -930,18 +1091,48 @@ class World:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records
             ]
+            if where:
+                late = [r for name, rows in self._absent.items() if term in name for r in rows]
+                matches = self._where_now([*matches, *late], where, seen)
         else:
             return []
-        return self._rank_matches(matches, source, origin, position, limit)
+        # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
+        # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
+        person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
+        return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
 
-    def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False):
+    def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
+                   seen: dict[int, dict[str, Any]]) -> list[_Record]:
+        """The same matches, with people where the save has them and without those it has taken out."""
+        out = []
+        for record in matches:
+            now = where(record.ref) if record.kind in ("NPC_", _ABSENT) else None
+            if now is None or record.kind == _ABSENT and not now.brought_on:
+                if record.kind != _ABSENT:
+                    out.append(record)
+                continue
+            if now.gone:
+                continue
+            cell = now.cell
+            if cell in self._worlds:
+                cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))
+            if cell in self._cells:
+                seen[record.ref] = {"at_save": True, **({"dead": True} if now.dead else {}),
+                                    **({"left_by": now.door} if now.door else {})}
+                out.append(record._replace(kind="NPC_", cell=cell, pos=now.pos))
+            elif record.kind != _ABSENT:
+                out.append(record)
+        return out
+
+    def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False,
+                      first=frozenset(), seen=None):
         if not matches:
             return []
         spaces = {cell: self._space(cell) for cell in {record.cell for record in matches}}
         routes = {}
         if origin is not None and source is not None:
             local = [record for record in matches if spaces[record.cell] == origin]
-            if len(local) >= limit and not details:
+            if len(local) >= limit and not details and not first:
                 matches = local
             else:
                 routes = self._routes(source, position, set(spaces.values()) - {origin})
@@ -977,8 +1168,8 @@ class World:
             return (3, math.inf, math.inf, record.name, record.ref)
 
         out = []
-        for record in nsmallest(limit, matches, key=rank):
-            hit = self._describe(record)
+        for record in nsmallest(limit, matches, key=lambda r: (r.ref not in first, rank(r))):
+            hit = {**self._describe(record), **(seen or {}).get(record.ref, {})}
             if details:
                 hit.update(details[record.ref])
                 if region := self._region(record.cell):
@@ -1074,6 +1265,18 @@ def _ownership(subs: dict[bytes, bytes]) -> list[int] | None:
     return [owner, required] if owner and 0 <= required <= 127 else None
 
 
+_GIVES = re.compile(r"(?:(\w+)\s*\.\s*setownership|setcellownership\s+(\w+))[ \t]*(\w*)", re.IGNORECASE)
+
+
+def _given(script: str) -> set[str]:
+    """The editor names of what this script can make the player's own: no new owner named means the player.
+    Rented beds, houses for sale, a few rewards. Jauffre unlocks his chest and gives it to her,
+    and `loot` passed it by, as the house belongs to the priory (`life_01`)."""
+    lines = "\n".join(line.split(";")[0] for line in script.splitlines())
+    return {(ref or cell).casefold() for ref, cell, owner in _GIVES.findall(lines)
+            if owner.casefold() in ("", "player", "playerref", "playerfaction")}
+
+
 def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
     """Only bounded daily windows with a specific place, never a guessed object-type target."""
     schedule, place = subs.get(b"PSDT", b""), subs.get(b"PLDT", b"")
@@ -1087,6 +1290,56 @@ def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
     ):
         return None
     return start, duration, kind, location, b"CTDA" in subs or b"CTDT" in subs
+
+
+class _Plan(NamedTuple):
+    """When an AI package applies, and whether its owner serves customers meanwhile."""
+    day: int
+    start: int
+    hours: int
+    certain: bool
+    sells: bool
+    locks: bool  # the shop, when it ends
+
+    def covers(self, day: int, hour: int) -> bool:
+        ago = (hour - self.start) % 24 if self.start >= 0 else 0
+        return (self.start < 0 or ago < self.hours) and (  # without a duration it is over once it is done
+            self.day < 0 or (day - (ago > hour)) % 7 in _DAYS.get(self.day, (self.day,)))
+
+
+_DAYS = {7: (1, 2, 3, 4, 5), 8: (0, 6), 9: (1, 3, 5), 10: (2, 4)}  # 0 is Sundas
+
+
+def _plan(subs: dict[bytes, bytes]) -> _Plan | None:
+    """Two flags of PKDT: "offers services" (Actor::OffersServicesPackage) and "lock doors at end"."""
+    data, schedule = subs.get(b"PKDT", b""), subs.get(b"PSDT", b"")
+    if not data or len(schedule) != 8:
+        return None
+    month, day, date, start, hours = struct.unpack("<bbBbi", schedule)
+    certain = (month, date) == (-1, 0) and b"CTDA" not in subs and b"CTDT" not in subs
+    return _Plan(day, start, hours, certain, bool(data[0] & 1), bool(data[0] & 0x10))
+
+
+def _selling_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
+    """Hours in which somebody may serve customers on some day, as (start, hours). The first package that
+    applies is the one they follow, so a shop that is "always open" shuts while they sleep and eat.
+
+    Reliable only for those who lock up when they stop selling: in 38 recorded talks outside these hours 37
+    had nothing for sale. Others, most of them in guilds, still had something in 72 of 150."""
+    if not any(plan.sells for plan in plans):
+        return []
+
+    def may(day: int, hour: int) -> bool:
+        for plan in plans:
+            if plan.covers(day, hour) and (plan.sells or plan.certain):
+                return plan.sells
+        return False
+
+    open_ = [any(may(day, hour) for day in range(7)) for hour in range(24)]
+    if all(open_):
+        return [(0, 24)]
+    starts = [h for h in range(24) if open_[h] and not open_[h - 1]]
+    return [(h, next(n for n in range(1, 25) if not open_[(h + n) % 24])) for h in starts]
 
 
 def _matches(stage: int, op: int, n: int) -> bool:
@@ -1124,9 +1377,10 @@ def _index(
     placements: dict[int, _Placement] = {}
     parents, scripted, scripts = {}, {}, {}
     services, providers = {}, {}
-    packages, routines = {}, {}
+    packages, routines, plans = {}, {}, {}
     books = {}
     owners = {}
+    editor_names, given = {}, set()
     locks = set()
     catalog = magic.catalog(esm_path)
     restorative_spells = catalog.restorative_spells
@@ -1134,13 +1388,21 @@ def _index(
     for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
-        if flags & _DISABLED and kind != b"REFR":
+        if flags & _DISABLED and kind not in (b"REFR", b"ACHR"):
             continue
         raw = E._record_data(buf, body, size, flags)
         subs = dict(E._subrecords(raw))
+        if kind in (b"SCPT", b"QUST"):
+            for tag, text in E._subrecords(raw):  # a quest has a script for each of its stages
+                if tag == b"SCTX":
+                    given |= _given(E._zstr(text))
+        if kind in (b"CELL", b"REFR") and b"EDID" in subs:
+            editor_names[E._zstr(subs[b"EDID"]).casefold()] = ref
+        if kind == b"QUST":
+            continue
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
-        if flags & _DISABLED and not (b"XMRK" in subs and b"XESP" in subs):
+        if flags & _DISABLED and kind == b"REFR" and not (b"XMRK" in subs and b"XESP" in subs):
             continue
         if kind == b"STAT":
             if label := _mesh_label(subs.get(b"MODL", b"")):
@@ -1149,6 +1411,8 @@ def _index(
         if kind == b"PACK":
             if package := _daily_package(subs):
                 packages[ref] = (*package, _required_stages(E._subrecords(raw)))
+            if plan := _plan(subs):
+                plans[ref] = plan
             continue
         if kind == b"NPC_" and b"PKID" in subs:
             routines[ref] = [
@@ -1165,7 +1429,7 @@ def _index(
             assert cell is not None
             if placed := _placement(kind, cell, subs):
                 if flags & _DISABLED:
-                    placed = placed._replace(kind="MAP_STOP")
+                    placed = placed._replace(kind="MAP_STOP" if kind == b"REFR" else _ABSENT)
                 placements[ref] = placed
                 if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
                     locks.add(ref)
@@ -1188,6 +1452,8 @@ def _index(
         else:
             forms[ref] = (kind.decode("ascii"), name)
 
+    # Only a look at the thing itself tells whose it is by now.
+    owners.update({fmt_id(editor_names[name]): None for name in given if name in editor_names})
     grids = {(info.world, *info.grid): cell for cell, info in cells.items() if info.grid is not None}
     records = []
     scenery = defaultdict(lambda: defaultdict(list))
@@ -1212,6 +1478,10 @@ def _index(
         name = placed.name or name
         if placed.kind in ("PLACE", "MAP_STOP"):
             kind_name = placed.kind
+        elif placed.kind == _ABSENT:
+            if kind_name != "NPC_" or not name:
+                continue
+            kind_name = _ABSENT
         elif placed.kind in ("ACHR", "ACRE"):
             if kind_name not in _ACTOR_TYPES:
                 continue
@@ -1234,7 +1504,10 @@ def _index(
         other = placements.get(link) if link is not None else None
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
-            providers[fmt_id(ref)] = services[placed.base]
+            day = [plans[pid] for pid in routines.get(placed.base, ()) if pid in plans]
+            hours, shuts = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
+            providers[fmt_id(ref)] = {**services[placed.base],
+                                      **({"hours" if shuts else "maybe_hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(

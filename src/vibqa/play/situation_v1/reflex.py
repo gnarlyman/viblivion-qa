@@ -47,6 +47,7 @@ _TERMINAL_OUTCOMES = frozenset(
         "invalid_sample",
         "hostile_near",
         "hazard_near",
+        "quest_moved_on",
     }
 )
 
@@ -136,8 +137,12 @@ def evaluate_reflex(
     pull_contact: str | None = None,
     masked_kinds: set[str] | None = None,
     nearby_refs: set[str] | None = None,
+    supplies: set[str] | None = None,
 ) -> ReflexVerdict:
-    """Evaluate active Commitment at a freeze boundary. Pure & deterministic."""
+    """Evaluate active Commitment at a freeze boundary. Pure & deterministic.
+
+    `supplies` are containers and loose things. A door or a quest's goal is worth a run past an enemy. A chest
+    is not: nobody opens it under blows (life_01_006 ran on twice, and the bandit had the first hit)."""
     comm = curr_state.active_commitment
     if comm is None:
         return ReflexVerdict(continue_reflex=False, reason="no_commitment")
@@ -170,7 +175,7 @@ def evaluate_reflex(
     )
     goto_ref = str(action.get("ref") or "") if act_type == "go_to" else ""
     goto_track = curr_state.tracks.get(goto_ref) if goto_ref else None
-    is_objective_goto = act_type == "go_to" and bool(goto_ref) and not (
+    is_objective_goto = act_type == "go_to" and bool(goto_ref) and goto_ref not in (supplies or ()) and not (
         goto_track is not None and goto_track.hostile and not goto_track.dead
     )
     moved_3d = (

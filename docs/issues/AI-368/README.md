@@ -1,6 +1,8 @@
 # AI-368: she should follow a known good path, not test the ground
 
-**Status: OPEN. Plan written, nothing built yet.**
+**Status: OPEN. What the feature will do is written up in [Navigation](../../AI_PLAY_NAVIGATION.md), which replaces the plan
+below. Step 1 of 5 is built (2026-12-24): one request is one trip. Four full Kvatch runs in a row passed on it, with about
+100 decisions instead of 142 and 156, and 2 to 8 moves by hand instead of 26 and 28.**
 
 The user, watching `shara_kv_01`: "i don't know why she needs to test if a slope is approachable or not, shouldn't that
 be clear? Is it possible to provide a navigation path to the character? One that is always possible and the shortest

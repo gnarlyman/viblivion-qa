@@ -6,10 +6,16 @@ DeepSeek bribed him to 65 and 69 but kept asking "Investigation", then chose "Ye
 of the crime." without evidence. Those responses run ModDisposition player -10/-20/-30 (one also
 sets the quest's mistake stage), and his disposition fell back to 59. Read both facts so dialogue
 and persuasion screens can say which topic opens at what disposition, and which choice costs it.
+
+AI-379: the game lights up a topic with something new behind it. Quill-Weave confesses under "I saw you
+outside Arvena's house.", but the quest only moves with her "Mountain Lions". onward_try left it unasked in
+five talks and went back and forth between her and Arvena for 90 decisions. `moves` has the topics whose
+response to one person applies at a stage of a quest and sets a later one.
 """
 
 from __future__ import annotations
 
+import operator
 import re
 import struct
 from dataclasses import dataclass, field
@@ -18,12 +24,15 @@ from pathlib import Path
 
 from vibqa.play import esm_names as E
 
+_GET_STAGE = 58
 _GET_IS_ID = 72
 _GET_DISPOSITION = 76
+_COMPARE = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
 _DELETED = 0x20
 _TOPIC_CHILDREN = 7
 _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re.I)
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
+_SETS = re.compile(r"\bsetstage\s+(\w+)[\s,]+(\d+)", re.I)
 
 
 @dataclass(frozen=True)
@@ -32,9 +41,21 @@ class Gates:
     opens: dict[str, dict[str, int]] = field(default_factory=dict)
     # {(speaker casefolded or "", topic casefolded): (largest disposition loss, also sets a stage)}
     costs: dict[tuple[str, str], tuple[int, bool]] = field(default_factory=dict)
+    # {(speaker, topic), both casefolded: ((quest, ((comparison, stage), ...), the stage it sets), ...)}
+    moves: dict[tuple[str, str], tuple[tuple[int, tuple[tuple[int, float], ...], int], ...]] = field(
+        default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.opens or self.costs)
+        return bool(self.opens or self.costs or self.moves)
+
+    def moves_on(self, speaker: str, topic: str, stages: dict[int, int]) -> int | None:
+        """The quest this person's answer moves on, with the quests at these stages."""
+        key = speaker.casefold(), " ".join(topic.casefold().split())
+        for quest, needs, then in self.moves.get(key, ()):
+            at = stages.get(quest)
+            if at is not None and then > at and all(_COMPARE[op](at, value) for op, value in needs):
+                return quest
+        return None
 
     def cost(self, speaker: str, topic: str) -> tuple[int, bool] | None:
         # Responses for any speaker apply to this one as well: take the worst of both.
@@ -59,6 +80,8 @@ def catalog(esm_path: Path) -> Gates:
     topics: dict[int, str] = {}
     gates: dict[tuple[int, int], int] = {}
     losses: dict[tuple[int | None, int], tuple[int, bool]] = {}
+    quests: dict[str, int] = {}
+    steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
 
     def walk(off: int, end: int, topic: int | None = None) -> None:
         while off + E._REC.size <= end:
@@ -67,7 +90,7 @@ def catalog(esm_path: Path) -> Gates:
                 start, stop = off + E._GRP.size, off + size
                 if not start <= stop <= end:
                     raise ValueError("Invalid ESM group size")
-                if group == 0 and label in (b"DIAL", b"NPC_"):
+                if group == 0 and label in (b"DIAL", b"NPC_", b"QUST"):
                     walk(start, stop)
                 elif group == _TOPIC_CHILDREN:
                     walk(start, stop, struct.unpack("<I", label)[0])
@@ -78,9 +101,13 @@ def catalog(esm_path: Path) -> Gates:
             off = body + size
             if off > end:
                 raise ValueError("Invalid ESM record size")
-            if flags & _DELETED or kind not in (b"NPC_", b"DIAL", b"INFO"):
+            if flags & _DELETED or kind not in (b"NPC_", b"DIAL", b"INFO", b"QUST"):
                 continue
             fields = list(E._subrecords(E._record_data(buf, body, size, flags)))
+            if kind == b"QUST":
+                if name := next((E._zstr(v) for t, v in fields if t == b"EDID"), ""):
+                    quests[name.casefold()] = form
+                continue
             if kind in (b"NPC_", b"DIAL"):
                 full = next((E._zstr(v) for t, v in fields if t == b"FULL"), "")
                 if full:
@@ -90,6 +117,7 @@ def catalog(esm_path: Path) -> Gates:
                 continue
             speaker = needs = None
             plain = True
+            at: dict[int, list[tuple[int, float]]] = {}
             for tag, value in fields:
                 if tag not in (b"CTDA", b"CTDT") or len(value) < 20:
                     continue
@@ -102,6 +130,8 @@ def catalog(esm_path: Path) -> Gates:
                     speaker = param
                 elif function == _GET_DISPOSITION and op in (2, 3) and 0 <= limit <= 100:
                     needs = int(limit) + (1 if op == 2 else 0)
+                elif function == _GET_STAGE and op < len(_COMPARE) and not flag & 4:  # 4: against a global
+                    at.setdefault(param, []).append((op, limit))
             if plain and speaker is not None and needs is not None:
                 gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
             script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
@@ -110,6 +140,8 @@ def catalog(esm_path: Path) -> Gates:
                 key = (speaker if plain else None, topic)
                 old = losses.get(key, (0, False))
                 losses[key] = (max(old[0], loss), old[1] or bool(_SET_STAGE.search(script)))
+            elif plain and speaker is not None and at and (sets := _SETS.findall(script)):
+                steps.append((speaker, topic, at, sets))
 
     walk(E._REC.size + header_size, len(buf))
     owners: dict[str, set[int]] = {}
@@ -135,7 +167,15 @@ def catalog(esm_path: Path) -> Gates:
         for key in {(who, title.casefold()), ("", title.casefold())}:
             old = costs.get(key, (0, False))
             costs[key] = (max(old[0], loss), old[1] or stage)
-    return Gates(opens, costs)
+    moves: dict[tuple[str, str], list] = {}
+    for speaker, topic, at, sets in steps:
+        who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
+        if not who or not title or title in ("greeting", "hello", "goodbye"):
+            continue
+        for name, stage in sets:
+            if needs := at.get(quest := quests.get(name.casefold())):
+                moves.setdefault((who, title), []).append((quest, tuple(needs), int(stage)))
+    return Gates(opens, costs, {k: tuple(v) for k, v in moves.items()})
 
 
 _WHEEL_WORDS = {"bribe", "rotate", "done", "admire", "boast", "coerce", "joke", "disposition maxed"}

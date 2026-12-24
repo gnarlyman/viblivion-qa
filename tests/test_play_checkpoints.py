@@ -369,9 +369,42 @@ def test_unwatched_journal_progress_respects_dialogue_and_quiet_save(tmp_path, m
     assert sess._maybe_checkpoint() is None and len(commits) == 2
 
 
-def test_pending_journal_explains_when_live_quest_tabs_can_help(tmp_path):
-    from vibqa.play import quest_log
+def test_the_journal_is_read_once_after_a_quest_has_moved(tmp_path, monkeypatch):
+    """shara_after_017: she asked Maelona, and the next decision went into the journal."""
+    from types import SimpleNamespace
 
+    from vibqa.play import quest_log, world_map
+
+    read = []
+    monkeypatch.setattr(world_map, "read_quests", lambda session: read.append(1) or {
+        "entries": {"another job": "New directions."}})
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = sess._entered_world = True
+    sess.driver = SimpleNamespace(name="codex-cli")
+    sess.quest_catalog = {1: quest_log.Quest("Another job", ((10, "Old directions."),))}
+    sess.saved_journal = quest_log.SavedJournal(((1, 10, 0),), 1)
+    news, foe = dict(hud_since=["Quest updated: Another job"]), dict(ref="0x100", hostile=1, dead=0, hp=5)
+    sess.cur = _obs([], pos=[100, 0, 0])
+    sess._read_moved_quests()
+    sess.quest_updates.observe(news)
+    sess.cur = {**_obs([], pos=[100, 0, 0]), "nearby": [dict(foe, ft=35, pos=[300, 0, 0])]}
+    sess._read_moved_quests()
+    sess.cur = {**_obs([], pos=[100, 0, 0]), "mode": 2}
+    sess._read_moved_quests()
+    assert not read  # nothing has moved, then an enemy is near, then she is still in a talk
+    sess.cur = _obs([], pos=[100, 0, 0])
+    sess._read_moved_quests()
+    sess._read_moved_quests()
+    assert len(read) == 1 and quest_log.standing(
+        sess.quest_catalog, sess.saved_journal, sess.quest_updates.newest, sess.quest_updates) == {
+            "name": "Another job", "entry": "New directions."}
+
+
+def test_pending_journal_reads_the_live_page_and_says_what_to_do_when_it_cannot(tmp_path, monkeypatch):
+    from vibqa.play import quest_log, world_map
+
+    page = {"outcome": "map_unavailable", "steps": 2, "frames": 9, "entries": {}}
+    monkeypatch.setattr(world_map, "read_quests", lambda session: page)
     sess = _sess(_cfg(tmp_path))
     sess.new_game = True
     sess.cur = _obs([], pos=[100, 0, 0])
@@ -387,10 +420,15 @@ def test_pending_journal_explains_when_live_quest_tabs_can_help(tmp_path):
         result = consult()
         assert result["outcome"] == "pending_checkpoint" and not result["quests"]
         assert "500" in result["warning"] and "Active quest tab" in result["warning"]
-        assert result["frames"] == 0 and result["steps"] == 0
+        assert result["frames"] == 9 and result["steps"] == 2  # it tried
     sess.cur["nearby"].append(dict(ref="0x00000100", hostile=1, dead=0, pos=[600, 0, 0]))
     assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
     assert "500" not in consult()["warning"]
+    page.update(outcome="read", entries={"another job": "New directions."})
+    result = consult()
+    assert result["quests"] == [{"title": "Another job", "entry": "New directions."}]
+    assert "warning" not in result and result["frames"] == 9
+    assert consult()["frames"] == 0  # once is enough
     sess.quest_updates.saved()
     assert consult()["quests"][0]["entry"] == "Old directions."
     assert "warning" not in consult()

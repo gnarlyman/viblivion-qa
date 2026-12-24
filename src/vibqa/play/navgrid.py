@@ -39,9 +39,11 @@ START_LINKS = 6  # nearest nodes the start joins
 START_RADIUS = 900.0
 LAND_ANCHOR = 300.0  # Long land routes should reach a node near their destination.
 INDOOR_ANCHOR = 120.0  # One waypoint's arrival radius. Longer jumps can cross partitions.
+INDOOR_STRAIGHT = 600.0  # a straight leg indoors is this long at most where the grid has a way
 EXTRA_EXPANSIONS = 6000  # Bound the search past the cheapest off-grid shortcut.
 START_FREE = 200.0  # start legs up to this long cost their length; longer ones (not the nearest) cost double
 AVOID_RADIUS = 60.0  # nodes this close to a point the walker could not reach are skipped on a replan
+OTHER_SIDE = math.radians(45.0)  # a link this far aside comes to a node from another side
 LINK_SNAP = 48.0  # a PGRI foreign point matches the nearest node within this distance
 # Interior floors (WawnetInnTavern: cellar ~800, main floor ~914, entry ~978, upstairs ~1100). A start leg
 # joins nodes within START_Z_TOL of the player's feet; the goal leg leaves from nodes at most GOAL_Z_BELOW
@@ -368,6 +370,26 @@ class NavGrid:
                     queue.append(j)
         return bool(left)
 
+    def other_side(self, here: list[float], point: list[float], avoid=None) -> list[list[float]]:
+        """The way to the node at `point` by another of its links. The open door upstairs in Arvena Thelas'
+        house stands across the link from the west: shara_after_014 pushed at it until the ladder ran out,
+        and the link from the south passes it. Empty without one that comes from another side."""
+        near = self.near(point[0], point[1], AVOID_RADIUS)
+        if not near:
+            return []
+        node = near[0][1]
+        at = self.pts[node]
+
+        def aside(j: int) -> float:
+            a, b = (math.atan2(p[1] - at[1], p[0] - at[0]) for p in (here, self.pts[j]))
+            return abs(math.remainder(a - b, math.tau))
+
+        links = [j for j in self.adj[node] if aside(j) >= OTHER_SIDE]
+        for j in sorted(links, key=lambda j: math.dist(self.pts[j], here[:3])):
+            if way := self.anchored_route(here, list(self.pts[j]), avoid=[*(avoid or []), list(point)]):
+                return way
+        return []
+
     TAIL_MAX = 900.0  # how far past the pathgrid's end a goal may lie for a tail route
 
     def tail_route(
@@ -399,15 +421,30 @@ class NavGrid:
         gz = float(goal[2]) if len(goal) > 2 else 0.0
         sz = float(start[2]) if len(start) > 2 else 0.0
 
+        above = GOAL_Z_ABOVE
+        if zt is not None and not any(
+            -above <= gz - self.pts[i][2] <= GOAL_Z_BELOW for _, i in self.near(gx, gy, INDOOR_ANCHOR)
+        ):
+            above = GOAL_Z_BELOW  # Undertow Cavern puts those who come in 77 under its nearest node
+
         def goal_level(z: float) -> bool:  # a floor at z can step off the graph to the goal
-            return (zt is None and not anchored) or -GOAL_Z_ABOVE <= gz - z <= GOAL_Z_BELOW
+            return (zt is None and not anchored) or -above <= gz - z <= GOAL_Z_BELOW
 
         def h(i: int) -> float:
             p = self.pts[i]
             return math.hypot(p[0] - gx, p[1] - gy)
 
+        def climb(z: float, d: float) -> float:
+            """The rise or fall of the last leg off the graph, when it is steeper than can be walked. Outdoors
+            a node may lie straight above the goal: Fort Wariel's roof is 37 from its door, the ground 167."""
+            rise = abs(z - gz)
+            steep = zt is None and not anchored and len(goal) > 2 and rise > max(START_Z_TOL, d)
+            return rise if steep else 0.0
+
         straight = math.hypot(start[0] - gx, start[1] - gy)
-        best_cost = off_factor * straight if not anchored and goal_level(sz) else math.inf
+        best_cost = (
+            off_factor * (straight + climb(sz, straight)) if not anchored and goal_level(sz) else math.inf
+        )
         best_node = -1
         dist: dict[int, float] = {}
         prev: dict[int, int] = {}
@@ -429,9 +466,16 @@ class NavGrid:
         # In a walled exterior even a very expensive straight leg can undercut the
         # only path around the wall. Keep the usual partial route as a fallback
         # for islands, disconnected grids, and searches that exhaust their budget.
+        # Indoors that leg goes through rock (AI-381: 2,465 units in Undertow Cavern, though the grid had
+        # a way of 6,252). It is for grids without a way.
         prefer_connected = (
-            not anchored and zt is None and off_factor > OFF_GRID_FACTOR and straight > START_RADIUS
-            and links and links[0][0] <= LAND_ANCHOR and self.near(gx, gy, LAND_ANCHOR)
+            not anchored and off_factor > OFF_GRID_FACTOR
+            and straight > (START_RADIUS if zt is None else INDOOR_STRAIGHT)
+            and links and links[0][0] <= LAND_ANCHOR
+            and any(
+                goal_level(self.pts[i][2]) and not climb(self.pts[i][2], d)
+                for d, i in self.near(gx, gy, LAND_ANCHOR)
+            )
         )
         connected_cost, connected_node = math.inf, -1
         # On a switchback a step overhead can be closer in XY than the landing.
@@ -466,10 +510,10 @@ class NavGrid:
                 max_expand = min(max_expand, expanded + EXTRA_EXPANSIONS)
             expanded += 1
             pi = self.pts[i]
-            leave = g + off_factor * h(i)
+            leave = g + off_factor * (h(i) + climb(pi[2], h(i)))
             if leave < best_cost and goal_level(pi[2]) and (not anchored or h(i) <= anchor_radius):
                 best_cost, best_node = leave, i
-            if prefer_connected and h(i) <= LAND_ANCHOR and leave < connected_cost:
+            if prefer_connected and h(i) <= LAND_ANCHOR and leave < connected_cost and goal_level(pi[2]):
                 connected_cost, connected_node = leave, i
             for j in self.adj[i]:
                 if j in banned:

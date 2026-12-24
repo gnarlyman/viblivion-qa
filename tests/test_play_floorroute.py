@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from vibqa.play import floorroute
+import pytest
+
+from vibqa.play import floorroute, vision
+from vibqa.play import world as atlas
 
 
 class _Grid:
@@ -77,3 +80,66 @@ def test_pending_follows_progress_and_clears_on_arrival():
     upper = {"cell_id": "00000010", "pos": [0, 0, 1000]}
     assert floorroute.pending(session, upper) is None
     assert session._floor_route is None
+
+
+def _sewer():
+    """The Elven Garden Sewers: two parts with a wall between them, and the public exit on the other one."""
+    def door(ref, cell, link, x, y=0.0):
+        return atlas._Record(ref, cell, "DOOR", "Door", (x, y, 0.0), link, (x, y, 0.0, 0.0))
+
+    def paths(edges, *xs):
+        return _Grid([(x, 0.0, 0.0) for x in xs], edges)
+
+    cells = {1: atlas._Cell("Garden Sewers", None, None), 2: atlas._Cell("Waterworks", None, None),
+             3: atlas._Cell("Ules' Basement", None, None), 4: atlas._Cell("Garden District", 0x3C, (0, 0)),
+             5: atlas._Cell("Market District", 0x3D, (0, 0))}
+    doors = [door(10, 1, 11, 2000.0), door(11, 2, 10, 0.0),  # south part and Waterworks
+             door(12, 2, 13, 1000.0), door(13, 1, 12, 0.0),  # Waterworks and north part
+             door(14, 1, 15, -900.0), door(15, 4, 14, 0.0),  # north part and the street
+             door(20, 1, 21, 1100.0), door(21, 3, 20, 0.0),  # south part and somebody's basement
+             door(22, 3, 23, 100.0), door(23, 4, 22, 500.0),
+             door(30, 1, 31, 1500.0, 900.0), door(31, 5, 30, 0.0)]  # behind a wall, far from any path
+    world = atlas.World(cells, {0x3C: "Garden", 0x3D: "Market"}, doors, owners={"00000003": [7, 0]})
+    garden = paths([(0, 1), (2, 3)], -900.0, 0.0, 1000.0, 2000.0)
+    return _Nav({1: garden, 2: paths([(0, 1)], 0.0, 1000.0), 3: paths([(0, 1)], 0.0, 100.0)}), world
+
+
+HERE = [1000.0, 0.0, 0.0]
+
+
+def _refs(ways):
+    return [[int(s["ref"], 16) for s in steps] for _, steps, _ in ways]
+
+
+def test_the_ways_out_keep_to_the_part_she_stands_on_and_out_of_private_rooms():
+    nav, world = _sewer()
+    ways = floorroute.ways_out(nav, world, 1, HERE)
+    assert _refs(ways) == [[10, 12, 14], [20, 22]]  # and none through the door behind the wall
+    assert ways[0][2].ref == 14
+    assert _refs(floorroute.ways_out(nav, world, 1, HERE, {"0000000A"})) == [[20, 22]]
+    assert floorroute.ways_out(nav, world, 1, [9000.0, 0.0, 0.0]) == []  # off every path: no answer
+
+
+@pytest.mark.parametrize("query,chain", [("street sign", ["0000000A", "0000000C", "0000000E"]),
+                                         ("exits", ["0000000A", "0000000C"])])
+def test_a_survey_leads_round_through_the_other_doors(monkeypatch, query, chain):
+    """shara_after_012 walked into the wall before the exit three times."""
+    nav, world = _sewer()
+    world._by_name["street sign"].append(atlas._Record(99, 4, "ACTI", "Street Sign", (50.0, 0.0, 0.0)))
+    s = SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "", cur={
+        "cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1, "mode": 1, "nearby": []})
+    row = next(h for h in vision.survey(s, query) if h["ref"] in ("00000063", "0000000E"))
+    assert row["door_chain"] == chain and row["getting_there"]["ref"] == "0000000A"
+    first = vision.survey(s, "exits")[0]
+    assert first["ref"] == "0000000A" and "outside" in first["note"]  # 20 leads to private rooms
+    s.stuck_targets = {"0000000A": 2}  # two walks there failed
+    assert vision.no_go(s, s.cur) == {"0000000A"}
+
+
+def test_the_doors_ahead_are_forgotten_outside():
+    nav, world = _sewer()
+    s = SimpleNamespace(nav=nav, world=world, _floor_route={
+        "steps": [{"ref": "0000000A", "leads_to": "Waterworks"}], "at": 0, "goal": (4, None)})
+    assert floorroute.pending(s, {"cell_id": "0x1", "pos": HERE, "cflags": 1})
+    assert floorroute.pending(s, {"cell_id": "0x4", "pos": HERE, "cflags": 0}) is None
+    assert s._floor_route is None
