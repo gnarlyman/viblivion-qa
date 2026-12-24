@@ -2304,7 +2304,7 @@ class PlaySession:
         """
         view = V3.menu_of(self.cur or {}, width=self.opt.width, height=self.opt.height, clean=True) or {}
         label = next((o.get("label") for o in view.get("options") or [] if o.get("i") == option), None)
-        result = skills.menu_select(self, option)
+        result = skills.select_row(self, option)
         if label == "Feed" and result.get("outcome") == "clicked":
             obs = self.step(
                 P.TurnFile(seq=self.seq, frames=self.FEED_SETTLE_FRAMES, stop_on_target=False, lines=[]),

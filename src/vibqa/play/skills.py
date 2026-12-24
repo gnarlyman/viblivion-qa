@@ -3670,6 +3670,35 @@ def _set_slider(session: Any, goal: int, *, quantity: bool) -> dict[str, Any]:
 PAST_END = 6.0  # pixels beyond the track, held: the thumb stops at the end by itself
 
 
+ROW_TRIES = 3
+
+
+def select_row(session: Any, option: int) -> dict[str, Any]:
+    """`menu_select`, and once more on the same row when the list only moved under it. onward_try_002 asked
+    five times out of twelve for a row that had shifted, and nothing had been clicked."""
+    def options() -> list[dict[str, Any]]:
+        from vibqa.play import v3 as V3
+
+        menu = V3.menu_of(session.cur or {}, width=session.opt.width, height=session.opt.height, clean=True)
+        return (menu or {}).get("options") or []
+
+    def same(row: dict[str, Any]) -> tuple:
+        stats = row.get("stats") or {}
+        return (row.get("label"), *(stats.get(k) for k in ("value", "weight", "count", "condition")))
+
+    wanted = next((same(o) for o in options() if o.get("i") == option and o.get("stats")), None)
+    steps = frames = 0
+    for _ in range(ROW_TRIES):
+        out = menu_select(session, option)
+        steps, frames = steps + out["steps"], frames + out["frames"]
+        found = [o["i"] for o in options() if same(o) == wanted] if (
+            wanted and out["outcome"] in ("recheck_list", "outside_list")) else []
+        if len(found) != 1:
+            break
+        option = found[0]
+    return {**out, "steps": steps, "frames": frames}
+
+
 def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, Any]:
     """Move the menu cursor onto option `option` of the current menu and click it. The cursor moves one
     screen pixel per mouse count (InterfaceManager::UpdateCursor at heights up to 1080). Re-reads the cursor

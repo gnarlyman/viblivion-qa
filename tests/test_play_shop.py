@@ -148,6 +148,33 @@ def test_waiting_at_a_locked_shop_at_night_is_waiting_for_it_to_open(monkeypatch
     assert s._wait_or_mend().get("until") == waited
 
 
+def _list_that_moves(monkeypatch, *pages):
+    """Each click that fails shows the next page of (label, value) rows."""
+    pages, asked = list(pages), []
+    s = SimpleNamespace(cur={}, opt=SimpleNamespace(width=640, height=480))
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **k: {"options": [
+        dict(i=i, label=label, stats={"value": value}) for i, (label, value) in enumerate(pages[0])]})
+
+    def menu_select(session, option):
+        asked.append(option)
+        if len(pages) == 1:
+            return dict(outcome="clicked", steps=1, frames=9)
+        pages.pop(0)
+        return dict(outcome="recheck_list", steps=1, frames=9)
+
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    return s, asked
+
+
+def test_a_row_that_moved_is_picked_where_it_is_now(monkeypatch):
+    s, asked = _list_that_moves(monkeypatch, [("Club", 2), ("Boots", 3)], [("Boots", 3), ("Torch", 0)])
+    assert skills.select_row(s, 1) == dict(outcome="clicked", steps=2, frames=18) and asked == [1, 0]
+    # Two of them, or none: which one she meant is hers to say.
+    for page in ([("Boots", 3), ("Boots", 3)], [("Boots", 9)]):
+        s, asked = _list_that_moves(monkeypatch, [("Club", 2), ("Boots", 3)], page)
+        assert skills.select_row(s, 1)["outcome"] == "recheck_list" and asked == [1]
+
+
 def test_three_hammers_are_bought_for_the_field_where_they_are_sold():
     s = _session()
     s.cur["possessions"]["items"] = [dict(id="0000000F", count=393)]
