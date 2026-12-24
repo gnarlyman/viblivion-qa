@@ -28,6 +28,7 @@ WEAK = 0.5  # of her health or magicka: resting first is her choice
 THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
+MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
 
@@ -77,6 +78,8 @@ def decide(session: Any, seen: dict[str, Any], note: str) -> tuple[dict[str, Any
 def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if notice := _notice(seen):
         session._onward_told.setdefault("just_read", []).append(notice)
+        if session._onward:
+            session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     plan = session._onward
     if not plan:
@@ -93,7 +96,8 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
 def _notice(seen: dict[str, Any]) -> str | None:
     menu = seen.get("menu") or {}
     rows = menu.get("options") or ()
-    if menu.get("kind") not in NOTICES or len(rows) != 1 or not menu.get("text"):
+    if menu.get("kind") not in NOTICES or not rows or not menu.get("text") or any(
+            str(r.get("label")).strip().casefold() != MARKER for r in rows[1:]):
         return None
     text = menu["text"] if isinstance(menu["text"], str) else menu["text"][0]
     return text if str(rows[0].get("label")).strip().casefold() in OK else None
@@ -108,6 +112,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
     cell, last = obs.get("cell_id"), (seen.get("last") or {}).get("result") or {}
+    if plan.pop("read", False) and plan["next"] == "walk" and plan["to"]:
+        return _look(plan)  # a notice stopped her on the way
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
         plan["cells"].append(cell)
         return _look(plan)
@@ -134,7 +140,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None  # she asked for a place and is in it
         plan["cells"].append(cell)
         return _look(plan)
-    i = _found(session.survey, plan["to"])
+    i = _found(session.survey, plan["to"], cell)
     if i is None:
         return None
     hit = session.survey[i]
@@ -159,22 +165,27 @@ def _look(plan: dict[str, Any]) -> dict[str, Any]:
     return {"action": {"type": "survey", "query": query}, "why": f"looking for {query} from here"}
 
 
-def _found(hits: list[dict[str, Any]], to: dict[str, Any]) -> int | None:
+def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> int | None:
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
     of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one."""
     if "name" in to:
-        fits = [i for i, hit in enumerate(hits) if _same(hit, to)][:1]
+        fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
         want = to["query"].casefold().removeprefix("path to ").strip()
         fits = [i for i, hit in enumerate(hits)
                 if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold()]
+        # "Jauffre" is the person, not Jauffre's Chest.
+        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits
         first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
         if len(first) == 1 and None not in first:
             fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]
     return fits[0] if len(fits) == 1 and hits[fits[0]].get("can_approach") else None
 
 
-def _same(hit: dict[str, Any], to: dict[str, Any]) -> bool:
+def _same(hit: dict[str, Any], to: dict[str, Any], here: Any) -> bool:
     if to["ref"] and hit.get("ref"):
         return hit["ref"] == to["ref"]
-    return (hit.get("name"), hit.get("cell")) == (to["name"], to["cell"])
+    # From afar a person is a place in a room. In that room they have a ref, and no cell of their own.
+    return hit.get("name") == to["name"] and (
+        hit.get("cell") == to["cell"]
+        or not hit.get("cell") and P.parse_hex_id(to["cell"]) == P.parse_hex_id(here) is not None)

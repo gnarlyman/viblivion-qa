@@ -98,6 +98,31 @@ def test_she_chooses_when_the_name_does_not_settle_it(hits):
     assert onward.decide(s, seen("searched"), "") is None
 
 
+def test_the_person_comes_before_what_bears_the_name():
+    """amulet_try_002 asked for Jauffre and was led to Jauffre's Chest, behind the same door."""
+    way = {"type": "DOOR", "ref": DOOR, "name": "Oak Door"}
+    chest = {"name": "Rasheda's Chest", "type": "CONT", "cell": "3", "can_approach": True,
+             "getting_there": way}
+    assert onward._found([chest, {**chest, "name": "Rasheda", "type": "SPAWN"}], {"query": "rasheda"}) == 1
+    assert onward._found([chest], {"query": "rasheda"}) == 0
+    # In the room itself the person has a ref, which was not known from outside.
+    to = {"query": "rasheda", "name": "Rasheda", "cell": "00000003", "ref": None, "type": "SPAWN"}
+    there = {"name": "Rasheda", "type": "NPC_", "ref": SMITH, "can_approach": True}
+    assert onward._found([there], to, SHOP) == 0 and onward._found([there], to, HALL) is None
+
+
+def test_a_notice_on_the_way_does_not_end_the_way():
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    menu = {"kind": "generic", "text": ["A note", "Quest added"], "options": [
+        {"i": 0, "label": "Continue"}, {"i": 1, "label": "Make this my active quest"}]}
+    view = {"mode": "menu", "menu": menu, "last": {"result": {"outcome": "menu_opened"}}}
+    assert onward.decide(s, view, "")[0]["action"] == {"type": "menu_select", "option": 0}
+    assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    menu["options"][1]["label"] = "Leave"
+    assert onward.decide(s, view, "") is None
+
+
 def test_a_place_is_reached_once_she_is_in_it():
     door = {"ref": GATE, "type": "DOOR", "name": "Door to Guild 2nd Floor", "can_approach": True}
     room = {"name": "Guild 2nd Floor", "cell": "00000003", "type": "CELL", "can_approach": True,
