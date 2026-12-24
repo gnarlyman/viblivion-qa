@@ -29,7 +29,7 @@ STUCK = 3  # potions in a row that used nothing up
 HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 # Percent. The user: mend gear in the field only below 90. At Kvatch she stopped after each fight to polish a
 # sword from 97 (shara_kv_01).
-WORN_DOWN = 90
+WORN_DOWN = field_repair.WORN_DOWN
 CAST_FRAMES = 150  # a heal's animation; its magicka goes about 40 frames in
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
@@ -230,6 +230,11 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
 def _mend_round(session: Any, percent: int, keep: int = 0) -> dict[str, Any]:
     return field_repair.maintain(session, dict.fromkeys(field_repair._THRESHOLD, percent), limit=60,
                                  whole_round=True, keep=keep)
+
+
+def mend_worn(session: Any) -> dict[str, Any]:
+    """Mend every worn piece below WORN_DOWN, without the rest of what `repair` does."""
+    return _mend_round(session, WORN_DOWN)
 
 
 def better_carried(session: Any) -> list[str]:
@@ -944,14 +949,38 @@ def _closed_door(obs: dict[str, Any]) -> str | None:
     return None
 
 
+def open_between(session: Any, door: str) -> dict[str, Any]:
+    """Open the shut door between us and a foe. Never a locked one, nor one that is a crime to open."""
+    out = {"outcome": "refused", "steps": 0, "frames": 0}
+    if skills._target_ref(session.cur) != door:
+        aimed = skills.go_to(session, door, open_gates=False)  # it may stop early, with the foe so near
+        out.update(steps=aimed["steps"], frames=aimed["frames"])
+    now = session.cur
+    if (now.get("mode") != 1 or _closed_door(now) != door or skills.locked_target(now) == door
+            or now.get("crime_warning") is not False or skills.is_load_door(session, door)):
+        return out
+    obs = session.step(protocol.compile_action({"type": "activate"}, session.seq), "duel_open_door")
+    took = int(obs.get("frames_run") or 0)
+    return {"outcome": "opened", "steps": out["steps"] + 1, "frames": out["frames"] + took}
+
+
 def around(session: Any, strike: Any, ref: str | None = None) -> dict[str, Any]:
-    """Fight on after a step to the side while something stands between the two, first left, then right."""
+    """Fight on after clearing what stands between the two: open a shut door, or step to the side of anything
+    else, first left, then right."""
     out = strike()
     steps = frames = 0
-    for side in ("left", "right", "right", "left"):
-        if out.get("outcome") != "blocked_view" or session.cur.get("mode") != 1:
+    sides, opened = iter(("left", "right", "right", "left")), set()
+    while session.cur.get("mode") == 1:
+        side = None
+        if out.get("outcome") == "door_shut" and out["blocked_by"] not in opened:
+            opened.add(out["blocked_by"])
+            done = open_between(session, out["blocked_by"])
+            steps, frames = steps + done["steps"], frames + done["frames"]
+            if done["outcome"] != "opened":
+                break
+        elif out.get("outcome") != "blocked_view" or (side := next(sides, None)) is None:
             break
-        for way, ms in ((side, 900), ("forward", 400)):
+        for way, ms in ((side, 900), ("forward", 400)) if side else ():
             obs = session.step(protocol.compile_action(
                 {"type": "move", "dir": way, "ms": ms, "stop_on_target": False}, session.seq), "duel_around")
             steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
@@ -959,6 +988,10 @@ def around(session: Any, strike: Any, ref: str | None = None) -> dict[str, Any]:
                 break  # in sight again: no blind step toward it, another may have come (Codex)
         again = strike()
         out = {**again, **{k: (out.get(k) or 0) + (again.get(k) or 0) for k in ("steps", "frames", "swings")}}
+    if out.get("outcome") == "door_shut":
+        out = {**out, "outcome": "closed_door", "hint": (
+            "A shut door stands between you and this enemy, and it was not opened: it is locked, not yours "
+            "to open, or out of reach. Unlock it, go around, or leave the enemy there.")}
     if out.get("outcome") == "blocked_view":
         out = {**out, "outcome": "stuck", "hint": "Something stands between you and this enemy, and stepping "
                                                   "aside did not help. Go around it or leave. Behind a door "

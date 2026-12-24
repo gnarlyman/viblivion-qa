@@ -1685,6 +1685,32 @@ def gate_seen(session: Any, ref: str | None) -> str | None:
     return {1: "open", 2: "open", 3: "shut", 4: "shut"}.get(row.get("open_state"))
 
 
+DOOR_HALF_WIDTH = 0.7  # of the drawn radius, which also spans the height
+
+
+def shut_door_between(
+    session: Any, obs: dict[str, Any], goal: list[float], reach: float = GATE_REACH,
+) -> str | None:
+    """The shut swing door that stands across the straight line to `goal`, within `reach` of us, or None.
+
+    From where the door is drawn: its reference sits on the hinge or above the frame, 200 units off."""
+    pos, found = obs.get("pos"), []
+    if not pos or not goal:
+        return None
+    dx, dy = goal[0] - pos[0], goal[1] - pos[1]
+    length = math.hypot(dx, dy)
+    for row in obs.get("nearby") or ():
+        mid, rad, ref = row.get("mid"), row.get("rad"), P.fmt_id(P.parse_hex_id(row.get("ref")))
+        if (row.get("ft") != 24 or row.get("open_state") != 3 or not mid or not rad or not ref or length < 1.0
+                or is_load_door(session, ref)):
+            continue
+        ox, oy = mid[0] - pos[0], mid[1] - pos[1]
+        along, off = (ox * dx + oy * dy) / length, abs(ox * dy - oy * dx) / length
+        if 0.0 < along < min(length, reach) and off <= DOOR_HALF_WIDTH * rad and abs(mid[2] - pos[2]) <= rad:
+            found.append((along, ref))
+    return min(found)[1] if found else None
+
+
 def swing_note(session: Any, ref: str | None) -> str | None:
     """What the player knows about a swing door this session, or None when it never touched it."""
     if ref and (getattr(session, "gate_blocked_open", None) or {}).get(ref):

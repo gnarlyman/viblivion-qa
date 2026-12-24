@@ -449,7 +449,7 @@ def play_ini_overrides(
         ("General", "bHarnessAlwaysActive", "1"),
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
-        ("Display", "iRHIWorkerThreads", "0"),
+        ("Display", "iRHIWorkerThreads", "1"),  # the game's default
         ("Display", "iMaxFPS", "0"),
         ("Audio", "bMusicEnabled", "0"),
     ]
@@ -1444,6 +1444,9 @@ class PlaySession:
             width=self.opt.width,
             height=self.opt.height,
             engine="viblivion",
+            # AI play is there to find the game's bugs, so it runs the threads a player's game runs. Scenario
+            # runs keep background loading and pathing off, to be repeatable.
+            threads=True,
             extra_overrides=self._ini_overrides(),
         )
         create_junction(sb / "Data", self.cfg.game_dir / "Data")

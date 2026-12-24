@@ -97,7 +97,7 @@ Everything is enabled only when `VIBQA_TURN_DIR` is set. With it unset, none of 
 | `VIBQA_TURN_OWNER_PID` | Session process ID. The game quits if it dies. |
 | `VIBQA_TURN_HOLD_TIMEOUT_S` | Longest wait for an action. Default 900. |
 
-Turn mode requires `VIBQA_DRAIN=1`, a resolved `harness_tick` range, `im` and `pPlayer` RVAs, and effective `iRHIWorkerThreads=0`. If any is missing, log the reason, write `gate_error.json` to the mailbox and push `SDL_QUIT`.
+Turn mode requires `VIBQA_DRAIN=1`, a resolved `harness_tick` range, `im` and `pPlayer` RVAs. (`iRHIWorkerThreads=0` was needed too until [AI-373](issues/AI-373/README.md).) If any is missing, log the reason, write `gate_error.json` to the mailbox and push `SDL_QUIT`.
 
 ### 5.2 Gate location and turn cycle
 
@@ -197,7 +197,7 @@ Use unchanged: `write_instance_ini`, `create_junction`, `safe_remove_sandbox`, `
 
 1. **Preflight.** Resolve the build. Run the symbol check. Refuse to start if the PDB is missing, its GUID and age differ from the EXE's CodeView record, or a required symbol is absent. Check that no sweep or batch is running (`GET /api/batches`, `GET /api/active`, `Get-Process Oblivion*`).
 2. **Sandbox.** `<artifacts_root>/sandboxes/ai_<session_id>` with a private copy of `weye.ess`, the shim as `SDL2.dll`, plugins list and Data junction.
-3. **INI.** `sHarnessLoadSave=weye`, `fHarnessLoadDelay=1.5`, `bHarnessAlwaysActive=1`, `bHarnessGodMode=0`, `fHarnessGameHour=-1`, `Display:iRHIWorkerThreads=0`, `Display:iMaxFPS=0`, `Audio:bMusicEnabled=0`, 640×480. No `fHarnessQuitAfter`, `sHarnessConsole` or `sHarnessShots`.
+3. **INI.** `sHarnessLoadSave=weye`, `fHarnessLoadDelay=1.5`, `bHarnessAlwaysActive=1`, `bHarnessGodMode=0`, `fHarnessGameHour=-1`, `Display:iRHIWorkerThreads=1` (0 until [AI-373](issues/AI-373/README.md)), `Display:iMaxFPS=0`, `Audio:bMusicEnabled=0`, 640×480. No `fHarnessQuitAfter`, `sHarnessConsole` or `sHarnessShots`.
 4. **Environment.** `VIBQA_SHIM_ENABLED=1`, `VIBQA_HEADLESS=1`, `VIBQA_SHIM_FPS=60`, `VIBQA_ANCHOR_MODE=world`, `VIBQA_DRAIN=1`, `VIBQA_PDB_RVAS`, `VIBQA_SHIM_LOG`, and the three `VIBQA_TURN_*` variables. No `VIBQA_INPUT_SCRIPT`, `VIBQA_EXIT_FRAME`, load pause or Retail clock.
 5. **First observation check.** The first observation must match the cell and position `parse_ess` reads from the seed save. If not, stop with `symbols_invalid`.
 6. **Start randomization (pre-roll).** Before the model sees anything, the session plays a seeded random walk through the same input path the model uses. No position or camera value is written.

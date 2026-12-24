@@ -22,7 +22,7 @@ def test_a_dead_player_does_not_try_an_escape_during_the_death_animation(monkeyp
 
 
 def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeypatch):
-    from vibqa.play import field_repair
+    from vibqa.play import chores
 
     obs = dict(mode=1, pos=[0, 0, 0], cell_id="A", nearby_ok=1, hp=176, nearby=[])
     obs["possessions"] = dict(max_hp=176, items_complete=True, items=[dict(id="0000000C", count=20)])
@@ -30,11 +30,13 @@ def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeyp
                         pursuit=SimpleNamespace(pending=lambda o: False))
     calls = []
 
-    def maintain(session):
-        calls.append(session.cur["hp"])
-        return dict(outcome="done", steps=8, frames=42, repairs=[])
+    outcomes = ["hammer_unavailable", "complete"]
 
-    monkeypatch.setattr(field_repair, "maintain", maintain)
+    def mend_worn(session):
+        calls.append(session.cur["hp"])
+        return dict(outcome=outcomes.pop(0), steps=8, frames=42, repairs=[])
+
+    monkeypatch.setattr(chores, "mend_worn", mend_worn)
     result = dict(outcome="killed", steps=3, frames=9)
     monkeypatch.delenv("VIBQA_DUEL_REPAIR", raising=False)
     care._check_equipment(s, result, "A")
@@ -52,8 +54,11 @@ def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeyp
     care._check_equipment(s, result, "B")
     assert not calls
     care._check_equipment(s, result, "A")
-    assert calls == [176] and s._kills_since_inspection == 0
-    assert result["steps"] == 11 and result["frames"] == 51
+    # The game refused, with an enemy about: due again after the next kill, not after five more.
+    assert calls == [176] and s._kills_since_inspection >= 5
+    care._check_equipment(s, result, "A")
+    assert calls == [176, 176] and s._kills_since_inspection == 0
+    assert result["steps"] == 19 and result["frames"] == 93
 
 
 def test_power_at_last_save_is_not_offered_again_and_does_not_hide_other_spells():

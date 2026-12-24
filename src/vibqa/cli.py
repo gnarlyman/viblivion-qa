@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
+import faulthandler
 import importlib.util
 import json
 import os
@@ -2406,6 +2408,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stderr is not None and hasattr(sys.stderr, "fileno"):
+        with contextlib.suppress(OSError, ValueError):  # captured or closed streams have no descriptor
+            faulthandler.enable()  # AI-372: a crash in native code otherwise leaves no trace
     from vibqa.play.cli import play_main
 
     parser = _parser()

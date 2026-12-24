@@ -1351,10 +1351,13 @@ def _check_equipment(session: Any, result: dict, cell: str | None) -> None:
             actor.get("los") or not actor.get("pos") or math.dist(actor["pos"], obs["pos"]) <= 2000
         ):
             return
-    from vibqa.play import field_repair
+    from vibqa.play import chores
 
-    session._kills_since_inspection = 0
-    result["maintenance"] = field_repair.maintain(session)
+    # The same rule as the repair action: every worn piece below WORN_DOWN, in one visit. This check had
+    # limits of its own (75 for the sword, 60 for armor) and stopped after one piece (shara_kv_full2).
+    result["maintenance"] = done = chores.mend_worn(session)
+    if done["outcome"] not in ("hammer_unavailable", "interrupted"):
+        session._kills_since_inspection = 0  # refused with an enemy about: ask again after the next kill
     for key in ("steps", "frames"):
         result[key] += result["maintenance"][key]
 

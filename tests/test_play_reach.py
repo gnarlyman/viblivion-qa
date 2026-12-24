@@ -64,3 +64,15 @@ def test_an_unreachable_attacker_does_not_bar_the_way_until_it_can_come():
     reach.observe(s, back)
     attackers.observe(s, back)
     assert "FF00186E" in attackers.outstanding(s)
+
+
+@pytest.mark.parametrize("state,counts", [(3, False), (2, True), (1, True), (None, False)])
+def test_a_door_that_opens_gives_every_enemy_its_time_again(state, counts):
+    """door_live_06: she opened the door between them, and it was still "no way between you"."""
+    s = SimpleNamespace()
+    door = dict(ref="0x00000D01", ft=24, pos=[0.0, 300.0, 0.0])
+    for frame, now in ((1000, 3), (1000 + reach.SETTLE, 3), (1010 + reach.SETTLE, state)):
+        obs = _obs(frame)
+        obs["nearby"].append(dict(door, open_state=now))
+        reach.observe(s, obs)
+    assert bool(skills._hostiles(obs, 1500.0)) is counts
