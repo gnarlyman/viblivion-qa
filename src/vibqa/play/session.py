@@ -43,6 +43,7 @@ from vibqa.play import (
     career,
     checkpoints,
     chores,
+    circles,
     combat_magic,
     commerce,
     contents,
@@ -590,6 +591,7 @@ class PlaySession:
         self.completed_quests: list[str] = []
         self._saved_completions = 0
         self.progress = Progress()
+        self.gains = circles.Gains()
         self.note = ""
         self._ck_event: str | None = None
         self._level_menu_pending = False
@@ -837,6 +839,8 @@ class PlaySession:
             if events := self.trail.observe(rec, self.turns):
                 rec["breadcrumb_events"] = events
             self.breadcrumb = None
+        if self.new_game:
+            self.gains.see(rec)
         self._unsaved_turns.append(rec)
         try:
             j = self._journal("turns.jsonl")
@@ -1134,6 +1138,8 @@ class PlaySession:
                 visible["maintenance"] = wear
             if self.progress.alert:
                 visible["stalled"] = self.progress.alert
+            elif circling := self.gains.told():
+                visible["stalled"] = circling
             if lead := opportunities.local_lead(self, obs, visible):
                 visible["local_training"] = lead
             elif turn == 0 and opportunities._planning(visible):
@@ -4362,7 +4368,7 @@ class PlaySession:
                 elif self._entered_world and P.at_load_menu(self.cur):
                     # Never let the driver reload in place, outside the audited save tree.
                     reached = "load_menu"
-                elif self.progress.stalled and not reached:
+                elif (self.progress.stalled or self.gains.stuck) and not reached:
                     reached = "stalled"
             if (
                 self.new_game
@@ -5131,6 +5137,8 @@ class PlaySession:
                     "dead", "load_menu", "stalled", "give_up", "max_turns", "max_active_ms", "wall_limit"
                 )
                 else None,
+                "last_gain": {"turn": self.gains.since, "what": self.gains.last,
+                              "decisions_since": self.gains.dry},
                 "walkthrough": self.guide.report() if self.guide else None,
                 "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),
                 "harness_turns": sum(1 for t in self.turns if t.get("actor") == "harness"),

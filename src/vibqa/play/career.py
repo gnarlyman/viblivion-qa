@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import checkpoints
+from vibqa.play import checkpoints, circles
 from vibqa.play import protocol as P
 
 PREPARE = "prepare_kvatch"
@@ -111,6 +111,10 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
         _enter(state, PREPARE)
         return "aside"
     start = result.get("from_node") or ""
+    gain = result.get("last_gain") or {}
+    if (gain.get("decisions_since") or 0) >= circles.TELL and type(gain.get("turn")) is int:
+        # The saves made while she went in circles only lead back into the circle (AI-378).
+        new = [n for n in new if n.get("turn", 0) <= gain["turn"]]
     places = {n["node_id"]: _cell(n.get("cell_id")) for n in new}
     # Each save is tried once. From the second loss in one place on, not from a save inside it.
     row = [*places, *([*lineage(start)] if start else [])]

@@ -146,3 +146,12 @@ def test_the_settings_belong_to_the_code_copy(tmp_path, monkeypatch):
 def test_a_part_set_aside_raises_the_bar(bar, health):
     session = type("S", (), {"opt": type("O", (), {"career": {"bar": bar}})()})()
     assert readiness.health_needed(session) == health
+
+
+def test_after_a_circle_she_goes_back_to_before_it_began():
+    s = life(career.PREPARE)
+    result = {**ended("stalled", "a_t5", "a_t9"), "last_gain": {"turn": 6, "decisions_since": 100}}
+    for node, turn in zip(result["nodes"], (5, 9), strict=True):
+        node["turn"] = turn
+    assert career.settle(s, result, lost(s)) == "retry"
+    assert s["node"] == "a_t5"
