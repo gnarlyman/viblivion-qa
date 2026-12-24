@@ -1,4 +1,4 @@
-Kvatch. Make sure Martin has agreed to come with you. Leave the chapel or refugee camp with him. Once outdoors and safe, use the World map to travel to Weynon Priory. If you arrive without Martin, allow him time to catch up before leaving the area.
+Kvatch. Make sure Martin has agreed to come with you. Leave the chapel or refugee camp with him. Once outdoors and safe, use fast_travel to Weynon Priory. If you arrive without Martin, allow him time to catch up before leaving the area.
 
 Weynon Priory. Listen to anyone warning you of the attack. Help defend the priory and keep Martin safe. Look for Jauffre at Weynon Chapel. Heal between fights if needed.
 

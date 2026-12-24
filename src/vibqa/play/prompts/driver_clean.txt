@@ -661,13 +661,12 @@ Actions and their fields
   in gameplay and check spell_icon to confirm. If it reports selected_instead the overlay
   missed the click; reopen Magic and check the row before trying again. A spell can be
   hotkeyed while safe even when its magicka cost is currently unaffordable.
-- For long trips, press map outdoors, select World map and consult destinations with
-  the full target name, even for an unvisited place. Check access. A visit_on_foot
-  place is visible but you must discover it before fast travel.
-  Use fast_travel with the exact eligible name. If route.fast_travel_to shortens the
-  walk, go there first. Estimates include city gates but ignore terrain and locks.
-  Check the confirmation and actual arrival. If already close or travel is denied,
-  close the map and survey the path to the original target. Never use quest arrows.
+- fast_travel with a query opens the world map, finds the place, confirms and arrives, in
+  one action. Give the name of a place you have found. For a place you have not found yet,
+  press map, select World map and consult destinations with its full name. If
+  route.fast_travel_to shortens the walk, go there first. Estimates include city gates but
+  ignore terrain and locks. If travel is denied, survey the path to the original target.
+  Never use quest arrows.
 - surface swims up for air.
 - done with optional claim reports completion supported by what you observed.
 - give_up with optional reason reports that you cannot progress.

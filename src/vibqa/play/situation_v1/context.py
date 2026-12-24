@@ -49,7 +49,7 @@ Core rules:
    They go through the doors on it too, and over the map to another town, until you are where you asked to
    be: ask for the last place, not for the first door. `travel {"query"}` goes to a person, a building or a
    place by name (`{"query": "Rasheda"}`). Use `survey` to choose among several, then `travel {"option"}`.
-   `fast_travel` leaves the building or cave first.
+   `fast_travel` leaves the building or cave first, opens the map itself and arrives, in one action.
    `went_on` lists what was done for that, `just_read` the notices on the way. They end early when an enemy
    comes, you are hurt, the quest moves on or the way is blocked. Then decide anew.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON

@@ -3825,28 +3825,14 @@ class PlaySession:
         return 0 if bag.get("items_complete") is True else None
 
     def _menu_kind_for(self, parsed: Any, mobs: dict[str, Any]) -> str | None:
-        """The open menu, for checking a reply. In a preparation campaign fast_travel opens the map itself."""
+        """The open menu, for checking a reply. fast_travel opens the map itself (world_map.travel)."""
         if not self.new_game:
             return None
         kind = (mobs.get("menu") or {}).get("kind")
         action = parsed.get("action") if isinstance(parsed, dict) else None
-        if (kind is None and isinstance(action, dict) and action.get("type") == "fast_travel"
-                and preparation.active(self.goal)):
+        if kind is None and isinstance(action, dict) and action.get("type") == "fast_travel":
             return "map"
         return kind
-
-    @staticmethod
-    def _map_first(parsed: Any, mobs: dict[str, Any]) -> Any:
-        """AI-312: DeepSeek v15dp (`20261219_133921_11df` t387) sent fast_travel from the game three times
-        after the AI-286 message and the session ended as driver_invalid. In plain gameplay the harness
-        opens the map for it; the model then sends fast_travel on the open map."""
-        action = parsed.get("action") if isinstance(parsed, dict) else None
-        if (
-            not isinstance(action, dict) or action.get("type") != "fast_travel"
-            or mobs.get("mode") != "game" or mobs.get("menu")
-        ):
-            return parsed
-        return {**parsed, "action": {"type": "press", "key": "map"}}
 
     def _keep_goals(self, parsed: Any) -> Any:
         """On a retry, a plan without goals keeps the current goals. AI-251 v16c and v16d: Haiku
@@ -4008,8 +3994,6 @@ class PlaySession:
                             # AI-251 v16k: bare plans on first attempts still ended a session,
                             # so a bare plan always keeps the current goals.
                             parsed = self._keep_goals(parsed)
-                            if not preparation.active(self.goal):  # world_map.travel opens it itself
-                                parsed = PlaySession._map_first(parsed, mobs)
                             if i == 0:
                                 agenda.check_planning_action(mobs, parsed)
                             belongings.check_transfer_action(mobs, parsed)
@@ -4611,9 +4595,7 @@ class PlaySession:
         if typ == "fast_travel":
             if refusal := self._kvatch_too_early(action["query"]) or self._sun_travel(action):
                 return lambda: refusal
-            if preparation.active(self.goal):
-                return lambda: world_map.travel(self, action["query"])
-            return lambda: world_map.select(self, action["query"])
+            return lambda: world_map.travel(self, action["query"])
         if typ == "set_hours":
             return lambda: skills.set_hours(self, action["hours"])
         if typ == "set_quantity":

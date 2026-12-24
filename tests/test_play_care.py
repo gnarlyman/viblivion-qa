@@ -1382,17 +1382,17 @@ def test_a_locked_exit_is_refused_while_enemies_are_close():
     refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"})
     assert refused["outcome"] == "refused"
 
-def test_fast_travel_from_the_game_opens_the_map_first():
-    # AI-312: DeepSeek v15dp sent fast_travel from the game three times and the session ended.
+def test_fast_travel_from_the_game_opens_the_map_itself_in_every_goal():
+    """AI-312: DeepSeek v15dp sent it from the game three times and the session ended. amulet_try_001 opened
+    and closed the map four times, as only a preparing goal had the whole trip in one action."""
     from vibqa.play import session as play
 
-    parsed = {"action": {"type": "fast_travel", "query": "Skingrad"}, "why": "go", "note": "n"}
-    opened = play.PlaySession._map_first(parsed, {"mode": "game", "menu": None})
-    assert opened["action"] == {"type": "press", "key": "map"} and opened["why"] == "go"
-    on_map = {"mode": "menu", "menu": {"kind": "map"}}
-    assert play.PlaySession._map_first(parsed, on_map) is parsed
-    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}, "why": "", "note": ""}
-    assert play.PlaySession._map_first(walk, {"mode": "game", "menu": None}) is walk
+    s = SimpleNamespace(new_game=True, goal={"id": "deliver_amulet"})
+    fast = {"action": {"type": "fast_travel", "query": "Skingrad"}}
+    assert play.PlaySession._menu_kind_for(s, fast, {"mode": "game", "menu": None}) == "map"
+    assert play.PlaySession._menu_kind_for(s, fast, {"menu": {"kind": "dialogue"}}) == "dialogue"
+    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}}
+    assert play.PlaySession._menu_kind_for(s, walk, {"mode": "game", "menu": None}) is None
 
 def test_live_gold_reads_the_watched_count_then_the_possessions():
     from vibqa.play import session as play
