@@ -50,7 +50,11 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `014` | Getting ready | Stopped to load fixes, 238 decisions | Broken Promises Cave and Fort Wooden Hand in part, "Fingers of the Mountain" begun, a paid repair and ten hammers. 18 skill gains |
 | `015` | Getting ready | Stopped to load fixes, 109 decisions, 26 min | Fort Strand: beat the marauder chief Bjalfi, and took Steel Gauntlets and the mace Rockshatter from him. 13 kills, 11 skill gains |
 | `016` | Getting ready | Stopped to load fixes, 88 decisions, 29 min | Level 4. 8 skill gains, 3 kills, no death |
-| `017` | Getting ready | Playing | Herbs near Kvatch by one request, the refugees' stories, the shield shop in the Imperial City, and healing practice |
+| `017` | Getting ready | Stopped to load fixes, 44 decisions, 34 min | Herbs near Kvatch by one request, the refugees' stories, the shield shop in the Imperial City, and healing practice. 7 skill gains |
+| `018` | Getting ready | Stopped to load fixes, 159 decisions, 45 min | 14 kills, 14 skill gains, +226 gold |
+| `019` | Getting ready | Stopped to load fixes, 10 decisions | |
+| `020` | Getting ready | Stopped to load fixes, 95 decisions, 26 min | "Fingers of the Mountain" finished at Cloud Top. Black Rock Caverns with its ringleader, and most of Broken Promises Cave. 14 kills, 8 skill gains, no death |
+| `021` | Getting ready | Playing | |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
@@ -86,6 +90,11 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `018` | Own life | Stopped to load fixes, 169 decisions, 22 min | Finished "The Siren's Deception" alone: Gweden Farm, the trapdoor, five kills, the reward. Then 60 decisions on her carry weight: see the end of the next table |
 | `019`, `020` | Own life | No start | My mistake in the world index. Fixed |
 | `021` | Own life | "Goal met" after 5 decisions | With 50 spare weight enough she was ready for a hard fight, and that ended the part. A life of her own has no end now (`judge.judge_ready`). She had chosen "The Battle for Castle Kvatch" by herself |
+| `022` | Own life | No start | |
+| `023`, `024`, `025` | Own life | Stopped to load fixes, 150 decisions, 40 min | "The Battle for Castle Kvatch": the passage, the gate, the courtyard and the Great Hall, where she had to leave Savlian to five enemies. 18 kills |
+| `026` | Own life | Stopped to load fixes, 85 decisions, 19 min | Killed the three Flame Atronachs one at a time, found the Count and brought Savlian his ring. Then a level in Anvil with +5 in Endurance and Willpower |
+| `027` | Own life | Stopped to load fixes, 91 decisions, 21 min | "The Desolate Mine": weapons for three guild members, eight goblins, paid. One level |
+| `028` | Own life | Playing | |
 
 ## Inefficiencies seen
 
