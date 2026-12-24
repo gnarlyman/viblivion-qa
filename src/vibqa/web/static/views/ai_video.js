@@ -1,15 +1,15 @@
 /** Live video of one AI session: H.264 over a WebSocket into a <video> element (Media Source Extensions,
  * which also work on plain-http LAN addresses, unlike WebCodecs).
  *
- * The player stays close to the newest frame, and further from it when the connection is uneven: it plays a
- * little faster when it falls behind and jumps when it is far behind. It keeps no connection while the tab is hidden, and the server stops encoding when nobody
+ * The player stays close to the newest frame: just far enough behind to play through the short stops of the game
+ * and an uneven connection. It plays a little faster or slower to stay there, and jumps when it is far behind. It keeps no connection while the tab is hidden, and the server stops encoding when nobody
  * watches. Sound is optional and comes as plain samples, scheduled a moment ahead with Web Audio: decoding it
  * inside the <video> element would make the picture wait for it. */
 
 import { showToast } from "../api.js";
 
 const TARGET_S = 0.08; // wanted distance to the newest frame, at least
-const MARGIN_S = 0.04; // and this much more than the frames arrive late
+const MARGIN_S = 0.02; // and this much more than the longest wait for a frame
 const MOST_S = 0.4;
 const JUMP_S = 0.6;
 const RETRY_MS = 1000;
@@ -134,7 +134,8 @@ export class LivePlayer {
     this.buffer = null;
     this.queue = [];
     this.soonest = Infinity;
-    this.late = 0;
+    this.late = this.wait = 0;
+    this.arrived = null;
     this.captured.clear();
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
   }
@@ -176,15 +177,19 @@ export class LivePlayer {
     this.pump();
   }
 
-  /** How unevenly frames arrive decides how far behind the newest one to stay. */
+  /** The longest wait for a frame lately decides how far behind the newest one to stay. */
   measure(captured) {
     const age = Date.now() - captured; // the clocks of both machines may differ: only the change counts
     this.soonest = Math.min(this.soonest + 0.05, age);
     this.late = Math.max(age - this.soonest, this.late * 0.997); // forgets half of it in 8 s
+    const now = performance.now();
+    const wait = now - (this.arrived ?? now);
+    this.arrived = now;
+    this.wait = Math.max(wait < MOST_S * 1000 ? wait : 0, this.wait * 0.997);
     if (this.speaker) this.speaker.goal = Math.min(MOST_S, Math.max(LEAD_S, this.late / 1000 + 0.02));
   }
 
-  get target() { return Math.min(MOST_S, Math.max(TARGET_S, this.late / 1000 + MARGIN_S)); }
+  get target() { return Math.min(MOST_S, Math.max(TARGET_S, this.wait / 1000 + MARGIN_S)); }
 
   open() {
     const source = new Source();
@@ -230,7 +235,7 @@ export class LivePlayer {
     const { target } = this;
     const behind = end - video.currentTime;
     if (video.currentTime < start || behind > target + JUMP_S) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
-    else video.playbackRate = behind > target + 0.2 ? 1.1 : behind > target + 0.05 ? 1.03 : 1;
+    else video.playbackRate = behind > target + 0.2 ? 1.1 : behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
     video.dataset.targetMs = Math.round(target * 1000);
     if (video.paused) video.play().catch(() => {});
     if (!buffer.updating && end - start > 20) buffer.remove(start, end - 8);

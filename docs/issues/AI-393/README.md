@@ -36,13 +36,16 @@ The first version accepted the video connection only under an IP address, `local
 answered 403, and the page stayed at "Connecting…". The check is gone, also for starting and stopping runs, and the page now says when it
 cannot connect.
 
-Over a reverse proxy pictures and sound came in clumps, up to 0.29 s late, and the player ran fast to catch up. asyncio on Windows does
-not turn Nagle's algorithm off for accepted connections, so each small write waited for the other side's delayed confirmation
-(`vibqa/net.py`). On the PC itself nothing of it showed.
+The game stops for 5 to 140 ms between two actions, up to three times a second, while the harness works out the next one. The player
+kept only 80 ms in hand: it stalled at such a stop and then ran 5 to 15 percent fast to catch up. It now stays as far behind as the
+longest recent wait and corrects by 3 percent. Each stop was also a hole in the sound. `Smoother` (`live/sound.py`) plays a few waves
+twice instead: in 45 s of a real session 85 holes became 1. Sound that comes evenly passes unchanged. It adds about 90 ms to the sound,
+which is about what the picture waits.
 
-The game stops for 5 to 100 ms between two actions, about twice a second, and each stop was a hole in the sound. `Smoother`
-(`live/sound.py`) plays a few waves twice instead. In 45 s of a real session 85 holes became 1. Sound that comes evenly passes
-unchanged. It adds about 50 ms to the sound.
+asyncio on Windows does not turn Nagle's algorithm off for accepted connections, so a small write can wait for the other side's delayed
+confirmation. `vibqa/net.py` turns it off. How much that was worth in a browser behind the reverse proxy was not measured. With it,
+pictures reach a browser there as evenly as on the PC itself: 5 ms after capture in the median, 10 ms at the 95th percentile. A Python
+client on the same route still got clumps of 0.1 to 0.25 s, so do not judge that route with one.
 
 The page now says "AI is thinking" while the game waits for the model, and "4× speed" while its clock runs fast.
 

@@ -35,9 +35,10 @@ from vibqa.net import no_delay
 from vibqa.procinfo import probe_process
 
 LINGER_S = 20.0  # keep the encoder warm after the last viewer: coming back is instant
-REPEAT_S = 0.1  # a paused game shows its last picture again at this pace, so players never run dry
+REPEAT_S = 0.06  # a paused game shows its last picture again at this pace, so players never run dry
 HELD_S = 0.8  # no new picture for this long: the game waits for the model
-PACE_S = 0.4  # over this time the speed of the game is measured
+PACE_S = 0.4  # over this much play the speed of the game is measured
+STEP_S = 0.05  # pictures further apart: the game stopped in between
 GAME_FPS = 60
 SOUND_WAIT_S = 0.02  # the game makes sound every frame
 VIEWER_BACKLOG = 45  # frames a slow viewer may fall behind before it skips to the next key frame
@@ -158,7 +159,7 @@ class Streamer:
         asked = shown = 0.0
         hearing = False
         moved = time.monotonic()
-        pace: tuple[int, int] | None = None  # QPC and frame count at the start of a measurement
+        last, played, frames = None, 0.0, 0  # for the speed: the picture before, and what was counted
 
         while src.running():
             sound = self.sound if self.listening or self.recorder else None
@@ -169,7 +170,7 @@ class Streamer:
                 if asked:
                     src.release()
                     asked, clock = 0.0, None
-                moved, pace = time.monotonic(), None
+                moved, last = time.monotonic(), None
                 self.wake.wait(0.5)
                 self.wake.clear()
                 continue
@@ -192,12 +193,12 @@ class Streamer:
                 if not src.intact(frame):
                     continue  # overwritten while copying: the next one is already there
                 seen, stamp = frame.seq, frame.qpc
-                if time.monotonic() - moved > REPEAT_S or pace is None:
-                    pace = (stamp, frame.presents)  # a pause says nothing about the speed
-                elif (span := (stamp - pace[0]) / src.qpc_freq) >= PACE_S:
-                    self.tell(held=False, speed=max(1, round((frame.presents - pace[1]) / span / GAME_FPS)))
-                    pace = (stamp, frame.presents)
-                moved = time.monotonic()
+                if last and (step := (stamp - last.qpc) / src.qpc_freq) < STEP_S:
+                    played, frames = played + step, frames + frame.presents - last.presents
+                    if played >= PACE_S:
+                        self.tell(speed=max(1, round(frames / played / GAME_FPS)))
+                        played, frames = 0.0, 0
+                last, moved = frame, time.monotonic()
                 if self.game["held"]:
                     self.tell(held=False)
             elif self.encoder is None or time.monotonic() - shown < REPEAT_S:

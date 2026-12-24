@@ -25,15 +25,15 @@ def fit(pcm: np.ndarray, count: int) -> np.ndarray:
 class Smoother:
     """Even sound out of a game that stops for a moment between two actions.
 
-    Some 40 ms of sound wait in a buffer. When it runs low, a stretch of the sound is played twice, and when
+    Some 90 ms of sound wait in a buffer. When it runs low, a stretch of the sound is played twice, and when
     it runs full one is left out: a whole number of its waves, so that pitch and tone stay. Sound that came
     evenly passes unchanged. When nothing comes for longer, the rest is played and faded out.
     """
 
     BLOCK = SOUND_RATE // 100
-    START, LOW, HIGH = 2880, 1920, 5280  # samples in the buffer
-    DELAY = 2400  # from the game to the output, about
-    BRIDGE = 2880  # the longest pause that is played over, besides what is in the buffer
+    START, LOW, HIGH = 4800, 3840, 8160  # samples in the buffer
+    DELAY = 4320  # from the game to the output, about
+    BRIDGE = 7200  # the longest pause that is played over, besides what is in the buffer
     FADE = 240
     LAGS = (120, 720)  # 2.5 to 15 ms: one wave of a deep voice
     MATCH = 480
