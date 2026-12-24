@@ -865,13 +865,28 @@ def foe_distance(obs: dict[str, Any], ref: str) -> float:
     return foe["dist"] if foe else 0.0
 
 
+ARMOR_HIT, SWAP_HITS = 1.25, 8  # points a hit gives (SKIL data), and hits to expect of one weak foe
+
+
+def armor_rank_near(session: Any) -> bool:
+    """Whether the hits of one practice fight could raise Heavy Armor.
+
+    The user asked why Shara kept changing between chainmail and steel. In 17 such fights at most five blows
+    landed on her, and in ten of them the next rank was ten to 37 hits away."""
+    if "Heavy Armor" in (getattr(session, "_unsaved_gains", None) or ()):
+        return False  # it has just risen
+    training = getattr(session, "training", None)
+    left = training.points_left(session.saved_stats or {}, "Heavy Armor") if training else None
+    return left is None or left <= SWAP_HITS * ARMOR_HIT
+
+
 def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     """Before a fight, the outfit this level needs.
 
     A hit on a heavy piece trains Heavy Armor, a major skill. With Endurance full it only uses the level up:
     nat_01_s lost one of its five last major gains that way while Strength was still short. So while Strength
     is trained on one weak foe the heavy pieces come off, and light ones take their place where some are
-    carried.
+    carried. Only with a Heavy Armor rank in reach: else the steel does no harm.
     Light Armor is a minor skill. For any other fight the heavy ones go back on."""
     from vibqa.play import preparation
 
@@ -884,7 +899,7 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     # Only when each major gain left is needed for Strength. Else one for Heavy Armor is welcome, and the
     # steel stays on. The user asked why nat_01_za fought a bandit in leather gauntlets: for nothing, by then.
     light = (set(need) == {"Strength"} and need["Strength"] >= level.get("majors_left", 0)
-             and practice_fight(session, ref, strict=True))
+             and armor_rank_near(session) and practice_fight(session, ref, strict=True))
     gone = getattr(session, "broken_items", None) or ()
     worn: dict[int, Any] = {}
     spare: dict[tuple[int, bool], Any] = {}  # by slots and weight class: a heavy one hides no light one

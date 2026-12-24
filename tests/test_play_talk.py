@@ -305,3 +305,11 @@ def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
 
     monkeypatch.setattr(opportunities, "annotate_work_topics", mark)
     assert [r["topic"] for r in talk.ask(s, REF)["asked"]] == ["Kvatch", "Rumors"]
+
+
+@pytest.mark.parametrize("label,service", [
+    ("Guard House Key", False), ("House in Disarray", False), ("Bed", True), ("Buy a horse", True),
+    ("Buy a house in town", True), ("Barter", True)])
+def test_a_service_goes_by_its_whole_name(label, service):
+    # shara_after_023 m36 and m40: "Guard House Key" was the one thing she had come to Berich Inian for
+    assert talk.is_service(label) is service

@@ -387,6 +387,17 @@ def _dressed(monkeypatch, *, strength=5, endurance=15, hp=130.0, foes=1, heavy_o
     return chores.ready_armor(s, "00000A01")
 
 
+@pytest.mark.parametrize("left,gains,near", [
+    (46.5, [], False), (12.6, [], False), (3.6, [], True), (3.6, ["Heavy Armor"], False), (None, [], True)])
+def test_the_steel_stays_on_while_its_next_rank_is_far(monkeypatch, left, gains, near):
+    # shara_after_023 changed seven pieces and back for each foe, with ten hits to go
+    s = SimpleNamespace(saved_stats={}, _unsaved_gains=gains,
+                        training=SimpleNamespace(points_left=lambda saved, skill: left))
+    assert chores.armor_rank_near(s) is near
+    monkeypatch.setattr(chores, "armor_rank_near", lambda session: near)
+    assert bool(_dressed(monkeypatch).get("took_off")) is near
+
+
 def test_heavy_pieces_come_off_while_only_blunt_gains_are_wanted(monkeypatch):
     assert _dressed(monkeypatch) == {"put_on": ["Rough Leather Cuirass"], "took_off": ["Rusty Iron Greaves"]}
 
