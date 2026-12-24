@@ -37,6 +37,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from vibqa.live import state as live_state
 from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_and_wear
@@ -714,15 +715,27 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     slots_cache: dict[str, Any] = {"at": 0.0, "value": None}
     list_cache: dict[str, Any] = {"at": 0.0, "key": None, "value": None}
     lock = threading.Lock()
+    index = store.SessionIndex(root)
+    app.state.ai_index = index
 
-    def slots() -> dict[str, Any]:
-        with lock:
-            if slots_cache["value"] is not None and time.monotonic() - slots_cache["at"] < _SLOTS_TTL_S:
-                return slots_cache["value"]
-        v = {**store.slots_in_use(root, db_path), "cap": max_total_games}
+    def count_slots() -> dict[str, Any]:
+        v = {**store.slots_in_use(root, db_path, plays=index.active()), "cap": max_total_games}
         with lock:
             slots_cache.update(at=time.monotonic(), value=v)
         return v
+
+    def slots() -> dict[str, Any]:
+        """The last count. An old one is renewed in the background: it launches a process (tasklist)."""
+        with lock:
+            value = slots_cache["value"]
+            stale = time.monotonic() - slots_cache["at"] >= _SLOTS_TTL_S
+            if value is not None and stale:
+                slots_cache["at"] = time.monotonic()
+        if value is None:
+            return count_slots()
+        if stale:
+            threading.Thread(target=count_slots, name="ai-slots", daemon=True).start()
+        return value
 
     def session_dir(sid: str) -> Path:
         if not store.SESSION_ID_RE.fullmatch(sid) or sid.startswith("_") or sid in (".", ".."):
@@ -754,7 +767,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             active: list[dict[str, Any]] = []
             done: list[dict[str, Any]] = []
             sig: list[Any] = []
-            for d in store.session_dirs(root):
+            for d in index.dirs(recent):
                 st_sig = (_status_sig(d), _sig(d / "events.jsonl"))
                 card = _card(d, active_only=len(done) >= recent)
                 if card is None:
@@ -765,9 +778,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     done.append(card)
                 else:
                     continue
+                if card["active"]:
+                    card.update(live_state.video_state(artifacts_root, d.name, store.current_status(d) or {}))
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
-                    card["vitals"],
+                    card["vitals"], card.get("video"), card.get("recording"),
                 ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
@@ -808,8 +823,12 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         plan = card.pop("_plan")
         sit_sig = _sig(d / "situation" / "beliefs.jsonl")
         turns_sig = _sig(d / "turns.jsonl")
+        if card["active"]:
+            card.update(live_state.video_state(artifacts_root, sid, st))
+        recordings = live_state.recordings(artifacts_root, sid)
         body = {
             "session": card,
+            "recordings": recordings,
             "decision_mode": man.get("decision_mode") or "classic",
             "equipment": _live_equipment(d, wear),
             "situation": _situation_snapshot(d),
@@ -860,7 +879,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         }
         tag = _etag(
             sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            turns_sig, body["character"], plan, card["vitals"], since, limit
+            turns_sig, body["character"], plan, card["vitals"], card.get("video"), card.get("recording"),
+            recordings, since, limit
         )
         return _json(request, body, tag)
 

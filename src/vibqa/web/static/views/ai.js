@@ -7,6 +7,8 @@
 
 import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, showToast, statTile } from "../api.js";
 
+import { prepareVideo, videoControls } from "./ai_video.js";
+
 const LIST_MS = 1000;
 const DETAIL_MS = 250;
 const FINISHED_MS = 10000;
@@ -202,6 +204,8 @@ function cardHtml(s) {
         <img class="live-frame hidden" alt="Latest frame of ${esc(s.session_id)}">
         <div class="live-frame is-empty">No frame yet</div>
         <span class="live-chip hidden"><span class="pulse-dot"></span>LIVE</span>
+        <span class="live-chip ai-rec-chip hidden"><span class="ai-rec-dot"></span>REC</span>
+        <button type="button" class="btn btn-sm ai-watch hidden">Watch live</button>
       </div>
       <div class="ai-vitals" data-vitals-id="${esc(s.session_id)}"></div>
       <div class="live-card-body">${cardBody(s)}</div>
@@ -227,6 +231,8 @@ function patchGrid(grid, sessions) {
     if (body && body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
     const img = el.querySelector("img.live-frame");
     el.querySelector(".live-chip").classList.toggle("hidden", s.state !== "playing");
+    el.querySelector(".ai-rec-chip").classList.toggle("hidden", !s.recording);
+    el.querySelector(".ai-watch").classList.toggle("hidden", !s.video);
     el.querySelector(".is-empty").classList.toggle("hidden", !!s.frame);
     img.classList.toggle("hidden", !s.frame);
     if (s.frame) swapImage(img, thumb(s.frame, 320));
@@ -268,6 +274,14 @@ async function renderList(root) {
   const activeHead = root.querySelector(".ai-active-head");
   const grid = root.querySelector(".ai-grid");
   const updateVitals = watchVitals(root);
+  grid.addEventListener("click", (event) => {
+    if (!event.target.closest(".ai-watch")) return;
+    event.preventDefault(); // the card itself links to the session without starting the video
+    location.hash = `#ai?s=${encodeURIComponent(event.target.closest(".ai-card").dataset.sid)}&live=1`;
+  });
+  grid.addEventListener("pointerover", (event) => {
+    if (event.target.closest(".ai-watch")) prepareVideo(event.target.closest(".ai-card").dataset.sid);
+  });
   const recent = root.querySelector(".ai-recent");
   const url = "/api/ai/sessions?recent=24";
   let recentHtml = "";
@@ -563,10 +577,10 @@ function eventRow(ev) {
   </tr>`;
 }
 
-async function renderDetail(root, sid) {
+async function renderDetail(root, sid, autoplay) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
-      <section class="card ai-view"><div class="ai-vitals" data-vitals-id="${esc(sid)}"></div><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
+      <section class="card ai-view"><div class="ai-vitals" data-vitals-id="${esc(sid)}"></div><div class="ai-view-media"><img class="ai-live" alt="Latest frame"><video playsinline muted></video><span class="live-chip"><span class="pulse-dot"></span>LIVE</span></div><div class="ai-video-bar"></div><div class="ai-view-meta mono"></div></section>
       <section class="card ai-side"><div class="ai-stats"></div>
         <details class="ai-sheet ai-equipment" hidden open>
           <summary><strong>Equipped Gear</strong><span></span></summary>
@@ -602,6 +616,7 @@ async function renderDetail(root, sid) {
     }
   });
   const img = root.querySelector(".ai-live");
+  const video = videoControls(root, sid, autoplay); // connects before the first answer is in
   const updateVitals = watchVitals(root);
   const meta = root.querySelector(".ai-view-meta");
   const stats = root.querySelector(".ai-stats");
@@ -637,7 +652,8 @@ async function renderDetail(root, sid) {
         ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
     });
     if (h !== headHtml) { head.innerHTML = h; headHtml = h; }
-    if (s.frame) swapImage(img, thumb(s.frame, 640));
+    video.sync(s, d.recordings);
+    if (s.frame && !video.live()) swapImage(img, thumb(s.frame, 640)); // the video shows more than the stills
     meta.textContent = [s.mode, `turn ${s.turn ?? ""}`, s.max_active_ms ? "" : `game ${fmtMs(s.t_ms)}`,
       timeLimits(s), `updated ${fmtRelative(s.updated_at)}`].filter(Boolean).join(" · ");
     const sh = `<div class="stat-row">${[
@@ -797,6 +813,6 @@ export async function renderAi(root) {
     return renderStart(root, params.get("from"));
   }
   const sid = params?.s || params?.get?.("s");
-  if (sid) return renderDetail(root, sid);
+  if (sid) return renderDetail(root, sid, params.get("live") === "1");
   return renderList(root);
 }

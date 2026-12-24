@@ -27,6 +27,8 @@
 //   VIBQA_THREAD_PROBE_MS=<n>     Main-thread real wait before a hand-off on an unsatisfied wait (default 2, 0..50)
 //   VIBQA_HARNESS_SHOTS=<list>    H-87: the full sHarnessShots list when it is longer than the game's 255-char INI
 //                                 cap; needs VIBQA_PDB_RVAS key "harness_shots" (the sHarnessShots setting)
+//   VIBQA_LIVE_VIDEO=0            Turn session only: do not offer pictures and sound to a live viewer (live_video.inl,
+//                                 live_sound.inl).
 //   VIBQA_VK_SHOT_FRAMES=<csv>    Optional 1-based present frame numbers to capture directly from the Vulkan
 //                                 swapchain before vkQueuePresentKHR (works from Present #1 without a PDB).
 //   VIBQA_VK_SHOT_DIR=<dir>       Output directory for VIBQA_VK_SHOT_FRAMES (writes vk_shot_<N>.bmp).
@@ -242,6 +244,7 @@ struct VirtualAlBuffer {
     ALuint buffer;
     uint32_t freq;
     uint32_t blockAlign;
+    ALenum format;
     PFN_ALBufferCallbackSOFT callback;
     ALvoid* userptr;
     bool inUse;
@@ -253,6 +256,8 @@ struct VirtualAlSource {
     ALint state;
     uint64_t sampleRem;
     bool inUse;
+    LONG64 sndFrame;                 // live_sound.inl: the last frame it was heard, with what volume and value
+    float sndGain[2], sndLast[2];
 };
 
 static const int kMaxVirtualAlSlots = 512;
@@ -1856,6 +1861,7 @@ static void HkAlBufferCallbackSOFT(ALuint buffer, ALenum format, ALsizei freq, P
     if (b) {
         b->freq = freq > 0 ? (uint32_t)freq : 44100u;
         b->blockAlign = AlFormatBlockAlign(format);
+        b->format = format;
         b->callback = callback;
         b->userptr = userptr;
     }
@@ -2007,14 +2013,19 @@ static void HkAlDeleteBuffers(ALsizei n, const ALuint* buffers) {
     if (g_realAlDeleteBuffers) g_realAlDeleteBuffers(n, buffers);
 }
 
+#include "live_sound.inl"
+
 static void StepVirtualAudio() {
     uint64_t fps = (uint64_t)(g_virtualFps > 0 ? g_virtualFps : 60);
     uint8_t scratch[4096];
     EnterCriticalSection(&g_alCs);
+    livesnd::Begin(fps);
     for (int i = 0; i < kMaxVirtualAlSlots; ++i) {
         VirtualAlSource* s = &g_alSrcs[i];
-        if (!s->inUse || s->state != SHIM_AL_PLAYING || !s->buffer)
+        if (!s->inUse || s->state != SHIM_AL_PLAYING || !s->buffer) {
+            livesnd::Ended(*s);
             continue;
+        }
         VirtualAlBuffer* b = FindAlBuffer(s->buffer, false);
         if (!b || !b->callback) {
             AUDLOG("end src=%u buf=%u reason=nobuf", s->source, s->buffer);
@@ -2038,6 +2049,7 @@ static void StepVirtualAudio() {
             chunk -= chunk % b->blockAlign;
             if (chunk == 0) break;
             ALsizei got = b->callback(b->userptr, scratch, (ALsizei)chunk);
+            livesnd::Put(scratch, got);
             if (got < (ALsizei)chunk) {
                 AUDLOG("end src=%u buf=%u reason=short got=%d want=%u", s->source, s->buffer, (int)got, chunk);
                 s->state = SHIM_AL_STOPPED;
@@ -2045,7 +2057,9 @@ static void StepVirtualAudio() {
             }
             bytesLeft -= chunk;
         }
+        livesnd::Mix(*s, *b, samples);
     }
+    livesnd::End();
     LeaveCriticalSection(&g_alCs);
 }
 
@@ -3331,6 +3345,7 @@ static LONG64 g_presentQpcFreq = 0, g_presentLastEnd = 0, g_presentInSum = 0, g_
 static int    g_presentWindowCount = 0;
 
 // ---- Opt-in Vulkan swapchain present-frame capture (VIBQA_VK_SHOT_FRAMES / VIBQA_VK_SHOT_DIR) ----
+namespace livevid { static void Release(); }   // live_video.inl
 namespace vkcap {
 struct VkExtent2D { uint32_t width; uint32_t height; };
 struct VkOffset3D { int32_t x; int32_t y; int32_t z; };
@@ -3790,6 +3805,7 @@ static int32_t __stdcall HkCreateSwapchainKHR(void* dev, const VkSwapchainCreate
 }
 
 static void __stdcall HkDestroySwapchainKHR(void* dev, uint64_t sc, const void* pAlloc) {
+    livevid::Release();
     if (sc == g_swapchain) {
         g_swapchain = 0;
         g_swapImageCount = 0;
@@ -3808,6 +3824,8 @@ static int32_t __stdcall HkGetSwapchainImagesKHR(void* dev, uint64_t sc, uint32_
     return r;
 }
 } // namespace vkcap
+
+#include "live_video.inl"
 
 // ---- H-170: drain the game's worker threads once per frame (VIBQA_DRAIN=1; off by default) ----
 // Workers (start routines: VIBQA_PDB_RVAS keys "thread_proc_*", or VIBQA_DRAIN_PROCS, a hex RVA list) run
@@ -6349,6 +6367,7 @@ static void InitTurnGate() {
     }
     g_turn = true;
     vkcap::g_turnHooks = true;
+    livevid::Init();
     char buf[64] = {};
     g_flow = GetEnvironmentVariableA("VIBQA_TURN_FLOW", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnDrainEvery = GetEnvironmentVariableA("VIBQA_TURN_DRAIN_EVERY", buf, sizeof(buf)) == 1 && buf[0] == '1';
@@ -6580,6 +6599,8 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
         if (g_turnError[0] && !g_exitSent && g_turnState != TS_EXIT)
             TurnExit("gate_error");   // an init-time gate error: quit through the normal exit path
     }
+    vkcap::VkPresentInfoKHR livePresent;
+    pPresentInfo = livevid::BeforePresent(queue, pPresentInfo, &livePresent);
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);

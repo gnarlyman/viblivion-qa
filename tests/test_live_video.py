@@ -1,0 +1,418 @@
+"""Live video of AI sessions: the shared-memory contract with the shim, the MP4 the browser and the recording
+get, the sound track, the settings and the WebUI routes. No game and no GPU needed."""
+
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import io
+import json
+import mmap
+import os
+import re
+import struct
+import sys
+import threading
+import time
+from pathlib import Path
+
+import av
+import numpy as np
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from vibqa.live import encoder, fmp4, frames, recorder, settings, sound, state, streamer
+from vibqa.play import store
+from vibqa.web import ai_video
+
+SHIM = Path(__file__).resolve().parents[1] / "tools" / "vib_shim"
+HEADERS = {"X-Vibqa-Action": "play"}
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="named shared memory")
+
+
+@pytest.fixture
+def cpu_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fallback encoder: tests must not take a session of the GPU's from a running game."""
+    monkeypatch.setattr(encoder, "_ENCODERS", [e for e in encoder._ENCODERS if e[0] == "libx264"])
+
+
+def _frame(value: int, width: int = 66, height: int = 40) -> tuple[frames.Frame, object]:
+    pixels = np.full((height, width, 4), value, np.uint8)
+    pixels[:, : width // 2] = 255 - value
+    buffer = ctypes.create_string_buffer(pixels.tobytes(), pixels.nbytes)
+    return frames.Frame(1, 0, width, height, width * 4, 44, ctypes.addressof(buffer)), buffer
+
+
+def _stream(count: int, fps: int = 30) -> tuple[encoder.Encoder, list[tuple[bytes, int, int, bool]]]:
+    enc, out, step = None, [], fmp4.TIMESCALE // fps
+    for i in range(count):
+        frame, keep = _frame(40 + i * 3)
+        enc = enc or encoder.Encoder(frame, fps)
+        enc.load(frame)
+        packet = enc.encode(i * step, i == 0)
+        assert packet is not None, "a frame was held back: that is latency"
+        out.append((packet[0], i * step, step, packet[1]))
+        del keep
+    return enc, out
+
+
+# ---- the layout both sides agree on ----
+
+
+def test_frames_py_and_the_shim_agree_on_offsets() -> None:
+    def offsets(name: str) -> dict[str, int]:
+        text = (SHIM / name).read_text(encoding="utf-8")
+        return {m[1]: int(m[2]) for m in re.finditer(r"\b(\w+);\s*// (\d+)\b", text)}
+
+    video, snd = offsets("live_video.inl"), offsets("live_sound.inl")
+    assert (video["wantUntil"], video["wantFps"], video["wantMaxHeight"]) == (
+        frames.WANT_UNTIL, frames.WANT_FPS, frames.WANT_MAX_HEIGHT)
+    assert (video["dataGen"], video["slotCount"], video["slotStride"], video["published"]) == (
+        frames.DATA_GEN, frames.SLOT_COUNT, frames.SLOT_STRIDE, frames.PUBLISHED)
+    assert (video["captured"], video["swapWidth"], video["failed"]) == (64, 104, 112)
+    assert (snd["wantUntil"], snd["seq"], snd["ringLength"], snd["frames"]) == (
+        frames.SOUND_WANT_UNTIL, frames.SOUND_SEQ, frames.SOUND_RING, 56)
+    source = (SHIM / "live_video.inl").read_text(encoding="utf-8")
+    assert f"0x{frames.MAGIC:08X}" in source and f"kPixelOffset = {frames.PIXEL_OFFSET}" in source
+    source = (SHIM / "live_sound.inl").read_text(encoding="utf-8")
+    assert f"0x{frames.SOUND_MAGIC:08X}" in source and f"kRate = {frames.SOUND_RATE}" in source
+    assert f"kRingOffset = {frames.SOUND_OFFSET}" in source
+
+
+@windows_only
+def test_sound_ring_wraps_and_skips_what_is_lost() -> None:
+    ring = 256
+    shared = mmap.mmap(-1, frames.SOUND_OFFSET + ring * 4, tagname=f"Local\\vibqa_live_{os.getpid()}_sound")
+    struct.pack_into("<IIq", shared, 0, frames.SOUND_MAGIC, 1, 10_000_000)
+    struct.pack_into("<ii", shared, 48, frames.SOUND_RATE, ring)
+    total = 0
+
+    def play(count: int) -> None:
+        nonlocal total
+        for n in range(total, total + count):
+            struct.pack_into("<hh", shared, frames.SOUND_OFFSET + n % ring * 4, n, -n)
+        total += count
+        struct.pack_into("<qq", shared, 32, total, total * 10)
+
+    def heard() -> list[int]:
+        got = source.read()
+        assert got and got[1] == total * 10
+        pcm = np.frombuffer(got[0], np.int16).reshape(-1, 2)
+        assert (pcm[:, 0] == -pcm[:, 1]).all()
+        return pcm[:, 0].tolist()
+
+    source = frames.SoundSource(os.getpid())
+    play(200)
+    assert source.read() is None  # nothing before it is asked for
+    source.request()
+    assert source.read() is None
+    play(100)
+    assert heard() == list(range(200, 300))  # across the end of the ring
+    play(1000)
+    assert heard() == list(range(1300 - ring * 3 // 4, 1300))
+    source.close()
+    shared.close()
+
+
+def test_a_game_without_live_video_says_so() -> None:
+    assert not frames.available(os.getpid()) and not frames.available(None)
+    with pytest.raises(frames.SourceUnavailable):
+        frames.FrameSource(os.getpid())
+
+
+# ---- what the browser gets ----
+
+
+def test_fragments_play_with_their_times(cpu_encoder: None) -> None:
+    enc, packets = _stream(12)
+    assert (enc.width, enc.height) == (66, 40) and enc.codec.startswith("avc1.")
+    stream = enc.init + b"".join(
+        fmp4.fragment(n, start, length, data, key) for n, (data, start, length, key) in enumerate(packets, 1)
+    )
+    with av.open(io.BytesIO(stream)) as clip:
+        shown = list(clip.decode(video=0))
+    assert [f.pts for f in shown] == [p[1] for p in packets]
+    assert shown[0].to_ndarray(format="gray")[20, 60] < shown[-1].to_ndarray(format="gray")[20, 60]
+
+
+def test_a_slow_viewer_skips_to_the_next_key_frame() -> None:
+    s = streamer.Streamer.__new__(streamer.Streamer)
+    viewer, s.want_key = streamer.Viewer(), False
+    s.viewers = {viewer}
+    s.deliver(b"early", False)
+    assert not viewer.items  # nothing before a key frame
+    for i in range(streamer.VIEWER_BACKLOG + 1):
+        s.deliver(b"%d" % i, i == 0)
+    s.deliver(b"late", False)
+    assert not viewer.items and s.want_key
+    s.deliver(b"key", True)
+    s.deliver_sound(b"unwanted")
+    viewer.sound = True
+    s.deliver_sound(b"sound")
+    assert list(viewer.items) == [b"key", b"sound"]
+
+
+# ---- sound ----
+
+
+def _tone(count: int, value: int = 1000) -> np.ndarray:
+    return np.full((count, 2), value, np.int16)
+
+
+def test_sound_track_fills_pauses_drops_surplus_and_follows_drift() -> None:
+    track = sound.SoundTrack(1024)
+    track.put(_tone(800), 800)
+    track.put(_tone(800), 48000)  # the game was held
+    assert track.at == 48000
+    pcm = np.concatenate(track.blocks(final=True))
+    assert len(pcm) == 48128 and not pcm[800:47200].any() and pcm[47200:48000].all()
+    track.put(_tone(9600), 48000 + 2400)  # four times too much
+    assert track.at == 50400
+    for n in range(1, 200):  # samples made one percent too slowly
+        track.put(_tone(800), 50400 + n * 808)
+    assert abs(track.at - (50400 + 199 * 808)) <= track.SLACK // 2
+    track.fill(track.at - 5)
+    assert abs(track.at - (50400 + 199 * 808)) <= track.SLACK // 2
+
+
+def test_sound_feed_speeds_up_with_the_game_and_fades_when_it_is_held() -> None:
+    class Source:
+        qpc_freq = 48000  # one tick per sample
+        pieces = [(_tone(800).tobytes(), 800), (_tone(800).tobytes(), 1600), (_tone(3200).tobytes(), 2400)]
+
+        def read(self):
+            return self.pieces.pop(0) if self.pieces else None
+
+    feed = sound.SoundFeed(Source())
+    assert [len(feed.poll(0)[0]) for _ in range(3)] == [800, 800, 800]
+    assert feed.poll(2500) is None
+    fade, _ = feed.poll(2400 + 1300)
+    assert fade[0, 0] == 1000 and fade[-1, 0] == 0
+    assert feed.poll(9999) is None
+
+
+# ---- recording ----
+
+
+def _record(tmp_path: Path, with_sound: bool, folder: str | None = None) -> recorder.Recorder:
+    enc, packets = _stream(60)
+    states = []
+    folder = folder or str(tmp_path)
+    rec = recorder.Recorder(folder, "run_1", enc.init, lambda r: states.append(r.state), with_sound)
+    rec.start()
+    rec.put(*packets[5])  # not a key frame: a recording cannot start here
+    for i, (data, start, length, key) in enumerate(packets):
+        rec.put(data, start + 9000, length, key)
+        if i < 30:  # then the game is silent
+            rec.put_sound(_tone(1600, 8000), start + length + 9000)
+    rec.stop()
+    rec.join(20)
+    assert states[-1] == rec.state
+    return rec
+
+
+@pytest.mark.parametrize("with_sound", [True, False])
+def test_recording_has_every_frame_and_the_sound(tmp_path: Path, cpu_encoder: None, with_sound: bool) -> None:
+    rec = _record(tmp_path, with_sound)
+    assert (rec.state, rec.seconds, rec.error) == ("saved", 2.0, "")
+    assert Path(rec.path).parent == tmp_path / "run_1" and Path(rec.path).stat().st_size == rec.bytes
+    with av.open(rec.path) as clip:
+        for packet in clip.demux(video=0):  # lengths, not start codes: some players need them
+            data, at = bytes(packet), 0
+            while at < len(data):
+                at += 4 + int.from_bytes(data[at : at + 4], "big")
+            assert at == len(data)
+    with av.open(rec.path) as clip:
+        assert len(clip.streams.audio) == with_sound
+        assert sum(1 for _ in clip.decode(video=0)) == 60
+    if with_sound:
+        with av.open(rec.path) as clip:
+            pcm = np.concatenate([f.to_ndarray()[0] for f in clip.decode(audio=0)])
+        assert abs(len(pcm) - 96000) <= 2048
+        assert np.abs(pcm[5000:43000]).min() > 0.15 and np.abs(pcm[52000:]).max() < 0.02
+
+
+def test_recording_reports_a_lost_folder(tmp_path: Path, cpu_encoder: None) -> None:
+    (tmp_path / "file").write_text("x")
+    rec = _record(tmp_path, True, str(tmp_path / "file" / "sub"))
+    assert rec.state == "error" and rec.error
+
+
+def test_recording_stops_when_the_folder_is_too_slow(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recorder, "QUEUE_BYTES", 100)
+    rec = recorder.Recorder("C:\\x", "s", b"", lambda r: None)
+    rec.put(b"k" * 90, 0, 1, True)
+    assert rec.active
+    rec.put(b"k" * 90, 1, 1, False)
+    assert rec.state == "error" and "too slow" in rec.error
+
+
+# ---- settings ----
+
+
+def test_settings_survive_a_round_trip_and_a_damaged_file(tmp_path: Path) -> None:
+    assert settings.load(tmp_path) == settings.LiveSettings()
+    settings.save(tmp_path, settings.LiveSettings(r"\\nas\share\x", 60, 0))
+    assert settings.load(tmp_path) == settings.LiveSettings(r"\\nas\share\x", 60, 0)
+    settings._file(tmp_path).write_text('{"folder": 3, "fps": 17, "max_height": 720}', encoding="utf-8")
+    assert settings.load(tmp_path) == settings.LiveSettings(max_height=720)
+    settings._file(tmp_path).write_text("[", encoding="utf-8")
+    assert settings.load(tmp_path) == settings.LiveSettings()
+
+
+@pytest.mark.parametrize("text", ["", "recordings", "Z:", r"Z:x", r"C:\a\..\b", "C:\\a\nb"])
+def test_only_full_folder_paths(text: str) -> None:
+    with pytest.raises(ValueError, match="full folder path"):
+        settings.resolve_folder(text)
+
+
+@windows_only
+def test_a_drive_this_logon_lacks_resolves_to_its_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings.os.path, "exists", lambda p: False)
+    monkeypatch.setattr(settings, "_mapped_drive", lambda letter: r"\\nas\Media" if letter == "Z" else "")
+    assert str(settings.resolve_folder(r'"Z:\AI\runs"')) == r"\\nas\Media\AI\runs"
+    assert str(settings.resolve_folder(r"Q:\runs")) == r"Q:\runs"
+
+
+# ---- the pages ----
+
+
+def _status(root: Path, sid: str, **more: object) -> Path:
+    d = root / "ai_sessions" / sid
+    d.mkdir(parents=True)
+    body = {"session_id": sid, "state": "playing", "pid": os.getpid(), "game_pid": os.getpid(), **more}
+    (d / "status.json").write_text(json.dumps(body), encoding="utf-8")
+    return d
+
+
+@pytest.fixture
+def web(tmp_path: Path) -> TestClient:
+    app = FastAPI()
+    ai_video.register_video_routes(app, tmp_path)
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+def test_settings_page_routes(web: TestClient, tmp_path: Path) -> None:
+    url, good = "/api/settings/video", {"folder": str(tmp_path / "rec"), "fps": 60, "max_height": 720}
+    assert web.get(url).json()["folder"] == settings.DEFAULT_FOLDER
+    assert web.put(url, json=good).status_code == 403  # another site's page cannot send the header
+    assert web.put(url, json=good, headers=HEADERS | {"Host": "evil.example"}).status_code == 403
+    for bad in ({"fps": 17}, {"max_height": 5}, {"folder": "rec"}, {"extra": 1}, {"fps": "60"}):
+        assert web.put(url, json=good | bad, headers=HEADERS).status_code == 422
+    blocked = tmp_path / "file"
+    blocked.write_text("x")
+    assert web.put(url, json=good | {"folder": str(blocked / "rec")}, headers=HEADERS).status_code == 422
+    assert web.get(url).json()["fps"] == 30  # nothing was saved so far
+    assert web.put(url, json=good, headers=HEADERS).json()["ok"]
+    assert web.get(url).json()["fps"] == 60 and web.get(url + "/folder").json()["exists"]
+    assert not list((tmp_path / "rec").iterdir())  # the write test leaves nothing
+
+
+def test_recording_routes_refuse_what_cannot_be_recorded(web: TestClient, tmp_path: Path) -> None:
+    settings.save(tmp_path, settings.LiveSettings(str(tmp_path / "rec")))
+    _status(tmp_path, "old_shim")
+    _status(tmp_path, "ended", state="done")
+
+    def record(sid: str, **kw: object):
+        return web.post(f"/api/ai/sessions/{sid}/recording", json={"on": True}, **{"headers": HEADERS, **kw})
+
+    assert record("old_shim", headers={}).status_code == 403
+    assert record("missing").status_code == 404 and record("..").status_code == 404
+    assert record("ended").json()["detail"] == "This run has ended."
+    assert "before live video" in record("old_shim").json()["detail"]
+    assert web.post("/api/ai/sessions/old_shim/video").status_code == 403
+    assert web.post("/api/ai/sessions/old_shim/video", headers=HEADERS).status_code == 409
+    off = web.post("/api/ai/sessions/old_shim/recording", json={"on": False}, headers=HEADERS)
+    assert off.json() == {"recording": None}
+
+
+def test_only_the_dashboards_own_page_may_watch(web: TestClient, tmp_path: Path) -> None:
+    _status(tmp_path, "run")
+    url = "/api/ai/sessions/run/video"
+    with pytest.raises(WebSocketDisconnect), web.websocket_connect(url, headers={"origin": "http://evil.example"}):
+        pass
+    with web.websocket_connect(url, headers={"origin": "http://127.0.0.1", "host": "127.0.0.1"}) as ws:
+        answer = ws.receive_json()
+    assert answer["type"] == "unavailable" and "before live video" in answer["message"]
+
+
+def test_a_dead_streamer_is_not_shown(tmp_path: Path) -> None:
+    folder = tmp_path / "live_video"
+    folder.mkdir()
+    entry = {"pid": 2_000_000_000, "port": 5, "recording": {"state": "recording", "started_at": "x"}}
+    (folder / "s.json").write_text(json.dumps(entry), encoding="utf-8")
+    assert state.streamer(tmp_path, "s") is None
+    assert state.video_state(tmp_path, "s", {}) == {"video": False, "recording": None}
+    (folder / "t.json").write_text(json.dumps(entry | {"pid": os.getpid()}), encoding="utf-8")
+    assert state.video_state(tmp_path, "t", {})["recording"] == {"started_at": "x"}
+    assert state.recordings(tmp_path, "s") == []
+    rows = [{"session_id": "s", "path": "a"}, {"session_id": "t", "path": "b"}]
+    (folder / "recordings.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n{", encoding="utf-8")
+    assert state.recordings(tmp_path, "s") == [{"path": "a"}]
+
+
+def test_session_index_shows_new_runs_at_once_and_rescans_rarely(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ai_sessions"
+    for n in range(20):
+        _status(tmp_path, f"done_{n:02}", state="done")
+        os.utime(root / f"done_{n:02}" / "status.json", (1000 + n, 1000 + n))
+    _status(tmp_path, "run")
+    scans = []
+    real = store.session_dirs
+    monkeypatch.setattr(store, "session_dirs", lambda r: scans.append(1) or real(r))
+    index = store.SessionIndex(root)
+    assert [r["session_id"] for r in index.active()] == ["run"]
+    names = [d.name for d in index.dirs(2)]
+    assert names[:3] == ["run", "done_19", "done_18"] and len(names) == 11
+    time.sleep(0.02)
+    _status(tmp_path, "later")
+    assert {r["session_id"] for r in index.active()} == {"run", "later"}
+    assert len(scans) == 1
+    index.rescan_s = 0
+    index.dirs(1)
+    for _ in range(100):
+        if len(scans) > 1:
+            break
+        time.sleep(0.02)
+    assert len(scans) > 1
+
+
+def test_a_new_resolution_starts_a_new_file_and_both_are_reported(tmp_path: Path, cpu_encoder: None) -> None:
+    settings.save(tmp_path, settings.LiveSettings(str(tmp_path / "rec")))
+    s = streamer.Streamer.__new__(streamer.Streamer)
+    s.session_id, s.root, s.viewers, s.sound, s.recorder, s.unsaved = "run", tmp_path, set(), None, None, []
+    s.wake, s.journal, s.idle_since = threading.Event(), tmp_path / "live_video" / "recordings.jsonl", 0.0
+    s.register = lambda: None
+
+    async def play() -> None:
+        s.loop, s.encoder = asyncio.get_running_loop(), None
+        s.start_recording()
+        for width in (66, 98):
+            frame, keep = _frame(90, width)
+            s.encoder = encoder.Encoder(frame, 30)
+            s._new_header([], s.encoder.init)
+            for i in range(10):
+                s.encoder.load(frame)
+                data, key = s.encoder.encode(i * 3000, i == 0)
+                s.recorder.put(data, i * 3000, 3000, key)
+            del keep
+        s.stop_recording()
+        for _ in range(200):
+            if not s.unsaved:
+                break
+            await asyncio.sleep(0.05)
+
+    asyncio.run(play())
+    rows = state.recordings(tmp_path, "run")
+    assert [r["state"] for r in rows] == ["saved", "saved"] and s.recorder is None
+    sizes = set()
+    for row in rows:
+        with av.open(row["path"]) as clip:
+            shown = list(clip.decode(video=0))
+        assert len(shown) == 10
+        sizes.add(shown[0].width)
+    assert sizes == {66, 98}

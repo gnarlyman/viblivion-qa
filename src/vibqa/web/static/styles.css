@@ -1610,8 +1610,27 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-detail { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 12px; }
 @media (max-width: 1100px) { .ai-detail { grid-template-columns: 1fr; } }
 .ai-view { padding: 0; overflow: hidden; }
-.ai-view-media { aspect-ratio: 4 / 3; background: var(--surface-sunk); }
-.ai-view-media img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ai-view-media { position: relative; aspect-ratio: 4 / 3; background: var(--surface-sunk); }
+.ai-view-media img, .ai-view-media video { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* The still stays underneath until the first video frame is on screen. */
+.ai-view-media video { position: absolute; inset: 0; visibility: hidden; }
+.ai-view-media.is-live video { visibility: visible; }
+.ai-view-media:not(.is-live) .live-chip { display: none; }
+.ai-video-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 2px; }
+.ai-video-bar[hidden], .ai-video-bar [hidden] { display: none; }
+.ai-video-note { flex: 1 1 180px; min-width: 0; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.ai-video-settings { font-size: 12px; }
+.ai-rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); }
+.is-recording .ai-rec-dot { border-radius: 2px; }
+.live-chip.ai-rec-chip { left: auto; right: 8px; color: var(--coral); border-color: rgba(251, 113, 133, 0.45); }
+.ai-watch { position: absolute; right: 8px; bottom: 8px; }
+.settings-form { display: grid; grid-template-columns: 160px minmax(0, 560px); gap: 14px 16px; align-items: start; }
+.settings-form > label { padding-top: 7px; color: var(--text-2); }
+.settings-form .input, .settings-form .select { width: 100%; }
+.settings-hint { margin-top: 5px; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.ai-folder-ok { color: var(--emerald); }
+.ai-folder-bad { color: var(--coral); }
+@media (max-width: 700px) { .settings-form { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 .ai-view-meta { padding: 8px 12px; font-size: 11.5px; color: var(--text-2); }
 .ai-side { display: flex; flex-direction: column; gap: 10px; }
 .ai-side .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }

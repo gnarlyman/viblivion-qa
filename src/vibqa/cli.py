@@ -2963,6 +2963,7 @@ def main(argv: list[str] | None = None) -> int:
                 host=host,
                 port=port,
                 log_level="info",
+                ws_per_message_deflate=False,  # live video is compressed already
             )
         finally:
             for worker_proc in worker_procs:

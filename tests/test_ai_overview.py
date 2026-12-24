@@ -183,7 +183,7 @@ def test_preview_identity_and_first_frame() -> None:
         page = browser.new_page()
         page.set_default_timeout(3000)
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
         page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
         page.route(
             "**/frames/*",
@@ -241,7 +241,7 @@ def test_vitals_update_between_turns_in_both_views() -> None:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
         page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
         for route in ("ai", "ai?s=a"):
             page.goto("http://qa/#" + route)
@@ -279,7 +279,7 @@ def test_driver_level_and_location_display() -> None:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
-        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
         page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
         page.goto("http://qa/#ai")
         page.evaluate("""async () => {

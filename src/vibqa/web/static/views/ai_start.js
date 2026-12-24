@@ -1,9 +1,9 @@
 /** Explicit, single-run launches. Only the server chooses executable paths, endpoints and stored credentials. */
 import { cardHead, esc, fmtRelative, pageHeader } from "../api.js";
 
-export async function playRequest(path, body) {
+export async function playRequest(path, body, method = "POST") {
   const response = await fetch(path, body ? {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Vibqa-Action": "play" },
+    method, headers: { "Content-Type": "application/json", "X-Vibqa-Action": "play" },
     body: JSON.stringify(body),
   } : { cache: "no-store" });
   const data = await response.json();
