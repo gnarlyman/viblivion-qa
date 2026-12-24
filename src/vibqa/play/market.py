@@ -6,6 +6,7 @@ The user's rule: loot by need, and sell what will never be used. Shara carried 4
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import Any
 
 from vibqa.play import apparel, belongings, commerce, leveling, loot, preparation, readiness, skills
@@ -115,22 +116,29 @@ def packing(session: Any) -> bool:
 
 def to_pack(session: Any) -> dict[str, tuple[str, int]]:
     """Name to (ID, count) of what stays in storage while she is at Kvatch: the alchemy tools and ingredients,
-    and when that is not enough the gear for training. Two clubs, a mace, two daggers and a light outfit were
-    45 of the 80 weight onward_try had to lose."""
+    and when that is not enough the gear for training, and then the potions she brewed and never drinks. Two
+    clubs, a mace, two daggers and a light outfit were 45 of the 80 weight onward_try had to lose. life_01_026
+    was 1.15 too heavy with 27 such potions in the pack."""
     source = session.cur.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     if not packing(session) or source.get("items_complete") is not True or None in (load, cap):
         return {}
     rows, gear = [], getattr(session, "apparel", None)
+    never = unused(session)
+    brews = Counter(session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id"))))
+                    for i in source.get("items") or () if P.FORM_TYPES.get(i.get("ft")) == "ALCH")
     for item in source.get("items") or ():
         kind, count = P.FORM_TYPES.get(item.get("ft")), item.get("count")
         fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         if kind in ("APPA", "INGR") and fid not in bound(session) and type(count) is int and count > 0 and (
                 name := session.name_of(None, fid)):
-            rows.append((True, count * (TOOL_WEIGHT if kind == "APPA" else LEAF_WEIGHT), name, fid, count))
+            rows.append((2, count * (TOOL_WEIGHT if kind == "APPA" else LEAF_WEIGHT), name, fid, count))
+        elif kind == "ALCH" and type(count) is int and (name := session.name_of(None, fid)) in never and (
+                brews[name] == 1):  # two brews of one name are one row to the eye
+            rows.append((0, count * (never[name]["weight"] or BREW_WEIGHT), name, fid, count))
         elif gear and not item.get("equipped") and fid not in bound(session) and type(count) is int and (
                 piece := gear.weapons.get(fid) or gear.by_id.get(fid)):
-            rows.append((False, count * piece.weight, session.name_of(None, fid) or piece.name, fid, count))
+            rows.append((1, count * piece.weight, session.name_of(None, fid) or piece.name, fid, count))
     worn = _worn(session)
     out, short = {}, PACK_ROOM - (cap - load)
     for _, weight, name, fid, count in sorted((r for r in rows if r[2] not in worn), reverse=True):

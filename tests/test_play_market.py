@@ -135,6 +135,24 @@ def test_practice_gear_is_packed_away_after_the_herbs(monkeypatch):
     assert market.to_pack(s) == {}
 
 
+def test_brews_nobody_drinks_are_packed_away_last(monkeypatch):
+    # AI-414: life_01_026 was 1.15 too heavy for Kvatch, with 27 potions she had only brewed for practice.
+    s = _session(monkeypatch)
+    s.world, s._packing = None, True
+    brews = {"FF000D82": "Restore Fatigue", "FF000F4B": "Restore Fatigue", "FF000F50": "Restore Health",
+             "FF000F51": "Fortify Health"}
+    known, named = s.magic.describe, s.name_of
+    s.magic.describe = lambda fid: {"name": brews[fid], "effects": [
+        {"effect": brews[fid], "detrimental": False}]} if fid in brews else known(fid)
+    s.name_of = lambda ref, base: brews.get(base) or named(ref, base)
+    pack = s.cur["possessions"]
+    pack["items"] += [dict(id=f"0x{fid}", ft=40, count=6, equipped=False) for fid in brews]
+    pack.update(carry_weight=250.0, carry_capacity=250.0)
+    out = market.to_pack(s)
+    assert list(out)[-1] == "Fortify Health" and out["Fortify Health"] == ("FF000F51", 6)
+    assert "Restore Health" not in out and "Restore Fatigue" not in out  # drunk, and two rows of one name
+
+
 def test_sell_needs_an_open_shop(monkeypatch):
     s = _session(monkeypatch)
     monkeypatch.setattr(loot, "_menu", lambda session: {})

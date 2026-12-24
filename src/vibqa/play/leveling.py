@@ -247,7 +247,9 @@ def _open_row(saved: dict[str, Any]) -> dict[str, Any]:
     # The user, at 19 Endurance and 14 Willpower gains with Strength at 7, asked whether this was planned
     # efficiency or poor planning. Every further minor gain is lost until the level is over.
     late = sum(max(0, row.get(n, 0) - FULL) for n in want) >= OVERDUE
-    goal = {n: _gains(n, base) for n in want}
+    # Agility and the like stand in once the useful ones are full. She has no way to train them on purpose, so
+    # they take what came by itself, and the level does not wait for more.
+    goal = {n: _gains(n, base) if n in MINOR else min(row.get(n, 0), _gains(n, base)) for n in want}
     if late:
         # Keep the full bonus on the card if it is already secured, even if +4 would now suffice.
         for n in want:

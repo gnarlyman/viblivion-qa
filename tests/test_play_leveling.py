@@ -30,6 +30,18 @@ def test_shara_at_level_one():
     assert not full["need"] and full["safe"] == 6 and full["weapon"] == "Blade" and not full["hold"]
 
 
+def test_with_endurance_and_willpower_full_no_level_waits_for_agility():
+    # AI-416: Shara reached 99 Endurance and 90 Willpower at level 8. Nothing trains Agility on purpose.
+    near = leveling.plan(_saved({"Strength": 1}, used=2, base={"Endurance": 99}))
+    assert near["raise"][0] == "Endurance" and "Endurance" not in near["need"]  # the last point costs nothing
+    plan = leveling.plan(_saved({"Strength": 1}, used=2, base={"Endurance": 100, "Willpower": 100}))
+    assert plan["raise"] == ["Strength", "Intelligence", "Agility"]
+    assert plan["need"] == {"Strength": 9, "Intelligence": 10}
+    done = leveling.plan(_saved({"Strength": 10, "Intelligence": 10, "Speed": 6}, used=2,
+                                base={"Endurance": 100, "Willpower": 100}))
+    assert done["raise"][2] == "Speed" and not done["need"]
+
+
 def test_the_last_major_gains_wait_for_the_minor_ones():
     two = leveling.plan(_saved({"Strength": 10, "Endurance": 9, "Willpower": 10}, used=8))
     assert two["hold"]  # Codex: one fight can raise Blade and Heavy Armor before the next decision

@@ -344,6 +344,8 @@ def test_the_card_remembers_guilds_and_missing_hammers(monkeypatch):
 def test_a_potion_is_for_the_nearly_dead_in_this_campaign(goal, hp, allowed):
     s = SimpleNamespace(goal=goal, cur={"hp": hp, "possessions": {"max_hp": 130.0}})
     assert preparation.potions_allowed(s) is allowed
+    s.new_game = True  # AI-415: her own career, in the quest parts too
+    assert preparation.potions_allowed(s) is (hp == 30.0)
 
 
 def test_near_the_end_of_a_level_optional_work_that_could_end_it_is_refused(monkeypatch):

@@ -1,6 +1,6 @@
 # AI-411: A finished part ended without a save, so the next one began before its end
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -18,11 +18,14 @@ fell into it (`mode 5`, faded). The save was put off to a later turn, and there 
 
 - A part whose goal is met waits up to 20 seconds of game time for the loading screen, the fade or a message to pass, closes a lone
   message box, and saves.
-- When something else is in the way, such as an enemy near her or water, she plays on for up to ten more decisions until the save is made.
+- When something else is in the way, such as an enemy near her, water or the journal's notice, she plays on for up to ten more
+  decisions until the save is made.
 
 `PlaySession._save_on_goal` in `src/vibqa/play/session.py`.
 
 ## Checked
 
 - `tests/test_play_checkpoints.py`: a loading screen that passes, one that never ends, an enemy at the other side, and her death.
-- `onward_try` plays the end of Kvatch once more from `onward_try_027_t05497`. The result will be added here.
+- `onward_try_029` played the end of Kvatch once more from `onward_try_027_t05497`: 16 decisions, "Goal met". The save
+  `onward_try_029_t00621` was made in front of the closed gate, and `find_heir` (`onward_try_030`) started from it. The wait spent its 20
+  seconds on the journal's notice before she closed it. Now it leaves that to her at once.

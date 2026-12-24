@@ -19,7 +19,7 @@ LOOT_REACH = 1500.0
 LOW_SPARE = 40  # carry weight left at which a trip to storage pays
 
 HOW = {
-    "health": "Raise Endurance by 5 at every level-up: each level adds a tenth of it.",
+    "health": "Raise Endurance at every level-up until it is 100: each level adds a tenth of it.",
     "skills": "Skills rise by use: cast your heal at full magicka, fight with the blade, wear heavy armor.",
     "gear": "Search armed enemies you defeat and unowned chests. Buy only what looting has not turned up.",
     "condition": "In town pay a smith. In the field use your hammers on what is below 90 percent.",
@@ -37,8 +37,9 @@ def active(goal: dict[str, Any] | None) -> bool:
 
 
 def potions_allowed(session: Any) -> bool:
-    """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first."""
-    if not active(getattr(session, "goal", None)):
+    """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first. In every
+    part of it: at Kvatch onward_try opened her pack at 42% health, and left it seven decisions later."""
+    if not (active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True):
         return True
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")

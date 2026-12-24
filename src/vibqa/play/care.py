@@ -377,6 +377,9 @@ def health_potion_allowed(session: Any) -> bool:
     return preparation.potions_allowed(session) if preparing else hp < maximum * duel.DRINK_NEAR_DEATH
 
 
+SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
+
+
 class _Recovery:
     def __init__(self, session: Any, purpose: str = "heal"):
         self.s = session
@@ -400,6 +403,20 @@ class _Recovery:
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
 
+    def unhurt(self, start: dict[str, Any]) -> bool:
+        """No blow since. A burn that still smolders takes 0.03 health in the two frames before the menu. The
+        wait was given up for it, and the menu left open: two decisions more (onward_try_027, 029)."""
+        hp = self.s.cur.get("hp")
+        if self.s.cur.get("cell_id") != start["cell_id"] or not _number(hp) or hp < self.hp - SEEPS:
+            return False
+        self.hp = min(self.hp, hp)
+        return True
+
+    def cancel(self, prompt: dict[str, Any]) -> str:
+        if row := next((r for r in prompt["options"] if r["label"] == "Cancel"), None):
+            self.click(row)
+        return "interrupted"
+
     def wait_hour(self, maximum: float) -> str:
         """Advance the clock only when explicitly requested and Wait offers one hour."""
         start = self.s.cur
@@ -421,8 +438,8 @@ class _Recovery:
         buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
         if len(buttons) == 1 and "1 hour" not in prompt["text"]:
             # The slider remembers a previous wait. Never accept that duration.
-            if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
-                return "interrupted"
+            if not self.unhurt(start):
+                return self.cancel(prompt)
             reset = skills.set_hours(self.s, 1)
             self.frames += reset["frames"]
             self.steps += reset["steps"]
@@ -432,8 +449,8 @@ class _Recovery:
             buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
         if len(buttons) != 1 or "1 hour" not in prompt["text"]:
             return "wait_unconfirmed"
-        if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
-            return "interrupted"
+        if not self.unhurt(start):
+            return self.cancel(prompt)
         self.click(buttons[0])
         if self.s.cur.get("mode") == 2:
             countdown = menu()

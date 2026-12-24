@@ -924,6 +924,9 @@ class PlaySession:
                 return self.names[key]
         if self.names_index is not None and (name := self.names_index.name_of(ref, base)):
             return name
+        magic = self.__dict__.get("magic")
+        if base and base.startswith("FF") and magic is not None:  # her own brew: the save names it
+            return (magic.describe(base) or {}).get("name")
         # AI-338: a plugin can swap a placed object's base (Knights of the Nine's chapel altars).
         world = self.__dict__.get("world")
         plugin_base = (P.parse_hex_id(base) or 0) >> 24 not in (0, 0xFF)
@@ -1322,13 +1325,15 @@ class PlaySession:
                 visible["readiness"] = preparation.view(self, obs, stored)
             # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
             visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+        if self.new_game and self._entered_world:
             if not preparation.potions_allowed(self):
                 (visible.get("menu") or {}).pop("drink_now", None)
                 (visible.get("injury") or {}).pop("emergency_potion", None)  # nat_01_x opened its pack for it
             if visible.get("mode") != "game" and (close := preparation.threats(obs, 900.0)):
                 # A menu hides the list of actors, and nat_01_x read that as "no hostiles" ten times.
                 visible["paused_fight"] = (
-                    f"{len(close)} living enemies stand {round(min(r['dist'] for r in close))} away or more. "
+                    f"{len(close)} living {'enemy stands' if len(close) == 1 else 'enemies stand'} "
+                    f"{round(min(r['dist'] for r in close))} away or more. "
                     "Closing this menu goes on with the fight: attack, or leave at once.")
             for row in (visible.get("menu") or {}).get("options") or ():
                 if row.get("label") == "Repair Hammer":
@@ -4567,8 +4572,11 @@ class PlaySession:
                 return None  # it does not pass by itself
             self._honour_control()
             self._check_wall()
-            if not (self.cur.get("mode") == 2 and care._close_message(self)):
-                self.execute({"type": "wait", "ms": 500.0}, actor="harness", phase="settle")
+            if self.cur.get("mode") == 2:
+                if not care._close_message(self):
+                    return None  # the journal's notice: she reads it, and the save comes after
+                continue
+            self.execute({"type": "wait", "ms": 500.0}, actor="harness", phase="settle")
         return None
 
     @staticmethod

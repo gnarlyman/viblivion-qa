@@ -649,6 +649,8 @@ def test_a_finished_part_does_not_wait_for_what_only_she_can_change(tmp_path, mo
     enemy = dict(ref="FF000001", hostile=1, pos=[300, 0, 0])
     sess, waits = _done(tmp_path, monkeypatch, dict(mode=1, fade_lock=0, nearby=[enemy]))
     assert sess._save_on_goal() is None and sess._ck_wait == "hostile near" and len(waits) == 1
+    sess, waits = _done(tmp_path, monkeypatch, dict(mode=2, fade_lock=0))  # its journal
+    assert sess._save_on_goal() is None and sess._ck_wait == "menu" and len(waits) == 1
     sess, waits = _done(tmp_path, monkeypatch, dict(hp=0))
     assert sess._save_on_goal() is None and len(waits) == 1
     sess, waits = _done(tmp_path, monkeypatch)  # the loading screen never ends
