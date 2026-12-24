@@ -1,6 +1,6 @@
 # AI-380: a decision at every door
 
-**Status: BUILT**, on branch `qa/ai-play-career`. Checked on recordings.
+**Status: BUILT**, on branch `qa/ai-play-career`. Checked on recordings and in live games.
 
 `nat_01` took 4,904 decisions, at about 16 seconds each, until it was ready for Kvatch. 1,990 of them (41 percent) went into
 getting somewhere:
@@ -28,6 +28,23 @@ only one that fit, and with two of the same name sometimes the second. A person 
 building, over the map, and in at the door. The goal texts name the person or place now, not the steps.
 
 `VIBQA_ONWARD=0` turns it off.
+
+Also, each of these was several decisions before:
+
+- `fast_travel` is one action in every part of the game. Only a preparing goal had that. In a story part the same request
+  opened the map and stopped there.
+- `wait_hour` at a shut shop's door at night waits until it opens.
+- `sell` includes the gear from the tutorial. It was left out because each piece has a script, which only notes in the
+  tutorial's own quest that it was picked up.
+- A row in a menu that moved before the click is looked up again.
+
+## Seen in live games (build 359, 2026-12-24)
+
+| Session | What happened |
+|---|---|
+| `onward_try_002` | From Leyawiin's streets to the smith on an upper floor of the guild hall: 6 steps in a row without a question. She had a full set of steel by decision 18 |
+| `amulet_try_001` | From the sewer exit she opened and closed the map five times, and the session ended as stalled |
+| `amulet_try_002` | The same save with the fast travel fix: at Weynon Priory with decision 5, and talking to Jauffre with decision 15. She had headed for "Jauffre's Chest" first, which is fixed too |
 
 ## Replayed over the recorded games (`nat_01*`, `shara_kv_*`)
 

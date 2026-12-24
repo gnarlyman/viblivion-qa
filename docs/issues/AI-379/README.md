@@ -43,3 +43,7 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Prison cell: 14 decisions of stepping about until the guards' scene went on. She stood off to the side of the gate | The walkthrough now says where to stand |
 | One decision for each door, 41 percent of all went into getting about | [AI-380](../AI-380/README.md) |
 | One decision for each tutorial notice with a single button | [AI-380](../AI-380/README.md) |
+| Fast travel by hand in the story parts, five times in a ring | [AI-380](../AI-380/README.md) |
+| Selling the first set of armor piece by piece, 13 decisions | [AI-380](../AI-380/README.md) |
+| Birthsign menu: the first click on The Lady gave The Apprentice, 4 decisions more | Open |
+| A guarded attack on a caster (Goblin Witch) ran out of time twice | Open |

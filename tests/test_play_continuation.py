@@ -116,7 +116,7 @@ def test_find_heir_supplies_are_local_advice_before_travel():
     path = Path(session.__file__).parent / "walkthroughs" / goal["walkthrough"]
     guide = walkthrough.Walkthrough(walkthrough.load_plan(path))
     arrival = guide.read("Weynon House", reason="arrival")["instruction"]
-    assert arrival.index("Assistance") < arrival.index("Jauffre's Chest") < arrival.index("fast travel")
+    assert arrival.index("Assistance") < arrival.index("Jauffre's Chest") < arrival.index("fast_travel")
     assert "equip" in arrival and "armor" in arrival and "wait" in arrival
     assert "magicka potions" in arrival and "repair hammer" in arrival
     tower = guide.read("The Blood Feast", reason="arrival")["instruction"]
