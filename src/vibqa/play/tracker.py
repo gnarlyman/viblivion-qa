@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import belongings, leveling, readiness
+from vibqa.play import afoot, belongings, leveling, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -539,6 +539,17 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         if r["state"] == "open" and r["id"] in resting:
             r.update(state="later", why=f"{STALLED} decisions on this without progress. Do something else, "
                                         "somewhere else, and it opens again.")
+    helpless = shieldless or missed and not hammers
+    if (step := afoot.quest(session, obs)) and "quests" not in resting and not helpless:
+        for r in rows:
+            if r["id"] == "quests":
+                r.update(goal=f"Under way: {step['title']}", how=(
+                    f"{step['entry']} You are in the middle of it, so see this through before anything else. "
+                    "Heal and repair on the way."), afoot=True)
+            elif r["state"] == "open" and r["id"] not in afoot.HERE and not (
+                    r["id"] == "condition" and hammers):
+                r.update(state="later", why=afoot.AFTER)
+        rows.sort(key=lambda r: r["id"] != "quests")
     return rows
 
 
@@ -576,7 +587,7 @@ def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
         return
     spent = book["spent"].setdefault(row["id"], {"n": 0, "value": row["have"]})
     spent["n"] += 1
-    if spent["n"] > STALLED:
+    if spent["n"] > STALLED * (2 if row.get("afoot") else 1):  # a battle is long, and its journal waits
         spent["n"] = 0
         book["rest"][row["id"]] = book["count"] + RESTED
         focus["id"] = None

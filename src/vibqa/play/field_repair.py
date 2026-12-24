@@ -7,7 +7,7 @@ from typing import Any
 
 from vibqa.play import belongings, duel_notice, protocol, skills, v3
 
-_NAVIGATION_LIMIT = 8
+_NAVIGATION_LIMIT = 60  # only against a list that never ends
 _REPAIR_LIMIT = 6
 WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them
 _THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
@@ -86,7 +86,10 @@ class _Visit:
         return picked["outcome"]
 
     def open_hammer(self) -> str:
+        """Scroll until the list ends, not a number of times: shara_after_025 had sixteen hammers behind four
+        volumes and a dozen keys, and closed the pack at the moment they came into view."""
         self.press("inventory")
+        ways, seen = ["Scroll down", "Scroll up"], set()
         for _ in range(_NAVIGATION_LIMIT):
             menu = self.menu()
             if menu.get("kind") != "inventory":
@@ -102,8 +105,19 @@ class _Visit:
                 if picked == "recheck_list":
                     continue
                 break
-            row = _row(menu, "Miscellaneous tab") or _row(menu, "Scroll down") or _row(menu, "Scroll up")
-            if not row or self.select(row) not in ("clicked", "scrolled", "recheck_list"):
+            row = _row(menu, "Miscellaneous tab")
+            if not row:
+                if not seen and not _row(menu, "Scroll up"):
+                    ways = ways[:1]  # at the top: the way down shows all of it
+                view = (ways[0], tuple(r["label"] for r in menu.get("options", ())))
+                if view in seen or not _row(menu, ways[0]):
+                    ways.pop(0)
+                    if not ways:
+                        break
+                    continue
+                seen.add(view)
+                row = _row(menu, ways[0])
+            if self.select(row) not in ("clicked", "scrolled", "recheck_list"):
                 break
         return "hammer_unavailable"
 

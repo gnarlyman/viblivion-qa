@@ -1,6 +1,6 @@
 # AI-387: she stood at the ladder and could not find it
 
-**Status: FIXED on 2026-12-24, live check open.**
+**Status: FIXED on 2026-12-24, seen live the same day.**
 
 ## Seen
 
@@ -27,3 +27,4 @@ its part at eye level (`skills.aim_pitch_deg`).
   in the well where `onward_try_005` drowned ([AI-381](../AI-381/README.md)).
 - From where she stood the new rule turns her to the south wall and 8 degrees up. She had found the first ladder of the passage in the
   same way, by chance, while looking for something else.
+- `shara_after_025`, decisions 2 to 6: she walked to the ladder, climbed it at the first try and pulled the Gate Lever.
