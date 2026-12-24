@@ -615,3 +615,41 @@ def test_first_obs_check_accepts_an_exterior_save(tmp_path: Path, monkeypatch: p
         sess._first_obs_check({**obs, "cflags": 17})
     with pytest.raises(S.SessionEnd):
         sess._first_obs_check({**obs, "pos": [1784.68, 60670.65, 767.62]})
+
+
+def _done(tmp_path, monkeypatch, *looks):
+    """A session whose part is done, and what each wait shows it next."""
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess.cur = dict(mode=5, fade_lock=1, pos=[0, 0, 0], hp=196, nearby=[])
+    looks, waits = list(looks), []
+
+    def execute(action, *, actor, phase):
+        assert (action["type"], actor, phase) == ("wait", "harness", "settle")
+        waits.append(action["ms"])
+        if looks:
+            sess.cur.update(looks.pop(0))
+
+    monkeypatch.setattr(sess, "execute", execute)
+    monkeypatch.setattr(sess, "_honour_control", lambda: None)
+    monkeypatch.setattr(sess, "_check_wall", lambda: None)
+    monkeypatch.setattr(C, "commit", lambda *a, trigger, **kw: {"node_id": "safe", "trigger": trigger})
+    return sess, waits
+
+
+def test_a_finished_part_waits_out_the_loading_screen_and_is_saved(tmp_path, monkeypatch):
+    # AI-411: onward_try_027 closed the gate at Kvatch and ended in the fade, unsaved.
+    sess, waits = _done(tmp_path, monkeypatch, {}, dict(mode=1), dict(fade_lock=0))
+    node = sess._save_on_goal()
+    assert node["node_id"] == "safe" and node["trigger"]["event"] == "goal_completed"
+    assert len(waits) == 3
+
+
+def test_a_finished_part_does_not_wait_for_what_only_she_can_change(tmp_path, monkeypatch):
+    enemy = dict(ref="FF000001", hostile=1, pos=[300, 0, 0])
+    sess, waits = _done(tmp_path, monkeypatch, dict(mode=1, fade_lock=0, nearby=[enemy]))
+    assert sess._save_on_goal() is None and sess._ck_wait == "hostile near" and len(waits) == 1
+    sess, waits = _done(tmp_path, monkeypatch, dict(hp=0))
+    assert sess._save_on_goal() is None and len(waits) == 1
+    sess, waits = _done(tmp_path, monkeypatch)  # the loading screen never ends
+    assert sess._save_on_goal() is None and len(waits) == sess.GOAL_WAITS

@@ -4523,7 +4523,8 @@ class PlaySession:
             ):
                 self._sampled_targets.add(ref)
                 self._ck_event = f"approach:{ref}"
-            node = None if reached in ("exited", "dead", "load_menu", "stalled") else self._maybe_checkpoint()
+            node = None if reached in ("exited", "dead", "load_menu", "stalled") else (
+                self._save_on_goal() if reached == "complete" and self.new_game else self._maybe_checkpoint())
             if node is not None:
                 if node.get("node_id"):
                     self._last_save_turn = model_turn
@@ -4541,8 +4542,34 @@ class PlaySession:
                     # explains why play resumed without revealing private judge data.
                     last = {**(last or {}), "resume_play": P.RESUME_PLAY}
                     continue
+            if reached == "complete" and self.new_game and self.opt.checkpoints and not (node or {}).get(
+                    "node_id") and self._goal_unsaved < self.GOAL_TURNS:
+                self._goal_unsaved += 1  # an enemy at her heels, or water: she plays on until it can be saved
+                continue
             if reached is not None:
                 return reached
+
+    GOAL_WAITS, GOAL_TURNS = 40, 10
+    _goal_unsaved = 0
+
+    def _save_on_goal(self) -> dict[str, Any] | None:
+        """The part is done, and it is over only once it is saved: the next one starts from the last save.
+
+        onward_try_027 took the Sigil Stone of Kvatch, and her last look fell into the fade after the gate had
+        closed. No save was made there, and find_heir began in the tower again, with the gate open."""
+        for _ in range(self.GOAL_WAITS):
+            self._ck_event = "goal_completed"
+            if node := self._maybe_checkpoint():
+                return node
+            if not self.opt.checkpoints or (self.cur.get("hp") or 0) <= 0 or P.at_load_menu(self.cur):
+                return None
+            if self._ck_wait not in ("invalid sample", "menu", "fade"):
+                return None  # it does not pass by itself
+            self._honour_control()
+            self._check_wall()
+            if not (self.cur.get("mode") == 2 and care._close_message(self)):
+                self.execute({"type": "wait", "ms": 500.0}, actor="harness", phase="settle")
+        return None
 
     @staticmethod
     def _nearby_refs(mobs: dict[str, Any]) -> set[str] | None:
