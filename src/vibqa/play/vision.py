@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, skills
+from vibqa.play import floorroute, hazards, skills, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.world import service_info
 
@@ -1010,10 +1010,11 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
             def gone(hit: dict[str, Any]) -> bool:
                 return hit["type"] in _ITEM_TYPES and hit.get("ref") in taken
 
-            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT)
+            people = {"where": where} if (where := whereabouts.of(session)) else {}
+            mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT, **people)
             if not town and len(mapped) == _LIMIT and all(gone(hit) for hit in mapped):
-                mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken))
-            for hit in mapped:
+                mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken), **people)
+            for hit in whereabouts.label(session, mapped):
                 if gone(hit):
                     continue
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
@@ -1171,6 +1172,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "type",
                 "static",
                 "dead",
+                "seen",
                 "hostile",
                 "possible_services",
                 "last_dialogue",
@@ -1214,7 +1216,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if hit.get("ref") and not hit["static"]:
             row["ref"] = hit["ref"]
         if hit.get("cell_name") and (
-            hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply")
+            hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply") or hit.get("seen")
         ):
             row["cell_name"] = hit["cell_name"]
         if hit["static"] and _is_bed(hit):

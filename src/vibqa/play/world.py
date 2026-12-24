@@ -2,6 +2,7 @@
 
 Coordinates describe the master file. Actor records are historical spawn placements, and the
 index has no information about current actors, loot, locks or quest-dependent accessibility.
+`search` can ask the last save where the people are by now (`whereabouts.py`).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import re
 import struct
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from functools import lru_cache
 from heapq import heappop, heappush, nsmallest
 from pathlib import Path
@@ -26,7 +27,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 19
+_VERSION = 20
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -35,6 +36,7 @@ _DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
+_ABSENT = "ABSENT"  # a person who is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
 _TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
@@ -191,6 +193,7 @@ class World:
         self._owners = owners or {}
         self._schedules = schedules or {}
         self._people: dict[str, list[_Record]] = defaultdict(list)
+        self._absent: dict[str, list[_Record]] = defaultdict(list)  # until a quest brings them on
         self.providers = providers or {}
         self._providers = [r for r in records if r.kind == "NPC_" and fmt_id(r.ref) in self.providers]
         self._skill_books: dict[str, list[tuple[_Record, str]]] = defaultdict(list)
@@ -208,6 +211,9 @@ class World:
         self._landmarks: dict[int, list[_Record]] = defaultdict(list)
         self._incoming: dict[int, list[tuple[_Record, _Record]]] = defaultdict(list)
         for record in records:
+            if record.kind == _ABSENT:
+                self._absent[_words(record.name)].append(record)
+                continue
             if record.loose_base:
                 self._loose[record.loose_base].append(record)
             if record.kind == "NPC_":
@@ -961,8 +967,11 @@ class World:
                 break
         return hits
 
-    def search(self, query: str, cell_id: str, position: list[float], limit: int = 6) -> list[dict[str, Any]]:
-        """Search by name or type, prioritizing local placements and then reachable remote cells."""
+    def search(self, query: str, cell_id: str, position: list[float], limit: int = 6,
+               where: Callable[[int], Any] | None = None) -> list[dict[str, Any]]:
+        """Search by name or type, prioritizing local placements and then reachable remote cells. `where`
+        tells the place of a person in the last save."""
+        seen: dict[int, dict[str, Any]] = {}
         term = _words(query)
         if not term or limit <= 0:
             return []
@@ -978,15 +987,40 @@ class World:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records
             ]
+            if where:
+                late = [r for name, rows in self._absent.items() if term in name for r in rows]
+                matches = self._where_now([*matches, *late], where, seen)
         else:
             return []
         # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
-        person = {r.ref for r in self._people.get(term, ())}
-        return self._rank_matches(matches, source, origin, position, limit, first=person)
+        person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
+        return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
+
+    def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
+                   seen: dict[int, dict[str, Any]]) -> list[_Record]:
+        """The same matches, with people where the save has them and without those it has taken out."""
+        out = []
+        for record in matches:
+            now = where(record.ref) if record.kind in ("NPC_", _ABSENT) else None
+            if now is None or record.kind == _ABSENT and not now.brought_on:
+                if record.kind != _ABSENT:
+                    out.append(record)
+                continue
+            if now.gone:
+                continue
+            cell = now.cell
+            if cell in self._worlds:
+                cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))
+            if cell in self._cells:
+                seen[record.ref] = {"at_save": True, **({"dead": True} if now.dead else {})}
+                out.append(record._replace(kind="NPC_", cell=cell, pos=now.pos))
+            elif record.kind != _ABSENT:
+                out.append(record)
+        return out
 
     def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False,
-                      first=frozenset()):
+                      first=frozenset(), seen=None):
         if not matches:
             return []
         spaces = {cell: self._space(cell) for cell in {record.cell for record in matches}}
@@ -1030,7 +1064,7 @@ class World:
 
         out = []
         for record in nsmallest(limit, matches, key=lambda r: (r.ref not in first, rank(r))):
-            hit = self._describe(record)
+            hit = {**self._describe(record), **(seen or {}).get(record.ref, {})}
             if details:
                 hit.update(details[record.ref])
                 if region := self._region(record.cell):
@@ -1199,7 +1233,7 @@ def _index(
     for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
-        if flags & _DISABLED and kind != b"REFR":
+        if flags & _DISABLED and kind not in (b"REFR", b"ACHR"):
             continue
         raw = E._record_data(buf, body, size, flags)
         subs = dict(E._subrecords(raw))
@@ -1213,7 +1247,7 @@ def _index(
             continue
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
-        if flags & _DISABLED and not (b"XMRK" in subs and b"XESP" in subs):
+        if flags & _DISABLED and kind == b"REFR" and not (b"XMRK" in subs and b"XESP" in subs):
             continue
         if kind == b"STAT":
             if label := _mesh_label(subs.get(b"MODL", b"")):
@@ -1238,7 +1272,7 @@ def _index(
             assert cell is not None
             if placed := _placement(kind, cell, subs):
                 if flags & _DISABLED:
-                    placed = placed._replace(kind="MAP_STOP")
+                    placed = placed._replace(kind="MAP_STOP" if kind == b"REFR" else _ABSENT)
                 placements[ref] = placed
                 if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
                     locks.add(ref)
@@ -1287,6 +1321,10 @@ def _index(
         name = placed.name or name
         if placed.kind in ("PLACE", "MAP_STOP"):
             kind_name = placed.kind
+        elif placed.kind == _ABSENT:
+            if kind_name != "NPC_" or not name:
+                continue
+            kind_name = _ABSENT
         elif placed.kind in ("ACHR", "ACRE"):
             if kind_name not in _ACTOR_TYPES:
                 continue

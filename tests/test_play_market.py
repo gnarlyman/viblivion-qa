@@ -199,6 +199,14 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     assert not preparation.by_map(s, guild)
     s.map_stops = ["Chorrol North Gate"]
     assert preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    # Every part of the story, not only the preparing. In a plane of Oblivion no map takes her anywhere.
+    monkeypatch.setattr(preparation, "active", lambda goal: False)
+    assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    s.new_game = True
+    assert preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    world._worlds[50] = "Plane of Oblivion"
+    cells[2] = cells[2]._replace(name="")
+    assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
 
 
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):

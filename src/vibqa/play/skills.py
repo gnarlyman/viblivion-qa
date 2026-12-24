@@ -1104,6 +1104,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         and initial.get("type") == "DOOR" and initial["dist"] <= OUTDOOR_ROUTE_MIN
         and is_load_door(session, ref)
     )
+    diving = False
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
     avoid: list[list[float]] = []
@@ -1138,7 +1139,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             detour(session, grid, o, goal, avoid, bypassing)
             or _descent(session, grid, o["pos"], goal, avoid)
             or _island(session, grid, o["pos"], goal, avoid, ref)
-            or _route(grid, o["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
+            or _route(grid, _over_path(grid, o), goal, avoid, off_factor=OFF_GRID_LAND)
         )
         # A door pivot can be on another storey. Try the nearby landing directly before
         # committing to a long detour. If obstructed the normal replan can still take it.
@@ -1457,8 +1458,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                         return done("wrong_floor", **chain)
                     return done("no_safe_route", hint=UNSAFE_DESCENT)
             # Drop waypoints reached or passed.
+            afloat = start_interior and not diving and _body(obs).get("swimming") == 1 and not _submerged(obs)
             while wps and waypoint_passed(
-                obs["pos"], wps, interior=bool(start_interior or door_anchor), rejoined=rejoined,
+                [*obs["pos"][:2], wps[0][2]] if afloat else obs["pos"], wps,
+                interior=bool(start_interior or door_anchor), rejoined=rejoined,
                 detouring=offset_path,
             ):
                 seg_from = wps.pop(0)
@@ -1507,6 +1510,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         ahead = abs(b) <= WALK_MAX_BEARING
         blocked = ahead and (
             wall_grind or (len(hist) >= STUCK_STEPS and sum(hist[-STUCK_STEPS:]) < STUCK_MIN_PROGRESS))
+        if blocked and not diving and _path_below(obs, wps):
+            diving = True  # AI-381: the wall she is at has an opening under water
+            hist.clear()
+            blocked = False
         if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following:
             # AI-308: the fixture's own body stops us short of low_fixture_reach. Aim from here. The base
             # of the Altar of the Nine stops us 143 from its middle, and nat_01_zn never looked at it.
@@ -1587,10 +1594,17 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             # A running actor can lengthen the remaining route even on a clear path.
             # Rotation in place is not a failed forward step.
             distance = _dist_xy(obs["pos"], aim)
-            tf = walk_step(session.seq, b, swim_pitch(obs, ent["pos"], d))
+            # Under water the way is open at the depth of the path. onward_try_005 swam back through a flooded
+            # well at the height of its ladder, 75 above the path, met the arch over the opening and drowned.
+            deep = bool(start_interior and (diving or _submerged(obs)) and (wps or aim is not ent["pos"]))
+            pitch = swim_pitch(obs, aim, distance, SWIM_EYE) if deep else swim_pitch(obs, ent["pos"], d)
+            tf = walk_step(session.seq, b, pitch)
             if following and frames + tf.frames > 12 * P.SHIM_FPS:
                 return done("timeout")
+            depth = obs["pos"][2]
             obs = session.step(tf, "walk")
+            if deep and obs.get("pos") and abs(obs["pos"][2] - depth) >= STUCK_MIN_PROGRESS:
+                hist.clear()  # going down is getting on
             if abs(b) <= WALK_MAX_BEARING and obs.get("pos"):
                 hist.append(distance - _dist_xy(obs["pos"], aim))
             else:
@@ -1602,6 +1616,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 # ---- senses v3 skills (spec section 16) ----
 
 SWIM_EYE = 20.0  # camera above the reference position while swimming, approximate
+DIVE = 60.0  # a path this far below a swimmer runs under water
+RISE = 5.0  # units in a step of `surface`: less is a ceiling
+CEILING_STEPS = 4
 MARKER_ARRIVE = 300.0  # xy units: a marker stands on a creature that moves; close enough to see it in nearby
 MARKER_MAX_FRAMES = 120 * P.SHIM_FPS  # hard cap; a walk that keeps gaining ground is not cut short
 NO_GAIN_FRAMES = 20 * P.SHIM_FPS  # ...but `timeout` after this long without getting NO_GAIN_UNITS closer (the
@@ -1701,6 +1718,28 @@ def swim_pitch(obs: dict[str, Any], pos: list[float], dist: float, aim_dz: float
     want = math.degrees(math.atan2(eye - (float(pos[2]) + aim_dz), max(dist, 1.0)))
     want = max(-60.0, min(60.0, want))
     return max(-30.0, min(30.0, want - cur))
+
+
+def _submerged(obs: dict[str, Any]) -> bool:
+    return _body(obs).get("underwater") == 1
+
+
+def _path_below(obs: dict[str, Any], wps: list[list[float]]) -> bool:
+    """She swims with her head in the air, and the way on runs under water."""
+    return bool(
+        wps and P.is_interior(obs) and _body(obs).get("swimming") == 1 and not _submerged(obs)
+        and wps[0][2] < obs["pos"][2] - DIVE)
+
+
+def _over_path(grid: Any, obs: dict[str, Any]) -> list[float]:
+    """Where to plan from. A swimmer in a flooded room is above the path, too far for it to count as near."""
+    pos = list(obs["pos"])
+    if _body(obs).get("swimming") != 1 or getattr(grid, "z_tol", None) is None:
+        return pos
+    near = [grid.pts[i][2] for _, i in grid.near(*pos[:2], WAYPOINT_ARRIVE * 2.5)]
+    if not near or any(abs(z - pos[2]) <= grid.z_tol for z in near):
+        return pos
+    return [*pos[:2], max((z for z in near if z < pos[2]), default=pos[2])]
 
 
 def _breath_pct(obs: dict[str, Any]) -> float | None:
@@ -2547,12 +2586,26 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         frames += int(obs.get("frames_run", 0))
 
 
+NO_AIR = ("There is a ceiling above you and no air under it. Do not surface here again. Leave at once: go_to "
+          "way_out, or back the way you came.")
+
+
+def _nearest_way_out(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR" and is_load_door(session, r["ref"])]
+    if not doors:
+        return None
+    door = min(doors, key=lambda r: r["dist"])
+    return {"ref": door["ref"], "name": session.name_of(door["ref"], door["base"]) or "door",
+            "dist": round(door["dist"])}
+
+
 def surface(session: Any) -> dict[str, Any]:
     """Swim up, then undo the climb angle so swimming backward won't undo the ascent."""
     obs = session.cur
     frames = steps = 0
     fwd = P.KEY_DIK["forward"]
     jump = P.KEY_DIK["jump"]
+    top, held = (obs.get("pos") or [0, 0, -math.inf])[2], 0
     while True:
         under = _body(obs).get("underwater")
         if obs.get("mode") != 1 or under not in (0, 1):
@@ -2570,6 +2623,12 @@ def surface(session: Any) -> dict[str, Any]:
                 frames += int(obs.get("frames_run", 0))
             clear = obs.get("mode") == 1 and _body(obs).get("underwater") == 0
             return {"outcome": "surfaced" if clear else "interrupted", "steps": steps, "frames": frames}
+        height = (obs.get("pos") or [0, 0, math.inf])[2]
+        held = 0 if not steps or height > top + RISE else held + 1
+        top = max(top, height)
+        if held >= CEILING_STEPS:  # eight seconds of air went into this, twice, and she had nine
+            return {"outcome": "ceiling", "steps": steps, "frames": frames, "hint": NO_AIR,
+                    **({"way_out": way} if (way := _nearest_way_out(session, obs)) else {})}
         if frames >= SURFACE_MAX_FRAMES:
             return {"outcome": "timeout", "steps": steps, "frames": frames}
         cur = P.pitch_deg_of(obs) or 0.0

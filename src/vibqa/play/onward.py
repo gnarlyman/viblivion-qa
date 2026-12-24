@@ -196,6 +196,7 @@ def _same(hit: dict[str, Any], to: dict[str, Any], here: Any) -> bool:
     if to["ref"] and hit.get("ref"):
         return hit["ref"] == to["ref"]
     # From afar a person is a place in a room. In that room they have a ref, and no cell of their own.
+    # The last save has them where they are by now, so a newer save may name another room.
     return hit.get("name") == to["name"] and (
-        hit.get("cell") == to["cell"]
+        hit.get("cell") == to["cell"] or bool(hit.get("at_save"))
         or not hit.get("cell") and P.parse_hex_id(to["cell"]) == P.parse_hex_id(here) is not None)

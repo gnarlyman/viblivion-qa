@@ -81,6 +81,7 @@ from vibqa.play import (
     tracker,
     trip,
     vision,
+    whereabouts,
     work_history,
     world,
     world_map,
@@ -1559,6 +1560,7 @@ class PlaySession:
             self._ck_parent = node["node_id"]
             if self.new_game:
                 earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
+                whereabouts.saved(self, earned)
                 self.saved_wear = probe_saves.worn_health(earned)
                 self.saved_whole = probe_saves.worn_whole(earned)
                 self.broken_items = probe_saves.broken_gear(earned)
@@ -4197,6 +4199,9 @@ class PlaySession:
         self.model_world0 = int(self.cur.get("world_frame", 0))
         self._ck_sig = checkpoints.quest_signature(self.cur)  # stages already done at the start save no node
         self._ck_parent = self._parent_node()
+        if self._ck_parent:
+            nodes = checkpoints.nodes_root(sessions_root(self.cfg))
+            whereabouts.saved(self, nodes / self._ck_parent / "save.ess")
         if self.new_game and self._entered_world:
             self.peak_hp = max(self.peak_hp, self.cur.get("hp") or 0)
         last: dict[str, Any] | None = None

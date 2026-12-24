@@ -1045,7 +1045,7 @@ def test_go_to_marker_already_here_surfaces_before_waiting() -> None:
 def test_interrupted_ascent_does_not_idle_underwater():
     sess = _Session(_fish_obs(mode=1, body={"underwater": 1, "swimming": 1, "breath": 5.0}))
     out = skills.go_to_marker(sess, 0)
-    assert out["outcome"] == "timeout"
+    assert out["outcome"] == "ceiling"  # she does not rise in this double
     assert {k for k, _ in sess.sent} == {"surface"}
 
 

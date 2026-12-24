@@ -680,3 +680,17 @@ def test_retry_nearby_load_door_after_a_direct_miss(case):
         assert calls == [goal]
     else:
         assert not calls
+
+
+def test_a_way_along_the_grid_comes_before_a_straight_line_through_rock():
+    # AI-381: Undertow Cavern. The door she wanted was 2,465 units off through the rock and 6,252 by the path,
+    # and those who come in through it land 77 under the nearest node.
+    pts = [(0, 0, 0), (0, 1500, 0), (0, 3000, 0), (2400, 3000, 0), (2400, 1500, 0), (2400, 50, 0)]
+    adj = [[1], [0, 2], [1, 3], [2, 4], [3, 5], [4]]
+    grid = navgrid.NavGrid(pts=[tuple(map(float, p)) for p in pts], adj=adj, z_tol=100.0)
+    for depth in (0.0, -77.0):
+        way = grid.route([0, 0, 0], [2400, 0, depth], off_factor=6.0)
+        assert [p[:2] for p in way[-3:]] == [[2400, 1500], [2400, 50], [2400, 0]], depth
+    # Without a way there is only the straight line, and next door it is still the shortest.
+    grid = navgrid.NavGrid(pts=grid.pts, adj=[[1], [0], [3], [2, 4], [3, 5], [4]], z_tol=100.0)
+    assert len(grid.route([0, 0, 0], [2400, 0, 0], off_factor=6.0)) <= 2

@@ -380,8 +380,11 @@ FAR = 12000.0  # the map is used when it spares this much of a walk, about half 
 def by_map(session: Any, hit: dict[str, Any]) -> bool:
     """Whether to look at the map before walking there. nat_01_zy walked 63,000 units back to Chorrol to sell
     potions, life_01_006 set out on foot from Chorrol for Leyawiin, and onward_try_004 from Cheydinhal for a
-    cave near Leyawiin that it had been in."""
-    return (active(getattr(session, "goal", None)) and not P.is_interior(session.cur)
+    cave near Leyawiin that it had been in. shara_after_005 walked Martin from Kvatch to Weynon Priory, though
+    whoever follows her comes along on the map."""
+    return ((getattr(session, "new_game", False) or active(getattr(session, "goal", None)))
+            and not P.is_interior(session.cur)
+            and "oblivion" not in str(session.world.place(session.cur.get("cell_id") or "")).casefold()
             and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
             and world_map.spares(session, hit, FAR))
 

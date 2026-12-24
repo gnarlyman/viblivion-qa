@@ -152,7 +152,9 @@ that is already badly wounded and in melee range, and only when HP is comfortabl
 When route_paused is true, the walker has kept the path around obstacles.
 If safe to continue, repeat go_to for the same ref without moving first.
 Turning toward the target and walking straight can abandon a stair or corner.
-Static results are map data. A SPAWN is a historical location, never evidence of an actor.
+Static results are map data. A SPAWN with `seen` is where the game really had that person at your last
+save: go there. They keep daily hours, so an old one may have moved on. A SPAWN without `seen` is only
+where someone starts the game, never evidence of an actor.
 Check place and recent_areas (oldest first). Preserve the unfinished objective in note.
 Enemies can follow through doors after a delay. If the same hostile follows, avoid
 shuttling back and forth. Seek space, allies or a safe opportunity to finish the fight.
