@@ -858,6 +858,25 @@ def test_type_search_with_enough_source_items_does_not_scan_other_cells(
     assert [hit["ref"] for hit in hits] == ["00000191", "00000190"]
 
 
+def test_a_person_comes_before_the_house_that_bears_their_name() -> None:
+    # life_01: "Vilena Donton" gave eight doors and rooms of her home. She takes new members at the guild.
+    from vibqa.play import vision
+
+    cells = {1: world._Cell("Weynon House", None, None), 2: world._Cell("Fighters Guild", None, None)}
+    doors = [world._Record(ref, 1, "DOOR", "Vilena Donton's House", (ref, 0, 0), None, None)
+             for ref in range(10, 20)]
+    vilena = world._Record(30, 2, "NPC_", "Vilena Donton", (0, 0, 0), None, None)
+    atlas = world.World(cells, {}, [*doors, vilena])
+    first, second = atlas.search("Vilena Donton", "1", [0, 0, 0], 2)
+    assert first["type"] == "SPAWN" and first["cell_name"] == "Fighters Guild" and second["ref"] == "0000000A"
+    # Two of the doors are loaded here and are listed first otherwise.
+    near = [dict(ref=f"{ref:X}", base="1", ft=24, pos=[ref, 0, 0]) for ref in (10, 11)]
+    s = SimpleNamespace(world=atlas, cur=dict(cell_id="1", pos=[0, 0, 0], rot=[0, 0, 0], nearby=near,
+                                              nearby_ok=True), name_of=lambda *_: "Vilena Donton's House")
+    names = [h["name"] for h in vision.survey(s, "Vilena Donton")]
+    assert names[:2] == ["Vilena Donton", "Vilena Donton's House"]
+
+
 def test_type_search_keeps_source_priority_and_distance_name_ref_ties() -> None:
     atlas = world.World(
         {

@@ -956,16 +956,20 @@ class World:
             ]
         else:
             return []
-        return self._rank_matches(matches, source, origin, position, limit)
+        # The person of that name before their house. life_01 asked for "Vilena Donton" and read of eight doors
+        # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
+        person = {r.ref for r in self._people.get(term, ())}
+        return self._rank_matches(matches, source, origin, position, limit, first=person)
 
-    def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False):
+    def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False,
+                      first=frozenset()):
         if not matches:
             return []
         spaces = {cell: self._space(cell) for cell in {record.cell for record in matches}}
         routes = {}
         if origin is not None and source is not None:
             local = [record for record in matches if spaces[record.cell] == origin]
-            if len(local) >= limit and not details:
+            if len(local) >= limit and not details and not first:
                 matches = local
             else:
                 routes = self._routes(source, position, set(spaces.values()) - {origin})
@@ -1001,7 +1005,7 @@ class World:
             return (3, math.inf, math.inf, record.name, record.ref)
 
         out = []
-        for record in nsmallest(limit, matches, key=rank):
+        for record in nsmallest(limit, matches, key=lambda r: (r.ref not in first, rank(r))):
             hit = self._describe(record)
             if details:
                 hit.update(details[record.ref])

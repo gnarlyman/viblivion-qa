@@ -1038,7 +1038,9 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
-    hits.sort(key=lambda hit: hit.get("signpost") is True)  # real places and doors first
+    # Real places and doors before signs, and whoever has that very name before all that is called after them.
+    hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
+        hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
