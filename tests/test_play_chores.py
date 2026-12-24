@@ -191,6 +191,7 @@ def _practice(monkeypatch, *, casts=9, willpower=5, foe_after=None, swallow=()):
                         cur={"mode": 1, "hp": 130.0, "mp": 80.0, "possessions": {"max_mp": 80.0}})
 
     def step(turn, kind):
+        assert s.pace == protocol.HURRY
         s.cur = dict(s.cur, hud_since=[])
         if kind == "practice_cast_end":
             assert not turn.shot  # the picture is of the cast, not of what is left after it
