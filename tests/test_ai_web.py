@@ -552,3 +552,99 @@ def test_tracked_goals_are_passed_on_and_malformed_ones_are_not(tmp_path):
     plan = {"tracked": True, "goals": [goal, *({**goal, "horizon": "later"} for _ in range(17))]}
     assert ai._session_plan(tmp_path, {"plan": plan}) == plan
     assert ai._session_plan(tmp_path, {"plan": {**plan, "goals": [{**goal, "horizon": "short"}]}}) is None
+
+
+def _lines(path: Path, *rows: dict) -> None:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def test_turns_and_the_current_action_name_what_they_are_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Actions carry only a reference or a list position. The observation before the turn has the name."""
+    monkeypatch.setattr(ai_web, "_LIST_TTL_S", 0)
+    d = _session(tmp_path, "s")
+    wolf = {"ref": "FF000F5C", "name": "Wolf", "type": "CREA", "dist": 300}
+    door = {"ref": "0001A", "name": "Wood Door", "type": "DOOR", "leads_to": "Tamriel"}
+    seen = [
+        {"nearby": [wolf], "target": door, "menu": {}},
+        {"nearby": [], "target": None, "menu": {"options": [{"i": 4, "label": "Rumors"}]}},
+        {"nearby": [{**wolf, "dead": True}], "survey": [{"i": 0, "name": "Chorrol", "ref": "0002B"}]},
+    ]
+    actions = [{"type": "wait"}, {"type": "attack", "ref": "FF000F5C"}, {"type": "menu_select", "option": 4}]
+    _lines(d / "events.jsonl", *(
+        {"model_turn": i, "action": action, "model_obs": obs, "frame": "frames/t0007.png"}
+        for i, (action, obs) in enumerate(zip(actions, seen, strict=True))
+    ))  # fmt: skip
+    decisions = d / "situation" / "decisions.jsonl"
+    _lines(decisions, {"turn": 3, "source": "model", "action": {"type": "travel", "option": 0}, "why": "Go"})
+    c = _client(tmp_path)
+    body = c.get("/api/ai/sessions/s").json()
+    assert [ev.get("target") for ev in body["events"]] == [
+        None, {"name": "Wolf", "type": "CREA", "ref": "FF000F5C"}, {"name": "Rumors"}
+    ]  # fmt: skip
+    # The turn before is read for its observation. It is not sent again.
+    later = c.get("/api/ai/sessions/s?since=0&limit=1").json()["events"]
+    assert [ev["model_turn"] for ev in later] == [2]
+    first = c.get("/api/ai/sessions/s?since=0").json()["events"]
+    assert [ev["model_turn"] for ev in first] == [1, 2] and first[0]["target"]["name"] == "Wolf"
+    assert body["session"]["now"] == {
+        "turn": 3, "source": "model", "action": {"type": "travel", "option": 0}, "why": "Go", "note": None,
+        "target": {"name": "Chorrol", "ref": "0002B"},
+    }  # fmt: skip
+
+    # A new decision is news, also for the list, though neither the status nor the events changed.
+    tag = c.get("/api/ai/sessions?recent=0").headers["etag"]
+    _lines(decisions, {"turn": 3, "source": "model", "action": {"type": "attack", "ref": "FF000F5C"}})
+    later = c.get("/api/ai/sessions?recent=0", headers={"If-None-Match": tag})
+    assert later.status_code == 200
+    assert later.json()["active"][0]["now"]["target"] == {
+        "name": "Wolf", "type": "CREA", "ref": "FF000F5C", "dead": True
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("rows", "now"),
+    [
+        ([], None),  # Classic does not log its decisions
+        ([{"turn": 2, "action": {"type": "wait"}}], {"turn": 3, "thinking": True}),
+        ([{"turn": None, "action": "torn"}], {"turn": 3, "thinking": True}),
+    ],
+)
+def test_a_session_between_two_turns_is_thinking(tmp_path: Path, rows: list, now: dict | None) -> None:
+    d = _session(tmp_path, "s")
+    if rows:
+        _lines(d / "situation" / "decisions.jsonl", *rows)
+    c = _client(tmp_path)
+    assert c.get("/api/ai/sessions/s").json()["session"]["now"] == now
+    assert c.get("/api/ai/sessions").json()["active"][0]["now"] == now
+
+
+def test_the_first_turn_is_zero(tmp_path: Path) -> None:
+    d = _session(tmp_path, "s", turns=0)
+    _lines(d / "situation" / "decisions.jsonl", {"turn": 0, "source": "model", "action": {"type": "wait"}})
+    now = _client(tmp_path).get("/api/ai/sessions/s").json()["session"]["now"]
+    assert now["turn"] == 0 and now["action"] == {"type": "wait"}
+
+
+def test_a_picture_still_being_written_is_not_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shim names a picture before its last byte is on disk. The dashboard then answered 404 (AI-395)."""
+    monkeypatch.setattr(ai_web, "_LIST_TTL_S", 0)
+    d = _session(tmp_path, "s")
+    frames = d / "frames"
+    whole = (frames / "t0007.png").read_bytes()
+    status = json.loads((d / "status.json").read_text(encoding="utf-8"))
+    status["latest_frame"] = "frames/t0008.png"
+    (d / "status.json").write_text(json.dumps(status), encoding="utf-8")
+    c = _client(tmp_path)
+
+    def shown() -> list[str]:
+        cards = [c.get("/api/ai/sessions/s").json()["session"], c.get("/api/ai/sessions").json()["active"][0]]
+        return [card["frame"].rsplit("/", 1)[-1] for card in cards]
+
+    assert shown() == ["t0007.png"] * 2  # not there yet
+    (frames / "t0008.png").write_bytes(whole[:-20])
+    assert shown() == ["t0007.png"] * 2  # half of it
+    (frames / "t0008.png").write_bytes(whole)
+    assert shown() == ["t0008.png"] * 2

@@ -1,0 +1,267 @@
+"""The AI session viewer in a real browser, without a server or a game: what it says about a turn, going back
+to an earlier one, the panels, and the requests its buttons send (docs/AI_PLAY_DESIGN.md)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from vibqa.web import ai as ai_web
+
+STATIC = Path(ai_web.__file__).with_name("static")
+PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>'
+
+
+@pytest.fixture(scope="module")
+def browser():
+    pw = pytest.importorskip("playwright.sync_api")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI viewer checks")
+        chromium = p.chromium.launch()
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture
+def page(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.set_default_timeout(3000)
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+    page.route("http://qa/views/*.js", lambda r: r.fulfill(path=STATIC / r.request.url[10:]))
+    page.route("http://qa/*.js", lambda r: r.fulfill(path=STATIC / r.request.url[10:]))
+    page.route("http://qa/*.css", lambda r: r.fulfill(path=STATIC / r.request.url[10:]))
+    page.route("**/frames/*", lambda r: r.fulfill(content_type="image/svg+xml", body=PIXEL))
+    yield page
+    page.close()
+    assert errors == []
+
+
+def _open(page: Any, route: str, bodies: dict[str, Any], watched: str = "") -> None:
+    """Shows `route`. `bodies` answers requests by the start of their path; polls run only by `tick()`."""
+    page.goto("http://qa/")
+    page.add_style_tag(path=STATIC / "styles.css")
+    page.evaluate(
+        """async ([route, bodies, watched]) => {
+            if (watched) localStorage.setItem('vibqa.ai.watched', watched);
+            window.setTimeout = fn => { window.tick = fn; };
+            window.EventSource = class { close() {} };
+            window.bodies = bodies;
+            window.sent = [];
+            window.fetch = async (url, options = {}) => {
+                if (options.method === 'POST') window.sent.push([url, JSON.parse(options.body || 'null')]);
+                const key = Object.keys(window.bodies).find(start => url.startsWith(start));
+                if (!key) return Response.json({detail: 'not found'}, {status: 404, statusText: 'Not Found'});
+                return Response.json(window.bodies[key]);
+            };
+            history.replaceState(null, '', route);
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""",
+        [route, bodies, watched],
+    )
+
+
+WOLF = {"name": "Wolf", "type": "CREA", "ref": "FF000F5C"}
+SESSION = {
+    "session_id": "a", "active": True, "state": "playing", "level": 5, "gold": 1633, "location": "Near Weye",
+    "max_turns": 900, "frame": "/api/ai/sessions/a/frames/t0003.png", "driver": "codex-cli",
+    "vitals": {"hp": 50, "max_hp": 200, "mp": 20, "max_mp": 80, "fatigue": 60, "max_fatigue": 100},
+    "now": {
+        "turn": 3, "source": "model", "action": {"type": "attack", "ref": "FF000F5C"}, "target": WOLF,
+        "why": "The wolf blocks the road", "note": "Expect to win without a potion",
+    },
+}  # fmt: skip
+EVENTS = [
+    {"model_turn": 1, "action": {"type": "travel", "query": "Chorrol"}, "outcome": "hostile_near",
+     "why": "Go to the guild", "frame_url": "/api/ai/sessions/a/frames/t0001.png?w=160"},
+    {"model_turn": 2, "action": {"type": "heal"}, "outcome": "restored",
+     "frame_url": "/api/ai/sessions/a/frames/t0002.png?w=160"},
+]  # fmt: skip
+
+
+def _bodies(session: dict[str, Any] | None = None, **more: Any) -> dict[str, Any]:
+    s = {**SESSION, **(session or {})}
+    listed = {"active": [s, {**s, "session_id": "b"}] if s["active"] else [], "recent": []}
+    detail = {"session": s, "events": EVENTS, **more}
+    return {"/api/ai/sessions?": listed, "/api/ai/sessions/a": detail, "/api/ai/sessions/b": detail}
+
+
+def test_plain_words_for_actions_and_outcomes(page) -> None:
+    page.goto("http://qa/")
+    wolf = {"type": "attack", "ref": WOLF["ref"], "style": "tactical"}
+    argonian = {"name": "Weebam-Na", "type": "NPC_", "ref": "00028FB6"}
+    outside = {"name": "Wood Door", "type": "DOOR", "leads_to": "Tamriel"}
+    cave = {"name": "Wood Door", "type": "DOOR", "leads_to": "Broken Promises Cave"}
+    coast = {"name": "Door to The Gold Coast", "type": "DOOR"}
+    cases = [
+        (wolf, WOLF, "Fighting a wolf"),
+        (wolf, None, "Fighting an enemy"),  # an older server does not name it
+        ({"type": "activate"}, argonian, "Talking to Weebam-Na"),
+        ({"type": "activate"}, {**WOLF, "dead": True}, "Searching a wolf"),
+        ({"type": "activate"}, outside, "Going outside"),
+        ({"type": "activate"}, cave, "Going through the door to Broken Promises Cave"),
+        ({"type": "go_to", "ref": "1"}, {"name": "Chest", "type": "CONT"}, "Walking to the Chest"),
+        ({"type": "travel"}, coast, "Travelling to The Gold Coast"),
+        ({"type": "travel"}, {"name": "Weye", "type": "MARK"}, "Travelling to Weye"),
+        ({"type": "travel", "query": "path to Wood Door to Fanacasecul"}, None, "Travelling to Fanacasecul"),
+        ({"type": "juggle_apples"}, None, "Juggle apples"),
+        ({"type": "constructor"}, None, "Constructor"),
+        (None, None, ""),
+    ]
+    got = page.evaluate(
+        """async cases => {
+            const { actionWords } = await import('/views/ai_words.js');
+            return cases.map(([action, target]) => actionWords(action, target).now);
+        }""",
+        [[action, target] for action, target, _ in cases],
+    )
+    assert got == [words for _, _, words in cases]
+    assert page.evaluate("""async () => {
+        const { outcomeWords } = await import('/views/ai_words.js');
+        const outside = {leads_to: 'Tamriel'};
+        return [['timeout', 'attack'], ['timeout', 'heal'], ['cell_changed', 'activate', outside],
+                ['brand_new_code', 'heal'], ['toString', 'heal'], ['', 'heal'],
+        ].map(a => outcomeWords(...a).text);
+    }""") == ["Still fighting", "Ran out of time", "Outside", "Brand new code", "ToString", ""]
+
+
+def test_the_page_opens_on_a_live_session(page) -> None:
+    _open(page, "/#ai", _bodies())
+    assert page.evaluate("location.hash") == "#ai?s=a"
+    assert page.locator(".aiw-tabs a").count() == 2
+    _open(page, "/#ai", _bodies(), watched="b")  # the one watched last
+    assert page.evaluate("location.hash") == "#ai?s=b"
+    _open(page, "/#ai", _bodies(), watched="gone")
+    assert page.evaluate("location.hash") == "#ai?s=a"
+    _open(page, "/#ai", {"/api/ai/sessions?": {"active": [], "recent": []}})
+    assert page.evaluate("location.hash") == "#ai"
+    assert "No AI session is running" in page.locator(".ai-all").inner_text()
+
+
+def test_unknown_session_is_said_and_not_run_as_html(page) -> None:
+    _open(page, "/#ai?s=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", {})
+    assert "There is no session called <img src=x" in page.locator("main").inner_text()
+    assert page.locator("main img").count() == 0
+    assert page.locator("main a").get_attribute("href") == "#ai?all=1"
+
+
+def test_now_an_earlier_turn_and_back(page) -> None:
+    _open(page, "/#ai?s=a", _bodies())
+    now = page.locator(".aiw-now")
+    assert now.locator("h1").inner_text() == "Fighting a wolf"
+    assert now.locator(".aiw-why").inner_text() == "The wolf blocks the road."
+    assert now.locator(".aiw-extra").inner_text() == "Expects to win without a potion."
+    assert now.locator(".aiw-state").inner_text().split("\n")[-1] == "Turn 3 of 900"
+    rows = page.locator(".aiw-turn")
+    assert [t.split("\n") for t in rows.all_inner_texts()] == [
+        ["Heal", "Healed", "2"], ["Travel to Chorrol", "Stopped, enemy near", "1"]
+    ]  # fmt: skip
+
+    rows.nth(1).click()
+    assert now.locator("h1").inner_text() == "Travelling to Chorrol"
+    assert now.locator(".aiw-why").inner_text() == "Go to the guild."
+    assert page.locator(".aiw-pic .ai-chip").inner_text() == "After turn 1"
+    assert page.locator(".aiw-past").is_visible()
+    # Health and place are of this moment, not of that turn.
+    assert now.locator(".ai-vitals").is_hidden() and now.locator(".aiw-facts").is_hidden()
+
+    # A new turn arrives meanwhile: the earlier one stays on show.
+    page.evaluate("""() => {
+        bodies['/api/ai/sessions/a'].events = [{model_turn: 3, action: {type: 'attack'}, outcome: 'killed'}];
+        bodies['/api/ai/sessions/a'].session.now = {turn: 4, thinking: true};
+        return tick();
+    }""")
+    assert rows.count() == 3
+    assert now.locator("h1").inner_text() == "Travelling to Chorrol"
+    page.get_by_role("button", name="Back to live").click()
+    assert now.locator("h1").inner_text() == "Choosing the next move"
+    assert now.locator(".aiw-extra").inner_text() == "Last turn: Fight an enemy: killed it."
+    assert page.locator(".aiw-past").is_hidden() and now.locator(".ai-vitals").is_visible()
+
+
+def test_turns_count_from_zero_and_the_first_one_has_no_past(page) -> None:
+    _open(page, "/#ai?s=a", _bodies({"now": {"turn": 0, "thinking": True}}, events=[]))
+    assert page.locator(".aiw-now h1").inner_text() == "Choosing the next move"
+    assert page.locator(".aiw-state").inner_text().split("\n")[-1] == "Turn 0 of 900"
+    assert page.locator(".aiw-turns").inner_text() == "The turns appear here."
+
+
+def test_a_server_without_the_current_turn_still_works(page) -> None:
+    """The dashboard serves new pages at once, but its own new code only after a restart."""
+    decision = {"turn": 3, "source": "model", "action": {"type": "attack", "ref": "FF000F5C"}}
+    old = _bodies({"now": None}, situation={"decision": decision})
+    _open(page, "/#ai?s=a", old)
+    assert page.locator(".aiw-now h1").inner_text() == "Fighting an enemy"
+    old["/api/ai/sessions/a"].pop("situation")
+    _open(page, "/#ai?s=a", old)
+    assert page.locator(".aiw-state").inner_text().split("\n")[0] == "Last finished turn"
+    assert page.locator(".aiw-now h1").inner_text() == "Healing"
+
+
+def test_a_finished_session_tells_how_it_went(page) -> None:
+    _open(page, "/#ai?s=a", _bodies({
+        "active": False, "now": None, "outcome": "progressed", "stop_reason": "max_turns", "model_turns": 195,
+        "outcome_headline": "Progressed · 1 quest advanced · 13 foes killed",
+    }))  # fmt: skip
+    assert page.locator(".aiw-now h1").inner_text() == "Progressed"
+    assert page.locator(".aiw-why").inner_text() == "1 quest advanced, 13 foes killed."
+    assert page.locator(".aiw-extra").inner_text() == "Why it stopped: The limit of turns."
+    for name in ("Pause live picture", "Record"):
+        assert page.get_by_role("button", name=name).count() == 0
+    page.get_by_role("button", name="Run", exact=True).click()
+    assert page.get_by_role("button", name="Stop run").count() == 0
+
+
+def test_panels_take_the_place_of_the_turns_and_are_remembered(page) -> None:
+    _open(page, "/#ai?s=a", _bodies())
+    for name in ("Goals", "Character", "Gear", "Tactics", "Guide", "Run"):
+        page.locator(f'[data-panel="{name}"]').click()
+        assert page.locator(".aiw-panel h2").inner_text() == name
+        assert page.locator(".aiw-panel-body").inner_text().strip()
+    assert page.locator(".aiw-turns").is_hidden()
+    goals = [{"goal": "Quests", "horizon": "now", "why": "Many words. " * 40}]
+    _open(page, "/#ai?s=a", _bodies(plan={"tracked": True, "goals": goals}))
+    page.locator('[data-panel="Goals"]').click()
+    long = page.locator(".aip-fold summary span")
+    short = long.bounding_box()["height"]
+    long.click()  # a click inside a panel is not one on its button: the panel stays
+    assert long.bounding_box()["height"] > 2 * short
+    page.evaluate("bodies['/api/ai/sessions/a'].plan.goals[0].why += 'New.'; tick()")
+    page.wait_for_function("document.querySelector('.aip-fold').textContent.endsWith('New.')")
+    assert long.bounding_box()["height"] > 2 * short  # still open after a change
+    page.locator('[data-panel="Run"]').click()
+    _open(page, "/#ai?s=b", _bodies())
+    assert page.locator(".aiw-panel h2").inner_text() == "Run"
+    page.get_by_role("button", name="Close and show turns").click()
+    assert page.locator(".aiw-panel").is_hidden() and page.locator(".aiw-turns").is_visible()
+
+
+def test_stopping_a_run_needs_a_second_click(page) -> None:
+    _open(page, "/#ai?s=a", _bodies())
+    page.locator('[data-panel="Run"]').click()
+    page.get_by_role("button", name="Stop run…").click()
+    assert page.evaluate("document.activeElement.textContent") == "Keep running"
+    page.keyboard.press("Enter")
+    assert page.evaluate("sent") == []
+    page.get_by_role("button", name="Stop run…").click()
+    page.get_by_role("button", name="Stop run", exact=True).click()
+    page.wait_for_function("sent.length > 0")
+    assert page.evaluate("sent") == [["/api/ai/sessions/a/stop", {}]]
+
+
+def test_record_starts_and_stops(page) -> None:
+    bodies = _bodies({"video": True})
+    bodies = {"/api/ai/sessions/a/recording": {"recording": {"state": "recording", "seconds": 0}}, **bodies}
+    _open(page, "/#ai?s=a", bodies)
+    page.get_by_role("button", name="Record").click()
+    on = page.get_by_role("button", name="Stop recording 0:00")
+    on.wait_for()
+    page.evaluate("""() => { bodies['/api/ai/sessions/a/recording'].recording =
+        {state: 'done', seconds: 65, bytes: 2500000, path: 'E:/r.mp4'}; }""")
+    on.click()
+    page.get_by_role("button", name="Record", exact=True).wait_for()
+    assert [body for _, body in page.evaluate("sent")] == [{"on": True}, {"on": False}]

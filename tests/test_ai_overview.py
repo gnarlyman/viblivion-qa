@@ -191,7 +191,7 @@ def test_preview_identity_and_first_frame() -> None:
                 content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="4"/>'
             ),
         )
-        page.goto("http://qa/#ai")
+        page.goto("http://qa/#ai?all=1")
         page.evaluate("""async () => {
             // Drive the normal list poll once per fixture, without relying on wall-clock timing.
             window.setTimeout = fn => { window.tick = fn; };
@@ -215,16 +215,16 @@ def test_preview_identity_and_first_frame() -> None:
             return page.locator(".ai-card").evaluate_all("els => els.map(el => el.dataset.sid)")
 
         assert poll(card("a", 1), card("b")) == ["a", "b"]
-        page.wait_for_selector('[data-sid="a"] img[src="/a/frames/1.png?w=320"]')
+        page.wait_for_selector('[data-sid="a"] img[src="/a/frames/1.png?w=640"]')
         assert page.locator('[data-sid="b"] .is-empty:not(.hidden)').count() == 1
         # Most recently updated first in the API. Both cards should keep their original positions.
         assert poll(card("b", 1), card("a", 2)) == ["a", "b"]
         assert page.locator(".ai-card img:not(.hidden)").count() == 2
-        assert page.locator(".ai-card .live-chip:not(.hidden)").count() == 2
+        assert page.locator(".ai-card .ai-chip:not(.hidden)").all_inner_texts() == ["Playing", "Playing"]
         for sid, frame in (("a", 2), ("b", 1)):
             tile = page.locator(f'[data-sid="{sid}"]')
             assert tile.get_attribute("href") == f"#ai?s={sid}"
-            tile.locator(f'img[src="/{sid}/frames/{frame}.png?w=320"]').wait_for()
+            tile.locator(f'img[src="/{sid}/frames/{frame}.png?w=640"]').wait_for()
         assert poll(card("c", 1), card("b", 2)) == ["b", "c"]
         assert poll() == []
         assert poll(card("c", 2)) == ["c"]
@@ -243,7 +243,7 @@ def test_vitals_update_between_turns_in_both_views() -> None:
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
         page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
         page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
-        for route in ("ai", "ai?s=a"):
+        for route in ("ai?all=1", "ai?s=a"):
             page.goto("http://qa/#" + route)
             page.evaluate("""async () => {
                 window.setTimeout = fn => { window.tick = fn; };
@@ -257,14 +257,14 @@ def test_vitals_update_between_turns_in_both_views() -> None:
                 await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
             }""")
             meters = page.locator(".ai-vitals strong")
-            assert meters.all_text_contents() == ["25%", "0%", "60 pts"]
+            assert meters.all_text_contents() == ["50", "0", "60"]
             assert page.evaluate("stream.url") == "/api/ai/vitals?sid=a"
             page.evaluate("""() => stream.onmessage({data: JSON.stringify({a: {
                 hp: 0, max_hp: 200, mp: 20, max_mp: 80, fatigue: 90, max_fatigue: 120, revision: 2
             }})})""")
-            assert meters.all_text_contents() == ["0%", "25%", "75%"]
+            assert meters.all_text_contents() == ["0", "20", "90"]
             page.evaluate("tick()")  # A late metadata response still carries the old numbers.
-            assert meters.all_text_contents() == ["0%", "25%", "75%"]
+            assert meters.all_text_contents() == ["0", "20", "90"]
             page.evaluate("document.querySelector('main').replaceWith(document.createElement('main'))")
             assert page.evaluate("stream.closed")
         browser.close()
@@ -281,7 +281,7 @@ def test_driver_level_and_location_display() -> None:
         page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
         page.route("http://qa/views/*.js", lambda r: r.fulfill(path=static / r.request.url[10:]))
         page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
-        page.goto("http://qa/#ai")
+        page.goto("http://qa/#ai?all=1")
         page.evaluate("""async () => {
             window.setTimeout = () => {};
             window.fetch = async () => Response.json({
@@ -292,11 +292,9 @@ def test_driver_level_and_location_display() -> None:
             });
             await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
         }""")
-        assert "codex-cli" in page.locator(".ai-card").inner_text()
+        # The tile says what happens. Driver, model and level are one click away.
+        assert page.locator(".ai-card .ai-location").inner_text() == "a, Skingrad"
         assert "Cost" not in page.locator(".ai-card").inner_text()
-        assert "Level 2" in page.locator(".ai-card").inner_text()
-        assert page.locator(".ai-card .ai-location").inner_text() == "Skingrad"
-        assert "openai-compatible" in page.locator(".ai-recent").inner_text()
         assert "$0.00" not in page.locator(".ai-recent").inner_text()
         assert page.locator(".ai-recent-place").inner_text() == "Near Chorrol"
         assert "4" in page.locator(".ai-recent tbody td").all_inner_texts()
@@ -310,9 +308,12 @@ def test_driver_level_and_location_display() -> None:
             });
             await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
         }""")
+        assert page.locator(".aiw-facts .ai-location").inner_text() == "Chorrol"
+        assert page.locator(".aiw-panel").is_hidden()
+        page.get_by_role("button", name="Run", exact=True).click()
         stats = page.locator(".ai-stats").inner_text()
         assert "Level" in stats and "3" in stats and "$1.50" not in stats
-        assert page.locator(".ai-location-now strong").inner_text() == "Chorrol"
-        assert "codex-cli" in page.locator(".ai-stats").inner_text()
+        assert "codex-cli" in stats
+        page.get_by_role("button", name="Guide", exact=True).click()
         assert "AI requested" in page.locator(".ai-guidance").inner_text()
         browser.close()

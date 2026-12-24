@@ -36,8 +36,8 @@ let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
-const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js", "/static/views/ai_video.js",
-  ...["overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
+const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
+  ...["ai_video", "ai_watch", "ai_panels", "ai_shared", "ai_words", "overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
@@ -121,6 +121,7 @@ async function renderCurrentInner() {
   const main = document.getElementById("app");
   if (!main) return;
   main.classList.toggle("is-wide", WIDE_VIEWS.has(activeTab));
+  layoutNav();
   // Each tab visit renders into its own wrapper (display: contents, so the layout is
   // unchanged). A slow render of the tab you just left then finishes into a detached
   // wrapper instead of replacing the tab you switched to.
@@ -151,13 +152,36 @@ window.addEventListener("hashchange", renderCurrent);
 // Sidebar collapse (persisted)
 // ---------------------------------------------------------------------------
 
-const shell = document.getElementById("app-shell");
 const NAV_KEY = "vibqa.navCollapsed";
-if (localStorage.getItem(NAV_KEY) === "1") shell?.classList.add("nav-collapsed");
+// The game picture needs the width: AI Sessions starts with the narrow bar and remembers its own choice.
+const NAV_KEY_AI = "vibqa.navCollapsed.ai";
+
+function layoutNav() {
+  const shell = document.getElementById("app-shell");
+  const ai = activeTab === "ai";
+  shell?.classList.toggle("is-ai", ai);
+  shell?.classList.remove("nav-open");
+  shell?.classList.toggle("nav-collapsed", ai ? localStorage.getItem(NAV_KEY_AI) !== "0" : localStorage.getItem(NAV_KEY) === "1");
+}
+
 document.getElementById("nav-collapse")?.addEventListener("click", () => {
-  const collapsed = !shell?.classList.contains("nav-collapsed");
-  shell?.classList.toggle("nav-collapsed", collapsed);
-  localStorage.setItem(NAV_KEY, collapsed ? "1" : "0");
+  const collapsed = !document.getElementById("app-shell")?.classList.contains("nav-collapsed");
+  localStorage.setItem(activeTab === "ai" ? NAV_KEY_AI : NAV_KEY, collapsed ? "1" : "0");
+  layoutNav();
+});
+// On a phone AI Sessions hides the bar behind a button of its own.
+window.addEventListener("vibqa:menu", () => {
+  const shell = document.getElementById("app-shell");
+  shell?.classList.add("nav-open");
+  shell?.classList.remove("nav-collapsed");
+  document.querySelector("#nav a.active")?.focus();
+});
+document.addEventListener("click", (event) => {
+  const shell = document.getElementById("app-shell");
+  if (shell?.classList.contains("nav-open") && !event.target.closest(".app-nav, [data-do=menu]")) layoutNav();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("app-shell")?.classList.contains("nav-open")) layoutNav();
 });
 
 // ---------------------------------------------------------------------------

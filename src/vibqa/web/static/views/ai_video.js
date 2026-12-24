@@ -7,6 +7,7 @@
  * inside the <video> element would make the picture wait for it. */
 
 import { showToast } from "../api.js";
+import { whenGone } from "./ai_shared.js";
 
 const TARGET_S = 0.08; // wanted distance to the newest frame, at least
 const MARGIN_S = 0.02; // and this much more than the longest wait for a frame
@@ -30,6 +31,7 @@ class Speaker {
   /** Interleaved stereo. Returns how far ahead it was scheduled, in seconds. */
   play(samples) {
     const { context } = this;
+    if (context.state !== "running") return 0; // the browser waits for a click: do not pile up old sound
     const count = samples.length / 2;
     const buffer = context.createBuffer(2, count, SOUND_RATE);
     let lead = this.next - context.currentTime;
@@ -70,9 +72,11 @@ export class LivePlayer {
     document.addEventListener("visibilitychange", this.onVisibility);
   }
 
+  static get supported() { return !!Source?.isTypeSupported('video/mp4; codecs="avc1.64001f"'); }
+
   start() {
     this.wanted = true;
-    if (!Source?.isTypeSupported('video/mp4; codecs="avc1.64001f"')) {
+    if (!LivePlayer.supported) {
       this.wanted = false;
       this.onState("unavailable", "This browser cannot play H.264 video.");
       return;
@@ -88,15 +92,20 @@ export class LivePlayer {
     this.speaker = null;
   }
 
-  /** Call it from a click: browsers start sound only then. */
+  /** Browsers start sound only after a click somewhere on the page. Until then it is not `audible`. */
   setSound(on) {
     this.sound = on;
     if (on) {
-      this.speaker ||= new Speaker();
+      if (!this.speaker) {
+        this.speaker = new Speaker();
+        this.speaker.context.onstatechange = () => this.onSound?.();
+      }
       this.speaker.context.resume();
     } else this.speaker?.context.suspend();
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ sound: on }));
   }
+
+  get audible() { return this.sound && this.speaker?.context.state === "running"; }
 
   destroy() {
     this.stop();
@@ -274,144 +283,132 @@ export function prepareVideo(sid) {
     .catch(() => {});
 }
 
-function clock(seconds) {
+export function clock(seconds) {
   const s = Math.max(0, Math.floor(seconds));
-  const mm = String(Math.floor(s / 60) % 60).padStart(2, "0");
+  const mm = String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, "0");
   return `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function size(bytes) {
+export function size(bytes) {
   const mb = (bytes || 0) / 1e6;
   return mb >= 1000 ? `${(mb / 1000).toFixed(2)} GB` : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
-/** The controls under the picture of a session. `sync(session, recordings)` follows the polled state. */
-export function videoControls(root, sid, autoplay) {
-  const media = root.querySelector(".ai-view-media");
-  const video = media.querySelector("video");
-  const bar = root.querySelector(".ai-video-bar");
-  bar.innerHTML = `<button type="button" class="btn btn-primary btn-sm" data-do="watch">Watch live</button>
-    <button type="button" class="btn btn-sm" data-do="record"><span class="ai-rec-dot"></span><span>Record</span></button>
-    <button type="button" class="btn btn-sm btn-ghost" data-do="sound" hidden></button>
-    <button type="button" class="btn btn-sm btn-ghost" data-do="full" hidden>Full screen</button>
-    <span class="ai-video-note mono"></span>
-    <a class="ai-video-settings" href="#settings">Recording settings</a>`;
-  const [watch, record, sound, full] = ["watch", "record", "sound", "full"].map((n) => bar.querySelector(`[data-do=${n}]`));
-  const note = bar.querySelector(".ai-video-note");
-  let state = "off", message = "", recording = null, saved = null, busy = false, session = null, since = 0;
-  let hasSound = false, slow = 0, game = null;
-  const why = document.createElement("span");
-  why.className = "live-why";
-  media.append(why);
+const AGAIN_MS = 3000; // after the stream ended: a restarted game has a new one
+const REFUSED_MS = 15000;
 
-  const paint = () => {
-    const can = !!session?.active && !!session.video;
-    const on = state === "live" || state === "connecting";
-    media.classList.toggle("is-live", state === "live");
-    why.textContent = state !== "live" || !game ? "" : game.held ? "AI is thinking" : game.speed > 1 ? `${game.speed}× speed` : "";
-    why.title = game?.held ? "The game waits for the model's next decision." : "The game's clock runs faster during chores.";
-    watch.textContent = state === "connecting" ? "Connecting…" : on ? "Stop live" : "Watch live";
-    watch.classList.toggle("btn-primary", !on);
-    watch.disabled = !on && !can;
-    full.hidden = state !== "live";
-    sound.hidden = state !== "live" || !hasSound;
-    sound.textContent = player.sound ? "Mute" : "Unmute";
-    record.disabled = busy || (!recording && !can);
-    record.classList.toggle("is-recording", !!recording);
-    record.lastElementChild.textContent = recording ? "Stop recording" : "Record";
-    bar.hidden = !!session && !session.active && !saved;
-    watch.hidden = record.hidden = !!session && !session.active;
-    let text = message;
-    if (recording) {
-      const seconds = recording.seconds ?? (Date.now() - since) / 1000;
-      text = `Recording ${clock(seconds)}${recording.bytes ? ` · ${size(recording.bytes)}` : ""}`;
-    } else if (!text && saved) {
-      text = saved.state === "error" ? `Recording stopped: ${saved.error}`
-        : `Saved ${clock(saved.seconds)} · ${size(saved.bytes)} · ${saved.path}`;
-    } else if (!text && session?.active && !session.video) {
-      text = session.state === "playing" ? "This run started before live video was available. New runs have it."
-        : "Live video starts with the game.";
-    }
-    if (note.textContent !== text) { note.textContent = text; note.title = text; }
+/** Live video of one session in `media` (an element with a <video>). It starts by itself as soon as the session
+ * has video, and again after the game was restarted. `changed()` runs whenever something to show changes.
+ * `sync(session, recordings)` follows the polled state; call it on every poll. */
+export function liveView(root, media, sid, changed, { quiet = false } = {}) {
+  const video = media.querySelector("video");
+  let session = null, since = 0, slow = 0, retryAt = 0;
+  const view = {
+    state: "off", // off | connecting | live | paused
+    message: "", game: null, recording: null, saved: null, hasSound: false, busy: false, wanted: true,
+    get can() { return !!session?.active && !!session.video; },
+    get sound() { return player.audible; },
+    get recorded() { return view.recording ? view.recording.seconds ?? (Date.now() - since) / 1000 : 0; },
+  };
+  const show = () => {
+    // The still stays underneath until the first video frame is on screen. A paused video keeps its last one.
+    if (view.state !== "paused") media.classList.toggle("is-live", view.state === "live");
+    changed();
   };
   const setRecording = (rec) => {
     const running = rec && ["starting", "recording", "finishing"].includes(rec.state || "recording");
-    if (rec && !running) saved = rec;
-    recording = running ? rec : null;
+    if (rec && !running) {
+      if (view.recording && !quiet) {
+        if (rec.state === "error") showToast(`Recording stopped: ${rec.error}`, "error");
+        else showToast(`Saved ${clock(rec.seconds)}, ${size(rec.bytes)}: ${rec.path}`, "success");
+      }
+      view.saved = rec;
+    }
+    view.recording = running ? rec : null;
     if (running && rec.started_at) since = Date.parse(rec.started_at);
-    paint();
   };
   const player = new LivePlayer(video, sid, {
     onState: (next, info = "") => {
-      state = next === "ended" || next === "unavailable" ? "off" : next;
-      message = next === "ended" ? (info ? `Live video ended: ${info}` : "Live video ended.") : info;
       clearTimeout(slow);
-      if (state === "connecting") slow = setTimeout(() => {
-        message = "Waiting for the game's next picture. It stands still while the model thinks.";
-        paint();
+      view.state = next === "ended" || next === "unavailable" ? "off" : next;
+      view.message = info;
+      if (view.state === "off") {
+        view.game = null;
+        retryAt = !LivePlayer.supported ? Infinity : Date.now() + (next === "ended" ? AGAIN_MS : REFUSED_MS);
+      }
+      if (next === "connecting") slow = setTimeout(() => {
+        view.message = "Waiting for the game's next picture.";
+        show();
       }, 2000);
-      paint();
+      show();
     },
-    onRecording: setRecording,
-    onGame: (next) => { game = next; paint(); },
+    onRecording: (rec) => { setRecording(rec); show(); },
+    onGame: (next) => { view.game = next; show(); },
     onInit: (init) => {
-      media.style.aspectRatio = `${init.width} / ${init.height}`;
-      hasSound = !!init.sound;
-      paint();
+      view.hasSound = !!init.sound;
+      view.ratio = init.width / init.height;
+      show();
     },
   });
-
-  const begin = () => {
-    message = "";
-    if (localStorage.getItem(SOUND_KEY) === "1") player.setSound(true);
-    player.start();
-  };
-  sound.addEventListener("click", () => {
-    player.setSound(!player.sound);
-    localStorage.setItem(SOUND_KEY, player.sound ? "1" : "0");
-    paint();
-  });
-  for (const button of [watch, record]) {
-    button.addEventListener("pointerenter", () => { if (state === "off" && !button.disabled) prepareVideo(sid); });
-  }
-  watch.addEventListener("click", () => {
-    if (state === "off") begin();
-    else { clearTimeout(slow); player.stop(); state = "off"; message = ""; paint(); }
-  });
-  const fullScreen = () => (document.fullscreenElement ? document.exitFullscreen() : video.requestFullscreen?.());
-  full.addEventListener("click", fullScreen);
-  video.addEventListener("dblclick", fullScreen);
-  record.addEventListener("click", async () => {
-    busy = true;
-    paint();
-    try {
-      const { playRequest } = await import("./ai_start.js");
-      const answer = await playRequest(`/api/ai/sessions/${encodeURIComponent(sid)}/recording`, { on: !recording });
-      message = "";
-      setRecording(answer.recording);
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-    busy = false;
-    paint();
-  });
-
-  const gone = new MutationObserver(() => {
-    if (root.isConnected) return;
-    gone.disconnect();
+  player.onSound = show;
+  // Sound was on last time, but the browser wants a click first: any click will do.
+  const wake = () => { if (player.sound) player.speaker?.context.resume(); };
+  if (!quiet) document.addEventListener("pointerdown", wake);
+  whenGone(root, () => {
+    clearTimeout(slow);
+    document.removeEventListener("pointerdown", wake);
     player.destroy();
   });
-  gone.observe(root.parentNode, { childList: true });
-  if (autoplay) begin();
-  paint();
-  return {
-    live: () => state === "live",
+
+  const start = () => {
+    if (!quiet && localStorage.getItem(SOUND_KEY) === "1") player.setSound(true);
+    player.start();
+  };
+  return Object.assign(view, {
     sync(next, recordings) {
       session = next;
-      saved = recordings?.at(-1) || saved;
+      view.saved = recordings?.at(-1) || view.saved;
       // While watching, the stream itself reports the recording, and sooner.
-      if (state !== "live") setRecording(next.recording ? { ...recording, ...next.recording } : null);
-      else paint();
+      if (view.state !== "live") setRecording(next.recording ? { ...view.recording, ...next.recording } : null);
+      if (view.state === "off" && view.wanted && view.can && Date.now() >= retryAt) start();
     },
-  };
+    /** Watch or leave without the viewer having asked for a pause: tiles that scroll out of sight. */
+    want(on) {
+      if (view.wanted === on) return;
+      view.wanted = on;
+      if (!on && view.state !== "off") { clearTimeout(slow); player.stop(); view.state = "off"; view.game = null; show(); }
+    },
+    pause() {
+      clearTimeout(slow);
+      video.pause();
+      player.stop();
+      view.state = "paused";
+      view.message = "";
+      show();
+    },
+    resume() {
+      view.state = "off";
+      retryAt = 0;
+      if (view.can) start();
+      else show();
+    },
+    toggleSound() {
+      player.setSound(!player.audible);
+      localStorage.setItem(SOUND_KEY, player.sound ? "1" : "0");
+      show();
+    },
+    async record() {
+      view.busy = true;
+      show();
+      try {
+        const { playRequest } = await import("./ai_start.js");
+        const answer = await playRequest(`/api/ai/sessions/${encodeURIComponent(sid)}/recording`, { on: !view.recording });
+        setRecording(answer.recording);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+      view.busy = false;
+      show();
+    },
+  });
 }
