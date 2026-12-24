@@ -1,6 +1,6 @@
 # AI-442: Seven visits to somebody who would have talked for 90 gold
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -17,6 +17,9 @@ She always tries to win such a person over, and always needed three decisions fo
 - When `ask` hears a refusal that a better disposition would change, the conversation stays open and the harness plays the free rounds.
 - If that is not enough for something she asked about, it pays, as long as the whole price is at most 5 percent of her gold.
 - Then it asks the topic again and says goodbye.
+
+Live: `shara_after_049`, decisions 2 to 26. One decision of hers. Four free rounds brought Olav from 32 to 67, two bribes of 45 gold to
+70, and he gave her the key to Raynil's room.
 
 `dialogue_gates.bribes`, `dialogue_gates.annotate`, `talk._held_back`, `onward._win_over`, `onward._persuade`. Tests:
 `tests/test_play_dialogue_gates.py`, `tests/test_play_talk.py`, `tests/test_play_onward.py`.

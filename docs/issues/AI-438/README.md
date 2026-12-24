@@ -1,6 +1,6 @@
 # AI-438: The journal shows an old step when an early entry comes late
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -18,5 +18,7 @@ The harness took the newest entry for the state of the quest.
 When the newest entry belongs to an earlier part than one she already has, the journal gives the furthest entry too and says which is which.
 This applies to `consult`, to the list of open quests and to the advice on what to do next. Of the quests in three real saves only this one
 is affected.
+
+Live: `life_01_035`, decision 1. She read that the investigation was ready for an accusation, and went to Chanel.
 
 `quest_log.further_on`, `quest_log._further`, `talk.open_quests`, `agenda._journal`. Test: `tests/test_play_quest_log.py`.

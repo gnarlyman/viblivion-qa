@@ -301,7 +301,12 @@ class Memory:
                     self._hours.popitem(last=False)
             self._continuing = bool(self._speaker and dialogue.get("outcome") == "max_lines")
             old = self._answers.pop((ref, topic), None)
-            if not notices and not self._continuing and not continued and len(text) <= 500:
+            self.choices.discard((ref, topic))
+            rows = following.get("options") or ()
+            if self._speaker and following.get("kind") == "dialogue" and len(rows) > 1 and not any(
+                    r.get("label") == "Goodbye" for r in rows):
+                self.choices.add((ref, topic))  # as in `_asked`
+            elif not notices and not self._continuing and not continued and len(text) <= 500:
                 closed = dialogue.get("outcome") == "closed" and end.get("mode") == "game"
                 same = old and (old.text, old.closed) == (text, closed)
                 count = 1 + (old.count if same else 0)

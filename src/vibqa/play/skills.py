@@ -539,6 +539,8 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
         if getattr(session, "new_game", False) and danger.travel_hazard(before, obs) == "fell":
             # stop_a_s2 aimed at a chest for twenty looks on her way down a shaft.
             return done("fell", steps=steps, frames=frames, _obs=obs, hint=FELL_HINT)
+        if obs.get("mode", 1) != 1:  # a quest's box came up: shara_after_050 looked at it nineteen times
+            return done("menu_opened", steps=steps, frames=frames, _obs=obs)
         if foe := trip.met(session, obs):
             return done("hostile_near", steps=steps, frames=frames, _obs=obs, hostile=foe, hint=trip.MET)
         if (
@@ -770,13 +772,17 @@ def _other_side(grid, pos, ent, avoid, someone=False):
     Or at a person, when it is `someone` else.
 
     life_01_011 stood behind a beam with a sack within arm's reach. In 60 sessions `loot` searched 263 things
-    and left 86 as out of reach. The Unusual Painting in Castle Chorrol hangs behind crates."""
+    and left 86 as out of reach. The Unusual Painting in Castle Chorrol hangs behind crates.
+    The shortest walk decides: Gelebourne's Journal lies behind the drawers of an inn room, and the place
+    nearest to it is in the next room, behind the wall (shara_after_050)."""
     goal = ent["pos"]
     if ent["type"] not in ("CONT", "ACTI") and ent["type"] not in P.ITEM_TYPES and not (
             someone and ent["type"] == "NPC_") or not hasattr(grid, "near"):
         return []
     here = (pos[0] - goal[0], pos[1] - goal[1])
-    for d, i in sorted(grid.near(*goal[:2], OTHER_SIDE)):
+    best: list[list[float]] = []
+    least = OTHER_WAY
+    for d, i in grid.near(*goal[:2], OTHER_SIDE):
         spot = list(grid.pts[i])
         there = (spot[0] - goal[0], spot[1] - goal[1])
         if d < WAYPOINT_ARRIVE / 4 or not -60 <= goal[2] - spot[2] <= PICK_DIST:
@@ -784,9 +790,9 @@ def _other_side(grid, pos, ent, avoid, someone=False):
         if here[0] * there[0] + here[1] * there[1] > OTHER_ANGLE * math.hypot(*here) * d:
             continue  # the same side
         path = _route(grid, pos, spot, avoid, off_factor=OFF_GRID_LAND)
-        if path and path[-1] == spot and route_length(pos, path, spot) <= OTHER_WAY:
-            return path
-    return []
+        if path and path[-1] == spot and (far := route_length(pos, path, spot)) <= least:
+            best, least = path, far - 1.0  # of two alike the one nearer to it
+    return best
 
 
 def interaction_approach(session, ref, kind, pos):
@@ -926,6 +932,7 @@ class _GateWalk:
         self.ref = ref
         self.tried: set[str] = set()
         self.passed: set[str] = set()  # those of them she went through
+        self.shut: set[str] = set()  # doors whose open leaf stood in her way
         self.events: list[dict] = []
         self.waited = [0, 0]  # steps and frames of the last use but for its last step, for the walk's count
         self.nav = getattr(session, "navigation", None) if enabled else None
@@ -963,12 +970,42 @@ class _GateWalk:
             press = dataclasses.replace(press, frames=DOOR_LOOK)
         return self.session.step(press, "open_gate")
 
+    def _foe(self, obs: dict) -> Any:
+        """On a trip the enemies that end it, and no others: one on the floor above does not bar a door."""
+        return trip.met(self.session, obs) if trip.on(self.session) else _hostiles(obs, HOSTILE_NEAR)
+
+    def _shut(self, door: str) -> dict | None:
+        """Out of the corner behind an open door: shut it. shara_after_049 was swept behind the leaf of an inn
+        room as it swung open, and for sixteen decisions nothing she tried got her past it (AI-444)."""
+        s = self.session
+        self.shut.add(door)
+        looked = _aim(s, door, s.cur, 0, 0, lambda outcome, **more: {"outcome": outcome, **more})
+        self.waited = [looked.get("steps") or 0, looked.get("frames") or 0]
+        if looked["outcome"] != "arrived":
+            self.waited[0] -= 1  # the walk counts one step for the use of the door
+            self.waited[1] -= int(s.cur.get("frames_run", 0))
+            self.events.append(dict(ref=door, source="walk", delivered=False, outcome="out_of_reach"))
+            return s.cur
+        after = self._press(door)
+        self.tried.discard(door)  # it may be opened again, from the other side of the leaf
+        self.nav.gate = None
+        if isinstance(known := getattr(s, "gate_known", None), dict):
+            known[door] = "shut"
+        self.events.append(dict(ref=door, source="walk", delivered=True, outcome="shut"))
+        return after
+
     def attempt(self, obs: dict, aim: list[float], steps: int) -> dict | None:
         gate, self.waited = _target_ref(obs), [0, 0]
-        if not self.nav or not gate or gate == self.ref or self._spent(gate):
+        if not self.nav:
             return None
-        if gate_state(self.session, gate) == "open" and self.line_up(gate, steps):
+        new = bool(gate) and gate != self.ref and not self._spent(gate)
+        if new and gate_state(self.session, gate) == "open" and self.line_up(gate, steps):
             return obs
+        leaf = open_leaf_between(self.session, obs, aim)
+        if leaf and leaf not in self.shut and not self._foe(obs):
+            return self._shut(leaf)
+        if not new:
+            return None
         if (
             obs["target"].get("form_type") != 24
             or not passage.local(self.session, gate)
@@ -977,8 +1014,7 @@ class _GateWalk:
             or gate in getattr(self.session, "blocked_gates", {})
             # Known open: activating it now would swing it shut in our face.
             or gate_state(self.session, gate) == "open"
-            # On a trip the enemies that end it, and no others: one on the floor above does not bar a door.
-            or (trip.met(self.session, obs) if trip.on(self.session) else _hostiles(obs, HOSTILE_NEAR))
+            or self._foe(obs)
             or (obs.get("hp") or 0) <= 0
             or abs(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, aim)) > WALK_MAX_BEARING
         ):
@@ -2110,6 +2146,33 @@ def shut_door_between(
         if 0.0 < along < min(length, reach) and off <= DOOR_HALF_WIDTH * rad and abs(mid[2] - pos[2]) <= rad:
             found.append((along, ref))
     return min(found)[1] if found else None
+
+
+LEAF_NEAR, LEAF_FRAME = 90.0, 40.0  # units to an open leaf she is stopped at, and of frame at its hinge
+
+
+def open_leaf_between(session: Any, obs: dict[str, Any], goal: list[float]) -> str | None:
+    """The open swing door whose leaf stands between her and `goal`, right beside her.
+
+    The leaf goes from the hinge, where the door has its reference point, through its drawn middle."""
+    pos = obs.get("pos")
+    for row in (obs.get("nearby") or ()) if pos and goal else ():
+        at, mid, rad = row.get("pos"), row.get("mid"), row.get("rad")
+        ref = P.fmt_id(P.parse_hex_id(row.get("ref")))
+        if row.get("ft") != 24 or row.get("open_state") != 1 or not (at and mid and rad and ref) or (
+                is_load_door(session, ref) or abs(mid[2] - pos[2]) > rad):
+            continue
+        half = _dist_xy(at, mid)
+        if not 20.0 <= half <= rad:
+            continue  # some doors have their reference point far off
+        ux, uy = (mid[0] - at[0]) / half, (mid[1] - at[1]) / half
+        rel = [(p[0] - at[0], p[1] - at[1]) for p in (pos, goal)]
+        # Along the leaf from its hinge, and to the side of it.
+        (a0, s0), (a1, s1) = ((x * ux + y * uy, y * ux - x * uy) for x, y in rel)
+        if s0 * s1 < 0 and abs(s0) <= LEAF_NEAR and -LEAF_FRAME <= a0 <= 2 * half + LEAF_FRAME and (
+                -LEAF_FRAME <= a0 + (a1 - a0) * s0 / (s0 - s1) <= 2 * half):
+            return ref
+    return None
 
 
 def doorway(session: Any, obs: dict[str, Any], ref: str | None, grid: Any = None) -> list[float] | None:

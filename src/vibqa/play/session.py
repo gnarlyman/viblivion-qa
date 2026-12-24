@@ -1024,7 +1024,7 @@ class PlaySession:
             self.progress.annotate_answers(visible.get("menu"), obs.get("possessions"))
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
-                getattr(self, "dispositions_seen", None),
+                getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
             )
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))

@@ -250,7 +250,7 @@ def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if menu.get("kind") != "dialogue" or not bye or seen.get("stalled") or (
             last.get("clicked_label") in (None, "Goodbye")):
         return None
-    if last["clicked_label"] == "Done" and not _won(session):
+    if last["clicked_label"] == "Done" and not any(w.startswith(HELD) for w in _won(session)):
         return None  # she persuaded them for something: onward_try_037 won Chanel over to accuse her
     if (menu.get("persuasion") or {}).get("opens_at_higher_disposition") or any(
             r is not bye and r["label"] != "Persuasion" and talk.is_service(r["label"]) for r in rows):

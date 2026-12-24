@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import struct
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -302,3 +303,16 @@ def test_a_late_entry_of_an_early_part_does_not_hide_how_far_the_quest_is(master
     assert read()["further_on"] == "A later outcome."
     updates.live["unfinished business"] = "A later outcome."
     assert "further_on" not in read()
+
+
+def test_a_late_entry_does_not_set_the_stage_back():
+    log = ((18, "Only two were unaccounted for."), (60, "I now have enough clues."),
+           (75, "She needs to trust me."))
+    s = SimpleNamespace(
+        quest_catalog={5: quest_log.Quest("Canvas the Castle", log), 6: quest_log.Quest("Other", log)},
+        saved_journal=quest_log.SavedJournal(((5, 18, 0), (5, 60, 1), (6, 18, 0)), 0),
+        quest_updates=quest_log.Updates())
+    assert quest_log.stages_now(s) == {5: 60, 6: 18}
+    s.quest_updates.live["canvas the castle"] = "She needs to"  # the popup is cut off
+    s.quest_updates.pending.add("other")  # moved on, and not read yet
+    assert quest_log.stages_now(s) == {5: 75}

@@ -360,3 +360,41 @@ def test_the_game_tells_whether_a_gate_is_open(state, expected):
         assert walk.attempt(s.cur, [0, 150, 0], 3) is None and "open_gate" not in s.inputs
     s.names_index.load_doors.add(GATE)
     assert skills.gate_state(s, GATE) is None
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_out_of_the_corner_behind_an_open_door_she_shuts_it(monkeypatch, reached):
+    s = Hall()
+    s.gate_known, s.open = {GATE: "open"}, True
+    s.cur["nearby"][0].update(pos=[0, 0, 60], mid=[0, 50, 60], rad=90, open_state=1)
+    s.cur.update(pos=[25, 30, 0], target=None)
+
+    def aim(session, ref, obs, steps, frames, done):
+        session.cur["target"] = dict(ref=ref, form_type=24) if reached else None
+        return done("arrived" if reached else "arrived_no_target", steps=2, frames=20)
+
+    monkeypatch.setattr(skills, "_aim", aim)
+    walk = skills._GateWalk(s, EXIT)
+    walk.tried.add(GATE)  # opened on this very walk
+    assert walk.attempt(s.cur, [-150, 40, 0], 3) is not None
+    if reached:
+        assert s.inputs.count("open_gate") == 1 and not s.open and s.gate_known[GATE] == "shut"
+        assert walk.waited == [2, 20] and GATE not in walk.tried and walk.events[-1]["outcome"] == "shut"
+    else:
+        assert "open_gate" not in s.inputs and walk.events[-1]["outcome"] == "out_of_reach"
+    s.cur["target"] = None
+    assert walk.attempt(s.cur, [-150, 40, 0], 9) is None  # once
+
+
+def test_a_box_that_comes_up_ends_the_aiming():
+    s = Hall()
+    s.cur["target"] = None
+
+    def step(tf, kind):
+        s.inputs.append(kind)
+        s.cur = {**s.cur, "mode": 2, "frames_run": 5}
+        return s.cur
+
+    s.step = step
+    out = skills._aim(s, GATE, s.cur, 0, 0, lambda outcome, **more: {"outcome": outcome, **more})
+    assert out["outcome"] == "menu_opened" and s.inputs == ["aim"] and out["frames"] == 5

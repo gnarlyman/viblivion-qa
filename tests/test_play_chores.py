@@ -929,3 +929,19 @@ def test_a_door_that_stays_shut_is_tried_once():
     barred = {"outcome": "door_shut", "blocked_by": DOOR, "steps": 1, "frames": 1, "swings": 0}
     out = chores.around(s, lambda: dict(barred))
     assert out["outcome"] == "closed_door" and out["steps"] == 3
+
+
+@pytest.mark.parametrize("change,goal,between", [
+    ({}, [418.1, 433.6, -136.0], True), ({}, [414.6, 356.8, -135.0], True),
+    ({}, [505.8, 233.9, -136.0], True),  # past the hinge: that is wall
+    ({}, [700.0, 332.0, -137.0], False),  # away from the leaf
+    ({"open_state": 3}, [418.1, 433.6, -136.0], False), ({"open_state": 2}, [418.1, 433.6, -136.0], False),
+    ({"mid": [543.6, 351.7, 300.0]}, [418.1, 433.6, -136.0], False),  # a floor above
+    ({"pos": [549.7, 60.0, -58.7]}, [418.1, 433.6, -136.0], False),  # its point is not at the hinge
+    ({"ref": "0x00000D02"}, [418.1, 433.6, -136.0], False)])
+def test_the_leaf_of_an_open_door_in_the_way(change, goal, between):
+    # The door of Raynil Dralas's room, and shara_after_049 between its leaf and the wall.
+    door = {"open_state": 1, "pos": [549.7, 301.9, -58.7], "mid": [543.6, 351.7, -58.7], "rad": 90.5}
+    door.update(change)
+    s = _barred(door, pos=[575.0, 332.0, -137.0])
+    assert skills.open_leaf_between(s, s.cur, goal) == (DOOR if between else None)

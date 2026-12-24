@@ -153,10 +153,28 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
 
 
 def stages(saved: SavedJournal | None) -> dict[int, int]:
-    """Where each quest in the log stands: the latest entry of a quest comes first."""
+    """Where each quest in the log stands. A late entry of an early part does not set the game's stage back:
+    TESQuest::SetStageDone only ever raises it."""
     out: dict[int, int] = {}
     for form, stage, _ in getattr(saved, "entries", None) or ():
-        out.setdefault(form, stage)
+        out[form] = max(stage, out.get(form, stage))
+    return out
+
+
+def stages_now(session: Any) -> dict[int, int]:
+    """The same, with what the game has shown since the save. A quest that moved on unread is left out."""
+    out, updates = stages(getattr(session, "saved_journal", None)), getattr(session, "quest_updates", None)
+    master, live = getattr(session, "quest_catalog", None) or {}, getattr(updates, "live", None) or {}
+    moved = set(getattr(updates, "pending", None) or ()) | set(live)
+    for form, quest in master.items() if moved else ():
+        if (title := quest.title.casefold()) not in moved:
+            continue
+        head = " ".join(str(live.get(title) or "").split())
+        at = [s for s, text in quest.entries if s is not None and text and head and text.startswith(head)]
+        if at:
+            out[form] = max(*at, out.get(form, 0))
+        else:
+            out.pop(form, None)
     return out
 
 
