@@ -965,7 +965,9 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         _by_word(session, query))
     hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
-    return _beds(session, hits)
+    # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
+    # two strangers' doors: the beds had been sorted after they were numbered.
+    return [{**hit, "i": i} for i, hit in enumerate(_beds(session, hits))]
 
 
 _NO_NAME = frozenset(
