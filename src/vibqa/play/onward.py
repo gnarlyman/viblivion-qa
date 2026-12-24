@@ -7,7 +7,8 @@ doors, doors that stood open, and enemies.
 So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
 asked for. `travel` also takes a name, and looks it up itself. `fast_travel` leaves the building first. A
 notice with nothing to choose is acknowledged, and she is given its text. The level-up screen is filled in by
-the plan she has followed for the whole level.
+the plan she has followed for the whole level. A round of persuasion is played out by the sizes of its wedges,
+and played again while it helps and a topic is still out of reach.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -58,9 +59,13 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
             (r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), None)):
         if name := session.name_of(whom["ref"], whom["base"]):
             to, beyond, following = {"query": name}, True, "follow"
+    elif action["type"] == "ask" and obs.get("mode") == 1 and (whom := next(
+            (r for r in P.nearby_raw(obs) if r["ref"] == action.get("ref")), None)):
+        if name := session.name_of(whom["ref"], whom["base"]):
+            to, beyond, following = {"query": name}, True, "ask"
     if door or to:
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
-                           "whom": whom and whom["ref"],
+                           "whom": whom and whom["ref"], "ask": following == "ask",
                            "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
     return action
@@ -89,7 +94,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := _level_up(session, seen):
+    if out := _level_up(session, seen) or _persuade(session, seen):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -137,6 +142,31 @@ def _level_up(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
 
 
+def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The next click of a free round. shara_after_014 spent 20 decisions on two people. Every wedge she chose
+    was the one the wheel's sizes had put first, and before paying she always tried what costs nothing."""
+    menu, last = seen.get("menu") or {}, seen.get("last") or {}
+    if menu.get("kind") != "persuasion" or seen.get("stalled") or (
+            len(session._onward_told.get("went_on", ())) >= STEPS):
+        return None
+    rows = menu.get("options") or ()
+    if wedges := [r for r in rows if "reaction" in r]:  # all four have to be played before she can leave
+        best = (menu.get("wheel") or {}).get("best_next_by_rotation") or [r["label"] for r in wedges]
+        row = next((r for r in wedges if r["label"] in best), None)
+        why = row and f"{row['label']} ({row['reaction']}, {row['size_pct']} percent)"
+    else:
+        offer, result = menu.get("persuasion") or {}, last.get("result") or {}
+        out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics")
+        helps = last.get("clicked_label") == "Persuasion" or (
+            (result.get("persuasion_round") or {}).get("net") or 0) > 0
+        row = next((r for r in rows if r.get("label") == "Start"), None)
+        if not (out_of_reach and helps and offer.get("free_round")):
+            return None
+        why = (f"a free round: {offer['disposition']} now, "
+               f"{out_of_reach[0]['needs_disposition']} for {out_of_reach[0]['topic']}")
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
+
+
 def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
              seen: dict[str, Any]) -> dict[str, Any] | None:
     held = obs.get("possessions") or {}
@@ -153,11 +183,15 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None  # that was all she asked for
         plan["cells"].append(cell)
         return _look(plan)
-    if plan["next"] == "unlock" or plan["next"] == "follow" and last.get("outcome") == "lost" and (
-            whereabouts.left(session, plan["whom"])):  # through a door, before her eyes
+    if plan["next"] == "unlock" or (plan["next"], last.get("outcome")) in (("follow", "lost"), ("ask", "left")
+            ) and whereabouts.left(session, plan["whom"]):  # through a door, before her eyes
         return _look(plan)
-    if plan["next"] == "follow":
+    if plan["next"] in ("follow", "ask"):
         return None
+    if plan["next"] == "walk" and plan.get("ask") and last.get("outcome") == "arrived" and (
+            skills._target_ref(obs) == plan["whom"]):
+        plan["next"] = "ask"
+        return {"action": {"type": "ask", "ref": plan["whom"]}, "why": f"asking {plan['to']['query']}"}
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
         if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):

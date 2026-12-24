@@ -354,3 +354,71 @@ def test_a_person_who_plays_takes_every_step_alone():
     s.driver.name = "external"
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)
     assert onward.decide(s, seen(), "") is None
+
+
+def wheel(rows, best=None, **more):
+    names = ("Admire", "Boast", "Joke", "Coerce")
+    options = [{"i": i, "label": n, "reaction": r, "size_pct": p} for i, (n, (r, p)) in
+               enumerate(zip(names, rows, strict=False))]
+    menu = {"kind": "persuasion", "text": ["Orgnolf"], "options": [*options, {"i": 8, "label": "Bribe"}],
+            "wheel": {"disposition": 33, **({"best_next_by_rotation": best} if best else {})}}
+    return {"mode": "menu", "menu": menu, **more}
+
+
+def offer(needs=60, free=True, clicked="Persuasion", net=None):
+    topic = {"topic": "Gather Clues", "needs_disposition": needs}
+    gate = {"opens_at_higher_disposition": {"topics": [topic]}}
+    return {"mode": "menu", "menu": {
+        "kind": "persuasion", "text": ["Orgnolf"], "options": [
+            {"i": 0, "label": "Bribe"}, *([{"i": 1, "label": "Start"}] if free else []),
+            {"i": 2, "label": "Done"}],
+        "persuasion": {"disposition": 45, "free_round": free, **(gate if needs else {})}},
+        "last": {"clicked_label": clicked, "result": {"persuasion_round": {"net": net}} if net else {}}}
+
+
+def test_a_round_of_persuasion_is_played_out():
+    s = player()
+    four = [("dislikes", 25), ("hates", 100), ("loves", 50), ("likes", 75)]
+    reply, record = onward.decide(s, wheel(four, ["Admire", "Joke"]), "n")
+    assert reply["action"] == {"type": "menu_select", "option": 0} and record["source"] == "onward"
+    assert onward.decide(s, wheel(four, ["Coerce"]), "n")[0]["action"]["option"] == 3
+    assert onward.decide(s, wheel([("hates", 25)]), "n")[0]["action"]["option"] == 0  # the last one
+    assert onward.decide(s, wheel([]), "n") is None  # the reactions were not read
+    assert onward.decide(s, wheel(four, ["Admire"], stalled="No change."), "n") is None
+    assert "loves" not in s._onward_told["went_on"][0] and len(s._onward_told["went_on"]) == 3
+
+
+@pytest.mark.parametrize("view, goes_on", [
+    (offer(), True), (offer(clicked="Boast", net=12), True),
+    (offer(clicked="Boast", net=-1), False),  # it does not help any more
+    (offer(clicked="Boast"), False), (offer(clicked="Bribe"), False),
+    (offer(needs=None), False),  # nothing known is out of reach: what for is hers to say
+    (offer(free=False), False),
+])
+def test_another_round_is_played_while_it_helps_and_a_topic_is_out_of_reach(view, goes_on):
+    out = onward.decide(player(), view, "n")
+    assert (out is not None) == goes_on
+    if goes_on:
+        assert out[0]["action"]["option"] == 1 and "60 for Gather Clues" in out[1]["why"]
+
+
+def test_whoever_leaves_before_she_can_ask_is_followed():
+    # Orok gro-Ghoth went through the castle door as shara_after_015 spoke to him.
+    here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}
+    s = player(obs=world(nearby=[here]), name_of=lambda ref, base: "Rasheda")
+    ask = {"type": "ask", "ref": SMITH}
+    assert onward.asked(s, ask, s.cur) == ask
+    s.cur, s._left = world(), {SMITH: object()}
+    assert onward.decide(s, seen("left"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    s.survey = [smith(via=GATE)]
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen("at_door"), "")[0]["action"] == {"type": "activate"}
+    s.cur, s.survey = world(STREET), [smith()]
+    assert onward.decide(s, seen(None), "")[0]["action"]["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "")[0]["action"]["type"] == "travel"
+    s.cur = world(STREET, SMITH)
+    assert onward.decide(s, seen("arrived"), "")[0]["action"] == ask
+    assert onward.decide(s, seen("done"), "") is None
+    onward.asked(s, ask, world(nearby=[here]))
+    assert onward.decide(s, seen("greeting_only"), "") is None

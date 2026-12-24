@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import loot, opportunities, quest_log, skills
+from vibqa.play import loot, opportunities, quest_log, skills, whereabouts
 
 MOST = 10  # topics per action
 AGAIN = 1.0  # game hours after which someone may have more to say about work
@@ -50,12 +50,13 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
         key = label.casefold()
         if not key or key in asked or _SERVICE.search(label):
             continue
-        if key in opportunities._TOWN_TOPICS:
-            continue
         out.append(row)
-    marked = {"kind": "dialogue", "options": [dict(r) for r in out]}
+    marked = {**menu, "options": [dict(r) for r in menu.get("options") or ()]}
     opportunities.annotate_work_topics(session, marked)
-    work = {r["i"] for r in marked["options"] if r.get("work_topic")}
+    moves = {r["i"] for r in marked["options"] if r.get("moves_quest")}
+    work = moves | {r["i"] for r in marked["options"] if r.get("work_topic")}
+    out = [r for r in out if r["i"] in moves
+           or " ".join(r["label"].split()).casefold() not in opportunities._TOWN_TOPICS]
 
     def news(row: dict[str, Any]) -> bool:
         key = " ".join(row["label"].split()).casefold()
@@ -150,6 +151,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not _is_list(menu):
         # A greeting and nothing more, or a question at once.
         choice = [o["label"] for o in menu.get("options") or ()]
+        # Orok gro-Ghoth went through the castle door as shara_after_015 spoke to him.
+        if opened and not lines and session.cur.get("mode") == 1 and (gone := whereabouts.left(session, ref)):
+            door = session.name_of(gone.door, None) if gone.door else None
+            return end("left", speaker={"ref": ref, "name": name}, asked=[],
+                       hint=f"They went through {door or 'a door'} before you could speak.")
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
                    **({"choose": choice} if choice else {}))

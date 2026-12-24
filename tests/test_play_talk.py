@@ -4,7 +4,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import curiosity, loot, market, preparation, protocol, quest_log, skills, talk, tracker, v3
+from vibqa.play import (
+    curiosity,
+    loot,
+    market,
+    opportunities,
+    preparation,
+    protocol,
+    quest_log,
+    skills,
+    talk,
+    tracker,
+    v3,
+    whereabouts,
+)
 
 REF = "0002350D"
 
@@ -234,3 +247,25 @@ def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):
     assert preparation.glut(s) == {"000000A1"}
     monkeypatch.setattr(preparation, "active", lambda goal: False)
     assert preparation.glut(s) == set()
+
+
+def test_someone_who_leaves_before_she_can_speak_is_said_to_have_left(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(loot._Search, "step", lambda self, action, kind, frames=6: None)
+    assert talk.ask(s, REF)["outcome"] == "greeting_only"
+    s._left = {REF: whereabouts.Place(5, (0.0, 0.0, 0.0), 0, False, "00000A01")}
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "left" and "before you could speak" in out["hint"]
+
+
+def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
+    topics = {"Rumors": ("A door.", None, "list"), "Kvatch": ("It burns.", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+
+    def mark(session, menu):
+        for row in menu["options"]:
+            if row["label"] == "Kvatch":
+                row["moves_quest"] = "Breaking the Siege"
+
+    monkeypatch.setattr(opportunities, "annotate_work_topics", mark)
+    assert [r["topic"] for r in talk.ask(s, REF)["asked"]] == ["Kvatch", "Rumors"]

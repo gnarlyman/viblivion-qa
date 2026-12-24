@@ -125,6 +125,14 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
     return False
 
 
+def stages(saved: SavedJournal | None) -> dict[int, int]:
+    """Where each quest in the log stands: the latest entry of a quest comes first."""
+    out: dict[int, int] = {}
+    for form, stage, _ in getattr(saved, "entries", None) or ():
+        out.setdefault(form, stage)
+    return out
+
+
 def catalog(master_path: Path) -> dict[int, Quest]:
     """Index the base master once. Duplicate quest form definitions are omitted."""
     quests = {}
