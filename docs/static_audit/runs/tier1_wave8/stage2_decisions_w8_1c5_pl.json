@@ -1,0 +1,50 @@
+{
+  "cluster_id": "w81c5pl",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c5_pl-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(G-183)",
+      "fp_filter_id": "N/A",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ProcessLists.cpp:3604-3605 \u2014 ReferDestructorNullOut omits ExtraTravelHorse scrub (RIP-229), which is the exact root-cause fix location for already-confirmed G-183 (promoted from S-106); exposes no distinct crash or corruption sink."
+    },
+    {
+      "lead_id": "w8_1c5_pl-L02",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-108, S-126)",
+      "fp_filter_id": "N/A",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ProcessLists.cpp:3492-3629 \u2014 Skipping ExtraPackage::pTarg and ExtraFollower on !pproc/processless/pPlayer is tracked by S-108; skipping pMyKiller, pDialogueItemTarget, DispModifierList, and pTemplateActorBase (RIP-284, RIP-402) is tracked by S-126. Remaining !pproc fields (IsFleeing, GetCurrentTarget) require a live pCurrentProcess."
+    },
+    {
+      "lead_id": "w8_1c5_pl-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-133)",
+      "fp_filter_id": "N/A",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ProcessLists.cpp:3492-3629 \u2014 ReferDestructorNullOut omitting Actor::pAddMovementBlocked scrub (RIP-306) is the exact root-cause fix location for S-133; exposes no distinct crash or corruption sink."
+    },
+    {
+      "lead_id": "w8_1c5_pl-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Verify Actor::GetCurrentPackage() delegates to BaseProcess::GetPackageThatIsRunning() (pRunOncePackage ? pRunOncePackage : pCurrentPackage) before flagging GetCurrentPackage() vs GetRunOncePackage()/GetPackageThatIsRunning() mismatches.",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/Actor.cpp:8786-8791 (Actor::GetCurrentPackage() returns pCurrentProcess->GetPackageThatIsRunning()) + src/Oblivion/AI/MiddleHighProcess.cpp:567-572 (returns pRunOncePackage ? pRunOncePackage : pCurrentPackage) + src/Oblivion/AI/Actor.cpp:2371-2381 (GetCurrentPackageTarget() requires non-null pCurrentPackage). Thus at ProcessLists.cpp:3565 (under i<2) and :3613-3615, GetCurrentPackage() is guaranteed non-null and identical to GetPackageThatIsRunning()."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c5pl-01",
+    "PKT-w81c5pl-02",
+    "PKT-w81c5pl-03",
+    "PKT-w81c5pl-04",
+    "PKT-w81c5pl-05",
+    "PKT-w81c5pl-06",
+    "PKT-w81c5pl-07",
+    "PKT-w81c5pl-08",
+    "PKT-w81c5pl-09",
+    "PKT-w81c5pl-10",
+    "PKT-w81c5pl-11"
+  ]
+}

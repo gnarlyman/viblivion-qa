@@ -527,6 +527,14 @@ function updateCharacter(container, c) {
   }
 }
 
+function gearDurability(pct) {
+  if (!Number.isFinite(pct)) return '<dd class="muted" title="No matching durability reading at the last save">—</dd>';
+  const tone = pct < 25 ? "coral" : pct < 75 ? "amber" : "emerald";
+  return `<dd class="ai-durability mono" style="--meter:var(--${tone})">
+    ${pct}%<div class="ai-meter" aria-hidden="true"><div style="width:${Math.min(100, pct)}%"></div></div>
+  </dd>`;
+}
+
 function obsPanel(o) {
   if (!o) return "";
   const rows = [];
@@ -644,7 +652,7 @@ async function renderDetail(root, sid) {
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
-    const eqJson = JSON.stringify(d.equipment || null);
+    const eqJson = JSON.stringify([d.equipment, d.character?.node_id]);
     if (eqJson !== equipmentKey) {
       equipmentKey = eqJson;
       if (!d.equipment) {
@@ -655,24 +663,27 @@ async function renderDetail(root, sid) {
         const wNames = (eq.weapons || []).map((w) => w.name).join(", ") || "Unarmed";
         equipmentEl.querySelector("summary span").textContent = [
           wNames,
-          `${eq.heavy_count ?? 0} Heavy / ${eq.light_count ?? 0} Light`,
-          `${eq.base_armor_total ?? 0} base AR`,
-          eq.turn != null ? `live T${eq.turn}` : "live",
+          `${eq.heavy_count ?? 0}\u00a0Heavy\u00a0/\u00a0${eq.light_count ?? 0}\u00a0Light`,
+          `${eq.base_armor_total ?? 0}\u00a0base\u00a0AR`,
+          eq.turn != null ? `live\u00a0T${eq.turn}` : "live",
         ].join(" · ");
         const wRows = (eq.weapons || []).map((w) =>
-          `<li><strong>${esc(w.name)}</strong> <span class="mono">(${esc(w.skill)} · dmg ${esc(w.damage)} · spd ${esc(w.speed)}${w.two_handed ? " · 2H" : ""})</span></li>`
-        ).join("") || `<li class="muted">Unarmed</li>`;
+          `<div><dt><strong>${esc(w.name)}</strong> <span class="mono">${esc(w.skill)} · dmg ${esc(w.damage)} · spd ${esc(w.speed)}${w.two_handed ? " · 2H" : ""}</span></dt>${gearDurability(w.durability_pct)}</div>`
+        ).join("");
         const aRows = (eq.armor || []).map((a) => {
           const kindTone = a.kind === "Heavy" ? "info" : "warn";
           const slotStr = (a.slots || []).join("/");
-          return `<li>${badge(kindTone, a.kind)} <strong>${esc(a.name)}</strong> <span class="mono">${esc(slotStr)} · AR ${esc(a.base_armor)}</span></li>`;
-        }).join("") || `<li class="muted">No armor equipped</li>`;
+          return `<div><dt>${badge(kindTone, a.kind)} <strong>${esc(a.name)}</strong> <span class="mono">${esc(slotStr)} · AR ${esc(a.base_armor)}</span></dt>${gearDurability(a.durability_pct)}</div>`;
+        }).join("");
         const oRows = (eq.other || []).length
-          ? `<div class="ai-card-line">Other · ${(eq.other || []).map((o) => esc(o.name)).join(", ")}</div>`
+          ? `<p>Other · ${eq.other.map((o) => esc(o.name)).join(", ")}</p>`
           : "";
+        const saved = d.character?.turn != null ? `save T${esc(d.character.turn)}` : "unavailable";
         equipmentEl.querySelector(".ai-sheet-body").innerHTML = `
-          <div class="ai-card-line"><strong>Weapons</strong><ul>${wRows}</ul></div>
-          <div class="ai-card-line"><strong>Armor</strong><ul>${aRows}</ul></div>
+          <h4>Weapons ${wRows || aRows ? `<span title="${esc(d.character?.node_id || "")}">Durability · ${saved}</span>` : ""}</h4>
+          ${wRows ? `<dl>${wRows}</dl>` : "<p>Unarmed</p>"}
+          <h4>Armor</h4>
+          ${aRows ? `<dl>${aRows}</dl>` : "<p>No armor equipped</p>"}
           ${oRows}`;
       }
     }

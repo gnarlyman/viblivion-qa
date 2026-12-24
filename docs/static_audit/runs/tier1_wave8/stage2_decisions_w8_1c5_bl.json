@@ -1,0 +1,78 @@
+{
+  "cluster_id": "w81c5bl",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c5_bl-L02",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Exhaustive audit of all 23 pObjecttoAquire references across var/audit_tree/src: initialized to 0 in LowProcess::LowProcess (LowProcess.cpp:344), assigned non-null only inside SetTargetForPackage (LowProcess.cpp:1766, MiddleHighProcess.cpp:3618, HighProcess.cpp:3846), and unconditionally cleared to 0 immediately after EnumReferencesCloseToPoint(..., EvaluateReferenceforAquire, ...) (LowProcess.cpp:1776, MiddleHighProcess.cpp:3629, HighProcess.cpp:3887; in HighProcess.cpp:3856, 'if (!pObjecttoAquire)' skips bSearch=false whenever pObjecttoAquire!=0 so 'if (bSearch)' always runs and clears it). EvaluateReferenceforAquire (LowProcess.cpp:2042-2146) never destroys or replaces apActor->pCurrentProcess, so pObjecttoAquire is always nullptr at ~LowProcess:3741."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Exhaustive audit of all 36 pSavedAquireObject references: pSavedAquireObject is assigned from pAquireObject solely in MiddleHighProcess::EnterCombat (MiddleHighProcess.cpp:2229-2230, 2235-2236), which immediately clears pAquireObject = 0 on the next line; EndInterruptPackage (Actor.cpp:7983-7986) restores pAquireObject and immediately calls SetSavedAquireObject(0); LowCopy (LowProcess.cpp:1693-1704) moves ownership and nulls source fields; every SetTargetForPackage (LowProcess.cpp:1797, MiddleHighProcess.cpp:3651, HighProcess.cpp:3911, 4165) removes pAquireObject from ObjectList immediately. Thus pAquireObject, pSavedAquireObject, and ObjectList entries are strictly pairwise disjoint on 100% of reachable paths. Revert omitting TempObjectList/TempLocList/pObjecttoAquire/pObjectForLocation is safe because all four are synchronous scratch state drained inside SetTargetForPackage/SetLocationForPackage."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-116)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "Pure repeat of S-116 and queued ripple RIP-394 explicitly targeting src/Oblivion/AI/LowProcess.cpp:3579,3587,3664 (unchecked PackageTypeNames[(SInt8)pCurrentPackage->GetPackType()] indexing)."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-134)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "Same unchecked GetCostliestEffect((MagicSystem::Range)3, false) null-deref root cause already tracked by S-134 / RIP-406 (and S-142 / RIP-409). Strictly narrower than S-134 because Actor::FindSpells(true) (Actor.cpp:9224-9229) filters via SpellItem::IsHostile() (iHostileCount > 0, EffectItemList.cpp:481-484), excluding 0-effect spells and leaving only all-disabled-effect/negative-cost hostile spells. Record LowProcess.cpp:3266-3267 (GetPotentialThreatDamage) and LowProcess.cpp:3361-3362 (PerformOneRoundofCombat) as additional S-134/RIP-406 sinks."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Exhaustive audit of all ObjectstoAquire::pRef writes across var/audit_tree/src (LowProcess.cpp:2081,2106,2130; LowProcess.cpp:3812,3838,3860,3883,3906; HighProcess.cpp:10149): every allocation assigns a non-null TESObjectREFR* already checked/dereferenced by the caller, and teardown (ClearObjectFromAquireList) deletes the entire ObjectstoAquire struct rather than nulling pRef. Although LowProcess.cpp:2847 tests !pRef before line 2852 unconditionally dereferences pRef->IsDead(false), 100% of reachable callers guarantee pRef != nullptr."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "All 3 sub-claims refuted: (1) Line 2978 guard inversion (!apActor || ppack): all 3 UpdateMissedPackages callers (Actor.cpp:2548 passing this, LowProcess.cpp:828 inside if (apActor), TESObjectREFR.cpp:7893 inside if (pmob->IsActor() && ...)) guarantee apActor != nullptr. (2) Line 3110 delete pmissedList double-free: PackageList::FindMissedPackages (PackageList.cpp:272) populates pList solely via apPacks->Append(pPack) with non-null pPack, and BSSimpleList::AddHead/AddTail (BSSimpleList.inl:41-72) never create an empty tail node; thus no node in a non-empty pList satisfies pmissedList->IsEmpty(), so the while(pmissedList) loop always finishes with pmissedList == nullptr (delete nullptr is a no-op). (3) Lines 3008/3107 overwriting pCurrentPackage only leak a non-MustComplete/non-MustReachLocation created package (no UAF/crash)."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "TESPackage::IsInterruptPackage() (src/TESShared/Package.cpp:1143-1154) returns true only for pack types 12..20, 22..24, 27..28, 30, 32 \u2014 NOT PTYPE_FOLLOW (1) \u2014 so Actor::EndInterruptPackage() (Actor.cpp:7966) would be a no-op and never delete pfollow. TESPackage::~TESPackage() (Package.cpp:339-351) itself runs g_processManager.NullOutActorsPackage(this) and TESForm::ClearData(), and ProcessFollow only runs during live gameplay ticks (never during pSaveLoadGame->GetLoading()). NullOutActorsPackage missing unlinked/processless actors is already tracked in S-108 (RIP-236)."
+    },
+    {
+      "lead_id": "w8_1c5_bl-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "(1) PROCEDURE_PURSUE (case 15) appears only in Procedure_Alarm, Procedure_CombatNotInHigh, and Procedure_Trespass (BaseProcess.cpp:60,81,90), whose targets are exclusively Actor* (Crime::GetCriminal, EnterCombat apTarget, trespasser Actor). (2) All EnterCombat overrides handle apTarget == nullptr safely: HighProcess::EnterCombat (HighProcess.cpp:1619) and MiddleHighProcess::EnterCombat (MiddleHighProcess.cpp:2157) immediately return false; LowProcess::EnterCombat (LowProcess.cpp:1597-1625) stores nullptr without dereferencing it, and LowProcess::PerformOneRoundofCombat (LowProcess.cpp:3317-3322) checks if (!ptarget || ptarget->IsDead(false)) { apAttacker->EndInterruptPackage(); return; }, terminating combat before ProcessCombat:1275."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c5bl-01",
+    "PKT-w81c5bl-02",
+    "PKT-w81c5bl-03",
+    "PKT-w81c5bl-04",
+    "PKT-w81c5bl-05",
+    "PKT-w81c5bl-06",
+    "PKT-w81c5bl-07"
+  ]
+}

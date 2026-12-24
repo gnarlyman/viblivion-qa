@@ -1,0 +1,233 @@
+{
+  "audit_unit_id": "w8_1c4_hpa",
+  "scanned_files": [
+    "src/Oblivion/AI/HighProcess.h",
+    "src/Oblivion/AI/HighProcess.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 6,
+    "FP-002": 0,
+    "FP-003": 17,
+    "FP-004": 0,
+    "FP-005": 0,
+    "FP-006": 2
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c4_hpa-L01",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "3515-3555",
+      "symbol": "HighProcess::ProcessVampireFeed",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-405: Both sitting/sleeping and standing branches dereference wornShield->GetExtraDataList()->m_item without null-checking wornShield (unlike wornTorch checks at lines 3531 and 3551); the same branches also dereference target and target->GetCurrentAIProcess() without null checks.",
+      "suspected_mechanism": "ProcessVampireFeed sets wornShield = changes ? changes->GetWornItem(BO_SHIELD, false) : 0 (lines 3494-3500). Lines 3522-3526 and 3542-3546 guard only if (pShield) and if (pShield->GetExtraDataList()), then unconditionally evaluate wornShield->GetExtraDataList()->m_item, faulting with 0xC0000005 if changes is null, no shield is returned by GetWornItem(BO_SHIELD, false), or wornShield->GetExtraDataList() is null. Separately, target is null whenever pTarget is null or non-Actor (lines 3469-3471), yet lines 3519, 3521, 3539, and 3541 dereference target->GetCurrentAIProcess()->SetRunOncePackage(0) and target->AttackAlarm(apActor, true) unconditionally; lines 3478 and 3488 also dereference pTarget->GetParentCell() and pCurrentFurniture->GetParentCell() unchecked.",
+      "needed_hops_for_stage2": [
+        "Inspect MiddleHighProcess::GetCurrentShield(true) and InventoryChanges::GetWornItem(BO_SHIELD, false) to confirm states where pShield is non-null while wornShield or its extra data list is null.",
+        "Check callers/package setup of ProcessVampireFeed to verify whether pTarget can be null/non-Actor or lack GetCurrentAIProcess() at arrival."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.h",
+      "lines": "759-895",
+      "symbol": "HighProcess",
+      "impact": "UAF_CRASH",
+      "summary": "HighProcess stores numerous un-refcounted raw TESObjectREFR*/Actor*/BSAnimGroupSequence*/NiNode*/WadingWaterData*/LipSynchAnim* pointers requiring verification that every teardown sink (form delete, pcb/UnLoadAllTempData, actor disable/reset, ~HighProcess, Revert) clears all of them.",
+      "suspected_mechanism": "Fields pDetectedActorList (DetectionState::pActor, line 759), TempDetectList (line 760), plastDetected (line 765), pArraylastFourObjects[4] (line 772), pNode (line 779), pBoneLOD (line 788), pAnimSeq (line 794), pGreetActor (line 806), pSoundHandle[2] (line 808), pgreettopic (line 831), pDialogTarget (line 833), pWadingWater (line 850), pLipSynicAnim (line 868), pTeleportFadeRef (line 876), HeadTrackingTargets[5] (line 877), and pLastTarget (line 895) hold raw non-owning pointers. If any deletion, cell eviction (pcb/UnLoadAllTempData), actor disable, or process-downgrade sink omits a field (notably TempDetectList, pArraylastFourObjects, pDialogTarget, pTeleportFadeRef, or DetectionState::pActor), subsequent AI updates (e.g. ProcessEat line 5363) or SaveGame (lines 4520-4575) dereference freed memory under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Inspect HighProcess::~HighProcess and HighProcess.cpp lines 5713-11434 for teardown/scrub logic covering all listed raw pointer fields.",
+        "Grep all references to pDetectedActorList, TempDetectList, pArraylastFourObjects, plastDetected, pGreetActor, pDialogTarget, pTeleportFadeRef, HeadTrackingTargets, and pLastTarget across var/audit_tree to verify form-delete, ReferDestructorNullOut, and pcb/UnLoadAllTempData coverage."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L03",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "1650-1676",
+      "symbol": "HighProcess::HighCopy",
+      "impact": "UAF_CRASH",
+      "summary": "HighProcess::HighCopy shallow-copies owning raw pointers (DetectionState* nodes in pDetectedActorList, pBoneLOD, and pLipSynicAnim) from apProcess without cloning or nulling them on the source process.",
+      "suspected_mechanism": "Lines 1660-1665 append each raw DetectionState* pointer from apProcess->pDetectedActorList directly into this->pDetectedActorList; line 1666 copies pBoneLOD; line 1673 copies pLipSynicAnim. If apProcess is destroyed after a process copy/replacement and ~HighProcess frees DetectionState* elements, pBoneLOD, or pLipSynicAnim, this retains dangling pointers causing double-free or UAF on subsequent detection walks, SaveGame, or destruction.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of HighProcess::HighCopy across var/audit_tree to check whether apProcess is deleted or cleared immediately after HighCopy returns.",
+        "Inspect HighProcess::~HighProcess in HighProcess.cpp lines 5713-11434 to confirm which of pDetectedActorList entries, pBoneLOD, and pLipSynicAnim it deletes."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L04",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "4301, 4422",
+      "symbol": "HighProcess::ProcessGreet",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf into fixed 260-byte stack buffer buffer[0x104] when general subtitles and full help mode are active overflows the stack on long actor names or dialogue responses.",
+      "suspected_mechanism": "ProcessGreet allocates char buffer[0x104] (260 bytes) at line 4301 and executes sprintf(buffer, \"'%s' :%s\", apActor->GetFullName(), pResponse->GetText().String()) at line 4422 whenever bGeneralSubtitles and Interface::GetFullHelp() are enabled. Any combined actor name plus dialogue response line exceeding 255 bytes (common in modded/long dialogue topics) smashes the stack buffer and triggers a /GS cookie termination or corruption. Separately, lines 4378 and 4401 cast ptarget to Actor* and call GetCurrentAIProcess()->SetLastGreeted(apActor) without checking IsActor() or GetCurrentAIProcess() != nullptr.",
+      "needed_hops_for_stage2": [
+        "Check whether dialogue response text length is capped below ~250 bytes in TESTopicInfo/DialogueResponse loaders or if Interface::GetFullHelp() is reachable in gameplay via console/INI."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L05",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "1524-1533",
+      "symbol": "HighProcess::ProcessUnequipArmor",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessUnequipArmor leaves armor == nullptr when item->GetContainerObject() is null or not ARMO_ID (e.g., clothing), then unconditionally calls armor->GetArmorWeight().",
+      "suspected_mechanism": "Lines 1527-1530 initialize TESObjectARMO* armor = 0 and assign it only if item->GetContainerObject() && item->GetContainerObject()->GetFormType() == ARMO_ID. Line 1530 immediately executes if (armor->GetArmorWeight() == 1) without checking if (armor), causing a deterministic null-pointer dereference if any queried biped slot holds clothing or a null base object while HasHeavyArmorToShed(iSum, i) is true.",
+      "needed_hops_for_stage2": [
+        "Verify Actor::GetSkillLevel(ActorValue::HEAVYARMOR) < 0 reachability (line 1510) and whether Actor::GetArmorBeingWorn can return non-ARMO_ID ItemChange* entries (e.g., CLOT_ID)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L06",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "5394-5417",
+      "symbol": "HighProcess::ProcessEat",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessEat dereferences ptalkactor->GetCurrentAIProcess()->AddTalkedtoActor(apActor) at line 5395 before checking !ptalkactor->GetCurrentAIProcess() at line 5397, and later passes apActor instead of ptalkactor to ptalkactor's AddToProcedureIndexRunning.",
+      "suspected_mechanism": "During idle social-conversation selection (lines 5355-5422), if a detected NPC ptalkactor has a null AI process (e.g., mid-downgrade/disable), line 5395 unconditionally calls ptalkactor->GetCurrentAIProcess()->AddTalkedtoActor(apActor) prior to the explicit null guard !ptalkactor->GetCurrentAIProcess() at line 5397 (and !ptalkactor->pCurrentProcess at line 5398). Additionally, line 5416 invokes ptalkactor->GetCurrentAIProcess()->AddToProcedureIndexRunning(apActor, 1) with the wrong actor pointer (apActor instead of ptalkactor), corrupting package procedure state.",
+      "needed_hops_for_stage2": [
+        "Check whether every NPC present in pDetectedActorList is guaranteed to have a non-null pCurrentProcess when ProcessEat runs (e.g., across process downgrade or cell unload).",
+        "Inspect AddToProcedureIndexRunning to assess impact of passing apActor instead of ptalkactor."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L07",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "5458-5486",
+      "symbol": "HighProcess::ProcessFlee",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "CombatController::SWIM_FLEE skips the !pPack early-exit check, allowing subsequent unconditional dereferences of pPack; the same function also chains GetLinkedDoor()->GetTeleport() without null checks.",
+      "suspected_mechanism": "At lines 5450-5454, pPack remains nullptr if the running package is null or not pack type 0x10. Line 5458 skips the bDone (!pPack || ...) return when the actor's combat strategy is CombatController::SWIM_FLEE, yet lines 5472 (pPack->bFleeSucceeded = 0), 5478 (pPack->busehorse), 5483 (pPack->GetTeleportDoor()), and 5486 (pPack->GetFleeTimer()) unconditionally dereference pPack. Lines 5589, 5613, and 5628 also chain pteleportData->GetLinkedDoor()->GetTeleport()->GetTeleportPosition() without checking GetLinkedDoor() or its teleport data.",
+      "needed_hops_for_stage2": [
+        "Check all sites setting CombatController::SWIM_FLEE to verify whether an actor can enter ProcessFlee in SWIM_FLEE state with a non-0x10 or null running package.",
+        "Check whether DoorTeleportData::GetLinkedDoor() can return nullptr or a door without teleport data."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L08",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "4713-4722",
+      "symbol": "HighProcess::LoadGame",
+      "impact": "UAF_CRASH",
+      "summary": "LoadGame stores a raw integer sentinel (BSAnimGroupSequence*)(csequenceIndex + 5) in pAnimSeq when CHANGE_REFR_ANIMATION is set, and HighProcess::InitLoadGame never resolves or clears it.",
+      "suspected_mechanism": "When aiFlags & CHANGE_REFR_ANIMATION is set and csequenceIndex != 0xFF, line 4721 assigns pAnimSeq = (BSAnimGroupSequence*)(csequenceIndex + 5) (using signed char csequenceIndex). HighProcess::InitLoadGame (lines 1964-2018) never swizzles pAnimSeq back to a real BSAnimGroupSequence* pointer. If resolution is omitted on any load/error path or occurs after a caller invokes GetAnimActionAnimSeq(), x64 dereferences unmapped low-VA memory (0x5..0x9 or sign-extended negative offset).",
+      "needed_hops_for_stage2": [
+        "Grep all reads and writes of pAnimSeq and GetAnimActionAnimSeq across var/audit_tree to verify whether FinishInitLoadGame or Animation resolves the (csequenceIndex + 5) sentinel unconditionally."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L09",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.h",
+      "lines": "1131-1134",
+      "symbol": "HighProcess::SetLipAnim",
+      "impact": "STATE_CORRUPTION",
+      "summary": "RIP-069: HighProcess::SetLipAnim overwrites pLipSynicAnim without deleting any previous unconsumed LipSynchAnim*, matching the leak/ownership gap in HighProcess::Revert (line 2071) and conflicting with HighCopy shallow copy (line 1673).",
+      "suspected_mechanism": "HighProcess::SetLipAnim (line 1131-1134) performs pLipSynicAnim = apAnim with no delete/release of the displaced pointer, and HighProcess::Revert (line 2071) clears pLipSynicAnim = 0 without freeing it. Any caller queuing or aborting dialogue lip-sync before the previous LipSynchAnim* is consumed leaks the allocation mid-session (or risks double-free if another owner shares the pointer via HighCopy at HighProcess.cpp:1673).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of SetLipAnim, GetLipAnim, and direct references to pLipSynicAnim across var/audit_tree (including BaseProcess::SetLipAnim and Dialogue/Sound lip-load paths) to confirm ownership contract and whether callers free prior pLipSynicAnim before calling SetLipAnim."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L10",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "3149-3239",
+      "symbol": "HighProcess::UpdateFollowers",
+      "impact": "UAF_CRASH",
+      "summary": "UpdateFollowers caches raw ExtraFollower* pfollow across re-entrant ptarget->Process(...) and RemoveFollower calls, then unconditionally dereferences pfollow->pActorlist->IsEmpty() at line 3238.",
+      "suspected_mechanism": "Lines 3154-3156 retrieve ExtraFollower* pfollow from apActor->GetExtra()->GetFollowerExtra(). Although the loop iterates over a copied pTempList, each iteration executes ptarget->Process(time) (lines 3205, 3209), which can run AI/scripts that trigger RemoveFollowerExtra() on apActor and delete pfollow. Line 3238 then reads pfollow->pActorlist->IsEmpty() on the stale pfollow pointer (UAF under --guard-heap 1).",
+      "needed_hops_for_stage2": [
+        "Inspect ExtraDataList::RemoveFollower and ExtraDataList::RemoveFollowerExtra to verify whether pfollow can be freed during ptarget->Process or the RemoveFollower loop at lines 3232-3233."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L11",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "2337-2377",
+      "symbol": "HighProcess::UpdateWadingWater",
+      "impact": "UAF_CRASH",
+      "summary": "UpdateWadingWater allocates WadingWaterData holding a raw pActor = apActor pointer on TESWaterSystem::WadingWaterList and dereferences apActor->GetParentCell() without null checks; on VIBLIVION the list is also read by the render thread.",
+      "suspected_mechanism": "Lines 2345, 2348, 2350, 2354, and 2371 dereference apActor->GetParentCell() without checking for nullptr. At lines 2359-2364, a new WadingWaterData is initialized, stores raw pActor = apActor, and is pushed onto TESWaterSystem::WadingWaterList (note InitializeWadingWater at lines 2299-2309 silently skips initialization if spWaterRoot is null while AddWadingWater still inserts the uninitialized wake). Clearing pWadingWater only sets bRemoveMe = true (lines 2373, 2383, 2388), leaving pActor live in the list until the water system reaps it.",
+      "needed_hops_for_stage2": [
+        "Inspect TESWaterSystem::UpdateWadingWaterGeometry and WadingWaterList teardown/removal to check whether pWadingWater->pActor can dangle if an actor is deleted/disabled/pcb-evicted before reaping, and confirm RenderThreadTouch synchronization under VIBLIVION.",
+        "Check HighProcess::~HighProcess and Revert for whether pWadingWater->bRemoveMe is set and pWadingWater cleared."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L12",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "2002-2096",
+      "symbol": "HighProcess::InitLoadGame / HighProcess::Revert",
+      "impact": "STATE_CORRUPTION",
+      "summary": "InitLoadGame can null a deleted/missing-plugin HeadTrackingTargets[i] while leaving HeadTrackingTargetFlags[i] true; Revert omits clearing raw actor/ref pointers (pGreetActor, plastDetected, pTeleportFadeRef, pDialogTarget, pDetectedActorList) and leaks the pLeveledSpellList container shell.",
+      "suspected_mechanism": "In InitLoadGame lines 2004-2009, if GetFormByNumericID(itargetID) returns nullptr for a deleted ref or removed plugin, HeadTrackingTargets[i] becomes nullptr while HeadTrackingTargetFlags[i] stays true, wedging GetCurrentHeadTrackTarget() and blocking lower-priority CanSet*HeadTrackTarget() calls. In Revert (lines 2024-2096), pGreetActor, plastDetected, pTeleportFadeRef, pDialogTarget, and pDetectedActorList are not cleared (relying on LoadGame overwriting them), pgreettopic/pLipSynicAnim are nulled without delete, and pLeveledSpellList->RemoveAll() is followed by pLeveledSpellList = 0 without deleting the heap-allocated BSSimpleList object.",
+      "needed_hops_for_stage2": [
+        "Verify whether Revert can execute without a matching HighProcess::LoadGame for the same actor (e.g., missing/unchanged change record), which would leave stale raw pointers in pDetectedActorList or pGreetActor/pDialogTarget."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L13",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "3808, 3827-3832",
+      "symbol": "HighProcess::SetTargetForPackage",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "SetTargetForPackage passes pTarget (which was unconditionally zeroed at line 3808) instead of ptarget->GetTargReference() to pPack->SetNeverRun and apActor->InitiateDeadReaction.",
+      "suspected_mechanism": "Line 3808 sets pTarget = 0. When ptarget->GetTargReference()->IsDead(true) && !pPack->GetIsCreated() triggers at line 3827, lines 3829-3830 call pPack->SetNeverRun(pTarget, true) and apActor->InitiateDeadReaction((Actor*)pTarget) with a guaranteed nullptr argument instead of ptarget->GetTargReference().",
+      "needed_hops_for_stage2": [
+        "Inspect TESPackage::SetNeverRun and Actor::InitiateDeadReaction to verify whether either dereferences a null TESObjectREFR*/Actor* argument."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L14",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "3953, 3981-3984",
+      "symbol": "HighProcess::CallforHelp",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "CallforHelp dereferences pNpc->IsInEvilFactionsOnly() when apActor can be a creature (pNpc == nullptr) and dereferences dynamic_cast<TESNPC*>(pactorbase) without a null check.",
+      "suspected_mechanism": "Lines 3915-3917 set pNpc only if apActor->GetObjectReference()->GetFormType() == NPC__ID. If a creature calls CallforHelp and encounters a guard witness (pSendactor->IsActoraGuard()), line 3953 evaluates !pSendactor->IsActoraGuard() || pNpc->IsInEvilFactionsOnly() and faults on null pNpc. Similarly, line 3981 sets TESNPC* pnpc = dynamic_cast<TESNPC*>(pactorbase) and line 3983 immediately calls pnpc->GetFactionCrimeGoldMod() without checking pnpc != nullptr.",
+      "needed_hops_for_stage2": [
+        "Check all callers of HighProcess::CallforHelp to confirm whether creatures or non-NPC actor bases can invoke it."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpa-L15",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "3089, 3107-3116",
+      "symbol": "HighProcess::ProcessClearMountPosition",
+      "impact": "STATE_CORRUPTION",
+      "summary": "ProcessClearMountPosition reads uninitialized local NiPoint3 dir when DidPathingFail() is true, feeding stack garbage/NaN coordinates into SetupPathFinding and pHorsePoint.",
+      "suspected_mechanism": "Line 3089 declares NiPoint3 dir without initialization and never assigns to it before line 3111 computes offset = dir * 1000.0f inside the DidPathingFail() branch. The resulting garbage/NaN pointB is assigned to pHorsePoint and passed to SetupPathFinding and MoveActorTowardsGoal (lines 3125-3130), corrupting horse pathing state.",
+      "needed_hops_for_stage2": [
+        "Confirm whether NiPoint3::NiPoint3() leaves x, y, z uninitialized (Gamebryo default ctor)."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

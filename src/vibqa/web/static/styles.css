@@ -1656,6 +1656,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-sheet-body dl { margin: 0; }
 .ai-sheet-body dl > div, .ai-gold { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
 .ai-sheet-body dd { margin: 0; text-align: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-equipment summary span { white-space: normal; text-align: right; text-wrap: balance; }
+.ai-equipment h4 { display: flex; justify-content: space-between; gap: 8px; }
+.ai-equipment h4 span { font-size: 11.5px; font-weight: 500; color: var(--text-2); text-align: right; }
+.ai-equipment dt { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
+.ai-equipment dt strong { color: var(--text); }
+.ai-equipment dt .mono { display: inline-block; font-size: 11.5px; }
+.ai-equipment .ai-durability { flex: 0 0 64px; }
+.ai-equipment .ai-meter { height: 4px; margin-top: 3px; }
 .ai-gold b { color: var(--amber); }
 .ai-guilds dd { color: var(--accent); }
 .ai-sheet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }

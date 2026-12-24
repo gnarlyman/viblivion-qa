@@ -1,0 +1,227 @@
+{
+  "audit_unit_id": "w8_1c6_a",
+  "scanned_files": [
+    "src/Oblivion/AI/Actor_Magic.cpp",
+    "src/Oblivion/AI/Character.h",
+    "src/Oblivion/AI/Character.cpp",
+    "src/Oblivion/AI/Creature.h",
+    "src/Oblivion/AI/Creature.cpp",
+    "src/Oblivion/AI/MobileObject.h",
+    "src/Oblivion/AI/MobileObject.cpp",
+    "src/Oblivion/AI/ModifierList.h",
+    "src/Oblivion/AI/ModifierList.cpp",
+    "src/Oblivion/AI/ReferenceProcessList.h",
+    "src/Oblivion/AI/ReferenceProcessList.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 1,
+    "FP-003": 1,
+    "FP-004": 3,
+    "FP-005": 0,
+    "FP-006": 1
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c6_a-L01",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MobileObject.cpp",
+      "lines": "988-1047",
+      "symbol": "MobileObject::CleanUpOtherMobileObjects",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-007 confirmed: player RemoveHeadTrackTarget(this) at line 1041 skips EXTRA_HEAD_TRACK_TARGET, and high-process cleanup only checks GetHeadingTarget() (leaving shadowed HeadTrackingTargets[0..4] slots and ExtraHeadingTarget dangling); line 1046 also dereferences pPlayer->pCurrentProcess unconditionally after guarding line 1040.",
+      "suspected_mechanism": "When a MobileObject is deleted via SetDelete(true), CleanUpOtherMobileObjects scrubs pPlayer using HighProcess::RemoveHeadTrackTarget(this) (line 1041), which only zeroes HighProcess::HeadTrackingTargets[0..4] and never clears ExtraHeadingTarget (EXTRA_HEAD_TRACK_TARGET, serialized as a 32-bit FormID in ExtraDataList.cpp:544). On high-process NPCs (lines 1000-1001), only pactor->GetHeadingTarget() == this is tested, which returns only the highest-priority active head-track slot, leaving lower-priority HeadTrackingTargets[i] entries and EXTRA_HEAD_TRACK_TARGET pointing at freed memory; MiddleHighProcess/LowProcess/MiddleLowProcess actors are not scrubbed for EXTRA_HEAD_TRACK_TARGET at all. Line 1044-1046 also reads pPlayer->pCurrentProcess->GetDesiredTarget() without checking pProcess after guarding pPlayer->GetCurrentAIProcess() at line 1040.",
+      "needed_hops_for_stage2": [
+        "Verify all callers of ExtraDataList::GetHeadTrackTargetExtra() / SetHeadTrackTargetExtra() (incl. TESScriptFunctions.cpp:3559, 6610) and ExtraDataList::SaveGame/InitLoadGame for UAF and stale .ess FormID serialization after SetDelete + pcb.",
+        "Check whether ProcessLists::CleanupMobileObjectsInTempChangeList or ReferDestructorNullOut scrub EXTRA_HEAD_TRACK_TARGET or shadowed HeadTrackingTargets[0..4] slots.",
+        "Confirm whether pPlayer->pCurrentProcess can be null during CleanUpOtherMobileObjects (line 1046)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1214-1296",
+      "symbol": "Character::TrespassAlarm",
+      "impact": "UAF_CRASH",
+      "summary": "TrespassAlarm deletes a Crime* retrieved from g_processManager.GlobalCrimeListArray on all three abort exits without unlinking it from the global list, leaving a dangling Crime* (UAF / double-free).",
+      "suspected_mechanism": "When aiCrime != -1, line 1217 fetches an existing Crime* via g_processManager.GetCrimeinGlobalCrimeList(CRIME_TYPE_TRESPASS, aiCrime), which only searches GlobalCrimeListArray without removing the node (ProcessLists.cpp:1429-1447). On sneak abort (1225-1230), no-witness abort (1235-1240), and !pcrime->GetRefCount() (1289-1294), the code fetches pprevcrime from GlobalCrimeListArray and executes 'if (pprevcrime != pcrime) delete pcrime; else delete pprevcrime;', freeing the live Crime object while its pointer remains linked in GlobalCrimeListArray[CRIME_TYPE_TRESPASS]. Subsequent scans, crime alarms, or teardown dereference or double-free the freed Crime.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of Character::TrespassAlarm passing aiCrime != -1 to establish standalone repro conditions (e.g. re-triggering trespass while sneaking or with no witnesses).",
+        "Check ProcessLists::RemoveCrimeFromGlobalCrimeList / SaveGame / Revert walks of GlobalCrimeListArray[CRIME_TYPE_TRESPASS] for crash/corruption impact."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L03",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/MobileObject.cpp",
+      "lines": "652-654",
+      "symbol": "MobileObject::MoveHavok",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "MoveHavok unconditionally dereferences ->getWorld() on the result of (hkObject ? hkObject->getShapePhantom() : 0), crashing with 0xC0000005 whenever hkObject or getShapePhantom() is null.",
+      "suspected_mechanism": "Line 633 null-checks pcon, then line 652 loads hkCharacterProxy* hkObject = (hkCharacterProxy*)pcon->GethkObject(). Line 653 evaluates (hkObject ? hkObject->getShapePhantom() : 0)->getWorld() with no null guard around the call to getWorld(), so either a null hkObject or a null shape phantom triggers an immediate null-pointer read AV before reaching line 655.",
+      "needed_hops_for_stage2": [
+        "Inspect bhkCharacterController::GethkObject() and construction/teardown paths (e.g., DetachCharController / post-load / death) to verify whether a live bhkCharacterController can have hkObject == nullptr or getShapePhantom() == nullptr."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L04",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/MobileObject.cpp",
+      "lines": "822-871",
+      "symbol": "MobileObject::Move",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-289 confirmed in MobileObject.cpp: when iHavokSkipFrameCountTEST:Havok is non-zero, MobileObject::Move dereferences GetCharController()->QSupported() (line 855) and Get3D()->GetLocalTransform() (lines 860, 864, 866) without null guards, unlike MoveHavok:632-634 and Move:871.",
+      "suspected_mechanism": "Line 822 stores bhkCharacterController* pcon = GetCharController(), which returns nullptr if pCurrentProcess is null or lacks a controller. When iHavokSkipFrameCount.uValue.u != 0, line 855 executes 'if (bSkipHavokThisFrame && pcon->QSupported())' before the null guard at line 871 ('if (pcon && ...)'). On non-skipped frames, lines 864-866 also unconditionally dereference Get3D() as NiNode*.",
+      "needed_hops_for_stage2": [
+        "Verify whether any Oblivion64.exe code path sets iHavokSkipFrameCountTEST:Havok or whether it is INI-driven only; also inspect remaining unguarded GetCharController() callers in src/Oblivion/AI/Actor.cpp (RIP-289)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L05",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1988-2027",
+      "symbol": "Character::InitiateMountHorsePackage",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-289 sibling: Character::InitiateMountHorsePackage dereferences GetCharController()->SetCollisionGroup(igroup) at lines 2023-2024 without a null check, and dereferences pCurrentProcess at lines 2007, 2011, and 2027 despite guarding it at line 1988.",
+      "suspected_mechanism": "For a non-player NPC in SIT_SLEEP_WAITING_FOR_SIT_ANIM mounting a horse whose anim action is ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE, lines 2023-2024 call GetCharController() and immediately invoke pcon->SetCollisionGroup(igroup) without testing pcon != nullptr (and pass unguarded Get3D() cast to NiNode* into bhkWorld::SetGroup). Separately, line 1988 checks if (pCurrentProcess && ...) but lines 2007, 2011, and 2027 dereference pCurrentProcess unconditionally.",
+      "needed_hops_for_stage2": [
+        "Check all callers of InitiateMountHorsePackage and verify whether a mounting NPC can reach line 2023 with pcon == nullptr (e.g., MiddleLow/Low process, cell unload, or detached controller) or pCurrentProcess == nullptr."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L06",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/MobileObject.cpp",
+      "lines": "249-261",
+      "symbol": "MobileObject::MovetoHigh",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "MovetoHigh calls g_processManager.RemoveReference(this, aeCurrentList) before copying this->pCurrentProcess into HighProcess; if GetDelete() is true outside loading, RemoveReference deletes and nulls pCurrentProcess before HighProcess::Copy(pCurrentProcess).",
+      "suspected_mechanism": "Line 252 invokes g_processManager.RemoveReference(this, aeCurrentList), which delegates to ReferenceProcessList::RemoveReference (ReferenceProcessList.cpp:362-364). When apActor->GetDelete() && !pSaveLoadGame->GetLoading(), RemoveReference immediately calls apActor->DeleteCurrentProcess(), freeing this->pCurrentProcess and setting it to nullptr. Line 254 then calls pNewProcess->Copy(this->pCurrentProcess) passing nullptr. Line 251 also dereferences pCurrentProcess without a null guard.",
+      "needed_hops_for_stage2": [
+        "Check all callers of MobileObject::MovetoHigh and HighProcess::Copy(BaseProcess*) to verify whether a deleted actor can enter MovetoHigh (e.g., via ChangeProcessLevel or LoadGame) and whether HighProcess::Copy guards a null source pointer."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L07",
+      "rule_id": "PB-005",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1080-1554",
+      "symbol": "Character::MurderAlarm",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf writes up to three arbitrary GetFullName() strings into fixed 300-byte stack buffers across crime alarm functions (most acutely MurderAlarm:1183 and PickpocketAlarm:1553, plus lines 1080, 1090, 1191, 1200, 1276, 1388, 1501).",
+      "suspected_mechanism": "MurderAlarm (line 1183) formats ptargactor->GetFullName(), GetFullName(), and pactor->GetFullName() into char string[0x12C] (300 bytes) with unbounded sprintf; PickpocketAlarm (line 1553) similarly formats three full names into char buffer[0x12C] and passes it to Interface::CreateMessageMenu. AttackAlarm (1080, 1090), MurderAlarm (1191, 1200), TrespassAlarm (1276), StealHorseAlarm (1388), and StealAlarm (1501) also use unbounded sprintf into char[300]. Long mod-supplied actor/object/player names overflow the stack buffer and trigger /GS termination or stack corruption.",
+      "needed_hops_for_stage2": [
+        "Verify whether TESFullName strings (or player name from RaceSexMenu/console) are length-capped below ~90 bytes on load/creation or can exceed 300 bytes when concatenated.",
+        "Check whether SendProgramFlowMessage / Interface::PrintLine are active or no-ops in release Oblivion64.exe (note PickpocketAlarm:1554 passes buffer directly to CreateMessageMenu)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L08",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1654-1688",
+      "symbol": "Character::EndDialogue",
+      "impact": "STATE_CORRUPTION",
+      "summary": "Character::EndDialogue restores saved ExtraPackage fields using this->m_Extra instead of pconact->GetExtra() and ptaract->GetExtra(), cross-corrupting the dialogue target's (or initiator's) restored package target/completion/activation state.",
+      "suspected_mechanism": "When restoring pconact's interrupted package (lines 1654-1662), EndDialogue reads pCurrentPackage and iCurrentProcedureIndex from pconact->GetExtra(), but reads target, complete, and activate flags from this->m_Extra (lines 1659-1661). When restoring ptaract's interrupted package (lines 1679-1687), it reads pCurrentPackage, iCurrentProcedureIndex, and target from ptaract->GetExtra(), but reads complete and activate flags from this->m_Extra (lines 1685-1686). Whenever pconact != this or ptaract != this (e.g., player/NPC ending dialogue), the wrong actor's ExtraPackage pointer/flags are installed into the peer's AI process, potentially leaving a stale or wrong TESObjectREFR* target.",
+      "needed_hops_for_stage2": [
+        "Check callers of Character::EndDialogue (including Character::~Character:367 and ProcessLists.cpp:3564) to verify cases where this != pconact or this == pconact != ptaract with active ExtraPackage records."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c6_a-L09",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1624-1699",
+      "symbol": "Character::EndDialogue",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "EndDialogue treats pconact and ptaract as nullable at lines 1628-1632, yet unconditionally dereferences pconact->GetAnimation(), ptaract->GetAnimation(), pconact->GetCurrentAIProcess(), and ptaract->GetCurrentAIProcess() at lines 1629-1687.",
+      "suspected_mechanism": "After extracting Actor* pconact and Actor* ptaract from pdpack (lines 1624-1625), lines 1628-1632 guard 'if (pconact)' and 'if (ptaract)' but immediately dereference ->GetCurrentAIProcess() without checking non-null. Lines 1641, 1644, 1647, 1649, 1651-1654, 1656-1676, and 1678-1687 then dereference both actors and pconact/ptaract's AI processes unconditionally even if either participant was deleted, disabled, or had its process removed prior to EndDialogue.",
+      "needed_hops_for_stage2": [
+        "Verify whether DialoguePackage::pActor / pTargetActor can be nulled (e.g., on form deletion/cell eviction/load) before Character::EndDialogue executes, or whether ProcessLists::ClearActorReferences always calls EndDialogue before deleting the peer's process."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L10",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "347-368",
+      "symbol": "Character::~Character",
+      "impact": "UAF_CRASH",
+      "summary": "Character::~Character and Creature::~Creature (Creature.cpp:111-124) call SetHorse(0) on a partially destructed actor/horse\u2014triggering AttachReference3DToQuad(this) before Set3D(0)\u2014and clear pHorseRider before the GetOffHorseQuick() check (making it dead code).",
+      "suspected_mechanism": "In Character::~Character (lines 351-359), Character::SetHorse(0) clears pHorseRider and immediately calls GetParentCell()->AttachReference3DToQuad(this) (or phorse->GetParentCell()->AttachReference3DToQuad(this)) on a Character mid-destruction right before TESObjectREFR::Set3D(0), and guarantees actor->GetHorse() is null at line 358 so GetOffHorseQuick() never runs. In Creature::~Creature (Creature.cpp:115-122), pHorseRider->SetHorse(0) passes the destructing Creature as phorse and invokes phorse->GetParentCell()->AttachReference3DToQuad(pHorseRider) without verifying pHorseRider is still alive (e.g., during cell unload / clearing data / unswizzled load).",
+      "needed_hops_for_stage2": [
+        "Check TESObjectCELL::AttachReference3DToQuad and pDataHandler->GetClearingData() teardown order for mounted Character/Creature pairs during quit, cell eviction, and LoadGame.",
+        "Check whether Creature::pHorseRider can hold an unswizzled 32-bit FormID (Actor.cpp:6129) if Creature::~Creature runs after a failed/partial load."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L11",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1750-1846",
+      "symbol": "Character::InitiateAlarm",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "InitiateAlarm guards apCrime at lines 1763, 1808, and 1835 without checking apCrime->pcriminal / apCrime->GetCriminal(), dereferences apCrime->GetReportedflag() unconditionally at line 1820, and dereferences apActor->GetCurrentAIProcess() without null guards at lines 1756, 1759, 1761, and 1802.",
+      "suspected_mechanism": "When a guard invokes InitiateAlarm with apCrime == nullptr (supported by the 'if (apCrime)' branches at 1716, 1752, 1833, 1882, 1891, 1899), line 1820 dereferences apCrime->GetReportedflag() unconditionally if IsInCombat/IsDead/IsFleeing and abSendAlarm is true. When apCrime != nullptr but its criminal pointer was cleared/nulled, lines 1763, 1808, 1817, 1835, and 1844 dereference apCrime->pcriminal / GetCriminal(). Lines 1756-1761 and 1802 also dereference apActor->GetCurrentAIProcess() without checking non-null.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of InitiateAlarm and check whether apCrime can be null with abSendAlarm == true, or whether Crime::pcriminal can be nulled on actor deletion while referenced by an AlarmPackage or GlobalCrimeList."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L12",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "906-913",
+      "symbol": "Character::InitiateDialogue",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "InitiateDialogue dereferences apTarget->GetCurrentProccesType() at line 908 before its own null check 'if (!apTarget) return false;' at line 912.",
+      "suspected_mechanism": "Line 908 evaluates 'if (GetCurrentProccesType() || apTarget->GetCurrentProccesType())' prior to validating apTarget != nullptr at line 912. Any caller invoking InitiateDialogue with apTarget == nullptr (as line 912 anticipates) faults immediately on apTarget->pCurrentProcess inside GetCurrentProccesType().",
+      "needed_hops_for_stage2": [
+        "Grep all callers of InitiateDialogue across var/audit_tree to determine whether any caller can pass nullptr (FP-004 check)."
+      ],
+      "confidence": "LOW"
+    },
+    {
+      "lead_id": "w8_1c6_a-L13",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/Character.cpp",
+      "lines": "1516-1602",
+      "symbol": "Character::PickpocketAlarm",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "PickpocketAlarm skips the IsNPC() check for guards (line 1522), casts ptargactor's base form via dynamic_cast<TESNPC*>(pactorbase) at line 1599, and unconditionally dereferences baseNPC->SetPCFactionFlags() at line 1601; it also dereferences character at line 1522 without null-checking the dynamic_cast<Actor*>(apRef).",
+      "suspected_mechanism": "On 1.2+ builds, line 1522 bypasses IsNPC() when character->IsActoraGuard() is true. At the end of the function (lines 1596-1601), pactorbase is fetched via GetActorBase(true/false) and cast with dynamic_cast<TESNPC*>(pactorbase), then line 1601 calls baseNPC->SetPCFactionFlags(PC_FACTIONFLAG_STEAL) with no null check whenever pcriminal == pPlayer. A non-NPC guard base (or non-Actor apRef) triggers an immediate 0xC0000005.",
+      "needed_hops_for_stage2": [
+        "Check all callers of PickpocketAlarm and verify whether a creature/non-TESNPC actor can be flagged as a guard or passed as apRef."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c6_a-L14",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/ModifierList.cpp",
+      "lines": "690-835",
+      "symbol": "ModifierList::GetSaveSize",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "ModifierList::GetSaveSize (line 791) and ModifierList::SaveGame (line 744) narrow the modifier byte size and entry count to UInt16 without overflow checks, wrapping modulo 65,536 past 13,106 (size) or 65,535 (count) entries.",
+      "suspected_mechanism": "GetSaveSize computes 'UInt16 isize = count * entrySize + 2;' (line 791) where entrySize is 5 (or 8 for old save versions) and adds up to 20*entrySize more bytes; past 13,106 entries isize wraps modulo 65,536, causing TESSaveLoadGame buffer sizing mismatch against SaveGame. SaveGame also narrows icount via '*pcount = (UInt16)icount;' (line 744), truncating the written count header on LoadGame.",
+      "needed_hops_for_stage2": [
+        "Check all callers of ModifierList::AddModifier to verify whether duplicate actor-value keys can accumulate unboundedly in entries (SetModifier updates existing keys, while AddModifier unconditionally calls entries.AddHead)."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

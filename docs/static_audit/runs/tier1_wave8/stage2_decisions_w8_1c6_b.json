@@ -1,0 +1,84 @@
+{
+  "cluster_id": "w81c6b",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c6_b-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: BSSimpleList::Remove only shift-copies via RemoveHead when removing the head node; non-head removal deletes node itself without invalidating pre-fetched m_pkNext",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ModifierList.cpp:854-877 \u2014 BSSimpleList<T>::Remove(T item) calls RemoveHead() only when (node == this); for non-head nodes it executes prev->m_pkNext = node->m_pkNext; delete node;, leaving pre-fetched plist = plist->m_pkNext valid. In AllSpectatorEvents::IsEventinSpectatorList (SpectatorPackage.cpp:778-785), the head case is explicitly reloaded via if (bHead) plist = pEvents;, and AddEvent callers (HighProcess.cpp:10802, MiddleHighProcess.cpp:2272) only add fresh allocations (no duplicate SpectatorEvent* entries)."
+    },
+    {
+      "lead_id": "w8_1c6_b-L02",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:4266-4287 \u2014 GetDistanceFromReference explicitly guards if (apRef) at line 4269 and safely returns g_fFloatMax when GetClosesActor returns 0. src/Oblivion/AI/Actor.cpp:8250-8264 \u2014 Actor::IsFleeing(true) returns true only when GetCurrentAIProcess() != 0, GetPackageThatIsRunning() != 0, and GetPackType() == 0x10 (PTYPE_FLEE), which is set solely by FleePackage::FleePackage (FleePackage.cpp:45)."
+    },
+    {
+      "lead_id": "w8_1c6_b-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-002",
+      "dormant_shunt": false,
+      "kill_proof": "Single-thread-only container: BSDoorHavokController::AttachController (PathAvoider.cpp:675), ReenableDoors (ProcessLists.cpp:599 via Main.cpp:2938 / TES.cpp:3345), ReleaseDoor (TESObjectREFR.cpp:3214), and scenegraph NiAVObject::Update(..., true) (Main.cpp:3215, 4271, 5177) all execute strictly on the Main Thread (BackgroundCloneThread never updates world-attached doors with bUpdateControllers=true). TESObjectREFR::InitHavok() (TESObjectREFR.cpp:3131-3192) does not re-enter ReleaseDoor, ReenableDoors, or AttachController."
+    },
+    {
+      "lead_id": "w8_1c6_b-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:3208-3214 \u2014 TESObjectREFR::~TESObjectREFR() unconditionally calls BSDoorHavokController::ReleaseDoor(this) for every non-FORM_Temporary reference (including 0xFFxxxxxx dynamic refs). For unloaded/detached plugin doors still allocated in memory, TESObjectREFR::InitHavok() (TESObjectREFR.cpp:3133-3140) returns immediately if (!proot) or (!pParentCell->GetAttached() && pParentCell->GetState() != 5)."
+    },
+    {
+      "lead_id": "w8_1c6_b-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/AI/ArrowProjectile.cpp:1106-1111, 1478; MobileObject.cpp:237, 615-626; MiddleHighProcess.cpp:5409; bhkCharacterController.cpp:1663-1676, 2408-2428 \u2014 bhkCharacterListenerArrow is owned solely by MiddleHighProcess::spCharController. Teardown/state transitions invoke DetachCharController() -> SetWorld(0) (removing spShapePhantom/spAvoidBox under MarkForWrite), MiddleHighProcess::~MiddleHighProcess releases spCharController = 0, and ~bhkCharacterController removes the proxy listener under MarkForWrite before destruction."
+    },
+    {
+      "lead_id": "w8_1c6_b-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/AI/HighProcess.cpp:11069 \u2014 sole runtime constructor call passes new TrespassPackage(pTarget, (TESForm*)pcell->GetOwner(), pcell, uiPublic). Both pObjectOwned (TESObjectCELL*) and pOwner (cell owner TESNPC*/TESFaction*) are persistent plugin forms owned by TESDataHandler for the entire session, never 0xFFxxxxxx cell-temp references."
+    },
+    {
+      "lead_id": "w8_1c6_b-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESSaveLoadGame.cpp:7413, 7605 \u2014 TESSaveLoadGame::LoadGlobalData is the sole caller of SpectatorEventsRunning.LoadGame() (:7605) and unconditionally calls SpectatorEventsRunning.RemoveAllSpectatorEvents() (:7413) while SetLoadingGlobalData(true) is set (also cleared in RevertGlobalData:3243 and Main.cpp:5325, 6145)."
+    },
+    {
+      "lead_id": "w8_1c6_b-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-011",
+      "dormant_shunt": false,
+      "kill_proof": "src/Oblivion/Dialogue/DialogueItem.h:24-76 & DialogueItem.cpp:295-305 \u2014 DialogueItem is non-polymorphic with lResponses at offset 0x00, and SetCurrentResponse is non-virtual with loop init plist = &lResponses; plist && (!plist->IsEmpty()). On Windows MSVC x64, calling with pCurrentItem == nullptr evaluates plist == nullptr and returns safely without dereference (latent standard C++ UB hygiene only)."
+    },
+    {
+      "lead_id": "w8_1c6_b-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Base class defines matching aligned operator delete and virtual destructor",
+      "dormant_shunt": false,
+      "kill_proof": "src/BSHavok/bhkCharacterController.h:401-416, 438 & bhkCharacterListener.h:222-230 \u2014 bhkCharacterController defines the identical 16-byte-aligned operator new/delete ((UInt8*)Ptr - ((UInt8*)Ptr)[-1]) and virtual ~bhkCharacterController(), and bhkCharacterListener defines the identical aligned operator delete."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c6b-01",
+    "PKT-w81c6b-02",
+    "PKT-w81c6b-03",
+    "PKT-w81c6b-04",
+    "PKT-w81c6b-05"
+  ]
+}

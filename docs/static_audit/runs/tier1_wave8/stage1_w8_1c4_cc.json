@@ -1,0 +1,194 @@
+{
+  "audit_unit_id": "w8_1c4_cc",
+  "scanned_files": [
+    "src/Oblivion/AI/CombatController.h",
+    "src/Oblivion/AI/CombatController.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 8,
+    "FP-002": 0,
+    "FP-003": 26,
+    "FP-004": 0,
+    "FP-005": 0,
+    "FP-006": 4
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c4_cc-L01",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "4137-4159,5855-5906,7449-7486",
+      "symbol": "CombatController::SpellCast / RemoveMagicItem / HandleBuff",
+      "impact": "UAF_CRASH",
+      "summary": "SpellCast and RemoveMagicItem free consumed potion/scroll CombatMagicItem instances stored in pChosenBuffMagic/pChosenSummoningMagic/pChosenBoundWeaponMagic/pChosenBoundArmorMagic without clearing the aliasing pointer pBuffMagic, leaving a dangling pointer dereferenced by HandleBuff and CastCombatMagic.",
+      "suspected_mechanism": "1. MonitorBuff calls StartBuff(apItem) (line 3881), setting pBuffMagic = apItem and eCurrentStrategy = BUFF while apItem still aliases one of the pChosen* slots. 2. When the actor drinks the potion or casts the scroll (e.g., via CastCombatMagic or another cast triggering SpellCast), DROP_ITEM/DROP_SCROLL invokes RemoveMagicItem(slot) (lines 4137-4159), which deletes apMagicItem and nulls the pChosen* slot but never clears pBuffMagic (nor removes aliases from pBackupBuffItems). 3. On the next CheckAttackStatus -> HandleBuff tick (lines 7457-7473), if (pBuffMagic) remains true and passes the freed CombatMagicItem* to CastCombatMagic(pBuffMagic, 0), causing an immediate 0xC0000005 UAF under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/reads of CombatController::pBuffMagic and callers of CombatController::SpellCast and RemoveMagicItem across var/audit_tree.",
+        "Verify whether DrinkPotion/CastScroll/CastSpell synchronously call CombatController::SpellCast before HandleBuff resets pBuffMagic = 0 at line 7481, and whether any external path removes a consumable CombatMagicItem."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "4633-4702",
+      "symbol": "CombatController::CastCombatMagic",
+      "impact": "UAF_CRASH",
+      "summary": "After DrinkPotion (line 4643) or CastScroll (line 4666) consumes an item and can synchronously trigger SpellCast -> RemoveMagicItem -> delete apMagicItem, line 4699 dereferences apMagicItem->pMagicItem->GetFullName() when bShowVerboseMessages is enabled. (RIP-273/RIP-399 audit: all 13 Interface::PrintLine calls in CombatController.cpp \u2014 lines 2004, 2827, 3094, 3212, 4433, 4463, 4699, 5789, 6419, 6799, 6816, 7772, 8433 \u2014 use only %s/%.20s with matching const char* varargs and zero float varargs or count/type mismatches.)",
+      "suspected_mechanism": "1. CastCombatMagic receives apMagicItem pointing to a CombatMagicItem holding a potion or scroll. 2. pAttacker->DrinkPotion(ppotion, 0, true) (line 4643) or pAttacker->CastScroll(pbook, apTarget) (line 4666) runs. 3. If either synchronously invokes CombatController::SpellCast(magicItem), RemoveMagicItem deletes apMagicItem and unloads pMagicItem. 4. Control breaks to line 4695; when CombatController::bShowVerboseMessages is true, line 4699 reads apMagicItem->pMagicItem->GetFullName() from freed memory (UAF crash under --guard-heap 1).",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::DrinkPotion and Actor::CastScroll (and their MagicCaster/SpellCast call chain) in var/audit_tree to confirm whether CombatController::SpellCast fires synchronously during DrinkPotion/CastScroll.",
+        "Confirm RIP-273/RIP-399 sibling audit coverage in src/Oblivion/AI/Actor.cpp (outside this slice)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L03",
+      "rule_id": "PB-005",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "4614-4629",
+      "symbol": "CombatController::CheckDiseaseTransfer",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-399 hit: unbounded sprintf formats GMST sContractedDisease.uValue.str and mod-controlled pDiseaseMagic->pMagicItem->GetFullName() into a fixed 256-byte stack buffer szBuffer[0x100].",
+      "suspected_mechanism": "When a diseased NPC/creature transfers a disease to the player, CheckDiseaseTransfer executes sprintf(szBuffer, \"%s %s\", sContractedDisease.uValue.str, pDiseaseMagic->pMagicItem->GetFullName()) into char szBuffer[0x100] (lines 4624-4625) with no length clamp. A localization or mod overriding sContractedDisease or the disease spell FULL name so combined length + 2 >= 256 bytes deterministically smashes the stack buffer (0xC0000409 /GS cookie trap or stack corruption).",
+      "needed_hops_for_stage2": [
+        "Check whether sContractedDisease or SpellItem::GetFullName() enforces a length cap under 256 bytes on TES4/GMST load.",
+        "Check whether Interface::ShowText assumes null-terminated string length limits."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L04",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "707-713,1660-1687",
+      "symbol": "CombatMagicItem::InitLoadGame / CombatController::InitLoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "After loading a save with a removed plugin that provided an NPC's cached spell, potion, scroll, or disease, CombatMagicItem::InitLoadGame resolves pMagicItem to nullptr without pruning the CombatMagicItem entry from CombatController lists or pChosen*/pDiseaseMagic slots.",
+      "suspected_mechanism": "1. LoadGame stores raw numeric FormIDs inside CombatMagicItem::pMagicItem (lines 8503 / 1661-1684). 2. InitLoadGame calls MagicItem::GetMagicItemByNumericID((UInt32)(uintptr_t)pMagicItem) (line 712), which returns nullptr if the owning plugin was removed. 3. Unlike pTargetList (lines 1630-1653), neither InitCombatMagicItemList nor CombatController::InitLoadGame prunes null-pMagicItem entries from pRangeMagicItems, pMeleeMagicItems, pRestoreMagicItems, pBackupBuffItems, pChosen*, or pDiseaseMagic. 4. Subsequent combat ticks unconditionally dereference ->pMagicItem in ChooseRestorativeSpell, MagicItemListCompareFn, MonitorBuffs, MonitorBuff, CastCombatMagic, FireInTheHole, RemoveMagicItem, CheckDiseaseTransfer, GetAngleToTarget, RangeDecision, MeleeDecision, and ~CombatController (deterministic 0xC0000005).",
+      "needed_hops_for_stage2": [
+        "Verify MagicItem::GetMagicItemByNumericID returns nullptr for missing-plugin FormIDs.",
+        "Verify whether any caller deletes or prunes CombatMagicItem entries with pMagicItem == nullptr between InitLoadGame and CombatController::Update."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L05",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/CombatController.h",
+      "lines": "29,841-842,877-879,908,921",
+      "symbol": "CombatController (raw non-refcounted fields)",
+      "impact": "UAF_CRASH",
+      "summary": "CombatController and CombatTarget hold raw non-refcounted pointers (CombatTarget::pTargetActor, pTakeCoverTarget, CurrentAllies, pSwitchWeapon, pSummonableWeapon, pPoisons, pAttacker, pYieldIdle) with no in-TU scrub hook beyond periodic CollectAlliesTimer refresh and HandleTakeCover/SetManeuverState clears.",
+      "suspected_mechanism": "CurrentAllies (BSSimpleList<Actor*>) is rebuilt only when CollectAlliesTimer fires, so an ally disabled/deleted/evicted via pcb between ticks remains a dangling Actor* dereferenced in NotifyAlliesOfAcceptedYield, FireInTheHole, CalcCombatPosition, GetActorBetweenActors, and DisplayDebugText. Similarly, pSwitchWeapon (set in StartSwitch, read in HandleSwitch while sheathing), pTakeCoverTarget, pTargetActor, and pPoisons lack in-TU form-deletion/cell-eviction/actor-reset scrubs.",
+      "needed_hops_for_stage2": [
+        "Grep all references to CurrentAllies, pTakeCoverTarget, pTargetList, pTargetActor, pSwitchWeapon, pSummonableWeapon, and pPoisons in ProcessLists::ReferDestructorNullOut, Actor::~Actor, TESObjectCELL::UnLoadAllTempData, and form-deletion sinks across var/audit_tree.",
+        "Confirm whether ReferDestructorNullOut skips disabled/processless actors or fails to scrub CurrentAllies and pTakeCoverTarget (related to RIP-284/RIP-402)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L06",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "856-866,883-929,1033-1051,1074-1090",
+      "symbol": "CombatController::SaveCombatMagicItemList / GetSaveSize / LoadCombatMagicItemList",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "SaveCombatMagicItemList increments icount even when plist->m_item is nullptr (while m_pkNext != nullptr) without writing item bytes, desynchronizing .ess framing against GetCombatMagicItemListSaveSize and LoadCombatMagicItemList; additionally GetSaveSize/GetCombatMagicItemListSaveSize/icount use UInt16 which wraps modulo 65,536.",
+      "suspected_mechanism": "In SaveCombatMagicItemList (lines 1038-1046), if any non-tail node has m_item == nullptr, SaveCombatItem(pitem) is skipped but icount++ still executes, while GetCombatMagicItemListSaveSize (line 862) only adds bytes when node->GetItem() != nullptr and LoadCombatMagicItemList (lines 1081-1086) unconditionally reads icount CombatMagicItem records. Separately, UInt16 icount and UInt16 GetSaveSize return values truncate silently if an actor's target or magic item lists exceed 65,535 bytes/entries.",
+      "needed_hops_for_stage2": [
+        "Verify whether BSSimpleList<CombatMagicItem*> can ever contain an interior null m_item node (e.g., via Remove/Insert/InitLoadGame/LoadCombatMagicItem).",
+        "Check TESSaveLoadGame save-block handling when CombatController::GetSaveSize() wraps past 0xFFFF."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L07",
+      "rule_id": "PB-005",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "2078-2101,2242-2288,2498-2500",
+      "symbol": "CombatController::DisplayMagicDebugText / DisplayDebugText",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf calls write mod-controlled spell/item/actor names and GetCannotCastString GMST text into fixed 200-byte stack buffers acBuffer[200] and acText[200].",
+      "suspected_mechanism": "When combat debug text is active (tdt), DisplayMagicDebugText lines 2094 and 2099 run sprintf(acBuffer, \"%s Magic: %s (%s)\", ...) into char acBuffer[200], and DisplayDebugText lines 2281, 2285, and 2498 run sprintf(acText, \"Selected Spell: %s Cannot Cast: %s\", ...) and sprintf(acText, \"%s: %d\", ...) into char acText[200] without width limits. Long modded item/spell/actor names or GMST cannot-cast messages overflow the stack buffers.",
+      "needed_hops_for_stage2": [
+        "Check MagicItem::GetCannotCastString maximum length and whether DisplayDebugText is reachable in retail Oblivion64.exe via tdt console command.",
+        "Check whether any name getter truncates strings before returning."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L08",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "1967-1982",
+      "symbol": "CombatController::HandleDismount",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "HandleDismount unconditionally dereferences process->GetPackageThatIsRunning()->GetPackType() at line 1972 despite null-checking the same getter at line 1979.",
+      "suspected_mechanism": "When eManeuverState == DISMOUNT, line 1972 invokes process->GetPackageThatIsRunning()->GetPackType() directly without checking for nullptr. If a mounted actor enters DISMOUNT on a frame where GetPackageThatIsRunning() returns nullptr (e.g., cleared run-once/interrupt package transition), line 1972 deterministically crashes with 0xC0000005.",
+      "needed_hops_for_stage2": [
+        "Inspect BaseProcess::GetPackageThatIsRunning() and CombatController::Update() callers to determine whether GetPackageThatIsRunning() can return nullptr when eManeuverState == DISMOUNT.",
+        "Check FP-004 caller invariants across var/audit_tree."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L09",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "5059-5152",
+      "symbol": "CombatController::RecalculateTargetPriority",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RecalculateTargetPriority null-checks ptarg at line 5074 when process levels match, but unconditionally dereferences ptarg->SetPriority(...) in both else branches (lines 5143 and 5148).",
+      "suspected_mechanism": "The lookup loop (lines 5062-5069) leaves ptarg == nullptr if apActor is not currently in pTargetList. When apActor has no AI process (line 5148) or a different process level from pAttacker (line 5143), execution enters the else branch and calls ptarg->SetPriority(...) on nullptr.",
+      "needed_hops_for_stage2": [
+        "Enumerate all callers of both overloads of CombatController::RecalculateTargetPriority across var/audit_tree (e.g., Actor.cpp, ProcessLists.cpp) to check whether any caller can pass an actor not present in pTargetList (FP-004)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L10",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "792-796",
+      "symbol": "CombatController::Copy",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "CombatController::Copy dereferences apCopy->GetFormType() before testing !apCopy and compares against CSTY_ID instead of the combat controller/package form type.",
+      "suspected_mechanism": "Line 794 evaluates if (apCopy->GetFormType() != CSTY_ID || !apCopy), so passing nullptr immediately faults on apCopy->GetFormType(). Even for non-null input, comparing against CSTY_ID (combat style) either early-returns on valid CombatController copies or static_casts an unrelated TESCombatStyle* to CombatController*.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of CombatController::Copy (and virtual TESForm::Copy dispatch on CombatController) across var/audit_tree to check reachability and FP-004."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L11",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "5550-5566,6290-6325",
+      "symbol": "CombatController::HandleOnStation / StartOnStation",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "HandleOnStation calls plist->CountItems() on pOnStationCoordinates at line 6316 without null-checking pOnStationCoordinates, which is not serialized across Save/Load and can remain nullptr for SwimsOnly actors.",
+      "suspected_mechanism": "StartOnStation (line 5563) leaves pOnStationCoordinates == nullptr if no reachable pathgrid point exists and pAttacker->SwimsOnly() is true, and LoadGame/SaveGame do not persist pOnStationCoordinates. If a non-SwimsOnly actor enters HandleOnStation after LoadGame with eManeuverState == ON_STATION (or clears coordinates) and takes the else branch at line 6312, line 6316 invokes pOnStationCoordinates->CountItems() on nullptr. Additionally, ClearOnStationCoordinateList (lines 3288-3306) deletes NiPoint3* entries without clearing pRepositionCoordinate.",
+      "needed_hops_for_stage2": [
+        "Inspect BSSimpleList::CountItems() to verify whether it guards if (this) per FP-011.",
+        "Grep all callers of ClearOnStationCoordinateList and writes to pRepositionCoordinate across var/audit_tree."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_cc-L12",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/CombatController.cpp",
+      "lines": "378-386",
+      "symbol": "CombatController::ChooseStrategy",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ChooseStrategy null-checks apAttacker->GetCurrentAIProcess() at lines 379-380, then unconditionally dereferences apAttacker->GetCurrentAIProcess()->GetCurrentWeapon(1) at line 383 when apWeapon is nullptr.",
+      "suspected_mechanism": "When ChooseStrategy is called with apWeapon == nullptr and an actor whose GetCurrentAIProcess() is nullptr (e.g., processless/unloaded actor), lines 379-381 handle pProcess == nullptr cleanly, but line 383 immediately evaluates apAttacker->GetCurrentAIProcess()->GetCurrentWeapon(1) and faults with 0xC0000005.",
+      "needed_hops_for_stage2": [
+        "Check all callers of CombatController::ChooseStrategy across var/audit_tree to determine whether apAttacker->GetCurrentAIProcess() is guaranteed non-null when apWeapon == nullptr (FP-004)."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

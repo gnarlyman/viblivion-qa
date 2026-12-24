@@ -1,0 +1,235 @@
+{
+  "audit_unit_id": "w8_1c4_hpb",
+  "scanned_files": [
+    "src/Oblivion/AI/HighProcess.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 1,
+    "FP-002": 0,
+    "FP-003": 2,
+    "FP-004": 2,
+    "FP-005": 1,
+    "FP-006": 0
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c4_hpb-L01",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "10557-10564",
+      "symbol": "HighProcess::DetectActor",
+      "impact": "UAF_CRASH",
+      "summary": "DetectActor queries GetDetectionState(apActor) (self) instead of GetDetectionState(ptargetact), inserting duplicate DetectionState nodes for ptargetact on every detection tick; RemoveDetectionActor (line 521-535) removes only the first matching node, leaving dangling raw Actor* pointers after deletion/eviction.",
+      "suspected_mechanism": "1) RunDetection calls DetectActor(pOther, apActor, bspectatorstart). 2) Line 10557 looks up GetDetectionState(apActor) instead of ptargetact; because apActor has no self entry, InsertIntoDetectionList(ptargetact, ...) appends a duplicate DetectionState* node for ptargetact every tick (unbounded heap growth as well). 3) When ptargetact is later deleted/disabled/evicted by pcb, ProcessLists::ReferDestructorNullOut calls RemoveDetectionActor(ptargetact) (HighProcess.cpp:521-535), which calls return after removing only the FIRST matching node. 4) Remaining duplicate nodes retain freed raw Actor* pActor pointers that ProcessWander (line 9704-9705) and CheckForDeadBodies (line 10143-10145) dereference, causing deterministic 0xC0000005 UAF crashes under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Verify InsertIntoDetectionList (HighProcess.cpp) does not deduplicate internally and confirm whether apActor ever appears in its own pDetectedActorList.",
+        "Confirm RemoveDetectionActor callers (ProcessLists.cpp:3500,3555) expect all entries for apActor to be purged."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L02",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "9764-9769",
+      "symbol": "HighProcess::ProcessWander",
+      "impact": "UAF_CRASH",
+      "summary": "ProcessWander calls ptalkactor->PutCreatedPackage(apActor->GetCurrentPackage(), 0, 1), aliasing apActor's live TESPackage* onto ptalkactor with abIsaCreatedPackage=true, marking even static plugin TESPackage forms as IsCreated and causing double-free / invalid-free / UAF.",
+      "suspected_mechanism": "1) During social wander conversation start, line 9768 passes apActor->GetCurrentPackage() directly (without cloning) with abIsaCreatedPackage=true to ptalkactor->PutCreatedPackage. 2) Actor::PutCreatedPackage (Actor.cpp:1561) sets pPack->SetIsCreated(true) in place, mutating a potentially static ESM/ESP TESPackage form or heap package already owned by apActor. 3) PutCreatedPackage either deletes pPack immediately (Actor.cpp:1588/1592/1596) while apActor still holds it as pCurrentPackage, or shares ownership so both actors delete the same pointer (or a static non-heap form) on package completion, causing heap corruption / UAF.",
+      "needed_hops_for_stage2": [
+        "Inspect the rest of Actor::PutCreatedPackage (Actor.cpp:1580-1660) to verify whether it clones pPack on any branch and trace all delete sites for pCurrentPackage.",
+        "Check sibling call at HighProcess.cpp:5415 (outside this slice)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L03",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "6629-6635",
+      "symbol": "HighProcess::ProcessEscort",
+      "impact": "UAF_CRASH",
+      "summary": "ProcessEscort (lines 6629-6635) and ProcessEscortOneHour (lines 7755-7761) delete pTargetActor->GetCurrentAIProcess()->GetPackageThatIsRunning() and unconditionally zero pCurrentPackage; when pRunOncePackage is active, pRunOncePackage is freed and left dangling while pCurrentPackage is nulled/leaked.",
+      "suspected_mechanism": "1) MiddleHighProcess::GetPackageThatIsRunning (MiddleHighProcess.cpp:567-572) returns pRunOncePackage if non-null, otherwise pCurrentPackage. 2) If pTargetActor has a created pRunOncePackage active when the escort reaches its location, lines 6634/7760 delete pRunOncePackage while lines 6635/7761 clear pCurrentPackage=0 instead of pRunOncePackage=0. 3) Subsequent AI ticks read the freed pRunOncePackage pointer (deterministic UAF under --guard-heap 1) and any created pCurrentPackage is leaked.",
+      "needed_hops_for_stage2": [
+        "Verify whether any other caller deletes GetPackageThatIsRunning() and clears pCurrentPackage without checking pRunOncePackage.",
+        "Confirm whether pTargetActor->GetCurrentAIProcess() can be null at lines 6629/7755."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "11364-11368",
+      "symbol": "HighProcess::FadeUpdate",
+      "impact": "UAF_CRASH",
+      "summary": "Raw TESObjectREFR* pTeleportFadeRef (set in FadeOut:11283) is never scrubbed on reference deletion or cell eviction (zero hits in ProcessLists::ReferDestructorNullOut), causing UAF in FadeUpdate:11368 and SaveGame:4519 if the door/ref is freed mid-fade.",
+      "suspected_mechanism": "1) HighProcess::FadeOut (line 11283) stores raw TESObjectREFR* pTeleportFadeRef with FADE_TELEPORT_OUT. 2) Across the entire codebase, pTeleportFadeRef is only cleared by FadeIn/FadeOut(FADE_OUT)/FadeAndDelete/FadeAndDisable/FadeUpdate completion (LoadGame:4683 -> InitLoadGame:1970 swizzle is valid per FP-001, not the bug). 3) If the destination door/reference is deleted or evicted (pcb / UnLoadAllTempData) during the fade window, pTeleportFadeRef becomes dangling. 4) FadeUpdate (line 11368) calls ptempref->Activate(apActor, 0, 0, 1) on freed memory (and SaveGame:4519 calls GetFormID() on freed memory), crashing with 0xC0000005 under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Confirm ProcessLists::ReferDestructorNullOut and TESObjectCELL eviction paths never clear HighProcess::pTeleportFadeRef."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L05",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "6567-6595",
+      "symbol": "HighProcess::ProcessEscort",
+      "impact": "UAF_CRASH",
+      "summary": "In both ProcessEscort (6567-6595) and ProcessEscortOneHour (7691-7719), ObjectList iteration fails to null-check ItemChange* next from GetInventoryItem and reuses the first item's ExtraDataList* plist and FormID id inside the HasContainer branch, risking UAF/corruption. Also duplicates RIP-268/RIP-398 (S-121) at DropObject sites 6557,6594,7681,7718.",
+      "suspected_mechanism": "1) While draining ObjectList for multi-item weapon/armor escort delivery, lines 6569/7693 call next = apActor->GetInventoryItem(...) and immediately dereference next->GetContainerObject() / next->pContainerObj / next->pExtraObjectList with no null check (NULL_DEREF_CRASH if an item was removed before arrival). 2) In the pref && pref->HasContainer() branch (lines 6573-6574, 7697-7698), plist and id are NOT reset from next and instead pass the first item's ExtraDataList* plist (which may already have been transferred/freed by the previous PutItemInReference/DropObject call -> UAF/state corruption). 3) Note: RIP-268 and RIP-398 at lines 6557,6594,7681,7718 duplicate S-121 (nullable plist passed to Actor::DropObject, which derefs list->SetOwnership at Actor.cpp:4339).",
+      "needed_hops_for_stage2": [
+        "Confirm whether PutItemInReference consumes/frees apExtra (plist) on transfer, turning the stale reuse into a deterministic UAF.",
+        "Verify whether HighProcessGiveEntry::item can be removed before ProcessEscort reaches the container."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L06",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "9146-9150",
+      "symbol": "HighProcess::ProcessUseItemAt",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unchecked GetCostliestEffect((MagicSystem::Range)3, false)->data.iRange dereferences nullptr on 0-effect or all-disabled-effect spells (ripple RIP-406/RIP-409, sibling of S-134/S-142).",
+      "suspected_mechanism": "In the POTYPE_SPELL* branch of ProcessUseItemAt, line 9148 calls pCurrentPackageSpell->GetCostliestEffect((MagicSystem::Range)3, false)->data.iRange without checking the returned EffectItem*. Any mod/script spell with zero effects or all disabled effects returns nullptr and crashes immediately on ->data.iRange.",
+      "needed_hops_for_stage2": [
+        "Confirm EffectItemList::GetCostliestEffect (src/TESShared/Magic/EffectItemList.cpp:152) can return nullptr and merge disposition with parent issues S-134 / S-142 (RIP-406 / RIP-409)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L07",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "8453-8470",
+      "symbol": "HighProcess::Update",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unchecked pCurrentPackage dereference at lines 8455, 8468 (and Update(MobileObject*, float) line 6341) crashes when pRunOncePackage is active while pCurrentPackage is nullptr; line 8455 also duplicates S-116 (RIP-255/RIP-394) unchecked PackageTypeNames[...] index.",
+      "suspected_mechanism": "1) At line 8455, current = GetPackageThatIsRunning() can be pRunOncePackage with pCurrentPackage == nullptr; calling pCurrentPackage->GetPackType() dereferences nullptr when Interface::GetTargetREFR() == apActor. 2) At lines 8468 and 6341, if pRunOncePackage is non-null but ContinuingPackageforPC() is true, control falls through to else if (pCurrentPackage->GetIsCreated()), dereferencing nullptr pCurrentPackage. 3) Note: RIP-255 and RIP-394 at line 8455 duplicate S-116 (unchecked PackageTypeNames[pCurrentPackage->GetPackType()] index).",
+      "needed_hops_for_stage2": [
+        "Check whether pRunOncePackage can be non-null while pCurrentPackage is nullptr during scripted/interrupt transitions.",
+        "Merge PackageTypeNames bounds finding at line 8455 with S-116 (RIP-255/RIP-394)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L08",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "11124-11173",
+      "symbol": "HighProcess::RunDetection",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RunDetection passes pcombattarget (initialized to nullptr at line 10957 and populated only when apActor->GetCombatController() != nullptr) directly into apActor->GetDistanceFromReference(pcombattarget, 0) inside !apActor->IsInCombat(false) branches.",
+      "suspected_mechanism": "1) Line 10957 sets Actor* pcombattarget = 0 and populates it on line 10960 only if apActor->GetCombatController() is non-null. 2) Inside the spectator-evaluation loops at lines 11125-11126 and 11168-11169, the guard specifically requires !apActor->IsInCombat(false), meaning non-combatant spectators typically have pcombattarget == nullptr. 3) Calling apActor->GetDistanceFromReference(pcombattarget, 0) dereferences nullptr pcombattarget.",
+      "needed_hops_for_stage2": [
+        "Check TESObjectREFR::GetDistanceFromReference to confirm it dereferences its first TESObjectREFR* argument without a null guard.",
+        "Verify reachability of lines 11126 and 11169 during active player combat witnessed by a non-combat NPC."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L09",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "9068-9072",
+      "symbol": "HighProcess::ProcessUseItemAt",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessUseItemAt (POTYPE_AMMO case) dereferences GetCurrentWeapon(true)->pContainerObj without checking if GetCurrentWeapon(true) is null; also passes nullable pHeadRef to GetDistanceFromReference at lines 8935, 9014, 9019, 9101.",
+      "suspected_mechanism": "1) When an actor executes a UseItemAt package targeting POTYPE_AMMO with no weapon equipped, GetCurrentWeapon(true) returns nullptr and line 9068/9070 faults reading ->pContainerObj. 2) Similarly, when locRef is an XMarkerHeading whose GetXTarget() extra data is absent (pHeadRef == nullptr), lines 8935, 9014, 9019, and 9101 call apActor->GetDistanceFromReference(pHeadRef, false) without null-checking pHeadRef.",
+      "needed_hops_for_stage2": [
+        "Verify whether HighProcess::GetCurrentWeapon(true) can return nullptr during POTYPE_AMMO packages and check GetDistanceFromReference null handling."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L10",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "6820-6826",
+      "symbol": "HighProcess::ProcessTravel",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessTravel dereferences this->pCurrentFurniture->GetClosestFreeMarker(...) on line 6822 before assigning this->pCurrentFurniture = plocref on line 6826; also dereferences pweapon->pExtraObjectList->GetItem() (line 7028) and pammo->pExtraObjectList->GetItem() (line 7031) without checking pExtraObjectList.",
+      "suspected_mechanism": "1) At line 6822, when abNewpackage is true and plocref->IsFurniture(), this->pCurrentFurniture has not yet been assigned (assignment is inside the if-block at line 6826), causing a null deref if no prior furniture pointer was set. 2) At lines 7028 and 7031, if an actor has ForceUnequipWeapon set and wears a base-container weapon or ammo with no ExtraDataList (pExtraObjectList == nullptr), pExtraObjectList->GetItem() faults immediately because NiTSimpleList::GetItem (BSShared/NiTSimpleList.inl:29-32) returns m_item directly with no if(this) guard (not FP-011).",
+      "needed_hops_for_stage2": [
+        "Check whether line 6822 can be reached with pCurrentFurniture == nullptr when abNewpackage is true (bypassing line 6755-6765 assignment).",
+        "Confirm GetCurrentWeapon(true)/GetCurrentAmmo(true) can return an ItemChange with pExtraObjectList == nullptr."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L11",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "7067-7075",
+      "symbol": "HighProcess::ProcessActivate",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessActivate calls peditorpack->GetLocationCoord(apActor) on line 7070 immediately before checking if (peditorpack && fpackdist > 600.0f) on line 7071.",
+      "suspected_mechanism": "If pTarget == pPlayer during a dialogue package (pack type 0x12) with GetTalkingtoPC() while the player moves >800 units away, and the actor has no ExtraPackage (peditorpack = apActor->GetExtra()->GetPackageExtra() == nullptr), line 7070 dereferences nullptr peditorpack before the null guard on line 7071 executes.",
+      "needed_hops_for_stage2": [
+        "Check whether an actor can enter a pack-type 0x12 dialogue package without a saved ExtraPackage (e.g., scripted ForceGreet on a package-less NPC)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L12",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "5935-5944",
+      "symbol": "HighProcess::ProcessFollow",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessFollow (5936), Update(MobileObject*, float) (6069), and ProcessEscort (6641) dereference this->pCurrentPackage->GetHorseFlag() after CheckforNewPackage without checking if this->pCurrentPackage is non-null.",
+      "suspected_mechanism": "After CheckforNewPackage(apActor, ...) completes (especially after deleting a created package and setting pCurrentPackage=0 on lines 5932-5933), if no replacement package is found for a mounted actor (apActor->GetHorse() != nullptr), lines 5936, 6069, and 6641 evaluate !this->pCurrentPackage->GetHorseFlag() and crash on nullptr.",
+      "needed_hops_for_stage2": [
+        "Verify whether CheckforNewPackage can return true (or return at all) with this->pCurrentPackage == nullptr when apActor->GetHorse() is non-null."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L13",
+      "rule_id": "PB-008",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "7787-7827",
+      "symbol": "HighProcess::~HighProcess",
+      "impact": "UAF_CRASH",
+      "summary": "Exact ripple target RIP-351 (S-143, lines 7785-7795): ~HighProcess calls spHealthBarNode->GetParent()->DetachChild(spHealthBarNode) (line 7795) without a scenegraph/render lock, dereferences pPlayer->GetCurrentAIProcess() (7789) and pDataHandler->GetClearingData() (7790) unchecked, and calls pDetectedActorList->RemoveAll() (7809) unchecked.",
+      "suspected_mechanism": "1) Line 7795 detaches spHealthBarNode from its parent NiNode without acquiring a render/scenegraph critical section (compare UpdateHealthBar:5028), risking concurrent traversal corruption/UAF if rendering reads the actor subtree. 2) Lines 7789-7790 assume pPlayer and pDataHandler are non-null during shutdown teardown. 3) Line 7809 calls pDetectedActorList->RemoveAll() without checking pDetectedActorList != nullptr. 4) Line 7819 writes pWadingWater->bRemoveMe = true (note: Actor::~Actor:11050 also sets bRemoveMe=true without clearing pWadingWater, though normally immediately followed by ~HighProcess).",
+      "needed_hops_for_stage2": [
+        "Reconcile HighProcess::~HighProcess (7787-7796) with parent issue S-143 (RIP-351) and verify whether DetachChild runs under any render/scenegraph lock.",
+        "Check if ~HighProcess can run after pPlayer or pDataHandler teardown during exit."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L14",
+      "rule_id": "PB-005",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "9523-9551",
+      "symbol": "HighProcess::ProcessWanderOneHour",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf into fixed char string[300] stack buffers using arbitrary actor/object GetFullName() strings across Update (8455), ProcessWanderOneHour (9523,9551), ProcessWander (9750,9893,9935), and RunDetection (10947).",
+      "suspected_mechanism": "All seven Stage-0 UNCHECKED_READBUF_SIZE sites format up to two unrestricted mod-supplied full names plus static prose into a 300-byte stack buffer using sprintf instead of _snprintf. Combined names exceeding ~250 bytes overflow the stack buffer when the actor is selected in console (Interface::GetTargetREFR() == apActor) or during RunDetection detection-comment logging.",
+      "needed_hops_for_stage2": [
+        "Check max length enforcement on TESFullName::GetFullName() / plugin FULL subrecords and confirm stack-cookie impact on x64."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c4_hpb-L15",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/HighProcess.cpp",
+      "lines": "10384-10457",
+      "symbol": "HighProcess::ReactToCombatSituation",
+      "impact": "UAF_CRASH",
+      "summary": "Global raw SpectatorEvent* pSpecEvent (line 10340) is assigned without clearing on SpectatorEvent removal/deletion (lines 10450, 11129, 11144, 11172), and ReactToCombatSituation dereferences pspecactor->bBadGuy unchecked (10457) and calls GetDisposition(pcombatact) before checking pcombatact (10384).",
+      "suspected_mechanism": "1) Global SpectatorEvent* pSpecEvent is overwritten by ReactToCombatSituation (10450) and RunDetection (11129,11144,11172) and later consumed in RunDetection (11179-11181, 11267-11269); if ReactToCombatSituation sets bspectatorstart=true with pSpecEvent pointing to an event deleted before InitiateSpectator runs, it becomes a dangling raw pointer UAF. 2) Line 10457 dereferences pspecactor->bBadGuy even though IsActorInEvent(pactor, 0) at line 10370 can return nullptr (guarding only later at line 10479). 3) Line 10384 passes pcombatact to apActor->GetDisposition(pcombatact) before the if (pcombatact && ...) check on line 10385.",
+      "needed_hops_for_stage2": [
+        "Inspect SpectatorEventsRunning.RemoveEvent / SpectatorEvent destructor to check whether global pSpecEvent is cleared.",
+        "Check Actor::GetDisposition for null-argument handling and verify whether pspecactor can be null at line 10457."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "cluster_id": "w81d21",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1d2_1-L07",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/OBSE/CommandTable.cpp:2146-2154 \u2014 CommandTable::GetStart() and GetEnd() have 0 callers anywhere in var/audit_tree/src/, and PluginManager::QueryInterface (src/OBSE/PluginManager.cpp:225-238) does not expose OBSECommandTableInterface (extensions are statically linked, not external DLLs)."
+    },
+    {
+      "lead_id": "w8_1d2_1-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-22)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "src/OBSE/CommandTable.cpp:2105-2124 \u2014 Directly duplicates S-22 (RIP-030: ExpressionParser::ParseArgs / ExpressionEvaluator::ExtractArgs overflow fixed 20-slot arg arrays). Audit of all Cmd_Expression_Parse registrations in var/audit_tree/src/OBSE/ found 0 commands declaring numParams > OBSE_EXPR_MAX_ARGS (20); all kParams_FormatString[21] commands use Cmd_Default_Parse and only enter ExpressionParser under compiler override (already tracked in S-22)."
+    },
+    {
+      "lead_id": "w8_1d2_1-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-48)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "src/OBSE/Hooks.h:26-68 & src/OBSE/obse.cpp:105-156 \u2014 Directly duplicates S-48 (RIP-095: WinMain omits OBSE lifecycle hooks for ExitToMainMenu, ExitGame, and ExitGameConsole/qqq). PR #144 modifies Hooks.h:59-68 only for StageSaveGame/RenameGame."
+    },
+    {
+      "lead_id": "w8_1d2_1-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Check C++ struct default constructors before flagging stack locals as uninitialized or strncpy as unterminated.",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESScriptCompiler.h:19-31 \u2014 struct SCRIPT_WORD has an explicit default constructor SCRIPT_WORD() that initializes all scalar/pointer fields to 0 and runs memset(pText, 0, sizeof(pText)), guaranteeing NUL termination at pText[0x1FF] after strncpy(word.pText, refName, sizeof(word.pText) - 1) in src/OBSE/Script.cpp:188-189."
+    },
+    {
+      "lead_id": "w8_1d2_1-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/OBSE/Script.cpp:111-132 \u2014 Script::AddVariable(TESForm*) has 0 callers anywhere in var/audit_tree/src/ (dormant under FP-004). For the companion check at src/OBSE/GameMenus.cpp:565-575 (GetInventoryItemByIndex), TESObjectREFR::GetInventoryItem (src/TESShared/TESObjectREFR.cpp:3961-3975) -> InventoryChanges::GetItembyIndex (src/TESShared/InventoryChanges.cpp:1688-1695) allocates via `new ItemChange()`, matching `delete item;` (identical to MagicItemAndIndex::~MagicItemAndIndex at src/Oblivion/Interface/Menus/MagicMenu.cpp:264)."
+    },
+    {
+      "lead_id": "w8_1d2_1-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/OBSE/Hooks_Input.cpp:515-549 \u2014 All 8 PluginAPI::* input wrappers have 0 callers across var/audit_tree/src/ and are not exposed by PluginManager::QueryInterface (src/OBSE/PluginManager.cpp:225-238; no input interface). Separately, InputPollFakeHandle -> SendMouseEvent(idxs) (Hooks_Input.cpp:375-396, 201-214) keeps idxs strictly within 0..7 (no memory-safety/OOB fault; only a button-swap logic quirk)."
+    },
+    {
+      "lead_id": "w8_1d2_1-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/OBSE/GameMenus.cpp:478-509 \u2014 (1) MapMenu_GetSelectedMarker's sole caller Cmd_GetMapMenuMarkerRef_Execute (src/OBSE/Commands_Menu.cpp:1016-1022) guards on a live MapMenu*, which cannot exist without InterfaceManager::Instance(false, false) (FP-004). (2) MapMenu_GetMarkerIconX divides `float markerX /= UInt32 diff` (IEEE-754 float divss -> Inf/NaN, not integer #DE). (3) MagicItemAndIndexView (GameMenus.cpp:28-32) matches class MagicItemAndIndex (src/Oblivion/Interface/Menus/MagicMenu.cpp:256-267: ItemChange* pItem; SInt32 iIndex;) with identical x64 non-polymorphic layout."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81d21-01",
+    "PKT-w81d21-02",
+    "PKT-w81d21-03",
+    "PKT-w81d21-04",
+    "PKT-w81d21-05",
+    "PKT-w81d21-06"
+  ]
+}

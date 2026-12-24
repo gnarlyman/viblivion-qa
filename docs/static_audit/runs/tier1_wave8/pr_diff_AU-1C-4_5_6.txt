@@ -1,0 +1,302 @@
+=== new-coke/viblivion#115: Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation ===
+diff --git a/src/Oblivion/AI/HighProcess.cpp b/src/Oblivion/AI/HighProcess.cpp
+index 4ccc590d..7ebcecd2 100644
+--- a/src/Oblivion/AI/HighProcess.cpp
++++ b/src/Oblivion/AI/HighProcess.cpp
+@@ -10288,6 +10288,11 @@ WadingWaterData::WadingWaterData() throw()
+     fTimer = 0.0f;
+     fBlendRadius = 1.0f;
+     fLastDisplaceOffset = NiPoint2::ZERO;
++#ifdef VIBLIVION
++    fSimUpdateTimer = 0.033f;
++    kSimCenter = NiPoint2::ZERO;
++    bSimCenterValid = false;
++#endif
+ }
+ 
+ // Name & args src: OR PDB.
+
+diff --git a/src/Oblivion/AI/MobileObject.cpp b/src/Oblivion/AI/MobileObject.cpp
+index a7304348..c3116ca5 100644
+--- a/src/Oblivion/AI/MobileObject.cpp
++++ b/src/Oblivion/AI/MobileObject.cpp
+@@ -924,7 +924,8 @@ bhkCharacterController* MobileObject::Move(float afDeltaTime, NiPoint3& arDeltaM
+             const float fPitchDt = appTimer.GetSeconds();
+             const float fRefPitchStep = 1.0f / 60.0f;
+             const float fPitchGain60 = fQuadrupedPitchMult.uValue.f * fRefPitchStep;
+-            if (fPitchDt > 0.0f && fRefPitchStep - fPitchDt > 1e-3f && fPitchGain60 > 0.0f && fPitchGain60 < 1.0f)
++            if (bhkWorld::InSimulationTick() && fPitchDt > fRefPitchStep + 1e-6f
++                && fabsf(fPitchDt - bhkWorld::QSimStep()) <= 1e-4f && fPitchGain60 > 0.0f && fPitchGain60 < 1.0f)
+                 pcon->fPitchMult = 1.0f - powf(1.0f - fPitchGain60, fPitchDt / fRefPitchStep);
+             else
+                 pcon->fPitchMult = fQuadrupedPitchMult.uValue.f * fPitchDt;
+
+diff --git a/src/Oblivion/AI/ProcessLists.cpp b/src/Oblivion/AI/ProcessLists.cpp
+index 2c7acdcf..52a2e39b 100644
+--- a/src/Oblivion/AI/ProcessLists.cpp
++++ b/src/Oblivion/AI/ProcessLists.cpp
+@@ -257,11 +257,6 @@ extern SettingT<GameSettingCollection> fHostileActorExteriorDistance;
+ // Current game time.
+ // GLOBAL PC1.2.1 0x00B3BCF0 XB1.2.1 0x82AF1658 PC1.2 0x00B3BCF0 PC1.1 0x00AFE400 PC1.0 0x00AE4C28 XB1.0 ?. Name src: OR PDB
+ float fSystemTimeClock;
+-#ifdef VIBLIVION
+-static double dSystemTimeClock = 0.0;
+-static float fLastSystemTimeClock = 0.0f;
+-static bool bHasSystemTimeClock = false;
+-#endif
+ 
+ // Step of the process lists update, for crash reports.
+ // GLOBAL PC1.2.1 0x00B3BCF4 XB1.2.1 ? PC1.2 0x00B3BCF4 PC1.1 0x00AFE404 PC1.0 0x00AE4C2C XB1.0 ?. Name src: OR PDB
+@@ -579,11 +574,6 @@ void ProcessLists::SetSystemTimeClock(float afvalue)
+         fSystemTimeClock = 0.0f;
+     if (_isnan(fSystemTimeClock) || !_finite(fSystemTimeClock))
+         fSystemTimeClock = 0.0f;
+-#ifdef VIBLIVION
+-    dSystemTimeClock = (double)fSystemTimeClock;
+-    fLastSystemTimeClock = fSystemTimeClock;
+-    bHasSystemTimeClock = true;
+-#endif
+ }
+ 
+ // Name src: OR PDB.
+@@ -598,18 +588,7 @@ void ProcessLists::UpdateProcessLists()
+ #endif
+     BSDoorHavokController::ReenableDoors();
+     float fSecondspassed = appTimer.GetSeconds();
+-#ifdef VIBLIVION
+-    if (!bHasSystemTimeClock || fSystemTimeClock != fLastSystemTimeClock)
+-        dSystemTimeClock = (double)fSystemTimeClock;
+-    dSystemTimeClock += (double)fSecondspassed;
+-    if (dSystemTimeClock > 100000.0 || _isnan(dSystemTimeClock) || !_finite(dSystemTimeClock))
+-        dSystemTimeClock = 0.0;
+-    fSystemTimeClock = (float)dSystemTimeClock;
+-    fLastSystemTimeClock = fSystemTimeClock;
+-    bHasSystemTimeClock = true;
+-#else
+     SetSystemTimeClock(fSystemTimeClock + fSecondspassed);
+-#endif
+     SInt32 iFrameRate = (SInt32)(1.0f / fSecondspassed);
+     float& fTimer = fSecondsPassedNoProcess;
+     bool bRun = true;
+
+diff --git a/src/Oblivion/AI/ProcessLists.h b/src/Oblivion/AI/ProcessLists.h
+index 474c875e..ce28edec 100644
+--- a/src/Oblivion/AI/ProcessLists.h
++++ b/src/Oblivion/AI/ProcessLists.h
+@@ -406,6 +406,10 @@ friend class MagicBoltProjectile;
+     // Name & args src: OR PDB.
+     // FUNCTION PC1.2.1 0x0067A8C0 XB1.2.1 0x8242BE60 PC1.2 0x0067A300 PC1.1 0x00664930 PC1.0 0x00664AA0 XB1.0 ?.
+     void RemoveTempEffectsForCell(TESObjectCELL* apCell);
++#ifdef VIBLIVION
++    const BSSimpleList<NiPointer<BSTempEffect> >& GetGlobalTempEffectList() const { return GlobalTempEffectList; }
++    const BSSimpleList<NiPointer<BSTempEffect> >& GetMagicEffectList() const { return MagicEffectList; }
++#endif
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     BSSimpleList<class MobileObject*>* GetProjectilePostProcessList();
+
+
+=== gnarlyman/viblivion#16: Test: combine PR #113, PR #115, and PR #139 ===
+diff --git a/src/Oblivion/AI/HighProcess.cpp b/src/Oblivion/AI/HighProcess.cpp
+index 0c2094dd..7ebcecd2 100644
+--- a/src/Oblivion/AI/HighProcess.cpp
++++ b/src/Oblivion/AI/HighProcess.cpp
+@@ -1,5 +1,8 @@
+ // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/HighProcess.cpp).
+ #include "BSShader/WaterShaderProperty.h"
++#ifdef VIBLIVION
++#include "RenderThread.h"
++#endif
+ #include "BSHavok/bhkBlendCollisionObject.h"
+ #include "BSHavok/bhkBlendController.h"
+ #include "BSHavok/bhkCharacterController.h"
+@@ -2351,6 +2354,9 @@ void HighProcess::UpdateWadingWater(Actor* apActor)
+             && !(apActor->GetParentCell()->GetWaterHeight() != 0.0f && !tes->GetInterior())
+             && (apActor == pPlayer || list->NumWadingWater() <= 8))
+         {
++#ifdef VIBLIVION
++            RenderThreadTouch(RT_TOUCH_GRASS_WATER);   // the render thread walks the wake list and borrows from the target pool
++#endif
+             this->pWadingWater = new WadingWaterData;
+             list->InitializeWadingWater(this->pWadingWater);
+             this->pWadingWater->pActor = apActor;
+@@ -10282,6 +10288,11 @@ WadingWaterData::WadingWaterData() throw()
+     fTimer = 0.0f;
+     fBlendRadius = 1.0f;
+     fLastDisplaceOffset = NiPoint2::ZERO;
++#ifdef VIBLIVION
++    fSimUpdateTimer = 0.033f;
++    kSimCenter = NiPoint2::ZERO;
++    bSimCenterValid = false;
++#endif
+ }
+ 
+ // Name & args src: OR PDB.
+
+diff --git a/src/Oblivion/AI/MiddleHighProcess.cpp b/src/Oblivion/AI/MiddleHighProcess.cpp
+index 0efc68a5..42f1456f 100644
+--- a/src/Oblivion/AI/MiddleHighProcess.cpp
++++ b/src/Oblivion/AI/MiddleHighProcess.cpp
+@@ -1,5 +1,8 @@
+ // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/MiddleHighProcess.cpp).
+ #include "Gamebryo2.0/CORELIBS/NiMain/NiPointLight.h"
++#ifdef VIBLIVION
++#include "RenderThread.h"
++#endif
+ #include "BSHavok/bhkBlendCollisionObject.h"
+ #include "BSHavok/bhkBlendController.h"
+ #include "BSHavok/bhkCharacterController.h"
+@@ -5712,7 +5715,16 @@ float MiddleHighProcess::CalculateLightValue(Actor* apActor, bool abIgnoreTorch)
+         total = 0.0f;
+         float ambient = 0.0f;
+         float other = 0.0f;
++#ifdef VIBLIVION
++        // The player's value comes from the scene's lights below; its list only decides the refresh. That list and
++        // its iterator are the first person model's, which the render thread may be lighting: main leaves both alone.
++        bool bRtSkip = actor == pPlayer && RenderThreadBusyOnMain();
++        // Others use a local iterator: the render thread uses the property's own (an NPC's can be its hair).
++        NiTListItem<ShadowSceneLight*>* pLightPos = bRtSkip ? NULL : property->kLights.GetHeadPos();
++        ShadowSceneLight* light = pLightPos ? property->kLights.GetNext(pLightPos) : 0;
++#else
+         ShadowSceneLight* light = property->GetFirstLight();
++#endif
+         NiLight* ownLight = 0;
+         if ((UInt8)abIgnoreTorch)
+         {
+@@ -5720,7 +5732,11 @@ float MiddleHighProcess::CalculateLightValue(Actor* apActor, bool abIgnoreTorch)
+             if (data)
+                 ownLight = (NiPointLight*)data->spLight;
+         }
++#ifdef VIBLIVION
++        if (!light && actor == pPlayer && !bRtSkip)
++#else
+         if (!light && actor == pPlayer)
++#endif
+         {
+             NiNode* pPlayer3D = (NiNode*)pPlayer->Get3D(true);
+             ShadowSceneNode::UpdateQueuedObjectLightingList(pPlayer3D, 0);
+@@ -5750,7 +5766,11 @@ float MiddleHighProcess::CalculateLightValue(Actor* apActor, bool abIgnoreTorch)
+                 while (light)
+                 {
+                     total = light->GetLuminanceAtPoint(point, ownLight) + total;
++#ifdef VIBLIVION
++                    light = pLightPos ? property->kLights.GetNext(pLightPos) : 0;
++#else
+                     light = ((BSShaderLightingProperty*)(NiProperty*)pLightingProperty)->GetNextLight();
++#endif
+                     count++;
+                 }
+             }
+
+diff --git a/src/Oblivion/AI/MobileObject.cpp b/src/Oblivion/AI/MobileObject.cpp
+index a7304348..0f111827 100644
+--- a/src/Oblivion/AI/MobileObject.cpp
++++ b/src/Oblivion/AI/MobileObject.cpp
+@@ -920,17 +920,7 @@ bhkCharacterController* MobileObject::Move(float afDeltaTime, NiPoint3& arDeltaM
+         if (pcon->QQuadruped())
+         {
+             pcon->ClearFlag(bhkCharacterListener::STUCKQUAD);
+-#ifdef VIBLIVION
+-            const float fPitchDt = appTimer.GetSeconds();
+-            const float fRefPitchStep = 1.0f / 60.0f;
+-            const float fPitchGain60 = fQuadrupedPitchMult.uValue.f * fRefPitchStep;
+-            if (fPitchDt > 0.0f && fRefPitchStep - fPitchDt > 1e-3f && fPitchGain60 > 0.0f && fPitchGain60 < 1.0f)
+-                pcon->fPitchMult = 1.0f - powf(1.0f - fPitchGain60, fPitchDt / fRefPitchStep);
+-            else
+-                pcon->fPitchMult = fQuadrupedPitchMult.uValue.f * fPitchDt;
+-#else
+             pcon->fPitchMult = fQuadrupedPitchMult.uValue.f * appTimer.GetSeconds();
+-#endif
+         }
+         pcon->Move(md);
+         if (pcon->QStuckQuadriped())
+
+diff --git a/src/Oblivion/AI/ProcessLists.cpp b/src/Oblivion/AI/ProcessLists.cpp
+index 84cdd490..52a2e39b 100644
+--- a/src/Oblivion/AI/ProcessLists.cpp
++++ b/src/Oblivion/AI/ProcessLists.cpp
+@@ -257,11 +257,6 @@ extern SettingT<GameSettingCollection> fHostileActorExteriorDistance;
+ // Current game time.
+ // GLOBAL PC1.2.1 0x00B3BCF0 XB1.2.1 0x82AF1658 PC1.2 0x00B3BCF0 PC1.1 0x00AFE400 PC1.0 0x00AE4C28 XB1.0 ?. Name src: OR PDB
+ float fSystemTimeClock;
+-#ifdef VIBLIVION
+-static double dSystemTimeClock = 0.0;
+-static float fLastSystemTimeClock = 0.0f;
+-static bool bHasSystemTimeClock = false;
+-#endif
+ 
+ // Step of the process lists update, for crash reports.
+ // GLOBAL PC1.2.1 0x00B3BCF4 XB1.2.1 ? PC1.2 0x00B3BCF4 PC1.1 0x00AFE404 PC1.0 0x00AE4C2C XB1.0 ?. Name src: OR PDB
+@@ -286,6 +281,24 @@ void ProcessLists::UpdateLowList(float afDelta, bool abSleeping)
+                 break;
+             pActor = (Actor*)pNode->m_item;
+             pNode = pNode->m_pkNext;
++#ifdef VIBLIVION
++            // look-ahead: the node and actor two on, the next actor's process
++            if (pNode)
++            {
++                if (BSSimpleList<MobileObject*>* p2 = pNode->m_pkNext)
++                {
++                    VIBLIVION_PREFETCH(p2->m_pkNext);
++                    VIBLIVION_PREFETCH(p2->m_item);
++                }
++                if (pNode->m_item)
++                {
++                    VIBLIVION_PREFETCH(pNode->m_item->GetCurrentAIProcess());
++                    // GetRunsInLow reads the base form's flags: a miss per actor otherwise
++                    if (TESForm* pBase = pNode->m_item->GetObjectReference())
++                        VIBLIVION_PREFETCH(static_cast<TESActorBaseData*>((TESActorBase*)pBase));
++                }
++            }
++#endif
+             if (!pActor)
+                 continue;
+             UInt32 uiFlags = pActor->GetFormFlags();
+@@ -561,11 +574,6 @@ void ProcessLists::SetSystemTimeClock(float afvalue)
+         fSystemTimeClock = 0.0f;
+     if (_isnan(fSystemTimeClock) || !_finite(fSystemTimeClock))
+         fSystemTimeClock = 0.0f;
+-#ifdef VIBLIVION
+-    dSystemTimeClock = (double)fSystemTimeClock;
+-    fLastSystemTimeClock = fSystemTimeClock;
+-    bHasSystemTimeClock = true;
+-#endif
+ }
+ 
+ // Name src: OR PDB.
+@@ -580,18 +588,7 @@ void ProcessLists::UpdateProcessLists()
+ #endif
+     BSDoorHavokController::ReenableDoors();
+     float fSecondspassed = appTimer.GetSeconds();
+-#ifdef VIBLIVION
+-    if (!bHasSystemTimeClock || fSystemTimeClock != fLastSystemTimeClock)
+-        dSystemTimeClock = (double)fSystemTimeClock;
+-    dSystemTimeClock += (double)fSecondspassed;
+-    if (dSystemTimeClock > 100000.0 || _isnan(dSystemTimeClock) || !_finite(dSystemTimeClock))
+-        dSystemTimeClock = 0.0;
+-    fSystemTimeClock = (float)dSystemTimeClock;
+-    fLastSystemTimeClock = fSystemTimeClock;
+-    bHasSystemTimeClock = true;
+-#else
+     SetSystemTimeClock(fSystemTimeClock + fSecondspassed);
+-#endif
+     SInt32 iFrameRate = (SInt32)(1.0f / fSecondspassed);
+     float& fTimer = fSecondsPassedNoProcess;
+     bool bRun = true;
+
+diff --git a/src/Oblivion/AI/ProcessLists.h b/src/Oblivion/AI/ProcessLists.h
+index 474c875e..ce28edec 100644
+--- a/src/Oblivion/AI/ProcessLists.h
++++ b/src/Oblivion/AI/ProcessLists.h
+@@ -406,6 +406,10 @@ friend class MagicBoltProjectile;
+     // Name & args src: OR PDB.
+     // FUNCTION PC1.2.1 0x0067A8C0 XB1.2.1 0x8242BE60 PC1.2 0x0067A300 PC1.1 0x00664930 PC1.0 0x00664AA0 XB1.0 ?.
+     void RemoveTempEffectsForCell(TESObjectCELL* apCell);
++#ifdef VIBLIVION
++    const BSSimpleList<NiPointer<BSTempEffect> >& GetGlobalTempEffectList() const { return GlobalTempEffectList; }
++    const BSSimpleList<NiPointer<BSTempEffect> >& GetMagicEffectList() const { return MagicEffectList; }
++#endif
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     BSSimpleList<class MobileObject*>* GetProjectilePostProcessList();
+

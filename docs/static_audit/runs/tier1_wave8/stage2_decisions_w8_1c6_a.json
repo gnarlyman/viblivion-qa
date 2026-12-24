@@ -1,0 +1,68 @@
+{
+  "cluster_id": "w81c6a",
+  "killed_leads": [
+    {
+      "lead_id": "w8_1c6_a-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(G-167)",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "RIP-007 (MobileObject.cpp:1041 player RemoveHeadTrackTarget omitting EXTRA_HEAD_TRACK_TARGET) duplicates tracked runtime-confirmed G-167 (S-4). Shadowed HighProcess::HeadTrackingTargets[0..4] slots missed by GetHeadingTarget()==this at MobileObject.cpp:1000-1001 during SetDelete(true) do not cause a UAF after free because ~TESObjectREFR -> ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3574-3575) calls HighProcess::RemoveHeadTrackTarget(apActor) (HighProcess.cpp:1122-1131, scanning all 5 slots) on every PROCESS_TYPE_HIGH actor prior to freeing. Unguarded pPlayer->pCurrentProcess->GetDesiredTarget() at MobileObject.cpp:1046 is dormant (FP-004): CleanUpOtherMobileObjects is only invoked from live SetDelete/projectile teardown where pPlayer holds a live HighProcess."
+    },
+    {
+      "lead_id": "w8_1c6_a-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "BaseProcess::Copy(BaseProcess* apProcess) explicitly guards 'if (!apProcess) return;' at src/Oblivion/AI/BaseProcess.cpp:175-178, so DeleteCurrentProcess() nulling this->pCurrentProcess inside ReferenceProcessList::RemoveReference (ReferenceProcessList.cpp:362-364) does NOT crash pNewProcess->Copy(this->pCurrentProcess) at MobileObject.cpp:254. Moreover, Actor and ArrowProjectile override MovetoHigh(); every caller reaching MobileObject::MovetoHigh() (MobileObject.cpp:166-167, 281-284) already guarantees pCurrentProcess != nullptr before line 251."
+    },
+    {
+      "lead_id": "w8_1c6_a-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-001",
+      "dormant_shunt": false,
+      "kill_proof": "Character::~Character (Character.cpp:347-368) and Creature::~Creature (Creature.cpp:111-124) symmetrically clear the peer's pHorseRider before freeing themselves (phorse->SetRider(0) / pHorseRider->SetHorse(0)), preventing cross-destructor dangling pointers. Character::SetHorse(0) calling AttachReference3DToQuad(this) on a still-valid TESObjectREFR is immediately undone by TESObjectREFR::Set3D(0) at Character.cpp:363, and the shadowed GetOffHorseQuick() check is benign dead code. Unswizzled Actor::pHorseRider between Actor::LoadGame:6129 and Actor::InitLoadGame:3654 is a standard valid two-phase FormID swizzle (FP-001)."
+    },
+    {
+      "lead_id": "w8_1c6_a-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "All 11 callers of Character::InitiateAlarm audited: the only 2 callers passing apCrime == nullptr (HighProcess.cpp:10710, 11004) both pass abSendAlarm == 0 (false), making Character.cpp:1820 (apCrime->GetReportedflag() inside 'if ((UInt8)abSendAlarm)') unreachable with null apCrime. All 9 callers passing abSendAlarm == 1 pass a live non-null Crime* whose criminal is active, and ProcessLists::NullOutActorInCrimeList (ProcessLists.cpp:1227-1231) deletes the Crime rather than nulling Crime::pcriminal."
+    },
+    {
+      "lead_id": "w8_1c6_a-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "100% of reachable callers of Character::InitiateDialogue guarantee apTarget != nullptr prior to line 908: HighProcess.cpp:5401 (dereferenced :5395-5399), HighProcess.cpp:9743 (dereferenced :9737-9741), DialogMenu.cpp:881 (pPlayer), TESNPC.cpp:1277 (pPlayer), TESNPC.cpp:1330 (dereferenced :1304,1320,1324), TESNPC.cpp:1383 (dereferenced :1372,1382), and TESScriptFunctions.cpp:2925 (guarded 'if (!pSpeaker || !ptarget) return true;' at :2916)."
+    },
+    {
+      "lead_id": "w8_1c6_a-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "Actor::IsActoraGuard() (src/Oblivion/AI/Actor.cpp:7780-7790) begins with 'if (!IsNPC()) return false;', so no non-TESNPC/creature can bypass the IsNPC() check at Character.cpp:1518-1525; thus dynamic_cast<TESNPC*>(pactorbase) at Character.cpp:1599 is always non-null. All 3 callers of PickpocketAlarm (ContainerMenu.cpp:936, 1205; TESNPC.cpp:1305) pass a non-null Actor* already dereferenced prior to the call."
+    },
+    {
+      "lead_id": "w8_1c6_a-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "Every runtime mutator calling ModifierList::AddModifier deduplicates by 8-bit key first: SetModifier (ModifierList.cpp:452-458) and AdjustModifier (ModifierList.cpp:1018-1025) check GetModifierItem(acKey) before calling AddModifier, and SetAllModifiers (ModifierList.cpp:227-280) calls DeleteAllModifiers() before copying unique entries. With at most 72 actor values (<= 52 in entries; <= 236 distinct 8-bit keys outside the 20 fast/dedicated slots), GetSaveSize() is bounded <= 1,282 bytes (<< 65,535). Crafted >13,106-entry .ess payloads are already capped by TESSaveLoadGame's UInt16 record header (tracked in S-59/S-138)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w81c6a-01",
+    "PKT-w81c6a-02",
+    "PKT-w81c6a-03",
+    "PKT-w81c6a-04",
+    "PKT-w81c6a-05"
+  ]
+}

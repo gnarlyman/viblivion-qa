@@ -1,0 +1,243 @@
+{
+  "audit_unit_id": "w8_1c5_mh",
+  "scanned_files": [
+    "src/Oblivion/AI/MiddleHighProcess.h",
+    "src/Oblivion/AI/MiddleHighProcess.cpp",
+    "src/Oblivion/AI/MiddleLowProcess.h",
+    "src/Oblivion/AI/MiddleLowProcess.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 6,
+    "FP-002": 0,
+    "FP-003": 15,
+    "FP-004": 0,
+    "FP-005": 1,
+    "FP-006": 12
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c5_mh-L01",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "5423-5437",
+      "symbol": "MiddleHighProcess::~MiddleHighProcess / MiddleHighProcess::Revert",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-014 (S-9): Attached-arrow teardown is asymmetric across destructor and Revert, and must verify whether ArrowProjectile::ClearAttachedRef clears pClosestObject as well as the attached ref.",
+      "suspected_mechanism": "MiddleHighProcess::~MiddleHighProcess (5423-5437) iterates pAttachedArrowList and calls parrow->ClearAttachedRef() before RemoveAll()/delete, whereas MiddleHighProcess::Revert (3150-3155) calls RemoveAll()/delete/null on pAttachedArrowList without calling parrow->ClearAttachedRef(), and RemoveAttachedArrow (444-448) only calls Remove(apArrow). Any ArrowProjectile surviving Revert/detach or whose ClearAttachedRef leaves pClosestObject pointing at the torn-down actor/ref/sub-object becomes a dangling raw pointer UAF on subsequent projectile tick or save.",
+      "needed_hops_for_stage2": [
+        "Inspect ArrowProjectile::ClearAttachedRef() and ArrowProjectile::~ArrowProjectile() under var/audit_tree to verify whether pClosestObject is cleared alongside the attached ref.",
+        "Grep all callers of RemoveAttachedArrow, GetAttachedArrowList, and writes/reads of ArrowProjectile::pClosestObject across var/audit_tree to check whether surviving arrows can retain stale actor/cell pointers after MiddleHighProcess::Revert (3150-3155)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "2388-2401",
+      "symbol": "MiddleHighProcess::ProcessEscort / MiddleHighProcess::ProcessEscortOneHour",
+      "impact": "UAF_CRASH",
+      "summary": "ProcessEscort (2394-2395) and ProcessEscortOneHour (6207-6209) delete GetPackageThatIsRunning() and then clear pCurrentPackage instead of pRunOncePackage, leaving pRunOncePackage dangling when an escorted actor finishes a created run-once package.",
+      "suspected_mechanism": "GetPackageThatIsRunning() returns pRunOncePackage whenever it is non-null (MiddleHighProcess.cpp:529-534). In both MiddleHighProcess::ProcessEscort (2392-2395) and MiddleHighProcess::ProcessEscortOneHour (6205-6209), if the escorted target actor has a created pRunOncePackage, the code calls delete on that pointer and then unconditionally zeroes pCurrentPackage = 0 without touching pRunOncePackage. The freed pRunOncePackage remains live in the target's process and triggers a UAF on the next AI tick, SaveGame, SetRunOncePackage, Revert, or ~MiddleHighProcess double-free.",
+      "needed_hops_for_stage2": [
+        "Verify whether an escorted target actor can hold a created pRunOncePackage (GetIsCreated() == true) while an escort package completes in ProcessEscort or ProcessEscortOneHour.",
+        "Check whether pCurrentPackage itself can also be a created package leaked/orphaned when overwritten with nullptr at lines 2395 and 6209."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L03",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "6124-6169",
+      "symbol": "MiddleHighProcess::ProcessEscortOneHour / MiddleHighProcess::ProcessEscort",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-269 & RIP-398 (S-121): ProcessEscortOneHour (6127, 6168) and ProcessEscort (2379) pass nullable ExtraDataList* plist (nullptr when ItemChange::pExtraObjectList is null) into Actor::DropObject.",
+      "suspected_mechanism": "In MiddleHighProcess::ProcessEscort (2352-2354, 2365-2366, 2379) and MiddleHighProcess::ProcessEscortOneHour (6094-6096, 6110-6111, 6127, 6151-6152, 6168), plist is initialized to 0 and only populated when pExtraObjectList is non-null. Unmodified base-container items have pExtraObjectList == nullptr, so nullptr is passed directly into Actor::DropObject.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::DropObject (and all callees handling its ExtraDataList* parameter) under var/audit_tree to confirm whether nullptr plist causes a null dereference crash or mishandling.",
+        "Confirm reachability of escort/delivery packages carrying unmodified base-container items (pExtraObjectList == nullptr) in ProcessEscort (2379) and ProcessEscortOneHour (6127, 6168)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "6134-6171",
+      "symbol": "MiddleHighProcess::ProcessEscortOneHour",
+      "impact": "UAF_CRASH",
+      "summary": "Inside the ObjectList drain loop of ProcessEscortOneHour, plist and id are not reset between items (reusing a prior item's ExtraDataList* across PutItemInReference/DropObject), and GetInventoryItem's return pointer pQueued is dereferenced without a null check.",
+      "suspected_mechanism": "In the while (!ObjectList.IsEmpty()) loop (6134-6171), ItemChange* pQueued = apActor->GetInventoryItem(..., 0) (6140) is dereferenced unconditionally at lines 6146, 6151, and 6168. Additionally, plist and id from the outer pitem (6094-6099) are never reset per iteration: when pcont && pcont->HasContainer() (6144), line 6147 passes the previous item's stale plist and id into PutItemInReference; when dropping on the ground (6150-6168), if pQueued->pExtraObjectList is null, plist retains the previous item's ExtraDataList* (potentially already moved/freed by the prior PutItemInReference or DropObject), causing cross-item state corruption or UAF.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::PutItemInReference and Actor::DropObject to determine whether the passed ExtraDataList* is consumed, moved, or freed (turning stale plist into a guaranteed UAF).",
+        "Check whether ObjectList entries can refer to an item no longer in apActor's inventory so GetInventoryItem returns nullptr at line 6140."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L05",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "5571-5576",
+      "symbol": "MiddleHighProcess::ProcessTravel",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessTravel dereferences pweapon->pExtraObjectList->m_item unconditionally without checking pweapon->pExtraObjectList for null when unequipping a weapon on a ForceUnequipWeapon package.",
+      "suspected_mechanism": "When a travel package has ForceUnequipWeapon set and ForceUnequipArmor clear (5550-5576), line 5573 fetches ItemChange* pweapon = GetCurrentWeapon(true); and line 5575 passes pweapon->pExtraObjectList->m_item to apActor->UnEquipObject(...) without testing if pweapon->pExtraObjectList is non-null. Any actor wielding a base/unmodified weapon without extra data triggers a deterministic 0xC0000005 null dereference.",
+      "needed_hops_for_stage2": [
+        "Confirm whether GetCurrentWeapon(true) can return an ItemChange* whose pExtraObjectList is nullptr (e.g., an equipped unmodified weapon with no health/enchant/charge extra data).",
+        "Verify whether travel packages with ForceUnequipWeapon and !ForceUnequipArmor are reachable via TESPackage / scripts."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L06",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "1060-1077",
+      "symbol": "MiddleHighProcess::SetCurrentWeapon",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-298 (S-131): SetCurrentWeapon clears pTorchBone, pShieldBone, pSheathedWeaponBone, pQuiverBone, and pArrowBone (plus all six p1stPerson*Bone globals for the player) whenever !pAnimation || !pWeapon, even while a shield or torch remains equipped.",
+      "suspected_mechanism": "In the else branch of if (pAnimation && pWeapon) (1060-1077), SetCurrentWeapon zeroes all six cached bone pointers (pWeaponBone, pTorchBone, pShieldBone, pSheathedWeaponBone, pQuiverBone, pArrowBone) and, when pPlayer->GetCurrentAIProcess() == this, zeroes all six static p1stPerson*Bone globals. Unequipping a weapon (or invoking SetCurrentWeapon before pAnimation is set) wipes shield/torch/quiver/arrow bone pointers while shield/torch items remain equipped, breaking subsequent bone lookups and risking null derefs in callers assuming non-null bones for equipped shield/torch.",
+      "needed_hops_for_stage2": [
+        "Check all callers of GetShieldBone, GetTorchBone, GetQuiverBone, GetArrowBone, and RemoveAndAttachItems/AttachShield/AttachTorch when pWeapon is nullptr and shield/torch is still equipped (coordinate with S-131 / RIP-299).",
+        "Verify whether pPlayer->GetCurrentAIProcess() == this clearing file-static p1stPerson*Bone globals also leaves 1st-person shield/torch attachment/detachment broken."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L07",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "329-354",
+      "symbol": "MiddleHighProcess::GetWeaponBone / GetTorchBone / GetShieldBone / ForceBoneScale",
+      "impact": "UAF_CRASH",
+      "summary": "RIP-299 (S-131): Cached bone fields pWeaponBone..pArrowBone (MiddleHighProcess.h:633-638) are raw non-refcounted NiNode* pointers returned by GetWeaponBone/GetTorchBone/GetShieldBone when !apBiped and dereferenced in ForceBoneScale (1347-1364) with no clearing in Revert or SetAnimation.",
+      "suspected_mechanism": "MiddleHighProcess stores six raw NiNode* pointers (pWeaponBone, pTorchBone, pShieldBone, pSheathedWeaponBone, pQuiverBone, pArrowBone at MiddleHighProcess.h:633-638). When apBiped is nullptr, GetWeaponBone (331-336, note it returns pTorchBone when bWeaponBow is true), GetTorchBone (340-345), and GetShieldBone (349-354) return these raw cached pointers directly. Neither Revert (3084-3157) nor SetAnimation (5796-5806) nor 3D-unload clears them, so if an actor's 3D skeleton is rebuilt or detached while pWeapon remains non-null, ForceBoneScale (1352-1363) or external callers of GetShieldBone/GetTorchBone can dereference freed NiNode* memory.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetShieldBone(GetBiped()) and GetTorchBone(GetBiped()) in Actor.cpp, MiddleHighProcess.cpp, and HighProcess.cpp (RIP-299) to identify null-apBiped or post-detach dereferences.",
+        "Verify whether any 3D teardown / cell unload / Set3D(nullptr) sink clears MiddleHighProcess::pWeaponBone..pArrowBone and static p1stPerson*Bone globals."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L08",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "5293-5337",
+      "symbol": "MiddleHighProcess::Update / MiddleLowProcess::Update",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-394 (S-116): Five live PackageTypeNames[(SInt8)pCurrentPackage->GetPackType()] sinks index unchecked into PackageTypeNames and pass the result into unbounded sprintf into fixed 300-byte stack buffers; MiddleHighProcess:5293 also omits the second %s specifier and lines 5293/5337 dereference pCurrentPackage instead of pPack.",
+      "suspected_mechanism": "In MiddleHighProcess::Update(MobileObject*) lines 5293 and 5337, and MiddleLowProcess::Update(MobileObject*) lines 392-393, 400-401, and 462-463, (SInt8)pCurrentPackage->GetPackType() indexes PackageTypeNames without bounds validation, dereferencing wild pointers when TESPackage::Load accepts out-of-range PKDT cPackType values (S-116). Each sink then formats via unbounded sprintf into a fixed char[300] buffer (string/stringBuffer). Additionally, MiddleHighProcess.cpp:5293 and 5337 read this->pCurrentPackage even though the switch runs on pPack = GetPackageThatIsRunning() (which can be pRunOncePackage when pCurrentPackage is null), and line 5293's format string \"%s is sleeping \" drops the PackageTypeNames argument.",
+      "needed_hops_for_stage2": [
+        "Confirm all sibling RIP-394 / S-116 sinks (PackageList.cpp:207, Actor.cpp:10831, HighProcess.cpp:8455, LowProcess.cpp:3579,3587,3664) share the same missing PKDT cPackType validation in TESPackage::Load.",
+        "Check whether pCurrentPackage can be nullptr while pRunOncePackage is active at MiddleHighProcess.cpp:5293 and 5337, and verify max GetFullName() length against the 300-byte stack buffer."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L09",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.h",
+      "lines": "650",
+      "symbol": "MiddleHighProcess::pCurrentFurniture",
+      "impact": "UAF_CRASH",
+      "summary": "Raw non-refcounted TESObjectREFR* pCurrentFurniture is dereferenced across AI tick and SaveGame (1916) without cell-evict or furniture-delete clearing visible in this unit.",
+      "suspected_mechanism": "MiddleHighProcess::pCurrentFurniture (MiddleHighProcess.h:650) stores a raw TESObjectREFR* pointer. It is cleared in Revert (3118) and ClearCurrentDataforProcess (1322), and resolved via InitLoadGame (3030-3032), but dereferenced unchecked during AI ticks (LoadDynamicIdle:697, ProcessSleep:826, GetFurnitureMarkerID:1448, SitOrSleep:4276/4290, ProcessGetUp:5905) and SaveGame (1916). If the furniture reference is deleted, disabled, or evicted by pcb/UnLoadAllTempData while an actor still holds pCurrentFurniture (especially during cell transitions or interrupted sit/sleep states), the next tick or save faults or serializes a garbage FormID.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of pCurrentFurniture and SetFurniture across var/audit_tree to check whether form deletion, UnLoadAllTempData/pcb, and furniture disable clear it on every actor process.",
+        "Verify whether MiddleHighProcess::SaveGame:1916 can run while pCurrentFurniture points to a deleted or unloaded reference."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L10",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/MiddleHighProcess.h",
+      "lines": "660",
+      "symbol": "MiddleHighProcess::pCommandingActor",
+      "impact": "UAF_CRASH",
+      "summary": "Raw non-refcounted Actor* pCommandingActor is saved in SaveGame (1905) and tested in FinishInitLoadGame (4695) without delete, disable, or cell-evict clearing visible in this unit.",
+      "suspected_mechanism": "MiddleHighProcess::pCommandingActor (MiddleHighProcess.h:660) holds a raw Actor* pointer copied raw in MiddleHighCopy (1737), serialized via GetFormID() in SaveGame (1903-1906), resolved in InitLoadGame (3027-3029), and cleared in Revert (3124). No clear path for commanding-actor deletion, disable, or cell eviction appears in MiddleHighProcess.cpp; if the commanding actor (e.g., a summoned/commanded NPC or creature) is freed while the minion persists, SaveGame:1905 or other readers dereference freed memory or persist garbage FormIDs.",
+      "needed_hops_for_stage2": [
+        "Grep all writes, reads, and clears of pCommandingActor and SetCommandingActor/GetCommandingActor across var/audit_tree to verify whether form deletion, deferred GC, and pcb/cell-unload scrub it on all MiddleHighProcess+ actors."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L11",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "3109-3156",
+      "symbol": "MiddleHighProcess::Revert / LoadGame / InitLoadGame",
+      "impact": "UAF_CRASH",
+      "summary": "Revert fails to clear pCurrentPackageSpell, pCurrentSpell, and pDesiredTarget, allowing stale pointers to survive loading older saves (< 0x71 for pCurrentPackageSpell) or partial/aborted loads, and leaving raw pDesiredTarget un-scrubbed.",
+      "suspected_mechanism": "MiddleHighProcess::Revert (3109-3156) clears pCurrentFurniture, pCommandingActor, pLastBoundWeapon, pCurrentWeaponEffect, and pSavedAquireObject, but omits pCurrentSpell (h:662), pCurrentPackageSpell (h:663), and pDesiredTarget (h:690). In LoadGame (2113-2118) and InitLoadGame (3074-3079), pCurrentPackageSpell is only read and resolved when save version >= 0x71; loading a pre-0x71 save leaves a stale MagicItem* from the prior session live in pCurrentPackageSpell. Likewise, pDesiredTarget (Stage-0 anchor, read at SaveGame:1931-1934) and pCurrentSpell remain populated across Revert if LoadGame exits early or fails to overwrite them.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of pCurrentPackageSpell, pCurrentSpell, and pDesiredTarget across var/audit_tree to verify whether form-delete, cell-evict, and LoadGame/Revert paths elsewhere clear them.",
+        "Check whether pre-0x71 saves are accepted by Oblivion64.exe LoadGame and whether ProcessFlee (3817-3829) or ProcessChooseSpell (1476-1485) dereference pCurrentPackageSpell right after load."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L12",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "2569-2619",
+      "symbol": "MiddleHighProcess::ProcessActivate",
+      "impact": "UAF_CRASH",
+      "summary": "ProcessActivate caches raw TESObjectREFR* pobj = pTarget across re-entrant pTarget->Activate(...) calls and then invokes pobj->RunScript() without re-validating whether Activate deleted or cleared pTarget.",
+      "suspected_mechanism": "Line 2569 saves TESObjectREFR* pobj = pTarget; before invoking pTarget->Activate(...) at lines 2592, 2593, 2614, or 2616. Activation executes OnActivate scripts and item pickup/removal which can delete, disable, or free the target reference (and potentially clear pTarget). Line 2618-2619 then calls pobj->RunScript() on the unvalidated cached raw pointer, risking a UAF crash under --guard-heap 1.",
+      "needed_hops_for_stage2": [
+        "Verify whether TESObjectREFR::Activate can delete/free the target reference synchronously (e.g., picking up a world item, activating a scripted object that calls Disable/DeleteReference) before ProcessActivate reaches line 2619.",
+        "Check whether pTarget is scrubbed by DeleteReference while pobj remains cached on the stack."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L13",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "1828-1866",
+      "symbol": "MiddleHighProcess::GetSaveSize / MiddleHighProcess::SaveGame",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "MiddleHighProcess::GetSaveSize accumulates into UInt16 isize (including DeadDetectList count * 4, Animation, RunOncePackage, and ActiveEffectList) and SaveGame stores DeadDetectList count in UInt16 icount, allowing modulo-65536 truncation.",
+      "suspected_mechanism": "MiddleHighProcess::GetSaveSize (1828-1866) uses UInt16 isize to sum MiddleLowProcess::GetSaveSize, optional pRunOncePackage, Animation::GetAnimationSaveSize, ActiveEffect::GetActiveEffectListSaveSize, and DeadDetectList.ItemsInList() * 4 (1857-1858) with no overflow check. In SaveGame (1947-1961), DeadDetectList entry count is written as UInt16 icount. Under heavy modded active effects or large DeadDetectList, isize (or icount) wraps modulo 65,536, causing save block length mismatch and .ess corruption.",
+      "needed_hops_for_stage2": [
+        "Check TESSaveLoadGame block sizing/bounds when MiddleHighProcess::GetSaveSize wraps past 0xFFFF bytes.",
+        "Verify upper bounds on ActiveEffectList and DeadDetectList sizes in gameplay and whether icount can wrap or mismatch GetSaveSize."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L14",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "4149-4155",
+      "symbol": "MiddleHighProcess::ProcessPursue",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "ProcessPursue performs an unchecked C-style cast Actor* pact = (Actor*)pTarget (unlike dynamic_cast<Actor*>(pTarget) at 4181 and 4219), calling IsTresPassing() and AddToProcedureIndexRunning(pact, 2) on a possibly non-Actor or null pTarget.",
+      "suspected_mechanism": "At line 4149-4155, when pTresPack is non-null, MiddleHighProcess::ProcessPursue casts pTarget unconditionally to Actor* without dynamic_cast (contradicting lines 4181 and 4219 in the same function), dereferences pact->IsTresPassing(), and passes pact instead of apActor to AddToProcedureIndexRunning(pact, 2). If pTarget is a non-Actor TESObjectREFR, IsTresPassing() reads garbage memory/type-confuses the object; even when pTarget is an Actor, AddToProcedureIndexRunning receives the wrong actor's ExtraDataList for SetActionFlag.",
+      "needed_hops_for_stage2": [
+        "Verify all sites creating or loading TrespassPackage targets to determine whether pTarget can ever be a non-Actor TESObjectREFR or null when ProcessPursue executes.",
+        "Confirm whether TrespassPackage can also crash at line 4156 (GetDistanceFromReference(pTarget)) when pTarget stays null after SetTargetForPackage."
+      ],
+      "confidence": "LOW"
+    },
+    {
+      "lead_id": "w8_1c5_mh-L15",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/MiddleHighProcess.cpp",
+      "lines": "1133-1152",
+      "symbol": "MiddleHighProcess::AddToProcedureIndexRunning / MiddleHighProcess::LoadGame",
+      "impact": "STATE_CORRUPTION",
+      "summary": "AddToProcedureIndexRunning clamps iCurrentProcedureIndex < 0 to 0 but never clamps iRunOnceProcedureIndex < 0, and LoadGame (2022-2027) dereferences CreatePackage unchecked and skips negative-index rejection for signed iRunOnceProcedureIndex, risking negative OOB reads into Procedure_Action.",
+      "suspected_mechanism": "In AddToProcedureIndexRunning (1137-1142), when pRunOncePackage is active, iRunOnceProcedureIndex += ainumb executes, followed by if ((SInt32)this->iCurrentProcedureIndex < 0) this->iCurrentProcedureIndex = 0; leaving negative iRunOnceProcedureIndex unclamped. In LoadGame (2022-2027), TESPackage* ppack = pSaveLoadGame->CreatePackage(ipackageID, actor, cpacktype); is dereferenced immediately via ppack->LoadGame() without a null check, and the signed comparison iRunOnceProcedureIndex >= Procedure::GetProcedureCount(...) accepts negative saved values. Subsequent dispatches index Procedure_Action[type][GetProcedureIndexPackingRunning()] (1151, 2176, 4901, 5048, 5187) with a negative index, reading before Procedure_Action.",
+      "needed_hops_for_stage2": [
+        "Inspect TESSaveLoadGame::CreatePackage to confirm whether an invalid/corrupted cpacktype returns nullptr at line 2022.",
+        "Check all callers of AddToProcedureIndexRunning with negative ainumb while pRunOncePackage is non-null, and inspect Procedure_Action layout/bounds."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

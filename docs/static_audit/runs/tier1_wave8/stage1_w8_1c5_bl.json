@@ -1,0 +1,232 @@
+{
+  "audit_unit_id": "w8_1c5_bl",
+  "scanned_files": [
+    "src/Oblivion/AI/BaseProcess.h",
+    "src/Oblivion/AI/BaseProcess.cpp",
+    "src/Oblivion/AI/LowProcess.h",
+    "src/Oblivion/AI/LowProcess.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 3,
+    "FP-002": 0,
+    "FP-003": 4,
+    "FP-004": 0,
+    "FP-005": 2,
+    "FP-006": 4
+  },
+  "leads": [
+    {
+      "lead_id": "w8_1c5_bl-L01",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2404-2469",
+      "symbol": "LowProcess::UpdateFollowers",
+      "impact": "UAF_CRASH",
+      "summary": "Cached ExtraFollower* pfollow and copied sibling Actor* entries are dereferenced after re-entrant follower Process() and RunScript() calls that can remove or destroy ExtraFollower or other followers.",
+      "suspected_mechanism": "UpdateFollowers caches ExtraFollower* pfollow at line 2410 and copies pfollow->pActorlist into pTempList, then loops calling ptarget->Process(afDelta) and ptarget->RunScript() (lines 2449-2450). If any follower callback removes/frees ExtraFollower on apActor (via RemoveFollowerExtra, death, disable, or reset) or frees/disables a later follower ptarget in pTempList, subsequent loop iterations UAF ptarget and line 2467 unconditionally dereferences the freed pfollow->pActorlist->IsEmpty().",
+      "needed_hops_for_stage2": [
+        "Inspect ExtraDataList::RemoveFollowerExtra and ExtraDataList::RemoveFollower implementations to confirm whether ExtraFollower is heap-freed immediately and whether pActorlist can be null.",
+        "Check whether Actor::Process / RunScript on a follower can mutate apActor's ExtraFollower or disable/delete sibling followers during the walk."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "3700-3743",
+      "symbol": "LowProcess::~LowProcess",
+      "impact": "UAF_CRASH",
+      "summary": "LowProcess::~LowProcess executes delete (TESForm*)pObjecttoAquire on a non-owning raw TESBoundObject* pointer borrowed from PackageTarget::GetTargObject().",
+      "suspected_mechanism": "SetTargetForPackage assigns pObjecttoAquire = (TESBoundObject*)ppackageTarget->GetTargObject() at line 1766 (pointing to a TESDataHandler-owned base form) and clears it at line 1776 after EnumReferencesCloseToPoint. LowCopy, ClearCurrentDataforProcess, and Revert never clear pObjecttoAquire. If any path (external writer, re-entrant callback inside EnumReferencesCloseToPoint, or exception) destroys LowProcess while pObjecttoAquire is non-null, line 3742 deletes a shared global TESForm.",
+      "needed_hops_for_stage2": [
+        "Grep all reads/writes of pObjecttoAquire across var/audit_tree to determine whether any other function leaves it non-null across ticks or teardown.",
+        "Check whether EnumReferencesCloseToPoint(..., EvaluateReferenceforAquire, ...) can re-entrantly alter/destroy apActor's AI process before line 1776."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L03",
+      "rule_id": "PB-002",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "1126-1155",
+      "symbol": "LowProcess::ClearCurrentDataforProcess",
+      "impact": "UAF_CRASH",
+      "summary": "ClearCurrentDataforProcess and ClearObjectFromAquireList delete pAquireObject and pSavedAquireObject independently without checking whether they alias, unlike ~LowProcess.",
+      "suspected_mechanism": "LowProcess::~LowProcess (lines 3714-3715) explicitly guards if (pSavedAquireObject == pAquireObject) pSavedAquireObject = 0 before deleting pAquireObject. However, ClearCurrentDataforProcess (lines 1132-1145), ClearObjectFromAquireList(TESObjectREFR*) (lines 902-913), and ClearObjectFromAquireList(UInt32) (lines 955-966) delete both without checking aliasing (double-free/UAF if aliased), and Update (lines 3668-3670) deletes pAquireObject without clearing an aliased pSavedAquireObject. Additionally, Revert (lines 1066-1122) omits clearing TempObjectList, TempLocList, pObjecttoAquire, and pObjectForLocation.",
+      "needed_hops_for_stage2": [
+        "Grep all writes to pSavedAquireObject and SetSavedAquireObject across var/audit_tree (especially MiddleHighProcess/HighProcess) to verify whether pSavedAquireObject can ever equal pAquireObject.",
+        "Verify whether Revert callers can leave raw TESObjectREFR*/TESBoundObject* entries in TempObjectList or TempLocList."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "3657-3667",
+      "symbol": "LowProcess::Update",
+      "impact": "UAF_CRASH",
+      "summary": "After calling apActor->EndInterruptPackage() on a created package, LowProcess::Update unconditionally dereferences pCurrentPackage->GetPackType() when apActor is the selected console target.",
+      "suspected_mechanism": "At lines 3660-3661, if pCurrentPackage && pCurrentPackage->GetIsCreated(), Update calls apActor->EndInterruptPackage(), which can delete or clear pCurrentPackage. Immediately afterward (lines 3662-3666), if Interface::GetTargetREFR() == apActor, line 3664 reads pCurrentPackage->GetPackType() with no null check, causing a null deref or UAF if EndInterruptPackage freed or nulled the package.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::EndInterruptPackage across var/audit_tree to verify whether it nulls, replaces, or deletes pCurrentPackage synchronously when the current package is created."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L05",
+      "rule_id": "PB-NOVEL",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "3577-3589",
+      "symbol": "LowProcess::Update",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-394 confirmed: all three LowProcess::Update debug print sites (lines 3579, 3587, 3664) index PackageTypeNames with an unchecked signed byte (SInt8)pCurrentPackage->GetPackType().",
+      "suspected_mechanism": "Lines 3579, 3587, and 3664 compute const char* packageName = PackageTypeNames[(SInt8)pCurrentPackage->GetPackType()] without bounds checking against the PackageTypeNames array length. When a package loaded from a plugin/save has a negative or out-of-range PKDT cPackType byte, this performs an out-of-bounds read returning a wild pointer that is immediately dereferenced by sprintf(). (Matches RIP-394 / S-116.)",
+      "needed_hops_for_stage2": [
+        "Confirm PackageTypeNames array size and TESPackage::Load PKDT cPackType validation in TESShared/Package.cpp as part of RIP-394 / S-116 remediation."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L06",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "3412-3666",
+      "symbol": "LowProcess::Update",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf() writes into the 300-byte stack buffer char string[300] at lines 3580, 3588, and 3665 using apActor->GetFullName() and packageName.",
+      "suspected_mechanism": "LowProcess::Update declares char string[300] at line 3412 and executes sprintf(string, \"%s is sleeping with %s\", ...), sprintf(string, \"%s is eating with %s\", ...), and sprintf(string, \"%s is done with %s\", ...) at lines 3580, 3588, and 3665 (all three Stage-0 heatmap hits). When the selected target actor has a long full name (e.g. modded/renamed NPC or player) exceeding ~260-280 bytes plus packageName, sprintf overflows the stack buffer.",
+      "needed_hops_for_stage2": [
+        "Check whether Actor::GetFullName() has any length ceiling and whether Interface::PrintLine imposes a buffer size cap."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L07",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2529-2567",
+      "symbol": "LowProcess::ProcessEscort",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "RIP-270 / RIP-398 confirmed: LowProcess::ProcessEscort passes nullable ExtraDataList* plist into Actor::DropObject at line 2566 and omits null checks on GetPackageLocation() and GetPackageTarget().",
+      "suspected_mechanism": "At lines 2529-2532 and 2549-2550, plist remains nullptr whenever pitem->pExtraObjectList is null (unmodified base-container items) or m_item is null; line 2566 passes plist straight into apActor->DropObject(pitem->GetContainerObject(), plist, pPack->GetPackageTarget()->GetTargValue(), ppoint, 0). In the same block, line 2538 dereferences pPack->GetPackageLocation()->GetLocReference() without checking GetPackageLocation() (contrast line 2553), and lines 2543, 2564, 2566 dereference pPack->GetPackageTarget() without checking null (contrast line 2494). (Matches RIP-270 / RIP-398 / S-121.)",
+      "needed_hops_for_stage2": [
+        "Verify Actor::DropObject handling when ExtraDataList* plist is nullptr (and confirm whether DropObject takes ownership of heap-allocated NiPoint3* ppoint from line 2561)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L08",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "3262-3365",
+      "symbol": "LowProcess::GetPotentialThreatDamage / LowProcess::PerformOneRoundofCombat",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Both GetPotentialThreatDamage (line 3266-3267) and PerformOneRoundofCombat (line 3361-3362) dereference spell->GetCostliestEffect((MagicSystem::Range)3, false) without a null check.",
+      "suspected_mechanism": "Both functions walk apActor->FindSpells(true) and call EffectItem* peffectitem = spell->GetCostliestEffect((MagicSystem::Range)3, false), immediately reading peffectitem->data.iRange (line 3267) or peffectitem->GetRange() (line 3362). Any actor possessing a 0-effect or all-disabled-effect spell triggers an immediate null dereference crash during low-process threat evaluation or simulated combat (same bug class as S-134 / S-142 / RIP-406 / RIP-409).",
+      "needed_hops_for_stage2": [
+        "Confirm whether FindSpells(true) can return empty/all-disabled SpellItem* entries (e.g., scripted/modded spells) and cross-link with S-134 / S-142."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L09",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "1271-1287",
+      "symbol": "LowProcess::ProcessCombat",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "LowProcess::ProcessCombat dereferences ptarget->SetCurrentTarget(apActor) before its null check on ptarget, and calls ptarget->GetCurrentAIProcess() without null checks.",
+      "suspected_mechanism": "Inside the combat round loop after apActor->PerformOneRoundofCombat(), line 1274 computes ptarget = dynamic_cast<Actor*>(pTarget) and line 1275 immediately calls ptarget->SetCurrentTarget(apActor) before line 1276 checks if (ptarget && !ptarget->IsDead(0)). If pTarget is null (e.g., cleared during PerformOneRoundofCombat) or a non-Actor ref, line 1275 crashes. Lines 1279 and 1286 also dereference ptarget->GetCurrentAIProcess() without null checks.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::SetCurrentTarget to verify whether it reads this on x64 and check whether PerformOneRoundofCombat can clear pTarget or strip ptarget's AI process."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L10",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2845-2857",
+      "symbol": "LowProcess::ProcessActivate",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "LowProcess::ProcessActivate checks !pAquireObject->pRef to enter a branch and then unconditionally dereferences pAquireObject->pRef->IsDead(false) inside that same branch.",
+      "suspected_mechanism": "Line 2847 tests if (!((ObjectstoAquire*)pAquireObject)->pRef || ((ObjectstoAquire*)pAquireObject)->pRef->IsDead(false) || !((ObjectstoAquire*)pAquireObject)->pRef->IsNPC()). When pRef is null, execution enters the body and line 2852 immediately calls ((ObjectstoAquire*)pAquireObject)->pRef->IsDead(false), crashing with a null deref. (Sibling unchecked pRef->GetFormID() dereferences also exist in ClearObjectFromAquireList(UInt32) at lines 956, 962, and 970.)",
+      "needed_hops_for_stage2": [
+        "Check all code paths populating ObjectstoAquire::pRef or clearing it to determine whether pRef can ever be null on a live pAquireObject or ObjectList entry."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L11",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2974-3112",
+      "symbol": "LowProcess::UpdateMissedPackages",
+      "impact": "UAF_CRASH",
+      "summary": "UpdateMissedPackages has a double-free on pmissedList after delete pList if the loop exits via break, plus a null-deref guard inversion at line 2978 and unowned overwrite of pCurrentPackage.",
+      "suspected_mechanism": "Line 2978 writes if ((!apActor || ppack) && (ppack->PackData.iPackFlags ...)), dereferencing null ppack whenever !apActor && !ppack. In the loop body, lines 3008 and 3107 overwrite pCurrentPackage without releasing any previously held created package. At lines 3100-3101, pList->RemoveAll(); delete pList; frees the entire node chain including any empty tail node; if the loop broke early at line 2993 (if (pmissedList->IsEmpty()) break;), pmissedList remains non-null pointing to a freed node, so line 3110 (delete pmissedList;) double-frees it.",
+      "needed_hops_for_stage2": [
+        "Inspect Actor::GetMissedPacks and BSSimpleList::IsEmpty/RemoveAll to confirm whether GetMissedPacks can leave an empty tail node or whether loop callbacks mutate pList."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L12",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2683-2726",
+      "symbol": "LowProcess::CheckforNewPackage",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "CheckforNewPackage deletes ppack without nulling this->pCurrentPackage, returns false leaving stale target/acquire state for created packages, and line 2725 dereferences this->pCurrentPackage without checking it for null.",
+      "suspected_mechanism": "When a created package completes (lines 2683-2689), delete ppack frees this->pCurrentPackage while leaving it non-null until SetCurrentPackage overwrites it at line 2690. Line 2691 checks if (!ppack || ppack == this->pCurrentPackage), returning false on created packages (skipping ClearCurrentDataforProcess in Update) while failing to guard against this->pCurrentPackage being null when ppack != nullptr; line 2725 then unconditionally calls this->pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f).",
+      "needed_hops_for_stage2": [
+        "Check whether Actor::GetPackage() inside SetCurrentPackage can return nullptr when replacing a non-created ppack."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L13",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "2080-2146",
+      "symbol": "LowProcess::EvaluateReferenceforAquire",
+      "impact": "UAF_CRASH",
+      "summary": "ObjectstoAquire::pExtra (LowProcess.h:65) caches raw un-refcounted ExtraDataList* pointers to ground references and container InventoryChanges entries that are never scrubbed when inventory items merge or disappear.",
+      "suspected_mechanism": "EvaluateReferenceforAquire stores pObject->pExtra = apRef->GetExtra() (line 2084) for ground refs and pObject->pExtra = pitem->GetExtraDataList()->GetItem() (line 2142) for container items. Entries persist in ObjectList, pAquireObject, and pSavedAquireObject across frames, and ClearObjectFromAquireList only matches pRef, never pExtra. If a container item stack is removed, consumed, or merged before acquisition, pExtra dangles.",
+      "needed_hops_for_stage2": [
+        "Grep all reads of ObjectstoAquire::pExtra across var/audit_tree (MiddleHighProcess/HighProcess/LowProcess) to confirm whether any consumer dereferences pExtra without re-validating it against the container."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L14",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "1538-1550",
+      "symbol": "LowProcess::ProcessFollow",
+      "impact": "STATE_CORRUPTION",
+      "summary": "ProcessFollow frees a completed created package via raw delete pfollow without calling apActor->EndInterruptPackage() or pSaveLoadGame->DeleteForm(pfollow).",
+      "suspected_mechanism": "Unlike CheckforNewPackage (line 2685, calls EndInterruptPackage) and ~LowProcess (lines 3706-3707, calls pSaveLoadGame->DeleteForm during loading), ProcessFollow executes delete pfollow directly at line 1546. If pfollow is tracked in TESDataHandler/TESSaveLoadGame or referenced by ExtraPackage/pRunOncePackage, direct deletion bypasses form teardown and can leave dangling TESPackage* pointers.",
+      "needed_hops_for_stage2": [
+        "Check Actor::EndInterruptPackage and PutCreatedPackage to verify whether created follow packages are registered in TESDataHandler, TESSaveLoadGame, or ExtraDataList."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "w8_1c5_bl-L15",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/AI/LowProcess.cpp",
+      "lines": "1631-1676",
+      "symbol": "LowProcess::ProcessPursue",
+      "impact": "STATE_CORRUPTION",
+      "summary": "ProcessPursue performs an unchecked C-style cast Actor* ptarg = (Actor*)pTarget and invokes Actor methods before/without verifying IsActor(), and passes nullable pchar into EnterCombat.",
+      "suspected_mechanism": "Line 1635 casts pTarget directly to Actor* without checking pTarget->IsActor() (unlike line 1656 which uses dynamic_cast<Character*>(pTarget)). Lines 1641, 1644, 1669, and 1674 then call ptarg->GetCurrentProccesType() and ptarg->RemoveFleeTarget(apActor), causing type confusion / bad reads if pTarget is a non-actor TESObjectREFR*. Line 1675 also passes potentially null pchar (e.g., when pTarget is a Creature) into EnterCombat.",
+      "needed_hops_for_stage2": [
+        "Check whether any pursue package can have a non-Actor or Creature pTarget, and verify how LowProcess::EnterCombat / HighProcess::EnterCombat handle apTarget == nullptr."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}
