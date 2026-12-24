@@ -36,6 +36,16 @@ UNSTUCK = (
 )
 
 
+def interrupted(obs: dict[str, Any]) -> str | None:
+    """Why a walk cannot go on: a menu or a conversation is open, or the sample is no good. The stop reason
+    names the menu only when it cut a turn short. In shara_after_003 a monk spoke up on the last frame of a
+    step ("completed"), and she turned in front of him for two minutes."""
+    reason = str(obs.get("stop_reason", ""))
+    if reason.startswith(("menu_opened", "invalid_sample")):
+        return reason.split("+")[0]
+    return "menu_opened" if obs.get("mode") == 2 else None
+
+
 def _entered_other_space(obs: dict[str, Any], start_cell: Any, start_interior: bool | None) -> bool:
     """A door was taken: the cell changed and the old or the new one is an interior. Walking over an
     exterior cell border (one worldspace, one grid) is not a change of place."""
@@ -1356,11 +1366,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if ent is not None and ent["dist"] <= ARRIVE_DIST and not doorway(session, obs, ref, grid):
                 return _aim(session, ref, obs, steps, frames, done)
             continue
-        sr = str(obs.get("stop_reason", ""))
         if steps and _entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
-        if steps and sr.startswith(("menu_opened", "invalid_sample")):
-            return done(sr.split("+")[0])
+        if steps and (why := interrupted(obs)):
+            return done(why)
         if steps and escape_from is not None and (pause := _escape_pause(obs, escape_from, frames)):
             return done("escape_reassess", **pause)
         budget = getattr(session, "walk_frames", None) or MAX_FRAMES
@@ -2018,10 +2027,7 @@ def _walk_heading(session: Any, heading_deg: float, frames: int) -> tuple[dict[s
         obs = session.step(walk_step(session.seq, b, level_pitch(obs)), "detour")
         done_f += int(obs.get("frames_run", 0)) or STEP_FRAMES
         steps += 1
-        sr = str(obs.get("stop_reason", ""))
-        if sr.startswith(("menu_opened", "invalid_sample")) or _entered_other_space(
-            obs, start_cell, start_interior
-        ):
+        if interrupted(obs) or _entered_other_space(obs, start_cell, start_interior):
             break
     return obs, done_f, steps
 
@@ -2092,11 +2098,10 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
         return ms[marker] if 0 <= marker < len(ms) else None
 
     while True:
-        sr = str(obs.get("stop_reason", ""))
         if steps and _entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
-        if steps and sr.startswith(("menu_opened", "invalid_sample")):
-            return done(sr.split("+")[0])
+        if steps and (why := interrupted(obs)):
+            return done(why)
         m = _marker(obs)
         if m is None:
             return done("marker_gone")
@@ -2373,11 +2378,10 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         gates.observe(obs)
         if (met := locked_target(obs)) and met != door and obs.get("pos"):
             locks_met[met] = list(obs["pos"])
-        sr = str(obs.get("stop_reason", ""))
         if steps and _entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
-        if sr.startswith(("menu_opened", "invalid_sample")):
-            return done(sr.split("+")[0])
+        if why := interrupted(obs):
+            return done(why)
         if int(obs.get("mode", 1)) != 1:
             return done("menu_opened")
         if steps and getattr(session, "new_game", False):
@@ -2748,11 +2752,10 @@ def attack(
     # static 00119F43 in front of a fish stranded on the shore, its health never moving).
     swing_hist: list[tuple[list[float], Any]] = []
     while True:
-        sr = str(obs.get("stop_reason", ""))
         if steps and _entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
-        if steps and sr.startswith(("menu_opened", "invalid_sample")):
-            return done(sr.split("+")[0])
+        if steps and (why := interrupted(obs)):
+            return done(why)
         ent = _find(obs, ref)
         if ent is None:
             return done("lost")

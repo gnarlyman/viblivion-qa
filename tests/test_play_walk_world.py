@@ -181,3 +181,21 @@ def test_a_wait_on_purpose_is_not_getting_nowhere(walker, monkeypatch):
     monkeypatch.setattr(skills, "_travel_pause", lambda s, obs: next(waits, None))
     out = _go(world, walker, (0, 1500))
     assert out["outcome"] == "arrived" and out["frames"] > 600 and next(waits, None) is None, out
+
+
+@BOTH
+def test_someone_who_speaks_up_on_the_last_frame_of_a_step_ends_the_walk(walker):
+    # shara_after_003: the step was "completed" with the conversation open. She turned for two minutes.
+    world = World(refs=[_row(CHEST, (0, 2100))], grid=network(_line((0, 0), (0, 2100), 7)))
+    walk, asked = world.step, []
+
+    def step(tf, kind):
+        asked.append(kind)
+        if len(asked) < 6:
+            return walk(tf, kind)
+        world.cur = {**world.cur, "mode": 2, "top_menu": 1009, "stop_reason": "completed", "frames_run": 10}
+        return world.cur
+
+    world.step = step
+    out = _go(world, walker, (0, 2100))
+    assert out["outcome"] == "menu_opened" and len(asked) == 6, out
