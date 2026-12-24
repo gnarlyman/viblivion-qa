@@ -10,7 +10,7 @@ from vibqa.play import combat_magic, danger, engagement, foes, skills, v3
 from vibqa.play import protocol as P
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
-MAX_CASTS = 8
+MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
 MAX_WAIT_S = 6
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
 

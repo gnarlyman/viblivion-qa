@@ -25,3 +25,8 @@ The record is read, updated and saved in every part of a career: `stash.keeps`, 
   anything, and stood at Kvatch after ten decisions.
 - `onward_try` had lost its record the same way: three chests of her own (one with 153 things) and 336 searched places in the save
   `onward_try_024_t01405`, and nothing in the saves of the amulet part that followed.
+
+## Restored by hand
+
+`onward_try` got its old record back when its own life began: the `stash` block of `onward_try_024_t01405` was put into
+`onward_try_032_t01136/node.json`, together with what was searched since. The file from before is beside it as `node.before_stash.json`.

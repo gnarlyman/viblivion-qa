@@ -66,6 +66,7 @@ def sit(session: Any, ref: str | None = None) -> dict[str, Any]:
             return {"outcome": "menu_opened", "steps": steps, "frames": frames}
         if skills.seated(obs):
             return {"outcome": "seated", "steps": steps, "frames": frames, "seat": seat["name"],
-                    "hint": "You sit. Wait here for what they do or say. Anything done on foot gets you up."}
+                    "hint": "You sit. Use listen until they have done or said it. "
+                            "Anything done on foot gets you up."}
     return {"outcome": "no_free_seat", "steps": steps, "frames": frames,
             "hint": f"Tried {min(len(rows), SEATS_TRIED)} seats and could not use one."}
