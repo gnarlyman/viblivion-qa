@@ -12,7 +12,6 @@ from typing import Any
 
 from vibqa.play import belongings, leveling, readiness
 from vibqa.play import protocol as P
-from vibqa.play.stash import TEST_HOURS
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
 RESTED = 60  # decisions such a goal is set aside for
@@ -25,7 +24,7 @@ NONE = "none"
 IDS = ("level_up", "guilds", "practice_weapon", "finish_level",
        "endurance", "strength", "willpower", "attributes", "hammers", "armor",
        "condition", "quests", "alchemy",
-       "potions", "restoration", "heal_spell", "shield_spell", "blade", "heavy_armor", "storage", "sell",
+       "potions", "restoration", "heal_spell", "shield_spell", "blade", "heavy_armor", "sell",
        "weight", "health", "cure", NONE)
 # What an action works on, whatever the player calls it. The first is taken when the named goal does not fit.
 SERVES = {
@@ -33,7 +32,7 @@ SERVES = {
     "practice": ("willpower", "restoration", "attributes", "finish_level"),
     "repair": ("endurance", "condition", "armor"), "buy": ("armor", "hammers"),
     "gather": ("alchemy", "potions"), "sell": ("sell", "weight"),
-    "stash": ("storage", "weight", "practice_weapon"),
+    "stash": ("weight", "practice_weapon"),
     "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests", "guilds"),
     "spar": ("endurance",),
     "attack": ("strength", "finish_level", "endurance", "armor", "hammers", "blade", "heavy_armor",
@@ -236,6 +235,17 @@ def _shield_shop(session: Any, missing: Any, gold: float | None) -> str:
             + f"use travel with query \"{name}\" ({shop}) and ask them: it buys one if they have it. ")
 
 
+def _storage(stash: dict[str, Any] | None) -> str:
+    """Where to put things: where some are already, or a hall that is open to every member."""
+    mine = [(ref, box) for ref, box in ((stash or {}).get("containers") or {}).items()
+            if box.get("state") == "trusted" and box.get("permitted", True) and box.get("place")]
+    if not mine:
+        return ("Go to a sack or barrel in a hall of your guild, such as the Chorrol Fighters Guild Tower, "
+                "aim at it")
+    ref, box = max(mine, key=lambda pair: len(pair[1].get("items") or ()))
+    return f"Go to your storage {ref} ({box['place']}), aim at it"
+
+
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
     from vibqa.play import talk
@@ -433,17 +443,6 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             how = advice + " " + _practice_arm(session, items, {"weapon": "Blade"}).strip()
         add(gid, name, have, target, how + when, done=have >= target,
             later=held)
-    boxes = (stash or {}).get("containers") or {}
-    testing = {ref: b for ref, b in boxes.items() if b.get("state") == "testing" and b.get("permitted", True)}
-    # Re-entry stops the absence clock. Only the ledger knows whether the interval qualified.
-    due = min((ref for ref, b in testing.items() if b.get("due")),
-              key=lambda ref: "hours_away" in testing[ref], default=None)
-    away = max((b.get("hours_away", 0) for b in testing.values()), default=0)
-    trusted = any(b.get("state") == "trusted" and b.get("permitted", True) for b in boxes.values())
-    wait = f"Stay away for over {TEST_HOURS} hours in total ({away:g} so far)."
-    add("storage", "A tested storage container", TEST_HOURS if due or trusted else int(away), TEST_HOURS,
-        f"Use stash test on {due} to check the item." if due else "Use stash test on a permitted container.",
-        done=trusted, later=wait if testing and not due else None)
 
     if heap := market.pile(session):
         add("sell", "Sell what you will never use", None, None,
@@ -464,9 +463,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                   "something else until then, or use wait_hour with until 1 if nothing else is left."
             if rest else None)
     add("weight", "Spare carry weight", needs["weight"]["have"], readiness.SPARE_WEIGHT,
-        "The last thing before Kvatch. Go to your trusted storage in the Chorrol Fighters Guild Tower, aim "
-        "at it and use stash with direction deposit and no item: it stores ingredients and alchemy tools "
-        "until there is room." if last else
+        f"The last thing before Kvatch. {_storage(stash)} and use stash with direction deposit and no item. "
+        "That stores ingredients and alchemy tools until there is room." if last else
         "Store or sell: " + ", ".join(f"{n} ({w:g})" for w, n in spare[:6]) + ".",
         done=needs["weight"]["met"],
         later="Cure yourself first. After this Kvatch begins." if last and sick else

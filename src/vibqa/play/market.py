@@ -63,6 +63,18 @@ def bound(session: Any) -> set[str]:
 
 def spare(session: Any) -> list[tuple[float, str]]:
     """(weight, name) of gear carried but not worn or kept, heaviest first: what storing would free."""
+    return [(weight, name) for weight, name, _, _ in _spare(session)]
+
+
+def to_store(session: Any) -> list[tuple[float, str, str, int]]:
+    """(weight, name, ID, count) of the spare gear that is not for sale, heaviest first. In storage, things to
+    sell would need another trip."""
+    goods = unused(session)
+    return [row for row in _spare(session)
+            if row[0] and row[1] not in goods and session.name_of(None, row[2]) not in goods]
+
+
+def _spare(session: Any) -> list[tuple[float, str, str, int]]:
     gear: apparel.Catalog | None = getattr(session, "apparel", None)
     if gear is None:
         return []
@@ -72,7 +84,7 @@ def spare(session: Any) -> list[tuple[float, str]]:
         piece = gear.weapons.get(fid) or gear.by_id.get(fid)
         if piece and not item.get("equipped") and fid not in keep | bound(session) and (
                 type(item.get("count")) is int):
-            out.append((round(piece.weight * item["count"], 1), piece.name))
+            out.append((round(piece.weight * item["count"], 1), piece.name, fid, item["count"]))
     return sorted(out, reverse=True)
 
 
@@ -86,7 +98,7 @@ def packing(session: Any) -> bool:
 
 
 def to_pack(session: Any) -> dict[str, tuple[str, int]]:
-    """Name to (ID, count) of the alchemy tools and enough ingredients to leave in trusted storage."""
+    """Name to (ID, count) of the alchemy tools and enough ingredients to leave in storage."""
     source = session.cur.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     if not packing(session) or source.get("items_complete") is not True or None in (load, cap):

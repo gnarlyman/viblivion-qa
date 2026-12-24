@@ -125,18 +125,18 @@ def test_pending_spar_updates_the_tracker_without_changing_the_save(monkeypatch)
     assert _state(s)["endurance"] == "open"
 
 
-def test_storage_reentry_keeps_the_test_open_until_the_probe_is_seen(monkeypatch):
+def test_the_last_step_names_the_storage_that_is_used(monkeypatch):
+    monkeypatch.setattr("vibqa.play.preparation.only_weight", lambda rep: True)
     s = _session(monkeypatch)
-    box = dict(state="testing", hours_away=72, due=False)
-    stash = {"containers": {"00024B4B": box}}
-    assert "storage" in tracker.view(s, {}, stash)["later"]
-    box["due"] = True
-    assert "storage" in {row["id"] for row in tracker.view(s, {}, stash)["open"]}
-    del box["hours_away"]  # re-entry into the tower stops the absence clock
-    rows = {row["id"]: row for row in tracker.view(s, {}, stash)["open"]}
-    assert "00024B4B" in rows["storage"]["how"]
-    box["state"] = "trusted"
-    assert "storage" in tracker.view(s, {}, stash)["done"]
+
+    def how(boxes):
+        rows = tracker.view(s, {}, {"containers": boxes})
+        return next(r["how"] for r in rows["open"] if r["id"] == "weight")
+
+    assert "a sack or barrel in a hall of your guild" in how({})
+    box = dict(state="trusted", permitted=True, place="Crumbling Mine", items={"0003365D": {}})
+    assert "Go to your storage 000000CA (Crumbling Mine), aim at it" in how({"000000CA": box})
+    assert "a sack or barrel" in how({"000000CA": dict(box, state="lost")})
 
 
 def _gear():

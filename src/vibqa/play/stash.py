@@ -1,4 +1,10 @@
-"""Checkpoint-local storage trials. Neither model notes nor a container's display name identify a stash."""
+"""Storage for spare gear, with a ledger that belongs to the save. Neither model notes nor a container's
+display name identify a stash.
+
+The game data says which containers it never fills again, and `allowed` takes only those that she may use.
+A first deposit used to be a test, checked after three days away. In all recorded games six containers were
+tested, and none ever lost a thing in up to 1,215 hours. shara_after could not even begin a test: it needed a
+single thing worth two gold at most, and she only carried stacks (AI-386)."""
 
 from __future__ import annotations
 
@@ -15,7 +21,6 @@ from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 
 GUILDS = {"0002228F", "00022296"}
-TEST_HOURS = 72
 MIN_SPARE = 100
 MENU, QUANTITY = 1008, 1016
 
@@ -113,6 +118,11 @@ def restore(session, node=None):
         if isinstance(saved, dict) and saved.get("version") == 1
         else {"version": 1, "hours": 0.0, "containers": {}}
     )
+    for entry in session._stash["containers"].values():  # tests that were still going on
+        if entry.get("state") in ("testing", "untested"):
+            entry["state"] = "trusted"
+        for key in ("probe", "away", "due", "started"):
+            entry.pop(key, None)
     session._stash_open = None
     session._stash_pending = None
 
@@ -132,13 +142,8 @@ def _hour(o):
     return value if type(value) in (int, float) and 0 <= value < 24 else None
 
 
-def _due(hours_away):
-    return hours_away > TEST_HOURS + 1e-6
-
-
 def _time(state, before, after):
     # Only count observed forward spans. A complete day skipped between identical samples earns zero.
-    prior = state["hours"]
     start, stop = _hour(before), _hour(after)
     if start is not None and stop is not None:
         delta = stop - start
@@ -146,20 +151,6 @@ def _time(state, before, after):
             delta += 24
         if delta > 0:
             state["hours"] += delta
-    old, cell = _id(before.get("cell_id")), _id(after.get("cell_id"))
-    for entry in state["containers"].values():
-        if entry["state"] != "testing":
-            continue
-        if not cell or not old:
-            entry.pop("away", None)
-        elif cell != entry["cell"]:
-            if old == entry["cell"] or "away" not in entry:
-                entry["away"] = state["hours"]
-                entry.pop("due", None)
-        elif old != cell:
-            # Do not count time spent in the returning transition toward absence.
-            away = entry.pop("away", None)
-            entry["due"] = away is not None and _due(prior - away)
 
 
 def _menu(session, obs):
@@ -213,40 +204,6 @@ def _inspect(session, opened, obs, menu):
             entry["state"] = "lost"
             entry["missing"] = item["name"]
             return
-    if complete and entry["state"] == "testing" and entry.get("due"):
-        test = entry["items"][entry["probe"]]
-        if counts.get(test["name"]) == test["count"] and allowed(session, opened["ref"]):
-            entry["state"] = "trusted"
-            entry["verified_hour"] = session._stash["hours"]
-
-
-def _probe(row, obs, opened, session):
-    """Require one cheap, unequipped, uniquely identified item absent from the original contents."""
-    name = row.get("label")
-    stats = row.get("stats") or {}
-    price = stats.get("value")
-    inv = obs.get("possessions") or {}
-    if (
-        "contents" not in opened
-        or name in opened["contents"]
-        or not name
-        or stats.get("count", 1) != 1
-        or type(price) not in (float, int)
-        or not 0 <= price <= 2
-        or inv.get("items_complete") is not True
-    ):
-        return None
-    matches = [i for i in inv.get("items") or [] if session.name_of(None, _id(i.get("id"))) == name]
-    if len(matches) != 1:
-        return None
-    item = matches[0]
-    if (
-        item.get("count") == 1
-        and item.get("equipped") is False
-        and P.FORM_TYPES.get(item.get("ft")) in ("MISC", "INGR", "AMMO")
-    ):
-        return _id(item["id"])
-    return None
 
 
 def _control(obs, row):
@@ -287,21 +244,17 @@ def _transfer(session, opened, before, after, menu, row, quantity=None):
     ref = opened["ref"]
     entry = state["containers"].get(ref)
     # A worn and a spare copy can occupy separate rows (nat_01_t). The unique click
-    # and one form delta prove the count. A trial still needs an unambiguous item.
-    if len(matches) > 1 and (entry or {}).get("state") != "trusted":
-        return
-    if not entry or entry["state"] == "untested":
-        if change != -1 or _probe(matches[0], before, opened, session) != fid:
-            return
+    # and one form delta prove the count.
+    if not entry:
+        if not deposit:
+            return  # what was in it before is loot
         entry = state["containers"][ref] = dict(
-            state="testing",
+            state="trusted",
             cell=opened["cell"],
             base=opened["base"],
             pos=opened.get("pos"),
             place=opened.get("place"),
-            probe=fid,
             items={},
-            started=state["hours"],
         )
     _record(entry, fid, name, change, state["hours"], after, row["stats"].get("condition"))
 
@@ -321,8 +274,6 @@ def _record(entry, fid, name, change, hour, after, condition=None):
                 items[fid]["conditions"] = dict(+wear)
     else:
         items.pop(fid, None)
-        if fid == entry.get("probe") and entry["state"] == "testing":
-            entry["state"] = "untested"
 
 
 def _take_all(session, before, after):
@@ -436,6 +387,10 @@ def observe(session, before, after, action=None):
     _inspect(session, opened, after, menu)
 
 
+def _gone(entry):
+    return f"{entry.get('missing') or 'Something'} is gone from this container. Use another."
+
+
 def check_action(session, obs, visible, parsed):
     """Reject unsafe inventory-side transfers before the click, including quantity confirmation."""
     action = parsed.get("action", parsed) if isinstance(parsed, dict) else None
@@ -480,32 +435,22 @@ def check_action(session, obs, visible, parsed):
     if not opened or opened["cell"] != _id(obs.get("cell_id")) or not allowed(session, opened["ref"]):
         raise P.ActionError("No verified non-respawning container with permission. Do not deposit here.")
     entry = state["containers"].get(opened["ref"]) or {}
-    if entry.get("state") == "trusted":
-        from vibqa.play import market
+    if entry.get("state") == "lost":
+        raise P.ActionError(_gone(entry))
+    from vibqa.play import market
 
-        # Menu rows have names but no form IDs. A same-name copy could be the one
-        # reserved for practice. A quantity dialog must check its original item.
-        kept = market.kept(session)
-        if kept:
-            item = session._stash_pending["row"] if top == QUANTITY else row
-            name = item.get("label")
-            if kind != "menu_select" or not item.get("stats") or not name:
-                raise P.ActionError("Choose a named inventory row so practice gear can be checked.")
-            for fid in kept:
-                gear = session.apparel.weapons.get(fid) or session.apparel.by_id[fid]
-                if name in (gear.name, session.name_of(None, fid)):
-                    raise P.ActionError(f"Keep {name}. It is the best or the practice piece of its kind.")
-        return
-    if (
-        kind == "menu_select"
-        and menu.get("showing") == "inventory"
-        and entry.get("state", "untested") == "untested"
-        and _probe(row, obs, opened, session)
-    ):
-        return
-    raise P.ActionError(
-        "Untrusted storage. Inspect all contents first, then test one cheap loose item worth at most 2 gold."
-    )
+    # Menu rows have names but no form IDs. A same-name copy could be the one
+    # reserved for practice. A quantity dialog must check its original item.
+    kept = market.kept(session)
+    if kept:
+        item = session._stash_pending["row"] if top == QUANTITY else row
+        name = item.get("label")
+        if kind != "menu_select" or not item.get("stats") or not name:
+            raise P.ActionError("Choose a named inventory row so practice gear can be checked.")
+        for fid in kept:
+            gear = session.apparel.weapons.get(fid) or session.apparel.by_id[fid]
+            if name in (gear.name, session.name_of(None, fid)):
+                raise P.ActionError(f"Keep {name}. It is the best or the practice piece of its kind.")
 
 
 def summary(session, obs, visible=None):
@@ -517,10 +462,6 @@ def summary(session, obs, visible=None):
     for ref, entry in state["containers"].items():
         row = deepcopy(entry)
         row["permitted"] = allowed(session, ref)
-        if "away" in row:
-            elapsed = state["hours"] - row.pop("away")
-            row["due"] = _due(elapsed)
-            row["hours_away"] = round(elapsed, 2)
         if available and row["state"] == "trusted":
             row["missing_from_pack"] = [it["name"] for fid, it in row["items"].items() if fid not in carried]
         if row["permitted"] and row["state"] == "trusted":
@@ -544,7 +485,7 @@ def summary(session, obs, visible=None):
         place = _place(session, open_ref)
         if place.cell == cell and place.base == _id(target.get("base")):
             result.setdefault(
-                open_ref, dict(state="untested", cell=place.cell, base=place.base, permitted=True)
+                open_ref, dict(state="trusted", cell=place.cell, base=place.base, permitted=True, items={})
             )
         else:
             open_ref = None
@@ -559,7 +500,7 @@ def summary(session, obs, visible=None):
             place = _place(session, ref)
             if ref not in result and place.cell == cell and place.base == candidate["base"]:
                 result[ref] = dict(
-                    state="untested", cell=cell, base=place.base, permitted=True, name=place.name
+                    state="trusted", cell=cell, base=place.base, permitted=True, name=place.name, items={}
                 )
                 break
     cap, weight = inv.get("carry_capacity"), inv.get("carry_weight")
@@ -567,58 +508,34 @@ def summary(session, obs, visible=None):
     if open_ref:
         out["current_ref"] = open_ref
     if type(cap) in (int, float) and type(weight) in (int, float) and cap - weight < MIN_SPARE:
-        from vibqa.play import loot, market
+        from vibqa.play import market
 
         # nat_01_w m60 saw both "store spare gear" and "nothing spare" on the same turn.
-        # Skip empty trips here so a due trial elsewhere can still be offered.
         current = (getattr(session, "cur", None) or {}).get("possessions")
-        spare = market.spare(session) if available and current == inv else []
+        spare = market.to_store(session) if available and current == inv else []
         packing = market.packing(session) and available
-        worth_storing = packing or sum(w for w, _ in spare) >= market.WORTH_STORING
-        trusted = any(r["permitted"] and r["state"] == "trusted" for r in result.values())
+        worth_storing = packing or sum(row[0] for row in spare) >= market.WORTH_STORING
         for ref, row in sorted(result.items(), key=lambda pair: (pair[0] != open_ref, pair[0] not in nearby)):
-            if not row["permitted"] or row["state"] == "lost":
-                continue
-            if row["state"] == "trusted" and not worth_storing:
-                continue
-            # After the first safe site, finish extra trials in passing. Do not travel for one.
-            if trusted and row["state"] != "trusted" and ref != open_ref and not (
-                ref in disclosed and ref in nearby and nearby[ref]["base"] == row["base"]
-                and row["cell"] == cell and nearby[ref]["dist"] <= loot.REACH
-            ):
-                continue
-            if row["state"] == "testing" and not row.get("due"):
+            if not row["permitted"] or row["state"] == "lost" or not worth_storing:
                 continue
             if ref == open_ref and obs.get("mode") == 1 and allowed(session, ref):
-                action = (
-                    {"type": "stash", "direction": "deposit"} if packing and row["state"] == "trusted"
-                    else {"type": "activate"}
-                    if row["state"] == "trusted"
-                    else {"type": "stash", "direction": "test"}
-                )
+                action = {"type": "stash", "direction": "deposit"}
             elif ref in nearby and ref in disclosed and nearby[ref]["base"] == row["base"]:
                 action = {"type": "go_to", "ref": ref}
             elif row.get("place") and row["place"] != "Cyrodiil wilderness" and len(row["place"]) <= 90:
                 action = {"type": "survey", "query": row["place"].removeprefix("Near ")}
             else:
                 continue
-            purpose = "Check the storage trial"
-            if packing and row["state"] == "trusted":
-                purpose = "Store ingredients and alchemy tools, the last step before Kvatch,"
-            elif row["state"] == "trusted":
-                weight, name = spare[0]
+            purpose = "Store ingredients and alchemy tools, the last step before Kvatch,"
+            if not packing:
+                weight, name = spare[0][:2]
                 purpose = f"Store spare gear such as {name} ({weight:g} weight)"
             out.update(visit=f"{purpose} at {ref} ({row.get('place') or row['cell']})", action=action)
             break
-    if any(r["state"] in ("untested", "testing") for r in result.values()):
-        out["test"] = (
-            "Aim at the container and use stash direction=test for one cheap item. "
-            "Leave this cell for >72 game hours, then repeat to check."
-        )
     if open_ref in result and result[open_ref]["state"] == "trusted" and result[open_ref]["permitted"]:
         out["transfer"] = (
-            "Use stash direction=deposit or withdraw with item ID from consult inventory or "
-            "this stash and an optional count (default 1)."
+            "Use stash direction=deposit without an item to store all spare gear that is not for sale. "
+            "For one thing, deposit or withdraw takes its item ID and an optional count (default 1)."
         )
     return out if result or "visit" in out else {}
 
@@ -637,15 +554,9 @@ def _find_rows(run, side, name):
         menu = _menu(session, session.cur)
         if menu.get("showing") != side or menu.get("barter") or not session._stash_open:
             return None
-        rows = _rows(menu)
-        if name is None:
-            for row in rows:
-                if _probe(row, session.cur, session._stash_open, session):
-                    return [row]
-        else:
-            matches = [r for r in rows if r["label"] == name]
-            if matches:
-                return matches
+        matches = [r for r in _rows(menu) if r["label"] == name]
+        if matches:
+            return matches
         down = next(
             (o for o in menu["options"] if o.get("_scroll_only") and o["label"] == "Scroll down"), None
         )
@@ -696,9 +607,6 @@ def _move_stack(run, ref, fid, name, count, deposit):
                     outcome="ambiguous", item=fid, name=name, count=moved, menu_open=True,
                     hint=f"Check the remaining {name} by condition. Take only a known copy or Exit.",
                 )
-        if fid is None:
-            fid = _probe(row, session.cur, session._stash_open, session)
-            name = row["label"]
         before = receipt.get("count", 0)
         # A split match proves the whole remaining count. Re-read the rows after each click.
         available = before if split else row["stats"].get("count", 1)
@@ -754,14 +662,18 @@ def _move_stack(run, ref, fid, name, count, deposit):
 
 
 def _pack(run, ref):
-    """One pass down the pack: leave what `market.to_pack` names, until there is room enough."""
+    """One pass down the pack: leave all of `market.to_store`, or before Kvatch what `market.to_pack` names,
+    until there is room enough."""
     from vibqa.play import market
 
     session, stored, tried = run.s, {}, set()
-    want = market.to_pack(session)
+    packing = market.packing(session)
+    want = market.to_pack(session) if packing else {
+        session.name_of(None, fid) or name: (fid, count) for _, name, fid, count in market.to_store(session)}
     for _ in range(60):
         source = session.cur.get("possessions") or {}
-        if source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM:
+        if not want.keys() - tried or packing and (
+                source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM):
             break
         menu = _menu(session, session.cur)
         if menu.get("showing") != "inventory" or (session._stash_open or {}).get("ref") != ref:
@@ -779,7 +691,8 @@ def _pack(run, ref):
             break
     source = session.cur.get("possessions") or {}
     room = source.get("carry_capacity", 0) - source.get("carry_weight", 0)
-    return dict(outcome="deposited" if stored else "done" if room >= market.PACK_ROOM else "unconfirmed",
+    return dict(outcome="deposited" if stored else "done" if packing and room >= market.PACK_ROOM
+                else "unconfirmed",
                 stored=stored, spare_weight=round(room))
 
 
@@ -788,23 +701,20 @@ def _transfer_open(run, ref, action):
     if (session._stash_open or {}).get("ref") != ref:
         return dict(outcome="unconfirmed")
     entry = _state(session)["containers"].get(ref, {})
-    state = entry.get("state", "untested")
     direction = action.get("direction")
-    if direction == "test" and state != "untested":
-        return dict(outcome=state)
-    if state == "lost" or (direction == "deposit" and state != "trusted"):
-        return dict(outcome="refused", hint="Test this container before storing gear.")
+    if entry.get("state") == "lost":
+        return dict(outcome="refused", hint=_gone(entry))
     fid = _id(action.get("item"))
     count = action.get("count", 1)
-    if type(count) is not int or not 1 <= count <= 999999 or (direction == "test" and count != 1):
+    if type(count) is not int or not 1 <= count <= 999999:
         return dict(outcome="refused")
     name = session.name_of(None, fid) if fid else None
     if direction == "deposit" and "item" not in action:
         from vibqa.play import market
 
-        if not market.packing(session):
-            return dict(outcome="refused", hint="Name the item to store. All at once is for the end, when "
-                        "only the carry weight is missing.")
+        if not market.packing(session) and not market.to_store(session):
+            return dict(outcome="refused", hint="You carry no gear to store. What you never use is for a "
+                        "merchant.")
         menu = _menu(session, session.cur)
         button = next(
             (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
@@ -812,7 +722,7 @@ def _transfer_open(run, ref, action):
         if menu.get("showing") != "container" or not button or not _menu_pick(run, button):
             return dict(outcome="unconfirmed")
         return _pack(run, ref)
-    if (direction != "test" or "item" in action) and not name:
+    if not name:
         return dict(outcome="refused", hint="Choose a known inventory or stash item.")
     if direction == "deposit":
         from vibqa.play import market
@@ -831,7 +741,7 @@ def _transfer_open(run, ref, action):
         if direction == "deposit":
             # A later withdrawal must match the recorded stack exactly. Avoid mixing it with
             # untracked stock or a different item of the same name in the container.
-            recorded = entry["items"].get(fid, {}).get("count", 0)
+            recorded = entry.get("items", {}).get(fid, {}).get("count", 0)
             matching = [r for r in _rows(menu) if r["label"] == name]
             if len(matching) > 1 or (matching and matching[0]["stats"].get("count", 1) != recorded):
                 return dict(outcome="refused", hint="An unrelated stack with that name is here.")
@@ -850,13 +760,13 @@ def transfer(session, action):
     refused = dict(outcome="refused", frames=0, steps=0)
     # Only preparation sessions observe transfers and checkpoint the ledger.
     if not preparation.active(getattr(session, "goal", None)):
-        return {**refused, "hint": "Storage trials require a preparation goal."}
+        return {**refused, "hint": "Storage requires a preparation goal."}
     obs = session.cur
     target = obs.get("target") or {}
     ref = skills._target_ref(obs)
     if (
         obs.get("mode") != 1
-        or action.get("direction") not in ("test", "deposit", "withdraw")
+        or action.get("direction") not in ("deposit", "withdraw")
         or not ref
         or target.get("form_type") != 23
         or not (obs.get("valid") or {}).get("target")
@@ -883,7 +793,7 @@ def transfer(session, action):
     return {
         **result,
         "ref": ref,
-        "state": entry.get("state", "untested"),
+        "state": entry.get("state", "trusted"),
         "steps": run.steps,
         "frames": run.frames,
     }

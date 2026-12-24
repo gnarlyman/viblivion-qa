@@ -455,15 +455,15 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "stash":
         direction = action["direction"]
-        if menu_kind or direction not in ("test", "deposit", "withdraw"):
-            raise P.ActionError("stash requires game mode and a direction of test, deposit or withdraw")
+        if menu_kind or direction not in ("deposit", "withdraw"):
+            raise P.ActionError("stash requires game mode and a direction of deposit or withdraw")
         count = action.get("count", 1)
-        if type(count) is not int or not 1 <= count <= 999999 or (direction == "test" and count != 1):
-            raise P.ActionError("Use a positive count up to 999999, or one item for a test")
+        if type(count) is not int or not 1 <= count <= 999999:
+            raise P.ActionError("Use a positive count up to 999999")
         out["direction"] = direction
         if "count" in action:
             out["count"] = count
-        if direction == "withdraw" or "item" in action:  # a deposit without an item packs for Kvatch
+        if direction == "withdraw" or "item" in action:  # a deposit without an item stores all spare gear
             item = action.get("item")
             if not isinstance(item, str) or not re.fullmatch(r"[0-9a-fA-F]{8}", item) or not int(item, 16):
                 raise P.ActionError("Use the eight-digit item ID from the pack or stash")
@@ -574,7 +574,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["direction"] = {"type": "string", "enum": ["test", "deposit", "withdraw"]}
+        act["direction"] = {"type": "string", "enum": ["deposit", "withdraw"]}
         act["item"] = {"type": "string", "pattern": "^[0-9a-fA-F]{8}$"}
         act["style"] = {
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
