@@ -707,13 +707,22 @@ def _offset_approach(grid, pos, ent, avoid, *, occluded=False):
     return []
 
 
-def _other_side(grid, pos, ent, avoid):
+def _someone_before(obs, ref) -> bool:
+    """Whether another person stands in the line to this one. Caminalda did, before Arielle Jurard, and
+    onward_try_010 walked up to the two of them and turned away five times."""
+    target = obs.get("target") or {}
+    return target.get("form_type") == 35 and _target_ref(obs) != ref
+
+
+def _other_side(grid, pos, ent, avoid, someone=False):
     """A way to look at a thing from elsewhere, when a post, a shelf or a counter is before it here.
+    Or at a person, when it is `someone` else.
 
     life_01_011 stood behind a beam with a sack within arm's reach. In 60 sessions `loot` searched 263 things
     and left 86 as out of reach."""
     goal = ent["pos"]
-    if ent["type"] != "CONT" and ent["type"] not in P.ITEM_TYPES or not hasattr(grid, "near"):
+    if ent["type"] != "CONT" and ent["type"] not in P.ITEM_TYPES and not (
+            someone and ent["type"] == "NPC_") or not hasattr(grid, "near"):
         return []
     here = (pos[0] - goal[0], pos[1] - goal[1])
     for d, i in sorted(grid.near(*goal[:2], OTHER_SIDE)):
@@ -1531,7 +1540,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if (
                 result["outcome"] != "arrived_no_target" or tried_offset or not start_interior
                 or not getattr(session, "new_game", False) or approach
-                or not (side := _other_side(grid, session.cur["pos"], ent, avoid))
+                or not (side := _other_side(grid, session.cur["pos"], ent, avoid,
+                                            _someone_before(session.cur, ref)))
             ):
                 return result
             tried_offset = offset_path = True

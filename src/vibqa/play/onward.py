@@ -8,7 +8,7 @@ So one request now goes the whole way: through the doors, over the map to a far 
 asked for. `travel` also takes a name, and looks it up itself. `fast_travel` leaves the building first. A
 notice with nothing to choose is acknowledged, and she is given its text. The level-up screen is filled in by
 the plan she has followed for the whole level. A round of persuasion is played out by the sizes of its wedges,
-and played again while it helps and a topic is still out of reach.
+and played again while it helps and a topic is still out of reach. A long story is heard to its end.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -28,6 +28,7 @@ ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
+LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
@@ -94,7 +95,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := _level_up(session, seen) or _persuade(session, seen):
+    if out := _level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -140,6 +141,15 @@ def _level_up(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     else:
         return None
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
+
+
+def _hear_out(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Someone with a long story is still telling it. She was asked 20 times what to do meanwhile."""
+    menu, why = seen.get("menu") or {}, "they are still talking"
+    if menu.get("kind") != "dialogue" or menu.get("options") or seen.get("stalled") or (
+            session._onward_told.get("went_on", ()).count(why) >= LISTENS):
+        return None
+    return {"action": {"type": "listen"}, "why": why}
 
 
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

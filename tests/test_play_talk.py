@@ -228,15 +228,35 @@ def test_asking_a_merchant_does_the_business_too(monkeypatch):
     ("path to Cloud Top", ["path to Cloud Top", "Cloud Top"]),
     ("path to the Great Hall", ["path to the Great Hall", "the Great Hall", "Great Hall", "Hall"]),
     ("Aloe Vera and Lady's Mantle", ["Aloe Vera and Lady's Mantle", "Aloe Vera"]),
+    ("Painting in Castle Chorrol West Tower", ["Painting in Castle Chorrol West Tower", "Painting"]),
+    ("unvisited doors deeper into Telepe", ["unvisited doors deeper into Telepe",
+                                            "doors deeper into Telepe", "doors"]),
     ("Rasheda", ["Rasheda"])])
 def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, query, tried):
     from vibqa.play import vision
 
     asked = []
+    monkeypatch.setattr(vision, "_by_word", lambda session, q: [])
     monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
     monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
     assert vision.survey(None, query) == [{"name": tried[-1]}]
+
+
+def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
+    from vibqa.play import vision
+
+    carpet, quarters = {"ref": "1", "name": "Paint Stained Carpet"}, {"ref": "2", "name": "Chanel's Quarters"}
+    pot = {"ref": "3", "name": "Paint Pot"}
+    far = {"ref": "4", "name": "Paint Shop", "static": True}
+    here = [pot, carpet, quarters, far]
+    monkeypatch.setattr(vision, "_survey", lambda session, q: [
+        h for h in here if q.casefold() in h["name"].casefold()])
+    s = SimpleNamespace(world=None, cur={})
+    assert vision.survey(s, "paint stains") == [carpet, pot]
+    assert vision.survey(s, "Chanel's room") == [quarters]
+    for query in ("living paint", "footprint", "path to the door", "supplies paint"):
+        assert vision.survey(s, query) == []
 
 
 def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):

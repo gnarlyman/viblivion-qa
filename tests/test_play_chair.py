@@ -201,6 +201,11 @@ def test_a_thing_behind_a_post_is_looked_at_from_the_other_side():
     path = skills._other_side(_hall(), [0, 200, 0], sack, [])
     assert path and path[-1] in ([200, 300, 0], [200, 480, 0], [0, 520, 0])
     assert not skills._other_side(_hall(), [0, 200, 0], dict(sack, type="NPC_"), [])
+    assert skills._other_side(_hall(), [0, 200, 0], dict(sack, type="NPC_"), [], someone=True) == path
+    beside = {"mode": 1, "target": {"ref": "0x00000B02", "form_type": 35}}
+    assert skills._someone_before(beside, "00000B01") and not skills._someone_before(beside, "00000B02")
+    beside["target"]["form_type"] = 24  # a door
+    assert not skills._someone_before(beside, "00000B01")
     assert not skills._other_side(_hall(), [0, 200, 0], dict(sack, pos=[0, 330, -200]), [])  # another floor
     one_side = navgrid.NavGrid(pts=[(0, 0, 0), (0, 200, 0)], adj=[[1], [0]], z_tol=100)
     assert not skills._other_side(one_side, [0, 200, 0], sack, [])

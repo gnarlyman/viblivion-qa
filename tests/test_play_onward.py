@@ -422,3 +422,13 @@ def test_whoever_leaves_before_she_can_ask_is_followed():
     assert onward.decide(s, seen("done"), "") is None
     onward.asked(s, ask, world(nearby=[here]))
     assert onward.decide(s, seen("greeting_only"), "") is None
+
+
+def test_a_long_story_is_heard_to_its_end():
+    s, story = player(), {"mode": "menu", "menu": {"kind": "dialogue", "text": ["Orok"], "options": []}}
+    for _ in range(onward.LISTENS):
+        assert onward.decide(s, story, "n")[0]["action"] == {"type": "listen"}
+    assert onward.decide(s, story, "n") is None
+    s._onward_told = {}
+    asks = {**story, "menu": {**story["menu"], "options": [{"i": 0, "label": "Goodbye"}]}}
+    assert onward.decide(s, asks, "n") is None

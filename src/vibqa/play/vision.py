@@ -918,9 +918,10 @@ def _named_item(hit: dict[str, Any], term: str) -> bool:
 def _rephrased(query: str) -> list[str]:
     """Plainer wordings of a search that found nothing, the closest first."""
     out, term = [], query.strip()
-    article = r"^(?:the|main|great|nearest|near)\s+"
-    for pattern in (r"^path to\s+", article, article,
-                    r"\s+(?:and|or|&)\s+.*$"):
+    article = r"^(?:the|main|great|nearest|nearby|near|lone|weak|hidden|unvisited|unexplored)\s+"
+    for pattern in (r"^path to\s+", article, article, r"\s+(?:and|or|&)\s+.*$",
+                    # "Painting in Castle Chorrol West Tower", "doors deeper into Telepe"
+                    r"\s+(?:in|inside|at|near|from|here|deeper|for|with|to)\b.*$", article, article):
         plain = re.sub(pattern, "", term, flags=re.IGNORECASE).strip()
         if plain and plain != term:
             out.append(plain)
@@ -932,10 +933,39 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
     hits = _survey(session, query) or next(
-        (hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
+        (hits for other in _rephrased(query) if (hits := _survey(session, other))), None) or (
+        _by_word(session, query))
     hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
     return _beds(session, hits)
+
+
+_NO_NAME = frozenset(
+    "path the a an of and or in inside at near from to into deeper here with for main great room rooms place "
+    "house area object objects thing things clue clues exit door doors any some nearby nearest".split())
+
+
+# Words that ask for a kind of thing. Without them the search would mean something else.
+_KINDS = frozenset(
+    "living dead hostile enemy enemies foe foes supplies scenery trade merchant trainer service services "
+    "lock locks locked skill cure disease spell unowned owned".split())
+
+
+def _by_word(session: Any, query: str) -> list[dict[str, Any]]:
+    """What is here and has one of these words in its name, those with more of them first. shara_after_015
+    asked for "paint stains" and "Chanel's room", beside the Paint Stained Carpet and Chanel's Quarters."""
+    asked = re.findall(r"[^\W\d_][\w'’]+", query.casefold())
+    words = [w for w in asked if w not in _NO_NAME and len(w) > 2]
+    if len(asked) < 2 or not words or not _KINDS.isdisjoint(asked):
+        return []
+    found: dict[str, tuple[int, dict[str, Any]]] = {}
+    for word in dict.fromkeys(words):
+        for hit in _survey(session, word) or word.endswith("s") and _survey(session, word[:-1]) or ():
+            if hit.get("static") or not (ref := hit.get("ref")):
+                continue  # one word is too little to go to another place for
+            count, _ = found.get(ref, (0, hit))
+            found[ref] = (count + 1, hit)
+    return [hit for _, hit in sorted(found.values(), key=lambda row: -row[0])][:_LIMIT]
 
 
 BED_RIGHTS = {
