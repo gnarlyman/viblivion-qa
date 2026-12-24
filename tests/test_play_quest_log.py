@@ -232,6 +232,17 @@ def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):
     assert not updates.live and quest_log.query(master, saved, title, updates=updates)["outcome"] == "read"
 
 
+def test_a_line_that_was_cut_off_on_the_screen_is_completed():
+    whole = "I must meet the gang at The Flowing Bowl. " * 10 + "Then I follow them."
+    master = {1: quest_log.Quest("The Siren's Deception", ((10, whole), (20, "Done.")))}
+    saved, updates = quest_log.SavedJournal(((1, 10, 0),), 1), quest_log.Updates()
+    for text, reads in ((whole[:319], whole), ("I must meet", "I must meet"), ("x" * 319, "x" * 319)):
+        updates.live = {"the siren's deception": text}
+        updates.pending = {"the siren's deception"}
+        assert quest_log.query(master, saved, "The Siren's Deception", updates=updates)[
+            "quests"][0]["entry"] == reads
+
+
 def test_the_quest_that_moved_last_stays_in_sight_with_its_whole_entry():
     # onward_try_011: Lelles had paid, the notice had taken the entry out of sight, and she left without
     # the pay that Azzan still owed her.

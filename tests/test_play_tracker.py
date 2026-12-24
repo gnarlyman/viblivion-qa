@@ -421,6 +421,7 @@ def test_a_smith_mends_cheap_gear_and_hammers_the_steel():
     smith, own = preparation.mending(s)
     assert smith == [(18, "Iron Gauntlets"), (40, "Iron Shield")]
     assert own == [(97, "Steel Cuirass")]  # too dear for the smith, and the boots are sound
+    assert preparation.mending(s, sound=100)[0][0] == (2, "Steel Boots")  # with the list open it is no trip
 
 
 def test_a_new_shield_shop_reopens_the_armor_goal_and_goes_first(monkeypatch):

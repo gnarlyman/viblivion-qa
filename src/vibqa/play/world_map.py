@@ -250,11 +250,19 @@ class _Pages:
         return {**self.out, "outcome": outcome, **extra}
 
 
+QUESTS_TAB = "Current quests tab"
+
+
 def read_quests(session: Any) -> dict:
     """Read the page of current quests as the game shows it now, and close it. Until the next save the journal
-    of the last one is behind: shara_after_009 and 012 took four decisions each to look for themselves."""
+    of the last one is behind: shara_after_009 and 012 took four decisions each to look for themselves.
+
+    The map opens on the page that was read last, and the tab of the open page is no button. shara_after_017
+    had the page open with her quest on it, and was told that there was nothing yet."""
     pages = _Pages(session, entries={})
-    if not pages.open() or not pages.click("Current quests tab"):
+    tabs = {o.get("label") for o in pages.menu().get("options") or ()} if pages.open() else set()
+    there = "Active quest tab" in tabs and QUESTS_TAB not in tabs
+    if not there and not pages.click(QUESTS_TAB):
         return pages.leave("map_unavailable")
     pages.out["entries"] = {
         " ".join(str(row["label"]).casefold().split()): row["detail"]

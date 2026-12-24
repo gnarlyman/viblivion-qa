@@ -399,16 +399,17 @@ def count_down(session: Any, option: int) -> dict[str, Any]:
 
 
 def smith(session: Any, stay: bool = False) -> dict[str, Any]:
-    """In a smith's open Repair list, pay for the worn pieces that are cheap to mend, the broken shield first.
+    """In a smith's open Repair list, pay for all that is cheap to mend, the broken shield first.
 
-    The user: a smith costs less than hammers, but some things are very expensive to repair."""
+    The user: a smith costs less than hammers, but some things are very expensive to repair. onward_try_012
+    had nothing below 70 percent, so this was not offered. She paid for five pieces with two clicks each."""
     from vibqa.play import preparation
 
     if not (loot._menu(session).get("repair_service")):
         return {"outcome": "no_smith", "steps": 0, "frames": 0,
                 "hint": "This is not a smith's list. Close it: repair then uses your hammers."}
     run = _Brew(session)
-    cheap, dear = preparation.mending(session)
+    cheap, dear = preparation.mending(session, sound=100)
     names, shield = {n for _, n in cheap + dear}, preparation.mendable_shield(session)
     purse = loot._menu(session)["repair_service"].get("gold") or 0
     most = preparation.smith_most(session, purse)
@@ -423,7 +424,7 @@ def smith(session: Any, stay: bool = False) -> dict[str, Any]:
         gold = menu["repair_service"].get("gold") or 0
         rows = [(o["stats"].get("repair_gold"), o) for o in menu["options"]
                 if o.get("label") in names - tried and o.get("stats")
-                and (o["stats"].get("condition") or 0) < preparation.SOUND]
+                and (o["stats"].get("condition") or 0) < 100]
         rows = [(cost, o) for cost, o in rows if cost is not None]
         left = {o["label"]: cost for cost, o in rows}
         rows = [(cost, o) for cost, o in rows

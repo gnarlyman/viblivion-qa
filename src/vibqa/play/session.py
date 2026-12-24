@@ -925,6 +925,16 @@ class PlaySession:
             return world.placed_name(ref)
         return None
 
+    def _read_moved_quests(self) -> None:
+        """Look up in the journal what a quest that has just moved asks for now, while nothing is going on.
+        After such a notice she nearly always did, at one decision, and often got the entry before it."""
+        if (not self.quest_updates.unread or not self.new_game or not self._entered_world
+                or self.driver.name not in MODEL_DRIVERS or self.cur.get("mode") != 1
+                or self.cur.get("fade_lock") or skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
+            return
+        self._skill_phase = "journal"
+        self.quest_updates.shown(world_map.read_quests(self)["entries"])
+
     def _model_obs(
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
         *, decision_turn: dict | None = None,
@@ -1319,7 +1329,7 @@ class PlaySession:
                             "says what beats yours. buy with an item finds and buys it.",
                     "action": {"type": "buy"}}
             if (visible.get("menu") or {}).get("repair_service") and (
-                    cheap := preparation.mending(self)[0]):
+                    cheap := preparation.mending(self, sound=100)[0]):
                 visible["menu"]["repair"] = {"worth_paying_for": [n for _, n in cheap],
                                              "action": {"type": "repair"}}
         return visible
@@ -4238,6 +4248,7 @@ class PlaySession:
             self._check_wall()
             if limit := self._play_limit(model_turn):
                 return limit
+            self._read_moved_quests()
             mobs = self._model_obs(self.cur, model_turn, last)
             if self.trail:
                 self.breadcrumb = self.trail.offer(self.cur, mobs)

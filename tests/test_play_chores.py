@@ -126,11 +126,12 @@ def test_brew_and_repair_are_accepted_in_the_game_only():
 def test_the_smith_mends_the_cheap_pieces_and_the_shield_goes_back_on(monkeypatch):
     """nat_01_zl clicked through this list for 40 turns and mended nothing."""
     prices = {"Iron Shield": [0, 40], "Steel Cuirass": [43, 91], "Iron Gauntlets": [24, 17],
-              "Steel Boots": [57, 19], "Longsword": [86, 11], "Club": [20, 1]}
+              "Steel Boots": [57, 19], "Longsword": [86, 11], "Club": [20, 1], "Steel Helmet": [92, 5]}
     shop = {"screen": "list", "gold": 90, "item": None}
     s = SimpleNamespace(cur={"mode": 2})
-    monkeypatch.setattr(preparation, "mending", lambda session: (
-        [(17, "Iron Gauntlets"), (19, "Steel Boots"), (40, "Iron Shield")], [(91, "Steel Cuirass")]))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: (
+        [(5, "Steel Helmet"), (17, "Iron Gauntlets"), (19, "Steel Boots"), (40, "Iron Shield")],
+        [(91, "Steel Cuirass")]))
     monkeypatch.setattr(preparation, "mendable_shield", lambda session: "Iron Shield")
 
     def menu_of(session):
@@ -163,9 +164,9 @@ def test_the_smith_mends_the_cheap_pieces_and_the_shield_goes_back_on(monkeypatc
     monkeypatch.setattr(skills, "menu_select", menu_select)
     monkeypatch.setattr(loot._Search, "wear", lambda self, names: names)
     out = chores.smith(s)
-    # 90 gold: the shield, then the gauntlets. Steel Boots would leave 14.
-    assert [r["label"] for r in out["repairs"]] == ["Iron Shield", "Iron Gauntlets"]
-    assert shop["gold"] == 33 and out["put_on"] == ["Iron Shield"]
+    # 90 gold: the shield, then what costs least. Steel Boots would leave 9.
+    assert [r["label"] for r in out["repairs"]] == ["Iron Shield", "Steel Helmet", "Iron Gauntlets"]
+    assert shop["gold"] == 28 and out["put_on"] == ["Iron Shield"]
     assert out["not_mended"] == {"Steel Cuirass": 91, "Steel Boots": 19}
     monkeypatch.setattr(loot, "_menu", lambda session: {"kind": "item_selection", "options": []})
     assert chores.smith(s)["outcome"] == "no_smith"

@@ -177,6 +177,39 @@ def test_new_speech_movement_or_damage_is_progress():
             assert not progress.stalled and not progress.alert
 
 
+def test_spoken_lines_are_read_and_clicked_away(monkeypatch):
+    """The voices took 33 of 176 minutes in seven sessions. A click ends a line, and none may hit a topic."""
+    from vibqa.play import v3
+
+    def speech(text, cursor):
+        return {"mode": 2, "top_menu": 1009, "cursor": cursor,
+                "menu_tiles": [{"n": "dialog_text", "v": 1, "s": text}]}
+
+    # The first line after a load comes with a cursor that is not known yet.
+    session = SimpleNamespace(cur=speech("One", [0, 0]), seq=1, new_game=True,
+                              opt=SimpleNamespace(width=640, height=480))
+    steps, says = [], iter(["Two", "Two", "Two", "Three", "Choose"])
+
+    def step(tf, kind):
+        x, y = session.cur["cursor"] if steps else (99, 400)  # where the last topic was
+        for line in tf.lines:
+            if "mouse_move" in line:
+                x, y = x + int(line.split()[2]), y + int(line.split()[3])
+        steps.append((tf, (x, y)))
+        session.cur = speech(next(says), [x, y])
+        return session.cur
+
+    session.step = step
+    monkeypatch.setattr(
+        v3, "menu_of", lambda raw, **kw: {"options": [{}] if raw["menu_tiles"][0]["s"] == "Choose" else []})
+    result = skills.advance_dialogue(session)
+    assert result == {"lines": ["One", "Two", "Three", "Choose"], "waits": 5, "outcome": "topics"}
+    clicks = [any("mouse_button" in line for line in tf.lines) for tf, _ in steps]
+    assert clicks == [False, True, True, False, True]  # after two vain clicks the voice may end it
+    assert all(at[1] == 144 for (_, at), c in zip(steps, clicks, strict=True) if c)
+    assert sum(tf.frames for tf, _ in steps) < 5 * 120
+
+
 def test_dialogue_without_choices_waits_then_stops_before_any_click(monkeypatch):
     from vibqa.play import v3
 

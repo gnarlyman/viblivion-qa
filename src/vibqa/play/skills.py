@@ -3446,6 +3446,7 @@ MENU_SETTLE_FRAMES = 30
 MENU_CLICK_TRIES = 2
 DIALOGUE_MAX_LINES = 16
 DIALOGUE_LINE_FRAMES = 30
+LINE_CLICK_Y = 0.3  # of the screen's height
 
 
 def _dialogue_line(obs: dict[str, Any]) -> str | None:
@@ -3466,14 +3467,28 @@ def waiting_for_dialogue(session: Any) -> bool:
     return bool(menu and not menu["options"])
 
 
+def _click_line(session: Any, obs: dict[str, Any]) -> P.TurnFile | None:
+    """A click on the text, or None while the cursor is unknown. It goes to the upper half of the screen. The
+    list of topics comes up at two thirds, so a click that is late cannot choose one."""
+    cursor = obs.get("cursor")
+    if not cursor or cursor == [0, 0]:
+        return None
+    x, y = session.opt.width / 2, session.opt.height * LINE_CLICK_Y
+    dx, dy = round(x - cursor[0]), round(y - cursor[1])
+    lines, n = _mouse_lines(dx if abs(dx) > 1 else 3, dy)
+    lines += [f"{n + 2} mouse_button {LMB} down", f"{n + 5} mouse_button {LMB} up"]
+    return P.TurnFile(session.seq, n + DIALOGUE_LINE_FRAMES, False, lines)
+
+
 def advance_dialogue(session: Any) -> dict[str, Any]:
-    """Listen through voiced lines in New Game. Click through them in legacy sessions, where audio
-    never ends a voice line on its own; a click on the full-screen text layout (DialogMenu id 4) moves to the
-    next line, as a player would. A small cursor wiggle first makes the interface re-pick the tile under it.
+    """Read each spoken line and click it away, as a player would: a click on the full-screen text layout
+    (DialogMenu id 4) stops the voice and shows the next line. In legacy sessions audio never ends a voice
+    line on its own. A small cursor wiggle first makes the interface re-pick the tile under it.
     Returns {"lines": [...], "clicks": n, "outcome": "topics" | "closed" | "max_lines"}."""
     from vibqa.play import v3 as V3
 
     lines: list[str] = []
+    clicked: dict[str, int] = {}
     clicks = 0
     obs = session.cur
     while True:
@@ -3491,7 +3506,9 @@ def advance_dialogue(session: Any) -> dict[str, Any]:
                 return {"lines": lines, "waits": clicks, "outcome": "topics"}
             if clicks >= DIALOGUE_MAX_LINES:
                 return {"lines": lines, "waits": clicks, "outcome": "max_lines"}
-            obs = session.step(P.TurnFile(session.seq, 2 * P.SHIM_FPS, False), "dialogue")
+            clicked[line or ""] = clicked.get(line or "", 0) + 1
+            tf = _click_line(session, obs) if clicked[line or ""] <= MENU_CLICK_TRIES else None
+            obs = session.step(tf or P.TurnFile(session.seq, 2 * P.SHIM_FPS, False), "dialogue")
             clicks += 1
             continue
         if not V3.dialogue_speaking(obs):

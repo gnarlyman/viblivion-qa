@@ -252,9 +252,9 @@ def test_repair_in_a_talk_goes_to_the_whole_job_only_when_something_is_worth_it(
     s = SimpleNamespace(goal={"id": "prepare_kvatch"}, _shown_menu={
         "kind": "dialogue", "options": [dict(i=7, label="Barter"), dict(i=8, label="Repair")]})
     monkeypatch.setattr(preparation, "active", lambda goal: True)
-    monkeypatch.setattr(preparation, "mending", lambda session: ([(19, "Steel Boots")], []))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: ([(19, "Steel Boots")], []))
     assert preparation.asks_smith(s, {"option": 8}) and not preparation.asks_smith(s, {"option": 7})
-    monkeypatch.setattr(preparation, "mending", lambda session: ([], [(200, "Steel Cuirass")]))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: ([], [(200, "Steel Cuirass")]))
     assert not preparation.asks_smith(s, {"option": 8})
 
 

@@ -169,7 +169,7 @@ def test_a_town_is_found_by_its_gate_and_only_visited_places_count(query, name):
     assert world_map._names(places, query) == name
 
 
-@pytest.mark.parametrize("opens", [True, False])
+@pytest.mark.parametrize("opens", ["world", "quests", None])  # the page that was read last, or no map
 def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
     s = SimpleNamespace(cur={"mode": 1}, seq=0, opt=SimpleNamespace(width=640, height=480))
     page = {"at": None}
@@ -178,7 +178,7 @@ def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
     def step(turn, kind):
         kinds.append(kind)
         if kind == "map_open" and opens:
-            page["at"], s.cur = "world", {"mode": 2}
+            page["at"], s.cur = opens, {"mode": 2}
         if kind == "map_close":
             page["at"], s.cur = None, {"mode": 1}
         s.cur["frames_run"] = 3
@@ -188,8 +188,9 @@ def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
         if page["at"] is None:
             return None
         quests = [{"i": 0, "label": "The Path  of Dawn", "detail": "I must follow the man."}]
-        return {"kind": "map", "options": [*(quests if page["at"] == "quests" else ()),
-                                           {"i": 9, "label": "Current quests tab"}]}
+        tab = {"i": 9, "label": "Current quests tab"}  # no button while its page is open
+        return {"kind": "map", "options": [*(quests if page["at"] == "quests" else [tab]),
+                                           {"i": 8, "label": "Active quest tab"}]}
 
     def click(session, i):
         page["at"] = "quests"
@@ -200,8 +201,9 @@ def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
     monkeypatch.setattr(world_map.skills, "menu_select", click)
     out = world_map.read_quests(s)
     if opens:
-        assert out == {"entries": {"the path of dawn": "I must follow the man."}, "steps": 3, "frames": 10,
-                       "outcome": "read"}
+        click_it = opens == "world"
+        assert out == {"entries": {"the path of dawn": "I must follow the man."}, "outcome": "read",
+                       "steps": 2 + click_it, "frames": 6 + 4 * click_it}
         assert kinds == ["map_open", "map_close"] and s.cur["mode"] == 1
     else:
         assert out["outcome"] == "map_unavailable" and out["entries"] == {}

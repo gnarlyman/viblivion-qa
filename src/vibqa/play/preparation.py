@@ -441,7 +441,7 @@ def asks_smith(session: Any, action: dict[str, Any]) -> bool:
     menu = getattr(session, "_shown_menu", None) or {}
     row = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
     return bool(active(getattr(session, "goal", None)) and menu.get("kind") == "dialogue"
-                and row.get("label") == "Repair" and mending(session)[0])
+                and row.get("label") == "Repair" and mending(session, sound=100)[0])
 
 
 def trades(session: Any, action: dict[str, Any]) -> bool:
@@ -469,8 +469,10 @@ def worth_paying(cost: float, left: float, most: float) -> bool:
     return cost <= SMITH_MOST or left < BADLY_WORN and cost <= most
 
 
-def mending(session: Any) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+def mending(session: Any, sound: int = SOUND) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """(what to have a smith repair, what to keep for hammers), each as (smith's price, name), cheapest first.
+    Pieces in better condition than `sound` percent are left out: they are not worth a trip, but with the
+    smith's list open (100) they are.
 
     The user: a smith is usually cheaper than buying hammers, but some things are very expensive to repair.
     He takes 0.9 of the item's value for the part that is gone (fRepairCostMult): 40 gold for a broken Iron
@@ -496,7 +498,7 @@ def mending(session: Any) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]
         else:
             continue
         cost = round((price.get("base_value") or 0) * SMITH_RATE * (1.0 - left))
-        if left < SOUND / 100:
+        if left < sound / 100:
             (smith if worth_paying(cost, left, most) else own).append((cost, name))
     return sorted(smith), sorted(own)
 
