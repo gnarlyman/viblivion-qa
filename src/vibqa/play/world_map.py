@@ -194,8 +194,30 @@ def _names(places: list, query: str) -> list[str]:
                   key=lambda n: ("gate" not in n.casefold(), n))
 
 
-def travel(session: Any, query: str) -> dict:
-    """The whole trip in one action: open the map, find the place, confirm, and arrive.
+def _walks(session: Any, hit: dict[str, Any], stops: list[str]) -> tuple[float, dict[str, float]]:
+    """The walk to a survey hit from here, and from each of the `stops`. One in sight names no cell."""
+    obs, world = session.cur, getattr(session, "world", None)
+    here = obs.get("cell_id")
+    walks = world.walks_to(here, obs.get("pos"), hit.get("cell") or here, hit.get("pos"), stops) \
+        if hasattr(world, "walks_to") else None
+    return walks if walks and math.isfinite(walks[0]) else (0.0, {})
+
+
+def _near(session: Any, hit: dict[str, Any], stops: list[str], saves: float) -> list[str]:
+    """Those of the visited `stops` that spare at least `saves` of the walk to `hit`, the best one first."""
+    here, left = _walks(session, hit, stops)
+    return sorted((n for n in left if here - left[n] >= saves), key=left.get)
+
+
+def spares(session: Any, hit: dict[str, Any], saves: float) -> bool:
+    """Whether a look at the map can pay for this walk. The stops of the last look decide, if any."""
+    stops = getattr(session, "map_stops", None)
+    return _walks(session, hit, [])[0] >= saves if stops is None else bool(_near(session, hit, stops, saves))
+
+
+def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: float = 0.0) -> dict:
+    """The whole trip in one action: open the map, find the place, confirm, and arrive. With `to`, a survey
+    hit, it goes to the visited place nearest to that, if one spares `saves` of the walk.
 
     nat_01_s wanted to go back to Chorrol, saw no destinations on the local map, and closed it again five
     times until the session ended as stalled."""
@@ -232,7 +254,11 @@ def travel(session: Any, query: str) -> dict:
     state = _destinations(session.cur)
     if state is None:
         return leave("map_unavailable")
-    names = _names(state[1], query)
+    counts = Counter(n.casefold() for n, _ in state[1])
+    session.map_stops = [n for n, t in state[1] if _access(t) == "fast_travel" and counts[n.casefold()] == 1]
+    names = _near(session, to, session.map_stops, saves) if to else _names(state[1], query)
+    if to and not names:
+        return leave("no_stop_nearer")
     if not names:
         known = sorted(n for n, t in state[1] if _access(t) == "fast_travel")
         return leave("no_match", you_can_travel_to=known[:20],

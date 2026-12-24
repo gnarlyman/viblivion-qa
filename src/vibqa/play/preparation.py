@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play import belongings, bonuses, leveling, readiness
+from vibqa.play import belongings, bonuses, leveling, readiness, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -374,20 +374,16 @@ def mendable_shield(session: Any) -> str | None:
     return None
 
 
-FAR_TOWN = 12000.0  # a walk this long to a known town is made on the map instead
+FAR = 12000.0  # the map is used when it spares this much of a walk, about half a minute
 
 
-def far_town(session: Any, hit: dict[str, Any]) -> str | None:
-    """The town to fast travel to before walking to this. nat_01_zy walked 63,000 units back to Chorrol, three
-    minutes of road, to sell potions. A place found by its name brings only its cell: life_01_006 set out on
-    foot from Chorrol for the guild house in Leyawiin."""
-    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
-    if (not active(getattr(session, "goal", None)) or not hasattr(world, "region")
-            or (hit.get("estimated_walk") or 0) < FAR_TOWN or P.is_interior(session.cur)
-            or any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))):
-        return None
-    town = hit.get("region") or world.region(hit.get("cell"))
-    return str(town) if town and world.region(cell) != town else None
+def by_map(session: Any, hit: dict[str, Any]) -> bool:
+    """Whether to look at the map before walking there. nat_01_zy walked 63,000 units back to Chorrol to sell
+    potions, life_01_006 set out on foot from Chorrol for Leyawiin, and onward_try_004 from Cheydinhal for a
+    cave near Leyawiin that it had been in."""
+    return (active(getattr(session, "goal", None)) and not P.is_interior(session.cur)
+            and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
+            and world_map.spares(session, hit, FAR))
 
 
 def starts_wait(session: Any, action: dict[str, Any]) -> bool:

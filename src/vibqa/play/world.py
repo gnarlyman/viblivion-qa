@@ -309,22 +309,46 @@ class World:
     def walk_estimates(
         self, cell_id: str, pos: list[float], target: str, stops: list[str]
     ) -> tuple[float, dict[str, float]] | None:
-        """Estimate remaining walks from here and from eligible map stops.
+        """Estimate remaining walks from here and from eligible map stops to a named one."""
+        matches = self._map_points.get(_words(target), ())
+        return self._walks(cell_id, pos, list(matches), stops) if len(matches) == 1 else None
 
-        Work backwards from the destination through directed exterior gates. Distances
+    def walks_to(
+        self, cell_id: str, pos: list[float], place: str, spot: list[float] | None, stops: list[str]
+    ) -> tuple[float, dict[str, float]] | None:
+        """The same to a spot in the cell `place`, or to the doors it is entered by when it is indoors."""
+        cell = parse_hex_id(place)
+        if cell not in self._cells:
+            return None
+        if self._cells[cell].world is not None:
+            goals = [_Record(0, cell, "", "", tuple(spot[:3]))] if spot else []
+        else:
+            goals = self._doors_outside(cell)
+        return self._walks(cell_id, pos, goals, stops)
+
+    def _doors_outside(self, cell: int) -> list[_Record]:
+        """The doors outdoors that lead to this room, through as few rooms as there are."""
+        seen = frontier = {self._space(cell)}
+        while frontier:
+            ways = [(dest, door) for room in frontier for dest, door in self._edges.get(room, ())]
+            if out := [self._by_ref[door.link] for dest, door in ways if dest[0]]:
+                return out
+            frontier = {dest for dest, _ in ways} - seen
+            seen = seen | frontier
+        return []
+
+    def _walks(
+        self, cell_id: str, pos: list[float], goals: list[_Record], stops: list[str]
+    ) -> tuple[float, dict[str, float]] | None:
+        """Work backwards from the destination through directed exterior gates. Distances
         are straight lines within a worldspace. No coordinates cross a loading door.
         """
         cell = parse_hex_id(cell_id)
         if cell not in self._cells or not pos or self._cells[cell].world is None:
             return None
-        matches = self._map_points.get(_words(target), ())
-        if len(matches) != 1 or not matches[0].pos:
+        todo = [(0.0, g.ref, g) for g in goals if g.pos and self._cells[g.cell].world is not None]
+        if not todo:
             return None
-        goal = matches[0]
-        world = self._cells[goal.cell].world
-        if world is None:
-            return None
-        todo = [(0.0, goal.ref, goal)]
         settled = set()
         legs: dict[int, list[tuple[float, Point]]] = defaultdict(list)
         while todo:

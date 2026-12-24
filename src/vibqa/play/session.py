@@ -4829,12 +4829,13 @@ class PlaySession:
 
             return search
         if typ == "travel" and not action.get("on_foot") and (
-            town := preparation.far_town(self, self.survey[action["option"]])
+            preparation.by_map(self, far := self.survey[action["option"]])
         ):
             def ride() -> dict[str, Any]:
-                out = world_map.travel(self, town)
+                out = world_map.travel(self, str(far.get("name")), to=far, saves=preparation.FAR)
                 if out["outcome"] == "travelled":
-                    return {**out, "hint": f"You took the map to {town}. Survey again and go on from here."}
+                    return {**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
+                                           "here."}
                 walk = PlaySession._skill_for(self, {**action, "on_foot": True})
                 more = walk()
                 return {**more, "steps": more.get("steps", 0) + out["steps"],

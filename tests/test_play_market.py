@@ -157,30 +157,48 @@ def test_every_stack_of_one_name_is_sold(monkeypatch):
     assert not stacks and out["gold_gained"] == 28 + 35 + 40 + 15 + 2 and "not_bought_here" not in out
 
 
-def test_a_far_town_is_reached_on_the_map(monkeypatch):
+def test_a_far_place_is_reached_on_the_map(monkeypatch):
     from types import SimpleNamespace
 
-    from vibqa.play import preparation
+    from vibqa.play import preparation, world_map
     from vibqa.play import protocol as P
+    from vibqa.play.world import World, _Cell, _Record
 
-    foes = []
+    foes, hub = [], 60
     monkeypatch.setattr(preparation, "active", lambda goal: True)
     monkeypatch.setattr(P, "nearby_raw", lambda obs: foes)
-    towns = {"0x2": "Leyawiin", "0x3": "Chorrol"}  # 0x1 is the open road
-    world = SimpleNamespace(region=lambda cell: towns.get(cell, ""))
-    s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "0x1", "cflags": 0})
-    far = {"region": "Chorrol", "estimated_walk": 63303}
-    assert preparation.far_town(s, far) == "Chorrol"
-    assert preparation.far_town(s, {**far, "estimated_walk": 9000}) is None
-    assert preparation.far_town(s, {"estimated_walk": 63303, "cell": "0x1"}) is None  # a cave: on foot
-    guild = {"cell": "0x2", "estimated_walk": 304977}  # found by its name, so only its cell says where
-    assert preparation.far_town(s, guild) == "Leyawiin"
+    cells = {1: _Cell("", hub, None), 2: _Cell("Leyawiin", 50, None), 3: _Cell("Guild", None, None),
+             4: _Cell("Guild Upstairs", None, None), 5: _Cell("Undertow Cavern", None, None)}
+
+    def door(ref, cell, x, link):
+        return _Record(ref, cell, "DOOR", "", (x, 0, 0), link)
+
+    world = World(cells, {hub: "Tamriel", 50: "Leyawiin"}, [
+        door(10, 1, 300000, 11), door(11, 2, 0, 10), door(12, 2, 900, 13), door(13, 3, 0, 12),
+        door(14, 3, 50, 15), door(15, 4, 0, 14), door(16, 1, 290000, 17), door(17, 5, 0, 16),
+        _Record(20, 1, "PLACE", "Leyawiin - West Gate", (300100, 0, 0)),
+        _Record(21, 1, "PLACE", "Undertow Cavern", (290100, 0, 0)),
+        _Record(22, 1, "PLACE", "Chorrol North Gate", (500, 0, 0)),
+    ])
+    s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "1", "cflags": 0, "pos": [0, 0, 0]})
+    guild = {"cell": "4", "pos": [5, 5, 0]}  # two rooms behind the city gate
+    cave = {"cell": "5", "pos": [9, 9, 0]}
+    assert preparation.by_map(s, guild)  # the map has not been looked at yet
+    assert not preparation.by_map(s, {"pos": [9000, 0, 0]})  # in sight, so it names no cell
+    assert preparation.by_map(s, {"pos": [13000, 0, 0]})
+    stops = ["Leyawiin - West Gate", "Undertow Cavern", "Chorrol North Gate"]
+    assert world_map._near(s, guild, stops, preparation.FAR) == ["Leyawiin - West Gate", "Undertow Cavern"]
+    assert world_map._near(s, cave, stops, preparation.FAR)[0] == "Undertow Cavern"
+    s.map_stops = stops
+    assert preparation.by_map(s, cave)
+    assert not preparation.by_map(s, {"cell": "1", "pos": [13000, 0, 0]})  # no stop near that
     foes.append({"hostile": 1, "dead": 0})
-    assert preparation.far_town(s, far) is None
+    assert not preparation.by_map(s, cave)
     foes.clear()
-    s.cur["cell_id"] = "0x3"  # in the streets of Chorrol, where the map works too
-    assert preparation.far_town(s, far) is None
-    assert preparation.far_town(s, guild) == "Leyawiin"
+    s.cur.update(cell_id="2")  # in the streets of Leyawiin, where the map works too
+    assert not preparation.by_map(s, guild)
+    s.map_stops = ["Chorrol North Gate"]
+    assert preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
 
 
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):
