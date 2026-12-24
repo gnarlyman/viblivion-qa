@@ -3210,6 +3210,9 @@ class PlaySession:
         known = PlaySession._note_destroyed(self)
         if not ref or ref not in known:
             return None
+        if "altar" not in known[ref].casefold():  # the game marks a plant that has been picked, too
+            return {"outcome": "refused", "steps": 0, "frames": 0,
+                    "hint": f"{known[ref]} is used up: the game offers nothing there any more."}
         return {
             "outcome": "refused", "steps": 0, "frames": 0,
             "hint": f"{known[ref]} is destroyed (desecrated): the game will not let anyone use it. "
@@ -3255,6 +3258,17 @@ class PlaySession:
             if row.get("destroyed"):
                 known[row["ref"]] = self.name_of(row["ref"], row["base"]) or "That object"
         return known
+
+    def _mark_destroyed(self, hits: list[dict[str, Any]]) -> bool:
+        """Mark what is destroyed among the hits. True when there is an altar with them or around her:
+        onward_try_003 read of ruined chapels in every cave in which it had picked a mushroom."""
+        known = PlaySession._note_destroyed(self)
+        seen = {r["ref"] for r in P.nearby_raw(self.cur or {}) if r.get("destroyed")}
+        for hit in hits:
+            if (ref := str(hit.get("ref") or "").upper().replace("0X", "")) in known:
+                hit["destroyed"] = True
+                seen.add(ref)
+        return any("altar" in known[ref].casefold() for ref in seen)
 
     def _inert_activation(self, action: dict[str, Any]) -> dict | None:
         """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
@@ -4773,12 +4787,7 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
-                destroyed = PlaySession._note_destroyed(self)
-                marked = any(r.get("destroyed") for r in P.nearby_raw(self.cur or {}))  # in that chapel
-                for hit in self.survey:
-                    if str(hit.get("ref") or "").upper().replace("0X", "") in destroyed:
-                        hit["destroyed"] = marked = True
-                if marked:
+                if PlaySession._mark_destroyed(self, self.survey):
                     result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
                 if note := PlaySession._cure_spell_note(self, action["query"], self.survey):
                     result["cure_note"] = note

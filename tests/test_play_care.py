@@ -1335,6 +1335,21 @@ def test_destroyed_altars_are_remembered_and_marked_in_a_later_survey():
     assert refused["outcome"] == "refused" and "potion merchant" in refused["hint"]
 
 
+@pytest.mark.parametrize("name,told", [("Altar of Dibella", True), ("Cairn Bolete", False)])
+def test_a_picked_mushroom_is_no_desecrated_chapel(name, told):
+    # onward_try_003: the game marks picked plants as destroyed too, and every survey told of ruined altars.
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0003FCD0", "base": "0x0006251B", "ft": 31, "pos": [100.0, 0.0, 0.0], "destroyed": 1}]},
+        name_of=lambda ref, base: name)
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0003FCD0"})
+    assert refused["outcome"] == "refused" and ("another town" in refused["hint"]) is told
+    s.cur["nearby"], hit = [], {"ref": "0003FCD0", "name": name}
+    assert play.PlaySession._mark_destroyed(s, [hit]) is told and hit["destroyed"]
+    assert not play.PlaySession._mark_destroyed(s, [])
+
+
 def test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel():
     # AI-310: Haiku v17cl (`20261219_122104_1210` t478) found Cure Disease sellers; the spell needs 75.
     from vibqa.play import session as play
