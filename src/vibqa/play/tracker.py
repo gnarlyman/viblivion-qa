@@ -18,7 +18,7 @@ RESTED = 60  # decisions such a goal is set aside for
 ALCHEMY = 25  # the rank at which common plants show Restore Health
 HEAL_RANK = 25  # Restoration that Heal Major Wounds needs
 BUY = 5  # hammers bought at a time
-HAMMER_PRICE, KEEP_GOLD = 18, 20
+HAMMER_PRICE, KEEP_GOLD = readiness.HAMMER_PRICE, 20
 SMITH_VISIT = 60  # gold that makes going to the smith worth it
 NONE = "none"
 IDS = ("level_up", "guilds", "practice_weapon", "finish_level",
@@ -213,7 +213,8 @@ def shield_shop(session: Any, missing: Any, gold: float | None) -> tuple[str, st
     bodies had none."""
     from vibqa.play import chores, loot, market
 
-    if (set(missing or ()) != {"shield"} or (gold or 0) * market.SHARE < SHIELD_PRICE
+    if (set(missing or ()) != {"shield"}
+            or market.afford(session, gold or 0) < market._prices(session).get("shield", SHIELD_PRICE)
             or any("shield" in n.casefold() for n in chores.better_carried(session))):  # bought, not on yet
         return None
     seen, now = market._looked(session), loot._hours(session)
@@ -445,12 +446,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         add(gid, name, have, target, how + when, done=have >= target,
             later=held)
 
-    if heap := market.pile(session):
-        add("sell", "Sell what you will never use", None, None,
-            f"Worth about {heap['base_value']} gold, weighs {heap['weight']}: {', '.join(heap['things'])}. "
-            f"Survey \"{heap['buyer']}\", open Barter, then use sell."
-            + (f" Do not go back to {', '.join(heap['refused_by'])}: refused already."
-               if heap.get("refused_by") else ""))
+    if market.pile(session):
+        add("sell", "Sell what you will never use", None, None, market.advice(session))
     # nat_01_v went through its pack at the sack for twelve decisions. All of the load was steel it wore.
     spare = market.spare(session)
     last = preparation.only_weight(rep)
@@ -463,13 +460,22 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             later=f"You prayed today. The altar blesses again after midnight, in {rest} hours. Go on with "
                   "something else until then, or use wait_hour with until 1 if nothing else is left."
             if rest else None)
-    add("weight", "Spare carry weight", needs["weight"]["have"], readiness.SPARE_WEIGHT,
-        f"The last thing before Kvatch. {_storage(stash)} and use stash with direction deposit and no item. "
-        "That stores ingredients and alchemy tools until there is room." if last else
-        "Store or sell: " + ", ".join(f"{n} ({w:g})" for w, n in spare[:6]) + ".",
+    packing = preparation.packs(session, obs, rep)
+    store = market.to_pack(session) or sum(w for w, *_ in market.to_store(session)) >= market.WORTH_STORING
+    heaviest = ", ".join(f"{n} ({w:g})" for w, n in spare[:6])
+    if store:
+        lighten = (f"{_storage(stash)} and use stash with direction deposit and no item. That stores "
+                   + ("ingredients and alchemy tools until there is room." if packing else
+                      f"the gear you do not need: {heaviest}."))
+    else:
+        lighten = market.advice(session) or (
+            f"Store or sell: {heaviest}." if spare else
+            "Nothing spare is left. Each point of Strength carries five more.")
+    add("weight", "Spare carry weight", needs["weight"]["have"], readiness.spare_weight(session),
+        ("The last thing before Kvatch. " if packing else "") + lighten,
         done=needs["weight"]["met"],
         later="Cure yourself first. After this Kvatch begins." if last and sick else
-        None if last or sum(w for w, _ in spare) >= market.WORTH_STORING else
+        None if store or packing or sum(w for w, _ in spare) >= market.WORTH_STORING else
         "Nothing spare to store: the load is worn gear and tools. Each point of Strength carries five more.")
     tall = readiness.health_needed(session)
     add("health", "Health", needs["health"]["have"], tall, "It grows with Endurance each level.",

@@ -750,15 +750,22 @@ def only_weight(rep: dict[str, Any]) -> bool:
     return {k for k, r in rep["needs"].items() if not r["met"]} == {"weight"}
 
 
+def packs(session: Any, obs: dict[str, Any], rep: dict[str, Any]) -> bool:
+    """Whether brewing is over and its tools go to the storage: for Kvatch, never in a life after it."""
+    session._packing = (only_weight(rep) and readiness.spare_weight(session) == readiness.SPARE_WEIGHT
+                        and not diseases(session, obs))
+    return session._packing
+
+
 def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> dict[str, Any]:
     """The compact readiness card for the model."""
     rep = readiness.report(session, obs)
     saved = leveling.current(session)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
-    session._packing = only_weight(rep) and not diseases(session, obs)
     # With the gate closed the same measures say whether a hard fight is wise.
     later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    packs(session, obs, rep)
     card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
                             "score": rep["score"]}
     if order:

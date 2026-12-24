@@ -171,7 +171,8 @@ def _p(start, hours, sells=False, *, day=-1, certain=True, locks=None):
     ([_p(20, 4, day=7), _p(20, 4, day=8), _p(8, 16, True)], [(8, 12)]),
     ([_p(22, 4, day=7), _p(22, 4, day=8), _p(20, 6, True)], [(20, 2)]),  # nights run into the next day
     ([_p(8, 12, certain=False), _p(8, 12, True)], [(8, 12)]),  # a quest may keep them. It need not
-    ([_p(8, 12, True, locks=False)], []),  # a guild member sells at any hour
+    ([_p(18, 2), _p(14, 4, True, locks=False), _p(12, 2), _p(8, 12, True, locks=False)],
+     [(8, 4), (14, 4)]),  # Sabine Laul visits the other smith from six to eight
     ([_p(8, 12)], []),
 ])
 def test_a_shopkeeper_sells_when_no_earlier_plan_takes_them_away(plans, hours):
@@ -209,6 +210,10 @@ def test_a_search_for_a_shop_at_night_says_when_it_opens(tmp_path):
         s.cur["game_hour"] = 12.0
         assert not any("sells_again" in r for r in vision.survey(s, "weapon merchant"))
         assert atlas.shop_opens("0000001E", 12.0) is None and atlas.shop_opens("0000001E", None) is None
+        # The friar may sell at any hour, so nothing is said before he has shown that he does not.
+        friar = "0000005A"
+        assert atlas.sells_again(friar, 22.4) is None and atlas.serves_again(friar, 22.4) == 8
+        assert atlas.serves_again(friar, 12.0) is None and atlas.serves_again("00000000", 22.4) is None
 
 
 def test_a_search_for_a_bed_says_whose_it_is(tmp_path):

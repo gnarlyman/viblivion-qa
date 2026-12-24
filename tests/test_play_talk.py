@@ -224,6 +224,22 @@ def test_asking_a_merchant_does_the_business_too(monkeypatch):
     assert "bought" not in talk.ask(s, REF) and visits == [1]
 
 
+def test_someone_with_goods_who_offers_none_says_when_to_come_back(monkeypatch):
+    # shara_after_018 crossed the guild with 38 weight to sell, and went back to the storage.
+    s = _session(monkeypatch, {"Rumors": ("Nothing.", None, "list")}, mode=1)
+    s.goal, s.cur["game_hour"] = {}, 19.7
+    again = {"at": 8}
+    s.world = SimpleNamespace(providers={REF: {"offers": ["Armor merchant"]}},
+                              serves_again=lambda ref, hour: again["at"])
+    out = talk.ask(s, REF)
+    assert "offered none now" in out["no_business_now"] and "from 08:00" in out["no_business_now"]
+    assert "until 9" in out["no_business_now"]
+    again["at"] = None
+    assert talk._off_duty(s, REF, ["Rumors", "Goodbye"]).endswith("offered none now.")
+    assert talk._off_duty(s, REF, ["Rumors", "Barter"]) is None  # open for business
+    assert talk._off_duty(s, "000000D9", ["Rumors", "Goodbye"]) is None  # sells nothing at all
+
+
 @pytest.mark.parametrize("query,tried", [
     ("path to Cloud Top", ["path to Cloud Top", "Cloud Top"]),
     ("path to the Great Hall", ["path to the Great Hall", "the Great Hall", "Great Hall", "Hall"]),

@@ -15,6 +15,7 @@ from typing import Any
 from vibqa.play import loot, opportunities, quest_log, skills, whereabouts
 
 MOST = 10  # topics per action
+SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
 AGAIN = 1.0  # game hours after which someone may have more to say about work
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
 # What is done with a service, not asked about.
@@ -123,6 +124,19 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
 
+def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
+    """Someone with things to sell who offered nothing. shara_after_018 came to Sabine Laul with 38 weight of
+    gear at a quarter to eight in the evening, and went away without a word on why."""
+    world = getattr(session, "world", None)
+    offers = ((getattr(world, "providers", None) or {}).get(ref) or {}).get("offers")
+    if not offers or not labels or any(label in SERVICES for label in labels):
+        return None
+    again = world.serves_again(ref, session.cur.get("game_hour"))
+    return ("They do business, but offered none now."
+            + (f" By their schedule they do again from {again:02d}:00. Come back then, or use wait_hour with "
+               f"until {(again + 1) % 24}." if again is not None else ""))
+
+
 def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
@@ -187,6 +201,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
             break
     trade: dict[str, Any] = {}
+    labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
         trade = _business(session, menu)
         run.steps += trade.pop("steps", 0)
@@ -199,11 +214,12 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             run.pick(bye["i"])
             _settle(run)
     news = sorted(_pending(session) - before)
-    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in (
-        "Barter", "Repair", "Training", "Spells", "Buy spells")]
+    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in SERVICES]
+    shut = _off_duty(session, ref, labels)
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"services": offers} if offers else {}), **trade,
+               **({"no_business_now": shut} if shut else {}),
                **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
                    "stay in the log until you are ready. Answer with menu_select, then ask again."}
                   if outcome == "choice" else {}))

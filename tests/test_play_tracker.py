@@ -127,6 +127,8 @@ def test_pending_spar_updates_the_tracker_without_changing_the_save(monkeypatch)
 
 def test_the_last_step_names_the_storage_that_is_used(monkeypatch):
     monkeypatch.setattr("vibqa.play.preparation.only_weight", lambda rep: True)
+    herbs = {"Flax Seeds": ("0002F2F2", 90)}
+    monkeypatch.setattr("vibqa.play.market.to_pack", lambda session: herbs)
     s = _session(monkeypatch)
 
     def how(boxes):
@@ -137,6 +139,22 @@ def test_the_last_step_names_the_storage_that_is_used(monkeypatch):
     box = dict(state="trusted", permitted=True, place="Crumbling Mine", items={"0003365D": {}})
     assert "Go to your storage 000000CA (Crumbling Mine), aim at it" in how({"000000CA": box})
     assert "a sack or barrel" in how({"000000CA": dict(box, state="lost")})
+    # shara_after_018 was sent back to the sack three times after everything was in it.
+    herbs.clear()
+    monkeypatch.setattr("vibqa.play.market.advice", lambda session: "To sell: 2 Chainmail Cuirass.")
+    assert how({"000000CA": box}) == "The last thing before Kvatch. To sell: 2 Chainmail Cuirass."
+
+
+def test_in_her_own_life_the_tools_stay_in_the_pack(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation
+
+    monkeypatch.setattr(preparation, "only_weight", lambda rep: True)
+    monkeypatch.setattr(preparation, "diseases", lambda session, obs: [])
+    for goal, packs, room in (("prepare_kvatch", True, 100), ("own_life", False, 50)):
+        s = SimpleNamespace(opt=SimpleNamespace(goal=goal))
+        assert preparation.packs(s, {}, {}) is packs and readiness.spare_weight(s) == room
 
 
 def _gear():
@@ -446,6 +464,8 @@ def test_the_shield_errand_knows_when_shops_are_shut(hour, said):
     s = SimpleNamespace(cur={"game_hour": hour}, _stash={}, saved_stats=None)
     how = tracker._shield_shop(s, {"shield": "Iron Shield"}, 846)
     assert "Agnete" in how and said in how
+    market._prices(s)["shield"] = 900  # what a shop really asked counts, not the guess
+    assert not tracker._shield_shop(s, {"shield": "Iron Shield"}, 846)
     assert not tracker._shield_shop(s, {"shield": "Iron Shield", "head": "empty"}, 846)
 
 

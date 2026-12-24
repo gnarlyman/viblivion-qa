@@ -27,7 +27,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 21
+_VERSION = 22
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -136,6 +136,13 @@ def _services(aidt: bytes) -> list[str]:
 
 def offers_service(offers: list[str], term: str) -> bool:
     return any(o.casefold() == term or (term == "trainer" and o.startswith("Trainer ")) for o in offers)
+
+
+def _next_start(windows: list, hour: float) -> int | None:
+    """The hour at which the next of these (start, hours) begins. None while one of them runs."""
+    if any((hour - s) % 24 < d for s, d in windows):
+        return None
+    return min(windows, key=lambda w: (w[0] - hour) % 24)[0]
 
 
 def service_info(provider: dict, term: str) -> dict:
@@ -835,9 +842,20 @@ class World:
         if not (windows := provider.get("hours")):  # Varnado sells in the shop that Maro Rufus locks up
             place = next((r.cell for r in self._providers if fmt_id(r.ref) == ref), None)
             return place and self.shop_opens(fmt_id(place), hour)
-        if any((hour - s) % 24 < d for s, d in windows):
-            return None
-        return min(windows, key=lambda w: (w[0] - hour) % 24)[0]
+        return _next_start(windows, hour)
+
+    def serves_again(self, ref: str, hour: Any) -> int | None:
+        """The same for somebody who has just shown that they serve nobody now. Then the plan of those who do
+        not lock up is worth something too: shara_after_018 met Sabine Laul on her evening visit."""
+        provider = self.providers.get(ref) or {}
+        windows = provider.get("hours") or provider.get("maybe_hours")
+        return _next_start(windows, hour) if windows and type(hour) in (int, float) else None
+
+    def also_buy(self, kind: str) -> set[str]:
+        """What nine in ten merchants of this kind buy as well. Every smith takes armor and weapons."""
+        shops = [set(p["offers"]) for p in self.providers.values() if offers_service(p["offers"], kind)]
+        return {o.casefold() for o in set().union(*shops) if "merchant" in o
+                and sum(o in shop for shop in shops) >= 0.9 * len(shops)}
 
     def shop_opens(self, cell_id: str, hour: Any) -> int | None:
         """When somebody sells again in this shop. None when somebody may sell there now."""
@@ -1303,12 +1321,12 @@ def _plan(subs: dict[bytes, bytes]) -> _Plan | None:
 
 
 def _selling_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
-    """Hours in which a shopkeeper may serve customers on some day, as (start, hours). The first package that
+    """Hours in which somebody may serve customers on some day, as (start, hours). The first package that
     applies is the one they follow, so a shop that is "always open" shuts while they sleep and eat.
 
-    Only for those who lock up when they stop selling. In 32 recorded talks outside these hours 31 had nothing
-    for sale. Guild members teach and sell at any hour: there the same rule was wrong 113 times."""
-    if not any(plan.sells and plan.locks for plan in plans):
+    Reliable only for those who lock up when they stop selling: in 38 recorded talks outside these hours 37
+    had nothing for sale. Others, most of them in guilds, still had something in 72 of 150."""
+    if not any(plan.sells for plan in plans):
         return []
 
     def may(day: int, hour: int) -> bool:
@@ -1486,8 +1504,10 @@ def _index(
         other = placements.get(link) if link is not None else None
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
-            hours = _selling_hours([plans[pid] for pid in routines.get(placed.base, ()) if pid in plans])
-            providers[fmt_id(ref)] = {**services[placed.base], **({"hours": hours} if hours else {})}
+            day = [plans[pid] for pid in routines.get(placed.base, ()) if pid in plans]
+            hours, locks = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
+            providers[fmt_id(ref)] = {**services[placed.base],
+                                      **({"hours" if locks else "maybe_hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(

@@ -552,7 +552,11 @@ def test_one_action_stores_all_spare_gear(s, monkeypatch):
     part = {**inv_button(), "menu_tiles_ok": False}
     simulate(player, monkeypatch, [("stash_open", part), ("loot_close", game())])
     again = player._skill_for(reply["action"])()
-    assert again["outcome"] == "refused" and "merchant" in again["hint"]
+    assert again["outcome"] == "nothing_to_store" and "merchant" in again["hint"]
+    monkeypatch.setattr("vibqa.play.market.advice", lambda session: "To sell: 2 Chainmail Cuirass.")
+    simulate(player, monkeypatch, [("stash_open", part), ("loot_close", game())])
+    assert "Nothing that belongs here is left in your pack. To sell: 2 Chainmail" in (
+        player._skill_for(reply["action"])()["hint"])
 
 
 def test_stash_refuses_before_opening_without_preparation_observation(s, monkeypatch):
@@ -817,6 +821,7 @@ def test_the_last_step_packs_ingredients_until_there_is_room(s, monkeypatch):
 
     inside = loaded(inv_button(), 176.0)
     inside["menu_tiles_ok"] = False
+    inside["possessions"]["items"] = menu("inventory", "Apple", [(PROBE, 90)])["possessions"]["items"]
     s.cur = loaded(menu("inventory", "Apple", [(PROBE, 90)], count=90), 176.0)
     assert market.to_pack(s) == {}  # not before everything else is ready
     s._packing = True
@@ -836,4 +841,4 @@ def test_the_last_step_packs_ingredients_until_there_is_room(s, monkeypatch):
     assert entry(s)["items"][PROBE]["count"] >= 90
     s._packing = False
     simulate(s, monkeypatch, [("stash_open", inv_button()), ("loot_close", game())])
-    assert stash.transfer(s, action)["outcome"] == "refused"
+    assert stash.transfer(s, action)["outcome"] == "refused"  # what was put in is gone

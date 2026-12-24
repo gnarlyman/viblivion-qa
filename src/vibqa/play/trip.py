@@ -319,6 +319,10 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
     return True
 
 
+# What ends a leg without saying anything about the way itself.
+CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN)
+
+
 def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """A walk the player asked for. Only these stop for what lies beside the way, not the walks of a fight, a
     flight or a search."""

@@ -46,7 +46,10 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     ground = getattr(session, "gather_ground", None)
     if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
         ground = res.get("next_ground")
-    if not ground or res["outcome"] != "no_plants":
+    # life_01 and onward_try called it seven times on slopes where every plant was out of reach.
+    if beyond := _beyond_reach(res):
+        ground = ground or res.get("next_ground") or _next_ground(session, only)
+    if not ground or res["outcome"] != "no_plants" and not beyond:
         return res
     if went := _by_map(session, ground):
         res["steps"] += went.get("steps", 0)
@@ -82,7 +85,8 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     res["walked_to_ground"] = {
         "near": ground.get("near"), "outcome": walk.get("outcome"), "left": round(left),
     }
-    if left > start - GROUND_PROGRESS:
+    # life_01 was spoken to on the way to Dasek Moor, and the ground was written off as out of reach.
+    if left > start - GROUND_PROGRESS and walk.get("outcome") not in trip.CAME_UP:
         session.gather_ground = None
         session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
         res["outcome"] = "ground_unreachable"
@@ -106,6 +110,12 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     again["steps"] += res["steps"]
     again["frames"] += res["frames"]
     return again
+
+
+def _beyond_reach(res: dict[str, Any]) -> bool:
+    """Whether this sweep tried plants and got to none of them."""
+    return bool(res.get("visited")) and res["outcome"] in ("done", "none_left") and not any(
+        row["walk"] in ("arrived", "at_target") for row in res["visited"])
 
 
 def _outside(session: Any, ground: dict) -> bool:

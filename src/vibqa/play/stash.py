@@ -668,8 +668,8 @@ def _pack(run, ref):
 
     session, stored, tried = run.s, {}, set()
     packing = market.packing(session)
-    want = market.to_pack(session) if packing else {
-        session.name_of(None, fid) or name: (fid, count) for _, name, fid, count in market.to_store(session)}
+    want = {session.name_of(None, fid) or name: (fid, count)
+            for _, name, fid, count in market.to_store(session)} | market.to_pack(session)
     for _ in range(60):
         source = session.cur.get("possessions") or {}
         if not want.keys() - tried or packing and (
@@ -712,9 +712,12 @@ def _transfer_open(run, ref, action):
     if direction == "deposit" and "item" not in action:
         from vibqa.play import market
 
-        if not market.packing(session) and not market.to_store(session):
-            return dict(outcome="refused", hint="You carry no gear to store. What you never use is for a "
-                        "merchant.")
+        listed = (session.cur.get("possessions") or {}).get("items_complete") is True
+        if not market.to_store(session) and not (
+                market.to_pack(session) or market.packing(session) and not listed):
+            # "unconfirmed" sent shara_after_018 back to the sack twice, from Anvil too.
+            return dict(outcome="nothing_to_store", hint="Nothing that belongs here is left in your pack. "
+                        + (market.advice(session) or "What you never use is for a merchant."))
         menu = _menu(session, session.cur)
         button = next(
             (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None

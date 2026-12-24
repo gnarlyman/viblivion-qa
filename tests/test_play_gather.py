@@ -77,6 +77,38 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
     assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
     assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]
 
+def test_a_ground_is_kept_when_somebody_speaks_to_her_on_the_way(monkeypatch):
+    # life_01_017 was stopped by a refugee, and Dasek Moor was written off as out of reach.
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={}, ingredients={}))
+    ground = {"near": "Near Dasek Moor", "pos": [3485, 0, 0], "dist": 3485, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
+    monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "menu_opened"})
+    out = gather.gather(s)
+    assert out["outcome"] == "walking_to_ground" and "menu_opened" in out["hint"]
+    assert s.gather_ground is ground and "swept_grounds" not in vars(s)
+
+
+def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
+    # life_01_017 and onward_try_013: seven sweeps on two slopes, every walk stuck.
+    plant = {"ref": "00000C01", "base": "0000F001", "ft": FLOR, "pos": [500.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [plant],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Bergamot")},
+                                              ingredients={}))
+    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "frames": 9999})
+
+    def travel(session, pos, door=None):
+        session.cur = {**session.cur, "pos": [9000.0, 0.0, 0.0], "nearby": []}
+        return {"outcome": "arrived"}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    assert gather.gather(s)["walked_to_ground"]["outcome"] == "arrived"
+
+
 def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
     """Haiku v17bc called gather eight times from inside Skingrad for a ground 106,646 units away."""
     s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],

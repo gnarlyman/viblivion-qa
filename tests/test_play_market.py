@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, loot, market, preparation, skills
+from vibqa.play import apparel, loot, market, preparation, skills, world
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000001": "Iron Arrow", "00000002": "Fur Boots",
          "00000003": "Steel Boots", "00000004": "Iron Mace", "00000005": "Club", "00000006": "Shirt",
@@ -95,6 +95,32 @@ def test_the_pile_names_who_buys_it_and_who_would_not(monkeypatch):
     assert heap["buyer"] == "weapon merchant" and "refused_by" not in heap
     market.refusals(s)["Seed-Neeus"] = ["Iron Arrow"]
     assert market.pile(s)["refused_by"] == ["Seed-Neeus"]
+
+
+def test_one_smith_takes_armor_and_weapons(monkeypatch):
+    # shara_after_018 carried 25 weight of chainmail and 14 of steel. As two piles neither was worth a trip.
+    s = _session(monkeypatch)
+    row = {"why": "", "count": 1}
+    monkeypatch.setattr(market, "unused", lambda session: {
+        "Chainmail Cuirass": dict(row, buyer="armor merchant", value=20, weight=18.0),
+        "Steel Longsword": dict(row, buyer="weapon merchant", value=10, weight=14.0),
+        "Shirt": dict(row, buyer="clothing merchant", value=1, weight=1.0)})
+    assert market.pile(s) is None and market.advice(s) == ""
+    smith = {"offers": ["Weapon merchant", "Armor merchant", "Repair service"]}
+    s.world = world.World({}, {}, [], {}, {"00000001": smith, "00000002": {"offers": ["Clothing merchant"]}})
+    heap = market.pile(s)
+    assert heap["things"] == ["1 Chainmail Cuirass", "1 Steel Longsword"] and heap["weight"] == 32
+    assert market.advice(s).startswith("To sell: 1 Chainmail Cuirass, 1 Steel Longsword. Worth about 30 gold")
+
+
+def test_a_missing_piece_is_bought_with_what_the_rest_of_the_list_leaves(monkeypatch):
+    # life_01 stood before a steel shield at 174 gold with 404, and was sent on to the next smith.
+    needs = {"hammers": {"have": 5}, "heal_spell": {"met": True}, "shield_spell": {"met": True}}
+    monkeypatch.setattr(market.readiness, "report", lambda session, obs: {"needs": needs})
+    s = SimpleNamespace(cur={})
+    assert market.afford(s, 404) == 404 - market.PURSE - 5 * market.readiness.HAMMER_PRICE
+    needs["heal_spell"]["met"] = False  # the spell comes first
+    assert market.afford(s, 404) == market.SHARE * 404
 
 
 def test_sell_needs_an_open_shop(monkeypatch):

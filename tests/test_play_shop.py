@@ -92,7 +92,7 @@ def test_the_whole_stock_is_searched_and_the_shield_on_the_last_page_bought(monk
     _shop(monkeypatch, s, [["Fur Shield", "Iron Shield"], ["Rasheda's Special"], ["Steel Shield"]])
     out = market.buy(s)
     assert [r["item"] for r in out["better_than_yours"]] == ["Steel Shield"] and out["repair_hammers"]
-    assert out["armor_for_sale"] == 3
+    assert out["armor_for_sale"] == 3 and market._prices(s) == {"shield": 95}
     out = market.buy(s, "steel shield")
     assert out["outcome"] == "bought" and out["your_gold"] == 293 and out["put_on"] == ["Steel Shield"]
     s.cur["mode"] = 2

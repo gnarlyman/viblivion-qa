@@ -21,6 +21,8 @@ POTIONS = 20
 POTION_HEALTH = 600
 HAMMERS = 10
 SPARE_WEIGHT = 100  # a Caitiff's Drain Strength takes 100 carry capacity for 10 s (AI-363 Part J)
+HAMMER_PRICE = 18  # about, in gold
+LIFE_WEIGHT = 50  # room for a find or two, once the siege is over
 CONDITION = 85  # percent of a piece's full health
 # The least base armor rating a slot's piece needs: steel's. Iron falls short, dwarven and better pass.
 ARMOR = {"torso": 11.25, "legs": 6.75, "feet": 4.5, "hands": 4.5, "head": 4.5, "shield": 13.5}
@@ -134,6 +136,13 @@ def _row(have: Any, target: Any, *, met: bool | None = None, share: float | None
     return {"have": have, "target": target, "met": bool(met), "share": share, **extra}
 
 
+def spare_weight(session: Any) -> int:
+    """How much she should still be able to carry. In her own life the tools stay in the pack: shara_after_018
+    crossed the province twice to put away what the next brew needs."""
+    own_life = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    return LIFE_WEIGHT if own_life else SPARE_WEIGHT
+
+
 def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     """Every requirement with what the game shows for it. `ready` needs all of them."""
     source = obs.get("possessions") or {}
@@ -166,7 +175,7 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
         HAMMERS)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
     spare = int(cap - weight) if all(isinstance(v, (int, float)) for v in (weight, cap)) else None
-    out["weight"] = _row(spare, SPARE_WEIGHT)
+    out["weight"] = _row(spare, spare_weight(session))
     spells = _spells(session, obs)
     out["heal_spell"] = _row(spells[0] if spells else None, HEAL_PER_CAST)
     out["shield_spell"] = _row(spells[1] if spells else None, True, met=bool(spells and spells[1]), share=0.0)
