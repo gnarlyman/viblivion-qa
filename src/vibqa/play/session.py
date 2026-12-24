@@ -2132,6 +2132,7 @@ class PlaySession:
             self.stand_still()
         self._honour_control()
         self._check_wall()
+        tf.pace = self.pace
         self.execute(
             {"type": "skill_step", "kind": kind}, actor="skill", phase=self._skill_phase, turnfile=tf,
             hold=not self._in_skill,
@@ -2139,6 +2140,7 @@ class PlaySession:
         self._status()
         return self.cur
 
+    pace = 1  # real time: how fast the game's clock runs during a skill's steps (protocol.hurried)
     _in_skill = False  # real time: a skill is at the controls, so the game need not wait for the next step
     _running = False  # the game went on after the last observation
     _last_shot = 0.0

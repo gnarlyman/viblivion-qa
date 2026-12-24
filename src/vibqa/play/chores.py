@@ -394,7 +394,8 @@ def count_down(session: Any, option: int) -> dict[str, Any]:
                 break
             if session.cur.get("mode") == 2 and loot._menu(session).get("kind") not in (None, "sleep_wait"):
                 break  # a message: an enemy came, or the player was arrested
-            run.step(None, "waiting", WAIT_S * protocol.SHIM_FPS)
+            with protocol.hurried(session):
+                run.step(None, "waiting", WAIT_S * protocol.SHIM_FPS)
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames,
             "game_hour": session.cur.get("game_hour")}
 
@@ -535,6 +536,11 @@ def restless(session: Any, obs: dict[str, Any]) -> bool:
 
 def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     """Cast the selected spell until `skill` has risen and `enough()` says so."""
+    with protocol.hurried(session):
+        return _cast_on(session, skill, enough)
+
+
+def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "gains": 0}
 
     def end(outcome: str, **extra: Any) -> dict[str, Any]:

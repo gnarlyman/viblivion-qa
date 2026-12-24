@@ -12,7 +12,9 @@ Everything here is pure (no I/O), so it is covered by unit tests without a game.
 
 from __future__ import annotations
 
+import contextlib
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -376,6 +378,7 @@ class TurnFile:
     keep_buttons: int = 0  # AI-352: script-button mask (1 left, 2 right) still held at the end stays held
     hold: bool = True  # stop the game at the end. False (real time): it runs on until the next turn
     shot: bool = True  # take a picture at the end. A hold always has one
+    pace: int = 1  # real time: how fast the game's clock runs until the next turn (`hurried`)
 
     def text(self) -> str:
         body = [
@@ -385,6 +388,8 @@ class TurnFile:
         ]
         if self.keep_buttons:
             body.append(f"keep_buttons {self.keep_buttons}")
+        if self.pace > 1:
+            body.append(f"pace {self.pace}")
         lines = self.lines
         if not self.hold:
             body.append("hold 0")
@@ -397,6 +402,22 @@ class TurnFile:
                 body.append("carry " + " ".join(f"0x{dik:02X}" for dik in carry))
                 lines = [line for line in lines if line not in ends]
         return "\n".join([*body, *lines, "end"]) + "\n"
+
+
+HURRY = 4  # times the real clock
+
+
+@contextlib.contextmanager
+def hurried(session: Any) -> Iterator[None]:
+    """The game runs four times as fast for the steps in here: for casting the same spell over and over and
+    for the hours of the Wait menu. Practice was 42 percent of three characters' time (AI-389). Not for
+    walking, fighting or talking: the code between two steps takes its time too, and there it would count."""
+    before = getattr(session, "pace", 1)
+    session.pace = HURRY
+    try:
+        yield
+    finally:
+        session.pace = before
 
 
 def ms_to_frames(ms: float) -> int:

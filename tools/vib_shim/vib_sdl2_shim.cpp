@@ -1516,11 +1516,37 @@ static int RhiCaughtUp() {   // 1 every frame is on screen, 0 not yet, -1 cannot
 static bool   g_flow = false;        // asked for
 static bool   g_flowClock = false;   // running
 static LONG64 g_flowSkew = 0;        // real clock minus game clock
+// `pace N` in an act file: until the next act the game clock runs N times as fast as the real one. For chores
+// nobody has to watch, such as casting the same spell a hundred times (AI-389). Only the main thread reads it.
+static LONG64 g_flowPace = 1;
+static LONG64 g_flowPaceReal = 0, g_flowPaceGame = 0;   // where this pace began, on either clock
+static const long kFlowPaceMax = 8;
 
 static LONGLONG FlowQpc() {
     LARGE_INTEGER n;
     g_realQPC(&n);
+    if (g_flowPace != 1)
+        return g_flowPaceGame + (n.QuadPart - g_flowPaceReal) * g_flowPace;
     return n.QuadPart - g_flowSkew;
+}
+
+// The game clock goes on from where it stands, without a jump.
+static void FlowSetPace(LONG64 pace) {
+    if (!g_flowClock || pace == g_flowPace)
+        return;
+    LARGE_INTEGER n;
+    g_realQPC(&n);
+    const LONG64 game = g_flowPace != 1 ? g_flowPaceGame + (n.QuadPart - g_flowPaceReal) * g_flowPace
+                                        : n.QuadPart - g_flowSkew;
+    g_flowPaceReal = n.QuadPart;
+    g_flowPaceGame = game;
+    g_flowSkew = n.QuadPart - game;
+    g_flowPace = pace;
+}
+
+// The game's own frame limiter sleeps for what is left of a frame on its clock.
+static DWORD FlowSleepMs(DWORD ms) {
+    return g_flowClock && g_flowPace != 1 && ms != INFINITE && IsMainThread() ? (DWORD)(ms / g_flowPace) : ms;
 }
 
 static bool TurnSyncDue();   // this frame's image or hold needs every earlier frame shown and the workers idle
@@ -4168,6 +4194,7 @@ static int g_turnKeepBtns = 0;
 // Real time. What the act file asks for at the turn's end, and what is still down from the turn before.
 static bool   g_turnHoldNext = true;      // `hold 0`: run on
 static bool   g_turnShotNext = true;      // `shot 0`: no picture
+static LONG64 g_turnPaceNext = 1;         // `pace N`: how fast the game clock runs until the next act
 static int    g_turnCarryNext[8] = {};    // `carry <dik>...`: movement keys that stay down for the next turn
 static int    g_turnCarryNextN = 0;
 static int    g_turnCarry[8] = {};
@@ -5929,7 +5956,7 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     LONG64 turn = -1;
     long frames = -1;
     long sot = 0;
-    long keep = 0, hold = 1, shot = 1;
+    long keep = 0, hold = 1, shot = 1, pace = 1;
     int carry[8] = {}, carryN = 0;
     bool haveEnd = false;
     static char line[1024];
@@ -5957,6 +5984,8 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
             hold = strtol(q + 5, nullptr, 10);
         else if (strncmp(q, "shot ", 5) == 0)
             shot = strtol(q + 5, nullptr, 10);
+        else if (strncmp(q, "pace ", 5) == 0)
+            pace = strtol(q + 5, nullptr, 10);
         else if (strncmp(q, "carry ", 6) == 0) {
             for (char* c = line + (q - line) + 6; *c && carryN < 8;) {
                 char* e = nullptr;
@@ -5977,6 +6006,10 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     }
     if (frames < 1 || frames > kTurnMaxFrames) {
         _snprintf_s(why, whyN, _TRUNCATE, "frames %ld outside 1..%d", frames, kTurnMaxFrames);
+        return -1;
+    }
+    if (pace < 1 || pace > kFlowPaceMax) {
+        _snprintf_s(why, whyN, _TRUNCATE, "pace %ld outside 1..%ld", pace, kFlowPaceMax);
         return -1;
     }
     // Pass 2: input lines through the script parser, turn verbs only; roll back on any rejection.
@@ -6018,6 +6051,7 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     g_turnKeepBtns = (int)(keep & 0x1F);
     g_turnHoldNext = hold != 0 || !g_flow || (g_turnNewGame && !g_turnEnteredWorld);
     g_turnShotNext = shot != 0 || g_turnHoldNext;
+    g_turnPaceNext = pace;
     g_turnCarryNextN = g_turnHoldNext ? 0 : carryN;
     memcpy(g_turnCarryNext, carry, sizeof(carry));
     *outEvents = g_numEvents - saved;
@@ -6128,6 +6162,7 @@ static void TurnFlow(const TurnSample& t) {
         if (r == 1) {
             g_flowGapSum += g_turnGap;
             TurnStart(t, rel, frames, events, sot, now - s_t0);
+            FlowSetPace(g_turnPaceNext);
             return;
         }
         if (r < 0)
@@ -6140,6 +6175,7 @@ static void TurnFlow(const TurnSample& t) {
 }
 
 static void TurnHold(const TurnSample& t) {
+    FlowSetPace(1);   // before the hold is taken off the clock
     LARGE_INTEGER held;
     g_realQPC(&held);
     TurnWriteObs(t);
@@ -6181,6 +6217,7 @@ static void TurnHold(const TurnSample& t) {
                         g_flowClock = true;
                         ShimLog("TURN flow: real clock from f=%lld", (long long)g_frame);
                     }
+                    FlowSetPace(g_turnPaceNext);
                 }
                 return;
             }
@@ -6954,7 +6991,7 @@ static VOID WINAPI DrHkEnterCs(LPCRITICAL_SECTION cs) {
 static VOID WINAPI DrHkSleep(DWORD ms) {
     DrainWorker* w = DrainSelf();
     if (!w || ms == 0) {
-        g_realSleep(ms);
+        g_realSleep(FlowSleepMs(ms));
         return;
     }
     DrainEnter(w, 0, nullptr, FALSE);
@@ -6965,7 +7002,7 @@ static VOID WINAPI DrHkSleep(DWORD ms) {
 static DWORD WINAPI DrHkSleepEx(DWORD ms, BOOL alertable) {
     DrainWorker* w = DrainSelf();
     if (!w || ms == 0)
-        return g_realSleepEx(ms, alertable);
+        return g_realSleepEx(FlowSleepMs(ms), alertable);
     DrainEnter(w, 0, nullptr, FALSE);
     DWORD r = g_realSleepEx(ms, alertable);
     DrainLeave(w);

@@ -441,7 +441,8 @@ class _Recovery:
                 r["label"] for r in countdown["options"]
             ] != ["Cancel"]:
                 return "wait_unconfirmed"
-            self.step("countdown", 4 * P.SHIM_FPS)
+            with P.hurried(self.s):
+                self.step("countdown", 4 * P.SHIM_FPS)
         for _ in range(10):
             obs = self.s.cur
             if obs.get("mode") != 1 or obs.get("cell_id") != start["cell_id"]:
