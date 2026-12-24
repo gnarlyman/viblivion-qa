@@ -1,6 +1,6 @@
 # H-515: the order of a scenario's `plugins` list has no effect
 
-**Status:** fixed on branch `claude/nexus-mods`, not merged. Part of the [Nexus mods design](../../specs/nexus_mods_spec.md), step 1.
+**Status:** fixed in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53), open. Part of the [Nexus mods design](../../specs/nexus_mods_spec.md).
 
 The game orders plugins by file date, oldest first (`TESDataHandler.cpp:961` at `049b1832`). `Plugins.txt` and `sTestFile1..10` only switch them on. The sandbox kept each mod file's own date, so the list order in `scenarios/index.json` was ignored.
 

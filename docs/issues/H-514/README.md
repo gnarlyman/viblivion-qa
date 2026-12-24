@@ -1,6 +1,6 @@
 # H-514: Retail goldens do not notice changed mod files
 
-**Status:** fixed on branch `claude/nexus-mods`, not merged. Part of the [Nexus mods design](../../specs/nexus_mods_spec.md), step 1.
+**Status:** fixed in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53), open. Part of the [Nexus mods design](../../specs/nexus_mods_spec.md).
 
 A golden of a scenario with `mod_overlays` recorded the overlay's folder path, not its files. Replacing the mod in the same folder left the old golden "current", so viblivion with the new files was compared with Retail with the old ones. Stored viblivion runs were reused the same way by `compare-builds`.
 

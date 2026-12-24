@@ -1,6 +1,6 @@
 # Nexus mods for QA scenarios
 
-**Status:** built on 2026-12-24, on branch `claude/nexus-mods`: pins, the store, what runs record, download from Nexus, and the Settings card. Tested against a stand-in for Nexus only, not yet with a real account. Section 9 lists what is left.
+**Status:** built on 2026-12-24 in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53): pins, the store, what runs record, download from Nexus, and the Settings card. Tested against a stand-in for Nexus only, not yet with a real account. Section 9 lists what is left.
 
 A scenario names the mods it needs. The harness downloads each one once from Nexus Mods, checks it, keeps it in a folder chosen on the Settings page, and puts it in the sandbox of both engines. The game folder is never touched.
 
