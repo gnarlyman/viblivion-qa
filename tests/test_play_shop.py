@@ -148,6 +148,16 @@ def test_waiting_at_a_locked_shop_at_night_is_waiting_for_it_to_open(monkeypatch
     assert s._wait_or_mend().get("until") == waited
 
 
+@pytest.mark.parametrize("hour,career,waited", [(11.1, True, 12), (23.5, True, 0), (11.1, False, None)])
+def test_an_hour_asked_for_with_nothing_to_recover_passes_all_the_same(monkeypatch, hour, career, waited):
+    s = PlaySession.__new__(PlaySession)
+    s.goal, s.new_game, s.cur = "", career, {"game_hour": hour}
+    monkeypatch.setattr(skills, "locked_target", lambda obs: None)
+    monkeypatch.setattr(chores, "wait_until", lambda session, until: {"outcome": "waited", "until": until})
+    monkeypatch.setattr(care, "wait_hour", lambda session: {"outcome": "mp_full"})
+    assert s._wait_or_mend().get("until") == waited
+
+
 def _list_that_moves(monkeypatch, *pages):
     """Each click that fails shows the next page of (label, value) rows."""
     pages, asked = list(pages), []

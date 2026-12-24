@@ -1057,6 +1057,8 @@ class PlaySession:
                     self.blocked_gates.pop(target["ref"], None)
                 if note := PlaySession._lock_level_note(self, visible.get("target")):
                     visible["target"] = {**visible["target"], "lock_note": note}
+                if block and (note := vision.shop_shut(self, block)):
+                    visible["target"] = {**visible["target"], "lock_note": note}
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]
@@ -4498,6 +4500,9 @@ class PlaySession:
         if opens is not None and skills.locked_target(self.cur):
             return chores.wait_until(self, opens)  # a shop at night: until it opens
         out = care.wait_hour(self)
+        if out.get("outcome") == "mp_full" and getattr(self, "new_game", False):
+            # shara_after_013 stood at the tomb at 11:06 to see it at noon, and was told that no time passed.
+            return chores.wait_until(self, (int(self.cur.get("game_hour") or 0) + 1) % 24)
         if out.get("outcome") != "wait_blocked" or not preparation.active(getattr(self, "goal", None)):
             return out
         mended = chores.mend(self)
@@ -4834,6 +4839,8 @@ class PlaySession:
                     result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
                 if note := PlaySession._cure_spell_note(self, action["query"], self.survey):
                     result["cure_note"] = note
+                if note := vision.shut_note(self.survey):
+                    result["shops"] = note
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):

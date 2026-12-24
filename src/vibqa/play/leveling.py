@@ -159,6 +159,13 @@ def best_three(row: dict[str, int], base: dict[str, int]) -> list[str]:
         n, min(CAP - base[n], _attribute_bonus_mult(row.get(n, 0))), CAP - base[n]))[:3]
 
 
+def on_screen(rows: list[dict[str, Any]], base: dict[str, int]) -> list[str]:
+    """`best_three` from the bonuses the level-up screen itself shows."""
+    room = {r["attribute"]: CAP - base[r["attribute"]] for r in rows}
+    bonus = {r["attribute"]: min(r["bonus"], room[r["attribute"]]) for r in rows}
+    return sorted((n for n in room if room[n] > 0), key=lambda n: rank(n, bonus[n], room[n]))[:3]
+
+
 def rank(name: str, points: int, room: int) -> tuple[bool, bool, float]:
     """Order of choice: Endurance always, then full bonuses before poor ones, then the most useful."""
     return name != "Endurance", points < min(LEAST, room), -VALUE.get(name, 0.0) * points

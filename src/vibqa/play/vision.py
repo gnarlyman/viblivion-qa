@@ -929,9 +929,37 @@ def _rephrased(query: str) -> list[str]:
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
     place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
-    if hits := _survey(session, query):
-        return hits
-    return next((hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
+    hits = _survey(session, query) or next(
+        (hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
+    return [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
+            for hit in hits]
+
+
+def _sells_again(session: Any, ref: str) -> dict[str, str]:
+    """shara_after_013 went from one locked shop to the next at ten in the evening."""
+    ask = getattr(session.world, "sells_again", None)
+    hour = ask(ref, session.cur.get("game_hour")) if ask else None
+    return {} if hour is None else {"sells_again": f"{hour:02d}:00"}
+
+
+def shut_note(hits: list[dict[str, Any]]) -> str | None:
+    """What to do when nobody the search found sells now."""
+    if not hits or not all(hit.get("sells_again") for hit in hits):
+        return None
+    first = min(int(hit["sells_again"][:2]) for hit in hits)
+    return (f"By their schedules nobody here sells now, and shops are locked: see sells_again. Do something "
+            f"else first, sleep, or use wait_hour with until {first + 1}.")
+
+
+def shop_shut(session: Any, ref: str) -> str | None:
+    """A locked shop door out of hours, or None."""
+    world, hour = session.world, session.cur.get("game_hour")
+    if not hasattr(world, "shop_opens") or not (cell := world.door_destination(ref)):
+        return None
+    opens = world.shop_opens(cell, hour)
+    return None if opens is None else (
+        f"This shop is shut for the night. It opens at {opens:02d}:00: wait_hour with until {opens + 1} "
+        "waits for that in one action.")
 
 
 def _survey(session: Any, query: str) -> list[dict[str, Any]]:
@@ -995,6 +1023,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 hit = dict(result)
                 # Never expose an unloaded actor as a target.
                 ref = hit.pop("_provider_ref", None) or hit.get("ref")
+                if ref and not result.get("ref"):
+                    hit.update(_sells_again(session, ref))
                 if ref and (offered := last_service(session, ref, label)) is not None:
                     hit["last_dialogue"] = {"service": label, "shown": offered}
                 seen = getattr(getattr(session, "progress", None), "healing_seen", None)
@@ -1236,6 +1266,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "seen",
                 "hostile",
                 "possible_services",
+                "sells_again",
                 "last_dialogue",
                 "healing_seen",
                 "possible_spells",

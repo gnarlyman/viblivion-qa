@@ -6,7 +6,8 @@ doors, doors that stood open, and enemies.
 
 So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
 asked for. `travel` also takes a name, and looks it up itself. `fast_travel` leaves the building first. A
-notice with nothing to choose is acknowledged, and she is given its text.
+notice with nothing to choose is acknowledged, and she is given its text. The level-up screen is filled in by
+the plan she has followed for the whole level.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -18,8 +19,8 @@ import os
 import re
 from typing import Any
 
+from vibqa.play import leveling, skills, trip, vision, whereabouts
 from vibqa.play import protocol as P
-from vibqa.play import skills, trip, vision, whereabouts
 from vibqa.play.drivers import MODEL_DRIVERS
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
@@ -88,6 +89,9 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
+    if out := _level_up(session, seen):
+        session._onward_told.setdefault("went_on", []).append(out["why"])
+        return out
     plan = session._onward
     if not plan:
         return None
@@ -108,6 +112,29 @@ def _notice(seen: dict[str, Any]) -> str | None:
         return None
     text = menu["text"] if isinstance(menu["text"], str) else menu["text"][0]
     return text if str(rows[0].get("label")).strip().casefold() in OK else None
+
+
+def _level_up(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The next click on the level-up screen. Her plan settled it with the first gain of the level: in all
+    eight level-ups of the careers she chose what `leveling.rank` puts first, at four decisions each."""
+    menu, base = seen.get("menu") or {}, leveling.current(session).get("attributes") or {}
+    if menu.get("kind") != "level_up" or seen.get("stalled"):
+        return None
+    every = menu.get("options") or ()
+    rows = [r for r in every if r.get("attribute")]
+    if not rows or any("selected" not in r or r["attribute"] not in base for r in rows):
+        return None  # what is chosen, or what it adds to, was not read
+    best, chosen = leveling.on_screen(rows, base), [r["attribute"] for r in rows if r["selected"]]
+    if any(n not in best for n in chosen):
+        return None
+    if left := [n for n in best if n not in chosen]:
+        row = next(r for r in rows if r["attribute"] == left[0])
+        why = f"{left[0]} {row['label'] if row['label'].startswith('+') else '+1'} for this level"
+    elif row := next((r for r in every if r.get("label") == "Exit"), None):
+        why = f"the level is taken: {', '.join(best)}"
+    else:
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
 
 
 def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],

@@ -267,6 +267,47 @@ def test_a_notice_is_acknowledged_and_she_gets_its_text():
     assert onward.decide(s, {"mode": "menu", "menu": talk}, "") is None
 
 
+BASE = {"Strength": 50, "Intelligence": 45, "Willpower": 60, "Agility": 35, "Speed": 30, "Endurance": 70,
+        "Personality": 25, "Luck": 50}
+
+
+def level_screen(chosen=(), out=(), **bonus):
+    """The screen as life_01_012 saw it: the chosen ones already show their new value."""
+    rows = [{"label": f"+{b}" if b > 1 else str(v), "attribute": n, "bonus": b, "selected": n in chosen}
+            for n, v in BASE.items() if n not in out for b in [bonus.get(n, 1 if n == "Luck" else 2)]]
+    rows += [{"label": "Exit"}] * (len(chosen) == 3)
+    return {"mode": "menu", "menu": {"kind": "level_up", "text": ["Choose 3 Attributes to Increase"],
+                                     "options": [{"i": i, **r} for i, r in enumerate(rows)]}}
+
+
+def level_player(**more):
+    saved = {"attributes": BASE, "attribute_skill_counts": [{}], "skill_advance_count": 0, **more}
+    return player(saved_stats=saved)
+
+
+def test_the_level_up_screen_follows_her_plan():
+    s, chosen = level_player(), []
+    for want in ("Endurance", "Willpower", "Intelligence"):
+        view = level_screen(chosen, Intelligence=5, Willpower=5, Endurance=5)
+        option = onward.decide(s, view, "")[0]["action"]["option"]
+        assert view["menu"]["options"][option]["attribute"] == want
+        chosen.append(want)
+    view = level_screen(chosen, Intelligence=5, Willpower=5, Endurance=5)
+    assert view["menu"]["options"][onward.decide(s, view, "")[0]["action"]["option"]]["label"] == "Exit"
+    assert s._onward_told["went_on"] == [
+        "Endurance +5 for this level", "Willpower +5 for this level", "Intelligence +5 for this level",
+        "the level is taken: Endurance, Willpower, Intelligence"]
+
+
+@pytest.mark.parametrize("view, saved", [
+    (level_screen(["Luck"]), {}),  # someone chose otherwise
+    (level_screen(), {"attributes": {}}),  # nothing says what the bonus adds to
+    ({**level_screen(), "stalled": "Nothing changes"}, {}),
+])
+def test_a_level_up_that_is_not_plain_is_hers(view, saved):
+    assert onward.decide(level_player(**saved), view, "") is None
+
+
 def test_a_person_who_plays_takes_every_step_alone():
     s = player([smith(via=GATE)], obs=world(HALL, GATE))
     s.driver.name = "external"

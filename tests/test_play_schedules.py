@@ -3,6 +3,8 @@
 import struct
 from types import SimpleNamespace
 
+import pytest
+
 from tests.test_play_world import _cell, _full, _group, _placed, _rec, _sub
 from vibqa.play import vision, world
 
@@ -154,3 +156,67 @@ def test_a_schedule_in_another_town_says_travel_instead_of_wait():
     home = SimpleNamespace(world=atlas, cur={"game_hour": 18.8, "cell_id": here["Chorrol"]})
     near = vision.schedule_hint(home, "living Modryn")
     assert "elsewhere" not in near and "if_not_seen_now" in near
+
+
+def _p(start, hours, sells=False, *, day=-1, certain=True, locks=None):
+    return world._Plan(day, start, hours, certain, sells, sells if locks is None else locks)
+
+
+@pytest.mark.parametrize("plans, hours", [
+    ([_p(8, 12, True)], [(8, 12)]),
+    ([_p(0, 6), _p(6, 2), _p(-1, 0, True)], [(8, 16)]),  # "always open", but Phintias sleeps and eats first
+    ([_p(-1, 0, True), _p(0, 6)], [(0, 24)]),
+    ([_p(21, 0), _p(8, 12, True)], [(8, 12)]),  # Rasheda locks up at nine: done at once, not for 24 hours
+    ([_p(20, 4, day=9), _p(20, 4, day=10), _p(-1, 0, True)], [(0, 24)]),  # there at the weekend, maybe today
+    ([_p(20, 4, day=7), _p(20, 4, day=8), _p(8, 16, True)], [(8, 12)]),
+    ([_p(22, 4, day=7), _p(22, 4, day=8), _p(20, 6, True)], [(20, 2)]),  # nights run into the next day
+    ([_p(8, 12, certain=False), _p(8, 12, True)], [(8, 12)]),  # a quest may keep them. It need not
+    ([_p(8, 12, True, locks=False)], []),  # a guild member sells at any hour
+    ([_p(8, 12)], []),
+])
+def test_a_shopkeeper_sells_when_no_earlier_plan_takes_them_away(plans, hours):
+    assert world._selling_hours(plans) == hours
+
+
+def test_a_search_for_a_shop_at_night_says_when_it_opens(tmp_path):
+    def plan(ref, flags, start, hours):
+        return _rec(b"PACK", ref, _sub(b"PKDT", struct.pack("<IB3x", flags, 6))
+                    + _sub(b"PSDT", struct.pack("<bbBbi", -1, -1, 0, start, hours)))
+
+    def seller(ref, name, *plans):
+        return _rec(b"NPC_", ref, _full(name) + _sub(b"AIDT", struct.pack("<4xIbB2x", 1, 0, 0))
+                    + b"".join(_sub(b"PKID", struct.pack("<I", p)) for p in plans))
+
+    path = tmp_path / "Shop.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", seller(51, "Maro", 101), seller(52, "Varnado", 102), seller(53, "Friar", 102))
+        + _group(0, b"PACK", plan(101, 0x311, 8, 12), plan(102, 0x201, 8, 12))
+        + _group(0, b"CELL", _cell(30, "The Best Defense", _placed(88, 51, (1, 2, 3), kind=b"ACHR"),
+                                   _placed(89, 52, (9, 2, 3), kind=b"ACHR")),
+                 _cell(31, "Chapel", _placed(90, 53, (1, 2, 3), kind=b"ACHR")))
+    )
+    for _ in range(2):  # first build, then the cache
+        atlas = world.load(path, tmp_path)
+        s = SimpleNamespace(world=atlas, name_of=lambda *_: "", new_game=True, cur=dict(
+            cell_id="0000001E", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[], game_hour=22.4))
+        rows = {r["name"]: r for r in vision.compact(vision.survey(s, "weapon merchant"))}
+        # Varnado keeps no lock of his own. He sells in the shop that Maro locks up.
+        assert rows["Maro"]["sells_again"] == rows["Varnado"]["sells_again"] == "08:00"
+        assert "sells_again" not in rows["Friar"] and vision.shut_note(list(rows.values())) is None
+        assert "until 9" in vision.shut_note([rows["Maro"], rows["Varnado"]])
+        assert atlas.shop_opens("0000001E", 22.4) == 8 and atlas.shop_opens("0000001F", 22.4) is None
+        s.cur["game_hour"] = 12.0
+        assert not any("sells_again" in r for r in vision.survey(s, "weapon merchant"))
+        assert atlas.shop_opens("0000001E", 12.0) is None and atlas.shop_opens("0000001E", None) is None
+
+
+def test_a_locked_shop_door_says_when_it_opens():
+    atlas = SimpleNamespace(door_destination=lambda ref: "0000001E" if ref == "0002C3D3" else None,
+                            shop_opens=lambda cell, hour: 8 if hour > 20 else None)
+    s = SimpleNamespace(world=atlas, cur={"game_hour": 22.4})
+    note = vision.shop_shut(s, "0002C3D3")
+    assert "opens at 08:00" in note and "until 9" in note
+    assert vision.shop_shut(s, "0002C3D4") is None
+    s.cur["game_hour"] = 12.0
+    assert vision.shop_shut(s, "0002C3D3") is None

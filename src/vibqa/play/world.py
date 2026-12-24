@@ -27,7 +27,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 20
+_VERSION = 21
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -802,6 +802,25 @@ class World:
                     return local
         return [record for group in groups for records in group.values() for record in records]
 
+    def sells_again(self, ref: str, hour: Any) -> int | None:
+        """The hour at which their schedule next has them serve customers. None when that may be now, or when
+        nothing is known. Neither conditions nor the weekday are, so what may be open counts as open."""
+        if type(hour) not in (int, float) or not (provider := self.providers.get(ref)):
+            return None
+        if not (windows := provider.get("hours")):  # Varnado sells in the shop that Maro Rufus locks up
+            place = next((r.cell for r in self._providers if fmt_id(r.ref) == ref), None)
+            return place and self.shop_opens(fmt_id(place), hour)
+        if any((hour - s) % 24 < d for s, d in windows):
+            return None
+        return min(windows, key=lambda w: (w[0] - hour) % 24)[0]
+
+    def shop_opens(self, cell_id: str, hour: Any) -> int | None:
+        """When somebody sells again in this shop. None when somebody may sell there now."""
+        cell = parse_hex_id(cell_id)
+        times = [self.sells_again(ref, hour) for r in self._providers
+                 if r.cell == cell and self.providers[ref := fmt_id(r.ref)].get("hours")]
+        return None if not times or None in times else min(times, key=lambda t: (t - hour) % 24)
+
     def service_locations(self, service, cell_id, position, loaded, limit):
         """Search unobserved placements. Never resurrect a loaded actor as a static match."""
         source = parse_hex_id(cell_id)
@@ -1202,6 +1221,56 @@ def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
     return start, duration, kind, location, b"CTDA" in subs or b"CTDT" in subs
 
 
+class _Plan(NamedTuple):
+    """When an AI package applies, and whether its owner serves customers meanwhile."""
+    day: int
+    start: int
+    hours: int
+    certain: bool
+    sells: bool
+    locks: bool  # the shop, when it ends
+
+    def covers(self, day: int, hour: int) -> bool:
+        ago = (hour - self.start) % 24 if self.start >= 0 else 0
+        return (self.start < 0 or ago < self.hours) and (  # without a duration it is over once it is done
+            self.day < 0 or (day - (ago > hour)) % 7 in _DAYS.get(self.day, (self.day,)))
+
+
+_DAYS = {7: (1, 2, 3, 4, 5), 8: (0, 6), 9: (1, 3, 5), 10: (2, 4)}  # 0 is Sundas
+
+
+def _plan(subs: dict[bytes, bytes]) -> _Plan | None:
+    """Two flags of PKDT: "offers services" (Actor::OffersServicesPackage) and "lock doors at end"."""
+    data, schedule = subs.get(b"PKDT", b""), subs.get(b"PSDT", b"")
+    if not data or len(schedule) != 8:
+        return None
+    month, day, date, start, hours = struct.unpack("<bbBbi", schedule)
+    certain = (month, date) == (-1, 0) and b"CTDA" not in subs and b"CTDT" not in subs
+    return _Plan(day, start, hours, certain, bool(data[0] & 1), bool(data[0] & 0x10))
+
+
+def _selling_hours(plans: list[_Plan]) -> list[tuple[int, int]]:
+    """Hours in which a shopkeeper may serve customers on some day, as (start, hours). The first package that
+    applies is the one they follow, so a shop that is "always open" shuts while they sleep and eat.
+
+    Only for those who lock up when they stop selling. In 32 recorded talks outside these hours 31 had nothing
+    for sale. Guild members teach and sell at any hour: there the same rule was wrong 113 times."""
+    if not any(plan.sells and plan.locks for plan in plans):
+        return []
+
+    def may(day: int, hour: int) -> bool:
+        for plan in plans:
+            if plan.covers(day, hour) and (plan.sells or plan.certain):
+                return plan.sells
+        return False
+
+    open_ = [any(may(day, hour) for day in range(7)) for hour in range(24)]
+    if all(open_):
+        return [(0, 24)]
+    starts = [h for h in range(24) if open_[h] and not open_[h - 1]]
+    return [(h, next(n for n in range(1, 25) if not open_[(h + n) % 24])) for h in starts]
+
+
 def _matches(stage: int, op: int, n: int) -> bool:
     return (stage == n, stage != n, stage > n, stage >= n, stage < n, stage <= n)[op]
 
@@ -1237,7 +1306,7 @@ def _index(
     placements: dict[int, _Placement] = {}
     parents, scripted, scripts = {}, {}, {}
     services, providers = {}, {}
-    packages, routines = {}, {}
+    packages, routines, plans = {}, {}, {}
     books = {}
     owners = {}
     editor_names, given = {}, set()
@@ -1271,6 +1340,8 @@ def _index(
         if kind == b"PACK":
             if package := _daily_package(subs):
                 packages[ref] = (*package, _required_stages(E._subrecords(raw)))
+            if plan := _plan(subs):
+                plans[ref] = plan
             continue
         if kind == b"NPC_" and b"PKID" in subs:
             routines[ref] = [
@@ -1362,7 +1433,8 @@ def _index(
         other = placements.get(link) if link is not None else None
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
-            providers[fmt_id(ref)] = services[placed.base]
+            hours = _selling_hours([plans[pid] for pid in routines.get(placed.base, ()) if pid in plans])
+            providers[fmt_id(ref)] = {**services[placed.base], **({"hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(

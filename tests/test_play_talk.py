@@ -222,8 +222,8 @@ def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, quer
     asked = []
     monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
-    monkeypatch.setattr(vision, "_survey", lambda session, q: [q] if q == tried[-1] else [])
-    assert vision.survey(None, query) == [tried[-1]]
+    monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
+    assert vision.survey(None, query) == [{"name": tried[-1]}]
 
 
 def test_no_more_is_picked_of_what_fills_the_pack(monkeypatch):
