@@ -111,3 +111,5 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | The saved journal was behind after every conversation about a quest: map, tab, quest, close, 4 decisions | `consult journal` opens the page in the game itself when the save is behind |
 | Cured, sick again within the hour, and half across the country for a blessing the altar gives once a day | The time of the next blessing is kept, and the cure is not offered before then |
 | The summary of a session listed a map marker and a warhammer among the diseases caught | Only what the game calls contracted, and vampirism |
+| Baurus led the way through the sewers for minutes, and `follow` ended every 12 seconds. In older games 60 of 359 follows ended on a fade, some eight times in a row, because the game does not run between decisions | One request follows for a minute, waits out a fade, and gives a guide who stops eight seconds |
+| Practising magic took 23 percent of the playing time in six sessions. Each cast waited 150 frames, the animation takes 111 to 120 (`cast_test_002`) | 115 frames, and longer once a press is lost |

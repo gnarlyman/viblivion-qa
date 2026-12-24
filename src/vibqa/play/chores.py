@@ -30,7 +30,8 @@ HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 # Percent. The user: mend gear in the field only below 90. At Kvatch she stopped after each fight to polish a
 # sword from 97 (shara_kv_01).
 WORN_DOWN = field_repair.WORN_DOWN
-CAST_FRAMES = 150  # a heal's animation; its magicka goes about 40 frames in
+CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka goes about 40 frames in
+CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
 SPAR_TICK = 15
@@ -532,7 +533,7 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             result[key] += int(part.get(key) or 0)
 
     cost = None
-    failed = 0
+    failed, gap = 0, CAST_FRAMES
     seen: dict[str, int] = {}
     while True:
         obs = session.cur
@@ -545,7 +546,7 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             return end("invalid_sample")
         if cost is None or mp >= cost:
             turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
-            turn.frames = CAST_FRAMES
+            turn.frames = gap
             after = session.step(turn, "practice_cast")
             add({"steps": 1, "frames": after.get("frames_run")})
             if (after.get("hp") or 0) < hp:
@@ -560,7 +561,11 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
                 continue
             if spent > 1.0:
                 result["casts"] += 1
+                failed = 0
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
+                continue
+            if cost is not None and gap < CAST_MOST:
+                gap += CAST_SLOWER
                 continue
             if cost is None and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp):
                 failed += 1  # the first input after a load is swallowed (nat_01_f)

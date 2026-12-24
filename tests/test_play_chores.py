@@ -186,11 +186,12 @@ def _practice(monkeypatch, *, casts=9, willpower=5, foe_after=None, swallow=()):
     """80 magicka, 18 a cast: four casts an hour, and Restoration rises on cast number `casts`."""
     swallow = list(swallow)
     s = SimpleNamespace(seq=0, saved_stats={"attribute_skill_counts": [{"Willpower": willpower}]},
-                        peak_hp=130.0, done=0,
+                        peak_hp=130.0, done=0, gaps=[],
                         cur={"mode": 1, "hp": 130.0, "mp": 80.0, "possessions": {"max_mp": 80.0}})
 
     def step(turn, kind):
-        assert kind == "practice_cast" and turn.frames == chores.CAST_FRAMES
+        assert kind == "practice_cast"
+        s.gaps.append(turn.frames)
         s.cur = dict(s.cur, hud_since=[])
         if swallow:
             swallow.pop()
@@ -217,6 +218,26 @@ def test_practice_casts_and_waits_until_the_skill_rises(monkeypatch):
     assert out["outcome"] == "gained" and out["casts"] == 9 and out["hours"] == 2
     capped = chores.practice(_practice(monkeypatch, casts=999))
     assert capped["outcome"] == "done" and capped["hours"] == chores.PRACTICE_HOURS
+
+
+def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
+    # 150 frames for each cast were more than it needs, and practice took 23 percent of the playing time.
+    s = _practice(monkeypatch, casts=30)
+    plain, since = s.step, [999]
+
+    def step(turn, kind):
+        if since[0] < 118 and s.done:  # still in the animation of the cast before: the press is lost
+            s.gaps.append(turn.frames)
+            since[0] += turn.frames
+            s.cur = dict(s.cur, hud_since=[])
+            return s.cur
+        since[0] = turn.frames
+        return plain(turn, kind)
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 30
+    assert s.gaps[0] == chores.CAST_FRAMES and s.gaps[-1] == 120 and s.gaps.count(120) > 20
 
 
 def test_practice_stops_when_the_level_has_no_room_or_a_foe_comes(monkeypatch):

@@ -957,6 +957,11 @@ def _rejoin(session, grid, obs, aim, goal):
     return grid.rejoin(pos, goal, [row[3] for row in recent], OFF_GRID_LAND)[:-1]
 
 
+FOLLOW_FRAMES = 60 * P.SHIM_FPS  # Baurus led Shara through the sewers in legs of 12 s, a decision each
+LEADER_WAITS = 8 * P.SHIM_FPS  # one who stands this long has arrived, or has something to say
+FADE_WAITS = 5 * P.SHIM_FPS
+
+
 def follow(session: Any, ref: str) -> dict[str, Any]:
     """Use the ordinary walker to keep up, never opening doors or initiating conversation."""
     return go_to(session, ref, open_gates=False, following=True)
@@ -1070,7 +1075,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     resume_until = 0
     initial = _find(obs, ref) or {}
     leader_anchor = initial.get("pos")
-    leader_motion_frame = 0
+    leader_motion_frame = faded = 0
     way = doorway(session, obs, ref, grid)
     approach = way or interaction_approach(session, ref, initial.get("type"), initial.get("pos"))
     door_anchor = _door_path_anchor(
@@ -1343,8 +1348,17 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             ):
                 return done("hostile_near")
         if following:
-            if obs.get("mode") != 1 or obs.get("fade_lock"):
+            if obs.get("mode") != 1:
                 return done("menu_opened" if obs.get("mode") == 2 else "invalid_sample")
+            if obs.get("fade_lock"):  # it ends by itself once the game runs: 60 of 359 follows ended here
+                faded += 1
+                if faded * 10 > FADE_WAITS:
+                    return done("invalid_sample")
+                obs = session.step(P.TurnFile(session.seq, 10, False), "watch")
+                steps += 1
+                frames += int(obs.get("frames_run", 0))
+                continue
+            faded = 0
             if _entered_other_space(obs, start_cell, start_interior):
                 return done("cell_changed")
             leader = _find(obs, ref)
@@ -1358,11 +1372,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 return done("invalid_sample")
             if _dist_xy(leader_anchor, leader["pos"]) >= 30:
                 leader_motion_frame, leader_anchor = frames, leader["pos"]
-            remaining = 12 * P.SHIM_FPS - frames
+            remaining = FOLLOW_FRAMES - frames
             if remaining < STEP_FRAMES:
                 return done("followed" if leader_motion_frame else "stationary")
             if leader["dist"] < 360 and abs(obs["pos"][2] - leader["pos"][2]) <= PICK_DIST:
-                if frames - leader_motion_frame >= 3 * P.SHIM_FPS:
+                if frames - leader_motion_frame >= LEADER_WAITS:
                     return done("stationary")
                 obs = session.step(P.TurnFile(session.seq, min(30, remaining), False), "watch")
                 steps += 1
@@ -1624,7 +1638,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
                 return done("stuck")
             tf = unstuck_step(session.seq, rung)
-            if following and frames + tf.frames > 12 * P.SHIM_FPS:
+            if following and frames + tf.frames > FOLLOW_FRAMES:
                 return done("timeout")
             rung += 1
             climbed[-1:] = [list(obs["pos"])]
@@ -1641,7 +1655,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             deep = bool(start_interior and (diving or _submerged(obs)) and (wps or aim is not ent["pos"]))
             pitch = swim_pitch(obs, aim, distance, SWIM_EYE) if deep else swim_pitch(obs, ent["pos"], d)
             tf = walk_step(session.seq, b, pitch)
-            if following and frames + tf.frames > 12 * P.SHIM_FPS:
+            if following and frames + tf.frames > FOLLOW_FRAMES:
                 return done("timeout")
             depth = obs["pos"][2]
             obs = session.step(tf, "walk")

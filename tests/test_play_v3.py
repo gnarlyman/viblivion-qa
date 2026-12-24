@@ -586,7 +586,7 @@ def test_follow_holds_a_gap_and_preserves_sneak_without_interaction():
     action = {"type": "follow", "ref": "00000234"}
     result = S.PlaySession._skill_for(s, action)()
     assert result["outcome"] == "followed" and result["leader_moved"] >= 700
-    assert result["frames"] <= 12 * P.SHIM_FPS and 200 < result["dist"] < 500
+    assert 12 * P.SHIM_FPS < result["frames"] <= skills.FOLLOW_FRAMES and 200 < result["dist"] < 500
     assert {k for k, _ in s.sent} == {"watch", "walk"}
     assert P.last_summary(action, before, s.cur)["moved"] > 300
     assert s.cur["body"]["sneaking"] == 1
@@ -602,8 +602,27 @@ def test_follow_returns_control_on_a_stop_threat_or_unconfirmed_actor():
         game = _Escort(**args)
         result = skills.follow(game, "00000234")
         assert result["outcome"] == outcome
-        assert result["frames"] <= 3 * P.SHIM_FPS
+        assert result["frames"] <= skills.LEADER_WAITS
         assert not any(tf.lines for _, tf in game.sent)
+
+
+def test_follow_waits_out_a_fade_instead_of_returning_an_unusable_sample():
+    # L5_terra_68, turns 82 to 105: eight follows in a row ended without a frame, because nothing ran.
+    game = _Escort()
+    game.cur["fade_lock"] = 1
+    lifted = game.step
+
+    def step(tf, kind):
+        obs = lifted(tf, kind)
+        obs["fade_lock"] = int(len(game.sent) < 6)
+        return obs
+
+    game.step = step
+    assert skills.follow(game, "00000234")["outcome"] == "followed"
+    stuck = _Escort(change={"fade_lock": 1})
+    stuck.cur["fade_lock"] = 1
+    result = skills.follow(stuck, "00000234")
+    assert result["outcome"] == "invalid_sample" and 0 < result["frames"] <= skills.FADE_WAITS
 
 
 @pytest.mark.parametrize("case", ["door", "nearby", "lost", "swimming", "picked", "actor"])
