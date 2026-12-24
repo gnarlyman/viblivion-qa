@@ -274,6 +274,11 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
            for line in session.cur.get("hud") or ()):
         return leave("refused_by_game", hint="Fast travel works outdoors only. Survey \"exit\", go through "
                                              "the door outside, then use fast_travel again.")
+    if any("cannot fast travel with enemies nearby" in str(line).casefold()
+           for line in session.cur.get("hud") or ()):
+        return leave("refused_by_game", enemies_near=True,
+                     hint="An enemy is still after you. Get away from it or end the fight, then use "
+                          "fast_travel again.")
     if chosen["outcome"] != "location_clicked":
         return leave(chosen["outcome"], **({"hint": chosen["hint"]} if chosen.get("hint") else {}))
     if not click("Yes"):

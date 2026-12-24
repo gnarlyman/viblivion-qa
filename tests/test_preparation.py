@@ -383,6 +383,8 @@ def test_forage_skips_the_last_batch_and_plants_outside_the_sweep(monkeypatch):
     assert preparation._plants(_obs(*here), s) == 0
     here.append(dict(_plant("000000E4"), pos=[0, 0, 2500]))
     assert preparation._plants(_obs(*here), s) == 1
+    here.append(dict(_plant("000000E5"), destroyed=1))  # picked in an earlier session
+    assert preparation._plants(_obs(*here), s) == 1
 
 
 def test_a_batch_is_found_however_many_pairs_are_carried():

@@ -668,7 +668,7 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
     picked: list[dict[str, Any]] = []
     rest: list[dict[str, Any]] = []
     for r in nearby_raw(obs):
-        if r["type"] is None:
+        if r["type"] is None or r["type"] == "FLOR" and r["destroyed"]:  # that one has been picked
             continue
         # The shim's `hostile` is set only once an actor is aware of the player (every far fish in S7_full_r3
         # had 0), so far out the rule is: any live creature, or a person already hostile.

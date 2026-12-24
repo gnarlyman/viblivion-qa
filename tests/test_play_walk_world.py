@@ -199,3 +199,19 @@ def test_someone_who_speaks_up_on_the_last_frame_of_a_step_ends_the_walk(walker)
     world.step = step
     out = _go(world, walker, (0, 2100))
     assert out["outcome"] == "menu_opened" and len(asked) == 6, out
+
+
+def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
+    # The game refuses it while an enemy is after her. shara_after_006 then walked the whole 88,000 units.
+    from vibqa.play import trip
+
+    foe = dict(ref="FF00186E", base="0x0003E9CB", ft=36, pos=at(0, 5000, 0.0), dead=0, hostile=0, hp=50.0,
+               hostile_game=1, away="after_someone_else")
+    for refs, least in (([], trip.AWAY), ([foe], 5000 + trip.MEET)):
+        world = World(refs=refs, grid=network(_line((0, 0), (0, 9000), 30)))
+        world._map_refused_at = list(world.cur["pos"])
+        out = _go(world, "travel", (0, 9000))
+        gone = math.dist(world.cur["pos"][:2], at(0, 0)[:2])
+        assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
+    world = World(grid=network(_line((0, 0), (0, 9000), 30)))
+    assert _go(world, "travel", (0, 9000))["outcome"] == "arrived"

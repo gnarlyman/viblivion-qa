@@ -4842,17 +4842,8 @@ class PlaySession:
         if typ == "travel" and not action.get("on_foot") and (
             preparation.by_map(self, far := self.survey[action["option"]])
         ):
-            def ride() -> dict[str, Any]:
-                out = world_map.travel(self, str(far.get("name")), to=far, saves=preparation.FAR)
-                if out["outcome"] == "travelled":
-                    return {**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
-                                           "here."}
-                walk = PlaySession._skill_for(self, {**action, "on_foot": True})
-                more = walk()
-                return {**more, "steps": more.get("steps", 0) + out["steps"],
-                        "frames": more.get("frames", 0) + out["frames"]}
-
-            return ride
+            return lambda: preparation.ride(
+                self, far, PlaySession._skill_for(self, {**action, "on_foot": True}))
         if typ == "travel":
             hit = self.survey[action["option"]]
             if hit.get("signpost"):  # AI-275 follow-up: a sign is never a destination

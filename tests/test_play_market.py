@@ -209,6 +209,37 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
 
 
+@pytest.mark.parametrize("looks,walks,ended,steps", [
+    (["near", "travelled"], ["map_again"], "travelled", 3),
+    (["near", "near"], ["map_again", "hostile_near"], "hostile_near", 4),
+    (["near"] * 9, ["map_again"] * 9, "map_again", 8),  # the last walk never ends for the map: see below
+    (["no_stop_nearer"], ["arrived"], "arrived", 2)])
+def test_a_refused_map_is_looked_at_again_on_the_way(monkeypatch, looks, walks, ended, steps):
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation, world_map
+
+    s, marks = SimpleNamespace(cur={"pos": [1.0, 2.0, 3.0]}), []
+    left, legs = iter(looks), iter(walks)
+
+    def look(session, query, to, saves):
+        how = next(left)
+        return {"outcome": "refused_by_game" if how == "near" else how, "place": "Weynon Priory", "steps": 1,
+                "frames": 100, **({"enemies_near": True} if how == "near" else {})}
+
+    def walk():
+        marks.append(s._map_refused_at)
+        return {"outcome": next(legs), "steps": 1, "frames": 10, "took_on_the_way": {"Flax Seeds": 2}}
+
+    monkeypatch.setattr(world_map, "travel", look)
+    out = preparation.ride(s, {"name": "Weynon Priory"}, walk)
+    assert (out["outcome"], out["steps"]) == (ended, steps) and s._map_refused_at is None
+    assert out["took_on_the_way"] == {"Flax Seeds": 2 * len(marks)}
+    # Only a refusal because of enemies asks for another look, and not without end.
+    assert marks == [[1.0, 2.0, 3.0] if how == "near" and i + 1 < preparation.MAP_LOOKS else None
+                     for i, how in enumerate(looks[:len(marks)])]
+
+
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):
     from types import SimpleNamespace
 

@@ -15,6 +15,8 @@ def test_gather_visits_each_unpicked_plant_nearest_first_and_counts_the_yield(mo
         {"ref": "00000B01", "base": "0000F001", "ft": FLOR, "pos": [300.0, 0.0, 0.0]},
         {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]},
         {"ref": "00000B03", "base": "0000F002", "ft": FLOR, "pos": [9000.0, 0.0, 0.0]},  # too far
+        # Picked before this session began: the game marks it.
+        {"ref": "00000B04", "base": "0000F001", "ft": FLOR, "pos": [50.0, 0.0, 0.0], "destroyed": 1},
     ]
     items = {"count": 0}
 

@@ -119,6 +119,8 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         for row in P.nearby_raw(obs):
             if row.get("type") != "FLOR" or _key(row.get("ref")) in picked or row.get("base") not in harvests:
                 continue
+            if row.get("destroyed"):  # picked in an earlier session: onward_try_007 went to twelve of them
+                continue
             if one and _key(row["ref"]) != one:
                 continue
             kind, name = harvests[row["base"]]

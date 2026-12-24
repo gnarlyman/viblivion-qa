@@ -49,6 +49,8 @@ MET = "An enemy is coming and ended this walk. Meet it here, or go on if the way
 OUTRUN = "It keeps its distance: it is as fast as you, or faster. Wait for it to stop, or let it go."
 MOVED_ON = "The quest moved on while you walked. See what it asks for now. The same request walks on."
 BESIDE = "beside_the_way"  # never leaves this module
+MAP_AGAIN = "map_again"  # for preparation.ride alone
+AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
 ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath")
 
 
@@ -283,6 +285,9 @@ def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
         return {"outcome": "quest_moved_on", "hint": MOVED_ON}
     if trip.stalled(obs):
         return {"outcome": "timeout"}
+    if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
+            math.dist(at[:2], obs["pos"][:2]) >= AWAY):
+        return {"outcome": MAP_AGAIN}
     return {"outcome": BESIDE} if trip.sees_something(obs) else None
 
 

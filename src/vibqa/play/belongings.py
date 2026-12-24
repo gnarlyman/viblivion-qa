@@ -768,7 +768,7 @@ def _nearby_plants(session, obs: dict) -> dict[str, dict]:
     harvests = getattr(session.magic, "harvests", {})
     attempted = getattr(getattr(session, "progress", None), "plants", ())
     for obj in P.nearby_raw(obs):
-        if obj["type"] != "FLOR" or obj["base"] not in harvests:
+        if obj["type"] != "FLOR" or obj["base"] not in harvests or obj["destroyed"]:
             continue
         fid, name = harvests[obj["base"]]
         distance = round(math.dist(obs["pos"], obj["pos"]))

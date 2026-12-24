@@ -612,6 +612,10 @@ def test_only_plants_she_has_a_use_for(monkeypatch):
     monkeypatch.setattr(wayside.belongings, "_ingredient_counts", lambda p: {"000000B3": 20})
     found = wayside.plants(s, {"pos": [0.0, 0.0, 0.0], "nearby": rows})
     assert [r["ref"] for r in found] == ["00000001"]  # ham is of no use, and of ginseng there is plenty
+    here = {"pos": [0.0, 0.0, 0.0], "nearby": [dict(rows[0], destroyed=1)]}
+    assert not wayside.plants(s, here)  # picked in an earlier session
+    assert not P.nearby_of(dict(here, rot=[0.0, 0.0, 0.0]), lambda ref, base: "Aloe")
+    assert P.nearby_of(dict(here, nearby=rows, rot=[0.0, 0.0, 0.0]), lambda ref, base: "Aloe")
 
 
 def test_only_a_walk_she_asked_for_is_an_errand():

@@ -8,9 +8,10 @@ success is `{"ready": true}`. Numbers come from `readiness`, which reads the gam
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import belongings, bonuses, leveling, readiness, world_map
+from vibqa.play import belongings, bonuses, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -166,7 +167,7 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     tried.update(getattr(session, "gathered_plants", ()) or ())
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     enough = glut(session)
-    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried
+    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried and not r["destroyed"]
                and harvests[r["base"]][0] not in enough
                and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS for r in P.nearby_raw(obs))
 SPAR_HEALTH = 0.7  # share of full health to start with
@@ -387,6 +388,38 @@ def by_map(session: Any, hit: dict[str, Any]) -> bool:
             and "oblivion" not in str(session.world.place(session.cur.get("cell_id") or "")).casefold()
             and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
             and world_map.spares(session, hit, FAR))
+
+
+MAP_LOOKS = 4  # for one request
+
+
+def ride(session: Any, hit: dict[str, Any], walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Go by the map, and walk what it does not spare.
+
+    The game refuses the map while someone fights her. shara_after_006 was refused it for a bear cub, and then
+    walked Martin the 88,000 units to Weynon Priory. Away from them she looks again: see trip.heed."""
+    parts, took = [], {}
+
+    def total(out: dict[str, Any]) -> dict[str, Any]:
+        out = {**out, **{k: sum(int(p.get(k) or 0) for p in parts) for k in ("steps", "frames")}}
+        return {**out, "took_on_the_way": took} if took else out
+
+    for look in range(1, MAP_LOOKS + 1):
+        parts.append(out := world_map.travel(session, str(hit.get("name")), to=hit, saves=FAR))
+        if out["outcome"] == "travelled":
+            return total({**out, "hint": f"You took the map to {out['place']}. Survey again and go on from "
+                                         "here."})
+        session._map_refused_at = (
+            list(session.cur["pos"]) if out.get("enemies_near") and look < MAP_LOOKS else None)
+        try:
+            parts.append(out := walk())
+        finally:
+            session._map_refused_at = None
+        for name, n in (out.get("took_on_the_way") or {}).items():
+            took[name] = took.get(name, 0) + n
+        if out.get("outcome") != trip.MAP_AGAIN:
+            break
+    return total(out)
 
 
 def starts_wait(session: Any, action: dict[str, Any]) -> bool:
