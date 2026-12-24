@@ -1,6 +1,6 @@
 # AI-421: The heal after a kill often did nothing, and she went on wounded
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24 and seen live.**
 
 ## Seen
 
@@ -35,3 +35,8 @@ In all sessions of the three careers:
 - The hint says "Use heal now, which works. Then walk on" while she is hurt and those after her have no way to her.
 
 Tests: `tests/test_play_care.py`, `tests/test_play_enemies_near.py`.
+
+## Seen live
+
+All seven heals after a kill in `shara_after_044`, `onward_try_035` and `life_01_031` were cast. Six ended at full health, and a message
+box cut one short.

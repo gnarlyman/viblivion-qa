@@ -103,7 +103,7 @@ def test_pause_during_door_pursuit_checks_for_arrivals_within_a_quarter_second(u
     arrival = dict(sample(150, 39, cell="0x00000043"), cflags=1, nearby_ok=True)
     s = SimpleNamespace(cur=arrival, seq=0, new_game=True, pursuit=danger.Pursuit())
     wait = {"type": "wait", "ms": 5000}
-    assert PlaySession._skill_for(s, wait) is None
+    assert PlaySession._skill_for(s, {**wait, "ms": 500}) is None  # a longer one would listen (AI-425)
     s.pursuit.crossed(before, arrival, 1500)
     s.cur = dict(arrival, mode=2)
     assert PlaySession._skill_for(s, wait) is None

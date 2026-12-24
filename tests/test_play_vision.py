@@ -416,6 +416,15 @@ def test_listen_halts_on_danger_quiet_repetition_and_damage():
         assert (result["outcome"], result["steps"], result["frames"]) == (outcome, steps, 240 * steps)
 
 
+def test_a_long_wait_with_nobody_hostile_near_listens_to_the_scene():
+    # life_01_032 sat out the welcome at Cloud Ruler Temple in twelve waits of five seconds.
+    s = _scene()
+    assert not skills.lets_a_scene_play(s.cur, 5000)  # an enemy stands beside her
+    s.cur["nearby"] = []
+    assert skills.lets_a_scene_play(s.cur, 5000) and not skills.lets_a_scene_play(s.cur, 500)
+    assert not skills.lets_a_scene_play({**s.cur, "mode": 2}, 5000)
+
+
 @pytest.mark.parametrize("kind", ["inventory", "magic", "container"])
 def test_menu_click_never_double_uses_an_item(monkeypatch, kind):
     s = _scene()

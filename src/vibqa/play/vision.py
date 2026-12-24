@@ -1533,6 +1533,11 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
         return {"outcome": "no_route", "frames": 0, "steps": 0}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")
+    if ref and leg["type"] == "DOOR" and not escape and P.is_interior(session.cur) and (
+            chain := floorroute.for_target(session, session.cur, leg)):
+        # She has left the floor she looked round on. shara_after_044 fell into a pit, and the door that the
+        # survey had named was up above: three walks ended at the wall under it (AI-424).
+        return {"outcome": "wrong_floor", "frames": 0, "steps": 0, **chain}
     # Both walking paths must yield for the same escape, even when the door is already loaded.
     kwargs = {"escape_from": skills.escape_pursuers(session.cur)} if escape else {}
     if ref and (not hit["static"] or leg["type"] == "DOOR"):

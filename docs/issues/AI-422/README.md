@@ -1,6 +1,6 @@
 # AI-422: She and her guide each waited for the other
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24 and seen live.**
 
 ## Seen
 
@@ -21,3 +21,8 @@ When the leader has stood for two seconds, she steps up to 150 units. If he goes
 seconds beside him, the follow ends and says so.
 
 `skills._go_to`. Test: `tests/test_play_v3.py`.
+
+## Seen live
+
+`onward_try_035`, decisions 10 and 12: she followed Baurus for 4,042 and 1,217 units, up to his talk before the meeting in the sewers. A
+rat ended the first walk. No follow ended with "he stands still".

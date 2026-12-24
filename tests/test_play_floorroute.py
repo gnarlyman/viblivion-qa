@@ -161,3 +161,19 @@ def test_the_doors_ahead_are_forgotten_outside():
     assert floorroute.pending(s, {"cell_id": "0x1", "pos": HERE, "cflags": 1})
     assert floorroute.pending(s, {"cell_id": "0x4", "pos": HERE, "cflags": 0}) is None
     assert s._floor_route is None
+
+
+def test_a_door_named_before_a_fall_is_not_walked_to_from_below(monkeypatch):
+    # shara_after_044 looked for the commander from the upper floor and fell into the pit. Three more walks to
+    # the same door ended at the wall under it.
+    nav, world = _tower()
+    walks = []
+    monkeypatch.setattr(vision.skills, "travel", lambda *a, **k: walks.append(a) or {"outcome": "arrived"})
+    door = {"type": "DOOR", "ref": "000000A3", "pos": [500, 0, 1000]}
+    hit = {"can_approach": True, "static": True, "type": "SPAWN", "name": "Commander", "getting_there": door}
+    s = SimpleNamespace(nav=nav, world=world, cur={
+        "cell_id": "00000010", "pos": [0, 0, 1000], "cflags": 1, "nearby": []})
+    assert vision.approach(s, hit)["outcome"] == "arrived" and len(walks) == 1
+    s.cur["pos"] = [0, 0, 0]
+    out = vision.approach(s, hit)
+    assert out["outcome"] == "wrong_floor" and out["via_ref"] == "000000A1" and len(walks) == 1

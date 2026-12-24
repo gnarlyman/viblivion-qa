@@ -35,7 +35,8 @@ def _cached(kind: str, obj: Any) -> Any:
 
 def _parts(grid: Any) -> list[int]:
     """The part (lowest node index reached) of each node, cached on the grid."""
-    cached = _cached("parts", grid)
+    kind = f"parts{len(getattr(grid, 'gaps', ()))}"  # a supposed passage that was none splits a part
+    cached = _cached(kind, grid)
     if cached is not None and len(cached) == len(grid.pts):
         return cached
     part = [-1] * len(grid.pts)
@@ -49,7 +50,7 @@ def _parts(grid: Any) -> list[int]:
                 if part[j] < 0:
                     part[j] = i
                     stack.append(j)
-    _CACHE[("parts", id(grid))] = (grid, part)
+    _CACHE[(kind, id(grid))] = (grid, part)
     return part
 
 

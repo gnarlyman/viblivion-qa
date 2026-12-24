@@ -4706,6 +4706,8 @@ class PlaySession:
             and self.pursuit.pending(self.cur)
         ):
             return lambda: skills.watch_pursuit(self, action["ms"])
+        if typ == "wait" and self.new_game and skills.lets_a_scene_play(self.cur, action["ms"]):
+            return lambda: skills.listen(self)
         if typ == "name_character":
             return lambda: skills.name_character(self, action["name"])
         if typ == "retreat":

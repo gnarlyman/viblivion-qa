@@ -258,7 +258,13 @@ def detour(session, grid, obs, goal, avoid, bypassing=None):
 def _through(grid: Any, here: list[float], goal: list[float], door: list[float],
              avoid: list[list[float]]) -> bool:
     """Whether the way from here to `goal` leads through this door. A locked room upstairs in the Grey Mare,
-    under the crosshair, ended two walks to Valus, who stood right below it (life_01_012)."""
+    under the crosshair, ended two walks to Valus, who stood right below it (life_01_012).
+
+    Nobody nearer than the door on this side of it is behind it. At the meeting in the sewers a walk to
+    Baurus, 75 units away, ended at the gate behind him (onward_try_035, AI-423)."""
+    same_side = sum((goal[i] - door[i]) * (here[i] - door[i]) for i in range(2)) > 0
+    if same_side and _dist_xy(here, goal) < _dist_xy(here, door):
+        return False
     way = _route(grid, here, goal, avoid, off_factor=OFF_GRID_LAND) if grid is not None else []
     if not way:
         return True  # nothing is known but the straight line
@@ -3853,6 +3859,17 @@ def console_set_pos(session: Any, target: list[float]) -> dict[str, Any]:
         "steps": steps,
         "frames": frames,
     }
+
+
+LONG_WAIT = 2000  # ms
+
+
+def lets_a_scene_play(obs: dict[str, Any], ms: float) -> bool:
+    """Whether a wait is for people to finish, or for what she has set off: then `listen` does it in one go.
+
+    All 45 waits this long in 37 sessions were for that, three or five seconds each. For the welcome at Cloud
+    Ruler Temple life_01_032 took twelve, and asked four times whether it was over (AI-425)."""
+    return ms >= LONG_WAIT and obs.get("mode") == 1 and not _hostiles(obs, HOSTILE_NEAR) and not swimming(obs)
 
 
 def listen(session: Any) -> dict[str, Any]:

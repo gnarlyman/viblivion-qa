@@ -310,3 +310,12 @@ def test_somebody_in_the_way_does_not_bar_a_link():
     world.cur = world.obs(0)
     assert skills._barred(world, grid, world.cur, [], [at(0, 300)], at(0, 0), at(0, 900)) == "unknown"
     assert not grid.risk
+
+
+def test_somebody_on_this_side_of_a_gate_is_not_behind_it():
+    # onward_try_035 stood 75 units from Baurus at a gate in the sewers. The gate was under the crosshair, and
+    # the walk to him ended as "locked_door".
+    gate, here = [512.0, 2976.0, 0.0], [642.0, 3025.0, 0.0]
+    baurus, raven = [567.0, 3034.0, 0.0], [170.0, 3006.0, 0.0]
+    assert not skills._through(None, here, baurus, gate, [])
+    assert skills._through(None, here, raven, gate, [])

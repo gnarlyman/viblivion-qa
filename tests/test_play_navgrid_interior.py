@@ -696,3 +696,33 @@ def test_a_way_along_the_grid_comes_before_a_straight_line_through_rock():
     # Without a way there is only the straight line, and next door it is still the shortest.
     grid = navgrid.NavGrid(pts=grid.pts, adj=[[1], [0], [3], [2, 4], [3, 5], [4]], z_tol=100.0)
     assert len(grid.route([0, 0, 0], [2400, 0, 0], off_factor=6.0)) <= 2
+
+
+def _pit_and_hall(turn=0.0, rise=0.0, gap=220.0):
+    """A way that ends at a doorway, and one that goes on behind it: the pit in Scales of the Serpent."""
+    x, y = 300.0 + gap, turn
+    pts = [(0.0, 0.0, 0.0), (150.0, 0.0, 0.0), (300.0, 0.0, 0.0),
+           (x, y, rise), (x + 200.0, y, rise), (x + 400.0, y, rise)]
+    cell = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], [4], [3, 5], [4]], z_tol=navgrid.START_Z_TOL)
+    return navgrid._join_gaps(navgrid.NavGrid(pts=[], adj=[], interiors={1: cell})).for_cell(1)
+
+
+@pytest.mark.parametrize("shape,joined", [
+    ({}, True), ({"turn": 120.0}, False), ({"rise": 90.0}, False), ({"gap": 500.0}, False)])
+def test_a_way_that_ends_and_goes_on_straight_ahead_is_one_way(shape, joined):
+    # shara_after_044 fell into a pit whose way out has such a gap, and no plan led out of it.
+    grid = _pit_and_hall(**shape)
+    assert bool(grid.gaps) is joined
+    assert (3 in grid.adj[2]) is joined and (2 in grid.adj[3]) is joined
+
+
+def test_a_supposed_passage_is_given_up_when_she_is_stopped_there():
+    from vibqa.play import floorroute
+
+    grid = _pit_and_hall()
+    here, there = [0.0, 0.0, 0.0], [920.0, 0.0, 0.0]
+    assert floorroute.part_at(grid, here) == floorroute.part_at(grid, there)
+    assert grid.block(list(grid.pts[1]), list(grid.pts[2])) and grid.gaps  # a real link gets a price only
+    assert grid.block(list(grid.pts[2]), list(grid.pts[3])) and not grid.gaps
+    assert grid.adj[2] == [1] and grid.adj[3] == [4]
+    assert floorroute.part_at(grid, here) != floorroute.part_at(grid, there)
