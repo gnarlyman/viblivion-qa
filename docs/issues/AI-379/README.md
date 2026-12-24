@@ -37,6 +37,12 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Session | Part | End | What happened |
 |---|---|---|---|
 | `001` | Tutorial | Outside, 280 decisions, 55 min | Made Mazgra as told: Orc, The Lady, the custom class. 28 kills, no death. She said she was done one frame after leaving, and the check for it missed her exit: fixed |
+| `003` | Amulet | Delivered, 28 decisions, 6 min | Weynon Priory by the map, talked to Jauffre, put the part behind her |
+| `004`, `005` | Getting ready | Stopped to load fixes, 6 decisions | |
+| `006` | Getting ready | Stopped to load fixes, 162 decisions, 49 min | Jauffre's gift, both guilds, free tools and hammers, the guild's steel armor in Leyawiin, spare gear sold twice, first bandit cave. No death. She chose every step herself |
+
+A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
+contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence, 210 decisions, no death.
 
 ## Inefficiencies seen
 
