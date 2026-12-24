@@ -286,3 +286,36 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
     assert before[0] - set(market.unused(s)) == {"Shirt"}
     assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}
+
+
+def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):
+    import struct
+
+    from vibqa.play import commerce
+
+    def sub(tag, data):
+        return tag + struct.pack("<H", len(data)) + data
+
+    def rec(kind, fid, flags=0, name="", script=0, text=""):
+        body = (sub(b"FULL", name.encode() + b"\0") if name else b"") + (
+            sub(b"SCRI", struct.pack("<I", script)) if script else b"") + (
+            sub(b"SCTX", text.encode()) if text else b"")
+        return struct.pack("<4sIII4x", kind, len(body), flags, fid) + body
+
+    def group(kind, *records):
+        body = b"".join(records)
+        return struct.pack("<4sI4sI4x", b"GRUP", 20 + len(body), kind, 0) + body
+
+    esm = tmp_path / "a.esm"
+    esm.write_bytes(rec(b"TES4", 0) + group(
+        b"SCPT",
+        rec(b"SCPT", 0x90, text="scn a\nbegin OnAdd player\n  SetStage MQ05 25\nend"),
+        rec(b"SCPT", 0x91, text="scn b\nbegin OnAdd\n  ; setstage MQ05 25\nend"),
+        rec(b"SCPT", 0x92, text="scn c\nbegin OnEquip\n  setstage MQ05 25\nend"),
+    ) + group(
+        b"BOOK",
+        rec(b"BOOK", 1, 0x400, "List of Candidates"), rec(b"BOOK", 2, 0, "Commentaries 3", 0x90),
+        rec(b"BOOK", 3, 0, "A Dull Book", 0x91), rec(b"BOOK", 4, 0, "Another", 0x92),
+        rec(b"BOOK", 5, 0x400, "Note"), rec(b"BOOK", 6, 0, "Note"),
+    ))
+    assert commerce.quest_names(esm) == {"list of candidates", "commentaries 3"}

@@ -329,7 +329,8 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
         found = [r for r in _upgrades(session, armor) if (r["price"] or 0) <= (gold or 0)]
         return end("looked", your_gold=gold, armor_for_sale=len(armor), better_than_yours=found,
                    **({"repair_hammers": hammers} if hammers else {}),
-                   hint="This is all of their armor. Buy one with buy and its name." if found else
+                   hint="This is all of their armor. To buy: "
+                        f"{{\"type\": \"buy\", \"item\": \"{found[0]['item']}\"}}" if found else
                    "This is all of their armor, and nothing you can afford beats yours. Do not look again "
                    "soon.")
     want = item.strip().casefold()

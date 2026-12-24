@@ -413,3 +413,41 @@ def test_what_the_search_could_not_reach_is_named(monkeypatch):
         {"outcome": "stuck", "steps": 1, "frames": 5} if ref == "000000D1" else reach(session, ref)))
     out = loot.loot(s)
     assert out["took"] == {"Gold": 1} and out["not_reached"] == [{"ref": "000000D1", "walk": "stuck"}]
+
+
+PAPER = ("00022B04", _row("Mythic Dawn Commentaries 1", 5, 40, "Books"))
+QUEST = ("0000510D", _row("Fingers of the Mountain", 1, 0))
+
+
+def test_what_a_quest_is_after_is_taken_wherever_it_lies_and_papers_from_a_body(monkeypatch):
+    # onward_try_008 and shara_after_012 went for the very body with the book on it, and `loot` left it there.
+    kinds = {"000000D2": "CONT"}
+    s, _ = _world(monkeypatch, {"000000D1": [PAPER, ROBE], "000000D2": [PAPER, QUEST]}, kinds=kinds)
+    s.quest_names = {"fingers of the mountain"}
+    s.name_of = lambda ref, base: {PAPER[0]: "the paper", QUEST[0]: "the book"}.get(base, "Bandit")
+    out = loot.loot(s)
+    assert [row["took"] for row in out["searched"]] == [{"the paper": 1}, {"the book": 1}]
+
+
+def test_the_notice_of_a_quest_that_moved_on_does_not_end_the_search(monkeypatch):
+    s, _ = _world(monkeypatch, {"000000D1": [QUEST, GOLD]})
+    s.quest_names = {"fingers of the mountain"}
+    menu_of, pick, shown = v3.menu_of, skills.menu_select, {"notice": False}
+
+    def menu(obs, **kw):
+        if shown["notice"]:
+            return {"kind": "message", "text": ["I have found the book."], "options": [
+                {"i": 0, "label": "Continue"}, {"i": 1, "label": "Make this my active quest"}]}
+        return menu_of(obs, **kw)
+
+    def click(session, i):
+        if shown["notice"]:
+            shown["notice"] = False
+            return {"outcome": "clicked", "steps": 1, "frames": 4}
+        shown["notice"] = len(s.cur["possessions"]["items"]) == 1  # the first thing taken is the book
+        return pick(session, i)
+
+    monkeypatch.setattr(v3, "menu_of", menu)
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = loot.loot(s)
+    assert out["notices"] == ["I have found the book."] and len(out["took"]) == 2

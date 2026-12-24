@@ -86,8 +86,10 @@ class _Pack:
                     self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
 
 
-def wanted(session: Any, row: dict[str, Any], pack: _Pack) -> str | None:
-    """Why this row is worth taking, or None. One pass changes `pack` nowhere: re-read it after a take."""
+def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
+    """Why this row is worth taking, or None. One pass changes `pack` nowhere: re-read it after a take.
+    `body`: it lies on one, and papers there are what a quest is about. In 409 searches the only book on a
+    body was that of the Mythic Dawn agent in The Path of Dawn."""
     name, stats = str(row.get("label", "")), row.get("stats") or {}
     if not stats and not row.get("category"):
         return None  # a tab or button
@@ -96,8 +98,12 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack) -> str | None:
         return None
     if _SUPPLY.search(name):
         return "supply"
+    if name.casefold() in (getattr(session, "quest_names", None) or ()):
+        return "quest"
     if weight > pack.room - KEEP_FREE:
         return None
+    if body and row.get("category") == "Books":
+        return "papers"
     magic = session.magic
     if magic:
         if any(name.casefold() == i[0].casefold() for i in magic.ingredients.values()):
@@ -142,6 +148,7 @@ class _Search:
         self.steps = self.frames = 0
         self.locked = False
         self.tries = 0
+        self.notices: list[str] = []
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -215,9 +222,11 @@ class _Search:
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1
 
-    def take(self, gear: list[str]) -> tuple[dict[str, int], list[str]]:
+    def take(self, gear: list[str], body: bool = False) -> tuple[dict[str, int], list[str]]:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
         weapons are also listed in `gear`, to be put on afterwards."""
+        from vibqa.play import onward  # it imports the walk, and the walk this module
+
         before = belongings_counts(self.s)
         tried: set[str] = set()
         left: dict[str, None] = {}
@@ -230,6 +239,11 @@ class _Search:
                 if ok is None or self.pick(ok) != "clicked":
                     break
                 continue
+            if notice := onward._notice({"menu": menu}):  # taking it moved a quest on
+                self.notices.append(notice)
+                if self.pick(0) != "clicked":
+                    break
+                continue
             if menu.get("kind") != "container" or menu.get("showing") == "inventory":
                 break
             pack = _Pack(self.s)
@@ -237,10 +251,11 @@ class _Search:
                 break
             rows = [o for o in menu["options"] if o.get("category") or o.get("stats")]
             left.update(dict.fromkeys(str(o.get("label")) for o in rows))
-            row = next((o for o in rows if o["label"] not in tried and wanted(self.s, o, pack)), None)
+            row = next((
+                o for o in rows if o["label"] not in tried and wanted(self.s, o, pack, body=body)), None)
             if row is not None:
                 tried.add(row["label"])
-                why = wanted(self.s, row, pack)
+                why = wanted(self.s, row, pack, body=body)
                 if self.pick(row["i"]) == "clicked" and why in ("better weapon", "better armor"):
                     gear.append(row["label"])
                 continue
@@ -581,7 +596,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             if why == "did not open":
                 run.close()
         elif row["type"] not in LOOSE:
-            got, left = run.take(gear)
+            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"))
             found.append({"name": name, "took": got, **({"left": left[:6]} if left else {})})
             if not run.close():
                 outcome = "menu_opened"
@@ -609,4 +624,5 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "took": took, "searched": found,
             **hint,
             **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {}),
-            **({"not_reached": unseen} if unseen else {})}
+            **({"not_reached": unseen} if unseen else {}),
+            **({"notices": run.notices} if run.notices else {})}

@@ -111,16 +111,41 @@ def catalog(esm: Path) -> dict[str, dict]:
 
 
 _QUEST_ITEM = 0x400
+_GOODS = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO", b"SLGM"}
+_ON_TAKING = re.compile(r"^\s*begin\s+onadd\b", re.IGNORECASE | re.MULTILINE)
+_SETS_STAGE = re.compile(r"^[^;\n]*\bsetstage\b", re.IGNORECASE | re.MULTILINE)
 
 
 def quest_items(esm: Path) -> set[str]:
     """Things the game lets nobody drop, sell or store. Burz lends three weapons for The Desolate Mine, and
     nat_01_zzzb spent twenty decisions on putting them in a chest."""
-    kinds = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO",
-             b"SLGM"}
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            return {f"{fid:08X}" for _, fid, _ in E.group_records(kinds, buf, 0, len(buf), _QUEST_ITEM)}
+            return {f"{fid:08X}" for _, fid, _ in E.group_records(_GOODS, buf, 0, len(buf), _QUEST_ITEM)}
+
+
+def quest_names(esm: Path) -> set[str]:
+    """What a quest is after, by name: quest items, and things whose taking sets a quest stage. Names that
+    ordinary things have too are left out. onward_try_008 left the book it had come for on the body."""
+    names: dict[int, str] = {}
+    scripts: dict[int, int] = {}
+    moving = set()
+    wanted = {int(fid, 16) for fid in quest_items(esm)}
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            for kind, fid, data in E.group_records(_GOODS | {b"SCPT"}, buf, 0, len(buf)):
+                subs = dict(E._subrecords(data))
+                if kind == b"SCPT":
+                    text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")
+                    if _ON_TAKING.search(text) and _SETS_STAGE.search(text):
+                        moving.add(fid)
+                    continue
+                names[fid] = E._zstr(subs.get(b"FULL", b"")).casefold()
+                if len(link := subs.get(b"SCRI", b"")) == 4:
+                    scripts[fid] = struct.unpack("<I", link)[0]
+    wanted |= {fid for fid, script in scripts.items() if script in moving}
+    ordinary = {name for fid, name in names.items() if fid not in wanted}
+    return {names[fid] for fid in wanted if names.get(fid)} - ordinary
 
 
 def annotate_sale(menu: dict | None, held: dict, name_of, heal_spell: str = "") -> None:

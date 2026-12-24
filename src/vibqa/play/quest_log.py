@@ -40,10 +40,12 @@ class SavedJournal:
 
 
 class Updates:
-    """Retire superseded journal text immediately. A notification can't supply its replacement."""
+    """Retire superseded journal text immediately. `live` has its replacement once the game has shown it: in
+    the popup of a quest, or on the page of current quests (`world_map.read_quests`)."""
 
     def __init__(self) -> None:
         self.pending: set[str] = set()
+        self.live: dict[str, str] = {}
         self._showing: set[str] = set()
 
     def observe(self, obs: dict) -> None:
@@ -51,14 +53,24 @@ class Updates:
             line.partition(":")[2].strip().casefold() for line in obs.get("hud_since") or []
             if isinstance(line, str) and v3.quest_notice(line)
         }
-        if title := v3.quest_popup(obs).get("qadd_quest_name"):
+        popup = v3.quest_popup(obs)
+        if title := popup.get("qadd_quest_name"):
             showing.add(title.casefold())
         showing.discard("")
-        self.pending.update(showing - self._showing)
+        for new in showing - self._showing:
+            self.pending.add(new)
+            self.live.pop(new, None)
+        if title and popup.get("map_item_body"):
+            self.live[title.casefold()] = popup["map_item_body"]
         self._showing = showing
+
+    def shown(self, entries: dict[str, str]) -> None:
+        """The page of current quests, just read."""
+        self.live.update({title: entries[title] for title in self.pending & entries.keys()})
 
     def saved(self) -> None:
         self.pending.clear()
+        self.live.clear()
 
 
 def _read_quest(record: bytes) -> Quest | None:
@@ -386,7 +398,13 @@ def query(
         term = term.removeprefix("history ")
     exact = {form for form, name in titles.items() if term and name == term}
     matches = exact if history else exact or {form for form, name in titles.items() if term in name}
-    pending = updates.pending if updates else set()
+    live = getattr(updates, "live", {}) if not history else {}
+    pending = updates.pending - live.keys() if updates else set()
+    if (fresh := [form for form in matches if titles[form] in live]) and (len(fresh) == 1 or not term):
+        rows = [{"title": master[form].title, "entry": live[titles[form]]} for form in fresh]
+        if term and len(matches) == 1:
+            return {**response, "source": "the game, just now", "outcome": "read", "quests": rows}
+        response["just_updated"] = rows
     if any(titles[form] in pending for form in matches):
         response["warning"] = (
             "Newer quest notice. Check recent dialogue and briefings, step away safely after conversation "

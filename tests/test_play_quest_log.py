@@ -205,3 +205,28 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     ):
         monkeypatch.setattr(quest_log, "parse_ess", lambda _, save=damaged: save)
         assert quest_log.snapshot(path) is None
+
+
+def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):
+    # shara_after_009 and 012: "pending_checkpoint", then map, tab, read and close by hand.
+    title = "The Path of Dawn"
+    master = {1: quest_log.Quest(title, ((10, "Find Baurus."),)),
+              2: quest_log.Quest("Another", ((5, "Go."),))}
+    saved = quest_log.SavedJournal(((1, 10, 0), (2, 5, 0)), 2)
+    updates = quest_log.Updates()
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})
+    assert quest_log.query(master, saved, title, updates=updates)["outcome"] == "pending_checkpoint"
+    updates.shown({title.casefold(): "Follow the man.", "another": "Not news."})
+    assert updates.live == {title.casefold(): "Follow the man."}
+    out = quest_log.query(master, saved, title, updates=updates)
+    assert out["outcome"] == "read" and out["quests"] == [{"title": title, "entry": "Follow the man."}]
+    assert "warning" not in out
+    assert quest_log.query(master, saved, updates=updates)["just_updated"] == out["quests"]
+    updates.observe({"hud_since": []})
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})  # the next one retires it
+    assert quest_log.query(master, saved, title, updates=updates)["outcome"] == "pending_checkpoint"
+    monkeypatch.setattr(quest_log.v3, "quest_popup", lambda obs: obs.get("popup") or {})
+    updates.observe({"popup": {"qadd_quest_name": title, "map_item_body": "He is dead."}})
+    assert quest_log.query(master, saved, title, updates=updates)["quests"][0]["entry"] == "He is dead."
+    updates.saved()
+    assert not updates.live and quest_log.query(master, saved, title, updates=updates)["outcome"] == "read"

@@ -609,6 +609,7 @@ class PlaySession:
         self.supply_lists = None
         self.commerce = None
         self.quest_items: set[str] = set()
+        self.quest_names: set[str] = set()
         self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
@@ -1414,6 +1415,7 @@ class PlaySession:
                         self.training = advancement.training(esm)
                         self.commerce = commerce.catalog(esm)
                         self.quest_items = commerce.quest_items(esm)
+                        self.quest_names = commerce.quest_names(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
@@ -4672,10 +4674,21 @@ class PlaySession:
                 if action["topic"] == "curiosity":
                     return {**answer, **curiosity.query(self, action.get("query", ""), action.get("page", 1))}
                 if action["topic"] == "journal":
-                    result = quest_log.query(
-                        self.quest_catalog, self.saved_journal, action.get("query", ""),
-                        updates=self.quest_updates, page=action.get("page", 1),
-                    )
+                    def journal() -> dict[str, Any]:
+                        return quest_log.query(
+                            self.quest_catalog, self.saved_journal, action.get("query", ""),
+                            updates=self.quest_updates, page=action.get("page", 1),
+                        )
+
+                    result = journal()
+                    if (
+                        result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
+                        and not str(action.get("query", "")).casefold().startswith("history ")
+                    ):
+                        page = world_map.read_quests(self)
+                        answer.update(steps=page["steps"], frames=page["frames"])
+                        self.quest_updates.shown(page["entries"])
+                        result = journal()
                     if (
                         result["outcome"] == "pending_checkpoint"
                         and getattr(self, "_ck_wait", None) == "still at conversation"

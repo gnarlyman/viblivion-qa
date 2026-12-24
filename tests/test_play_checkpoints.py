@@ -369,9 +369,11 @@ def test_unwatched_journal_progress_respects_dialogue_and_quiet_save(tmp_path, m
     assert sess._maybe_checkpoint() is None and len(commits) == 2
 
 
-def test_pending_journal_explains_when_live_quest_tabs_can_help(tmp_path):
-    from vibqa.play import quest_log
+def test_pending_journal_reads_the_live_page_and_says_what_to_do_when_it_cannot(tmp_path, monkeypatch):
+    from vibqa.play import quest_log, world_map
 
+    page = {"outcome": "map_unavailable", "steps": 2, "frames": 9, "entries": {}}
+    monkeypatch.setattr(world_map, "read_quests", lambda session: page)
     sess = _sess(_cfg(tmp_path))
     sess.new_game = True
     sess.cur = _obs([], pos=[100, 0, 0])
@@ -387,10 +389,15 @@ def test_pending_journal_explains_when_live_quest_tabs_can_help(tmp_path):
         result = consult()
         assert result["outcome"] == "pending_checkpoint" and not result["quests"]
         assert "500" in result["warning"] and "Active quest tab" in result["warning"]
-        assert result["frames"] == 0 and result["steps"] == 0
+        assert result["frames"] == 9 and result["steps"] == 2  # it tried
     sess.cur["nearby"].append(dict(ref="0x00000100", hostile=1, dead=0, pos=[600, 0, 0]))
     assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
     assert "500" not in consult()["warning"]
+    page.update(outcome="read", entries={"another job": "New directions."})
+    result = consult()
+    assert result["quests"] == [{"title": "Another job", "entry": "New directions."}]
+    assert "warning" not in result and result["frames"] == 9
+    assert consult()["frames"] == 0  # once is enough
     sess.quest_updates.saved()
     assert consult()["quests"][0]["entry"] == "Old directions."
     assert "warning" not in consult()
