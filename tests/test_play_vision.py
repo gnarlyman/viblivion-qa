@@ -1197,3 +1197,16 @@ def test_a_body_is_where_it_is_drawn():
     assert skills.drawn_at(altar) is None  # too large: its middle hangs in the air
     down = skills.aim_pitch_deg(obs, body, body["dist"])
     assert down == pytest.approx(math.degrees(math.atan2(skills.EYE_HEIGHT - 12.0, 94.9)), abs=0.2)
+
+
+def test_a_ladder_is_where_it_is_drawn_and_not_at_its_reference_point():
+    # AI-387: shara_after_024 stood 86 from the reference point of the ladder to Kvatch's gatehouse and looked
+    # north. It hangs on the south wall, 256 from that point.
+    obs = {"pos": [-3628.0, -68.0, -14.0], "yaw": 0.0, "pitch": 0.0, "nearby": [
+        dict(ref="0x00026593", base="0x000BB9D9", ft=24, pos=[-3680.0, 0.0, 64.0],
+             mid=[-3680.1, -256.4, 299.0], rad=176.3),
+        dict(ref="0x00000D01", base="0x1", ft=24, pos=[0.0, 0.0, 0.0], mid=[60.0, 0.0, 64.0], rad=90.0)]}
+    ladder, door = P.nearby_raw(obs)
+    assert ladder["apart"] and ladder["pos"] == [-3680.1, -256.4, 64.0] and round(ladder["dist"]) == 195
+    assert -10.0 < skills.aim_pitch_deg(obs, ladder, ladder["dist"]) < 0.0  # its foot, not its middle
+    assert not door["apart"] and door["pos"] == [0.0, 0.0, 0.0]

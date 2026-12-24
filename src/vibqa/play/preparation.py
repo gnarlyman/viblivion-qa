@@ -872,13 +872,13 @@ def refusal(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
 def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
     """Optional work that could make the last major gains while this level still misses something. Defense,
     flight, healing and sleep are never refused."""
+    from vibqa.play import chores
+
     level = leveling.plan(leveling.current(session))
     row = level.get("open") or level
     if action.get("type") == "attack" and set(row.get("need") or ()) == {"Strength"} and (
             row["majors_left"] <= leveling.RESERVE):
         # One gain in reserve is enough only when the heavy armor comes off, and that takes one weak foe.
-        from vibqa.play import chores
-
         row = {**row, "hold": row["hold"] or not chores.practice_fight(session, action.get("ref"))}
     if not row.get("hold"):
         return None
@@ -888,8 +888,12 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
         return _no(why + "A blow that gets through trains Heavy Armor. Repair gear or use practice instead.")
     if typ == "attack":
         foe = next((r for r in P.nearby_raw(session.cur) if r["ref"] == action.get("ref")), None)
-        if foe and foe["dist"] > FAR_FOE:
-            return _no(why + "Leave this enemy alone: it is far off. Repair gear or use practice instead.")
+        # One that is after her comes anyway: shara_after_024 m8 was refused a scamp that had just stopped her
+        # walk. And in a battle the others on her side need her.
+        if foe and foe["dist"] > FAR_FOE and not foe["hostile"] and not chores.in_battle(
+                session.cur, foe["ref"]):
+            return _no(why + "Leave this enemy alone: it is far off and has not noticed you. Repair gear or "
+                             "use practice instead.")
     if typ == "menu_select":
         menu = getattr(session, "_shown_menu", None) or {}
         if menu.get("kind") == "lockpick" and any(

@@ -515,9 +515,11 @@ def test_gear_taken_off_for_training_goes_back_on_and_is_not_reported_as_broken(
     assert s._practice_fight is False
 
 
-@pytest.mark.parametrize("hp_base,used,refused", [(150.0, 8, True), (40.0, 8, False), (150.0, 7, False)])
-def test_two_majors_from_the_end_only_a_weak_foe_is_worth_seeking(hp_base, used, refused):
-    # Codex: against a strong one the heavy armor stays on, and one fight can use both of the last gains.
+@pytest.mark.parametrize("hp_base,used,hostile,refused", [
+    (150.0, 8, 0, True), (150.0, 8, 1, False), (40.0, 8, 1, False), (150.0, 7, 0, False)])
+def test_two_majors_from_the_end_no_far_foe_is_sought_out(hp_base, used, hostile, refused):
+    # Codex: against a strong one the heavy armor stays on, and one fight can use both of the last gains. One
+    # that is after her already is no choice (shara_after_024 m8).
     from vibqa.play import preparation
 
     names = ("Strength", "Willpower", "Endurance", "Speed", "Agility", "Intelligence", "Personality", "Luck")
@@ -525,8 +527,8 @@ def test_two_majors_from_the_end_only_a_weak_foe_is_worth_seeking(hp_base, used,
         "attributes": dict.fromkeys(names, 50), "skill_advance_count": used, "ready_to_level_up": False,
         "attribute_skill_counts": [{**dict.fromkeys(names, 10), "Strength": 8}]}, cur={
             "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0, "items": []},
-            "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[852.0, 0.0, 0.0], dead=0, hostile=1,
-                            hp_base=hp_base)]})
+            "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[852.0, 0.0, 0.0], dead=0,
+                            hostile=hostile, hp_base=hp_base)]})
     out = preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"})
     assert bool(out) is refused
 
