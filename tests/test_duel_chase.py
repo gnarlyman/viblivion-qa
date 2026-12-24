@@ -1053,6 +1053,40 @@ def test_no_waiting_round_the_corner_for_an_archer(monkeypatch):
     assert sent[0] not in ("duel_ambush", "duel_hide")
 
 
+@pytest.mark.parametrize("ally,ambush", [
+    ({}, False), ({"hostile": 1}, True), ({"dead": 1}, True), ({"after": "00000014"}, True)])
+def test_no_hiding_while_somebody_fights_the_same_foe_beside_us(monkeypatch, ally, ambush):
+    # shara_after_026 decision 6: 240 steps behind a corner while Savlian Matius fought all five alone.
+    s = _hidden_caster(monkeypatch, 0)
+    s.cur["nearby"].append(dict(ref="FF00AA01", ft=35, base="0001FC54", hp_base=80.0, hp=80.0,
+                                pos=[0.0, 500.0, 0.0], dead=0, hostile=0, act=duel.ACT_NONE, strat=1, los=0,
+                                after=REF) | ally)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert (sent[0] in ("duel_ambush", "duel_hide")) is ambush
+
+
+def test_with_nobody_in_reach_the_foe_an_ally_is_on_comes_first():
+    from test_play_duel import _view
+
+    asked, theirs, near = _view(d=600.0), _view(d=800.0), _view(d=120.0)
+    theirs.ref, near.ref = "FF000002", "FF000003"
+    assert duel._pick_opponent([asked, theirs], asked, None).ref == asked.ref
+    assert duel._pick_opponent([asked, theirs], asked, None, shared={"FF000002"}).ref == "FF000002"
+    # One in our face comes before it, and so does the one already engaged.
+    assert duel._pick_opponent([asked, theirs, near], asked, None, shared={"FF000002"}).ref == "FF000003"
+    far = _view(d=1500.0)
+    far.ref = "FF000004"
+    assert duel._pick_opponent([asked, far], asked, None, shared={"FF000004"}).ref == asked.ref
+
+
 def test_an_ambush_that_runs_out_counts_a_cycle(monkeypatch):
     s = _hidden_caster(monkeypatch, 0)
     still = dict(s.cur)
