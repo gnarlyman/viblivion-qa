@@ -1,0 +1,234 @@
+"""Ask someone about everything they have not told the player yet, in one action (AI-364).
+
+The user: investigate dialogue options when talking to people, and seek out quests. They stay in the log, so
+there is no harm in piling them up. Shara (`nat_01_zl`) talked to nine people in 38 sessions, traded, and left
+"Missing Daughter", "Reynald Jemane" and "Rumors" unasked. By hand every topic is a model call.
+
+An answer that commits the player to something is a choice. The asking stops there and the player decides.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from vibqa.play import loot, opportunities, quest_log, skills
+
+MOST = 10  # topics per action
+RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
+# What is done with a service, not asked about.
+_SERVICE = re.compile(
+    r"^(goodbye|persuasion|training|barter|repair|spells|buy spells|recharge|directions|services"
+    r"|serve sentence|pay fine|go to jail|resist arrest)$|\b(bed|room|house|horse|ship|drink)\b", re.I)
+_RUMORS = {"rumors", "latest rumors"}
+# Kvatch comes last, and these lead there. Tutorial tips are not a job.
+NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the siege of kvatch",
+           "weynon priory", "defense of bruma"}
+
+
+def _memory(session: Any) -> Any:
+    return getattr(getattr(session, "progress", None), "curiosity", None)
+
+
+def _heard(session: Any, ref: str | None) -> set[str]:
+    """Topics this person answered."""
+    answers = getattr(_memory(session), "_answers", None) or ()
+    return {topic.casefold() for speaker, topic in answers if speaker == ref}
+
+
+def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str]) -> list[dict[str, Any]]:
+    """Options worth asking about: work first, rumors next. Never a service or a town.
+
+    What others already said is asked again. nat_01_zx left out "Earana" with Teekeeus because two townspeople
+    had gossiped about her, and it was the guild's quest."""
+    own = _heard(session, ref)
+    out = []
+    for row in menu.get("options") or ():
+        label = " ".join(str(row.get("label") or "").split())
+        key = label.casefold()
+        if not key or key in asked or key in own or _SERVICE.search(label):
+            continue
+        if key in opportunities._TOWN_TOPICS:
+            continue
+        out.append(row)
+    marked = {"kind": "dialogue", "options": [dict(r) for r in out]}
+    opportunities.annotate_work_topics(session, marked)
+    work = {r["i"] for r in marked["options"] if r.get("work_topic")}
+    return sorted(out, key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
+
+
+def _is_list(menu: dict[str, Any]) -> bool:
+    """The topic list, as against a question to answer: only the list can be left with Goodbye."""
+    return menu.get("kind") == "dialogue" and any(o.get("label") == "Goodbye" for o in menu["options"])
+
+
+def _pending(session: Any) -> set[str]:
+    return set(getattr(getattr(session, "quest_updates", None), "pending", None) or ())
+
+
+def _settle(run: Any) -> tuple[list[str], bool]:
+    """Hear the lines out and close quest notices. (lines, whether the topic list or the world is back)."""
+    lines: list[str] = []
+    s = run.s
+    for _ in range(loot.OPEN_WAITS):
+        if s.cur.get("mode") == 1:
+            return lines, True
+        if s.cur.get("top_menu") == 1009 and skills.waiting_for_dialogue(s):
+            heard = skills.advance_dialogue(s)
+            run.steps += heard.get("waits") or 0
+            lines += [x for x in heard["lines"] if x not in lines]
+            continue
+        menu = loot._menu(s)
+        if menu.get("kind") == "dialogue" and menu.get("options"):
+            return lines, True
+        # A quest notice has one button. Two are a question for the player.
+        if menu and len(menu.get("options") or ()) == 1 and menu.get("kind") != "dialogue":
+            run.pick(menu["options"][0]["i"])
+            continue
+        if menu.get("options"):
+            return lines, False
+        run.step(None, "talk_wait", 30)
+    return lines, False
+
+
+def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
+    """Repairs, sales and purchases worth making with this person, while the talk is open. nat_01_zzb asked
+    Sabine about everything twice, with 600 gold and a piece missing, and never opened her shop."""
+    from vibqa.play import chores, market, preparation
+
+    if not preparation.active(getattr(session, "goal", None)):
+        return {}
+    at = {o.get("label"): o["i"] for o in menu.get("options") or ()}
+    name = str((menu.get("text") or [""])[-1])
+    if "Repair" in at and preparation.mending(session)[0]:
+        out = chores.visit_smith(session, at["Repair"])
+    elif "Barter" in at and any(market.business(session, name)):
+        out = market.visit(session, at["Barter"])
+    else:
+        return {}
+    keep = ("repairs", "sold", "gold_gained", "bought", "put_on", "better_than_yours", "your_gold",
+            "not_mended")
+    return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
+
+
+def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
+    """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
+    run = loot._Search(session)
+    start = session.cur
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **more}
+
+    if start.get("mode") == 1:
+        if not ref:
+            return end("no_conversation", hint="Name the person: ask {\"ref\"}.")
+        if skills._hostiles(start, skills.HOSTILE_NEAR):
+            return end("hostile_near")
+        walk = skills.go_to(session, ref)
+        run.steps, run.frames = walk["steps"], walk["frames"]
+        if walk["outcome"] != "arrived":
+            return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+        run.step({"type": "activate"}, "talk_open")
+        opened = True
+    else:
+        memory = _memory(session)
+        ref, opened = getattr(memory, "_speaker", None), False
+    lines, listed = _settle(run)
+    menu = loot._menu(session)
+    name = (menu.get("text") or [None])[-1] if menu.get("kind") == "dialogue" else None
+    if memory_name := ((getattr(_memory(session), "contacts", None) or {}).get(ref) or {}).get("person"):
+        name = memory_name
+    elif opened:
+        name = session.name_of(ref, None) or name
+    if not _is_list(menu):
+        # A greeting and nothing more, or a question at once.
+        choice = [o["label"] for o in menu.get("options") or ()]
+        return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
+                   speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
+                   **({"choose": choice} if choice else {}))
+    before, asked, seen = _pending(session), [], set()
+    outcome, choice = "done", []
+    while len(asked) < MOST:
+        rows = topics(session, menu, ref, seen)
+        if not rows:
+            break
+        label = " ".join(rows[0]["label"].split())
+        seen.add(label.casefold())
+        had = _pending(session)
+        if run.pick(rows[0]["i"]) != "clicked":
+            continue
+        reply, listed = _settle(run)
+        news = sorted(_pending(session) - had)
+        asked.append({"topic": label, "reply": " ".join(reply)[:400],
+                      **({"quest_news": news} if news else {})})
+        menu = loot._menu(session)
+        if session.cur.get("mode") == 1:
+            outcome = "closed"  # they ended it: refused, or gone to do something
+            break
+        if not listed or not _is_list(menu):
+            outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
+            break
+    trade: dict[str, Any] = {}
+    if outcome == "done" and opened:
+        trade = _business(session, menu)
+        run.steps += trade.pop("steps", 0)
+        run.frames += trade.pop("frames", 0)
+        if trade:
+            _settle(run)
+            menu = loot._menu(session)
+        bye = next((o for o in menu.get("options") or () if o.get("label") == "Goodbye"), None)
+        if bye is not None:
+            run.pick(bye["i"])
+            _settle(run)
+    news = sorted(_pending(session) - before)
+    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in (
+        "Barter", "Repair", "Training", "Spells", "Buy spells")]
+    return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
+               **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
+               **({"services": offers} if offers else {}), **trade,
+               **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
+                   "stay in the log until you are ready. Answer with menu_select, then ask again."}
+                  if outcome == "choice" else {}))
+
+
+def people(session: Any) -> list[dict[str, Any]]:
+    """Living, friendly, named people near who were not asked yet, nearest first."""
+    from vibqa.play import curiosity
+
+    memory = _memory(session)
+    if memory is None or (session.cur or {}).get("mode") != 1:
+        return []
+    return curiosity.unasked(session, {r for r, c in memory.contacts.items()
+                                          if c.get("asked") == RULES})
+
+
+def open_quests(session: Any) -> list[dict[str, Any]]:
+    """Quests in the saved journal that are not finished, newest entry each, with the reviewed risk if any."""
+    saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
+    cards = {c["title"].casefold(): c for c in opportunities._job_reference()[0]}
+    done = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    out, seen = [], set()
+    for form, stage, item in getattr(saved, "entries", None) or ():
+        quest = master.get(form)
+        if quest is None or form in seen:
+            continue
+        seen.add(form)  # the first entry is the latest
+        key = quest.title.casefold()
+        if key in NOT_YET or key in done or item in quest.completes:
+            continue
+        text = quest_log._entry_text(quest, stage, item) or ""
+        out.append({"title": quest.title, "entry": text[:160], **(
+            {"risk": cards[key]["risk"]} if key in cards else {})})
+    return out
+
+
+def leads(session: Any) -> list[dict[str, Any]]:
+    """Reviewed quests not in the log yet, those of this town first."""
+    world = getattr(session, "world", None)
+    obs = getattr(session, "cur", None) or {}
+    here = world.region(obs["cell_id"]).casefold() if world and obs.get("cell_id") else ""
+    saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
+    known = {master[f].title.casefold() for f, _, _ in getattr(saved, "entries", None) or () if f in master}
+    known |= {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known]
+    return sorted(rows, key=lambda c: c["area"].casefold() != here)

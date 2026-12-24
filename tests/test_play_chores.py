@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, chores, preparation, protocol, skills, v3
+from vibqa.play import care, chores, loot, preparation, protocol, skills, v3
 
 ALOE, MANTLE = "Aloe Vera Leaves", "Lady\'s Mantle Leaves"
 
@@ -71,7 +71,8 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
     monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
     monkeypatch.setattr(v3, "menu_of", menu_of)
     monkeypatch.setattr("vibqa.play.care.annotate", lambda menu, magic: None)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: None)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and None))
     return s, state
 
 
@@ -120,6 +121,54 @@ def test_brew_and_repair_are_accepted_in_the_game_only():
     for typ in ("brew", "repair", "practice"):
         with pytest.raises(protocol.ActionError):
             reply(menu="inventory", type=typ)
+
+
+def test_the_smith_mends_the_cheap_pieces_and_the_shield_goes_back_on(monkeypatch):
+    """nat_01_zl clicked through this list for 40 turns and mended nothing."""
+    prices = {"Iron Shield": [0, 40], "Steel Cuirass": [43, 91], "Iron Gauntlets": [24, 17],
+              "Steel Boots": [57, 19], "Longsword": [86, 11], "Club": [20, 1]}
+    shop = {"screen": "list", "gold": 90, "item": None}
+    s = SimpleNamespace(cur={"mode": 2})
+    monkeypatch.setattr(preparation, "mending", lambda session: (
+        [(17, "Iron Gauntlets"), (19, "Steel Boots"), (40, "Iron Shield")], [(91, "Steel Cuirass")]))
+    monkeypatch.setattr(preparation, "mendable_shield", lambda session: "Iron Shield")
+
+    def menu_of(session):
+        if shop["screen"] == "list":
+            rows = [dict(i=i, label=n, stats=dict(condition=c, repair_gold=g))
+                    for i, (n, (c, g)) in enumerate(prices.items())]
+            return {"kind": "item_selection", "repair_service": {"gold": shop["gold"]},
+                    "options": [*rows, dict(i=9, label="Exit")]}
+        if shop["screen"] == "ask":
+            return {"kind": "message", "text": [f"Repair this item for {prices[shop['item']][1]} gold?"],
+                    "options": [dict(i=0, label="Yes"), dict(i=1, label="No")]}
+        if shop["screen"] == "talk":
+            return {"kind": "dialogue", "options": [dict(i=3, label="Goodbye")]}
+        return {}
+
+    def menu_select(session, i):
+        if shop["screen"] == "list" and i == 9:
+            shop["screen"] = "talk"
+        elif shop["screen"] == "list":
+            shop.update(screen="ask", item=list(prices)[i])
+        elif shop["screen"] == "ask":
+            assert i == 0
+            shop.update(screen="list", gold=shop["gold"] - prices[shop["item"]][1])
+            prices[shop["item"]][:] = [100, 0]
+        else:
+            shop["screen"], s.cur["mode"] = "out", 1
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    monkeypatch.setattr(loot, "_menu", menu_of)
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(loot._Search, "wear", lambda self, names: names)
+    out = chores.smith(s)
+    # 90 gold: the shield, then the gauntlets. Steel Boots would leave 14.
+    assert [r["label"] for r in out["repairs"]] == ["Iron Shield", "Iron Gauntlets"]
+    assert shop["gold"] == 33 and out["put_on"] == ["Iron Shield"]
+    assert out["not_mended"] == {"Steel Cuirass": 91, "Steel Boots": 19}
+    monkeypatch.setattr(loot, "_menu", lambda session: {"kind": "item_selection", "options": []})
+    assert chores.smith(s)["outcome"] == "no_smith"
 
 
 def test_healing_plants_are_kept_until_they_can_heal(monkeypatch):
@@ -195,7 +244,7 @@ def test_every_chore_the_player_can_ask_for_is_carried_out(monkeypatch, action, 
     monkeypatch.setattr(S.preparation, "unsafe_deposit", lambda s, a: None)
     monkeypatch.setattr(getattr(S, module), name, lambda *a: {"outcome": "ran"})
     s = S.PlaySession.__new__(S.PlaySession)
-    s.new_game, s.goal, s._progress_event = True, {}, None
+    s.new_game, s.goal, s._progress_event, s.cur = True, {}, None, {}
     assert s._skill_for(action)()["outcome"] == "ran"
 
 
@@ -493,13 +542,24 @@ def test_a_foe_that_came_through_the_door_first_is_not_alone():
         "nearby": [_foe("0x00000A01", 500.0), _foe("0x00000A02", 600.0)]})
     preparation.note_foes(s, s.cur)
     s.cur = {**s.cur, "world_frame": 1100, "nearby": [_foe("0x00000A01", 500.0)]}
-    assert not chores.practice_fight(s, "00000A01")
+    assert not chores.practice_fight(s, "00000A01", strict=True)
     s.cur["world_frame"] = 1000 + preparation.FOLLOW_FRAMES
-    assert chores.practice_fight(s, "00000A01")
+    assert chores.practice_fight(s, "00000A01", strict=True)
+
+
+@pytest.mark.parametrize("hp_base,blade,expected", [
+    (20, 37, True), (20, 45, True), (4, 37, False), (20, 46, False)])
+def test_a_weak_foe_trains_blade_and_block_together(monkeypatch, hp_base, blade, expected):
+    monkeypatch.setattr(chores, "spar_foe", lambda obs: {"ref": "F1", "hp_base": hp_base})
+    monkeypatch.setattr(chores, "practice_fight", lambda session, ref: True)
+    monkeypatch.setattr(chores.leveling, "current", lambda session: {
+        "skills": {"Blade": blade}, "level": 4, "caster": True})
+    assert chores.duel_instead(SimpleNamespace(cur={}), "F1") is expected
 
 
 @pytest.mark.parametrize("hp,others,why", [
-    (130.0, [], None), (130.0, [900.0], "another enemy came"), (130.0, [3000.0], None), (60.0, [], "hurt")])
+    (130.0, [], None), (130.0, [900.0], "another enemy came"), (130.0, [3000.0], None), (60.0, [], None),
+    (50.0, [], "hurt")])
 def test_practice_turns_into_a_real_fight(hp, others, why):
     obs = {"mode": 1, "hp": hp, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0}, "nearby": [
         _foe("0x00000A01", 100.0), *(_foe(f"0x00000B0{n}", x) for n, x in enumerate(others))]}
@@ -528,21 +588,23 @@ def test_after_a_fight_the_best_sword_is_in_hand():
     assert [n for n in before if n not in chores.worn_names(wearing("000000B2"))] == before
 
 
-@pytest.mark.parametrize("left,calls", [(4, [(80, 0), (100, 2)]), (2, [(80, 0)]), (0, [(80, 0)])])
-def test_practice_repairs_leave_two_hammers(monkeypatch, left, calls):
-    # nat_01_ze used its last three hammers on boots, helmet and greaves at 96 to 98 percent.
+@pytest.mark.parametrize("mended", [True, False])
+def test_the_field_repair_leaves_gear_from_90_percent_alone(monkeypatch, mended):
+    # The user, on shara_kv_01: "doesn't need to over do repairs". A sword at 97 took a hammer each time.
     asked = []
 
     def maintain(session, threshold, limit, whole_round, keep=0):
         asked.append((threshold["ARMO"], keep))
-        return {"outcome": "complete", "steps": 3, "frames": 30, "repairs": [{"label": f"Piece {keep}"}]}
+        return {"outcome": "complete" if mended else "no_eligible_gear", "steps": 3, "frames": 30,
+                "repairs": [{"label": "Boots"}] if mended else []}
 
     monkeypatch.setattr(chores.field_repair, "maintain", maintain)
     monkeypatch.setattr(skills, "_hostiles", lambda obs, d: set())
-    s = SimpleNamespace(cur={"mode": 1, "possessions": {"items": [{"id": "0000000C", "count": left}]}},
+    s = SimpleNamespace(cur={"mode": 1, "possessions": {"items": [{"id": "0000000C", "count": 9}]}},
                         name_of=lambda ref, base: None)
     out = chores.repair(s)
-    assert asked == calls and out["steps"] == 3 * len(calls) and len(out["repairs"]) == len(calls)
+    assert asked == [(90, 0)] and out["steps"] == 3
+    assert ("90 percent or better" in out.get("hint", "")) is not mended
 
 
 @pytest.mark.parametrize("ends,outcome,moves", [
@@ -552,7 +614,8 @@ def test_practice_repairs_leave_two_hammers(monkeypatch, left, calls):
 def test_a_post_between_two_fighters_is_stepped_around(monkeypatch, ends, outcome, moves):
     # nat_01_zg: 2,500 steps of swinging at a mine post, 75 units from a bowman.
     went, left = [], iter(ends)
-    monkeypatch.setattr(protocol, "compile_action", lambda action, seq: action)
+    monkeypatch.setattr(protocol, "compile_action", lambda action, seq, real=protocol.compile_action: (
+        real(action, seq) and action))
     s = SimpleNamespace(cur={"mode": 1, "nearby": [{"ref": "0x00000A01", "los": 0}]}, seq=0,
                         step=lambda turn, kind: went.append(turn["dir"]) or {"frames_run": 50})
     out = chores.around(s, lambda: {"outcome": next(left), "steps": 10, "frames": 100, "swings": 2},
@@ -574,3 +637,68 @@ def test_spar_ends_when_the_shield_breaks(monkeypatch):
     monkeypatch.setattr(chores, "shield_ready", lambda session: next(whole, False))
     out = chores.spar(s, "00000A01")
     assert out["outcome"] == "no_shield" and out["steps"] <= 6
+
+
+@pytest.mark.parametrize("notices,outcome", [(True, "gained"), (False, "stuck")])
+def test_spar_walks_up_to_a_foe_that_has_not_seen_her(monkeypatch, notices, outcome):
+    s = _spar(monkeypatch)
+    s.cur["nearby"][0].update(pos=[0.0, 1600.0, 0.0], hostile=0)
+
+    def go_to(session, ref):
+        if notices:
+            session.cur["nearby"][0].update(pos=[0.0, 120.0, 0.0], hostile=1)
+        return {"outcome": "hostile_near" if notices else "stuck", "steps": 5, "frames": 300}
+
+    monkeypatch.setattr(chores.skills, "go_to", go_to)
+    assert chores.spar(s, "00000A01")["outcome"] == outcome
+
+
+def test_a_broken_practice_dagger_is_mended_and_the_sword_stays_in_hand(monkeypatch):
+    # nat_01_zzr broke it on an imp. Repair took worn gear only, so Blade came at three blows a foe.
+    from vibqa.play import apparel, field_repair
+
+    arms = {"000000B1": apparel.Weapon("Longsword", "Blade", False, 13, 1.0, 100, 5, False),
+            "000000B2": apparel.Weapon("Dagger", "Blade", False, 3, 1.0, 100, 5, False)}
+    items = [dict(id="000000B1", ft=33, count=1, equipped=True), dict(id="000000B2", ft=33, count=1)]
+    s = SimpleNamespace(
+        goal={"success": {"ready": True}}, apparel=apparel.Catalog({}, arms), broken_items={"000000B2"},
+        training=SimpleNamespace(durability={f: ("WEAP", a.name, 100, False) for f, a in arms.items()}),
+        cur={"mode": 1, "possessions": {"items": items, "items_complete": True}},
+        name_of=lambda ref, fid: arms[fid].name)
+    assert chores.blade_to_mend(s) == ("000000B2", "Dagger")
+    assert set(field_repair._worn_gear(s, True)) == {"Longsword", "Dagger"}
+    assert set(field_repair._worn_gear(s)) == {"Longsword"}
+    worn = []
+    monkeypatch.setattr(chores.loot._Search, "wear", lambda self, names, **kw: worn.extend(names) or names)
+    monkeypatch.setattr(chores, "_mend_round", lambda *a: {
+        "outcome": "complete", "steps": 1, "frames": 1, "repairs": [{"label": "Dagger"}]})
+    chores.repair(s)
+    assert not worn
+    s.broken_items = set()
+    assert chores.blade_to_mend(s) is None and set(field_repair._worn_gear(s, True)) == {"Longsword"}
+    items.pop()  # the sword alone is no practice weapon
+    assert chores.practice_blade(s) is None
+
+
+@pytest.mark.parametrize("hp,foe_hp,why", [
+    (175.0, 57.4, None),  # too early to judge
+    (163.0, 52.4, "costs too much"),  # the Timber Wolf of nat_01_zzzc: 37 health for 8 of its 60
+    (160.0, 20.0, None),  # an imp: dear, but nearly done
+    (79.0, 1.0, "hurt")])
+def test_a_practice_fight_that_costs_too_much_turns_into_a_real_one(hp, foe_hp, why):
+    foe = dict(_foe("0x00000A01", 100.0), hp=60.0)
+    obs = {"mode": 1, "hp": 200.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 200.0}, "nearby": [foe]}
+    start = chores.practice_start(obs, "00000A01")
+    assert start == (200.0, 60.0)
+    obs.update(hp=hp, nearby=[dict(foe, hp=foe_hp)])
+    assert chores.practice_over(obs, "00000A01", start) == why
+
+
+def test_a_foe_that_cost_too_much_is_not_practiced_on_again(monkeypatch):
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
+    foe = dict(_foe("0x00000A01", 500.0), hp_base=60.0)
+    s = SimpleNamespace(goal={"success": {"ready": True}}, cur={
+        "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0}, "nearby": [foe]})
+    assert chores.practice_fight(s, "00000A01")
+    s._dear_foes = {chores.spar_foe(s.cur)["base"]}
+    assert not chores.practice_fight(s, "00000A01")

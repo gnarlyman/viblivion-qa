@@ -18,6 +18,8 @@ _HOUR = re.compile(
     r"|midnight|noon|dawn|dusk)\b", re.I,
 )
 
+ANSWERS = 256  # (person, topic) pairs remembered
+
 
 @dataclass
 class _Answer:
@@ -190,6 +192,9 @@ class Memory:
 
         action = rec.get("action") or {}
         result = rec.get("result") or {}
+        if action.get("type") == "ask":
+            self._asked(result.get("go_to") or {}, view, end)
+            return None
         dialogue = result.get("dialogue") or {}
         menu, following = view.get("menu") or {}, end.get("menu") or {}
         heard = end.get("heard") or []
@@ -296,13 +301,45 @@ class Memory:
                 count = 1 + (old.count if same else 0)
                 pair = (old.improved or old.repeated_after_gain) if same else None
                 self._answers[ref, topic] = _Answer(text, closed, count, repeated_after_gain=pair)
-                if len(self._answers) > 64:
+                if len(self._answers) > ANSWERS:
                     self._answers.popitem(last=False)
         else:
             return
         if len(notices) == 1:
             contact["quest_notice"] = notices.pop()
         return contact.get("topic") if continued else None
+
+    def _asked(self, out: dict, view: dict, end: dict) -> None:
+        """Keep what `talk.ask` heard: one turn holds a whole conversation."""
+        speaker = out.get("speaker") or {}
+        ref, name = speaker.get("ref"), speaker.get("name")
+        if not ref or not name:
+            return
+        if out.get("quest_news"):
+            self._answers.clear()  # what people say can change with the journal
+        old = self.contacts.pop(ref, {})
+        contact = self.contacts[ref] = {
+            **old, "person": name, "place": end.get("place") or view.get("place") or view.get("cell"),
+            "last_seen_alive": True, "asked": out.get("rules", 1),
+            "outcome": "heard reply" if out.get("asked") else old.get("outcome") or "greeting only",
+        }
+        if view.get("game_clock"):
+            contact["game_clock"] = view["game_clock"]
+        for row in out.get("asked") or ():
+            topic, reply = row["topic"], row.get("reply") or ""
+            contact.update(topic=topic, reply=reply[-250:])
+            if row.get("quest_news"):
+                contact["quest_notice"] = "Quest news: " + ", ".join(row["quest_news"])
+            if _HOUR.search(reply):
+                self._hours[ref, topic] = dict(speaker=name, topic=topic, reply=reply[:320])
+            self._answers.pop((ref, topic), None)
+            self._answers[ref, topic] = _Answer(reply, False, 1)
+        while len(self._answers) > ANSWERS:
+            self._answers.popitem(last=False)
+        while len(self._hours) > 64:
+            self._hours.popitem(last=False)
+        self._continuing = False
+        self._speaker = ref if (end.get("menu") or {}).get("kind") == "dialogue" else None
 
     def hours(self, query: str) -> list[dict]:
         terms = query.casefold().split()
@@ -403,17 +440,39 @@ def query(session: Any, term: str = "", page: int = 1) -> dict:
     if term == "towns":
         return _towns(session, memory, page)
     if term:
-        return memory.recall(term, page)
+        past = memory.recall(term, page)
+        atlas, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+        here = atlas.region(cell).casefold() if isinstance(atlas, world.World) and cell else ""
+        if term != here or page != 1:
+            return past
+        # 77 of 105 uses named a town, as consult jobs allows. They got their past visits, never a lead.
+        fresh = query(session)
+        if fresh["outcome"] != "read":
+            return past
+        return {**fresh, "history": past["history"], "count": past["count"]}
     obs = session.cur
     if obs.get("mode") != 1 or not obs.get("pos") or not _sample_valid(obs):
         return {"outcome": "unavailable", "hint": "Return to the world for nearby leads."}
+    people = unasked(session, memory.contacts)
+    start = (page - 1) * 3
+    return {
+        "outcome": "read", "page": page, "people": people[start:start + 3],
+        "interiors": town_exploration.interiors(session, set(memory.visited), offset=start),
+        "check": "Unasked living locals and unvisited venue leads. Ask about rumors or unusual topics. "
+                 "Verify access and safety. No assignment or pay is implied.",
+    }
+
+
+def unasked(session: Any, known: Any) -> list[dict]:
+    """Living, friendly people near who are not in `known`."""
+    obs = session.cur
     people = []
     seen = set()
     for hit in vision._live(session, "npc"):
         name = hit["name"]
         if (
             hit.get("dead") is not False or hit.get("hostile") is not False
-            or name == "NPC_" or hit["ref"] in seen or hit["ref"] in memory.contacts
+            or name == "NPC_" or hit["ref"] in seen or hit["ref"] in known
         ):
             continue
         seen.add(hit["ref"])
@@ -422,10 +481,4 @@ def query(session: Any, term: str = "", page: int = 1) -> dict:
     # Prefer individually named people over clusters of identically named guards.
     names = Counter(p["name"] for p in people)
     people.sort(key=lambda p: (names[p["name"]] > 1, p["dist"]))
-    start = (page - 1) * 3
-    return {
-        "outcome": "read", "page": page, "people": people[start:start + 3],
-        "interiors": town_exploration.interiors(session, set(memory.visited), offset=start),
-        "check": "Unasked living locals and unvisited venue leads. Ask about rumors or unusual topics. "
-                 "Verify access and safety. No assignment or pay is implied.",
-    }
+    return people

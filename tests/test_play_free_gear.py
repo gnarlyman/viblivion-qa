@@ -61,8 +61,8 @@ def test_a_hammer_out_of_reach_is_not_advised_again():
     s = _session([_spot("1", "0000000C"), other], hammers=0)
     s._stash = {"hours": 105.0, "missed": {"1": 100.0}}  # kept with the save, so a new session knows it too
     assert [o["city"] for o in free_gear.offers(s)] == ["Bravil"]
-    s._stash["hours"] = 180.0
-    assert len(free_gear.offers(s)) == 2
+    s._stash["hours"] = 1800.0  # it still lies under its shelf (nat_01_zj)
+    assert [o["city"] for o in free_gear.offers(s)] == ["Bravil"]
 
 
 def _pickup():

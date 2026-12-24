@@ -13,7 +13,8 @@ from vibqa.play.situation_v1.options import OptionForecast
 
 # Leaving a spot to walk about can meet a foe; standing still at a menu cannot (the game is paused).
 RISK = {"loot": 0.01, "forage": 0.02, "store": 0.02, "rest": 0.01}
-WORTH = {**readiness.WEIGHTS, "level": 15}  # a gain missed before the tenth major is lost for good
+# A gain missed before the tenth major is lost for good.
+WORTH = {**readiness.WEIGHTS, "level": 15, "quests": 12}
 SLOW_S = 120.0  # an option this long loses half its pull
 
 

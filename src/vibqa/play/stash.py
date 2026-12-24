@@ -573,7 +573,8 @@ def summary(session, obs, visible=None):
         # Skip empty trips here so a due trial elsewhere can still be offered.
         current = (getattr(session, "cur", None) or {}).get("possessions")
         spare = market.spare(session) if available and current == inv else []
-        worth_storing = sum(w for w, _ in spare) >= market.WORTH_STORING
+        packing = market.packing(session) and available
+        worth_storing = packing or sum(w for w, _ in spare) >= market.WORTH_STORING
         trusted = any(r["permitted"] and r["state"] == "trusted" for r in result.values())
         for ref, row in sorted(result.items(), key=lambda pair: (pair[0] != open_ref, pair[0] not in nearby)):
             if not row["permitted"] or row["state"] == "lost":
@@ -590,7 +591,8 @@ def summary(session, obs, visible=None):
                 continue
             if ref == open_ref and obs.get("mode") == 1 and allowed(session, ref):
                 action = (
-                    {"type": "activate"}
+                    {"type": "stash", "direction": "deposit"} if packing and row["state"] == "trusted"
+                    else {"type": "activate"}
                     if row["state"] == "trusted"
                     else {"type": "stash", "direction": "test"}
                 )
@@ -601,7 +603,9 @@ def summary(session, obs, visible=None):
             else:
                 continue
             purpose = "Check the storage trial"
-            if row["state"] == "trusted":
+            if packing and row["state"] == "trusted":
+                purpose = "Store ingredients and alchemy tools, the last step before Kvatch,"
+            elif row["state"] == "trusted":
                 weight, name = spare[0]
                 purpose = f"Store spare gear such as {name} ({weight:g} weight)"
             out.update(visit=f"{purpose} at {ref} ({row.get('place') or row['cell']})", action=action)
@@ -749,6 +753,36 @@ def _move_stack(run, ref, fid, name, count, deposit):
     )
 
 
+def _pack(run, ref):
+    """One pass down the pack: leave what `market.to_pack` names, until there is room enough."""
+    from vibqa.play import market
+
+    session, stored, tried = run.s, {}, set()
+    want = market.to_pack(session)
+    for _ in range(60):
+        source = session.cur.get("possessions") or {}
+        if source.get("carry_capacity", 0) - source.get("carry_weight", 0) >= market.PACK_ROOM:
+            break
+        menu = _menu(session, session.cur)
+        if menu.get("showing") != "inventory" or (session._stash_open or {}).get("ref") != ref:
+            break
+        name = next((r["label"] for r in _rows(menu) if r["label"] in want and r["label"] not in tried), None)
+        if name:
+            tried.add(name)
+            fid, count = want[name]
+            if n := _move_stack(run, ref, fid, name, count, True)["count"]:
+                stored[name] = n
+            continue
+        down = next((o for o in menu.get("options", ()) if o.get("_scroll_only")
+                     and o["label"] == "Scroll down"), None)
+        if not down or not _menu_pick(run, down):
+            break
+    source = session.cur.get("possessions") or {}
+    room = source.get("carry_capacity", 0) - source.get("carry_weight", 0)
+    return dict(outcome="deposited" if stored else "done" if room >= market.PACK_ROOM else "unconfirmed",
+                stored=stored, spare_weight=round(room))
+
+
 def _transfer_open(run, ref, action):
     session = run.s
     if (session._stash_open or {}).get("ref") != ref:
@@ -765,11 +799,27 @@ def _transfer_open(run, ref, action):
     if type(count) is not int or not 1 <= count <= 999999 or (direction == "test" and count != 1):
         return dict(outcome="refused")
     name = session.name_of(None, fid) if fid else None
+    if direction == "deposit" and "item" not in action:
+        from vibqa.play import market
+
+        if not market.packing(session):
+            return dict(outcome="refused", hint="Name the item to store. All at once is for the end, when "
+                        "only the carry weight is missing.")
+        menu = _menu(session, session.cur)
+        button = next(
+            (o for o in menu.get("options", []) if _control(session.cur, o) == "cont_icon_inv_off"), None
+        )
+        if menu.get("showing") != "container" or not button or not _menu_pick(run, button):
+            return dict(outcome="unconfirmed")
+        return _pack(run, ref)
     if (direction != "test" or "item" in action) and not name:
         return dict(outcome="refused", hint="Choose a known inventory or stash item.")
     if direction == "deposit":
         from vibqa.play import market
 
+        if fid in market.bound(session):
+            return dict(outcome="refused", hint=f"{name} is a quest item. It cannot be stored, and it weighs "
+                        "nothing.")
         if fid in market.kept(session):
             return dict(outcome="refused", hint=f"Keep {name}: the best or the practice piece of its kind.")
     if direction == "withdraw":

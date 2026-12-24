@@ -279,3 +279,46 @@ def test_failed_load_door_is_not_given_up_unless_seen_locked():
     locked = Hall()
     locked.stuck_targets, locked.locked_refs = {EXIT: skills.TARGET_GIVE_UP}, {EXIT}
     assert skills.go_to(locked, EXIT)["outcome"] == "target_given_up"
+
+
+def test_a_gate_this_walk_opened_is_not_shut_by_the_next():
+    """nat_01_zn: opened a churchyard gate, was pushed in front of its post, and shut it on the next try."""
+    s = Hall()
+    s.gate_known = {}
+    s.cur["cflags"] = 0  # outdoors
+
+    def step(tf, kind, real=s.step):
+        before = s.cur
+        after = real(tf, kind)
+        if kind == "open_gate":
+            after.update(pos=[92, -50, 0], target=None)  # the leaf swings out and pushes us aside
+            s.gate_known[GATE] = "open" if s.gate_known[GATE] == "shut" else "shut"
+        assert before is not after
+        return after
+
+    s.step = step
+    walk = skills._GateWalk(s, EXIT)
+    assert walk.attempt(s.cur, [0, 150, 0], 3) is not None
+    assert s.open and s.gate_known[GATE] == "open" and walk.realign
+    assert s.gate_lines[GATE] == walk.realign[-1]
+    # The next walk meets its open leaf: back to the line it was opened on, and no key.
+    s.cur.update(pos=[92, -20, 0], target=dict(ref=GATE, form_type=24))
+    again = skills._GateWalk(s, EXIT)
+    assert again.attempt(s.cur, [0, 150, 0], 3) is s.cur
+    assert again.realign == [s.gate_lines[GATE]] and again.events[-1]["outcome"] == "realigned"
+    assert s.inputs.count("open_gate") == 1 and s.open
+
+
+@pytest.mark.parametrize("state,expected", [(1, "open"), (2, "open"), (3, "shut"), (4, "shut"), (0, None)])
+def test_the_game_tells_whether_a_gate_is_open(state, expected):
+    s = Hall()
+    s.gate_known = {GATE: "shut" if expected == "open" else "open"}  # an old belief gives way
+    s.cur["nearby"][0]["open_state"] = state
+    assert skills.gate_state(s, GATE) == (expected or "open")
+    if expected:
+        assert skills.swing_note(s, GATE).startswith(expected)
+    if expected == "open":
+        walk = skills._GateWalk(s, EXIT)
+        assert walk.attempt(s.cur, [0, 150, 0], 3) is None and "open_gate" not in s.inputs
+    s.names_index.load_doors.add(GATE)
+    assert skills.gate_state(s, GATE) is None

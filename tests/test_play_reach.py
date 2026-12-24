@@ -1,0 +1,66 @@
+"""AI-364: an enemy without a way to us, or after someone else, is no part of a fight."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import attackers, reach, skills
+
+FOE = "0xFF00186E"
+
+
+def _obs(frame, *, can=0, after="0x00000014", pos=(0.0, 900.0, 750.0), **more):
+    foe = dict(ref=FOE, base="0x0003E9CB", ft=36, pos=list(pos), dead=0, hostile=1,
+               can_reach=can, after=after)
+    return {"world_frame": frame, "pos": [0.0, 0.0, 0.0], "cell_id": "0x1", "hp": 219.0,
+            "nearby": [dict(foe, **more)]}
+
+
+def test_the_scamp_on_the_ledge_is_let_go_after_two_seconds_and_counts_again_with_a_way_down():
+    # shara_kv_01: five attacks without a blow on a Scamp 750 above, then a stall at full health.
+    s = SimpleNamespace()
+    first = _obs(1000)
+    reach.observe(s, first)
+    assert skills._hostiles(first, 1500.0) and not reach.away(first, "FF00186E")
+    later = _obs(1000 + reach.SETTLE)
+    reach.observe(s, later)
+    assert not skills._hostiles(later, 1500.0) and later["nearby"][0]["hostile_game"] == 1
+    assert "no way between you" in reach.refusal(later, "FF00186E")["hint"]
+    down = _obs(1300, can=1)
+    reach.observe(s, down)
+    assert skills._hostiles(down, 1500.0) and reach.refusal(down, "FF00186E") is None
+    again = _obs(1310)
+    reach.observe(s, again)
+    assert skills._hostiles(again, 1500.0)  # the two seconds start over
+
+
+@pytest.mark.parametrize("change,counts", [
+    (dict(can=1, after="0x000ABCDE"), False),  # it fights a guard
+    (dict(can=1, after="0x000ABCDE", pos=(0.0, 200.0, 0.0)), True),  # but right beside us
+    (dict(can=0, pos=(0.0, 200.0, 0.0)), True), (dict(can=1), True)])
+def test_who_counts(change, counts):
+    s = SimpleNamespace(_no_way_since={"FF00186E": 0})
+    obs = _obs(1000, **change)
+    reach.observe(s, obs)
+    assert bool(skills._hostiles(obs, 1500.0)) is counts
+
+
+def test_an_older_shim_changes_nothing():
+    obs = _obs(1000)
+    del obs["nearby"][0]["can_reach"]
+    s = SimpleNamespace(_no_way_since={"FF00186E": 0})
+    reach.observe(s, obs)
+    assert skills._hostiles(obs, 1500.0)
+
+
+def test_an_unreachable_attacker_does_not_bar_the_way_until_it_can_come():
+    s = SimpleNamespace()
+    shot = _obs(1000, act=2, los=1, pos=(0.0, 400.0, 100.0), can=1)
+    for obs in (shot, _obs(1100), _obs(1100 + reach.SETTLE)):
+        reach.observe(s, obs)
+        attackers.observe(s, obs)
+    assert s._attackers["FF00186E"]["let_go"] and not attackers.outstanding(s)
+    back = _obs(1400, can=1)
+    reach.observe(s, back)
+    attackers.observe(s, back)
+    assert "FF00186E" in attackers.outstanding(s)

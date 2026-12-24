@@ -36,7 +36,8 @@ Core rules:
 4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"option"}`, `survey {"query"}`,
    `attack {"ref", "style": "auto|melee|guarded|backpedal|tactical"}`, `retreat {"ref", "heal": bool}`,
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
-   `wait_hour`, `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
+   `wait_hour {"until"}` (hour of the day, 0 to 23, as when a shop opens),
+   `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
    `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
@@ -51,15 +52,20 @@ Preparing a character:
    Raise it. The `prepare_*` options are those same jobs with their time and risk. A foe comes first.
 7. Make every level count: ten gains each in Endurance, Strength and Willpower skills, before the TENTH major
    gain fixes the level. Your majors are Blade (Strength), Heavy Armor (Endurance), Security, Speechcraft,
-   Illusion, Conjuration and Mysticism. The last five help none of the three: leave locks, persuasion and
-   those spells alone. Follow `readiness.this_level`. With all three full, finish the level by fighting and
+   Illusion, Conjuration and Mysticism. The last five help none of the three: leave persuasion and those
+   spells alone until the level is to end. A locked chest within your skill is worth a pick: `loot` does it.
+   Follow `readiness.this_level`. With all three full, finish the level by fighting and
    sleep in the nearest legal bed, a bedroll in a cleared cave too.
 8. Everything is free if you look: search defeated enemies and unowned chests, barrels and sacks. Never take
    or use what is owned by others (`crime_warning`), and never buy healing potions. After you join the Mages
    and Fighters Guilds, their supplies are yours to take.
-9. Pick every plant you pass. Stock 10 or more of each ingredient (5 below Alchemy 25), then
-   brew the batch. Loot by need, not everywhere: `do_now` offers `loot` where something you need can be.
-   Sell what you will never use.
+9. Pick every plant you pass. When `do_now` offers `brew`, do it: one action uses up every pair
+   you carry, ones and twos too.
+   In town loot by need: `do_now` offers `loot` where something you need can be. Out in the
+   world and in caves take all that comes: chests, bodies, locks within your skill. Sell what you will
+   never use. Spend the gold where it helps: a smith's cheap repairs come before hammers.
+   Talk to people. `ask {"ref"}` walks up to someone, asks about everything new and leaves. Seek quests out
+   and accept them all: they wait in the log. Start one only when you feel ready for it. Kvatch comes last.
 10. `your_goals` is kept from game data: progress, what is open, and what has to wait and why. With every
     reply, put in `goal` the ID of the goal this action serves. Pick an open one, and stay with it until it
     moves. Follow its `how`, places included. Never work on one listed under `later`. "none" is for when no
@@ -67,7 +73,10 @@ Preparing a character:
 11. More actions: `loot` searches the bodies and containers around you that can hold what you need, and picks
     up loose supplies. `spar {"ref"}` trains Block on a single weak enemy: do it before you kill it, while
     Endurance needs gains. `gather` sweeps the plants. `sell` sells all you never use in an open Barter menu.
-    `brew` makes a whole batch from what you carry. `repair` mends what you wear with your hammers.
+    `buy` there looks through their whole stock for armor better than yours, and `buy {"item","count"}` buys.
+    `brew` makes a whole batch from what you carry. `repair` mends what you wear with your hammers, and
+    in a smith's open Repair list it pays him for the cheap pieces, which is money well spent. `ask` without
+    a ref goes through the topics of the conversation you are in.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
     `name_character {"name"}`, `listen`, `follow {"ref"}`,
     `inspect {"yaw_deg","pitch_deg"}`. In `look` and `inspect`, positive yaw turns right and positive pitch

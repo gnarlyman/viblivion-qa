@@ -207,6 +207,7 @@ def test_campaign_counts_hostiles_by_3d_range_even_if_they_disengage(tmp_path):
     report = write_campaign(tmp_path, [campaign_turn(1, {"type": "move"}, start, quiet)], stop="stopped")
     assert report["summary"]["watch_list"] == {
         "seen": 1, "confirmed_dead": 0, "visible_alive": ["FF002058"], "last_seen_alive": [],
+        "unreachable": [],
     }
     assert report["attackers"]["actors"]["FF002058"]["hostile"] == 0
     assert report["summary"]["must_die"]["seen"] == 0

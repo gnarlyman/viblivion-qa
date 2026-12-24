@@ -17,6 +17,7 @@ def _need(have, target, met, **extra):
 def _report(**unmet):
     needs = {k: _need(1, 1, True) for k in readiness.WEIGHTS}
     needs["skills"]["missing"] = {}
+    needs["condition"]["have"] = 100
     needs.update(unmet)
     ready = all(r["met"] for r in needs.values())
     return {"ready": ready, "score": 100 if ready else 40, "needs": needs}
@@ -88,6 +89,12 @@ def test_only_a_full_batch_is_offered_for_brewing(monkeypatch):
             dict(id="000000A2", ft=25, count=n)])))
 
     assert _ids(card(9)) == []
+    magic.ingredients["000000A3"] = ("Ham", fx, [])
+    pack = dict(items_complete=True, items=[
+        dict(id="000105E3", ft=19, count=1), dict(id="000000A1", ft=25, count=30),
+        dict(id="000000A2", ft=25, count=6), dict(id="000000A3", ft=25, count=5)])
+    # Six leaves and five hams make eleven potions with one pile, in one brewing.
+    assert _ids(preparation.view(s, _obs(possessions=pack))) == ["brew"]
     assert any("Brew 12 potions" in r["summary"] for r in card(12)["do_now"])
 
 

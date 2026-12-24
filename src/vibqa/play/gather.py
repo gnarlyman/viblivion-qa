@@ -95,6 +95,7 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     picked: set[str] = session.__dict__.setdefault("gathered_plants", set())
     wanted = only.strip().casefold() if only else None
+    enough = preparation.glut(session) if not only else set()
     start_hp = obs.get("hp")
     before = belongings._ingredient_counts(obs.get("possessions") or {})
     visited, harvested, steps, frames, outcome = [], 0, 0, 0, "done"
@@ -107,7 +108,9 @@ def _sweep(session: Any, only: str | None = None) -> dict[str, Any]:
         for row in P.nearby_raw(obs):
             if row.get("type") != "FLOR" or _key(row.get("ref")) in picked or row.get("base") not in harvests:
                 continue
-            _, name = harvests[row["base"]]
+            kind, name = harvests[row["base"]]
+            if kind in enough:
+                continue
             if wanted and wanted not in name.casefold():
                 continue
             dist = math.dist(obs["pos"][:3], row["pos"][:3])

@@ -13,6 +13,7 @@ import os
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import reach
 
 ACTOR_TYPES = (35, 36)  # NPC_, CREA
 WATCH = 1200.0
@@ -75,6 +76,7 @@ def observe(session: Any, obs: dict | None) -> None:
         if ref in ledger:
             entry = ledger[ref]
             entry["dead"] = False
+            entry["let_go"] = actor.get("away") == reach.NO_WAY  # until it has a way to us again
             point = actor.get("pos")
             if point and len(point) >= 3 and obs.get("cell_id"):
                 entry.update(cell=obs["cell_id"], pos=[round(v) for v in point[:3]],
@@ -83,7 +85,8 @@ def observe(session: Any, obs: dict | None) -> None:
 
 
 def outstanding(session: Any) -> dict[str, dict]:
-    return {ref: e for ref, e in (session.__dict__.get("_attackers") or {}).items() if not e.get("dead")}
+    return {ref: e for ref, e in (session.__dict__.get("_attackers") or {}).items()
+            if not e.get("dead") and not e.get("let_go")}
 
 
 def objective_enabled(session: Any) -> bool:

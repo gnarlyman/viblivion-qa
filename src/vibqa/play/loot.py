@@ -26,13 +26,14 @@ CLICKS = 40  # menu clicks at one place
 KEEP_FREE = 20.0  # carry weight never used up by loot
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
-TRY_AGAIN_HOURS = 1  # a place that could not be opened is left alone this long, unless it is named
+TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
 LOCK_TRIES = 8  # lockpicks spent on one lock at most
 # Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
 # here.
 LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
 MISSES = 4  # places out of reach in a row before a search ends: the rest is on another floor or locked away
 OPEN_WAITS = 12
+GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
 _SUPPLY = re.compile(r"^(gold\b|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
 _APPARATUS = ("mortar", "alembic", "retort", "calcinator")
@@ -376,13 +377,21 @@ def unreached(session: Any) -> dict[str, float]:
     return session.__dict__.setdefault("_missed", {})
 
 
+def _pays(session: Any) -> bool:
+    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+    return (belongings_counts(session).get(GOLD, 0) < GOLD_ENOUGH and hasattr(world, "region") and bool(cell)
+            and not world.region(cell))
+
+
 def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
-    """Whether the game's lists let this place hold something still needed. Gold and valuables are taken once
-    a place is open, but are no reason to open one."""
+    """Whether the game's lists let this place hold something still needed. Gold is a reason to open one in
+    the wild, while it is short (the user: loot and pick locks along the way). In town it is not."""
     if row["type"] == "NPC_":
         return True  # armed, and may carry a key
     index = getattr(session, "holders", None)
     if index is None or not row.get("base") or row["base"] not in index:
+        return True
+    if GOLD in index[row["base"]] and _pays(session):
         return True
     prices = getattr(session, "commerce", None) or {}
     for fid in index[row["base"]]:
@@ -398,6 +407,24 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     return False
 
 
+def _indoors_in_town(session: Any) -> str | None:
+    """A key for this room when it is a town's: a hall or shop is searched once in three days. nat_01_zza went
+    round the Fighters Guild five times in one visit for a hammer."""
+    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+    if not hasattr(world, "region") or not cell or not P.is_interior(session.cur) or not world.region(cell):
+        return None
+    return f"room:{cell}"
+
+
+def someone_elses(session: Any, ref: str) -> bool:
+    """The game data gives this thing, or the room it is in, to someone else. Guild property is hers with the
+    rank. nat_01_zq walked 209 steps round an inn and 28 round a shop, for nothing it might have taken."""
+    lookup = getattr(getattr(session, "world", None), "owner_match", None)
+    cell = (session.cur or {}).get("cell_id")
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks") or {}
+    return bool(lookup and cell) and lookup(ref, cell, ranks) is False
+
+
 def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Bodies, containers and loose supplies in reach that can hold something needed, nearest first."""
     now, seen = _hours(session), searched(session)
@@ -411,7 +438,8 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     pack = _Pack(session)
     found = [r for r in rows if r["ref"] not in skip and (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
-        or _loose(session, r, pack))]
+        or _loose(session, r, pack))
+        and (r["type"] in ("NPC_", "CREA") or not someone_elses(session, r["ref"]))]
     if pack.hammers < HAMMERS_FIRST:
         # A hammer in plain sight before a barrel that may hold one. nat_01_za searched 282 steps' worth of
         # containers on the floor below, and left one lying 625 away (Codex).
@@ -443,6 +471,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}
+    room = _indoors_in_town(session) if not ref else None
+    if room and _hours(session) - searched(session).get(room, -REFILL_HOURS) < REFILL_HOURS:
+        return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
+                "hint": "You searched this building already, and it has nothing more for you. Go on with "
+                        "something else."}
     while len(found) < MOST and sum(skipped.values()) < MOST_SKIPPED and missed < MISSES:
         if session.cur.get("mode") != 1:
             outcome = "menu_opened"
@@ -521,11 +554,16 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * 0.75:
             outcome = "hp_drop"
             break
+    if room and outcome == "done" and len(found) < MOST:
+        searched(session)[room] = _hours(session)
     hint = {}
     if not found and not skipped and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
-    worn = run.wear(gear + bonuses.to_put_on(session)) if outcome == "done" else []
+    from vibqa.play import chores  # it imports this module
+
+    worn = run.wear(gear + bonuses.to_put_on(session) + chores.better_carried(session)
+                    ) if outcome == "done" else []
     took: dict[str, int] = {}
     for s in found:
         for k, n in s["took"].items():

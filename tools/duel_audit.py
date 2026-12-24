@@ -387,7 +387,9 @@ class AttackerAudit:
             ref = fmt_id(parse_hex_id(actor.get("ref")))
             if not ref or ref == "00000014":
                 continue
-            if not actor["dead"] and actor.get("hostile") == 1 and pos and actor.get("pos"):
+            # The harness clears `hostile` for an enemy without a way to us, and keeps the game's word.
+            hostile = actor.get("hostile") == 1 or actor.get("hostile_game") == 1
+            if not actor["dead"] and hostile and pos and actor.get("pos"):
                 distance = math.dist(pos[:3], actor["pos"][:3])
                 self.previous[ref] = actor
                 reason = attack_evidence(actor, previous.get(ref, {}), pos, distance, hurt)
@@ -407,7 +409,8 @@ class AttackerAudit:
             self.visible.add(ref)
             record = self.actors[ref]
             record.update(last_turn=turn, last_cell=obs.get("cell_id"), hp=actor.get("hp"),
-                          hostile=actor.get("hostile"), dead=actor["dead"])
+                          hostile=int(hostile), dead=actor["dead"],
+                          **({"unreachable": actor.get("away") == "no_way"} if "can_reach" in actor else {}))
             if actor["dead"]:
                 record.setdefault("first_death_turn", turn)
 
@@ -434,6 +437,8 @@ class AttackerAudit:
             "seen": len(refs), "confirmed_dead": len(refs) - len(missing),
             "visible_alive": sorted(missing & self.visible),
             "last_seen_alive": sorted(missing - self.visible),
+            # Attacked, but had no way to us when last seen, nor we to it. The user: do not chase those.
+            "unreachable": sorted(r for r in missing if self.actors[r].get("unreachable")),
         }
 
 

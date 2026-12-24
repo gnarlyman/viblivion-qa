@@ -253,3 +253,13 @@ def test_a_caster_never_has_a_poor_level(seed):
             continue
         saved = leveling.add_gain(saved, skill, MAJORS)
     assert levels == 5 and saved["attributes"]["Endurance"] == 90
+
+
+@pytest.mark.parametrize("blade,armor,weapon", [
+    (19.8, 1.5, "Blade"), (19.8, 15.0, "Blunt"), (2.0, 1.5, "Blunt")])
+def test_a_nearly_full_blade_may_end_the_level(blade, armor, weapon):
+    # nat_01_zzzd: one major gain left, one Strength missing. A Blade rank is both, if Heavy Armor is far off.
+    saved = _saved({"Strength": 9, "Endurance": 10, "Willpower": 10}, used=9)
+    saved["skill_usage"] = {"Blade": blade, "Heavy Armor": armor}
+    plan = leveling.plan(saved)
+    assert plan["weapon"] == weapon and plan["hold"] is (weapon == "Blunt")

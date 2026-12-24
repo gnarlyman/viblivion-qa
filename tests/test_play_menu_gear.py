@@ -207,6 +207,10 @@ def test_a_plain_container_offers_scrolling_too():
     s.step = step
     assert skills.menu_select(s, menu["options"][-1]["i"])["outcome"] == "scrolled"
     assert len(drags) == 2
+    # The second goes past the end: from 169 to 607 of the tiles, in pixels, and a little more.
+    moved = sum(int(line.split()[3]) for line in drags[1][next(
+        i for i, line in enumerate(drags[1]) if line.endswith("down")) + 1:] if "mouse_move" in line)
+    assert moved > (607 - 169) / 2
 
 
 def _long_list_page(first, marker_y, *, gear="cont", side="container"):
@@ -351,6 +355,25 @@ def test_repair_uses_track_bounds_and_rechecks_the_row(change):
     result = skills.menu_select(s, 0)
     assert result["outcome"] == ("clicked" if change == "none" else "recheck_list")
     assert len(actions) == (2 if change == "none" else 1)
+
+
+def test_a_repair_list_scrolls_to_the_row_and_not_past_it():
+    """nat_01_zl's list of twelve jumped from top to bottom, and rows 6 and 7 were never on the screen."""
+    rows = [_tile(10 + n, "row", p=5, id=56, li=n, x=320, y=250.5 + 80 * n, w=584, h=80, tg=1, a=0)
+            for n in range(12)]
+    names = [_tile(30 + n, "rep_item_name", f"Piece {n}", p=10 + n) for n in range(12)]
+    menu = menu_of(dict(mode=2, top_menu=1035, menu_tiles=[
+        _tile(1, "rep_title", "Repair"), _tile(2, "hammer_number_text", "228"),
+        _tile(8, "rep_button_repair_all", tg=0, v=1),
+        _tile(3, "rep_scroll_bar", x=924, y=282.5, w=20, h=336, tg=0),
+        _tile(4, "vertical_scroll_marker", p=3, tg=1, x=924, y=282.5, w=20, h=42),
+        _tile(5, "rep_list_pane", y=250.5, h=960), *rows, *names]), clean=True)
+    ends = [o["_scroll_px"][-1] for o in menu["options"] if o.get("_scroll_px")]
+    assert len(ends) == 7 and ends == sorted(ends)
+    # Tiles are two pixels here. The thumb runs 294 tiles for the 560 the list can move.
+    moved = [(e - 151.75) * 2 * 560 / 294 for e in ends]
+    for n, by in zip(range(5, 8), moved, strict=False):
+        assert 250.5 <= 250.5 + 80 * n + 40 - by < 650.5
 
 
 @pytest.mark.parametrize("show_all", [True, False])

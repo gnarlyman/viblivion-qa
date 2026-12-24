@@ -24,6 +24,21 @@ def test_inventory_count_from_real_player_records() -> None:
     assert probe_saves.inventory_count(_SANCTUM, "0000000A") == 9
 
 
+def test_oblivion_gate_return_extra_follows_worn_gear(monkeypatch) -> None:
+    save = parse_ess(_SANCTUM)
+    player = next(record for record in save.change_records if record.form_id == 0x14)
+    _, end = _parse_inventory_changes(player.data, 905, save.form_ids, save.header_version)
+    count, = struct.unpack_from("<H", player.data, end)
+    gate = struct.pack("<HBI3f", count + 1, 0x3E, 1, 1.0, 2.0, 3.0)
+    player.data = player.data[:end] + gate + player.data[end + 2:]
+    player.data_size = len(player.data)
+    player.flags |= 0x4000
+    monkeypatch.setattr(probe_saves, "parse_ess", lambda _path: save)
+    counts, wear = probe_saves.inventory_and_wear(_SANCTUM)
+    assert counts["0000000F"] == 20
+    assert wear["00047ABF"] == pytest.approx(95.94014)
+
+
 def test_actor_record_must_be_present_and_distinguishable() -> None:
     assert probe_saves.actor_dead(_SANCTUM, "0001FC43") is False
     with pytest.raises(ValueError, match="Missing or ambiguous"):

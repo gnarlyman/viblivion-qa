@@ -46,7 +46,7 @@ def _ready(**change):
         apparel=apparel.Catalog(ARMOR, WEAPONS), magic=SimpleNamespace(describe=lambda f: FORMS.get(f, {})),
         saved_stats={"skills": change.get("skills", {"Restoration": 49, "Blade": 46, "Heavy Armor": 50,
                                                      "Alteration": 5})},
-        saved_wear=change.get("wear", dict.fromkeys(worn, 95.0)),
+        saved_wear=change.get("wear", dict.fromkeys(worn, 95.0)), saved_whole=change.get("whole", set()),
         training=SimpleNamespace(durability={f: ("ARMO", "x", 100, False) for f in (*ARMOR, *WEAPONS)},
                                  schools={"REHE": "Restoration", "SHLD": "Alteration"},
                                  spell_min_skill={"000A9822": 25}),
@@ -85,6 +85,13 @@ def test_each_gap_blocks_the_gate(change, missing):
     rep = _ready(**change)
     assert not rep["ready"] and rep["score"] < 100
     assert missing in readiness.gaps(rep)
+
+
+def test_worn_gear_without_a_health_entry_is_whole():
+    # nat_01_zzt repaired everything, and the next save had no entry: "?/85", and repair was tried again.
+    assert _ready(wear={}, whole={"00000001"})["needs"]["condition"]["have"] == 100
+    assert _ready(wear={"00000002": 70.0}, whole={"00000001"})["needs"]["condition"]["have"] == 70
+    assert _ready(wear={})["needs"]["condition"]["have"] is None  # nothing read
 
 
 def test_twenty_weak_potions_are_not_enough():

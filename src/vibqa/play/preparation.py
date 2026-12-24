@@ -21,7 +21,7 @@ HOW = {
     "health": "Raise Endurance by 5 at every level-up: each level adds a tenth of it.",
     "skills": "Skills rise by use: cast your heal at full magicka, fight with the blade, wear heavy armor.",
     "gear": "Search armed enemies you defeat and unowned chests. Buy only what looting has not turned up.",
-    "condition": "Repair worn pieces with your own hammers. That also trains Armorer for Endurance.",
+    "condition": "In town pay a smith. In the field use your hammers on what is below 90 percent.",
     "potions": "Gather 10 or more of each ingredient (5 below Alchemy 25), then brew the batch. "
                "Only your own brews count.",
     "hammers": "Look in barrels, crates and on bodies, and in the guild basements once you are a member.",
@@ -145,6 +145,19 @@ def _short(name: str, row: dict[str, Any]) -> str:
     return f"{have:.0f}{unit}/{target}{unit}"
 
 
+GLUT = 20  # of one kind in the pack: no more of it is picked
+
+
+def glut(session: Any) -> set[str]:
+    """Ingredient IDs there is more than enough of. nat_01_zzk passed over an inn's ham to pick mushrooms it
+    already had 43 of, in six rounds."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    if not active(getattr(session, "goal", None)):
+        return set()
+    held = belongings._ingredient_counts((getattr(session, "cur", None) or {}).get("possessions") or {})
+    return {fid for fid, n in held.items() if fid in ingredients and n >= GLUT}
+
+
 def _plants(obs: dict[str, Any], session: Any) -> int:
     """Unpicked plants gather would visit. Whether one yields anything is not known."""
     from vibqa.play.gather import GATHER_RADIUS
@@ -152,7 +165,9 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     tried = set(getattr(getattr(session, "progress", None), "plants", ()) or ())
     tried.update(getattr(session, "gathered_plants", ()) or ())
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
+    enough = glut(session)
     return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried
+               and harvests[r["base"]][0] not in enough
                and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS for r in P.nearby_raw(obs))
 SPAR_HEALTH = 0.7  # share of full health to start with
 FULL_BATCH, PRACTICE_BATCH, PRACTICE_BELOW = 10, 5, 25
@@ -181,6 +196,29 @@ def batch_size(session: Any) -> int:
     return FULL_BATCH
 
 
+MIND_BATCH = 3  # of each, while the level still needs Intelligence
+
+
+def _altogether(held: dict[str, int], pairs: list[list[str]]) -> int:
+    """Potions that all the pairs make together, taking the largest first."""
+    left, total = dict(held), 0
+    while pairs:
+        best = max(pairs, key=lambda p: min(left.get(n, 0) for n in p))
+        n = min(left.get(x, 0) for x in best)
+        if n <= 0:
+            break
+        for x in best:
+            left[x] -= n
+        total += n
+    return total
+
+
+def mind_short(session: Any) -> bool:
+    level = leveling.plan(leveling.current(session))
+    return active(getattr(session, "goal", None)) and "Intelligence" in (
+        (level.get("open") or level).get("need") or {})
+
+
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
     """Carried pairs with a full batch of both, as (potions it makes, pair)."""
     magic = getattr(session, "magic", None)
@@ -204,7 +242,30 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
         healing = "Restore Health" in m[1]["effects"]
         return not healing, not healing and not heals.isdisjoint(m[1]["ingredients"]), -m[0]
 
-    return sorted((m for m in made if m[0] >= stock), key=order)
+    # nat_01_zv needed nine more Intelligence gains and could brew 44 potions from three to seven of each.
+    # One brew action goes through all of them, so small batches cost nothing. Healing plants wait for ten.
+    # Ones and twos count too when they add up to a batch: food_live_02 held forty foods and brewed eight.
+    small = stock
+    if mind_short(session):
+        begun = getattr(session, "_brew_on", False)
+        enough_all = _altogether(held, [p["ingredients"] for _, p in made]) >= FULL_BATCH
+        small = 1 if begun or enough_all else min(stock, MIND_BATCH)
+
+    # The user's rule is ten for each brewing. One pile may meet several smaller kinds, if together they make
+    # ten potions or all that are still missing: 24 Cairn Bolete Caps with ham, venison and a few leaves.
+    healing = {n for _, p in made if "Restore Health" in p["effects"] for n in p["ingredients"]}
+    piles = sorted(held.get(n, 0) for n in healing)
+    potions = readiness.report(session, session.cur)["needs"].get("potions") or {} if healing else {}
+    missing = readiness.POTIONS - ((potions.get("have") or {}).get("count") or 0)
+    together = min(piles[-1], sum(piles[:-1])) if len(piles) > 1 else 0
+    mixed = active(getattr(session, "goal", None)) and together >= min(stock, max(1, missing))
+
+    def enough(m: tuple[int, dict[str, Any]]) -> bool:
+        if "Restore Health" in m[1]["effects"] and mixed:
+            return m[0] > 0
+        return m[0] >= (stock if order(m)[:2] != (True, False) else small)
+
+    return sorted(filter(enough, made), key=order)
 
 
 def brews_for_mind(session: Any) -> bool:
@@ -278,7 +339,14 @@ def _spar_offer(session: Any, obs: dict[str, Any], level: dict[str, Any]) -> lis
 
     foe, hp = chores.spar_foe(obs) if chores.shield_ready(session) else None, obs.get("hp")
     full = (obs.get("possessions") or {}).get("max_hp")
-    if (foe is None or level.get("hold") or "Endurance" not in (level.get("need") or {}) or foe["dist"] > 900
+    if foe is None or foe["dist"] > 900:
+        return []
+    if chores.duel_instead(session, foe["ref"]):
+        return [{"id": "spar", "action": {"type": "attack", "ref": foe["ref"], "style": "tactical"},
+                 "helps": ["level", "skills"], "seconds": 60,
+                 "summary": "Fight this one weak enemy with the practice dagger, which is drawn by itself. "
+                            "Each blow trains Blade and each block trains Block"}]
+    if (level.get("hold") or "Endurance" not in (level.get("need") or {})
             or not isinstance(hp, (int, float)) or not full or hp < SPAR_HEALTH * full):
         return []
     return [{"id": "spar", "action": {"type": "spar", "ref": foe["ref"]}, "helps": ["level"], "seconds": 45,
@@ -287,7 +355,118 @@ def _spar_offer(session: Any, obs: dict[str, Any], level: dict[str, Any]) -> lis
 
 
 SHIELD_GOLD, STEEL_LEVEL = 150, 3
+SOUND = 70  # percent: above this no worn piece needs mending yet
+TALK_NEAR = 1500.0  # someone nearer than this is worth a walk to ask
+BADLY_WORN = 0.5
+SMITH_KEEPS = 20  # gold left after paying a smith
+SMITH_RATE, SMITH_MOST = 0.9, 45  # his share of an item's value, and the most to pay him for one piece
 SPELL_GOLD, HEAL_RANK = 380, 25  # Heal Major Wounds cost 311 gold and Protect 68 (nat_01_zd), and its rank
+
+
+def mendable_shield(session: Any) -> str | None:
+    """A broken heavy shield in the pack. Mending it costs less than a new one."""
+    gear, broken = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
+    for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
+        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
+        piece = gear.by_id.get(fid) if gear else None
+        if piece and piece.heavy and fid in broken and "shield" in piece.slots():
+            return piece.name
+    return None
+
+
+FAR_TOWN = 12000.0  # a walk this long to a known town is made on the map instead
+
+
+def far_town(session: Any, hit: dict[str, Any]) -> str | None:
+    """The town to fast travel to before walking to this. nat_01_zy walked 63,000 units back to Chorrol, three
+    minutes of road, to sell potions."""
+    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+    town = hit.get("region")
+    if (not active(getattr(session, "goal", None)) or not town or not hasattr(world, "area_kind")
+            or (hit.get("estimated_walk") or 0) < FAR_TOWN or P.is_interior(session.cur)
+            or world.area_kind(cell) != "open world" or world.region(cell) == town
+            or any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))):
+        return None
+    return str(town)
+
+
+def starts_wait(session: Any, action: dict[str, Any]) -> bool:
+    """Wait or Rest chosen in the menu for it. The hours run by themselves. nat_01_zw had earned level 4, saw
+    only Cancel while the hour ran, pressed it, and left the bed for another."""
+    menu = getattr(session, "_shown_menu", None) or {}
+    row = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+    return active(getattr(session, "goal", None)) and menu.get("kind") == "sleep_wait" and (
+        row.get("label") in ("Wait", "Rest", "Sleep"))
+
+
+def worst_worn(needs: dict[str, Any]) -> float:
+    have = (needs.get("condition") or {}).get("have")
+    return 100.0 if have is None else float(have)
+
+
+def asks_smith(session: Any, action: dict[str, Any]) -> bool:
+    """Repair chosen in someone's talk, with something worth paying for."""
+    menu = getattr(session, "_shown_menu", None) or {}
+    row = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+    return bool(active(getattr(session, "goal", None)) and menu.get("kind") == "dialogue"
+                and row.get("label") == "Repair" and mending(session)[0])
+
+
+def trades(session: Any, action: dict[str, Any]) -> bool:
+    """Barter chosen in someone's talk, with something to sell them or armor of theirs not looked at yet."""
+    from vibqa.play import market  # it imports this module
+
+    menu = getattr(session, "_shown_menu", None) or {}
+    row = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+    return bool(active(getattr(session, "goal", None)) and menu.get("kind") == "dialogue"
+                and row.get("label") == "Barter"
+                and any(market.business(session, str((menu.get("text") or [""])[-1]))))
+
+
+def smith_most(session: Any, gold: float | None) -> float:
+    """The most to pay a smith for one badly worn piece: a third of the purse without hammers at hand.
+
+    The user, of a Steel Cuirass at 38 percent and 100 gold with 388 in the purse: have him mend it. She had
+    no hammer, and went on to fight in it."""
+    hammers = any(P.parse_hex_id(i.get("id")) == 0xC and (i.get("count") or 0) > 0 for i in (
+        ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()))
+    return SMITH_MOST if hammers else max(SMITH_MOST, (gold or 0) / 3)
+
+
+def worth_paying(cost: float, left: float, most: float) -> bool:
+    return cost <= SMITH_MOST or left < BADLY_WORN and cost <= most
+
+
+def mending(session: Any) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+    """(what to have a smith repair, what to keep for hammers), each as (smith's price, name), cheapest first.
+
+    The user: a smith is usually cheaper than buying hammers, but some things are very expensive to repair.
+    He takes 0.9 of the item's value for the part that is gone (fRepairCostMult): 40 gold for a broken Iron
+    Shield, 162 for a Steel Cuirass. A hammer costs 18 and gave back some 53 percent of an item."""
+    prices = getattr(session, "commerce", None) or {}
+    known = getattr(getattr(session, "training", None), "durability", None) or {}
+    saved = getattr(session, "saved_wear", None) or {}
+    broken = getattr(session, "broken_items", None) or ()
+    shield = mendable_shield(session)
+    source = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    most = smith_most(session, belongings.gold_count(source))
+    smith, own = [], []
+    for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
+        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
+        price = prices.get(fid) or {}
+        name, row = price.get("name"), known.get(item.get("id")) or known.get(fid)
+        if name and fid in broken and name == shield:
+            left = 0.0
+        elif shield and "shield" in name.casefold() if name else False:
+            continue  # the light one worn meanwhile
+        elif item.get("equipped") is True and row and row[2] and item.get("id") in saved:
+            left = saved[item["id"]] / row[2]
+        else:
+            continue
+        cost = round((price.get("base_value") or 0) * SMITH_RATE * (1.0 - left))
+        if left < SOUND / 100:
+            (smith if worth_paying(cost, left, most) else own).append((cost, name))
+    return sorted(smith), sorted(own)
 
 
 def wants_shield(session: Any, needs: dict[str, Any], gold: float | None) -> bool:
@@ -297,7 +476,8 @@ def wants_shield(session: Any, needs: dict[str, Any], gold: float | None) -> boo
     from vibqa.play import chores
 
     worn = ((needs.get("gear") or {}).get("missing") or {}).get("shield")
-    if worn is None or (gold or 0) < SHIELD_GOLD:
+    if worn is None or (gold or 0) < SHIELD_GOLD or mendable_shield(session) or any(
+            "shield" in n.casefold() for n in chores.better_carried(session)):
         return False
     if "iron" in str(worn).casefold() and chores.shield_ready(session):
         return False
@@ -308,6 +488,28 @@ def can_learn_heal(session: Any, rep: dict[str, Any], gold: float | None) -> boo
     rank = (leveling.current(session).get("skills") or {}).get("Restoration") or 0
     need = rep["needs"].get("heal_spell") or {}
     return need.get("met") is False and rank >= HEAL_RANK and (gold or 0) >= SPELL_GOLD
+
+
+def _shield_errand(session: Any, obs: dict[str, Any], needs: dict[str, Any], gold: float | None
+                   ) -> tuple[str, dict[str, Any]] | None:
+    """The next step toward a smith who can have a steel shield. As advice among the goals nat_01_zzt walked
+    out of Skingrad past the shop, twice."""
+    from vibqa.play import curiosity, tracker
+
+    if not (found := tracker.shield_shop(session, (needs.get("gear") or {}).get("missing"), gold)):
+        return None
+    name, town, shop, shut = found
+    here = next((p for p in curiosity.unasked(session, ()) if p["name"] == name), None)
+    if here:
+        return (f"Ask {name}: one action looks through their armor and buys a Steel Shield if they have one",
+                {"type": "ask", "ref": here["ref"]})
+    world, cell = getattr(session, "world", None), obs.get("cell_id")
+    if shut and not P.is_interior(obs) and hasattr(world, "region") and world.region(cell) == town:
+        opens = tracker.SHOP_HOURS[0] + 1
+        return (f"Wait for {name} ({shop}) to open. You came to {town} for a Steel Shield",
+                {"type": "wait_hour", "until": opens})
+    return (f"Go to {name} in {town} ({shop}) for a Steel Shield, the last piece you need. You have "
+            f"{gold:.0f} gold. Follow this survey", {"type": "survey", "query": name})
 
 
 def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
@@ -330,7 +532,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     def offer(oid: str, summary: str, action: dict[str, Any], helps: list[str], seconds: float) -> None:
         out.append({"id": oid, "summary": summary, "action": action, "helps": helps, "seconds": seconds})
 
-    from vibqa.play import loot  # both import this module
+    from vibqa.play import loot, talk  # these import this module
 
     if can_learn_heal(session, rep, belongings.gold_count(source)):
         # Listed first among the goals, and nat_01_zc still tried for a hammer under a shelf 20 times.
@@ -341,11 +543,39 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("buy_shield", "Buy a steel or iron shield from Rasheda in Chorrol, before the next fight. "
               "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Then follow this survey, open "
               "Barter and look under armor", {"type": "survey", "query": "Rasheda"}, ["gear"], 90)
-    if spots := loot.places(session, obs=obs):
+    if errand := _shield_errand(session, obs, needs, belongings.gold_count(source)):
+        offer("steel_shield", *errand, ["gear"], 60)
+    if sick := diseases(session, obs):
+        where = getattr(getattr(session, "world", None), "location_label", None)
+        inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
+        offer("cure", f"Cure {' and '.join(sick)}: they drain you in every fight. Pray at the Altar of the "
+              "Nine in a town chapel, once a day. " + (
+                  "Follow this survey, go to it and activate it" if inside else
+                  "Elsewhere, go outdoors and fast_travel \"Chorrol\" first. Follow this survey"),
+              {"type": "survey", "query": "Altar of the Nine" if inside else "Great Chapel of Stendarr"},
+              ["health"], 60)
+    cheap = mending(session)[0]
+    if cheap and worst_worn(needs) < 100 * BADLY_WORN:
+        total = sum(c for c, _ in cheap)
+        offer("smith", f"Have {', '.join(n for _, n in cheap)} mended for about {total} gold, before the "
+              "next fight. You have the gold. Elsewhere, go outdoors and fast_travel \"Chorrol\" "
+              "first. Follow this survey, talk to her and choose Repair",
+              {"type": "survey", "query": "Rasheda"}, ["condition", "gear"], 60)
+    room = loot._indoors_in_town(session)
+    done_here = room and loot._hours(session) - loot.searched(session).get(
+        room, -loot.REFILL_HOURS) < loot.REFILL_HOURS
+    if room and "gear" not in unmet and market.rich(session):
+        done_here = True  # only hammers are missing, at 18 gold each
+    if not done_here and (spots := loot.places(session, obs=obs)):
         n = min(len(spots), loot.MOST)
         offer("loot", f"Search the {n} places here that can hold something you need, in one action",
               {"type": "loot"}, sorted(unmet & {"gear", "hammers"}) or ["supplies"],
               n * 6 + spots[n - 1]["dist"] / 300)
+    if met := talk.people(session):
+        who = met[0]
+        if who["dist"] <= TALK_NEAR:
+            offer("ask", f"Ask {who['name']} about everything in one action. It may bring a quest, and "
+                  "those bring gold and gear", {"type": "ask", "ref": who["ref"]}, ["quests"], 25)
     if heap := market.pile(session):
         offer("sell", f"You carry {heap['weight']} weight of things you will never use, worth about "
               f"{heap['base_value']} gold. Find a {heap['buyer']}, open Barter and use sell",
@@ -354,14 +584,31 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("rest", "A level is earned and its bonuses are fixed. Sleep now, in any bed or bedroll without "
               "a crime warning, in a cleared cave too. Endurance first",
               {"type": "survey", "query": "bed"}, ["health"], 60)
-    for makes, pair in _batches(session, source)[:1]:
+    found = _batches(session, source)
+    for makes, pair in found[:1]:
         heals = "Restore Health" in pair["effects"]
         what = f"{' and '.join(pair['effects'])} from {' + '.join(pair['ingredients'])}"
+        alike = [p["ingredients"] for _, p in found if heals == ("Restore Health" in p["effects"])]
+        if len(alike) > 1 and (heals or mind_short(session)):
+            held: dict[str, int] = {}
+            for fid, n in belongings._ingredient_counts(source).items():
+                if fid in session.magic.ingredients:
+                    name = session.magic.ingredients[fid][0]
+                    held[name] = held.get(name, 0) + n
+            makes = _altogether(held, alike)
+            what += " and every other pair you carry"
         offer("brew", f"Brew {makes} potions of {what} in one action",
               {"type": "brew"}, ["potions" if heals else "alchemy practice"], makes * 2)
     worst, hammers = needs["condition"]["have"], needs["hammers"]["have"] or 0
-    if worst is not None and hammers and ("condition" in unmet or worst < 100 and "Endurance" in short):
-        # Any wear will do for practice: Armorer is a minor skill and counts toward Endurance.
+    from vibqa.play import chores
+
+    if (tool := chores.blade_to_mend(session)) and hammers > 1 and "Blade" in (
+            needs["skills"].get("missing") or {}):
+        offer("mend_practice_blade", f"Mend the {tool[1]} with a hammer. It is your practice weapon: ten "
+              "times the blows of the sword on one weak foe, and each trains Blade as much",
+              {"type": "repair"},
+              ["skills", *(["level"] if "Endurance" in short else [])], 10)
+    if worst is not None and hammers and worst < chores.WORN_DOWN:
         offer("repair", f"Repair worn gear in one action, the worst at {worst}%", {"type": "repair"},
               ["condition", *(["level"] if "Endurance" in short else [])], 10)
     if n := _plants(obs, session):
@@ -370,7 +617,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing. A trip to trusted
     # storage needs something to put there. A storage test does not.
     heap = market.spare(session)
-    empty = str((stash or {}).get("visit", "")).startswith("Store") and (
+    empty = not market.packing(session) and str((stash or {}).get("visit", "")).startswith("Store") and (
         sum(w for w, _ in heap) < market.WORTH_STORING)
     if stash and stash.get("visit") and not empty:
         spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
@@ -410,7 +657,7 @@ def _is_heal(session: Any, spell: Any) -> bool:
 
 
 TRAIN = {  # what adds to each attribute without a major gain, for this build
-    "Endurance": "repair your own gear (Armorer), block blows (Block)",
+    "Endurance": "block blows (Block), repair your own gear once it is below 90 percent (Armorer)",
     "Willpower": "cast your heal (Restoration), cast an attack spell (Destruction)",
     "Intelligence": "practice (with Willpower full it casts a Mysticism spell), and brew (Alchemy)",
 }
@@ -457,15 +704,34 @@ def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
     return [f"{w.name} ({w.skill})" for w in found if not w.two_handed]
 
 
+BUY_HAMMERS = ("You have the gold: buy them from Sabine Laul in the Chorrol Fighters Guild, when the skills "
+               "are done. Fights before that use them up. Do not search for them.")
+
+
+def diseases(session: Any, obs: dict[str, Any]) -> list[str]:
+    from vibqa.play import care
+
+    magic = getattr(session, "magic", None)
+    return (care.conditions(obs, magic) or {}).get("diseases") or [] if magic else []
+
+
+def only_weight(rep: dict[str, Any]) -> bool:
+    return {k for k, r in rep["needs"].items() if not r["met"]} == {"weight"}
+
+
 def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> dict[str, Any]:
     """The compact readiness card for the model."""
     rep = readiness.report(session, obs)
     saved = leveling.current(session)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
+    session._packing = only_weight(rep) and not diseases(session, obs)
     card: dict[str, Any] = {"ready_for_kvatch": rep["ready"], "score": rep["score"]}
     if order:
-        card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": HOW[k]}
+        from vibqa.play import market  # it imports this module
+
+        how = {**HOW, "hammers": BUY_HAMMERS} if market.rich(session) else HOW
+        card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": how[k]}
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
             card["also_missing"] = order[SHOWN:]

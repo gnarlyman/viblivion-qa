@@ -1,5 +1,6 @@
 """Map results, listening and gear operate without a plan, compass or quest-specific data."""
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -989,6 +990,24 @@ def test_travel_and_go_to_share_failed_approach_until_the_world_changes():
     assert vision.approach(s, hit)["steps"] > 0
 
 
+def test_a_person_in_the_way_is_no_wall():
+    # nat_01_zzzg: a worshipper stood in the aisle, and the altar was refused after they had walked on.
+    s = _scene()
+    s.new_game = True
+    person = dict(ref="99", ft=35, pos=[30, 60, 0], dead=0, hostile=0)
+    s.cur["nearby"] = [dict(ref="88", ft=24, pos=[0, 500, 0]), person]
+    def step(tf, kind):
+        s.seq += 1
+        return {**s.cur, "frames_run": tf.frames}
+    s.step = step
+    first = skills.go_to(s, "00000088")
+    assert first["outcome"] == "stuck" and "Someone stands in the way" in first["hint"]
+    again = skills.go_to(s, "00000088")
+    assert again["outcome"] == "same_blocked_route" and "Give them a moment" in again["hint"]
+    person["pos"] = [300, 60, 0]
+    assert skills.go_to(s, "00000088")["steps"] > 0
+
+
 @pytest.mark.parametrize("label", ["Enter character name.", "AlreadyNamed", "Hero|"])
 def test_character_name_never_types_blindly_or_twice(label, monkeypatch):
     s = _scene()
@@ -1164,3 +1183,17 @@ def test_a_placed_object_whose_base_a_plugin_swapped_keeps_its_master_file_name(
     assert PlaySession.name_of(s, "0x00010491", "0x00064DAD") is None  # a master-file base: no guessing
     assert PlaySession.name_of(s, "0xFF001234", "0xFF001235") is None
 
+
+
+def test_a_body_is_where_it_is_drawn():
+    # shara_kv_p2: the Sigil Keeper's body slid down a ramp, 11 degrees left of its reference position.
+    obs = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "mode": 1, "nearby": [
+        dict(ref="81", ft=35, pos=[0.0, 100.0, 0.0], dead=1, mid=[-30.0, 90.0, 12.0], rad=70.0),
+        dict(ref="82", ft=35, pos=[0.0, 200.0, 0.0], dead=0, mid=[5.0, 200.0, 65.0], rad=75.0),
+        dict(ref="83", ft=18, pos=[0.0, 300.0, 0.0], mid=[0.0, 300.0, 400.0], rad=600.0)]}
+    body, person, altar = (skills._find(obs, r) for r in ("00000081", "00000082", "00000083"))
+    assert body["pos"] == [-30.0, 90.0, 12.0] and body["dist"] == pytest.approx(94.9, abs=0.1)
+    assert person["pos"] == [0.0, 200.0, 0.0] and skills.drawn_at(person)[2] == 65.0
+    assert skills.drawn_at(altar) is None  # too large: its middle hangs in the air
+    down = skills.aim_pitch_deg(obs, body, body["dist"])
+    assert down == pytest.approx(math.degrees(math.atan2(skills.EYE_HEIGHT - 12.0, 94.9)), abs=0.2)

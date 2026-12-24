@@ -33,6 +33,8 @@ _PLAYER_INVENTORY_LAYOUT = 0x02000004
 # Present on both sides of the arrest in 20261216_033953_7a20. No extra bytes
 # precede the inventory. ExtraCrimeGold itself disappears when the sentence is served.
 _PLAYER_CRIME_CHANGE = 0x00000080
+# The gate and return position are in extra tag 0x3E, after the inventory.
+_PLAYER_OBLIVION_ENTRY = 0x00004000
 _PLAYER_INVENTORY_OFFSET = 905
 
 
@@ -76,21 +78,39 @@ def player_inventory(save: EssSaveData, record: ChangeRecord) -> tuple[dict[str,
     return {f"{base:08X}": count for base, count, _ in items if count}, extra
 
 
-def worn_health(path: Path) -> dict[str, float]:
-    """Only single worn copies with explicit ExtraHealth. Missing data says nothing about wear."""
-    try:
-        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
-    except (OSError, ValueError, IndexError, struct.error):
-        return {}
-    result = {}
+def inventory_and_wear(path: Path) -> tuple[dict[str, int], dict[str, float | None]]:
+    """Read counts and single worn copies together. None means full health, absent means unknown."""
+    items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
+    result: dict[str, float | None] = {}
     for base, count, stacks in items:
         if count != 1 or len(stacks) != 1:
             continue
         worn = [v for tag, v in stacks[0] if tag in (0x1B, 0x1C)]
         health = [v for tag, v in stacks[0] if tag == 0x2B]
-        if worn == [True] and len(health) == 1 and math.isfinite(health[0]) and health[0] >= 0:
+        if worn == [True] and not health:
+            result[f"{base:08X}"] = None
+        elif worn == [True] and len(health) == 1 and math.isfinite(health[0]) and health[0] >= 0:
             result[f"{base:08X}"] = health[0]
-    return result
+    return {f"{base:08X}": count for base, count, _ in items if count}, result
+
+
+def worn_health(path: Path) -> dict[str, float]:
+    """Only single worn copies with explicit ExtraHealth. Missing data says nothing about wear."""
+    try:
+        _, worn = inventory_and_wear(path)
+    except (OSError, ValueError, IndexError, struct.error):
+        return {}
+    return {key: value for key, value in worn.items() if value is not None}
+
+
+def worn_whole(path: Path) -> set[str]:
+    """Single worn copies without ExtraHealth. The game leaves it out at full health: Shara's cuirass was 500
+    of 500 in one save and had no entry in the next (nat_01_zzs, zzt)."""
+    try:
+        _, worn = inventory_and_wear(path)
+    except (OSError, ValueError, IndexError, struct.error):
+        return set()
+    return {key for key, value in worn.items() if value is None}
 
 
 def broken_gear(path: Path) -> set[str]:
@@ -108,7 +128,7 @@ def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tup
     if (
         record.form_id != _PLAYER_REF or record.form_type != 50 or record.version != _SAVE_VERSION
         or record.flags & ~(
-            _ARMOR_HASH | _PLAYER_CRIME_CHANGE | CHANGE_REFR_INVENTORY_ONLY
+            _ARMOR_HASH | _PLAYER_CRIME_CHANGE | _PLAYER_OBLIVION_ENTRY | CHANGE_REFR_INVENTORY_ONLY
         ) != _PLAYER_INVENTORY_LAYOUT
         or len(record.data) < _PLAYER_INVENTORY_OFFSET + 2
         or _read_iref(record.data, 0, save.form_ids)[0] != save.pc_cell_id

@@ -126,9 +126,9 @@ def _record_data(buf: memoryview, off: int, size: int, flags: int) -> bytes:
 
 
 def group_records(
-    kinds: set[bytes], buf: memoryview, start: int, end: int
+    kinds: set[bytes], buf: memoryview, start: int, end: int, flag: int = 0
 ) -> Iterator[tuple[bytes, int, bytes]]:
-    """Read selected top-level TES4 groups, ignoring deleted records."""
+    """Read selected top-level TES4 groups, ignoring deleted records. `flag`: only those that have it."""
     off = start
     while off + _REC.size <= end:
         if buf[off : off + 4] == b"GRUP":
@@ -137,14 +137,14 @@ def group_records(
             if not body <= next_off <= end:
                 raise ValueError("Invalid TES4 group size")
             if group == 0 and label in kinds:
-                yield from group_records(kinds, buf, body, next_off)
+                yield from group_records(kinds, buf, body, next_off, flag)
         else:
             kind, size, flags, form_id = _REC.unpack_from(buf, off)
             body = off + _REC.size
             next_off = body + size
             if next_off > end:
                 raise ValueError("Invalid TES4 record size")
-            if kind in kinds and not flags & 0x20:  # deleted
+            if kind in kinds and not flags & 0x20 and flags & flag == flag:  # 0x20: deleted
                 yield kind, form_id, _record_data(buf, body, size, flags)
         off = next_off
 

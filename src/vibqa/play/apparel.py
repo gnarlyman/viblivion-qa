@@ -5,7 +5,7 @@ from __future__ import annotations
 import mmap
 import struct
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ class Piece:
     weight: float
     enchanted: bool
     heavy: bool = False  # BMDT general flag 0x80 (Iron, Steel, Dwarven ... are heavy)
+    health: int = field(default=0, compare=False)
 
     def slots(self) -> list[str]:
         return [slot for i, slot in enumerate(_SLOTS) if (1 << i) & self.mask]
@@ -57,6 +58,7 @@ class Weapon:
     health: int
     weight: float
     enchanted: bool
+    reach: float = 1.0  # a longsword's. Shortswords 0.8, daggers 0.6
 
     @property
     def rating(self) -> float:
@@ -75,7 +77,7 @@ def _weapon(subs: dict, label: str) -> Weapon | None:
         return None
     return Weapon(
         label, _WEAPON_KINDS[kind], kind in (1, 3, 4), damage, round(speed, 2), health,
-        round(weight, 2), b"ENAM" in subs,
+        round(weight, 2), b"ENAM" in subs, round(struct.unpack_from("<f", raw, 8)[0], 2),
     )
 
 
@@ -101,7 +103,8 @@ def load(path: Path) -> Catalog:
                 if slots and 0 <= weight < 1e5:
                     heavy = kind == b"ARMO" and len(biped) > 2 and bool(biped[2] & 0x80)
                     by_id[f"{fid:08X}"] = Piece(
-                        label, slots, rating, round(weight, 2), b"ENAM" in subs, heavy
+                        label, slots, rating, round(weight, 2), b"ENAM" in subs, heavy,
+                        int.from_bytes(raw[6:10], "little") if kind == b"ARMO" else 0,
                     )
     return Catalog(by_id, weapons)
 

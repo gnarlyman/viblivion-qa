@@ -845,7 +845,28 @@ def _named_item(hit: dict[str, Any], term: str) -> bool:
     return hit.get("type") in _ITEM_TYPES and str(hit.get("name") or "").casefold() != term
 
 
+def _rephrased(query: str) -> list[str]:
+    """Plainer wordings of a search that found nothing, the closest first."""
+    out, term = [], query.strip()
+    article = r"^(?:the|main|great|nearest|near)\s+"
+    for pattern in (r"^path to\s+", article, article,
+                    r"\s+(?:and|or|&)\s+.*$"):
+        plain = re.sub(pattern, "", term, flags=re.IGNORECASE).strip()
+        if plain and plain != term:
+            out.append(plain)
+            term = plain
+    return out
+
+
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
+    """The search as asked, then plainer. "path to Cloud Top" found nothing in nat_01_zzi and "Cloud Top" is a
+    place on the map. "Great Chapel of Stendarr" cost nat_01_zn six searches."""
+    if hits := _survey(session, query):
+        return hits
+    return next((hits for other in _rephrased(query) if (hits := _survey(session, other))), [])
+
+
+def _survey(session: Any, query: str) -> list[dict[str, Any]]:
     """Live hits first, then master-file destinations. A path query samples nearby graph branches."""
     obs, world = session.cur, session.world
     cell = P.fmt_id(P.parse_hex_id(obs.get("cell_id")))

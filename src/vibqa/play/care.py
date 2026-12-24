@@ -876,7 +876,7 @@ def wait_hour(session: Any) -> dict[str, Any]:
         out["outcome"] = "mp_full"
         out["hint"] = (
             "No time passed: wait_hour is only for low magicka. To pass hours for a schedule, "
-            "press wait_menu in a safe place, then set_hours and select Wait."
+            "go to a safe place and give wait_hour an \"until\", the hour of the day you want, such as 8."
         )
     return out
 

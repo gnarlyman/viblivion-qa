@@ -585,6 +585,12 @@ def bearing_deg(player_pos: list[float], yaw_deg: float, pos: list[float]) -> fl
     return wrap180(math.degrees(math.atan2(dx, dy)) - yaw_deg)
 
 
+AWAY = {  # see reach.py
+    "no_way": "an enemy with no way to you, nor you to it",
+    "after_someone_else": "fighting someone else, not you",
+}
+
+
 def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
     """The shim's `nearby` entries with parsed IDs, record type and xy distance; the player is dropped."""
     out = []
@@ -596,15 +602,21 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
         if ref is None or ref == PLAYER_REF or not e.get("pos"):
             continue
         ft = e.get("ft")
+        pos, mid = [float(v) for v in e["pos"]], e.get("mid")
+        if mid and e.get("dead"):
+            pos = [float(v) for v in mid]  # a body lies where it is drawn (AI-370)
         out.append(
             {
                 "ref": fmt_id(ref),
                 "base": fmt_id(parse_hex_id(e.get("base"))),
                 "type": FORM_TYPES.get(int(ft)) if isinstance(ft, int) else None,
-                "pos": [float(v) for v in e["pos"]],
-                "dist": math.dist(ppos[:2], e["pos"][:2]),
+                "pos": pos,
+                "mid": [float(v) for v in mid] if mid else None,
+                "rad": e.get("rad"),
+                "dist": math.dist(ppos[:2], pos[:2]),
                 "dead": e.get("dead"),
                 "hostile": e.get("hostile"),
+                "away": e.get("away"),
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
                 "sit_sleep": e.get("sit_sleep"),
@@ -677,6 +689,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
                 item["dead"] = bool(r["dead"])
             if r.get("hostile") is not None:
                 item["hostile"] = bool(r["hostile"])
+            if r.get("away"):
+                item["leave_it"] = AWAY[r["away"]]
             hp, hb = r.get("hp"), r.get("hp_base")
             if isinstance(hp, (int, float)) and isinstance(hb, (int, float)) and hb > 0:
                 item["health_pct"] = int(round(100.0 * max(0.0, min(1.0, hp / hb))))  # the enemy health bar
