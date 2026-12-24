@@ -186,10 +186,14 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
-        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
+            # The list may have moved, and its numbers with it: "Rumors" had become the barter button.
+            menu = loot._menu(session)
+            if not _is_list(menu):
+                break
             continue
+        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         reply, listed = _settle(run)
         news = sorted(_pending(session) - had)
         asked.append({"topic": label, "reply": " ".join(reply)[:400],

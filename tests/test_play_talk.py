@@ -294,6 +294,33 @@ def test_someone_who_leaves_before_she_can_speak_is_said_to_have_left(monkeypatc
     assert out["outcome"] == "left" and "before you could speak" in out["hint"]
 
 
+def test_a_list_that_moved_is_read_again_before_the_next_pick(monkeypatch):
+    # shara_after_028: "Weatherleah" stayed out of view, and the number of "Rumors" was now "Barter".
+    topics = {"Reynald Jemane": ("", None, "list"), "Rumors": ("A door.", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    pick, listed, moved = skills.menu_select, loot._menu, []
+
+    def menu(session):
+        m = listed(session)
+        if moved and m.get("kind") == "dialogue":
+            shift = [dict(i=0, label="Barter"), *(dict(o, i=o["i"] + 1) for o in m["options"] if o["i"] < 99)]
+            m = {**m, "options": [*shift, dict(i=99, label="Goodbye")]}
+        return m
+
+    def select(session, i):
+        if not moved:
+            moved.append(i)
+            return {"outcome": "outside_list", "steps": 3, "frames": 9}
+        assert i, "the barter button"
+        return pick(session, i if i == 99 else i - 1)
+
+    monkeypatch.setattr(loot, "_menu", menu)
+    monkeypatch.setattr(skills, "menu_select", select)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done" and [r["topic"] for r in out["asked"]] == ["Rumors"]
+    assert (REF, "reynald jemane") not in s._asked_at and (REF, "rumors") in s._asked_at
+
+
 def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
     topics = {"Rumors": ("A door.", None, "list"), "Kvatch": ("It burns.", None, "list")}
     s = _session(monkeypatch, topics, mode=1)

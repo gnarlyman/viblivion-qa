@@ -481,6 +481,25 @@ def test_hidden_topic_scrolls_before_clicking_over_service_icons(change):
     assert [o["label"] for o in menu_of(missing, clean=True)["options"]] == ["Persuasion"]
 
 
+def test_a_long_list_of_topics_is_scrolled_as_far_as_the_row_needs():
+    # shara_after_028: Emfrid's nine topics: 50 units of the thumb are one row, in all 42 recorded drags.
+    names = "Bed Bittneld Chorrol Kvatch Earana Oblivion Hackdirt Rumors Weatherleah".split()
+    obs = dict(mode=2, top_menu=1009, cursor=[320, 240], menu_tiles=[
+        _tile(1, "dialog_topics_scroll_pane", x=121, y=632, w=1160, h=432, a=0),
+        *(_tile(10 + k, n, n, p=1, li=k, id=101 + k, x=121, y=632 + 48 * k, w=96, h=48, tg=1, a=0)
+          for k, n in enumerate(names)),
+        *(_tile(30 + k, "topic_text", n, p=10 + k, x=121, y=634 + 48 * k, w=96, h=45)
+          for k, n in enumerate(names)),
+        _tile(4, "dialog_scroll_bar", x=70, y=632, w=16, h=240, tg=0),
+        _tile(5, "vertical_scroll_marker", p=4, tg=1, x=60, y=632, w=34, h=39)])
+    rows = {o["label"]: o for o in menu_of(obs, clean=True)["options"]}
+    assert "_scroll_px" not in rows["Earana"]
+    for name, k in (("Oblivion", 5), ("Weatherleah", 8)):
+        _, start, end = rows[name]["_scroll_px"]
+        moved = (end - start) * 2 / ((240 - 39) / (9 * 48 - 240))  # the picture is half as large as the menu
+        assert 632 <= 632 + 48 * k + 24 - moved < 872
+
+
 def test_barter_gold_footer_protects_rows_under_the_tabs():
     obs = {
         "mode": 2, "top_menu": 1008,
