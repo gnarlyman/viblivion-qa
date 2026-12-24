@@ -250,3 +250,15 @@ def test_a_roof_over_the_door_is_not_the_way_to_it():
     grid.z_tol = None  # outdoors
     way = grid.route(at(0, 0), at(600, 520), off_factor=skills.OFF_GRID_LAND)
     assert {p[2] for p in way} == {0.0} and way[-2] == at(600, 700)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_sack_behind_a_shelf_is_reached_by_walking_round_it(blocked):
+    # life_01_015 looked again from the same spot. With the way blocked before, it did not even try.
+    grid = network([(0, 0), (0, 200), (0, 400), (0, 600)], [(0, 400), (250, 400)],
+                   [(0, 0), (250, 0), (250, 400), (250, 600), (250, 800), (0, 800)])
+    shelf, someone = ((-70, 650), (70, 650)), ((-60, 300), (60, 300))
+    w = World(walls=[shelf, *([someone] if blocked else [])], grid=grid,
+              refs=[dict(ref="00000B01", ft=23, pos=at(0, 720))])
+    assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
+    assert w.pos[1] > at(0, 720)[1]

@@ -304,7 +304,7 @@ def test_a_notice_is_acknowledged_and_she_gets_its_text():
     assert s._onward_told == {"just_read": ["Door opened with Iron Key."]}
     question = {**box, "options": [{"i": 0, "label": "Yes"}, {"i": 1, "label": "No"}]}
     assert onward.decide(s, {"mode": "menu", "menu": question}, "") is None
-    talk = {**box, "kind": "dialogue", "options": [{"i": 0, "label": "What's going on?"}]}
+    talk = {**question, "kind": "dialogue"}
     assert onward.decide(s, {"mode": "menu", "menu": talk}, "") is None
 
 
@@ -430,5 +430,72 @@ def test_a_long_story_is_heard_to_its_end():
         assert onward.decide(s, story, "n")[0]["action"] == {"type": "listen"}
     assert onward.decide(s, story, "n") is None
     s._onward_told = {}
-    asks = {**story, "menu": {**story["menu"], "options": [{"i": 0, "label": "Goodbye"}]}}
+    rows = [{"i": 0, "label": "Rumors"}, {"i": 1, "label": "Goodbye"}]
+    asks = {**story, "menu": {**story["menu"], "options": rows}}
     assert onward.decide(s, asks, "n") is None
+
+
+def test_the_only_answer_there_is_gets_given():
+    # onward_try_010: "I saw you outside Arvena's house.", five times, twice after a Tab that did nothing.
+    rows = [{"i": 0, "label": "I saw you outside Arvena's house."}]
+    s = player()
+    talk = {"mode": "menu", "menu": {"kind": "dialogue", "text": ["Quill-Weave"], "options": rows}}
+    assert onward.decide(s, talk, "n")[0]["action"] == {"type": "menu_select", "option": 0}
+    assert s._onward_told["went_on"] == [f"the only answer: {rows[0]['label']}"]
+    assert onward.decide(s, {**talk, "stalled": "nothing moved"}, "n") is None
+    for _ in range(onward.LISTENS):
+        onward.decide(s, talk, "n")
+    assert onward.decide(s, talk, "n") is None  # it leads nowhere
+    s._onward_told = {}
+    rows.append({"i": 1, "label": "She had nothing to do with it."})
+    assert onward.decide(s, talk, "n") is None  # a choice is hers
+
+
+def test_looking_for_somebody_by_name_is_going_there_and_asking():
+    # Of 94 lookups of a person by name, 88 were followed by "go there", and 57 of 73 arrivals by speaking.
+    here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}
+    s = player([smith()], name_of=lambda ref, base: "Rasheda")
+    look = {"type": "survey", "query": "Rasheda"}
+
+    def arrive(**more):
+        s._onward_told = {}
+        assert onward.asked(s, look, world()) == look
+        s.cur = world()
+        assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+        s.cur = world(HALL, SMITH, nearby=[{**here, **more}])
+        return onward.decide(s, seen("arrived"), "")
+
+    assert arrive()[0]["action"] == {"type": "ask", "ref": SMITH}
+    assert onward.decide(s, seen("done"), "") is None
+    assert arrive(sit_sleep=onward.P.SIT_SLEEP_SLEEPING) is None
+    s._asked_at, s._stash = {(SMITH, "rumors"): 40.0}, {"hours": 41.0}
+    assert arrive() is None  # she has just spoken to them
+    s._stash["hours"] = 44.0
+    assert arrive()
+    onward.asked(s, {"type": "follow", "ref": SMITH}, world(nearby=[here]))
+    assert arrive() is None  # they lead her somewhere
+
+
+@pytest.mark.parametrize("query, hit, goes", [
+    ("Rasheda", {}, True),
+    ("rasheda the smith", {}, False),
+    ("Rasheda", {"failed_approaches": 2}, False),
+    ("Fire and Steel", {"name": "Fire and Steel", "type": "CELL"}, True),
+    ("bed", {"name": "Bed", "type": "FURN"}, False),
+    ("path to Wood Door to Crumbling Mine", {"name": "Wood Door to Crumbling Mine", "type": "DOOR"}, True),
+])
+def test_looking_round_is_not_going_there(query, hit, goes):
+    s = player([{**smith(), **hit}])
+    onward.asked(s, {"type": "survey", "query": query}, s.cur)
+    assert bool(onward.decide(s, seen("searched"), "")) == goes
+
+
+def test_the_place_is_meant_and_not_one_of_its_doors():
+    # 23 times she took the second hit, 12 times the fourth: whichever was the room itself.
+    guild = "Chorrol Fighters Guild Tower"
+    doors = [{"ref": f"00000D0{i}", "name": f"{kind} to {guild}", "type": "DOOR", "leads_to": guild,
+              "can_approach": True} for i, kind in enumerate(("Wooden Door", "Trap Door", "Ladder"))]
+    room = {"name": guild, "type": "CELL", "cell": SHOP, "can_approach": True,
+            "getting_there": {"type": "DOOR", "ref": GATE, "name": "Oak Door"}}
+    assert onward._found([*doors, room], {"query": guild}) == 3
+    assert onward._found(doors, {"query": guild}) is None

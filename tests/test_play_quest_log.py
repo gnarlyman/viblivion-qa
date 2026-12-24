@@ -230,3 +230,26 @@ def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):
     assert quest_log.query(master, saved, title, updates=updates)["quests"][0]["entry"] == "He is dead."
     updates.saved()
     assert not updates.live and quest_log.query(master, saved, title, updates=updates)["outcome"] == "read"
+
+
+def test_the_quest_that_moved_last_stays_in_sight_with_its_whole_entry():
+    # onward_try_011: Lelles had paid, the notice had taken the entry out of sight, and she left without
+    # the pay that Azzan still owed her.
+    title, long = "The Unfortunate Shopkeeper", "Lelles paid me. " + "Azzan owes me too. " * 25 + "Go."
+    master = {1: quest_log.Quest(title, ((10, "Guard the shop."), (50, long), (100, "Azzan paid me.")),
+                                 frozenset({2})),
+              2: quest_log.Quest("Another", ((5, "Go."),))}
+    updates = quest_log.Updates()
+
+    def now(*log):
+        return quest_log.standing(master, quest_log.SavedJournal(log, 2), updates.newest, updates)
+
+    assert now((1, 10, 0), (2, 5, 0)) == {}
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})
+    assert now((1, 10, 0), (2, 5, 0)) == {}  # the old entry is stale until the next save
+    updates.saved()
+    assert now((1, 50, 1), (1, 10, 0), (2, 5, 0)) == {"name": title, "entry": long}
+    assert now((1, 100, 2), (1, 50, 1), (2, 5, 0)) == {}  # done: nothing left to do for it
+    updates.observe({"hud_since": ["Quest added: Another"]})
+    updates.saved()
+    assert now((1, 50, 1), (2, 5, 0)) == {"name": "Another", "entry": "Go."}

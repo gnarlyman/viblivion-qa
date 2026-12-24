@@ -1350,7 +1350,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
     confirms = 0
     bounce = _Bounce()
-    tried_offset = False
+    tried_offset = looked_round = False
     offset_path = False
     turned: set[tuple] = set()  # waypoints she has come at from another side
     gate_tries: dict[str, int] = {}
@@ -1532,19 +1532,23 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             door_anchor and _dist_xy(obs["pos"], door_anchor) <= WAYPOINT_ARRIVE / 3
             and abs(obs["pos"][2] - door_anchor[2]) <= TRAVEL_Z_TOL / 2
         )
-        if not following and not way and (
+        # On the way round a thing she is within reach of it all the time, and would look again from where she
+        # has just looked in vain.
+        if not following and not way and not (looked_round and wps) and (
             (at_anchor and d <= PICK_DIST)
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
             result = _aim(session, ref, obs, steps, frames, done)
             if (
-                result["outcome"] != "arrived_no_target" or tried_offset or not start_interior
+                # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
+                # guild member in the way had already cost it the one detour of this walk.
+                result["outcome"] != "arrived_no_target" or looked_round or not start_interior
                 or not getattr(session, "new_game", False) or approach
                 or not (side := _other_side(grid, session.cur["pos"], ent, avoid,
                                             _someone_before(session.cur, ref)))
             ):
                 return result
-            tried_offset = offset_path = True
+            looked_round = tried_offset = offset_path = True
             obs = session.cur
             frames, steps = result["frames"], result["steps"]
             wps, seg_from, planned_for = side, list(obs["pos"]), list(ent["pos"])

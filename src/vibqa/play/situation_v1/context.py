@@ -95,7 +95,9 @@ Preparing a character:
     `name_character {"name"}`, `listen`, `follow {"ref"}`, `sit {"ref"}` on the free seat nearest to that
     person, when somebody asks you to,
     `inspect {"right_deg","down_deg"}`, which turns first like `look`. `dz` counts from your feet, not from
-    your eyes. `consult` topics: journal, jobs, opportunities, attributes, alchemy, supplies, trade,
+    your eyes. `last_read_quest` is what your journal says now about the quest that moved last, with the
+    findings still missing: do its next step, and `consult` journal only for another quest.
+    `consult` topics: journal, jobs, opportunities, attributes, alchemy, supplies, trade,
     curiosity, guide. `survey` finds beds, containers, plants, people and places.
 """
 

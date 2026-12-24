@@ -40,5 +40,9 @@
 - **Checked:** 140 containers were ever caught by the crosshair, none from more than 25 above it.
 - **Fix:** a container on the floor below is not in reach, so the walk goes on down the stairs. After a missed aim indoors she looks
   once more from another side, if the paths lead there. `loot` names what it could not reach and why.
+- **That look from another side did not work at first:** `go_to` found the way round and then aimed again from the same spot, as she
+  was still within reach. A detour round somebody earlier in the walk also used up the one try. `life_01_015` stood in the foot of a
+  staircase before its own trusted sack, where every look ends at the stairs, and set the sack aside. Now the way round is walked
+  first (`tests/test_play_walk_world.py`). Not yet seen in a live game.
 - **Open:** three ingredients on a shelf in the Chorrol Mages Guild fail in every session. Skipping the neighbours of something out
   of reach is no rule: of those within 40 units, 122 failed too and 27 did not.

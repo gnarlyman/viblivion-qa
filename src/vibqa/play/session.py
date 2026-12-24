@@ -737,6 +737,8 @@ class PlaySession:
                     if same_goal:
                         self._scene_lines = list(self.node.get("scene_lines", []))[-4:]
                         self.last_read_quest = self.node.get("last_read_quest")
+                        self.quest_updates.newest = self.node.get("newest_quest") or (
+                            self.last_read_quest or {}).get("name")
                     self.peak_hp = self.node.get("observed_hp_peak", 0.0)
                     if self.guide and same_goal:
                         self.guide.restore(
@@ -934,8 +936,10 @@ class PlaySession:
             self.last_read_quest = V3.last_read_quest(
                 self.last_read_quest, obs, visible.get("menu") or {}, self.heard
             )
-            if self.last_read_quest and visible["mode"] == "game":
-                visible["last_read_quest"] = self.last_read_quest
+            if visible["mode"] == "game" and (entry := quest_log.standing(
+                    self.quest_catalog, self.saved_journal, self.quest_updates.newest, self.quest_updates)
+                    or self.last_read_quest):
+                visible["last_read_quest"] = entry
             if self.completed_quests and visible["mode"] == "game":
                 visible["recently_completed"] = self.completed_quests[-3:]
             if (visible.get("menu") or {}).get("kind") == "sleep_wait":
@@ -1546,6 +1550,7 @@ class PlaySession:
                 "departure_note": self.departure_note,
                 "scene_lines": list(self._scene_lines),
                 "last_read_quest": self.last_read_quest,
+                "newest_quest": self.quest_updates.newest,
             }
             if self.training_focus and self.saved_stats.get("level"):
                 extra.update(training_focus=list(self.training_focus), focus_level=self.saved_stats["level"])
@@ -4690,6 +4695,9 @@ class PlaySession:
                         )
 
                     result = journal()
+                    # The one she asks about is the one she works on.
+                    if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
+                        self.quest_updates.newest = result["quests"][0]["title"]
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
                         and not str(action.get("query", "")).casefold().startswith("history ")

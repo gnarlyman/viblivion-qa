@@ -5,10 +5,13 @@ it up again. In 774 of 821 arrivals at a door the next decision was to go throug
 doors, doors that stood open, and enemies.
 
 So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
-asked for. `travel` also takes a name, and looks it up itself. `fast_travel` leaves the building first. A
+asked for. `travel` also takes a name, and looks it up itself. A `survey` for somebody or some place by its
+whole name goes there too: that was the next decision in 122 of 130 cases. Arrived at a person, she asks them
+what there is to ask, as she did in 57 of 73. `fast_travel` leaves the building first. A
 notice with nothing to choose is acknowledged, and she is given its text. The level-up screen is filled in by
 the plan she has followed for the whole level. A round of persuasion is played out by the sizes of its wedges,
-and played again while it helps and a topic is still out of reach. A long story is heard to its end.
+and played again while it helps and a topic is still out of reach. A long story is heard to its end, and the
+only answer there is gets given.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -20,7 +23,7 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import leveling, skills, trip, vision, whereabouts
+from vibqa.play import leveling, loot, skills, trip, vision, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -35,6 +38,9 @@ OK = ("ok", "continue", "done")
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
+PEOPLE = ("NPC_", "SPAWN")
+PLACES = ("CELL", "PLACE")
+AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
 MARKER_NEAR = 5000.0  # units from its map marker she is at a place, and the marker is only a point beside it
 
 
@@ -43,9 +49,13 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
+    if action["type"] == "follow":
+        session.__dict__.setdefault("_led_by", set()).add(action.get("ref"))
     if action["type"] == "travel" and "query" in action:
         to, beyond, following = {"query": action["query"]}, True, "look"
         action = {"type": "survey", "query": action["query"]}
+    elif action["type"] == "survey":
+        to, beyond, following = {"query": action["query"], "only_named": True}, True, "look"
     elif action["type"] == "fast_travel" and P.is_interior(obs) and (door := _way_out(session, obs)):
         to, beyond, following, then = _exit(door), True, "look", action
         action = {"type": "survey", "query": EXITS}
@@ -95,7 +105,8 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := _level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen):
+    if out := (_level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
+               or _only_answer(session, seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -152,6 +163,19 @@ def _hear_out(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "listen"}, "why": why}
 
 
+def _only_answer(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """One thing to say, and Tab does not close a conversation. She said it 57 times out of 60, and pressed
+    Tab in vain the other three."""
+    menu = seen.get("menu") or {}
+    rows = menu.get("options") or ()
+    if menu.get("kind") != "dialogue" or len(rows) != 1 or seen.get("stalled"):
+        return None
+    why = f"the only answer: {rows[0].get('label')}"
+    if session._onward_told.get("went_on", ()).count(why) >= LISTENS:
+        return None
+    return {"action": {"type": "menu_select", "option": rows[0]["i"]}, "why": why}
+
+
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """The next click of a free round. shara_after_014 spent 20 decisions on two people. Every wedge she chose
     was the one the wheel's sizes had put first, and before paying she always tried what costs nothing."""
@@ -198,10 +222,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan)
     if plan["next"] in ("follow", "ask"):
         return None
-    if plan["next"] == "walk" and plan.get("ask") and last.get("outcome") == "arrived" and (
-            skills._target_ref(obs) == plan["whom"]):
-        plan["next"] = "ask"
-        return {"action": {"type": "ask", "ref": plan["whom"]}, "why": f"asking {plan['to']['query']}"}
+    if plan["next"] == "walk" and last.get("outcome") == "arrived" and (whom := _to_ask(session, obs, plan)):
+        plan.update(next="ask", whom=whom)
+        return {"action": {"type": "ask", "ref": whom}, "why": f"asking {plan['to']['name']}"}
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
         if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):
@@ -239,11 +262,34 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if i is None:
         return None
     hit = session.survey[i]
+    if plan["to"].get("only_named") and (hit.get("failed_approaches") or hit.get("no_route") or not (
+            _by_name(hit, plan["to"]["query"]))):
+        return None  # she was looking round
     plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in KEPT}}
     if _leads_back(session, plan):
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _by_name(hit: dict[str, Any], query: str) -> bool:
+    want = query.casefold().strip()
+    return want.startswith("path to ") or (
+        hit.get("type") in PEOPLE + PLACES and str(hit.get("name")).casefold() == want)
+
+
+def _to_ask(session: Any, obs: dict[str, Any], plan: dict[str, Any]) -> str | None:
+    """The person she has come to, unless they lead her somewhere, sleep, or were asked a moment ago."""
+    ref = skills._target_ref(obs)
+    who = next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None) if ref else None
+    if plan.get("ask") and ref == plan["whom"]:
+        return ref
+    if who is None or plan["to"].get("type") not in PEOPLE or who.get("type") != "NPC_" or (
+            session.name_of(ref, who.get("base")) != plan["to"]["name"]) or ref in getattr(
+            session, "_led_by", ()) or P.rest_state(who).get("asleep"):
+        return None
+    asked = [at for (whom, _), at in session.__dict__.get("_asked_at", {}).items() if whom == ref]
+    return None if any(loot._hours(session) - at < AGAIN for at in asked) else ref
 
 
 def _leads_back(session: Any, plan: dict[str, Any]) -> bool:
@@ -279,7 +325,8 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
     of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one. The
     only one here is meant, not those elsewhere: onward_try_007 asked for the altar of the chapel it stood in,
-    and there are seven more in other towns. And its Great Chapel of Stendarr is the Chapel of Stendarr."""
+    and there are seven more in other towns. And its Great Chapel of Stendarr is the Chapel of Stendarr.
+    Of several with exactly that name the person or the room is meant, not one of the doors to it."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
@@ -292,6 +339,12 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
         # "Jauffre" is the person, not Jauffre's Chest.
         fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
             i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]
+        for kinds in (PEOPLE, *((p,) for p in PLACES)):
+            named = [i for i in fits if hits[i].get("type") in kinds
+                     and str(hits[i].get("name")).casefold() == want]
+            if named:
+                fits = named
+                break
         first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
         if len(first) == 1 and None not in first:
             fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]

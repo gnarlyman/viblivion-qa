@@ -46,6 +46,7 @@ class Updates:
     def __init__(self) -> None:
         self.pending: set[str] = set()
         self.live: dict[str, str] = {}
+        self.newest: str | None = None  # the quest that moved last, for `standing`
         self._showing: set[str] = set()
 
     def observe(self, obs: dict) -> None:
@@ -59,6 +60,7 @@ class Updates:
         showing.discard("")
         for new in showing - self._showing:
             self.pending.add(new)
+            self.newest = new
             self.live.pop(new, None)
         if title and popup.get("map_item_body"):
             self.live[title.casefold()] = popup["map_item_body"]
@@ -384,6 +386,19 @@ def earlier_entries(master: dict[int, Quest], saved: SavedJournal, row: dict) ->
         ],
         **({"more_history": True} if len(past) > 4 else {}),
     }
+
+
+def standing(
+    master: dict[int, Quest], saved: SavedJournal | None, title: str | None, updates: Updates,
+) -> dict:
+    """What the journal says now about one quest: its whole entry, and which findings are still missing.
+    Nothing for a finished one. She consulted it 53 times: in 35 a notice had taken the entry out of her
+    sight, and in 11 it was cut off (AI-379)."""
+    read = query(master, saved, title or "", updates=updates) if title else {}
+    rows = [r for r in read.get("quests") or () if r["title"].casefold() == title.casefold()] if read else []
+    if read.get("outcome") != "read" or len(rows) != 1 or not rows[0].get("entry") or rows[0].get("finished"):
+        return {}
+    return {"name": rows[0]["title"], **{k: rows[0][k] for k in ("entry", "findings_set") if k in rows[0]}}
 
 
 def query(
