@@ -1214,6 +1214,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq,
                 **({"who": who} if who else {}),
             )
+            if start_interior and (chain := floorroute.for_target(session, last, ent)):
+                out.update(chain)  # it is on a part of this place that no walk from here reaches (AI-385)
         if who:
             out["hint"] = "Someone stands in the way. Give them a moment: wait 3000 ms, then try again."
         failed = not who and outcome in ("stuck", "arrived_no_target", "locked_door")

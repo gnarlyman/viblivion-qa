@@ -379,13 +379,17 @@ def _floor_route(
     each door stands on (sig_p11: from the Corridors of Dark Salvation it never offered 00085FA4, the one
     door back into the upper Blood Feast)."""
     world = session.world
-    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
     here = P.parse_hex_id(cell)
+    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
+    if goal_cell is None and not hit.get("static"):
+        goal_cell = here  # a thing in sight names no cell
     rec = world._by_ref.get(P.parse_hex_id(hit.get("ref"))) if hit.get("ref") else None
     goal = (rec.approach[:3] if rec is not None and rec.approach is not None else None) or hit.get("pos")
     if goal_cell is None or here is None or not goal or not obs.get("pos"):
         return
     steps = floorroute.chain(getattr(session, "nav", None), world, here, obs["pos"], goal_cell, goal)
+    if not steps and hit.get("getting_there") and not hit.get("_interior_detour"):  # that one is confirmed
+        steps = _outward(session, obs, hit, here, goal_cell, goal)
     if not steps:
         return
     first = world._by_ref.get(P.parse_hex_id(steps[0]["ref"]))
@@ -397,6 +401,47 @@ def _floor_route(
         return
     session._floor_route = {"steps": steps, "at": 0, "goal": (
         goal_cell, floorroute.part_at(session.nav.for_cell(goal_cell), goal))}
+
+
+ON_FOOT = 6000.0  # so much of the ground outside counts. For anything farther she takes the map
+
+
+def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
+    """Doors to leave out of a way: a crime to open, or two walks to them have failed."""
+    failed = getattr(session, "stuck_targets", None) or {}
+    return {*access_warnings(session, obs), *(ref for ref, times in failed.items() if times >= 2)}
+
+
+def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], here: int, goal_cell: int,
+             goal: Any) -> list[dict[str, Any]] | None:
+    """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
+    world, best = session.world, None
+    if not hasattr(world, "_cells"):
+        return None
+    space = world._space(goal_cell)
+    tried: dict[Any, int] = {}
+    for cost, steps, door in floorroute.ways_out(session.nav, world, here, obs["pos"], no_go(session, obs)):
+        landing = world._by_ref[door.link]
+        outside = world._space(landing.cell)
+        tried[outside] = tried.get(outside, 0) + 1
+        if tried[outside] > 3 or landing.pos is None:
+            continue
+        rest, more = math.dist(landing.pos, goal), 0
+        if outside != space:
+            routes = world._routes(landing.cell, list(landing.pos), {space}).get(space)
+            if not routes:
+                continue
+            rest = min(a.walk + math.dist(a.landing.pos or goal, goal) for a in routes)
+            more = routes[0].transitions
+        score = cost + floorroute.DOOR_COST * more + min(rest, ON_FOOT)
+        if best is None or score < best[0]:
+            best = score, steps, cost - floorroute.DOOR_COST * len(steps), rest, more
+    if best is None:
+        return None
+    _, steps, inside, rest, more = best
+    hit.update(doors=len(steps) + more, estimated_walk=round(inside + rest),
+               walk_after_gate=round(max(0.0, inside + rest - steps[0].get("dist", 0))))
+    return steps
 
 
 def _rank_door_routes(session: Any, hits: list[dict[str, Any]]) -> None:
@@ -1066,8 +1111,9 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 hit.update(getting_there=first["getting_there"], estimated_walk=round(total + final_leg),
                            walk_after_gate=round(remaining + final_leg))
         if (
-            i < 4 and hasattr(world, "_by_ref") and getattr(session, "nav", None) is not None
-            and hit.get("static") and P.is_interior(obs)
+            (i < 4 or hit["type"] == "DOOR") and hasattr(world, "_by_ref")
+            and getattr(session, "nav", None) is not None
+            and (hit.get("static") or hit["type"] == "DOOR") and P.is_interior(obs)
         ):
             _floor_route(session, obs, cell, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit

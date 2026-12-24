@@ -18,8 +18,8 @@ import os
 import re
 from typing import Any
 
+from vibqa.play import floorroute, skills, trip, vision, whereabouts
 from vibqa.play import protocol as P
-from vibqa.play import skills, trip, vision, whereabouts
 from vibqa.play.drivers import MODEL_DRIVERS
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
@@ -173,8 +173,13 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
 
 def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
     world = getattr(session, "world", None)
-    return world.way_out(obs["cell_id"], obs["pos"], vision.access_warnings(session, obs)) if (
-        hasattr(world, "way_out") and obs.get("pos")) else None
+    if not hasattr(world, "way_out") or not obs.get("pos"):
+        return None
+    shut = vision.no_go(session, obs)
+    if hasattr(world, "_by_ref") and (ways := floorroute.ways_out(
+            getattr(session, "nav", None), world, P.parse_hex_id(obs["cell_id"]), obs["pos"], shut)):
+        return ways[0][1][0]["ref"]
+    return world.way_out(obs["cell_id"], obs["pos"], shut)
 
 
 def _exit(door: str) -> dict[str, Any]:
