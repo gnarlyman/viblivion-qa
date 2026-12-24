@@ -134,7 +134,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "practice": {"type": True},
     "sell": {"type": True},
     "buy": {"type": True, "item": False, "count": False},
-    "spar": {"type": True, "ref": True},
+    "spar": {"type": True, "ref": False},  # without one: a creature she summons herself
     "stash": {"type": True, "direction": True, "item": False, "count": False},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
@@ -471,7 +471,8 @@ def validate_reply_v3(
     elif typ == "spar":
         if menu_kind:
             raise P.ActionError("spar requires game mode")
-        out["ref"] = _ref(action["ref"], nearby_refs)
+        if "ref" in action:
+            out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "ask":
         if menu_kind and menu_kind != "dialogue":
             raise P.ActionError("ask works in a conversation, or in the world with a ref")

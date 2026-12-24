@@ -15,7 +15,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 SHIM_FPS = 60
@@ -452,6 +452,30 @@ def compile_move(action: dict[str, Any], seq: int, *, frames: int) -> TurnFile:
         stop_on_target=bool(action["stop_on_target"]),
         lines=[f"0 key_down 0x{dik:02X}", f"{frames - 1} key_up 0x{dik:02X}"],
     )
+
+
+BOOK_FORM = 21
+BOOK_FLICK, BOOK_BACK, BOOK_PRESS = 400, 3, 8  # mouse counts aside, and the frames of the way back and press
+
+
+def open_book(turn: TurnFile, obs: dict[str, Any]) -> TurnFile:
+    """The press that opens a book, made so that the book stays open (AI-400).
+
+    The key that activates also closes a book. With the crosshair at rest on one, the game opened and closed
+    it on one press: in 73 of 84 presses since build 135, and Shara could not take the Mysterium Xarxes. While
+    the name under the crosshair is still fading in the book stays open, 12 times of 12 on two books. So the
+    crosshair is flicked aside and back first.
+    """
+    target, press = obs.get("target") or {}, f"0 key_down 0x{KEY_DIK['activate']:02X}"
+    if (target.get("form_type") != BOOK_FORM or obs.get("mode") != 1
+            or not turn.lines or turn.lines[0] != press):
+        return turn
+    late = []
+    for line in turn.lines:
+        frame, rest = line.split(" ", 1)
+        late.append(f"{int(frame) + BOOK_PRESS} {rest}")
+    return replace(turn, frames=turn.frames + BOOK_PRESS, lines=[
+        f"0 mouse_move {BOOK_FLICK} 0", f"{BOOK_BACK} mouse_move {-BOOK_FLICK} 0", *late])
 
 
 def compile_action(action: dict[str, Any], seq: int) -> TurnFile:

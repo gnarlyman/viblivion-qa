@@ -247,7 +247,10 @@ def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:
     """Carry a clear live pick only into the book menu opened by that activation."""
     target = view.get("target") or {}
     if target.get("type") == "BOOK":
-        target["inspection"] = "Activate to read in place even if owned. Exit without taking."
+        target["inspection"] = (
+            "Nobody owns this copy. To keep it use loot with its ref: that takes it in one action. Activate "
+            "opens it to read." if target.get("crime_warning") is False else
+            "Activate to read in place even if owned. Exit without taking.")
     menu = view.get("menu") or {}
     if menu.get("kind") != "book":
         return False

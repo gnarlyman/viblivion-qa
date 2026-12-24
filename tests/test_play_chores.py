@@ -112,6 +112,17 @@ def test_a_create_that_makes_nothing_is_given_up(monkeypatch):
     assert out["outcome"] == "no_progress" and out["brewed"] == 0 and s.cur["mode"] == 1
 
 
+def test_brewing_beside_an_enemy_names_the_enemy(monkeypatch):
+    """onward_try_019 was told that she had no mortar, and took the map to Chorrol for one (AI-398)."""
+    s, state = _world(monkeypatch)
+    monkeypatch.setattr(skills, "menu_select",
+                        lambda session, i: {"outcome": "clicked", "steps": 1, "frames": 1})
+    assert chores.brew(s)["outcome"] == "no_mortar"
+    s.cur["hud_since"] = ["You cannot create potions when enemies are nearby."]
+    out = chores.brew(s)
+    assert out["outcome"] == "hostile_near" and "out of your sight" in out["hint"]
+
+
 def test_brew_and_repair_are_accepted_in_the_game_only():
     def reply(menu=None, **action):
         return v3.validate_reply_v3(dict(action=action, why="w"), clean=True, menu_kind=menu)["action"]

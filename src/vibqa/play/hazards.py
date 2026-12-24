@@ -81,7 +81,7 @@ def picked(session, obs: dict) -> dict | None:
     hit = index.get(ref) if ref and index else None
     if not hit or hit["type"] != "ACTI" or not base or hit["base"] != base or "linked_trap" in hit:
         return None
-    if "broken" in str(hit.get("name") or "").casefold():
+    if burns(hit) or "broken" in str(hit.get("name") or "").casefold():
         return None
     return dict(ref=ref, name=hit["name"], effect=hit["effect"], on_crosshair=True)
 
@@ -122,31 +122,29 @@ def prepare(session, obs: dict, grid) -> None:
     if not getattr(session, "new_game", False) or not hasattr(grid, "mark_risk"):
         return
     for hit in nearby(session, obs, limit=2200):
+        if burns(hit):
+            grid.mark_risk(hit["pos"], _FLAME)
+            continue
         # A plant without a distance in its script strikes at a touch (Spiddal Stick: 37 of 91 trap stops).
         radius = hit.get("proximity_check", _CONTACT_MARGIN if hit["type"] == "FLOR" else 0)
         if 0 < radius <= 500:
             grid.mark_risk(hit["pos"], radius + 50)
 
 
-def _near_leg(pos, start, end) -> bool:
-    """A warning margin for a path segment, not a measurement of the trigger volume."""
-    delta = [b - a for a, b in zip(start, end, strict=True)]
-    length2 = sum(x * x for x in delta)
-    along = sum((p - a) * d for p, a, d in zip(pos, start, delta, strict=True))
-    t = min(1, max(0, along / length2)) if length2 else 0
-    return math.dist(pos, [a + t * d for a, d in zip(start, delta, strict=True)]) <= _CONTACT_MARGIN
-
-
 _CONTACT_MARGIN = 192
+_FLAME = 110.0  # how far from the origin of a flame a route keeps
+
+
+def burns(hit: dict) -> bool:
+    """A flame, torch or brazier: its script singes whoever stands in it, and does nothing to anyone beside
+    it. 2,600 of them light the game's halls, and 590 walks stopped for one, 190 to 420 units off. Shara was
+    turned back three times from the dagger she needed (AI-406). Routes keep off them, and no walk ends."""
+    return hit.get("type") == "ACTI" and hit.get("player_trigger") is True and "proximity_check" not in hit
 
 
 def distant_trigger(hit: dict) -> bool:
     """A distant contact-only warning can coexist with planning. Never dismiss picked geometry."""
-    return (
-        hit.get("type") == "ACTI" and hit.get("player_trigger") is True
-        and "proximity_check" not in hit and type(hit.get("distance")) is int
-        and hit["distance"] > _CONTACT_MARGIN
-    )
+    return burns(hit) and type(hit.get("distance")) is int and hit["distance"] > _CONTACT_MARGIN
 
 
 GO_ON = ("A trap, reported once. At your health you can walk on past it: repeat the same action and it will "
@@ -180,7 +178,7 @@ def advice(session, risk: dict | None = None) -> dict:
     return {"hint": GO_ON} if fit and _campaign(session) else {}
 
 
-def approaching(session, before: dict, after: dict, waypoint=None) -> dict | None:
+def approaching(session, before: dict, after: dict) -> dict | None:
     """Yield on entering a new hazard's vicinity. Continuing from inside is allowed."""
     if not before.get("pos") or after.get("mode") != 1 or not after.get("pos"):
         return None
@@ -196,13 +194,9 @@ def approaching(session, before: dict, after: dict, waypoint=None) -> dict | Non
         warned[("picked", hit["ref"])] = list(after["pos"])
         return hit
     for hit in nearby(session, after, limit=900):
+        if burns(hit):
+            continue
         radius = min(900, hit.get("proximity_check", 300) + 125)
-        # A stair turn can repeatedly skirt the broad warning sphere of
-        # a trigger on another floor. Keep the early warning for a leg
-        # heading into it and a close warning even if we drift off path.
-        if waypoint is not None and hit.get("player_trigger") and hit["type"] == "ACTI":
-            if hit["distance"] <= _CONTACT_MARGIN or not _near_leg(hit["pos"], after["pos"], waypoint):
-                radius = _CONTACT_MARGIN
         if hit["distance"] <= radius < round(math.dist(before["pos"], hit["pos"])):
             # AI-304: DeepSeek v15dc was stopped 9 times by one flame trap 415 units off its route
             # outside Skingrad. Unstuck moves rocked it across the warning edge, and it never moved on.

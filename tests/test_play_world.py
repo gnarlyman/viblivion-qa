@@ -627,7 +627,8 @@ def test_scripted_hazards_need_active_script_and_matching_live_ref(tmp_path):
         assert grid.risk[0, 1] > 0
 
 
-def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
+def test_a_walk_keeps_off_a_flame_and_goes_on():
+    # AI-406: 590 walks stopped 190 to 420 units off a torch that singes only who stands in it.
     script = "begin OnTrigger Player\r\n if active == 0\n cast TrapFlame Player\n endif\nend\n"
     risk = hazards.classify(script)
     assert risk == {"effect": "trap spell", "player_trigger": True}
@@ -636,23 +637,20 @@ def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
         assert "player_trigger" not in hazards.classify(other)
     info = dict(name="Flame", type="ACTI", base="00000001", **risk)
     s = SimpleNamespace(world=SimpleNamespace(hazards={"00000011": info}))
+    s.new_game = True
     before = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[dict(ref="11", base="1", ft=18,
                                                                       pos=[0, 430, 0])])
     after = dict(before, pos=[0, 20, 0])
-
-    def approaching(*args):
-        s.__dict__.pop("_hazards_warned", None)  # AI-304: each check here is a fresh approach
-        return hazards.approaching(s, *args)
-
-    assert approaching(before, after)
-    assert approaching(before, after, [0, 500, 0])
-    assert not approaching(before, after, [0, 500, 500])
-    assert not approaching(before, after, [500, 20, 0])
-    assert approaching(after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
     target = {"ref": "11", "base": "1", "form_type": 18}
-    assert approaching(before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
-    info.pop("player_trigger")
-    assert approaching(before, after, [500, 20, 0])
+    grid = navgrid.NavGrid(pts=[(0, 0, 0), (0, 800, 0), (200, 0, 0), (200, 800, 0)], adj=[[1], [0], [3], [2]])
+    hazards.prepare(s, before, grid)
+    assert grid.risk[0, 1] > 0 and (2, 3) not in grid.risk
+    assert not hazards.approaching(s, before, after)
+    assert not hazards.approaching(s, after, dict(after, pos=[0, 420, 0]))
+    assert not hazards.approaching(s, before, dict(after, target=target))
+    info.pop("player_trigger")  # the same spell from a trap that shoots
+    assert hazards.approaching(s, before, after)
+    assert hazards.approaching(s, before, dict(after, target=target))["on_crosshair"]
 
 
 def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):

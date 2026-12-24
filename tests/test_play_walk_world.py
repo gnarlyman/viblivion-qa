@@ -219,9 +219,18 @@ def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
 
     foe = dict(ref="FF00186E", base="0x0003E9CB", ft=36, pos=at(0, 5000, 0.0), dead=0, hostile=0, hp=50.0,
                hostile_game=1, away="after_someone_else")
-    for refs, least in (([], trip.AWAY), ([foe], 5000 + trip.MEET)):
-        world = World(refs=refs, grid=network(_line((0, 0), (0, 9000), 30)))
+    # While that enemy is still at it the answer is no at any distance (AI-409), so she looks once it gave up.
+    for gives_up, least in ((0, trip.AWAY), (7000, 7000)):
+        world = World(refs=[foe] if gives_up else [], grid=network(_line((0, 0), (0, 9000), 30)))
         world._map_refused_at = list(world.cur["pos"])
+        walk = world.step
+
+        def step(tf, kind, world=world, walk=walk, gives_up=gives_up):
+            if math.dist(world.cur["pos"][:2], at(0, 0)[:2]) >= gives_up:
+                world.refs.clear()
+            return walk(tf, kind)
+
+        world.step = step
         out = _go(world, "travel", (0, 9000))
         gone = math.dist(world.cur["pos"][:2], at(0, 0)[:2])
         assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
@@ -262,3 +271,42 @@ def test_a_sack_behind_a_shelf_is_reached_by_walking_round_it(blocked):
               refs=[dict(ref="00000B01", ft=23, pos=at(0, 720))])
     assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
     assert w.pos[1] > at(0, 720)[1]
+
+
+def _plank_wall():
+    """Undertow Cavern: a wall runs across three links of the node she stands at, and the open way is past
+    its end. `far` is behind it."""
+    far = [(-200, 300), (0, 300), (200, 300)]
+    lines = [[(0, 0), spot, (0, 900)] for spot in far]
+    grid = network(*lines, far, [(0, 0), (500, 0), (500, 300), (200, 300)])
+    return World(walls=[((-600, 120), (420, 120))], refs=[_row(CHEST, (0, 900))], grid=grid), grid
+
+
+@BOTH
+def test_a_wall_across_links_is_gone_round_and_remembered(walker):
+    """onward_try_023 left the nodes behind a plank wall out of her plans one by one, and with them the way
+    past its end. Twenty decisions later she was still there (AI-408)."""
+    world, grid = _plank_wall()
+    out = _go(world, walker, (0, 900))
+    assert out["outcome"] == "arrived" and out.get("unstuck", 0) == 0, out
+    spent = world.frame
+    world.pos = at(0, 0)
+    world.failed_walk, world.cur = None, world.obs(0)
+    assert _go(world, walker, (0, 900))["outcome"] == "arrived"
+    assert world.frame - spent < spent - 1000  # the second time she goes round at once
+
+
+def test_a_link_costs_more_each_time_she_is_stopped_on_it():
+    _, grid = _plank_wall()
+    here, there = at(0, 0), at(0, 300)
+    assert grid.block(here, there) and list(grid.risk.values()) == [600.0, 600.0]
+    assert grid.block(at(30, 20), there) and set(grid.risk.values()) == {4000.0}  # from beside the node
+    assert not grid.block(here, there) and not grid.block(here, at(500, 300))  # full price; no such link
+
+
+def test_somebody_in_the_way_does_not_bar_a_link():
+    world, grid = _plank_wall()
+    world.refs.append(_row("000000F1", (0, 60), 35, dead=0, hostile=0))
+    world.cur = world.obs(0)
+    assert skills._barred(world, grid, world.cur, [], [at(0, 300)], at(0, 0), at(0, 900)) == "unknown"
+    assert not grid.risk

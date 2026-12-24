@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import hazards, levers, reach
+from vibqa.play import foes, hazards, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -299,7 +299,7 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     if trip.stalled(obs, left):
         return {"outcome": "timeout"}
     if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
-            math.dist(at[:2], obs["pos"][:2]) >= AWAY):
+            math.dist(at[:2], obs["pos"][:2]) >= AWAY) and not foes.blockers(session, obs):
         return {"outcome": MAP_AGAIN}
     return {"outcome": BESIDE} if trip.sees_something(obs) else None
 

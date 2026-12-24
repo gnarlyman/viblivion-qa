@@ -56,6 +56,22 @@ def kept(session: Any) -> set[str]:
     return {f for f in keep if f}
 
 
+def _worn(session: Any) -> set[str]:
+    """Names of what she wears. A spare one may share its name, and the lists show names."""
+    return {session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id"))))
+            for i in (session.cur.get("possessions") or {}).get("items") or () if i.get("equipped")}
+
+
+def stays(session: Any) -> set[str]:
+    """Item IDs the storage does not take. Before Kvatch the gear for training goes there too (`to_pack`), and
+    only what she wears stays. onward_try_022 went to its crate for that, and "Keep Steel Mace" ended it."""
+    keep = kept(session)
+    if packing(session):
+        worn = _worn(session)
+        keep = {fid for fid in keep if session.name_of(None, fid) in worn}
+    return keep
+
+
 def bound(session: Any) -> set[str]:
     """Quest items: they stay in the pack, and weigh nothing there."""
     return QUEST_THINGS | (getattr(session, "quest_items", None) or set())
@@ -115,9 +131,7 @@ def to_pack(session: Any) -> dict[str, tuple[str, int]]:
         elif gear and not item.get("equipped") and fid not in bound(session) and type(count) is int and (
                 piece := gear.weapons.get(fid) or gear.by_id.get(fid)):
             rows.append((False, count * piece.weight, session.name_of(None, fid) or piece.name, fid, count))
-    # What is worn may share its name with a spare one, and the list shows names.
-    worn = {session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id")))) for i in source.get("items") or ()
-            if i.get("equipped")}
+    worn = _worn(session)
     out, short = {}, PACK_ROOM - (cap - load)
     for _, weight, name, fid, count in sorted((r for r in rows if r[2] not in worn), reverse=True):
         if short <= 0:

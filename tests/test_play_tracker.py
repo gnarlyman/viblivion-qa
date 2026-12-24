@@ -55,6 +55,17 @@ def test_one_major_gain_before_the_end_the_missing_gains_come_first(monkeypatch)
     assert rows["blade"]["state"] == "later" and "minor gains come first" in rows["blade"]["why"]
 
 
+def test_with_the_level_almost_over_intelligence_comes_from_brewing(monkeypatch):
+    def how(used):
+        s = _session(monkeypatch, endurance=10, used=used)
+        s.saved_stats["attribute_skill_counts"][0].update(Intelligence=6)
+        s.saved_stats["skills"]["Blade"], s.saved_stats["caster"] = 60, True
+        return next(r["how"] for r in tracker.build(s, {}) if r["goal"].startswith("Intelligence"))
+
+    assert "Mysticism" in how(3)
+    assert how(9).startswith("Brew") and "Mysticism" not in how(9)  # that spell would end the level
+
+
 def test_a_full_level_is_finished_and_slept_on_before_anything_else(monkeypatch):
     s = _session(monkeypatch, endurance=10)
     s.saved_stats["attribute_skill_counts"][0]["Strength"] = 10

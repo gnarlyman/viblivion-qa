@@ -567,6 +567,28 @@ def test_locked_controls_are_waited_for():
     assert onward.decide(player(), {"mode": "game"}, "n") is None
 
 
+@pytest.mark.parametrize("state, text, taken", [
+    ("waiting", "How long would you like to rest?", True),
+    ("building", "How long would you like to rest?", False),
+    ("waiting", "How long would you like to wait?", False)])
+def test_with_a_level_earned_she_sleeps_at_the_bed(monkeypatch, state, text, taken):
+    """onward_try_021 pressed Cancel five times at the bed of her guild hall (AI-397)."""
+    menu = {"kind": "sleep_wait", "text": [text],
+            "options": [{"i": 0, "label": "Rest"}, {"i": 1, "label": "Cancel"}]}
+    monkeypatch.setattr(onward.leveling, "current", lambda s: {})
+    monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": state})
+    went = onward.decide(player(), {"mode": "menu", "menu": menu}, "n")
+    assert (went[0]["action"] if went else None) == ({"type": "menu_select", "option": 0} if taken else None)
+
+
+def test_with_no_weapon_she_takes_the_one_that_lies_free(monkeypatch):
+    offer = {"id": "arm_yourself", "why": "a dagger lies free", "action": {"type": "loot", "ref": "00000C11"}}
+    monkeypatch.setattr("vibqa.play.preparation.arm_offers", lambda s, obs: [offer])
+    assert onward.decide(player(), {"mode": "game"}, "n")[0]["action"] == offer["action"]
+    assert onward.decide(player(), {"mode": "game", "busy": "Controls are still locked"}, "n")[0]["action"][
+        "type"] == "wait"
+
+
 def test_with_the_hours_set_she_begins_to_wait():
     menu = {"kind": "sleep_wait", "options": [{"i": 0, "label": "Wait"}, {"i": 1, "label": "Cancel"}]}
     view = {"mode": "menu", "menu": menu, "last": {"result": {"outcome": "set", "hours": 3}}}

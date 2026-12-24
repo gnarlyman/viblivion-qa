@@ -55,6 +55,8 @@ START_Z_TOL = 100.0
 # many times. When a node within START_Z_TOL of our height is among them, a leg to one more than START_Z_TOL
 # above or below costs the rise as a leg off the graph.
 START_RISE_WEIGHT = 2.0
+BLOCKED = (600.0, 4000.0)  # price of a link she was stopped on, once and again: how much longer a way round
+# may be. A post beside the line is stepped around, a wall is not.
 GOAL_Z_BELOW = 110.0
 GOAL_Z_ABOVE = 60.0
 
@@ -107,6 +109,24 @@ class NavGrid:
                 if distance < radius:
                     cost = 4 * (radius - distance)
                     self.risk[i, j] = self.risk[j, i] = max(cost, self.risk.get((i, j), 0.0))
+
+    def block(self, a: list[float], b: list[float]) -> bool:
+        """The way from `a` to the node at `b` was barred: routes go round it from now on, where there is a
+        way round. `a` is a node, or near one. False when no link joins the two, or it has its full price.
+
+        In Undertow Cavern a plank wall runs across three links of one node. onward_try_023 left the nodes
+        behind the wall out of her plans, one after the other, and with them the open way past its end."""
+        j = next((n for _, n in self.near(b[0], b[1], 1.0) if abs(self.pts[n][2] - b[2]) <= 1.0), None)
+        i = None if j is None else next(
+            (n for _, n in self.near(a[0], a[1], INDOOR_ANCHOR)
+             if j in self.adj[n] and abs(self.pts[n][2] - a[2]) <= START_Z_TOL), None)
+        if i is None:
+            return False
+        price = next((p for p in BLOCKED if p > self.risk.get((i, j), 0.0)), None)
+        if price is None:
+            return False
+        self.risk[i, j] = self.risk[j, i] = price
+        return True
 
     def near(self, x: float, y: float, radius: float) -> list[tuple[float, int]]:
         """(xy distance, node) within `radius`, nearest first."""
@@ -491,6 +511,8 @@ class NavGrid:
             # goes round, so it costs like the leg to the goal.
             if k and d > START_FREE:
                 d *= off_factor
+            if k and links[0][0] <= INDOOR_ANCHOR:  # what bars the link bars the straight way beside it
+                d += self.risk.get((links[0][1], i), 0.0)
             if level_anchor and (rise := abs(self.pts[i][2] - sz)) > 48:
                 d += rise * off_factor
             elif stacked and (rise := abs(self.pts[i][2] - sz)) > START_Z_TOL:

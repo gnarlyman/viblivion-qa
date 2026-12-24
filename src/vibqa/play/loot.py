@@ -12,7 +12,7 @@ import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import bonuses, care, gather, preparation, skills, v3
+from vibqa.play import belongings, bonuses, books, care, gather, keeper, preparation, skills, v3
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -22,7 +22,13 @@ HAMMERS_FIRST = 10  # until then a hammer in sight comes before everything else
 HAMMERS_ENOUGH = 20  # ten for Kvatch and ten to practice with
 REFILL_HOURS = 73  # containers and bodies are reset after three days away
 FLOOR = 100.0  # a height difference that needs a route: go_to counts only the level distance
+SHELF = 220.0  # what lies this far above her feet may be on a shelf of the same room, in reach of her hand
 LOOSE = {"MISC", "APPA", "INGR", "ALCH", "ARMO", "WEAP"}  # lying about, worth picking up when `wanted`
+NAMED = LOOSE | {"BOOK"}  # taken when asked for by name
+BOOK_MENU = 1026
+MOST_READ = 5  # books opened at the end of one search
+WATCHED = 2000.0  # someone alive this near sees her take a thing off an altar
+ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
 KEEP_FREE = 20.0  # carry weight never used up by loot
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
@@ -104,6 +110,8 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return None
     if body and row.get("category") == "Books":
         return "papers"
+    if row.get("category") == "Books" and books.called(session, name):
+        return "book"
     magic = session.magic
     if magic:
         if any(name.casefold() == i[0].casefold() for i in magic.ingredients.values()):
@@ -196,19 +204,67 @@ class _Search:
         self.step(None, "loot_wait")
         return True
 
-    def pick_up(self) -> dict[str, int]:
-        """Take the loose thing under the crosshair."""
+    def pick_up(self, keep: bool = True) -> dict[str, int] | None:
+        """Take the loose thing under the crosshair: what she has now, or None. A book opens first, and has a
+        button for it. Without `keep` it is only read: {}."""
         before = belongings_counts(self.s)
+        book = P.fmt_id(P.parse_hex_id((self.s.cur.get("target") or {}).get("base")))
         self.step({"type": "activate"}, "loot_pick_up")
+        for _ in range(OPEN_WAITS):
+            menu = _menu(self.s)
+            if menu.get("kind") != "book":
+                break
+            books.note(self.s, book)
+            take = next((o["i"] for o in menu["options"] if o.get("label") == "Take"), None)
+            if not keep or take is None or self.pick(take) != "clicked":
+                self.shut_book()
+                return None if keep else {}
+            self.step(None, "loot_wait")
         for _ in range(4):
             got = {self.s.name_of(None, fid) or fid: n - before.get(fid, 0)
                    for fid, n in belongings_counts(self.s).items() if n > before.get(fid, 0)}
             if got or self.s.cur.get("mode") != 1:
-                return got
+                return got or None
             self.step(None, "loot_wait")
-        return {}
+        return None
+
+    def read(self) -> dict[str, str]:
+        """Open the books in her pack that do something, once each. What each does, by name."""
+        todo, out = books.unread(self.s)[:MOST_READ], {}
+        if not todo or self.s.cur.get("mode") != 1:
+            return out
+        self.step({"type": "press", "key": "inventory"}, "loot_read")
+        for book in todo:
+            row = self.show(book.name, "Miscellaneous tab")
+            if row is None or self.pick(row["i"]) != "clicked":
+                continue
+            for _ in range(OPEN_WAITS):
+                if (kind := _menu(self.s).get("kind")) == "book":
+                    books.note(self.s, book.form)
+                    out[book.name] = books.says(book)
+                    if not self.shut_book():
+                        return out
+                elif out.get(book.name) and kind == "inventory":
+                    break
+                else:
+                    self.step(None, "loot_wait")
+        self.close()
+        return out
+
+    def shut_book(self) -> bool:
+        """Leave the open book by its own button. It does not know the Tab key (book_test_005)."""
+        for _ in range(OPEN_WAITS):
+            menu = _menu(self.s)
+            if menu.get("kind") != "book":
+                return True
+            leave = next((o["i"] for o in menu["options"] if o.get("label") == "Exit"), None)
+            if leave is None or self.pick(leave) != "clicked":
+                self.step(None, "loot_wait")
+        return False
 
     def close(self) -> bool:
+        if self.s.cur.get("top_menu") == BOOK_MENU:
+            self.shut_book()
         for _ in range(3):
             if self.s.cur.get("mode") == 2:
                 if self.s.cur.get("top_menu") == 1011:
@@ -222,16 +278,17 @@ class _Search:
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1
 
-    def take(self, gear: list[str], body: bool = False) -> tuple[dict[str, int], list[str]]:
+    def take(self, gear: list[str], body: bool = False, hers: set[str] = frozenset()
+             ) -> tuple[dict[str, int], list[str]]:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
-        weapons are also listed in `gear`, to be put on afterwards."""
+        weapons are also listed in `gear`, to be put on afterwards. `hers`: her own things, taken back."""
         from vibqa.play import onward  # it imports the walk, and the walk this module
 
         before = belongings_counts(self.s)
         tried: set[str] = set()
         left: dict[str, None] = {}
         scrolled = 0
-        for _ in range(CLICKS):
+        for _ in range(CLICKS + 2 * len(hers)):
             menu = _menu(self.s)
             if menu.get("kind") == "quantity":
                 # The whole stack is already chosen.
@@ -252,7 +309,8 @@ class _Search:
             rows = [o for o in menu["options"] if o.get("category") or o.get("stats")]
             left.update(dict.fromkeys(str(o.get("label")) for o in rows))
             row = next((
-                o for o in rows if o["label"] not in tried and wanted(self.s, o, pack, body=body)), None)
+                o for o in rows if o["label"] not in tried and (
+                    o["label"] in hers or wanted(self.s, o, pack, body=body))), None)
             if row is not None:
                 tried.add(row["label"])
                 why = wanted(self.s, row, pack, body=body)
@@ -368,8 +426,35 @@ def _stores(session: Any) -> set[str]:
     return set((state or {}).get("containers") or ()) if isinstance(state, dict) else set()
 
 
+def _alone(session: Any) -> bool:
+    return not any(r["type"] == "NPC_" and not r["dead"] and r["dist"] <= WATCHED
+                   for r in P.nearby_raw(session.cur))
+
+
+def _keeps(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
+    """Whether to take a free book along after a look into it: for its quest, or for its price."""
+    book = (getattr(session, "books", None) or {}).get(row["base"])
+    return bool(book) and (book.quest or (
+        book.value >= WORTH and book.value >= WORTH * book.weight and book.weight <= pack.room - KEEP_FREE))
+
+
+def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bool) -> books.Book | None:
+    """The book to open and leave where it lies. That is no crime, whoever owns it."""
+    book = books.worth(session, row["base"]) if row["type"] == "BOOK" else None
+    if not book or book.on_taking:
+        return None
+    if obs.get("crime_warning") is False and (asked or _keeps(session, row, _Pack(session))):
+        return None
+    return book
+
+
 def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """A supply or better gear lying about. Its price is not shown, so nothing is picked up to sell."""
+    if row["type"] == "BOOK":
+        # The Mysterium Xarxes lies on an altar with a cult around it. Taking that is no part of a search.
+        book = books.worth(session, row["base"])
+        return bool(book) and (not book.on_taking or (
+            _alone(session) and not someone_elses(session, row["ref"])))
     if row["type"] not in LOOSE:
         return False
     name = session.name_of(row["ref"], row["base"])
@@ -488,7 +573,7 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     found = [r for r in rows if r["ref"] not in skip and (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
         or _loose(session, r, pack))
-        and (r["type"] in ("NPC_", "CREA") or not someone_elses(session, r["ref"]))]
+        and (r["type"] in ("NPC_", "CREA", "BOOK") or not someone_elses(session, r["ref"]))]
     if pack.hammers < HAMMERS_FIRST:
         # A hammer in plain sight before a barrel that may hold one. nat_01_za searched 282 steps' worth of
         # containers on the floor below, and left one lying 625 away (Codex).
@@ -498,14 +583,64 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     return found
 
 
+def arms(session: Any, obs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Weapons lying free in reach, nearest first, while she carries none at all (AI-401).
+
+    Harrow had taken everything Shara owned. A Silver Dagger lay on the altar 78 units away. One search had
+    not got to it, with someone standing in between, so it was never offered again, and she fought six
+    cultists with her fists."""
+    obs = session.cur if obs is None else obs
+    known = getattr(getattr(session, "apparel", None), "weapons", None)
+    if not known or belongings.unarmed_choices(obs.get("possessions") or {}, session.name_of) != []:
+        return []
+    rows = [r for r in P.nearby_raw(obs) if r["type"] == "WEAP" and r["dist"] <= REACH and r["base"] in known
+            and fetches(session, r["ref"]) < ARM_TRIES and not someone_elses(session, r["ref"])]
+    foes = [r["dist"] for r in P.nearby_raw(obs) if r["hostile"] and not r["dead"]]
+    if foes:  # in a fight, only what is no farther than the foes are
+        rows = [r for r in rows if r["dist"] <= max(min(foes), ARM_IN_FIGHT)]
+    return sorted(rows, key=lambda r: r["dist"])
+
+
+ARM_IN_FIGHT = 400.0
+
+
+def fetches(session: Any, ref: str) -> float:
+    return session.__dict__.setdefault("_arm_tries", {}).get(ref, 0)
+
+
+def _worth_the_risk(session: Any, ref: str) -> bool:
+    """Fetched with foes about: what is under the crosshair already, a weapon for bare hands, or her own
+    things on the body of the one who had them. A search stops the clock, and so does putting gear on."""
+    body = keeper.body(session, session.cur)
+    return (skills._target_ref(session.cur) == ref and any(
+        r["ref"] == ref and r["type"] in NAMED for r in P.nearby_raw(session.cur))
+        or any(r["ref"] == ref for r in arms(session)) or bool(body) and body["ref"] == ref)
+
+
+def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
+    if skills._target_ref(session.cur) == ref and risky:
+        return {"outcome": "arrived", "steps": 0, "frames": 0}
+    if not risky:
+        return skills.go_to(session, ref)
+    before = getattr(session, "_walk_under_fire", False)
+    session._walk_under_fire = session._fetching = True
+    try:
+        return skills.go_to(session, ref)
+    finally:
+        session._walk_under_fire, session._fetching = before, False
+
+
 def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Search `ref`, or everything in reach. Stops for danger with what it has."""
     run = _Search(session)
+    risky = bool(ref) and _worth_the_risk(session, ref)
     done = session.__dict__.setdefault("_opened_bodies", set())
     found: list[dict[str, Any]] = []
     skipped: dict[str, int] = {}
     gear: list[str] = []
+    opened: dict[str, str] = {}
     unseen: list[dict[str, Any]] = []
+    stopped: dict[str, Any] = {}  # what ended the walk: a trap, an enemy
     owned = lost = 0
     everything = False
     hp0 = session.cur.get("hp")
@@ -531,12 +666,12 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if session.cur.get("mode") != 1:
             outcome = "menu_opened"
             break
-        if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+        if not risky and skills._hostiles(session.cur, skills.HOSTILE_NEAR):
             outcome = "hostile_near"
             break
         here = places(session, ref)
         if owned >= OWNED_LIMIT:
-            here = [r for r in here if r["type"] in ("NPC_", "CREA")]
+            here = [r for r in here if r["type"] in ("NPC_", "CREA", "BOOK")]
         if not here:
             everything = True
             break
@@ -547,13 +682,15 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         name = session.name_of(row["ref"], row["base"]) or row["type"]
         walk = {}
         feet = session.cur.get("pos")
-        if feet and row.get("pos") and abs(row["pos"][2] - feet[2]) > FLOOR:
+        up = row["pos"][2] - feet[2] if feet and row.get("pos") else 0.0
+        on_shelf = row["type"] in NAMED and 0 < up <= SHELF  # go_to looks for the way itself, or reaches up
+        if abs(up) > FLOOR and not on_shelf and skills._target_ref(session.cur) != row["ref"]:
             # Below the stairs we stand on, or up on the next floor: take the way there first (nat_01_g).
             walk = skills.travel(session, list(row["pos"]))
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
         if walk.get("outcome") in (None, "arrived"):
-            walk = skills.go_to(session, row["ref"])
+            walk = _walk_to(session, row["ref"], risky)
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
         obs = session.cur
@@ -566,10 +703,16 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             done.discard(row["ref"])
             seen.pop(row["ref"], None)
             outcome = walk["outcome"]
+            stopped = {k: walk[k] for k in ("hazard", "hostile", "hint") if walk.get(k)}
             break
         if walk.get("outcome") != "arrived" or skills._target_ref(obs) != row["ref"]:
             why = "out of reach"
             unseen.append({"ref": row["ref"], "walk": walk.get("outcome")})
+        elif book := _only_look(session, row, obs, bool(ref)):
+            if run.pick_up(keep=False) is None:
+                why = "did not open"
+            else:
+                opened[name] = books.says(book)
         elif obs.get("crime_warning") is not False:
             why = "owned"
         elif skills.locked_target(obs) == row["ref"] or row["type"] == "CONT" and any(
@@ -578,9 +721,12 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                           if (t := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
             if row["type"] != "CONT" or not can_pick(session, level) or not run.open():
                 why, run.locked = "locked", False
-        elif row["type"] in LOOSE:
+        elif row["type"] in NAMED:
+            fresh = books.worth(session, row["base"]) if row["type"] == "BOOK" else None
             if got := run.pick_up():
                 found.append({"name": name, "took": got})
+                if fresh:
+                    opened[name] = books.says(fresh)
                 if row["type"] in ("ARMO", "WEAP"):
                     gear.append(name)
             else:
@@ -597,8 +743,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             skipped[why] = skipped.get(why, 0) + 1
             if why == "did not open":
                 run.close()
-        elif row["type"] not in LOOSE:
-            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"))
+        elif row["type"] not in NAMED:
+            got, left = run.take(gear, row["type"] in ("NPC_", "CREA"), keeper.names(session, row["ref"]))
             found.append({"name": name, "took": got, **({"left": left[:6]} if left else {})})
             if not run.close():
                 outcome = "menu_opened"
@@ -612,19 +758,27 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if room and everything:
         searched(session)[room] = _hours(session)
     hint = {}
-    if not found and not skipped and outcome == "done":
+    if outcome == "done":
+        opened.update(run.read())
+    if not found and not skipped and not opened and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
     from vibqa.play import chores  # it imports this module
 
     worn = run.wear(gear + bonuses.to_put_on(session) + chores.better_carried(session)
                     ) if outcome == "done" else []
+    if risky:
+        # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
+        # three tries were used up. What comes up on the way says little about the way.
+        tries = session.__dict__.setdefault("_arm_tries", {})
+        tries[ref] = tries.get(ref, 0) + (1 if outcome == "done" else 0.25)
     took: dict[str, int] = {}
     for s in found:
         for k, n in s["took"].items():
             took[k] = took.get(k, 0) + n
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "took": took, "searched": found,
-            **hint,
-            **({"put_on": worn} if worn else {}), **({"skipped": skipped} if skipped else {}),
+            **stopped, **hint,
+            **({"read": opened} if opened else {}), **({"put_on": worn} if worn else {}),
+            **({"skipped": skipped} if skipped else {}),
             **({"not_reached": unseen} if unseen else {}),
             **({"notices": run.notices} if run.notices else {})}

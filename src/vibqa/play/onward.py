@@ -38,6 +38,7 @@ THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
+BED = "like to rest"  # "How long would you like to rest?"
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
@@ -115,7 +116,8 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := (_level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
+    if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
+               or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _goodbye(session, seen) or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
@@ -170,6 +172,33 @@ def _level_up(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     else:
         return None
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
+
+
+def _arm(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She has no weapon, and one lies free, or the one who took hers is dead (AI-401). There is nothing to
+    think about."""
+    from vibqa.play import preparation  # it imports the walk, and the walk this module
+
+    obs = getattr(session, "cur", None) or {}
+    if seen.get("mode") != "game" or obs.get("mode") != 1 or seen.get("busy"):
+        return None
+    offers = preparation.arm_offers(session, obs)
+    return {"action": offers[0]["action"], "why": offers[0]["why"]} if offers else None
+
+
+def at_bed(menu: dict[str, Any]) -> bool:
+    """The menu asks how long to rest, not how long to wait."""
+    return menu.get("kind") == "sleep_wait" and any(BED in str(t).casefold() for t in menu.get("text") or ())
+
+
+def _rest(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She is at a bed with a level earned. One hour of sleep brings the level-up screen."""
+    menu = seen.get("menu") or {}
+    row = next((r for r in menu.get("options") or () if r.get("label") in RESTS), None)
+    if (not at_bed(menu) or not row or seen.get("stalled")
+            or leveling.plan(leveling.current(session)).get("state") != "waiting"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": "the level is earned: sleep"}
 
 
 def _hear_out(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

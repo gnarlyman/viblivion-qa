@@ -20,7 +20,7 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | The part is done | The next part, from its last save |
 | The story parts are over | `own_life`: quests of her own choice, the main quest among them. Each time it is done, the same again with a higher bar |
 | Out of decisions or time | The same part goes on |
-| Death, stall | An earlier save. Each save is tried once, then the one before it. After two losses in one place, not a save inside that place |
+| Death, stall | An earlier save. Each save is tried once, then the one before it. After two losses in one place, not a save inside that place. After two without her gear, one from when she still had it |
 | Three losses in one place, or six in one part of the story | The part is set aside. She goes back to preparing from before it, aims 18 health higher, and then tries again |
 | The harness or the model broke | The same save again. Three in a row without a new save end the career |
 | Stopped by hand | The career ends. The same command goes on where it was |
@@ -213,4 +213,17 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `life_01_021` left the path network and ran over a cliff: 84 of 182 health | [AI-390](../AI-390/README.md) |
 | After that fall `heal` cast once, the cast never happened, and it reported "no_gain": 3 decisions | Open. It could press again when the magicka did not drop |
 | Guilbert's room was locked in the early morning. She waited at his door until nine | Open. His daily routine is known, and she could have met him in the taproom |
+| `shara_after` died four times in the shrine of the Mythic Dawn, each time from a save without her gear | [AI-401](../AI-401/README.md) |
+| `onward_try` stood behind a plank wall for 30 of 52 decisions | [AI-408](../AI-408/README.md) |
+| It trained on a summoned skeleton that could not reach it | [AI-396](../AI-396/README.md) |
+| It could not store two clubs, and went back and forth with 19 weight too much for some 55 decisions | [AI-404](../AI-404/README.md) |
+| During the sermon of Mankar Camoran Shara waited a dozen times for five seconds | Open |
+| Walks ended by an enemy 1,500 to 7,000 units off that had not come nearer | Open |
+| `life_01` tried `brew`, `repair` or the map with an enemy near: 6 of the first 34 decisions of `life_01_025` | [AI-409](../AI-409/README.md) |
+| Shara fled from the shrine and changed from her katana to an axe for each pursuer | [AI-410](../AI-410/README.md) |
+| `onward_try_027` went for a potion and gave it up twice: the inventory did not let her close it, and the potion was further down the list. Seven decisions | Open |
+| The world map did not open on the right spot at Weynon Priory (`pan_blocked`), once. `travel` was used instead | Open |
+| `travel` to Felgageldt Cave took the map to the Waterfront of the Imperial City and went 27,000 units on from there, into deep water | Open |
+| Seed-Neeus was asked twice to buy weapons. She does not deal in them | Open |
+| `onward_try` read all seven pages of its pack to find what to store: 7 to 12 decisions each time | Open. Gone when storing works at the first try |
 | `gather` goes for plants on the far side of a rock. About 38 of 388 walks to a plant, six seconds each | Open. The master file has the size of the rocks and not their shape |

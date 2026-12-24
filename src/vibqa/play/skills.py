@@ -199,6 +199,26 @@ def _avoid_waypoint(grid: Any, avoid: list, wps: list, goal: list[float]) -> Non
     avoid.append(list(wps[0]))
 
 
+def _barred(session: Any, grid: Any, obs: dict[str, Any], avoid: list, wps: list, seg_from: Any,
+            goal: list[float]) -> str:
+    """She is stopped on the way from `seg_from` to the next waypoint. Between two linked nodes the link gets
+    a price, for this walk and the later ones: "round" when the plan now leads another way, "through" when it
+    still leads over this link and has to be freed. "unknown" when it is no such link.
+
+    Not with somebody standing there: they move on."""
+    if not wps or seg_from is None or not hasattr(grid, "block") or not getattr(session, "new_game", False):
+        return "unknown"
+    if any(r["type"] in ("NPC_", "CREA") and not r["dead"] and r["dist"] <= IN_THE_WAY
+           for r in P.nearby_raw(obs)):
+        return "unknown"
+    ahead = list(wps[0])
+    if not grid.block(list(seg_from), ahead) and not grid.block(list(obs["pos"]), ahead):
+        return "unknown"
+    way = _route(grid, obs["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
+    before = way[:2] if len(way) > 1 and _dist_xy(way[0], obs["pos"]) <= WAYPOINT_ARRIVE else way[:1]
+    return "through" if not way or ahead in [list(p) for p in before] else "round"
+
+
 def _another_side(grid: Any, here: list[float], wps: list, goal: list[float], avoid: list,
                   turned: set) -> list[list[float]]:
     """The rest of the way, coming at the next waypoint from another side, when no route does without it.
@@ -1380,11 +1400,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)
             ):
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
-            leg = None
-            if start_interior and obs.get("cell_id") == start_cell:
-                leg = wps[0] if wps else planned_for
-            if steps and (risk := hazards.approaching(session, previous, obs, leg)) and not trip.past(
-                    session, obs, risk):
+            fetching = getattr(session, "_fetching", False)  # a weapon for bare hands (loot._walk_to)
+            if steps and (risk := hazards.approaching(session, previous, obs)) and not (
+                    fetching and not hazards.no_way_past(risk)) and not trip.past(session, obs, risk):
                 if wps and start_interior and obs.get("cell_id") == start_cell:
                     session.paused_route = {
                         "ref": ref, "seq": session.seq, "cell": start_cell, "pos": list(obs["pos"]),
@@ -1438,6 +1456,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if (
                 steps
                 and obs.get("mode") == 1
+                and not fetching
                 and not (getattr(session, "_walk_under_fire", False) and engagement.enabled(session))
                 and _hostiles(obs, HOSTILE_NEAR) - _hostiles(start, HOSTILE_NEAR)
             ):
@@ -1691,6 +1710,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 walled, planned_for = True, None
                 hist.clear()
                 continue
+            bar = _barred(session, grid, obs, avoid, wps, seg_from, goal) if routed and not bypassing else ""
+            if bar == "round":
+                planned_for = None
+                hist.clear()
+                continue
             if (
                 routed and start_interior and not tried_offset and not wps and not approach
                 and getattr(session, "new_game", False)
@@ -1720,8 +1744,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 continue
             if routed:
                 # The next plan goes round where this one got stuck: the waypoint ahead, or on the leg off
-                # the graph, the node it left from.
-                if wps:
+                # the graph, the node it left from. A link has its price already (see _barred).
+                if bar == "through":
+                    pass
+                elif wps:
                     _avoid_waypoint(grid, avoid, wps, goal)
                 elif seg_from is not None:
                     avoid.append(list(seg_from))
@@ -2455,6 +2481,11 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
                     return done(gres["outcome"])
                 plan(obs, goal)
                 continue
+            bar = _barred(session, grid, obs, avoid, wps, seg_from, goal) if grid is not None else ""
+            if bar == "round":
+                hist.clear()
+                plan(obs, goal)
+                continue
             if rung >= len(DETOURS):
                 return done("stuck")
             # Go round: first on the side the marker lies, then the other, wider each time.
@@ -2464,7 +2495,9 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             sign = side0 if rung % 2 == 0 else -side0
             rung += 1
             hist.clear()
-            if wps:
+            if bar == "through":
+                pass  # the link has its price
+            elif wps:
                 _avoid_waypoint(grid, avoid, wps, goal)
             elif seg_from is not None:  # blocked on the leg off the graph: leave it from another node
                 avoid.append(list(seg_from))
@@ -2627,8 +2660,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
                 if hazard == "fell":
                     _remember_fall(session, start_cell, seg_from, previous.get("pos"))
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
-            leg = (wps[0] if wps else goal) if start_interior and grid is not None else None
-            risk = hazards.approaching(session, previous, obs, leg)
+            risk = hazards.approaching(session, previous, obs)
             if risk and not trip.past(session, obs, risk):
                 return done("hazard_near", hazard=risk, **hazards.advice(session, risk))
         prior, previous = previous, obs
@@ -2757,6 +2789,11 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             continue
         if blocked:
             trip.another_way(session)
+            bar = _barred(session, grid, obs, avoid, wps, seg_from, goal) if grid is not None else ""
+            if bar == "round":
+                need_plan = True
+                history.clear()
+                continue
             if start_interior and wps and (
                     around := _another_side(grid, list(p), wps, goal, avoid, turned)):
                 wps, seg_from = around, list(p)
@@ -2773,7 +2810,9 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
                 if block := locked_target(obs) or _lock_met(locks_met, p):
                     return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)  # AI-288
                 return done("stuck")
-            if wps:
+            if bar == "through":
+                pass
+            elif wps:
                 _avoid_waypoint(grid, avoid, wps, goal)
             elif seg_from is not None:
                 avoid.append(list(seg_from))
