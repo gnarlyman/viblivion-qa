@@ -37,6 +37,18 @@ Note any pre-existing out-of-scope caveats in a short parenthetical so reviewers
 ### Standalone Reproduction Steps (`Oblivion64.exe` only)
 Works from any save or new game:
 1. Give exact INI settings (e.g. singular `iMultiSample=4`) and standalone `Oblivion64.exe` steps. Prefer a paste-ready `@repro` block on builds containing [#104](https://github.com/new-coke/viblivion/pull/104). See [the repro guide](../../../docs/repro/README.md). Include a multi-line `Ctrl+V` console fallback for builds with [#102](https://github.com/new-coke/viblivion/pull/102) only. Split at loading screens and specify waits. Keep QA tooling out of player steps.
+   - **Always embed repro scripts inline in collapsible, copyable `<details>` blocks — NEVER link to GitHub gists or external pages.** Embed every `@repro` script (and any helper `.py` ESP builder or standalone `.cpp` race harness) inline with a blank line right after `</summary>` and right before `</details>` so GitHub renders syntax highlighting and the one-click **Copy** button (expand → Copy → open console `` ` `` → `Ctrl+V`, or save and run `repro <path>`):
+     ````markdown
+     <details>
+     <summary>Repro script: <code>name.txt</code> (expand, click Copy, then press <code>Ctrl+V</code> in console or run <code>repro &lt;path&gt;</code>)</summary>
+
+     ```text
+     @repro ...
+     ```
+
+     </details>
+     ````
+     (Use ` ```python ` for `.py` builders and ` ```cpp ` for `.cpp` harnesses.)
 2. **Before:** Exact broken behavior (what the player sees or `player.getpos` output).
 3. **After:** Exact fixed behavior.
 
@@ -71,5 +83,5 @@ Works from any save or new game:
 3. **PowerShell-Safe Submission:** Always pipe a single-quoted here-string (`@' ... '@`) into `gh pr create --draft ... --body-file -` (or `gh pr edit ... --body-file -`). Never pass markdown in double-quoted `--body "..."`.
 4. **Mandatory Read-Back:** Immediately run `gh pr view <N> --repo new-coke/viblivion` and verify:
    - The opening `### What This Fixes` section reads purely from a player's perspective with zero code/engine/API/INI jargon and zero meta text (`(Plain English)`, *"In basic terms..."*, *"From a player's perspective..."*).
-   - `mergeable == MERGEABLE`, balanced triple-backtick fences, and zero PowerShell escaping glitches.
+   - `mergeable == MERGEABLE`, balanced triple-backtick fences, balanced `<details>`/`</details>` tags with blank lines around every fenced code block inside `<details>`, zero external gist/repro links (`gist.github.com` / `gist.githubusercontent.com`), body length `< 65,536` chars, and zero PowerShell escaping glitches.
    - HTTP `HEAD` returns `200` for every embedded image URL and scenario link.
