@@ -88,6 +88,7 @@ class Memory:
         self._speaker: str | None = None
         self._continuing = False
         self._answers: OrderedDict[tuple[str, str], _Answer] = OrderedDict()
+        self.choices: set[tuple[str, str]] = set()  # (person, topic) that ended in a choice of hers
         self._hours: OrderedDict[tuple[str, str], dict[str, str]] = OrderedDict()
 
     def repeated_topic(self, target: dict) -> dict | None:
@@ -342,6 +343,12 @@ class Memory:
                 self._answers.pop((ref, topic), None)
                 continue
             self._answers.pop((ref, topic), None)
+            self.choices.discard((ref, topic))
+            if out.get("outcome") == "choice" and row is out["asked"][-1]:
+                # She can decide otherwise the next time. onward_try_037 did not accuse Chanel yet. After that
+                # "Accuse" counted as heard: `ask` left it out, and a talk ended before she came to it.
+                self.choices.add((ref, topic))
+                continue
             self._answers[ref, topic] = _Answer(reply, False, 1)
         while len(self._answers) > ANSWERS:
             self._answers.popitem(last=False)

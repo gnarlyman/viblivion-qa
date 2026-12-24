@@ -671,3 +671,57 @@ def test_a_broken_trap_is_no_trap():
     broken = "scn X\nbegin gameMode\nset fTrapDamage to 1\nset fTrapPushBack to 25\nend"
     assert hazards.classify(broken) == {}
     assert hazards.classify(broken.replace("to 1", "to 35"))["effect"] == "impact"
+
+
+class _Jail(_Game):
+    """A locked door, and the jailor, who walks towards it at so many units in half a second."""
+
+    def __init__(self, *legs, pace, opens=True):
+        super().__init__(*legs)
+        self.far, self.pace, self.opens, self.waited = 600.0, pace, opens, 0
+        self.cur.update(pos=[0.0, 0.0, 0.0], nearby=self.about(3))
+
+    def about(self, state):
+        return [dict(ref="0x000517D2", base="0x1", ft=24, pos=[0.0, 60.0, 0.0], open_state=state),
+                dict(ref="0x000549B3", base="0x2", ft=35, pos=[0.0, 60.0 + self.far, 0.0], dead=0, hostile=0)]
+
+    def step(self, tf, kind):
+        assert kind == "let_in"
+        self.waited += 1
+        self.far = max(60.0, self.far - self.pace)
+        self.there = getattr(self, "there", 0) + (self.far == 60.0)
+        self.cur = {**self.cur, "frames_run": tf.frames,
+                    "nearby": self.about(1 if self.opens and self.there > 3 else 3)}
+        return self.cur
+
+
+@pytest.mark.parametrize("pace, opens, outcome, looks", [
+    (60.0, True, "arrived", 13), (60.0, False, "locked_door", 15), (0.0, True, "locked_door", 3)])
+def test_somebody_on_the_way_to_a_locked_door_opens_it(pace, opens, outcome, looks):
+    # The jailor of Bruma got up to let shara_after_048 in, and she had left again after six seconds.
+    locked = ("locked_door", {"result": {"blocked_by": "000517D2"}})
+    game = _Jail(locked, ("arrived", {}), pace=pace, opens=opens)
+    out = game.run()
+    assert out["outcome"] == outcome and abs(game.waited - looks) <= 1
+    assert (out.get("went_on_after") == ["somebody opened the door"]) is (outcome == "arrived")
+
+
+@pytest.mark.parametrize("change, falls, outcome", [
+    ({}, 1, "arrived"), ({}, 4, "fell"),  # the fourth time on one walk it is no flight of steps
+    ({"hp": 180.0}, 1, "fell"), ({"pos": [0.0, 2000.0, -900.0]}, 1, "fell"),
+    ({"nearby": [_foe((0.0, 1300.0, 0.0))]}, 1, "fell")])
+def test_steep_steps_are_no_fall(change, falls, outcome):
+    # shara_after_047 in Bruma: 11 units from the path and unhurt, and the walk was over.
+    legs = [("fell", _at(1000 + 300 * k)) for k in range(falls)]
+    game = _Game(*legs, ("arrived", _at(3000)))
+    path = navgrid.NavGrid(pts=[(0.0, y, 0.0) for y in (0.0, 1500.0, 3000.0)], adj=[[1], [0, 2], [1]])
+    game.nav, game.world = SimpleNamespace(for_cell=lambda cell: path), None
+    game.cur["cflags"], game.fall_spots = 1, {"0x1": [(0.0, 1000.0, 0.0)]}
+
+    def step(tf, kind):
+        game.cur = {**game.cur, "frames_run": tf.frames, **change}
+        return game.cur
+
+    game.step = step
+    out = game.run()
+    assert out["outcome"] == outcome and ("0x1" in game.fall_spots) is (outcome == "fell" and falls == 1)

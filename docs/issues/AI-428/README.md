@@ -1,6 +1,6 @@
 # AI-428: "Countess Carvain" is not found, because she is called Countess Narina Carvain
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -12,5 +12,7 @@ court in the hall.
 
 If no person has the words in this order, `survey` looks for the one person who has all of them in their name with others between. With
 more than one such person nothing changes. Checked with 27 queries on the real game data.
+
+Live: `life_01_034`, decisions 13 to 18. "Countess Valga" led her to Countess Arriana Valga in the hall.
 
 `world.World.whole_name`, `vision._survey`. Test: `tests/test_play_world.py`.

@@ -576,6 +576,11 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     if ref:
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
     pack = _Pack(session)
+    # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
+    # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
+    foes = getattr(getattr(session, "gains", None), "foes", ())
+    if any(r["type"] == "NPC_" and not r["dead"] and not r["hostile"] for r in rows):
+        rows = [r for r in rows if r["type"] != "NPC_" or not r["dead"] or r["hostile"] or r["ref"] in foes]
     found = [r for r in rows if r["ref"] not in skip and (
         (r["type"] in ("NPC_", "CREA") and r["dead"] or r["type"] == "CONT") and can_hold(session, r, pack)
         or _loose(session, r, pack))

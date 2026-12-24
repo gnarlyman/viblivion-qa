@@ -1,6 +1,6 @@
 # AI-434: The painting behind the crates, again
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -15,5 +15,7 @@ that only came after a look from the usual distance. Here the crates stopped her
 ## Fix
 
 A look from where something holds her off is now followed by one from the other side as well.
+
+Live: `onward_try_037`, decisions 77 to 83. She looked at the Unusual Painting from the other side of the crates and got the last clue.
 
 `skills.go_to`. Test: `tests/test_play_walk_world.py`, which fails without the change.

@@ -25,7 +25,7 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import gather, leveling, loot, skills, talk, trip, vision, whereabouts
+from vibqa.play import dialogue_gates, gather, leveling, loot, skills, talk, trip, vision, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -33,6 +33,7 @@ ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
+CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
@@ -40,6 +41,7 @@ OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
 BED = "like to rest"  # "How long would you like to rest?"
 FREE_ROUND = "a free round:"  # of persuasion, which costs nothing
+PAID, HELD = "a bribe:", "held back until she is liked better:"
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
@@ -119,7 +121,8 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen)
-               or _only_answer(session, seen) or _trusted(session, seen) or _goodbye(session, seen)
+               or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
+               or _goodbye(session, seen)
                or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
@@ -247,6 +250,8 @@ def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if menu.get("kind") != "dialogue" or not bye or seen.get("stalled") or (
             last.get("clicked_label") in (None, "Goodbye")):
         return None
+    if last["clicked_label"] == "Done" and not _won(session):
+        return None  # she persuaded them for something: onward_try_037 won Chanel over to accuse her
     if (menu.get("persuasion") or {}).get("opens_at_higher_disposition") or any(
             r is not bye and r["label"] != "Persuasion" and talk.is_service(r["label"]) for r in rows):
         return None
@@ -265,32 +270,59 @@ def _wait(seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": f"for {last['hours']} hours"}
 
 
+def _won(session: Any) -> list[str]:
+    """What the harness itself did here to be liked better."""
+    return [w for w in session._onward_told.get("went_on", ()) if w.startswith((FREE_ROUND, PAID, HELD))]
+
+
+def _win_over(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Someone who would tell more if they liked her better. She always tried to be, and needed three
+    decisions for it: a Charm she does not have, the conversation once more, and "Persuasion" (AI-442)."""
+    menu, held = seen.get("menu") or {}, ((seen.get("last") or {}).get("result") or {}).get("held_back")
+    row = next((r for r in menu.get("options") or () if r.get("label") == "Persuasion"), None)
+    if menu.get("kind") != "dialogue" or not held or not row or seen.get("stalled"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]},
+            "why": f"{HELD} {held[0]['needs_disposition']} for {held[0]['topic']}"}
+
+
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """The next click of a free round. shara_after_014 spent 20 decisions on two people. Every wedge she chose
     was the one the wheel's sizes had put first, and before paying she always tried what costs nothing."""
     menu, last = seen.get("menu") or {}, seen.get("last") or {}
-    if menu.get("kind") != "persuasion" or seen.get("stalled") or (
-            len(session._onward_told.get("went_on", ())) >= STEPS):
+    if menu.get("kind") != "persuasion" or len(session._onward_told.get("went_on", ())) >= CLICKS:
         return None
     rows = menu.get("options") or ()
     if wedges := [r for r in rows if "reaction" in r]:  # all four have to be played before she can leave
         best = (menu.get("wheel") or {}).get("best_next_by_rotation") or [r["label"] for r in wedges]
         row = next((r for r in wedges if r["label"] in best), None)
         why = row and f"{row['label']} ({row['reaction']}, {row['size_pct']} percent)"
+    elif seen.get("stalled"):
+        return None
     else:
-        offer, result = menu.get("persuasion") or {}, last.get("result") or {}
-        out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics")
+        offer, result, won = menu.get("persuasion") or {}, last.get("result") or {}, _won(session)
+        out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics") or ()
         done = next((r for r in rows if r.get("label") == "Done"), None)
-        if done and not out_of_reach and result.get("persuasion_round") and any(
-                w.startswith(FREE_ROUND) for w in session._onward_told.get("went_on", ())):
+        if done and won and not any(won[-1].endswith(f" for {t['topic']}") for t in out_of_reach):
             return {"action": {"type": "menu_select", "option": done["i"]}, "why": "that is high enough"}
+        heard = talk._heard(session, getattr(talk._memory(session), "_speaker", None))
+        held = [t for t in out_of_reach if t["topic"].casefold() in heard]  # she asked for these
+        to = next(iter(held or out_of_reach), None)
         helps = last.get("clicked_label") == "Persuasion" or (
             (result.get("persuasion_round") or {}).get("net") or 0) > 0
-        row = next((r for r in rows if r.get("label") == "Start"), None)
-        if not (out_of_reach and helps and offer.get("free_round")):
+        if not to:
             return None
-        why = (f"{FREE_ROUND} {offer['disposition']} now, "
-               f"{out_of_reach[0]['needs_disposition']} for {out_of_reach[0]['topic']}")
+        if offer.get("free_round"):
+            row, how = next((r for r in rows if helps and r.get("label") == "Start"), None), FREE_ROUND
+        else:
+            terms = offer.get("bribe") or {}
+            due = held and dialogue_gates.bribes(terms, offer["disposition"], to["needs_disposition"])
+            purse = (terms.get("gold_if_paid") or 0) + (terms.get("gold") or 0)
+            cheap = due and due[1] <= dialogue_gates.SMALL_CHANGE * purse and (
+                sum(w.startswith(PAID) for w in won) < dialogue_gates.MOST_BRIBES)
+            row = next((r for r in rows if r.get("label") == "Bribe"), None) if cheap else None
+            how = f"{PAID} {terms.get('gold')} gold,"
+        why = f"{how} {offer['disposition']} now, {to['needs_disposition']} for {to['topic']}"
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
 
 

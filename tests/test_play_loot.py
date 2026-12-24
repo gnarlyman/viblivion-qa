@@ -451,3 +451,14 @@ def test_the_notice_of_a_quest_that_moved_on_does_not_end_the_search(monkeypatch
     monkeypatch.setattr(skills, "menu_select", click)
     out = loot.loot(s)
     assert out["notices"] == ["I have found the book."] and len(out["took"]) == 2
+
+
+def test_a_victim_is_not_robbed_before_the_eyes_of_others(monkeypatch):
+    # shara_after_048 beside Bradon Lirrian's widow: "Repeated tampering with Bradon's corpse is a crime".
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD], "000000D2": [GOLD]})
+    assert [r["ref"] for r in loot.places(s)] == ["000000D1", "000000D2"]
+    widow = dict(ref="000000A9", base="000000C1", ft=35, pos=[50.0, 0.0, 0.0], dead=0, hostile=0)
+    s.cur["nearby"].append(widow)
+    s.gains = SimpleNamespace(foes={"000000D2"})
+    assert [r["ref"] for r in loot.places(s)] == ["000000D2"]  # the enemy she killed beside them
+    assert [r["ref"] for r in loot.places(s, "000000D1")] == ["000000D1"]  # her own decision

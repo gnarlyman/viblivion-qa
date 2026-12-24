@@ -178,6 +178,8 @@ def catalog(esm_path: Path) -> Gates:
     return Gates(opens, costs, {k: tuple(v) for k, v in moves.items()})
 
 
+MOST_BRIBES = 6
+SMALL_CHANGE = 0.05  # of her gold: worth paying for an answer she asked for
 _WHEEL_WORDS = {"bribe", "rotate", "done", "admire", "boast", "coerce", "joke", "disposition maxed"}
 
 
@@ -190,6 +192,18 @@ def _speaker(menu: dict, gates: Gates) -> str | None:
         if t.casefold() in known:
             return t
     return next((t for t in text if t.casefold() not in _WHEEL_WORDS), None)
+
+
+def bribes(offer: dict, score: int, needs: int) -> tuple[int, int] | None:
+    """(payments, gold) that bring somebody to `needs`. The price stays. The bonus is a share of what is
+    missing to 100: 11, 9 and 7 for Chanel at 55, 61 and 67."""
+    gold, bonus = offer.get("gold"), offer.get("disposition_bonus")
+    if type(gold) is not int or type(bonus) is not int or not 0 <= score < needs <= 100:
+        return None
+    share, at, n = bonus / (100 - score), score, 0
+    while at < needs and n < MOST_BRIBES:
+        at, n = at + max(1, int(share * (100 - at))), n + 1
+    return (n, n * gold) if at >= needs else None
 
 
 def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None) -> None:
@@ -224,7 +238,15 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
         if type(paid) is int and bribe:
             needs, topic = above[0]
             # The game data names the topic; it replaces the guess to repeat whichever topic was refused.
+            due, left = bribes(bribe, score, needs), bribe.get("gold_if_paid")
+            purse = left + bribe["gold"] if due and type(left) is int else 0
+            # Olav's answer took two bribes of 45 gold. "Raise disposition another way first" sent
+            # shara_after_048 to him seven times, with 2,783 gold in her pocket (AI-442).
             bribe["likely_worth_it"] = (
+                f"One payment reaches {paid}, and {topic} needs {needs}: about {due[0]} payments, {due[1]} "
+                f"gold of your {purse}." + (" That is little. Pay it if you need the answer, then choose "
+                                       f"{topic}." if due[1] <= SMALL_CHANGE * purse else "")
+                if paid < needs and due and due[1] <= purse else
                 f"Paying reaches {paid}, enough for {topic} (needs {needs}). If you need it and can spare "
                 f"the gold, pay, then choose {topic} itself, not the topic that was refused."
                 if paid >= needs else

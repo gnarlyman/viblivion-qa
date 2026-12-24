@@ -1,6 +1,6 @@
 # AI-432: She won somebody's trust and said goodbye without the question it was for
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -12,5 +12,7 @@ happened with Mels Maryon at the Shrine of Azura, decisions 235 to 244.
 
 A topic that someone held back counts as new once the persuasion has reached what the game data asks for. It is asked at once. `ask` does
 the same. A free round that was enough is also the last one.
+
+Live: `life_01_034`, decisions 73 and 74. Once Orgnolf liked her well enough, "Gather Clues" was asked by itself.
 
 `talk.opened`, `onward._trusted`, `onward._persuade`. Tests: `tests/test_play_onward.py`.

@@ -1,6 +1,6 @@
 # AI-433: She looked for a door that does not exist
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -15,5 +15,7 @@ game nothing is there. The real way leads through the great hall. The game has 2
 ## Fix
 
 Markers of this kind are left out of the world index, of the door names and of what she sees around her. Every jail still has its real door.
+
+Live: `shara_after_048`, decisions 25 to 38. She found Jorundr by way of the Great Hall and the barracks.
 
 `esm_names.PRISON_MARKER`, `world._index`, `protocol.nearby_raw`. Test: `tests/test_play_world.py`.

@@ -473,8 +473,10 @@ def test_a_round_of_persuasion_is_played_out():
     assert onward.decide(s, wheel(four, ["Coerce"]), "n")[0]["action"]["option"] == 3
     assert onward.decide(s, wheel([("hates", 25)]), "n")[0]["action"]["option"] == 0  # the last one
     assert onward.decide(s, wheel([]), "n") is None  # the reactions were not read
-    assert onward.decide(s, wheel(four, ["Admire"], stalled="No change."), "n") is None
     assert "loves" not in s._onward_told["went_on"][0] and len(s._onward_told["went_on"]) == 3
+    # life_01_034 was told in the middle of a round that she was going in circles, and paid 30 gold.
+    assert onward.decide(s, wheel(four, ["Admire"], stalled="No change."), "n")[0]["action"]["option"] == 0
+    assert onward.decide(s, {**offer(), "stalled": "No change."}, "n") is None
 
 
 @pytest.mark.parametrize("view, goes_on", [
@@ -555,6 +557,7 @@ def test_with_nothing_left_to_ask_she_says_goodbye():
     assert after("Rumors", "Stolen Painting") is None  # somebody else told her of it
     assert after("Rumors", "Barter") is None
     assert after("Rumors", clicked=None) is None  # she has only just begun
+    assert after("Rumors", clicked="Done") is None  # she persuaded them for something
     assert after("Rumors", persuasion={"opens_at_higher_disposition": {"topics": [1]}}) is None
 
 
@@ -572,7 +575,7 @@ def test_what_someone_held_back_is_asked_once_they_like_her_enough(monkeypatch):
     out = onward.decide(s, seen, "n")[0]
     assert out["action"] == {"type": "menu_select", "option": 0} and "hear about Jorundr" in out["why"]
     assert [r["label"] for r in talk.topics(s, seen["menu"], "7", set())] == ["Jorundr"]
-    held.count = 1  # she has asked again
+    held.count, seen["last"]["clicked_label"] = 1, "Jorundr"  # she has asked again
     s._onward_told = {}
     assert onward.decide(s, seen, "n")[0]["action"]["option"] == 3
     held.count, s.dispositions_seen["arnora auria"], s._onward_told = 0, 59, {}
@@ -699,3 +702,45 @@ def test_a_second_place_of_that_name_without_a_way_is_not_meant():
     later = {**house, "cell": "00095347", "can_approach": False, "no_route": True}
     assert onward._found([house, later], {"query": "Weatherleah"}) == 0
     assert onward._found([later], {"query": "Weatherleah"}) is None
+
+
+def _olav(*labels, kind="dialogue", last=None, **more):
+    rows = [{"i": i, "label": label} for i, label in enumerate(labels)]
+    return {"mode": "menu", "last": last or {}, "menu": {
+        "kind": kind, "text": ["Olav"], "options": rows, **more}}
+
+
+def test_who_holds_something_back_is_won_over_without_a_question_to_her():
+    # shara_after_048, 158 to 195: 70 is needed for Raynil Dralas, the free rounds ended at 63, 45 gold gave 4
+    # more, and she had 2,783.
+    memory = SimpleNamespace(_answers={("7", "Raynil Dralas"): SimpleNamespace(count=1)}, _speaker="7")
+    s = player(progress=SimpleNamespace(curiosity=memory), dispositions_seen={"olav": 59},
+               dialogue_gates=SimpleNamespace(opens={"olav": {"Raynil Dralas": 70}}, costs={}))
+    topic = {"topic": "Raynil Dralas", "needs_disposition": 70}
+
+    def then(view):
+        out = onward.decide(s, view, "n")
+        return out and view["menu"]["options"][out[0]["action"]["option"]]["label"]
+
+    def screen(score, free, clicked, net=None, purse=2783):
+        bribe = dict(gold=45, disposition_bonus=4, disposition_if_paid=score + 4, gold_if_paid=purse - 45)
+        gate = {"opens_at_higher_disposition": {"topics": [topic]}} if score < 70 else {}
+        last = {"clicked_label": clicked, "result": {"persuasion_round": {"net": net}} if net else {}}
+        return _olav("Bribe", *(["Start"] if free else []), "Done", kind="persuasion", last=last,
+                     persuasion=dict(disposition=score, free_round=free, bribe=bribe, **gate))
+
+    list_ = ("Raynil Dralas", "Persuasion", "Goodbye")
+    assert then(_olav(*list_, last={"result": {"outcome": "done", "held_back": [topic]}})) == "Persuasion"
+    assert then(screen(59, True, "Persuasion")) == "Start"
+    assert then(screen(63, False, "Boast", 4, purse=400)) is None  # a tenth of her gold is hers to spend
+    assert then(screen(63, False, "Boast", 4)) == "Bribe"
+    assert then(screen(67, False, "Bribe")) == "Bribe"
+    assert then(screen(71, False, "Bribe")) == "Done"
+    s.dispositions_seen["olav"], memory._answers["7", "Raynil Dralas"].count = 71, 0
+    assert then(_olav(*list_, last={"clicked_label": "Done"})) == "Raynil Dralas"
+    memory._answers["7", "Raynil Dralas"].count = 1
+    assert then(_olav(*list_, last={"clicked_label": "Raynil Dralas"})) == "Goodbye"
+    # What she never asked about is not worth gold.
+    memory._answers.clear()
+    s._onward_told = {}
+    assert then(screen(63, False, "Persuasion")) is None

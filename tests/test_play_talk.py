@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import (
+    belongings,
     curiosity,
     loot,
     market,
@@ -359,3 +360,65 @@ def test_an_answer_that_moved_the_journal_may_have_another_after_it():
                 {"topic": "Rumors", "reply": "None."}) == {"Hackdirt", "Rumors"}
     assert memory.contacts[REF]["quest_notice"] == "Quest news: a shadow over hackdirt"
     assert told({"topic": "Dar-Ma", "reply": "Take this key."}) == {"Hackdirt", "Rumors", "Dar-Ma"}
+
+
+def test_a_choice_can_be_made_again_and_comes_last(monkeypatch):
+    # onward_try_037 did not accuse Chanel at first. After that `ask` left "Accuse" out.
+    s = _session(monkeypatch, TOPICS)
+    memory = s.progress.curiosity
+    asked = [{"topic": "Weather", "reply": "Fine."}, {"topic": "Accuse", "reply": "Me?"}]
+    memory._asked({"speaker": {"ref": REF, "name": "Chanel"}, "outcome": "choice", "asked": asked}, {}, {})
+    assert {t for _, t in memory._answers} == {"Weather"} and memory.choices == {(REF, "Accuse")}
+    rows = [dict(i=i, label=t) for i, t in enumerate(("Accuse", "Mice", "Weather"))]
+    assert [r["label"] for r in talk.topics(s, {"options": rows}, REF, set())] == ["Mice", "Accuse"]
+    memory._asked({"speaker": {"ref": REF, "name": "Chanel"}, "outcome": "done",
+                   "asked": [{"topic": "Accuse", "reply": "It was me."}]}, {}, {})
+    assert not memory.choices and (REF, "Accuse") in memory._answers
+
+
+def test_with_nothing_new_to_ask_she_hears_what_there_is(monkeypatch):
+    topics = {"Visit a prisoner": ("Go on.", None, "list"), "Barter": ("", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    s.progress.curiosity._answers[REF, "Visit a prisoner"] = curiosity._Answer("Go on.", False, 1)
+    out = talk.ask(s, REF)
+    assert out["asked"] == [] and out["told_before"] == ["Visit a prisoner"]
+
+
+@pytest.mark.parametrize("deaf, outcome, spoken", [(1, "done", 2), (2, "done", 3), (9, "greeting_only", 3)])
+def test_whoever_did_not_hear_her_is_spoken_to_again(monkeypatch, deaf, outcome, spoken):
+    # Bittneld was asleep. Burd walked on, and shara_after_043 noted that he had no lead.
+    s, calls = _session(monkeypatch, TOPICS, mode=1), []
+    speak = loot._Search.step
+
+    def step(self, action, kind, frames=6):
+        calls.append(kind)
+        if len(calls) > deaf:
+            speak(self, action, kind, frames)
+
+    monkeypatch.setattr(loot._Search, "step", step)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == outcome and calls == ["talk_open"] * spoken
+    assert ("no answer" in out.get("hint", "")) is (outcome == "greeting_only")
+
+
+@pytest.mark.parametrize("now, last, gold, held", [
+    (59, None, 0, 70), (75, None, 0, None),  # liked well enough: it was something else
+    (63, dict(disposition=63, free_round=False, bribe_gold=45, offered_bonus=4), 2783, 70),
+    (63, dict(disposition=63, free_round=False, bribe_gold=45, offered_bonus=4), 400, None),
+    (63, dict(disposition=63, free_round=True, bribe_gold=45, offered_bonus=4), 0, 70)])
+def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, held):
+    # Olav tells of Raynil Dralas from 70 on. shara_after_048 went to him seven times.
+    topics = {"Raynil Dralas": ("Not to you.", None, "list"), "Persuasion": ("", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    s.dialogue_gates = SimpleNamespace(opens={"sabine laul": {"Raynil Dralas": 70}}, costs={})
+    s.dispositions_seen = {"sabine laul": now}
+    s.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", **(
+        {"previous_persuasion": last} if last else {})}
+    monkeypatch.setattr(belongings, "gold_count", lambda source: gold)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done"
+    if held:
+        assert out["held_back"] == [{"topic": "Raynil Dralas", "needs_disposition": held}]
+        assert "Goodbye" not in s.clicked and s.cur["mode"] == 2
+    else:
+        assert "held_back" not in out and s.clicked[-1] == "Goodbye"

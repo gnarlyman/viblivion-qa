@@ -225,6 +225,30 @@ def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
     return text
 
 
+def further_on(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> str | None:
+    """The entry of the furthest stage, when the newest one belongs to an earlier part of the quest (AI-438).
+
+    onward_try_037 found the last clue and read "I now have enough clues to make an accusation". Then she
+    asked the Countess whom to question, which she had not done before. That entry took its place, and she
+    went back and forth between two witnesses for 60 decisions."""
+    if not recorded:
+        return None
+    if live is None:
+        newest = recorded[0][0]
+    else:
+        head = " ".join(live.split())
+        newest = max((s for s, text in quest.entries if s is not None and text and text.startswith(head)),
+                     default=None)
+    best = max(recorded, key=lambda r: r[0])
+    return _entry_text(quest, *best) if newest is not None and best[0] > newest else None
+
+
+def _further(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> dict[str, str]:
+    text = further_on(quest, recorded, live)
+    return {"further_on": text, "note": "The newest entry belongs to an earlier part of this quest. "
+                                        "You are already as far as further_on says."} if text else {}
+
+
 def _reference_text(quest: Quest, after: int = -1) -> list[str]:
     """Return variants at the lowest later stage with text, regardless of branch."""
     candidates = [
@@ -433,7 +457,8 @@ def standing(
     rows = [r for r in read.get("quests") or () if r["title"].casefold() == title.casefold()] if read else []
     if read.get("outcome") != "read" or len(rows) != 1 or not rows[0].get("entry") or rows[0].get("finished"):
         return {}
-    return {"name": rows[0]["title"], **{k: rows[0][k] for k in ("entry", "findings_set") if k in rows[0]}}
+    return {"name": rows[0]["title"],
+            **{k: rows[0][k] for k in ("entry", "further_on", "findings_set") if k in rows[0]}}
 
 
 def query(
@@ -459,7 +484,8 @@ def query(
     live = getattr(updates, "live", {}) if not history else {}
     pending = updates.pending - live.keys() if updates else set()
     if (fresh := [form for form in matches if titles[form] in live]) and (len(fresh) == 1 or not term):
-        rows = [{"title": master[form].title, "entry": _uncut(master[form], live[titles[form]])}
+        rows = [{"title": master[form].title, "entry": (text := _uncut(master[form], live[titles[form]])),
+                 **_further(master[form], [(s, i) for f, s, i in saved.entries if f == form], text)}
                 for form in fresh]
         if term and len(matches) == 1:
             return {**response, "source": "the game, just now", "outcome": "read", "quests": rows}
@@ -514,8 +540,11 @@ def query(
                 row["finished"] = True
             elif form in saved.done:
                 row.update(finished=True, note="This quest is over. Its last entry is no longer to be done.")
-            if term and not row.get("finished"):
-                row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
+            if not row.get("finished"):
+                recorded = [(s, i) for fid, s, i in saved.entries if fid == form]
+                row.update(_further(quest, recorded))
+                if term:
+                    row.update(findings(quest, recorded))
         rows.append(row)
     return {
         **response, "outcome": "ambiguous" if ambiguous else "read", "quests": rows,

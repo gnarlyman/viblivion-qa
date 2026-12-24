@@ -12,11 +12,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import dialogue_gates, loot, opportunities, quest_log, skills, whereabouts
+from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, whereabouts
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
 AGAIN = 1.0  # game hours after which someone may have more to say about work
+SPEAKS = 3  # times she speaks to somebody who does not say a word
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
 # What is done with a service, not asked about. Whole names: for the word "house" the "Guard House Key" was
 # taken for one, and shara_after_023 left Berich Inian twice without the key to the castle of Kvatch.
@@ -82,7 +83,11 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
         key = " ".join(row["label"].split()).casefold()
         return key not in own or row["i"] in work and now - at.get((ref, key), -AGAIN) >= AGAIN
 
-    return sorted(filter(news, out), key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
+    # What ended in a choice of hers comes last, because that ends the asking.
+    choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
+    return sorted(filter(news, out), key=lambda r: (
+        " ".join(r["label"].split()).casefold() in choices, r["i"] not in work,
+        r["label"].casefold() not in _RUMORS))
 
 
 def _is_list(menu: dict[str, Any]) -> bool:
@@ -139,6 +144,28 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
 
+def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
+               asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What they were just asked and tell only somebody they like better, as far as she can change that."""
+    gates, memory = getattr(session, "dialogue_gates", None), _memory(session)
+    if not gates or not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
+        return []
+    who = (dialogue_gates._speaker(menu, gates) or "").casefold()
+    needs = {topic.casefold(): n for topic, n in gates.opens.get(who, {}).items()}
+    now = (getattr(session, "dispositions_seen", None) or {}).get(who, -1)
+    held = [{"topic": row["topic"], "needs_disposition": needs[row["topic"].casefold()]} for row in asked
+            if now < needs.get(row["topic"].casefold(), -1) and not row.get("quest_news")]
+    # Once persuasion has done what it can, only gold is left.
+    last = ((getattr(memory, "contacts", None) or {}).get(ref) or {}).get("previous_persuasion") or {}
+    if held and last.get("free_round") is False:
+        terms = {"gold": last["bribe_gold"], "disposition_bonus": last["offered_bonus"]}
+        due = dialogue_gates.bribes(terms, last["disposition"], held[0]["needs_disposition"])
+        purse = belongings.gold_count(session.cur.get("possessions") or {}) or 0
+        if not due or due[1] > dialogue_gates.SMALL_CHANGE * purse:
+            return []
+    return held
+
+
 def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
     """Someone with things to sell who offered nothing. shara_after_018 came to Sabine Laul with 38 weight of
     gear at a quarter to eight in the evening, and went away without a word on why."""
@@ -165,12 +192,17 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             return end("no_conversation", hint="Name the person: ask {\"ref\"}.")
         if skills._hostiles(start, skills.HOSTILE_NEAR):
             return end("hostile_near")
-        walk = skills.go_to(session, ref)
-        run.steps, run.frames = walk["steps"], walk["frames"]
-        if walk["outcome"] != "arrived":
-            return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
-        run.step({"type": "activate"}, "talk_open")
         opened = True
+        # Someone in motion slips from under the crosshair, and someone asleep only wakes up. Burd and
+        # Pinarus never heard her, and she wrote them off. Bittneld answered the second time (AI-443).
+        for _ in range(SPEAKS):
+            walk = skills.go_to(session, ref)
+            run.steps, run.frames = run.steps + walk["steps"], run.frames + walk["frames"]
+            if walk["outcome"] != "arrived":
+                return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            run.step({"type": "activate"}, "talk_open")
+            if session.cur.get("mode") != 1 or whereabouts.left(session, ref):
+                break
     else:
         memory = _memory(session)
         ref, opened = getattr(memory, "_speaker", None), False
@@ -191,7 +223,9 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                        hint=f"They went through {door or 'a door'} before you could speak.")
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
-                   **({"choose": choice} if choice else {}))
+                   **({"choose": choice} if choice else {}),
+                   **({"hint": "They did not hear you, which is no answer. Speak to them again when they "
+                       "stand still or are awake."} if opened and not lines and not choice else {}))
     before, asked, seen = _pending(session), [], set()
     outcome, choice = "done", []
     while len(asked) < MOST:
@@ -220,6 +254,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
             break
     trade: dict[str, Any] = {}
+    held: list[dict[str, Any]] = []
     labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
         trade = _business(session, menu)
@@ -228,17 +263,25 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
         if trade:
             _settle(run)
             menu = loot._menu(session)
+        held = _held_back(session, menu, ref, asked)
         bye = next((o for o in menu.get("options") or () if o.get("label") == "Goodbye"), None)
-        if bye is not None:
+        if bye is not None and not held:
             run.pick(bye["i"])
             _settle(run)
     news = sorted(_pending(session) - before)
     offers = [o["label"] for o in menu.get("options") or () if o.get("label") in SERVICES]
     shut = _off_duty(session, ref, labels)
+    # shara_after_048 had to be let in to the prisoner again, and "Visit a prisoner" was not even mentioned.
+    heard = set() if asked else _heard(session, ref)
+    told = [label for label in labels if label.casefold() in heard and not is_service(label)]
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"services": offers} if offers else {}), **trade,
                **({"no_business_now": shut} if shut else {}),
+               **({"held_back": held, "hint": "They would tell more if they liked you better. You are still "
+                   "talking to them: choose Persuasion, its rounds are free."} if held else {}),
+               **({"told_before": told, "hint": "Nothing new. To ask for one of these again, activate them "
+                   "and choose it."} if told else {}),
                **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
                    "stay in the log until you are ready. Answer with menu_select, then ask again."}
                   if outcome == "choice" else {}))
@@ -269,7 +312,8 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
         key = quest.title.casefold()
         if key in NOT_YET or key in done or item in quest.completes or form in saved.done:
             continue
-        text = quest_log._entry_text(quest, stage, item) or ""
+        recorded = [(s, i) for f, s, i in saved.entries if f == form]
+        text = quest_log.further_on(quest, recorded) or quest_log._entry_text(quest, stage, item) or ""
         out.append({"title": quest.title, "entry": text[:160], **(
             {"risk": cards[key]["risk"]} if key in cards else {})})
     return out
