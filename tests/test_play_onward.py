@@ -77,6 +77,60 @@ def test_anything_unexpected_is_hers_to_decide(obs, view, monkeypatch):
     assert onward.decide(s, seen(), "") is None  # and it is not taken up again
 
 
+@pytest.mark.parametrize("kind, state, does", [
+    (24, "shut", "through Oak Door"), (24, "open", None), (24, None, None), (18, None, "using Oak Door")])
+def test_what_she_walked_up_to_is_used(kind, state, does, monkeypatch):
+    """life_01_015 was asked at each gate of Fort Strand, and shara_after_015 before each painting."""
+    monkeypatch.setattr(onward.skills, "is_load_door", lambda session, ref: False)
+    monkeypatch.setattr(onward.skills, "gate_state", lambda session, ref: state)
+    s = player(obs=world(nearby=[{"ref": f"0x{GATE}", "ft": kind, "pos": [300, 0, 0]}]))
+    onward.asked(s, {"type": "go_to", "ref": GATE}, s.cur)
+    s.cur = world(target=GATE)
+    s.cur["target"]["form_type"] = kind
+    out = onward.decide(s, seen(), "")
+    assert (out[0]["action"], out[1]["why"]) == ({"type": "activate"}, does) if does else out is None
+    assert onward.decide(s, seen("completed"), "") is None  # what comes after it is hers
+
+
+def test_the_trapdoor_to_the_right_floor_is_taken():
+    """shara_after_016 in the Tower of the Fighters Guild: a sack one floor down took five decisions."""
+    sack, trap = "00000D01", "00000D02"
+    s = player(obs=world(nearby=[{"ref": f"0x{sack}", "ft": 23, "pos": [90, 0, -300]}]))
+    other = seen("wrong_floor")
+    other["last"]["result"]["via_ref"] = trap
+    want = {"type": "go_to", "ref": sack}
+    assert onward.asked(s, want, s.cur) == want
+    assert onward.decide(s, other, "")[0]["action"] == {"type": "go_to", "ref": trap}
+    s.cur = world(target=trap)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(pos=[0, 0, -300])
+    assert onward.decide(s, seen(None), "")[0]["action"] == want
+    assert onward.decide(s, other, "") is None  # the same door once more would lead in a ring
+
+    s = player([smith()])  # a name is looked up again from there
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    onward.decide(s, other, "")
+    s.cur = world(target=trap)
+    onward.decide(s, seen(), "")
+    assert onward.decide(s, seen(None), "") is None  # still on this floor: it did not open
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    onward.decide(s, other, "")
+    onward.decide(s, seen(), "")
+    s.cur = world(pos=[0, 0, -300])
+    assert onward.decide(s, seen(None), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+
+
+@pytest.mark.parametrize("person, asks", [({}, True), ({"dead": 1}, False), ({"hostile": 1}, False)])
+def test_a_person_she_walked_up_to_is_asked(person, asks):
+    """24 of 29 times she spoke to them next."""
+    row = {"ref": f"0x{SMITH}", "ft": 35, "pos": [90, 0, 0], **person}
+    s = player(obs=world(nearby=[row]), name_of=lambda ref, base: "Rasheda")
+    onward.asked(s, {"type": "go_to", "ref": SMITH}, s.cur)
+    s.cur = {**world(target=SMITH), "nearby": [{**row, "hostile": 0}]}
+    out = onward.decide(s, seen(), "")
+    assert (out[0]["action"] == {"type": "ask", "ref": SMITH}) if asks else out is None
+
+
 def test_a_name_is_looked_up_and_walked_to():
     s = player([smith(via=GATE)])
     first = onward.asked(s, {"type": "travel", "query": "rasheda"}, s.cur)

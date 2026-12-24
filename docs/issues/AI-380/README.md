@@ -32,6 +32,17 @@ here is meant: there are eight Altars of the Nine. In the recordings she then to
 were about one book in a locked case. And if nothing bears the name she gave, a longer name will do: Great Chapel of Stendarr
 for the Chapel of Stendarr, 139 of 155.
 
+After a walk to something with `go_to`, measured over the 40 sessions of the three careers:
+
+| She stands at | What she did next | Now by herself |
+|---|---|---|
+| A shut gate or door inside a dungeon | Opened it 11 times. The others were a crime warning, a gate that stood open, and one repair | Yes, if the game says that it is shut |
+| An altar, a painting, a tomb | Used it, 5 of 5 | Yes |
+| A person | Spoke to them, 24 of 29 | `ask`, if they are alive, awake, no enemy, and were not asked in the last three hours |
+| Nothing yet: the goal is on another floor | Took the door that the answer named, 7 of 7 | Walks to that door, goes through and asks for the same goal again |
+
+When somebody speaks to her on the way, she does not go on by herself. After such a talk she did something else in 5 of 9 cases.
+
 `VIBQA_ONWARD=0` turns it off.
 
 Also, each of these was several decisions before:

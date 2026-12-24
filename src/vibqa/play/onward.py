@@ -2,7 +2,8 @@
 
 `nat_01` spent 41 percent of its 4,904 decisions on getting somewhere: look it up, walk, open the door, look
 it up again. In 774 of 821 arrivals at a door the next decision was to go through it. The rest were locked
-doors, doors that stood open, and enemies.
+doors, doors that stood open, and enemies. An altar, a painting or a tomb she walked up to was always used.
+A trapdoor to the floor where the goal is was taken in 7 cases of 7.
 
 So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
 asked for. `travel` also takes a name, and looks it up itself. A `survey` for somebody or some place by its
@@ -19,6 +20,7 @@ left out. It is asked as soon as anything is not as expected.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from typing import Any
@@ -41,6 +43,7 @@ KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
 PEOPLE = ("NPC_", "SPAWN")
 PLACES = ("CELL", "PLACE")
 AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
+MOVED = 100.0  # units from one floor to the next at the least
 MARKER_NEAR = 5000.0  # units from its map marker she is at a place, and the marker is only a point beside it
 
 
@@ -64,8 +67,11 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         to = {"query": session.survey_query, **{k: hit.get(k) for k in KEPT}}
         door, beyond = _door(session, hit), bool(hit.get("getting_there"))
     elif action["type"] == "go_to" and action.get("ref"):
-        door = next((r["ref"] for r in P.nearby_raw(obs) if r["ref"] == action["ref"]
-                     and r.get("type") == "DOOR" and skills.is_load_door(session, r["ref"])), None)
+        row = next((r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), {})
+        door = row.get("ref") if row.get("type") in ("DOOR", "ACTI") else None
+        if row.get("type") == "NPC_" and not row.get("dead") and row.get("hostile") != 1 and (
+                name := session.name_of(row["ref"], row["base"])):
+            to = {"query": name, "ref": row["ref"], "name": name, "cell": None, "type": "NPC_"}
     elif action["type"] == "follow" and (whom := next(
             (r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), None)):
         if name := session.name_of(whom["ref"], whom["base"]):
@@ -74,8 +80,9 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
             (r for r in P.nearby_raw(obs) if r["ref"] == action.get("ref")), None)):
         if name := session.name_of(whom["ref"], whom["base"]):
             to, beyond, following = {"query": name}, True, "ask"
-    if door or to:
+    if door or to or action["type"] == "go_to" and action.get("ref"):
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
+                           "asked": action, "floors": [],
                            "whom": whom and whom["ref"], "ask": following == "ask",
                            "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
@@ -231,6 +238,20 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None
         plan.update(next="unlock", tried=ref)
         return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
+    if plan["next"] == "walk" and (via := last.get("via_ref")) and via not in plan["floors"]:
+        plan["floors"].append(via)
+        plan["next"] = "climb"
+        return {"action": {"type": "go_to", "ref": via}, "why": "this door leads to its floor"}
+    if plan["next"] == "climb":
+        if last.get("outcome") not in THERE or not _free(session, obs, plan["floors"][-1]):
+            return None
+        plan.update(next="climbed", at=obs["pos"])
+        return {"action": {"type": "activate"}, "why": "to the other floor"}
+    if plan["next"] == "climbed":
+        if cell == plan["cells"][-1] and math.dist(plan["at"], obs["pos"]) < MOVED:
+            return None  # it did not open
+        plan["next"] = "walk"
+        return _look(plan) if plan["to"] else {"action": plan["asked"], "why": "on, from the other floor"}
     if plan["next"] == "walk":
         ref = plan["door"]
         if not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref:
@@ -238,11 +259,14 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         if ref != plan.get("tried") and (key := skills.key_held(session, obs, ref)):
             plan.update(next="through", tried=ref)
             return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
-        if (obs.get("crime_warning") or skills.locked_target(obs) == ref
-                or ref in vision.access_warnings(session, obs)):
+        if not _free(session, obs, ref):
             return None
-        plan["next"] = "through"
+        plan["next"], kind = "through", P.FORM_TYPES.get((obs.get("target") or {}).get("form_type"))
         name = (seen.get("target") or {}).get("name") or "the door"
+        if kind == "ACTI":
+            return {"action": {"type": "activate"}, "why": f"using {name}"}
+        if not skills.is_load_door(session, ref) and skills.gate_state(session, ref) != "shut":
+            return None  # activating it would shut it
         return {"action": {"type": "activate"}, "why": f"through {name}"}
     if plan["next"] == "through":
         if cell in plan["cells"] or not plan["beyond"]:
@@ -270,6 +294,13 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """It is at the crosshair, and neither a lock nor a law keeps her from it."""
+    return skills._target_ref(obs) == ref and not (
+        obs.get("crime_warning") or skills.locked_target(obs) == ref
+        or ref in vision.access_warnings(session, obs))
 
 
 def _by_name(hit: dict[str, Any], query: str) -> bool:
