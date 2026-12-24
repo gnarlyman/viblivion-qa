@@ -73,6 +73,7 @@ from vibqa.play import (
     quest_log,
     reach,
     readiness,
+    seats,
     skills,
     stash,
     store,
@@ -4594,6 +4595,8 @@ class PlaySession:
             return lambda: self._chore(market.buy(self, action.get("item"), action.get("count", 1)))
         if typ == "ask":
             return lambda: self._chore(talk.ask(self, action.get("ref")))
+        if typ == "sit":
+            return lambda: seats.sit(self, action.get("ref"))
         if typ == "repair":
             return lambda: self._chore(chores.repair(self))
         if typ == "practice":

@@ -55,6 +55,9 @@ Point = tuple[float, float, float]
 Space = tuple[bool, int]
 
 
+_NO_SEAT = re.compile(r"\b(?:beds?|bedrolls?|slab|altar|FURN)\b", re.IGNORECASE)
+
+
 class _Cell(NamedTuple):
     name: str
     world: int | None
@@ -810,6 +813,11 @@ class World:
         }
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
+
+    def seats(self, cell_id: str) -> list[dict[str, Any]]:
+        """Chairs, stools and benches in the cell. Beds and altars are furniture to the game as well."""
+        rows = self._by_type.get("FURN", {}).get(parse_hex_id(cell_id), ())
+        return [self._describe(r) for r in rows if r.pos and not _NO_SEAT.search(r.name)]
 
     def loose_locations(
         self, bases: set[str], cell_id: str, position: list[float], excluded: set[str],

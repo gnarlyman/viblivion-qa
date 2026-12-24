@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import navgrid, preparation, session, skills, v3, vision
+from vibqa.play import navgrid, preparation, seats, session, skills, v3, vision, world
 from vibqa.play import protocol as P
 
 STOOL = {
@@ -88,6 +88,68 @@ def test_a_stool_is_aimed_at_like_a_bed(monkeypatch, on_it):
         assert out["outcome"] == "arrived_no_target" and "Take another one" in out["hint"]
     else:
         assert out["outcome"] == "arrived"
+
+
+# ---- sitting down when somebody asks for it
+
+def _bar(monkeypatch, near=(), works=("00000B03",)):
+    stools = {f"00000B0{n}": [120 * (n - 1), 0, 0] for n in (1, 2, 3, 4)}
+    s = Seat(sit=0)
+    s.world = SimpleNamespace(seats=lambda cell: [dict(STOOL, ref=r, pos=p) for r, p in stools.items()])
+    s.cur.update(pos=[300, 60, 0], nearby=[
+        dict(ref="0x" + ref, ft=35, pos=pos, dead=0, hostile=0) for ref, pos in near])
+    tried = []
+
+    def approach(session, hit):
+        tried.append(hit["ref"])
+        return {"outcome": "arrived" if hit["ref"] in works else "arrived_no_target", "steps": 1, "frames": 5}
+
+    def step(turn, kind):
+        s.kinds.append(kind)
+        s.cur = {**s.cur, "frames_run": turn.frames, "body": {"sit": 4 if kind == "sit_wait" else 1}}
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(vision, "approach", approach)
+    return s, tried
+
+
+def test_she_takes_the_free_seat_nearest_to_whoever_asked(monkeypatch):
+    s, tried = _bar(monkeypatch, near=[("00032A17", [10, 0, 5]), ("00022B0C", [125, 5, 5])])
+    out = seats.sit(s, "00032A17")
+    assert out["outcome"] == "seated" and tried == ["00000B03"]  # both seats nearer to Baurus are taken
+    assert s.kinds == ["sit", "sit_wait"]
+    assert seats.sit(s)["steps"] == 0  # she sits already
+
+
+def test_a_seat_that_cannot_be_used_is_followed_by_the_next(monkeypatch):
+    s, tried = _bar(monkeypatch, works=("00000B02",))
+    assert seats.sit(s)["outcome"] == "seated" and tried == ["00000B03", "00000B04", "00000B02"]
+    s, tried = _bar(monkeypatch, works=())
+    assert seats.sit(s)["outcome"] == "no_free_seat" and len(tried) == seats.SEATS_TRIED
+    s.world = SimpleNamespace(seats=lambda cell: [])
+    assert seats.sit(s) == {**seats.sit(s), "outcome": "no_free_seat", "steps": 0}
+
+
+def test_what_ends_the_walk_to_the_seat_is_told(monkeypatch):
+    s, _ = _bar(monkeypatch)
+    monkeypatch.setattr(vision, "approach", lambda *_: {"outcome": "hostile_near", "steps": 2, "frames": 9})
+    assert seats.sit(s) == {"outcome": "hostile_near", "steps": 2, "frames": 9}
+
+
+def test_beds_and_altars_are_no_seats():
+    names = ("Chair", "Bed", "Bench", "Bedroll", "Sleeping Slab", "Altar", "A Battered Stool", "FURN")
+    rows = [SimpleNamespace(name=n, pos=[0, 0, 0]) for n in names]
+    atlas = SimpleNamespace(_by_type={"FURN": {0x2C1BE: rows}}, _describe=lambda r: r.name)
+    assert world.World.seats(atlas, "0x0002C1BE") == ["Chair", "Bench", "A Battered Stool"]
+    assert world.World.seats(atlas, "0x00000001") == []
+
+
+def test_sit_is_an_action_of_its_own():
+    assert _reply(type="sit") == {"type": "sit"}
+    got = v3.validate_reply_v3({"action": {"type": "sit", "ref": "00032A17"}, "why": "he asks"},
+                               clean=True, nearby_refs=["00032A17"])
+    assert got["action"] == {"type": "sit", "ref": "00032A17"}
 
 
 # ---- the words of a turn

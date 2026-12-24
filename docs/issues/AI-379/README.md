@@ -43,7 +43,8 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `007` | Getting ready | Stopped to load fixes, 29 decisions | Went on with the code for unlocked chests and long rides |
 | `008` | Getting ready | The game crashed, 35 decisions | [G-198](../G-198/README.md), a fault of the game. The career took the last save and went on by itself |
 | `009` | Getting ready | Stopped to load fixes, 109 decisions, 35 min | Fort Blueblood, Telepe, Onyx Caverns. Level 2 with the full +5 in Endurance, Willpower and Intelligence. [AI-382](../AI-382/README.md) comes from here |
-| `010` | Getting ready | Playing | Practised healing until she could learn Heal Major Wounds, then bought it and Protect in Cheydinhal, from Chorrol with one request |
+| `010` | Getting ready | Stopped to load fixes, 34 decisions | Practised healing until she could learn Heal Major Wounds, then bought it and Protect in Cheydinhal, from Chorrol with one request |
+| `011` | Getting ready | Playing | Crumbling Mine: four bandits, two drawn out one by one through a doorway. Brewed to Alchemy 20, trained Block on rats, mended her own gear, and turned round at the next cave to have a disease cured first |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
@@ -59,7 +60,11 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `003` | Finding the heir | Stopped, 1 decision | A conversation opened on the last frame of a step, and she turned on the spot for two minutes. Fixed |
 | `004` | Finding the heir | Done, 28 decisions | Martin agreed to come. Eight decisions went into looking for Savlian Matius ([AI-383](../AI-383/README.md)) |
 | `005` | Weynon Priory | Stopped to load fixes, 13 decisions | On the road with Martin, on foot |
-| `006` | Weynon Priory | Playing | Three Mythic Dawn agents killed at the priory, Jauffre found, and with him and Martin to Cloud Ruler Temple by the map |
+| `006` | Weynon Priory | Out of the gate at 80 decisions | Three Mythic Dawn agents killed at the priory, Jauffre found, and with him and Martin to Cloud Ruler Temple by the map |
+| `007` | Weynon Priory | Stopped to load fixes, 0 decisions | |
+| `008` | Weynon Priory | Done, 12 decisions | Heard Martin's speech to the Blades and talked to him. The priory is finished, and the career went on to a life of her own |
+| `009` | Own life | Stopped to load fixes, 57 decisions | Brewed 29 potions, joined the Blades, asked about the Amulet, took the map to the Imperial City and found Baurus. Then she could not get up from her stool: [AI-384](../AI-384/README.md) |
+| `010` | Own life | Playing | The Path of Dawn, with the new code |
 
 ## Inefficiencies seen
 
@@ -95,3 +100,7 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | Jauffre said "come along" and left the chapel by its door. The search led back to where the last save had him: 24 decisions until she found him in the house | [AI-383](../AI-383/README.md) |
 | "Altar of the Nine", asked for in a chapel, and "Great Chapel of Stendarr" outside it: the names fitted several things, or none, so she was asked again, 4 decisions | [AI-380](../AI-380/README.md) |
 | A conversation with someone in a chair, approached from behind it: the back of the chair was in the way, 2 decisions | Left alone: 3 of some 270 approaches to people |
+| She claimed "done" five times, because each answer said `completed`. "Aim lower" was sent as a look up in half of all cases | [AI-384](../AI-384/README.md) |
+| Cloud Ruler Temple: the map marker lies below the gate, and she counted as "there" with Martin still on the road | A place is more than its map marker, and the welcome is waited for |
+| A sack for storage on the floor below, then behind a beam, 12 decisions. A stool, 9 decisions. A wall beside a door, twice | [AI-384](../AI-384/README.md) |
+| `loot` with a name left the quest book on the body, because it leaves quest items alone | Open |

@@ -81,6 +81,7 @@ ACTION_TYPES_CLEAN = (
     "buy",
     "spar",
     "stash",
+    "sit",
 )
 CHARACTER_CREATION_MENU = "character_creation"
 # Fight-lab setup commands (AI-276). The session refuses them unless it was started with `lab`.
@@ -129,6 +130,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "brew": {"type": True, "query": False},
     "repair": {"type": True},
     "ask": {"type": True, "ref": False},
+    "sit": {"type": True, "ref": False},
     "practice": {"type": True},
     "sell": {"type": True},
     "buy": {"type": True, "item": False, "count": False},
@@ -446,9 +448,9 @@ def validate_reply_v3(
     elif typ == "snap_pathgrid":
         if menu_kind:
             raise P.ActionError("snap_pathgrid requires game mode")
-    elif typ == "loot":
+    elif typ in ("loot", "sit"):
         if menu_kind:
-            raise P.ActionError("loot requires game mode; close this menu first")
+            raise P.ActionError(f"{typ} requires game mode; close this menu first")
         if "ref" in action:
             out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "stash":
