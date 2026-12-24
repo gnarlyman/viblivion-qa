@@ -91,6 +91,29 @@ def test_prioritizes_weapon_and_continues_above_threshold_with_fresh_rows(monkey
     assert not session.transitions
 
 
+def _pages(count, *last):
+    """A long pack, opened at its top: tab, then `count` pages down."""
+    steps = [("repair_inventory", _inventory(_option(2, "Miscellaneous tab")), None)]
+    for n in range(count):
+        up = [_option(5, "Scroll up")] if n else []
+        steps.append((4 if n else 2, _inventory(_option(9, f"Book {n}"), *up, _option(4, "Scroll down")),
+                      "scrolled" if n else "clicked"))
+    return [*steps, (4, _inventory(*last, _option(5, "Scroll up")), "scrolled")]
+
+
+def test_scrolls_to_the_end_of_a_long_pack_for_its_hammers(monkeypatch):
+    # shara_after_025 closed the pack at the moment her sixteen hammers came into view.
+    session = Session(monkeypatch, [
+        *_pages(14, _option(3, "Repair Hammer", category="Misc")),
+        (3, _repair(20, _option(7, "Steel Longsword", 100), _option(8, "Steel Shield", 100)), "clicked"),
+        *_CLOSE])
+    assert field_repair.maintain(session)["outcome"] == "no_eligible_gear"
+    assert not session.transitions
+    session = Session(monkeypatch, [*_pages(14, _option(9, "Torch")), ("repair_tab", None, None)])
+    assert field_repair.maintain(session)["outcome"] == "hammer_unavailable"
+    assert not session.transitions  # the end of the list, and no second look at it on the way back up
+
+
 @pytest.mark.parametrize("menu", [
     {"kind": "message", "text": ["Unexpected question"], "options": [_option(0, "OK")]},
     {"kind": "item_selection", "text": ["Repair"], "repair_service": {"gold": 20},
@@ -251,3 +274,23 @@ def test_the_check_after_a_fight_mends_every_piece_below_ninety(monkeypatch):
     mended = [(r["label"], r["before"]) for r in result["repairs"]]
     assert mended == [("Steel Longsword", 80), ("Steel Shield", 77)]
     assert not session.transitions
+
+
+def test_of_two_practice_daggers_one_is_mended(monkeypatch):
+    # onward_try_015 carried two. It was told twice to mend one, and heard "no eligible gear".
+    from vibqa.play import chores
+
+    def menu(hammers, *conditions):
+        return _repair(hammers, *(_option(4 + n, "Dagger", c) for n, c in enumerate(conditions)))
+
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(8, 0, 8), "clicked"), (5, menu(8, 0, 60), "clicked"),
+        (5, menu(7, 0), "clicked"), *_CLOSE,
+    ])
+    items = session.cur["possessions"]["items"]
+    items[1:] = [{"id": "00000014", "ft": 33, "count": 2, "equipped": False}]
+    session.training.durability["00000014"] = ("WEAP", "Dagger", 90, False)
+    monkeypatch.setattr(chores, "blade_to_mend", lambda s: ("00000014", "Dagger"))
+    result = chores.mend_worn(session)
+    assert result["outcome"] == "complete" and not session.transitions
+    assert result["repairs"] == [dict(label="Dagger", before=8, after=None, hammers_spent=1, left_list=True)]

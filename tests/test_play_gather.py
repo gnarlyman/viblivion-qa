@@ -97,7 +97,9 @@ def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
                                     "possessions": {"items": []}},
                         magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Bergamot")},
                                               ingredients={}))
-    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {},
+              "hint": "Nothing left to pick here. "
+                      "The way to the next ground (Near Skingrad): 9000 units on foot."}
     monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
     monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "frames": 9999})
 
@@ -106,6 +108,11 @@ def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
         return {"outcome": "arrived"}
 
     monkeypatch.setattr(skills, "travel", travel)
+    # life_01_018 decision 150: two mushrooms by the road, and it took the map to Kvatch for the next ones.
+    first = gather.gather(s)
+    assert first["outcome"] == "out_of_reach" and "walked_to_ground" not in first
+    assert first["hint"].endswith("The way to the next ground (Near Skingrad): 9000 units on foot.")
+    s.cur["nearby"] = [{**plant, "ref": "00000C02"}]
     assert gather.gather(s)["walked_to_ground"]["outcome"] == "arrived"
 
 
@@ -209,6 +216,28 @@ def test_preparing_walks_to_known_healing_plants_once_aloe_is_usable(ready, rank
     ground = gather._next_ground(s)
     assert expect in ground["plants"]
     assert "Gather again" in ground["hint"]
+
+
+@pytest.mark.parametrize(("met", "mates", "expect"), [
+    (True, {"Foxglove": "Bugloss"}, "Foxglove"), (True, {}, "Aloe"), (False, {"Foxglove": "Bugloss"}, "Aloe"),
+    (True, {"Moon Sugar": "Bugloss"}, "Aloe"),  # grows nowhere
+])
+def test_with_her_potions_brewed_she_gathers_what_goes_with_her_piles(monkeypatch, met, mates, expect):
+    from vibqa.play import world as W
+
+    cells = {1: W._Cell("", 60, (0, 0)), 2: W._Cell("", 60, (2, 0)), 3: W._Cell("", 60, (9, 0))}
+    heal = {"effect": "Restore Health", "hostile": False, "detrimental": False}
+    ingredients = {"0": ("Aloe", [heal], ["Aloe"]), "1": ("Lady's Mantle", [heal], ["Lady's Mantle"]),
+                   "2": ("Foxglove", [{**heal, "effect": "Night-Eye"}], ["Foxglove"])}
+    records = [W._Record(100 + i, 3 if name == "Foxglove" else 2, "FLOR", name, (x, 2048, 0))
+               for i, (name, x) in enumerate((("Aloe", 9000), ("Lady's Mantle", 9000), ("Foxglove", 37000)))]
+    s = SimpleNamespace(world=W.World(cells, {60: "Tamriel"}, records),
+                        saved_stats={"skills": {"Alchemy": 39}},
+                        cur={"cell_id": "00000001", "pos": [2048, 2048, 0]},
+                        magic=SimpleNamespace(ingredients=ingredients), goal={"success": {"ready": True}})
+    monkeypatch.setattr(gather.preparation, "potions_met", lambda session: met)
+    monkeypatch.setattr(gather.preparation, "mates", lambda session: mates)
+    assert expect in gather._next_ground(s)["plants"]
 
 
 def test_a_plant_is_known_by_what_it_yields_too(monkeypatch):

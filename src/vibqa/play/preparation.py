@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import belongings, bonuses, leveling, readiness, trip, world_map
+from vibqa.play import afoot, belongings, bonuses, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -218,6 +218,54 @@ def mind_short(session: Any) -> bool:
     level = leveling.plan(leveling.current(session))
     return active(getattr(session, "goal", None)) and "Intelligence" in (
         (level.get("open") or level).get("need") or {})
+
+
+MATE_PILES = 10, 5  # of one kind in the pack, before she looks for what goes with it. The large ones first
+
+
+def mates(session: Any) -> dict[str, str]:
+    """What brews with a pile she already carries, and which pile, while the level waits for Intelligence.
+
+    onward_try_016 had 24 Viper's Bugloss Leaves, 23 Bergamot Seeds and 20 Fly Amanita Caps, and nothing to
+    brew. It asked three innkeepers for food that restores fatigue, two pieces each, and searched for healing
+    plants with 21 potions in the pack. Carrots, garlic and arrowroot were what it needed."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int or not mind_short(session):
+        return {}
+    slots = min(4, 1 + rank // 25)
+    cache = session.__dict__.setdefault("_every_pair", {})
+    if slots not in cache:
+        cache[slots] = [p["ingredients"] for p in belongings.carried_pairs(
+            ingredients, dict.fromkeys(ingredients, 1), slots, limit=10**6)]
+    held: dict[str, int] = {}
+    for fid, n in belongings._ingredient_counts((session.cur or {}).get("possessions") or {}).items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    found: dict[str, str] = {}
+    for least in MATE_PILES:
+        for pair in cache[slots]:
+            for mate, pile in (pair, pair[::-1]):
+                most = held.get(found.get(mate, ""), 0)
+                if held.get(mate, 0) < MATE_PILES[-1] and held.get(pile, 0) >= max(least, most + 1):
+                    found[mate] = pile
+        if found:
+            break
+    return found
+
+
+def potions_met(session: Any) -> bool:
+    return bool((readiness.report(session, session.cur)["needs"].get("potions") or {}).get("met"))
+
+
+def mates_note(session: Any) -> str:
+    """Three piles in the pack and what goes with each, plants before what only monsters and shops have."""
+    grows = {name: bool(plants) for name, _, plants in getattr(
+        getattr(session, "magic", None), "ingredients", {}).values()}
+    piles: dict[str, list[str]] = {}
+    for mate, pile in sorted(mates(session).items(), key=lambda row: (not grows.get(row[0]), row)):
+        piles.setdefault(pile, []).append(mate)
+    return "; ".join(f"{pile} with {', '.join(names[:4])}" for pile, names in list(piles.items())[:3])
 
 
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
@@ -646,7 +694,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
     # nat_01_v went back to its sack from Skingrad to store Wrist Irons that weigh nothing.
-    empty = not market.packing(session) and (
+    empty = not market.to_pack(session) and (
         sum(row[0] for row in market.to_store(session)) < market.WORTH_STORING)
     if stash and stash.get("visit") and not empty:
         spare = f"{cap - weight:.0f} carry weight left" if weight is not None and cap is not None else ""
@@ -661,6 +709,9 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     elif room == 0 and leveling.casting(session) and (spell := leveling.finisher(session, "Intelligence")):
         offer("practice_mind", f"Cast {spell[0]} until {spell[1]} rises, in one action. It counts toward "
               "this level's Intelligence, which means more magicka", {"type": "practice"}, ["level"], 60)
+    elif room and "Willpower" in short and (spell := leveling.will_spell(session)):
+        offer("practice_will", f"Cast {spell[0]} until Willpower has its {room} more gains, in one action. "
+              f"{spell[1]} rises many times faster than your healing", {"type": "practice"}, ["level"], 60)
     elif (
         ("Restoration" in (needs["skills"].get("missing") or {}) or "Willpower" in short)
         and room and P.is_interior(obs) and _knows_heal(session, source)
@@ -689,7 +740,7 @@ def _is_heal(session: Any, spell: Any) -> bool:
 
 TRAIN = {  # what adds to each attribute without a major gain, for this build
     "Endurance": "block blows (Block), repair your own gear once it is below 90 percent (Armorer)",
-    "Willpower": "cast your heal (Restoration), cast an attack spell (Destruction)",
+    "Willpower": "practice (your heal, and a shield spell once Restoration is 49), or cast an attack spell",
     "Intelligence": "practice (with Willpower full it casts a Mysticism spell), and brew (Alchemy)",
 }
 NO_HAMMERS = "block blows (Block). You have no hammers, so repair does nothing yet: loot cellars for some"
@@ -699,7 +750,7 @@ GUILDS = {"0002228F": "Fighters Guild", "00022296": "Mages Guild"}
 def _capped(saved: dict[str, Any]) -> str | None:
     """nat_01_g asked for `practice` four times after Willpower had its ten."""
     if readiness.practice_room(saved) == 0:
-        return "Willpower has its full +5. More Restoration practice adds nothing to it this level."
+        return "Willpower has its full +5. More practice adds nothing to it this level."
     return None
 
 
@@ -766,6 +817,9 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     # With the gate closed the same measures say whether a hard fight is wise.
     later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
     packs(session, obs, rep)
+    step = afoot.quest(session, obs)
+    if later:
+        order = [k for k in order if k != "weight"]  # room for finds is no part of being ready for a fight
     card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
                             "score": rep["score"]}
     if order:
@@ -784,6 +838,9 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
             building["capped"] = capped
         if "Endurance" in building.get("train", {}) and rep["needs"]["hammers"]["have"] == 0:
             building["train"]["Endurance"] = NO_HAMMERS
+        if step and building.pop("train", None):
+            building.pop("weapon", None)
+            building["note"] = afoot.LEVEL
     if obs.get("mode") == 1 and (turn := stand(session, obs)):
         card["fight_now"] = turn
     if arms := _arms(session, obs):
@@ -796,7 +853,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     if "potions" in order and obs.get("mode") == 1 and (pairs := brew_targets(
             session, obs.get("possessions") or {})):
         card["next_batch"] = pairs
-    if now := do_now(session, obs, rep, level, stash):
+    now = [o for o in do_now(session, obs, rep, level, stash) if not step or o["id"] in afoot.AT_ONCE]
+    if now:
         card["do_now"] = now
     return card
 
@@ -872,13 +930,13 @@ def refusal(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
 def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
     """Optional work that could make the last major gains while this level still misses something. Defense,
     flight, healing and sleep are never refused."""
+    from vibqa.play import chores
+
     level = leveling.plan(leveling.current(session))
     row = level.get("open") or level
     if action.get("type") == "attack" and set(row.get("need") or ()) == {"Strength"} and (
             row["majors_left"] <= leveling.RESERVE):
         # One gain in reserve is enough only when the heavy armor comes off, and that takes one weak foe.
-        from vibqa.play import chores
-
         row = {**row, "hold": row["hold"] or not chores.practice_fight(session, action.get("ref"))}
     if not row.get("hold"):
         return None
@@ -888,8 +946,12 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
         return _no(why + "A blow that gets through trains Heavy Armor. Repair gear or use practice instead.")
     if typ == "attack":
         foe = next((r for r in P.nearby_raw(session.cur) if r["ref"] == action.get("ref")), None)
-        if foe and foe["dist"] > FAR_FOE:
-            return _no(why + "Leave this enemy alone: it is far off. Repair gear or use practice instead.")
+        # One that is after her comes anyway: shara_after_024 m8 was refused a scamp that had just stopped her
+        # walk. And in a battle the others on her side need her.
+        if foe and foe["dist"] > FAR_FOE and not foe["hostile"] and not chores.in_battle(
+                session.cur, foe["ref"]):
+            return _no(why + "Leave this enemy alone: it is far off and has not noticed you. Repair gear or "
+                             "use practice instead.")
     if typ == "menu_select":
         menu = getattr(session, "_shown_menu", None) or {}
         if menu.get("kind") == "lockpick" and any(

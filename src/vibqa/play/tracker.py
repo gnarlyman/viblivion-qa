@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import belongings, leveling, readiness
+from vibqa.play import afoot, belongings, leveling, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -49,7 +49,7 @@ def memory(session: Any) -> dict[str, Any]:
 
 def lair(session: Any) -> dict[str, Any] | None:
     """The nearest place with bandits or marauders that was not visited in the last days."""
-    from vibqa.play import foes, loot, outings
+    from vibqa.play import foes, loot, outings, skills
 
     world, rooms = getattr(session, "world", None), getattr(session, "lairs", None)
     obs = getattr(session, "cur", None) or {}
@@ -60,6 +60,12 @@ def lair(session: Any) -> dict[str, Any] | None:
     if cell in rooms and P.is_interior(obs):
         been[str(cell)] = now
         return {"place": "here", "foes": dict(rooms[cell]), "here": True}
+    if (door := skills.locked_target(obs)) and hasattr(world, "door_destination"):
+        # The North Tunnel: the one lair of 43 with a locked door to the open. life_01_018 crossed the map
+        # for it, and would have been sent there again.
+        shut = P.parse_hex_id(world.door_destination(door))
+        if shut in rooms:
+            been[str(shut)] = now + SHUT_HOURS
     recent = {int(room) for room, hour in been.items() if now - hour < loot.REFILL_HOURS}
     if not _armored(session, obs):
         recent |= {room for room, kinds in rooms.items() if sum(kinds.values()) >= CROWD}
@@ -75,6 +81,7 @@ def _armored(session: Any, obs: dict[str, Any]) -> bool:
 
 
 CROWD, ARMORED = 8, 5
+SHUT_HOURS = 24 * 30  # her Security will be better, or a key turns up
 FEW_HAMMERS = 3
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
 SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. Use '
@@ -160,6 +167,23 @@ def _missed(session: Any, items: Any) -> set[str]:
             out.add(weapon.name)
         if piece and not piece.mask & covered and (piece.heavy or "shield" in piece.slots()):
             out.add(piece.name)
+    return out
+
+
+def _to_brew(session: Any) -> str:
+    """Where the next batch for practice comes from. onward_try_016 asked for `brew` four times and read the
+    recipes three times, with nothing in the pack that went together."""
+    from vibqa.play import market, preparation
+
+    if preparation._batches(session, (session.cur or {}).get("possessions") or {}):
+        return "You carry a batch: use brew."
+    out = "Nothing you carry makes a batch yet, so leave brew and the recipes alone. "
+    if note := preparation.mates_note(session):
+        out += f"You have piles that wait for a partner: {note}. " + (
+            "gather goes where those grow. " if preparation.potions_met(session) else "")
+    if market.mind_food(session)[1]:
+        out += ("Innkeepers sell food for a gold or two: ask one (Emfrid at The Grey Mare in Chorrol, or any "
+                "near you), it buys what brews.")
     return out
 
 
@@ -249,13 +273,14 @@ def _storage(stash: dict[str, Any] | None) -> str:
 
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import talk
+    from vibqa.play import quest_spots, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
     text = ""
     if mine:
         text = ("In your log: " + "; ".join(
-            f"{q['title']} ({q.get('risk') or q['entry']})" for q in mine[:4])
+            f"{q['title']} ({q.get('risk') or q['entry']})"
+            + (f" {spot}" if (spot := quest_spots.how(session, q["title"])) else "") for q in mine[:4])
             + ". Do one only when you feel ready for it: weigh what it risks against your health, gear and "
             "magicka. consult journal with its title gives the next step. The rest can wait in the log. ")
     if new:
@@ -341,10 +366,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                                 if any("shield" in b.casefold() for b in missed) else ""),
             "Strength": (leveling.strength_training(level) + " "
                          + _practice_arm(session, items, level) + _site(session)),
-            "Willpower": "Use practice in a guild hall.",
-            "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now."
-            + (" Innkeepers sell food for a gold or two: ask one (Emfrid at The Grey Mare in Chorrol, or any "
-               "near you), it buys what brews. Then brew." if market.mind_food(session)[1] else "")
+            "Willpower": (f"Use practice anywhere without enemies: it casts {change[0]}, which raises "
+                          f"{change[1]} fast." if (change := leveling.will_spell(session)) else
+                          "Use practice in a guild hall."),
+            "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now. "
+            + _to_brew(session)
             if leveling.blade_short(saved) else
                             "Use practice anywhere without enemies: with Willpower full it casts a Mysticism "
                             "spell, a major skill you never fight with. Brewing counts too and uses up "
@@ -465,7 +491,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     heaviest = ", ".join(f"{n} ({w:g})" for w, n in spare[:6])
     if store:
         lighten = (f"{_storage(stash)} and use stash with direction deposit and no item. That stores "
-                   + ("ingredients and alchemy tools until there is room." if packing else
+                   + ("ingredients, alchemy tools and practice gear until there is room." if packing else
                       f"the gear you do not need: {heaviest}."))
     else:
         lighten = market.advice(session) or (
@@ -539,6 +565,17 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         if r["state"] == "open" and r["id"] in resting:
             r.update(state="later", why=f"{STALLED} decisions on this without progress. Do something else, "
                                         "somewhere else, and it opens again.")
+    helpless = shieldless or missed and not hammers
+    if (step := afoot.quest(session, obs)) and "quests" not in resting and not helpless:
+        for r in rows:
+            if r["id"] == "quests":
+                r.update(goal=f"Under way: {step['title']}", how=(
+                    f"{step['entry']} You are in the middle of it, so see this through before anything else. "
+                    "Heal and repair on the way."), afoot=True)
+            elif r["state"] == "open" and r["id"] not in afoot.HERE and not (
+                    r["id"] == "condition" and hammers):
+                r.update(state="later", why=afoot.AFTER)
+        rows.sort(key=lambda r: r["id"] != "quests")
     return rows
 
 
@@ -576,7 +613,7 @@ def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
         return
     spent = book["spent"].setdefault(row["id"], {"n": 0, "value": row["have"]})
     spent["n"] += 1
-    if spent["n"] > STALLED:
+    if spent["n"] > STALLED * (2 if row.get("afoot") else 1):  # a battle is long, and its journal waits
         spent["n"] = 0
         book["rest"][row["id"]] = book["count"] + RESTED
         focus["id"] = None

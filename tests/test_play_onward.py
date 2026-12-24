@@ -636,3 +636,11 @@ def test_the_place_is_meant_and_not_one_of_its_doors():
             "getting_there": {"type": "DOOR", "ref": GATE, "name": "Oak Door"}}
     assert onward._found([*doors, room], {"query": guild}) == 3
     assert onward._found(doors, {"query": guild}) is None
+
+
+def test_a_second_place_of_that_name_without_a_way_is_not_meant():
+    # shara_after_029: two houses are called Weatherleah, and one of them is for later.
+    house = {"name": "Weatherleah", "type": "CELL", "cell": SHOP, "can_approach": True}
+    later = {**house, "cell": "00095347", "can_approach": False, "no_route": True}
+    assert onward._found([house, later], {"query": "Weatherleah"}) == 0
+    assert onward._found([later], {"query": "Weatherleah"}) is None

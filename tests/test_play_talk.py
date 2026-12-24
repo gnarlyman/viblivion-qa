@@ -256,7 +256,7 @@ def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, quer
     monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
     monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
-    assert vision.survey(None, query) == [{"name": tried[-1]}]
+    assert vision.survey(None, query) == [{"name": tried[-1], "i": 0}]
 
 
 def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
@@ -269,8 +269,8 @@ def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
     monkeypatch.setattr(vision, "_survey", lambda session, q: [
         h for h in here if q.casefold() in h["name"].casefold()])
     s = SimpleNamespace(world=None, cur={})
-    assert vision.survey(s, "paint stains") == [carpet, pot]
-    assert vision.survey(s, "Chanel's room") == [quarters]
+    assert vision.survey(s, "paint stains") == [{**carpet, "i": 0}, {**pot, "i": 1}]
+    assert vision.survey(s, "Chanel's room") == [{**quarters, "i": 0}]
     for query in ("living paint", "footprint", "path to the door", "supplies paint"):
         assert vision.survey(s, query) == []
 
@@ -294,6 +294,33 @@ def test_someone_who_leaves_before_she_can_speak_is_said_to_have_left(monkeypatc
     assert out["outcome"] == "left" and "before you could speak" in out["hint"]
 
 
+def test_a_list_that_moved_is_read_again_before_the_next_pick(monkeypatch):
+    # shara_after_028: "Weatherleah" stayed out of view, and the number of "Rumors" was now "Barter".
+    topics = {"Reynald Jemane": ("", None, "list"), "Rumors": ("A door.", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    pick, listed, moved = skills.menu_select, loot._menu, []
+
+    def menu(session):
+        m = listed(session)
+        if moved and m.get("kind") == "dialogue":
+            shift = [dict(i=0, label="Barter"), *(dict(o, i=o["i"] + 1) for o in m["options"] if o["i"] < 99)]
+            m = {**m, "options": [*shift, dict(i=99, label="Goodbye")]}
+        return m
+
+    def select(session, i):
+        if not moved:
+            moved.append(i)
+            return {"outcome": "outside_list", "steps": 3, "frames": 9}
+        assert i, "the barter button"
+        return pick(session, i if i == 99 else i - 1)
+
+    monkeypatch.setattr(loot, "_menu", menu)
+    monkeypatch.setattr(skills, "menu_select", select)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done" and [r["topic"] for r in out["asked"]] == ["Rumors"]
+    assert (REF, "reynald jemane") not in s._asked_at and (REF, "rumors") in s._asked_at
+
+
 def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
     topics = {"Rumors": ("A door.", None, "list"), "Kvatch": ("It burns.", None, "list")}
     s = _session(monkeypatch, topics, mode=1)
@@ -305,3 +332,11 @@ def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
 
     monkeypatch.setattr(opportunities, "annotate_work_topics", mark)
     assert [r["topic"] for r in talk.ask(s, REF)["asked"]] == ["Kvatch", "Rumors"]
+
+
+@pytest.mark.parametrize("label,service", [
+    ("Guard House Key", False), ("House in Disarray", False), ("Bed", True), ("Buy a horse", True),
+    ("Buy a house in town", True), ("Barter", True)])
+def test_a_service_goes_by_its_whole_name(label, service):
+    # shara_after_023 m36 and m40: "Guard House Key" was the one thing she had come to Berich Inian for
+    assert talk.is_service(label) is service

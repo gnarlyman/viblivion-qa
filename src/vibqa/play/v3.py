@@ -1338,7 +1338,8 @@ def menu_of(
                     ratio = marker["h"] / bar["h"]
                     if spell_offer and pane.get("h", 0) > bar["h"]:
                         ratio = (bar["h"] - marker["h"]) / (pane["h"] - bar["h"])
-                    if long_list and not (gear or top == 1009 or spell_offer):
+                    if long_list and not (gear or spell_offer):
+                        # Topics as well: Emfrid had nine, and each try moved them by one row (AI-379).
                         ratio = (bar["h"] - marker["h"]) / (content - bar["h"])
                     desired = marker["y"] + half + offset * ratio
                     end = max(first + half, min(last - half, desired))

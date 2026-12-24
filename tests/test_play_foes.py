@@ -36,3 +36,16 @@ def test_a_lair_just_visited_is_left_until_it_fills_again(monkeypatch):
     assert tracker.lair(s)["place"] == "Fort Nikel"
     s._stash["hours"] = 100.0
     assert tracker.lair(s)["place"] == "Crumbling Mine"
+
+
+def test_a_lair_with_a_locked_door_is_not_named_again(monkeypatch):
+    # life_01_018 crossed the map for the North Tunnel: a hard lock, Security 27.
+    monkeypatch.setattr(outings, "_wilderness_landings", lambda *a: [((0.0, 0.0, 0.0), 0.0)])
+    world = SimpleNamespace(**vars(WORLD), door_destination=lambda ref: "00000001")
+    s = SimpleNamespace(world=world, lairs=ROOMS, _stash={"hours": 10.0},
+                        cur={"mode": 1, "cell_id": "0x00000099", "pos": [0.0, 0.0, 0.0], "cflags": 0,
+                             "target": {"ref": "0x00067513", "form_type": 24}, "hud": ["Hard"]})
+    assert tracker.lair(s)["place"] == "Fort Nikel"
+    s.cur.update(target=None, hud=[])
+    s._stash["hours"] = 200.0
+    assert tracker.lair(s)["place"] == "Fort Nikel"

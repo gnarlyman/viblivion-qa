@@ -228,6 +228,9 @@ degrees. She heads up the face instead of looking for the way round. So:
 - Downhill the limit is the drop, not the slope: no step down that would hurt her, and no slope she would slide off.
 - She gets back on the network where it leads her way, and leaves it as late as she can.
 
+**Done so far, 2026-12-24:** the height of the land comes from the master file. The leg up to the network and the leg from its
+end to the goal go round ground that is too steep ([AI-390](issues/AI-390/README.md)). Rocks and water's edge are still open.
+
 ## What else the recordings show
 
 All 35,934 recorded walks from 2,576 sessions, by all players, were read for this.

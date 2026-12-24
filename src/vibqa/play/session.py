@@ -32,6 +32,7 @@ from vibqa.config import AppConfig
 from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
 from vibqa.play import (
     advancement,
+    afoot,
     agenda,
     apparel,
     attackers,
@@ -56,6 +57,7 @@ from vibqa.play import (
     foes,
     free_gear,
     gather,
+    ground,
     hazards,
     hotkeys,
     journal,
@@ -71,6 +73,7 @@ from vibqa.play import (
     passage,
     preparation,
     quest_log,
+    quest_spots,
     reach,
     readiness,
     seats,
@@ -1164,6 +1167,8 @@ class PlaySession:
                         wear["check"] = "Scroll down past Books and Keys to look for Repair Hammer in Misc."
                 visible["maintenance"] = wear
             visible.update(self._onward_told)
+            if visible["mode"] == "game" and (spot := quest_spots.told(self, obs)):
+                visible["quest_spot"] = spot
             if self.progress.alert:
                 visible["stalled"] = self.progress.alert
             elif circling := self.gains.told():
@@ -1300,6 +1305,7 @@ class PlaySession:
         if self.opt.allow_console:
             visible["tcl_enabled"] = bool(getattr(self, "tcl_enabled", False))
         if preparation.active(self.goal) and self._entered_world:
+            afoot.note(self, obs)
             if visible.get("mode") == "game":
                 self._goal_stash = stored = stash.summary(self, obs, visible)
                 if stored:
@@ -1437,6 +1443,8 @@ class PlaySession:
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
                         self.quest_catalog = quest_log.catalog(esm)
+                        self.quest_spots = quest_spots.load(esm)
+                        self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache")
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
@@ -2017,7 +2025,7 @@ class PlaySession:
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
         if not hold:
             now = time.monotonic()
-            if shot := now - self._last_shot >= FLOW_SHOT_S:
+            if shot := tf.shot and now - self._last_shot >= FLOW_SHOT_S:
                 self._last_shot = now
             tf = replace(tf, hold=False, shot=shot)
         self._running = not hold
@@ -2130,6 +2138,7 @@ class PlaySession:
             self.stand_still()
         self._honour_control()
         self._check_wall()
+        tf.pace = self.pace
         self.execute(
             {"type": "skill_step", "kind": kind}, actor="skill", phase=self._skill_phase, turnfile=tf,
             hold=not self._in_skill,
@@ -2137,6 +2146,7 @@ class PlaySession:
         self._status()
         return self.cur
 
+    pace = 1  # real time: how fast the game's clock runs during a skill's steps (protocol.hurried)
     _in_skill = False  # real time: a skill is at the controls, so the game need not wait for the next step
     _running = False  # the game went on after the last observation
     _last_shot = 0.0
@@ -2906,14 +2916,13 @@ class PlaySession:
         AI-275 relabelled survey hits only. Haiku v17aq (`20261218_214615_eac6`) still saw the arms
         `Cheydinhal`, `Bruma` and `Chorrol` 72 units away in `nearby` and kept walking back to them.
         """
-        world = getattr(self, "world", None)
         signs = self.__dict__.setdefault("_signpost_refs", set())
         for row in [visible.get("target"), *(visible.get("nearby") or ())]:
             if not isinstance(row, dict) or row.get("type") != "ACTI" or row.get("signpost"):
                 continue
             row.update(levers.row_note(self, P.fmt_id(P.parse_hex_id(row.get("ref"))) or ""))
             name = str(row.get("name") or "")
-            if vision.is_road_sign(world, name):
+            if vision.is_road_sign(name):
                 row.update(name=f"Road sign: {name}", signpost=True,
                            note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
                 signs.add(str(row.get("ref") or "").upper().replace("0X", ""))
@@ -4709,6 +4718,8 @@ class PlaySession:
                     # The one she asks about is the one she works on.
                     if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
                         self.quest_updates.newest = result["quests"][0]["title"]
+                        if spot := quest_spots.how(self, result["quests"][0]["title"]):
+                            result["quests"][0]["next"] = spot
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
                         and not str(action.get("query", "")).casefold().startswith("history ")
@@ -4893,6 +4904,10 @@ class PlaySession:
                         result["last_seen"] = seen
                     elif schedule := vision.schedule_hint(self, action["query"]):
                         result["schedule_leads"] = schedule
+                    elif ways := vision.ways_instead(self, action["query"]):
+                        self.survey, self.survey_query = ways, "exits"
+                        result["hint"] = ("Nothing by that name is known here. The survey now lists the ways "
+                                          "out of this place instead.")
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                 elif routine := vision.routine(self, action["query"]):
@@ -4947,9 +4962,13 @@ class PlaySession:
                         return chores.around(self, lambda: care.attack(
                             self, action["ref"], action.get("style", "auto")), action["ref"])
 
-                    lone = preparation.active(self.goal) and chores.lone_shooter(self.cur, action["ref"])
+                    def engage() -> dict[str, Any]:
+                        if preparation.active(self.goal) and chores.weak_shooter(self.cur, action["ref"]):
+                            return chores.run_down(self, action["ref"], strike)
+                        return strike()
+
                     try:
-                        out = chores.run_down(self, action["ref"], strike) if lone else strike()
+                        out = engage()
                         if out.get("outcome") == "practice_over":
                             self._practice_fight, self._practice_over = False, None
                             if out.get("why") == "costs too much" and (foe := skills._find(self.cur, ref)):
@@ -4959,7 +4978,7 @@ class PlaySession:
                             chores.ready_weapon(self, ref)
                             self._fight_worn = PlaySession._worn_gear(self.cur)
                             drawn = dressed = None  # nothing left to put back
-                            real = strike()
+                            real = engage()
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
                                      for k in ("steps", "frames", "swings")}
                             out = {**out, **real, **total, "practice_over": out.get("why"), "back_on": back}

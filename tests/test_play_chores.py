@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, chores, loot, preparation, protocol, skills, v3
+from vibqa.play import care, chores, combat_magic, leveling, loot, preparation, protocol, skills, v3
 
 ALOE, MANTLE = "Aloe Vera Leaves", "Lady\'s Mantle Leaves"
 
@@ -191,9 +191,14 @@ def _practice(monkeypatch, *, casts=9, willpower=5, foe_after=None, swallow=()):
                         cur={"mode": 1, "hp": 130.0, "mp": 80.0, "possessions": {"max_mp": 80.0}})
 
     def step(turn, kind):
-        assert kind == "practice_cast"
-        s.gaps.append(turn.frames)
+        assert s.pace == protocol.HURRY
         s.cur = dict(s.cur, hud_since=[])
+        if kind == "practice_cast_end":
+            assert not turn.shot  # the picture is of the cast, not of what is left after it
+            s.gaps[-1] += turn.frames
+            return s.cur
+        assert kind == "practice_cast" and turn.shot and turn.frames == chores.CAST_SHOWN
+        s.gaps.append(turn.frames)
         if swallow:
             swallow.pop()
         elif s.cur["mp"] >= 18.0:
@@ -221,12 +226,46 @@ def test_practice_casts_and_waits_until_the_skill_rises(monkeypatch):
     assert capped["outcome"] == "done" and capped["hours"] == chores.PRACTICE_HOURS
 
 
+def test_a_shield_spell_brings_all_of_willpower_in_one_action(monkeypatch):
+    # AI-392. shara_after_029 cast her heal 269 times for one gain at Restoration 74, with Alteration at 5.
+    s = _practice(monkeypatch, casts=0)
+    monkeypatch.setattr(leveling, "will_spell", lambda session: None if getattr(
+        session, "_will_spell_failed", False) else ("Protect", "Alteration"))
+    monkeypatch.setattr(leveling, "current", lambda session: {
+        "attribute_skill_counts": [{"Willpower": 5 + len(session.rises)}]})
+    chosen, plain, s.rises = [], s.step, []
+    monkeypatch.setattr(combat_magic, "select", lambda session, name: (chosen.append(name) or True, 3, 30))
+
+    def step(turn, kind):
+        before = s.done
+        plain(turn, kind)
+        if s.done > before and s.done % 3 == 0:
+            s.rises.append(s.done)
+            s.cur["hud_since"] = ["Your Alteration skill increased."]
+        return s.cur
+
+    s.step = step
+    out = chores.practice(s)
+    assert (out["outcome"], out["gains"], out["casts"], out["spell"], out["skill"]) == (
+        "gained", 5, 15, "Protect", "Alteration")
+    assert chosen == ["Protect"]
+    # It is not in the Magic menu: from then on the heal does it, as before.
+    monkeypatch.setattr(combat_magic, "select", lambda session, name: (False, 3, 30))
+    s = _practice(monkeypatch)
+    s.rises = []
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["skill"] == "Restoration" and s._will_spell_failed
+
+
 def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
     # 150 frames for each cast were more than it needs, and practice took 23 percent of the playing time.
     s = _practice(monkeypatch, casts=30)
     plain, since = s.step, [999]
 
     def step(turn, kind):
+        if kind == "practice_cast_end":
+            since[0] += turn.frames
+            return plain(turn, kind)
         if since[0] < 118 and s.done:  # still in the animation of the cast before: the press is lost
             s.gaps.append(turn.frames)
             since[0] += turn.frames
@@ -239,6 +278,47 @@ def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
     out = chores.practice(s)
     assert out["outcome"] == "gained" and out["casts"] == 30
     assert s.gaps[0] == chores.CAST_FRAMES and s.gaps[-1] == 120 and s.gaps.count(120) > 20
+
+
+def test_a_cast_that_costs_next_to_nothing_is_a_cast(monkeypatch):
+    # shara_after_028: five magicka a cast, and nearly all of it back before the next one.
+    s = _practice(monkeypatch, casts=60)
+
+    def step(turn, kind):
+        s.cur = dict(s.cur, hud_since=[])
+        if kind == "practice_cast_end":
+            s.gaps[-1] += turn.frames
+            s.cur.update(mp=min(80.0, s.cur["mp"] + (4.9 if s.done % 2 else 4.0)))
+        else:
+            s.gaps.append(turn.frames)
+            s.done += 1
+            s.cur.update(mp=s.cur["mp"] - 5.0)
+            if s.done == 60:
+                s.cur["hud_since"] = ["Your Restoration skill increased."]
+        return s.cur
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 60 and not out["hours"]
+    assert set(s.gaps) == {chores.CAST_FRAMES}
+
+
+def test_too_little_magicka_is_no_lost_press(monkeypatch):
+    s = _practice(monkeypatch, casts=12)
+    plain = s.step
+
+    def step(turn, kind):
+        poor = kind == "practice_cast" and s.cur["mp"] < 18.0
+        obs = plain(turn, kind)
+        if kind == "practice_cast_end":
+            s.cur.update(mp=s.cur["mp"] + 4.0)
+        elif poor:
+            s.cur["hud_since"] = ["You don't have enough Magicka"]
+        return obs
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 12 and set(s.gaps) == {chores.CAST_FRAMES}
 
 
 def test_practice_stops_when_the_level_has_no_room_or_a_foe_comes(monkeypatch):
@@ -387,6 +467,17 @@ def _dressed(monkeypatch, *, strength=5, endurance=15, hp=130.0, foes=1, heavy_o
     return chores.ready_armor(s, "00000A01")
 
 
+@pytest.mark.parametrize("left,gains,near", [
+    (46.5, [], False), (12.6, [], False), (3.6, [], True), (3.6, ["Heavy Armor"], False), (None, [], True)])
+def test_the_steel_stays_on_while_its_next_rank_is_far(monkeypatch, left, gains, near):
+    # shara_after_023 changed seven pieces and back for each foe, with ten hits to go
+    s = SimpleNamespace(saved_stats={}, _unsaved_gains=gains,
+                        training=SimpleNamespace(points_left=lambda saved, skill: left))
+    assert chores.armor_rank_near(s) is near
+    monkeypatch.setattr(chores, "armor_rank_near", lambda session: near)
+    assert bool(_dressed(monkeypatch).get("took_off")) is near
+
+
 def test_heavy_pieces_come_off_while_only_blunt_gains_are_wanted(monkeypatch):
     assert _dressed(monkeypatch) == {"put_on": ["Rough Leather Cuirass"], "took_off": ["Rusty Iron Greaves"]}
 
@@ -411,6 +502,22 @@ def test_a_chase_adds_up_every_run_and_fight(monkeypatch, runs, fights, outcome,
     out = chores.run_down(SimpleNamespace(), "FF000001", lambda: dict(
         outcome=next(blows), steps=7, frames=70))
     assert (out["outcome"], out["steps"], out["frames"], out["ran"]) == (outcome, steps, steps * 10, ran)
+
+
+def _shooters(*foes):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [
+        dict(ref=f"0xFF00000{n}", ft=35, pos=[0.0, 500.0 + 100 * n, 0.0], hostile=1, dead=0, strat=strat,
+             hp_base=hp) for n, (strat, hp) in enumerate(foes, 1)]}
+
+
+@pytest.mark.parametrize("foes,run", [
+    ([(2, 32.0)], True), ([(4, 47.0)], True),  # one bowman or caster
+    ([(2, 32.0), (2, 32.0)], True), ([(2, 32.0)] * 3, True),  # weak bowmen only
+    ([(4, 47.0), (4, 47.0)], False),  # two casters hurt
+    ([(2, 32.0), (1, 40.0)], False), ([(2, 32.0), (2, 176.0)], False), ([(2, 32.0)] * 4, False),
+    ([(1, 32.0)], False)])
+def test_weak_bowmen_are_run_down_even_a_few_at_a_time(foes, run):
+    assert chores.weak_shooter(_shooters(*foes), "FF000001") is run
 
 
 def _charge_at_door(*, warning=False, hud=(), state=3):
@@ -504,9 +611,11 @@ def test_gear_taken_off_for_training_goes_back_on_and_is_not_reported_as_broken(
     assert s._practice_fight is False
 
 
-@pytest.mark.parametrize("hp_base,used,refused", [(150.0, 8, True), (40.0, 8, False), (150.0, 7, False)])
-def test_two_majors_from_the_end_only_a_weak_foe_is_worth_seeking(hp_base, used, refused):
-    # Codex: against a strong one the heavy armor stays on, and one fight can use both of the last gains.
+@pytest.mark.parametrize("hp_base,used,hostile,refused", [
+    (150.0, 8, 0, True), (150.0, 8, 1, False), (40.0, 8, 1, False), (150.0, 7, 0, False)])
+def test_two_majors_from_the_end_no_far_foe_is_sought_out(hp_base, used, hostile, refused):
+    # Codex: against a strong one the heavy armor stays on, and one fight can use both of the last gains. One
+    # that is after her already is no choice (shara_after_024 m8).
     from vibqa.play import preparation
 
     names = ("Strength", "Willpower", "Endurance", "Speed", "Agility", "Intelligence", "Personality", "Luck")
@@ -514,8 +623,8 @@ def test_two_majors_from_the_end_only_a_weak_foe_is_worth_seeking(hp_base, used,
         "attributes": dict.fromkeys(names, 50), "skill_advance_count": used, "ready_to_level_up": False,
         "attribute_skill_counts": [{**dict.fromkeys(names, 10), "Strength": 8}]}, cur={
             "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0, "items": []},
-            "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[852.0, 0.0, 0.0], dead=0, hostile=1,
-                            hp_base=hp_base)]})
+            "nearby": [dict(ref="0x00000A01", base="0x1", ft=36, pos=[852.0, 0.0, 0.0], dead=0,
+                            hostile=hostile, hp_base=hp_base)]})
     out = preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"})
     assert bool(out) is refused
 
@@ -580,6 +689,20 @@ def test_a_foe_that_came_through_the_door_first_is_not_alone():
     assert not chores.practice_fight(s, "00000A01", strict=True)
     s.cur["world_frame"] = 1000 + preparation.FOLLOW_FRAMES
     assert chores.practice_fight(s, "00000A01", strict=True)
+
+
+@pytest.mark.parametrize("other,alone", [
+    (dict(x=900.0, ft=35, weapon_drawn=1), False), (dict(x=2200.0, weapon_drawn=1), False),
+    (dict(x=900.0, ft=35), True), (dict(x=4500.0, weapon_drawn=1), True),
+    (dict(x=900.0, weapon_drawn=1, dead=1), True)])
+def test_no_practice_in_the_middle_of_a_battle(other, alone):
+    # shara_after_023 m19, m23 and m25: Savlian's men fought the Daedra, and only one of those was after her
+    other = dict(other)
+    s = SimpleNamespace(goal={"success": {"ready": True}}, cur={
+        "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0}, "world_frame": 1000,
+        "nearby": [_foe("0x00000A01", 500.0, weapon_drawn=1),
+                   {**_foe("0x00000A02", other.pop("x")), "hostile": 0, **other}]})
+    assert chores.practice_fight(s, "00000A01") is alone
 
 
 @pytest.mark.parametrize("hp_base,blade,expected", [

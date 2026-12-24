@@ -98,20 +98,28 @@ def packing(session: Any) -> bool:
 
 
 def to_pack(session: Any) -> dict[str, tuple[str, int]]:
-    """Name to (ID, count) of the alchemy tools and enough ingredients to leave in storage."""
+    """Name to (ID, count) of what stays in storage while she is at Kvatch: the alchemy tools and ingredients,
+    and when that is not enough the gear for training. Two clubs, a mace, two daggers and a light outfit were
+    45 of the 80 weight onward_try had to lose."""
     source = session.cur.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     if not packing(session) or source.get("items_complete") is not True or None in (load, cap):
         return {}
-    rows = []
+    rows, gear = [], getattr(session, "apparel", None)
     for item in source.get("items") or ():
         kind, count = P.FORM_TYPES.get(item.get("ft")), item.get("count")
         fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         if kind in ("APPA", "INGR") and fid not in bound(session) and type(count) is int and count > 0 and (
                 name := session.name_of(None, fid)):
-            rows.append((count * (TOOL_WEIGHT if kind == "APPA" else LEAF_WEIGHT), name, fid, count))
+            rows.append((True, count * (TOOL_WEIGHT if kind == "APPA" else LEAF_WEIGHT), name, fid, count))
+        elif gear and not item.get("equipped") and fid not in bound(session) and type(count) is int and (
+                piece := gear.weapons.get(fid) or gear.by_id.get(fid)):
+            rows.append((False, count * piece.weight, session.name_of(None, fid) or piece.name, fid, count))
+    # What is worn may share its name with a spare one, and the list shows names.
+    worn = {session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id")))) for i in source.get("items") or ()
+            if i.get("equipped")}
     out, short = {}, PACK_ROOM - (cap - load)
-    for weight, name, fid, count in sorted(rows, reverse=True):
+    for _, weight, name, fid, count in sorted((r for r in rows if r[2] not in worn), reverse=True):
         if short <= 0:
             break
         out[name] = fid, count
@@ -463,7 +471,8 @@ MIND_PRICE, POTIONS_A_GAIN, MIND_MOST = 3, 7, 40
 
 
 def mind_food(session: Any) -> tuple[set[str], int]:
-    """(cheap foods that brew with each other, how many) while the level waits for Intelligence.
+    """(cheap foods that brew with each other or with what she has, how many) while the level waits for
+    Intelligence.
 
     Restore Fatigue potions sell for more than an apple and a loaf cost. Without them the last major gains,
     and Blade with them, wait for wild plants (nat_01_zzn)."""
@@ -476,7 +485,8 @@ def mind_food(session: Any) -> tuple[set[str], int]:
              if any(e.get("effect") == "Restore Fatigue" for e in effects[:1])}
     counts = belongings._ingredient_counts(session.cur.get("possessions") or {})
     held = sum(n for f, n in counts.items() if f in magic.ingredients and magic.ingredients[f][0] in foods)
-    return foods, max(0, min(MIND_MOST, 2 * POTIONS_A_GAIN * missing) - held)
+    return foods | set(preparation.mates(session)), max(
+        0, min(MIND_MOST, 2 * POTIONS_A_GAIN * missing) - held)
 
 
 def business(session: Any, merchant: str) -> tuple[bool, bool, int]:
