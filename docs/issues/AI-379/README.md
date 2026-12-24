@@ -40,9 +40,20 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `003` | Amulet | Delivered, 28 decisions, 6 min | Weynon Priory by the map, talked to Jauffre, put the part behind her |
 | `004`, `005` | Getting ready | Stopped to load fixes, 6 decisions | |
 | `006` | Getting ready | Stopped to load fixes, 162 decisions, 49 min | Jauffre's gift, both guilds, free tools and hammers, the guild's steel armor in Leyawiin, spare gear sold twice, first bandit cave. No death. She chose every step herself |
+| `007` | Getting ready | Stopped to load fixes, 29 decisions | Went on with the code for unlocked chests and long rides |
+| `008` | Getting ready | The game crashed, 35 decisions | [G-198](../G-198/README.md), a fault of the game. The career took the last save and went on by itself |
+| `009` | Getting ready | Playing | Fort Blueblood, Telepe, Onyx Caverns. [AI-382](../AI-382/README.md) comes from here |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence, 210 decisions, no death.
+
+A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
+
+| Session | Part | End | What happened |
+|---|---|---|---|
+| `001` | Finding the heir | Stopped, 82 decisions | I had named the wrong part: she still carried the Amulet. The save now decides |
+| `002` | Amulet | Delivered, 17 decisions | The career went on to the heir by itself |
+| `003` | Finding the heir | Stopped, 1 decision | A conversation opened on the last frame of a step, and she turned on the spot for two minutes. Fixed |
 
 ## Inefficiencies seen
 
@@ -69,3 +80,7 @@ contract done and paid, level 2 with the full +5 in Endurance, Willpower and Int
 | `loot` in the Leyawiin guild house stopped after four chests behind one locked door, a step each, next to the free steel armor. Once she had picked the lock it said "nothing more here": 6 decisions to take the pieces by name | A search ends after 600 frames of walking for nothing, not after four places. What a locked door hid counts again once the door stands open. A room is done only when nothing is left in it (`loot.py`) |
 | Over the weight limit after taking a named piece: inventory, three scrolls, drop, close, 6 decisions | Open. The room search puts new pieces on and keeps the weight, so it should come up less |
 | From Chorrol to the guild house in Leyawiin on foot, three minutes of road and only a fifth of the way there. The same from Cheydinhal to a cave near Leyawiin she had been in. `travel` took the map for shops and services only | For any place, `travel` takes the map to the visited stop nearest to it, when that spares at least 12,000 units (half a minute of walking). It also does so inside a walled city |
+| Two minutes of turning on the spot: a conversation had opened on the last frame of a step, and the walk only looked at why the step had ended | Every walk now looks at whether a menu or a conversation is open (`skills.interrupted`) |
+| A career started from a save in which the Amulet was not delivered went looking for the heir, 82 decisions | The next part is the first one that the journal in the save does not prove done (`career.upcoming`) |
+| Eight decisions at a gate with its lever on the other side; bandits who had not noticed her were not in her list | [AI-382](../AI-382/README.md) |
+| Putting things in storage: one item for every two decisions, the inventory and then the deposit | Open |
