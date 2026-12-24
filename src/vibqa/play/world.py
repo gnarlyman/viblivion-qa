@@ -1115,6 +1115,20 @@ class World:
         person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
         return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
 
+    def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
+              position: list[float]) -> list[dict[str, Any]]:
+        """Points given as (kind, name, ref, cell, position), in rows like those of `search`."""
+        source, records = parse_hex_id(cell_id), []
+        for kind, name, ref, cell, pos in places:
+            info = self._cells.get(cell)
+            world = cell if cell in self._worlds else info.world if info else None
+            if world is not None:  # what is always loaded lies in one cell for the whole land
+                cell = self._grid_cell(world, tuple(math.floor(v / _CELL_SIZE) for v in pos[:2])) or cell
+            if cell in self._cells:
+                records.append(_Record(parse_hex_id(ref) or 0, cell, kind, name, pos))
+        origin = self._space(source) if source is not None and source in self._cells else None
+        return self._rank_matches(records, source, origin, position, len(records))
+
     def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
                    seen: dict[int, dict[str, Any]]) -> list[_Record]:
         """The same matches, with people where the save has them and without those it has taken out."""

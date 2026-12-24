@@ -1,0 +1,122 @@
+"""AI-390: the height of the land, and a way over it where the path network has none."""
+
+import math
+import struct
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from vibqa.play import ground as G
+
+N = G.SIDE
+
+
+def _land(height, cells=((0, 0), (1, 0), (0, 1), (1, 1))):
+    """`height(x, y)` in units of the game, for cells of Tamriel."""
+    rows = [[[round(height((cx * (N - 1) + i) * G.STEP, (cy * (N - 1) + j) * G.STEP) / G.HEIGHT)
+              for i in range(N)] for j in range(N)] for cx, cy in cells]
+    return G.Ground(np.array([(G.WORLD, *c) for c in cells]), np.array(rows, np.int16))
+
+
+def _cliff(x, y):
+    """A terrace 1,000 high to the west of x = 2,000, with a ramp down in the north."""
+    ramp = 1000.0 * min(1.0, max(0.0, (5000 - x) / 3000))
+    return 1000.0 if x < 2000 else max(0.0, min(ramp, 0.8 * (y - 4000)))
+
+
+FLAT = _land(lambda x, y: 0.0)
+TOP, FOOT = [1500.0, 1000.0, 1000.0], [2600.0, 1000.0, 0.0]
+
+
+def test_the_heights_of_a_record():
+    steps = np.zeros((N, N), np.int8)
+    steps[0, 0], steps[1, 0], steps[0, 1], steps[1, 2] = 5, 3, 2, -4
+    raw = struct.pack("<f", 100.0) + steps.tobytes() + b"\0\0\0"
+    land = G._heights(b"VHGT" + struct.pack("<H", len(raw)) + raw)
+    assert [int(v) for v in land[0, :3]] == [105, 107, 107]  # each from its neighbor to the west
+    assert [int(v) for v in land[1, :3]] == [108, 108, 104]  # and the first of a row from the row before
+    assert G._heights(b"DATA\x00\x00") is None
+
+
+def test_the_height_between_two_corners():
+    slope = _land(lambda x, y: x / 2)
+    assert slope.height(G.WORLD, 1000.0, 300.0) == pytest.approx(500.0, abs=4)
+    assert slope.slope(G.WORLD, 10, 10) == pytest.approx(0.5)
+    assert slope.height(G.WORLD, 20000.0, 300.0) is None and slope.height(1, 1000.0, 300.0) is None
+
+
+def test_a_cliff_is_walked_round():
+    land = _land(_cliff)
+    assert not land.clear(G.WORLD, TOP, FOOT) and land.clear(G.WORLD, TOP, [500.0, 3000.0, 1000.0])
+    first, way = land.way(G.WORLD, [(TOP, 0.0)], FOOT)
+    assert first == 0 and way[-1] == FOOT and max(p[1] for p in way) > 4000
+    for a, b in zip([TOP, *way], way, strict=False):
+        assert land.clear(G.WORLD, a, b)
+
+
+def test_no_way_where_the_land_lets_nobody_through():
+    pillar = _land(lambda x, y: 3000.0 if math.hypot(x - 3000, y - 3000) < 500 else 0.0)
+    assert pillar.way(G.WORLD, [([1000.0, 1000.0, 0.0], 0.0)], [3000.0, 3000.0, 3000.0]) is None
+
+
+def test_the_nearer_of_two_starts_and_round_the_place_where_it_got_stuck():
+    starts = [([500.0, 500.0, 0.0], 0.0), ([3000.0, 500.0, 0.0], 100.0)]
+    goal = [3500.0, 3000.0, 0.0]
+    assert FLAT.way(G.WORLD, starts, goal)[0] == 1
+    straight, stuck = [500.0, 500.0, 0.0], [2000.0, 500.0, 0.0]
+    _, way = FLAT.way(G.WORLD, [(straight, 0.0)], [3500.0, 500.0, 0.0], [stuck])
+    assert way[-1] == [3500.0, 500.0, 0.0]
+
+
+def _session(land, *, inside=False):
+    obs = {"pos": list(TOP), "cell_id": "0x00000099", "cflags": int(inside)}
+    return SimpleNamespace(ground=land, world=SimpleNamespace(worldspace=lambda cell: "0000003C")), obs
+
+
+def test_points_are_added_only_where_the_line_leads_over_a_cliff():
+    session, obs = _session(_land(_cliff))
+    added = G.round_cliffs(session, obs, [], FOOT)
+    assert added and max(p[1] for p in added) > 4000 and added[-1] != FOOT
+    # The network ends on the terrace, and the goal lies below it.
+    node = [1600.0, 2500.0, 1000.0]
+    way = G.round_cliffs(session, obs, [node], FOOT)
+    assert way[0] == node and len(way) > 1
+    level = [500.0, 3000.0, 1000.0]
+    assert G.round_cliffs(session, obs, [], level) == []
+    assert G.round_cliffs(session, obs, [node], level) == [node]
+
+
+def test_the_network_keeps_its_word_about_bridges_rooms_and_cities():
+    session, obs = _session(_land(_cliff))
+    obs["pos"] = [1500.0, 1000.0, 1400.0]  # on a wall
+    assert G.round_cliffs(session, obs, [], FOOT) == []
+    session, obs = _session(_land(_cliff), inside=True)
+    assert G.round_cliffs(session, obs, [], FOOT) == []
+    session, obs = _session(_land(_cliff))
+    session.world.worldspace = lambda cell: "0001C31A"
+    assert G.round_cliffs(session, obs, [], FOOT) == []
+    assert G.round_cliffs(SimpleNamespace(), obs, [], FOOT) == []
+
+
+def test_the_cache_is_read_back(tmp_path):
+    def rec(tag, form, *subs):
+        body = b"".join(t + struct.pack("<H", len(d)) + d for t, d in subs)
+        return tag + struct.pack("<IIII", len(body), 0, form, 0) + body
+
+    def group(label, kind, *rows):
+        body = b"".join(rows)
+        return b"GRUP" + struct.pack("<I4sII", 20 + len(body), label, kind, 0) + body
+
+    land = struct.pack("<f", 50.0) + bytes(N * N) + b"\0\0\0"
+    cell = struct.pack("<I", 0x99)
+    esm = tmp_path / "a.esm"
+    esm.write_bytes(rec(b"TES4", 0) + group(b"WRLD", 0, rec(b"WRLD", G.WORLD), group(
+        struct.pack("<I", G.WORLD), 1, group(b"\0\0\0\0", 4, group(
+            b"\0\0\0\0", 5, rec(b"CELL", 0x99, (b"XCLC", struct.pack("<ii", -2, 3))),
+            group(cell, 6, group(cell, 9, rec(b"LAND", 0x9A, (b"VHGT", land)))))))))
+    for _ in range(2):
+        loaded = G.load(esm, tmp_path / "cache")
+        assert list(loaded.cells) == [(G.WORLD, -2, 3)]
+        assert loaded.height(G.WORLD, -8000.0, 12500.0) == 400.0
+    assert len(list((tmp_path / "cache").iterdir())) == 2

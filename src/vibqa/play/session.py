@@ -57,6 +57,7 @@ from vibqa.play import (
     foes,
     free_gear,
     gather,
+    ground,
     hazards,
     hotkeys,
     journal,
@@ -72,6 +73,7 @@ from vibqa.play import (
     passage,
     preparation,
     quest_log,
+    quest_spots,
     reach,
     readiness,
     seats,
@@ -1165,6 +1167,8 @@ class PlaySession:
                         wear["check"] = "Scroll down past Books and Keys to look for Repair Hammer in Misc."
                 visible["maintenance"] = wear
             visible.update(self._onward_told)
+            if visible["mode"] == "game" and (spot := quest_spots.told(self, obs)):
+                visible["quest_spot"] = spot
             if self.progress.alert:
                 visible["stalled"] = self.progress.alert
             elif circling := self.gains.told():
@@ -1439,6 +1443,8 @@ class PlaySession:
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
                         self.quest_catalog = quest_log.catalog(esm)
+                        self.quest_spots = quest_spots.load(esm)
+                        self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache")
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
@@ -4712,6 +4718,8 @@ class PlaySession:
                     # The one she asks about is the one she works on.
                     if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
                         self.quest_updates.newest = result["quests"][0]["title"]
+                        if spot := quest_spots.how(self, result["quests"][0]["title"]):
+                            result["quests"][0]["next"] = spot
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
                         and not str(action.get("query", "")).casefold().startswith("history ")

@@ -423,6 +423,8 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
                 if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold() and not (
                     hit.get("type") == "PLACE" and (hit.get("dist") or 0.0) <= MARKER_NEAR
                     and not hit.get("getting_there"))]
+        # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
+        fits = [i for i in fits if not hits[i].get("no_route")] or fits
         # "Jauffre" is the person, not Jauffre's Chest.
         fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
             i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]

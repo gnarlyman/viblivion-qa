@@ -13,7 +13,18 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import attackers, bodies, danger, engagement, esm_names, floorroute, hazards, passage, trip
+from vibqa.play import (
+    attackers,
+    bodies,
+    danger,
+    engagement,
+    esm_names,
+    floorroute,
+    ground,
+    hazards,
+    passage,
+    trip,
+)
 from vibqa.play import protocol as P
 
 STEP_FRAMES = 10
@@ -1252,6 +1263,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 _dist_xy(w, goal) > distance + 2 * PICK_DIST for w in wps
             ):
                 wps = []
+        wps = ground.round_cliffs(session, o, wps, goal, avoid)
         if wps and replans == 1 and steps == 0 and initial.get("type") not in ("NPC_", "CREA"):
             initial_length = route_length(o["pos"], wps, planned_for)
         return True
@@ -2303,7 +2315,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             return
         land = bool(grid.near(goal[0], goal[1], LAND_GOAL_NODE)) if hasattr(grid, "near") else False
         kw = {"off_factor": OFF_GRID_LAND} if land else {}
-        wps = _route(grid, o["pos"], goal, avoid, **kw)
+        wps = ground.round_cliffs(session, o, _route(grid, o["pos"], goal, avoid, **kw), goal, avoid)
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung, "replans": replans}
@@ -2687,6 +2699,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
                     or _descent(session, grid, list(p), goal, avoid)
                     or _route(grid, list(p), goal, avoid, **({"off_factor": OFF_GRID_LAND} if land else {}))
                 )
+                wps = ground.round_cliffs(session, obs, wps, goal, avoid)
                 replans += 1
                 if wps and replans == 1:
                     initial_length = route_length(p, wps, goal)
