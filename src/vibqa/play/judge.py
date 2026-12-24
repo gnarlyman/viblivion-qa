@@ -744,7 +744,7 @@ def judge_ready(
     nodes: list[dict] | None = None,
 ) -> dict:
     """AI-364: ready for Kvatch, as measured at a completed checkpoint. The save is the character's proof."""
-    if goal["success"] != {"ready": True}:
+    if {**goal["success"], "endless": True} != {"ready": True, "endless": True}:
         raise ValueError("ready must be a standalone goal")
     saves = {
         t["turn"] for t in turns
@@ -757,7 +757,9 @@ def judge_ready(
         for n in nodes or []
         if n.get("node_id") and not n.get("error") and n.get("turn") in saves and n.get("readiness")
     ]
-    complete = next((s["turn"] for s in scores if s["ready"]), None)
+    # In a life of her own the measures only advise. shara_after_021 was ready, and over in five decisions.
+    endless = goal["success"].get("endless") is True
+    complete = None if endless else next((s["turn"] for s in scores if s["ready"]), None)
     humans = [t["turn"] for t in turns if t.get("actor") == "human"]
     reasons = []
     if humans:
@@ -765,9 +767,9 @@ def judge_ready(
     if forced_stop:
         reasons.append("forced stop")
     if complete is None:
-        reasons.append("not ready at any new save")
+        reasons.append("this goal has no end" if endless else "not ready at any new save")
     return {
-        "verdict": "failed" if reasons else "passed", "reasons": reasons,
+        "verdict": "unverified" if endless else "failed" if reasons else "passed", "reasons": reasons,
         "checks": dict(initial_level=initial_level, complete_turn=complete, saved_scores=scores,
                        human_turns=humans, forced_stop=forced_stop),
     }

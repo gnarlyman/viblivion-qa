@@ -48,7 +48,9 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `012` | Getting ready | Stopped to load fixes, 132 decisions, 34 min | Broken Promises Cave and Crumbling Mine again. One level, 15 skill gains, 8 kills, +258 gold, no death |
 | `013` | Getting ready | Stopped to load fixes, 29 decisions, 24 min | Two bandits in Crumbling Mine. Practice there was blocked by one she could not see, so she went to Chorrol for it. Nine skill gains |
 | `014` | Getting ready | Stopped to load fixes, 238 decisions | Broken Promises Cave and Fort Wooden Hand in part, "Fingers of the Mountain" begun, a paid repair and ten hammers. 18 skill gains |
-| `015` | Getting ready | Playing | Fort Strand: beat the marauder chief Bjalfi, and took Steel Gauntlets and the mace Rockshatter from him |
+| `015` | Getting ready | Stopped to load fixes, 109 decisions, 26 min | Fort Strand: beat the marauder chief Bjalfi, and took Steel Gauntlets and the mace Rockshatter from him. 13 kills, 11 skill gains |
+| `016` | Getting ready | Stopped to load fixes, 88 decisions, 29 min | Level 4. 8 skill gains, 3 kills, no death |
+| `017` | Getting ready | Playing | Herbs near Kvatch by one request, the refugees' stories, the shield shop in the Imperial City, and healing practice |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
@@ -57,7 +59,9 @@ went on by itself, and she left the well alone. In 245 decisions since then she 
 Chorrol, bought a steel shield, sold her brews and spare armor in the Imperial City, and did not die. Session `009` brought a
 level and 19 skill gains in 63 decisions. In `010` she sold what she did not need, brewed 15 potions, took on the recommendation of
 the Mages Guild in Anvil, and got stuck at Quill-Weave's confession in "A Rat Problem", some 60 decisions. In `011`, with that
-fixed, she finished the contract and took the next one, "The Unfortunate Shopkeeper".
+fixed, she finished the contract and took the next one, "The Unfortunate Shopkeeper", and finished that too. In `013` she
+gathered and brewed 23 healing potions, 20 of them in three requests, won the last Endurance gain in a fight at Fort Strand,
+earned the level with an Illusion spell, found a free bed at the Kvatch camp, and took +5 in Endurance, Willpower and Intelligence.
 
 A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
 
@@ -77,7 +81,11 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `012` | Own life | Stopped to load fixes, 225 decisions, 37 min | Sat down beside Baurus, killed the agent who followed him, and brought the first book to Tar-Meena at the Arcane University. She gave her the second. Phintias sent her on to Gwinas, she waited an hour for him, let him buy his book, and talked him into giving her the third. In the ambush in the sewers the harness refused her attack on Raven Camoran, and Baurus died. She has the fourth book |
 | `013` | Own life | Stopped to load fixes, 135 decisions, 30 min | Read the riddle of the four books by herself and stood at the tomb in Green Emperor Way at noon: "Dagon Shrine" began. She put it in the log, talked Countess Valga round, and began "Canvas the Castle" |
 | `014` | Own life | Stopped to load fixes, 401 decisions | Questioned the people of Castle Chorrol, joined the Fighters Guild, finished "A Rat Problem" and was promoted. Killed the three burglars of "The Unfortunate Shopkeeper" |
-| `015` | Own life | Playing | Paid for the burglars. "Canvas the Castle" worked out by herself: Orok's account, the carpet, the hidden painting, the lectern, and Chanel's confession. No earlier character had solved it alone |
+| `015` | Own life | Stopped to load fixes | Paid for the burglars. "Canvas the Castle" worked out by herself: Orok's account, the carpet, the hidden painting, the lectern, and Chanel's confession. No earlier character had solved it alone |
+| `016`, `017` | Own life | Stopped to load fixes, 119 decisions, 28 min | "The Siren's Deception" begun in Anvil. Asked around until Maelona's answer moved it on. +580 gold |
+| `018` | Own life | Stopped to load fixes, 169 decisions, 22 min | Finished "The Siren's Deception" alone: Gweden Farm, the trapdoor, five kills, the reward. Then 60 decisions on her carry weight: see the end of the next table |
+| `019`, `020` | Own life | No start | My mistake in the world index. Fixed |
+| `021` | Own life | "Goal met" after 5 decisions | With 50 spare weight enough she was ready for a hard fight, and that ended the part. A life of her own has no end now (`judge.judge_ready`). She had chosen "The Battle for Castle Kvatch" by herself |
 
 ## Inefficiencies seen
 

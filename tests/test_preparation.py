@@ -258,6 +258,16 @@ def test_the_goal_is_judged_on_a_new_save():
     assert verdict(True, turn=6)["checks"]["complete_turn"] is None  # no save was made there
 
 
+def test_a_life_of_her_own_does_not_end_when_she_is_ready():
+    # shara_after_021 was stopped after five decisions: ready for a hard fight, and so done.
+    goal = judge.load_goal("own_life")
+    assert preparation.active(goal) and judge.judge_for("own_life", goal) is judge.judge_ready
+    save = dict(turn=5, actor="harness", phase="checkpoint", action={"type": "press", "key": "quicksave"})
+    node = {"node_id": "n5", "turn": 5, "readiness": {"score": 100, "ready": True}}
+    out = judge.judge_ready([save], goal, forced_stop=False, nodes=[node])
+    assert out["checks"]["complete_turn"] is None and out["verdict"] == "unverified"
+
+
 def test_the_closest_batch_is_named_with_what_it_still_needs(monkeypatch):
     def fx(name):
         return [dict(code=name[:4], effect=name, hostile=False, detrimental=False)]
