@@ -583,6 +583,7 @@ export const JOB_KIND_LABELS = {
   compare_runs: "Re-diff",
   viblivion_build: "Build",
   fetch_release: "Fetch release",
+  mod_fetch: "Mod download",
   doctor: "Doctor",
 };
 

@@ -19,7 +19,7 @@
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
-| **Open Harness / QA / Oracle Issues (`H-*`)** | **71** | Includes partial fixes and opt-in mitigations. |
+| **Open Harness / QA / Oracle Issues (`H-*`)** | **73** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **40** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
 | **~~Resolved Harness / QA / Oracle Items~~** | **137** | Includes H-116, H-187, H-450, H-501 and H-506. |
@@ -392,7 +392,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (71)
+## Open Harness / QA / Oracle Issues (73)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -406,6 +406,8 @@
 | ~~**[H-508](issues/H-508/README.md)**~~ | Harness / QA Runner / Crash dumps | **Fixed** in `518fc93`, `f46a5a9`. | A teardown crash wrote a second dump, `Oblivion64.exe(1).<pid>.dmp`, which AI play left in the dumps folder (15 such files). Lookup now matches numbered names too. | `tests/test_crash_dumps.py`, `tests/test_play_crash_dump.py` |
 | **[H-507](issues/H-507/README.md)** | QA Runner or Game candidate / Weather sync | **Open** · attribution pending. | Weather diverges after a console load on both the G-146 base and fix. Check whether weather pins are reapplied. | [`s_g146_imus_quit`](../scenarios/scripts/s_g146_imus_quit.txt) f03271 · R#12102 vs V#12106/12109 · [evidence](issues/G-146/evidence/EVIDENCE.md) |
 | **[H-513](issues/H-513/README.md)** | Harness / QA Comparator (`ess_diff.py`) | **OPEN.** | Builds with upstream [#144](https://github.com/new-coke/viblivion/pull/144) skip empty head-target entries on purpose. The save gate fails on them (88.24% vs 99.82%). | `R#13966`, `V#13976`, `V#13986` |
+| **[H-514](issues/H-514/README.md)** | Harness / Retail Oracle (golden freshness, mod overlays) | **Fixed** in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53), open. | Goldens recorded a mod's folder path, not its files. Replacing the mod in place reused the old golden. Affected 3 scenarios. | [Nexus mods design](specs/nexus_mods_spec.md) |
+| **[H-515](issues/H-515/README.md)** | Harness / QA Runner & Scripts (`sandbox.py`, plugins) | **Fixed** in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53), open. | The game orders plugins by file date, so the order of a scenario's `plugins` list was ignored. Open lead: a creature may push the player further than in Retail (0.6 vs 2 to 89 units). | `s_alivewaters_underwater_fish` · [Nexus mods design](specs/nexus_mods_spec.md) |
 | **[H-21](issues/H-21/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | `--weather-sync` Collisions, Post-Shift Frame Hook Miss & Unpaused State-Track Skew | `weather_sync.py`, `viblivion_runner.py` |
 | **[H-22](issues/H-22/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Same-Frame Shot vs Console (`0x29`) Phase Offset (`--shim`) | `s_wave2_magic_vampire_shrine.txt` |
 | **[H-23](issues/H-23/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Cross-EXE Sync Dependency (`s_wave3_persuasion_alchemy_crafting`, Load-Paused Barrier Clock & Segment Alignment Plan) | `viblivion_runner.py`, `state_diff.py` |

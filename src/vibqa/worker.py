@@ -14,6 +14,8 @@ from vibqa.compare.orchestrator import compare_runs
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.doctor import run_doctor
+from vibqa.mods.pins import load_pins
+from vibqa.mods.store import ModsInvalid, prepare
 from vibqa.runners.retail_oracle import (
     retail_inputs_current,
     run_retail_capture,
@@ -335,8 +337,42 @@ def execute_job(
     elif kind == "fetch_release":
         _set_phase("Fetching release")
         fetch_viblivion_release(cfg, db, tag=str(payload.get("tag", "latest") or "latest"))
+    elif kind == "mod_fetch":
+        _fetch_mod(cfg, str(payload["mod"]), _set_phase, cancel_check)
     else:
         raise ValueError(f"Unsupported job kind: {kind}")
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _fetch_mod(
+    cfg: AppConfig, name: str, set_phase: Callable[[str], None], cancelled: Callable[[], bool]
+) -> None:
+    pin = load_pins(cfg.scenarios_dir).get(name)
+    if pin is None:
+        raise ModsInvalid(f"{name} is not in scenarios/mods.json")
+    last, shown = 0.0, ""
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last, shown
+        now = time.monotonic()
+        if done < total and now - last < 1.0:
+            return
+        last = now
+        if cancelled():
+            raise _Cancelled
+        text = "Unpacking" if done >= total else f"Downloading {done * 100 // total}%"
+        if text != shown:
+            shown = text
+            set_phase(text)
+
+    set_phase("Preparing")
+    try:
+        prepare(cfg, pin, progress)
+    except _Cancelled:
+        pass
 
 
 def run_worker_loop(

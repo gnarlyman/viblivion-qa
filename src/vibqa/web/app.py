@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from vibqa import __version__
 from vibqa.compare.gpu_profiles import VALID_GPU_PROFILES
 from vibqa.compare.orchestrator import (
+    ModMismatchError,
     WeatherSyncMismatchError,
     classify_build_pair_scenario,
     compute_compare_cache_key,
@@ -38,6 +39,7 @@ from vibqa.compare.orchestrator import (
     read_cached_compare_report,
     refresh_report_classifications,
     run_shim_dll_key,
+    validate_mod_match,
     validate_weather_sync_match,
 )
 from vibqa.config import AppConfig
@@ -61,6 +63,7 @@ from vibqa.web.ai import register_ai_routes
 from vibqa.web.ai_start import register_start_routes
 from vibqa.web.ai_video import register_video_routes
 from vibqa.web.comparison_history import ComparisonHistory
+from vibqa.web.mods import register_mods_routes
 from vibqa.web.motion import register_motion_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -359,6 +362,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
     register_start_routes(app, cfg, db)
     register_video_routes(app, cfg.artifacts_root)
+    register_mods_routes(app, cfg, db)
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -607,6 +611,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     headless=bool(rb_sum.get("headless", False)),
                     preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
                     drain_workers=bool(rb_sum.get("drain_workers", False)),
+                    mods=dict(rb_sum.get("mod_inputs") or {}),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(
@@ -855,7 +860,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
             validate_weather_sync_match(
                 base, cand, allow_mismatch=allow_weather_sync_mismatch
             )
-        except WeatherSyncMismatchError as exc:
+            validate_mod_match(base, cand)
+        except (ModMismatchError, WeatherSyncMismatchError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/compare")

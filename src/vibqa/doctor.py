@@ -136,6 +136,25 @@ def _loose_data_problems(data: Path) -> list[str]:
     return problems
 
 
+def _mods_state(cfg: AppConfig) -> tuple[str, str]:
+    """(problem, summary) of the mods in scenarios/mods.json. Reads only, without checking every file."""
+    from vibqa.mods import store
+    from vibqa.mods.pins import PinError, load_pins
+    from vibqa.mods.unpack import find_7zip
+
+    try:
+        pins, root = load_pins(cfg.scenarios_dir), store.store_root(cfg)
+        if not pins:
+            return "", "No mods pinned"
+        store.check_store_root(cfg, root)
+        absent = [name for name, pin in pins.items() if store.find_package(root, pin) is None]
+    except (PinError, store.ModsInvalid, OSError) as exc:
+        return str(exc), ""
+    if absent and find_7zip() is None:
+        return f"7-Zip is needed to unpack: {', '.join(absent)}", ""
+    return (f"Not unpacked: {', '.join(absent)}" if absent else ""), f"{len(pins)} ready in {root}"
+
+
 def run_doctor(cfg: AppConfig) -> dict[str, Any]:
     """Run all non-destructive environment, dependency, and toolchain preflight checks."""
     checks: list[dict[str, Any]] = []
@@ -300,6 +319,16 @@ def run_doctor(cfg: AppConfig) -> dict[str, Any]:
         required=False,
         detail={"path": str(cfg.shim_dll), "exists": shim_ok},
         fix_hint="Run `uv run vibqa build-shim` (or `uv run vibqa init`) to build the Tier-2 SDL2 shim.",
+    )
+
+    # 6b. Pinned mods that scenarios use
+    mods_problem, mods_summary = _mods_state(cfg)
+    add(
+        "scenario_mods",
+        "warn" if mods_problem else "ok",
+        mods_problem or mods_summary,
+        required=False,
+        fix_hint="Open Settings, Mods for scenarios. Scenarios without their mods fail, all others run.",
     )
 
     # 7. Vulkan runtime

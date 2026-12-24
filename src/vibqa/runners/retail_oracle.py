@@ -17,6 +17,9 @@ from vibqa.compare.state_diff import parse_retail_input_log, parse_retail_state_
 from vibqa.config import AppConfig
 from vibqa.console_errors import console_error_fields
 from vibqa.db import Database
+from vibqa.mods.inputs import mod_inputs
+from vibqa.mods.pins import PinError
+from vibqa.mods.store import ModsInvalid, scenario_packages, scenario_pins
 from vibqa.perf import LiveFps
 from vibqa.probe_effects import archive_snapshot
 from vibqa.probes import evaluate, load_probe, read_probe
@@ -24,6 +27,9 @@ from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.runners.console_autoclose import (
     console_autoclose_rule_for_script,
     strip_redundant_autoclose_keys,
+)
+from vibqa.sandbox import (
+    cached_sha16 as _file_sha16,
 )
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
@@ -76,23 +82,6 @@ LEGACY_TRUSTED_STANDINS: tuple[dict[str, str], ...] = (
         "dsound.dll": "cd03a2e5523b4eab",
     },
 )
-
-
-_SHA_CACHE: dict[tuple[str, int, int], str] = {}
-
-
-def _file_sha16(path: Path) -> str:
-    """First 16 hex chars of a file's SHA-256, cached by path, size and mtime (the WebUI asks per request)."""
-    try:
-        st = path.stat()
-    except OSError:
-        return ""
-    key = (str(path), st.st_size, st.st_mtime_ns)
-    if key not in _SHA_CACHE:
-        if len(_SHA_CACHE) > 4096:
-            _SHA_CACHE.clear()
-        _SHA_CACHE[key] = file_sha256(path)[:16]
-    return _SHA_CACHE[key]
 
 
 def capture_inputs_fingerprint(
@@ -151,15 +140,23 @@ def capture_inputs_fingerprint(
     # D3D9 does; the opt-out changes Retail's float results with the same DLLs, so it is recorded.
     if retail_fpu_preserve():
         out["fpu_preserve"] = True
+    # H-514: the mod files themselves. Recorded only for scenarios that have some.
+    mods = mod_inputs(cfg, scenario_name)
+    if mods:
+        out["mod_inputs"] = mods
     obse_plugins = normalize_scenario_obse_plugins(
         resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
     )
     if obse_plugins:
+        from_mods = _obse_from_mods(cfg, scenario_name)
         obse_hashes: dict[str, str] = {
             "obse_1_2_416.dll": _file_sha16(cfg.retail_obse_dir / "obse_1_2_416.dll"),
             "retail_obse_launch.exe": _file_sha16(cfg.retail_obse_launcher),
         }
         for plugin_name in obse_plugins:
+            if plugin_name.lower() in from_mods:
+                obse_hashes[plugin_name.lower()] = from_mods[plugin_name.lower()]
+                continue
             try:
                 p_dll = resolve_retail_obse_plugin_file(cfg.retail_obse_dir, plugin_name)
                 obse_hashes[plugin_name.lower()] = _file_sha16(p_dll)
@@ -168,9 +165,18 @@ def capture_inputs_fingerprint(
         out["obse_runtime_sha256"] = obse_hashes
     # H-512: only these scenarios link the archives one by one. Their older goldens ignored every
     # mod file that replaces an archived one, so they must go stale. All other goldens stay valid.
-    if obse_plugins or resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)[1]:
+    if obse_plugins or "packages" in mods or "overlay_files_sha256" in mods:
         out["overlay_link_dates"] = "target"
     return out
+
+
+def _obse_from_mods(cfg: AppConfig, scenario_name: str) -> dict[str, str]:
+    """OBSE plugins that the scenario's pinned mods bring along: lowercase name -> first 16 hex digits."""
+    try:
+        pins = scenario_pins(cfg.scenarios_dir, scenario_name)
+    except (PinError, ModsInvalid):
+        return {}  # mod_inputs records the error
+    return {dll.lower(): sha[:16] for pin in pins for dll, sha in pin.obse.items()}
 
 
 def retail_fpu_preserve() -> bool:
@@ -273,6 +279,7 @@ def retail_inputs_current(
         or "weather_pin_optout" in cur
         or "save_sha256" in cur
         or "overlay_link_dates" in cur
+        or "mod_inputs" in cur
         or name in _SCHEDULE_CHANGED_SINCE_LEGACY
     ):
         return False
@@ -541,6 +548,12 @@ def run_retail_capture(
     for dll in STANDIN_DLLS:
         if not (cfg.standins_dir / dll).is_file():
             raise FileNotFoundError(f"Required stand-in DLL missing: {cfg.standins_dir / dll}")
+    obse_wanted = resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
+    if (obse_wanted or scenario.get("obse_plugins")) and not cfg.retail_obse_launcher.is_file():
+        raise FileNotFoundError(
+            f"Retail OBSE launcher missing: {cfg.retail_obse_launcher}. "
+            "Build it with `python tools/retail_standins/build_standins.py --launcher-only`."
+        )
     capture_inputs = capture_inputs_fingerprint(cfg, scenario_name, probe=probe)
 
     script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
@@ -548,6 +561,7 @@ def run_retail_capture(
         raise FileNotFoundError(f"Scenario script missing: {script_path}")
 
     retail_overrides = filter_retail_ini_overrides(normalize_ini_overrides(ini_overrides))
+    packages = scenario_packages(cfg, scenario_name)
 
     cfg.ensure_runtime_dirs()
     build_id = _ensure_retail_build(db, cfg)
@@ -597,16 +611,10 @@ def run_retail_capture(
         obse_overlay: Path | None = None
         launch_exe = sandbox_dir / "Oblivion.exe"
         if obse_plugins:
-            launcher_src = cfg.retail_obse_launcher
-            if not launcher_src.is_file():
-                raise FileNotFoundError(
-                    f"Retail OBSE launcher missing: {launcher_src}. "
-                    "Build it with `python tools/retail_standins/build_standins.py --launcher-only`."
-                )
             launch_exe = sandbox_dir / "retail_obse_launch.exe"
-            shutil.copy2(launcher_src, launch_exe)
+            shutil.copy2(cfg.retail_obse_launcher, launch_exe)
             obse_overlay = stage_retail_obse_overlay(
-                sandbox_dir, cfg.retail_obse_dir, obse_plugins
+                sandbox_dir, cfg.retail_obse_dir, obse_plugins, mod_dirs=[p.obse for p in packages]
             )
         write_instance_plugins(
             cfg.sandbox_config_dir / "Plugins.txt",
@@ -628,8 +636,15 @@ def run_retail_capture(
             engine="retail",
             extra_overrides=[*retail_overrides, *scenario_testfile_ini_overrides(extra_plugins)] or None,
         )
-        staged_overlays = [*mod_overlays, obse_overlay] if obse_overlay is not None else mod_overlays
-        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=staged_overlays)
+        staged_overlays = [*(p.data for p in packages), *mod_overlays]
+        if obse_overlay is not None:
+            staged_overlays.append(obse_overlay)
+        stage_sandbox_data(
+            sandbox_dir / "Data",
+            cfg.game_dir / "Data",
+            mod_overlays=staged_overlays,
+            plugin_order=extra_plugins,
+        )
 
         shot_frames = [int(f) for f in scenario["shot_frames"]]
         shots_csv = ",".join(str(f) for f in shot_frames)

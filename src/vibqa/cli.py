@@ -41,6 +41,8 @@ from vibqa.config import (
 )
 from vibqa.db import Database
 from vibqa.doctor import REQUIRED_STANDINS, detect_vs2022, run_doctor
+from vibqa.mods.inputs import mod_inputs
+from vibqa.mods.store import ModsInvalid, ModsMissing, fetch_for
 from vibqa.probes import PREFIX as PROBE_PREFIX
 from vibqa.runners.cross_save import (
     DIRECTION_RETAIL_TO_VIB,
@@ -536,6 +538,7 @@ def _find_matching_vib_run(
     shim_dll_sha: str = "",
     drain_workers: bool = DEFAULT_DRAIN_WORKERS,
     shim_jitter: str = "",
+    mods: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
     eff_rc = effective_retail_clock(
         retail_clock,
@@ -565,6 +568,7 @@ def _find_matching_vib_run(
         preworld_sync=_preworld_match_spec(harness_mode, eff_rc),
         drain_workers=bool(drain_workers and harness_mode == "shim"),
         shim_jitter=eff_jitter,
+        mods=mods,
     )
 
 
@@ -580,6 +584,12 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     if holder:
         holder[0].__exit__(None, None, None)
     return rc
+
+
+def _fetch_mods(cfg: AppConfig, scenarios: list[dict[str, object]]) -> None:
+    """Download missing mods before games start. A scenario that still has none fails with the same reason."""
+    for problem in fetch_for(cfg, (str(sc["name"]) for sc in scenarios)):
+        print(f"[mods] {problem}")
 
 
 def _compare_builds_impl(
@@ -715,6 +725,7 @@ def _compare_builds_impl(
         ra: dict[str, object] | None = None
         rb: dict[str, object] | None = None
         if not args.rerun:
+            mods = mod_inputs(cfg, sc_name)
             ra = _find_matching_vib_run(
                 db,
                 sc_name,
@@ -734,6 +745,7 @@ def _compare_builds_impl(
                 shim_dll_sha=shim_sha,
                 drain_workers=drain_workers,
                 shim_jitter=shim_jitter_norm,
+                mods=mods,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -754,6 +766,7 @@ def _compare_builds_impl(
                 shim_dll_sha=shim_sha,
                 drain_workers=drain_workers,
                 shim_jitter=shim_jitter_norm,
+                mods=mods,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -762,6 +775,7 @@ def _compare_builds_impl(
                 missing_jobs.append((sc, "a", base_build_id))
             if rb is None:
                 missing_jobs.append((sc, "b", cand_build_id))
+    _fetch_mods(cfg, [sc for sc, _side, _build in missing_jobs])
 
     counts: dict[str, int] = {
         "IDENTICAL": 0,
@@ -1302,6 +1316,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         scenarios = _confirmed_with_scripts(cfg, all_confirmed, shim=mode_norm == "shim")
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
+    _fetch_mods(cfg, scenarios)
 
     report_out: Path | None = args.report_out
     results: dict[str, dict[str, object]] = {}
@@ -2434,13 +2449,23 @@ def _parser() -> argparse.ArgumentParser:
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
     wrk.add_argument("--poll-interval", type=float, default=1.0)
 
+    from vibqa.mods.cli import add_mods_parser
     from vibqa.play.cli import add_play_parser
 
+    add_mods_parser(sub)
     add_play_parser(sub)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except (ModsMissing, ModsInvalid) as exc:  # says what to download or delete; a traceback would hide it
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 1
+
+
+def _main(argv: list[str] | None = None) -> int:
     if sys.stderr is not None and hasattr(sys.stderr, "fileno"):
         with contextlib.suppress(OSError, ValueError):  # captured or closed streams have no descriptor
             faulthandler.enable()  # AI-372: a crash in native code otherwise leaves no trace
@@ -2452,6 +2477,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "play":
         return play_main(cfg, args)
+
+    if args.cmd == "mods":
+        from vibqa.mods.cli import mods_main
+
+        return mods_main(cfg, args)
 
     if args.cmd in ("init", "setup"):
         return init_workspace(cfg, config_arg=args.config, skip_dlls=bool(args.no_build_dlls))
