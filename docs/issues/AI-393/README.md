@@ -32,5 +32,9 @@ missing, NAS host not answering, tab hidden, and a server without elevation read
 
 ## Found on the way
 
+The first version accepted the video connection only under an IP address, `localhost` or the machine's name. Through a reverse proxy it
+answered 403, and the page stayed at "Connecting…". The check is gone, also for starting and stopping runs, and the page now says when it
+cannot connect.
+
 Recordings first held H.264 in Annex B layout inside the MP4. FFmpeg plays that, other players may not. `test_live_video.py` now checks
 the layout.

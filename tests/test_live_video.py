@@ -21,7 +21,6 @@ import numpy as np
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from vibqa.live import encoder, fmp4, frames, recorder, settings, sound, state, streamer
 from vibqa.play import store
@@ -298,7 +297,6 @@ def test_settings_page_routes(web: TestClient, tmp_path: Path) -> None:
     url, good = "/api/settings/video", {"folder": str(tmp_path / "rec"), "fps": 60, "max_height": 720}
     assert web.get(url).json()["folder"] == settings.DEFAULT_FOLDER
     assert web.put(url, json=good).status_code == 403  # another site's page cannot send the header
-    assert web.put(url, json=good, headers=HEADERS | {"Host": "evil.example"}).status_code == 403
     for bad in ({"fps": 17}, {"max_height": 5}, {"folder": "rec"}, {"extra": 1}, {"fps": "60"}):
         assert web.put(url, json=good | bad, headers=HEADERS).status_code == 422
     blocked = tmp_path / "file"
@@ -328,14 +326,15 @@ def test_recording_routes_refuse_what_cannot_be_recorded(web: TestClient, tmp_pa
     assert off.json() == {"recording": None}
 
 
-def test_only_the_dashboards_own_page_may_watch(web: TestClient, tmp_path: Path) -> None:
+def test_watching_works_under_any_host_name(web: TestClient, tmp_path: Path) -> None:
     _status(tmp_path, "run")
     url = "/api/ai/sessions/run/video"
-    with pytest.raises(WebSocketDisconnect), web.websocket_connect(url, headers={"origin": "http://evil.example"}):
-        pass
-    with web.websocket_connect(url, headers={"origin": "http://127.0.0.1", "host": "127.0.0.1"}) as ws:
-        answer = ws.receive_json()
-    assert answer["type"] == "unavailable" and "before live video" in answer["message"]
+    # A reverse proxy gives the page a name, and may or may not pass that name on.
+    for headers in ({"origin": "https://qa.example", "host": "qa.example"}, {"origin": "https://qa.example"}):
+        with web.websocket_connect(url, headers=headers) as ws:
+            answer = ws.receive_json()
+        assert answer["type"] == "unavailable" and "before live video" in answer["message"]
+    assert web.post("/api/ai/sessions/run/video", headers=HEADERS | {"Host": "qa.example"}).status_code == 409
 
 
 def test_a_dead_streamer_is_not_shown(tmp_path: Path) -> None:

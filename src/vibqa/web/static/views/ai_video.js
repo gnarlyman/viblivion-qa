@@ -53,6 +53,7 @@ export class LivePlayer {
     Object.assign(this, { video, sid, onState, onRecording, onInit });
     this.wanted = false;
     this.sound = false;
+    this.failed = 0; // connections in a row that never opened
     this.captured = new Map(); // media time -> capture time, for the latency readout
     video.muted = true;
     video.disableRemotePlayback = true;
@@ -104,7 +105,10 @@ export class LivePlayer {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     const mine = () => this.socket === socket;
-    socket.onopen = () => { if (mine() && this.sound) socket.send('{"sound": true}'); };
+    socket.onopen = () => {
+      this.failed = 0;
+      if (mine() && this.sound) socket.send('{"sound": true}');
+    };
     socket.onmessage = ({ data }) => {
       if (!mine()) return;
       if (typeof data === "string") this.control(JSON.parse(data));
@@ -112,7 +116,9 @@ export class LivePlayer {
     };
     socket.onclose = () => {
       if (!mine() || !this.wanted) return;
-      this.onState("connecting"); // the server restarted, or this viewer fell too far behind
+      // The server restarted, or this viewer fell too far behind. Say so when it does not come back.
+      this.failed += 1;
+      this.onState("connecting", this.failed > 3 ? "The dashboard does not accept the video connection. Still trying." : "");
       this.retry = setTimeout(() => this.connect(), RETRY_MS);
     };
   }

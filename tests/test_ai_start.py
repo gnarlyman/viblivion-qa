@@ -137,10 +137,7 @@ def test_launch_and_stop(launch):
     mailbox.mkdir()
     stop = "/api/ai/sessions/" + sid + "/stop"
     assert c.post(stop).status_code == 403
-    rebound = {**HEADERS, "Host": "rebind.example:8770"}
-    assert c.post(stop, headers=rebound).status_code == 403
-    assert c.post("/api/ai/sessions", headers=rebound, json=launch.body).status_code == 403
-    assert c.post(stop, headers=HEADERS).is_success
+    assert c.post(stop, headers={**HEADERS, "Host": "qa.example"}).is_success  # through a reverse proxy
     assert (mailbox / "stop").read_text().strip() == "stop"
     assert json.loads((mailbox.parent / "control.jsonl").read_bytes())["cmd"] == "stop"
 

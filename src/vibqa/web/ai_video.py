@@ -19,7 +19,6 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from vibqa.live import frames, settings
 from vibqa.live import state as live_state
 from vibqa.play import store
-from vibqa.web.ai_start import _require_action, _trusted_host
+from vibqa.web.ai_start import _require_action
 
 _HEAD = struct.Struct("<IB")
 _START_TIMEOUT_S = 15.0
@@ -113,13 +112,6 @@ class Streamers:
             raise HTTPException(503, "Live video stopped answering. Try again.") from exc
 
 
-def _same_site(socket_: WebSocket) -> bool:
-    """Browsers let any page open a WebSocket anywhere: only this dashboard's own pages may watch."""
-    host = socket_.headers.get("host") or ""
-    origin = socket_.headers.get("origin")
-    return _trusted_host(host) and (origin is None or urlsplit(origin).netloc.casefold() == host.casefold())
-
-
 def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
     root = artifacts_root
     sessions = (root / "ai_sessions").resolve()
@@ -187,9 +179,6 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
 
     @app.websocket("/api/ai/sessions/{sid}/video")
     async def video(socket_: WebSocket, sid: str) -> None:
-        if not _same_site(socket_):
-            await socket_.close(1008)
-            return
         await socket_.accept()
         writer = None
         try:
