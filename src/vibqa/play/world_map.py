@@ -183,12 +183,14 @@ def select(session: Any, query: str) -> dict:
 def _names(places: list, query: str) -> list[str]:
     """The places meant: the exact name, else the visited ones with the query in their name. A town's gates
     count as the town. They come first: nat_01_u asked for Leyawiin, got its castle at the edge of the map,
-    and the map could not be dragged that far."""
-    want = " ".join(query.casefold().split())
-    names = [n for n, _ in places]
-    if exact := next((n for n in names if n.casefold() == want), None):
+    and the map could not be dragged that far. The map writes no comma in "Imperial City Market District"."""
+    def words(name: str) -> str:
+        return " ".join(name.casefold().replace(",", " ").split())
+
+    want = words(query)
+    if exact := next((n for n, _ in places if words(n) == want), None):
         return [exact]
-    return sorted((n for n, t in places if want in n.casefold() and _access(t) == "fast_travel"),
+    return sorted((n for n, t in places if want in words(n) and _access(t) == "fast_travel"),
                   key=lambda n: ("gate" not in n.casefold(), n))
 
 

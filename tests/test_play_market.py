@@ -166,17 +166,21 @@ def test_a_far_town_is_reached_on_the_map(monkeypatch):
     foes = []
     monkeypatch.setattr(preparation, "active", lambda goal: True)
     monkeypatch.setattr(P, "nearby_raw", lambda obs: foes)
-    world = SimpleNamespace(area_kind=lambda cell: "open world", region=lambda cell: "")
+    towns = {"0x2": "Leyawiin", "0x3": "Chorrol"}  # 0x1 is the open road
+    world = SimpleNamespace(region=lambda cell: towns.get(cell, ""))
     s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "0x1", "cflags": 0})
     far = {"region": "Chorrol", "estimated_walk": 63303}
     assert preparation.far_town(s, far) == "Chorrol"
     assert preparation.far_town(s, {**far, "estimated_walk": 9000}) is None
-    assert preparation.far_town(s, {"estimated_walk": 63303}) is None  # a plant or a cave: on foot
+    assert preparation.far_town(s, {"estimated_walk": 63303, "cell": "0x1"}) is None  # a cave: on foot
+    guild = {"cell": "0x2", "estimated_walk": 304977}  # found by its name, so only its cell says where
+    assert preparation.far_town(s, guild) == "Leyawiin"
     foes.append({"hostile": 1, "dead": 0})
     assert preparation.far_town(s, far) is None
     foes.clear()
-    s.world.area_kind = lambda cell: "separate exterior"  # inside a walled city already
+    s.cur["cell_id"] = "0x3"  # in the streets of Chorrol, where the map works too
     assert preparation.far_town(s, far) is None
+    assert preparation.far_town(s, guild) == "Leyawiin"
 
 
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):

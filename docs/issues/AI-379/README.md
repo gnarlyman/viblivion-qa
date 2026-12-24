@@ -58,3 +58,4 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | Waiting for an hour of the day: menu, slider, button, three decisions, 18 times in 5,462 | `wait_hour` with `until` was there, and the prompt named the menu instead. `survey "living Name"` now also tells the daily routine of someone who is present |
 | A search for Vilena Donton gave eight doors and rooms of her house, all nearer than her guild: 12 decisions up to her locked bedroom | Whoever has that very name comes first |
 | Six notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |
+| From Chorrol to the guild house in Leyawiin on foot, three minutes of road and only a fifth of the way there: `travel` took the map for shops and services, not for a place found by its name | The town now comes from the place's own cell, and the map is also used from inside a walled city |

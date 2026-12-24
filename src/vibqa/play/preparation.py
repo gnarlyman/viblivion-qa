@@ -379,15 +379,15 @@ FAR_TOWN = 12000.0  # a walk this long to a known town is made on the map instea
 
 def far_town(session: Any, hit: dict[str, Any]) -> str | None:
     """The town to fast travel to before walking to this. nat_01_zy walked 63,000 units back to Chorrol, three
-    minutes of road, to sell potions."""
+    minutes of road, to sell potions. A place found by its name brings only its cell: life_01_006 set out on
+    foot from Chorrol for the guild house in Leyawiin."""
     world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
-    town = hit.get("region")
-    if (not active(getattr(session, "goal", None)) or not town or not hasattr(world, "area_kind")
+    if (not active(getattr(session, "goal", None)) or not hasattr(world, "region")
             or (hit.get("estimated_walk") or 0) < FAR_TOWN or P.is_interior(session.cur)
-            or world.area_kind(cell) != "open world" or world.region(cell) == town
             or any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))):
         return None
-    return str(town)
+    town = hit.get("region") or world.region(hit.get("cell"))
+    return str(town) if town and world.region(cell) != town else None
 
 
 def starts_wait(session: Any, action: dict[str, Any]) -> bool:
