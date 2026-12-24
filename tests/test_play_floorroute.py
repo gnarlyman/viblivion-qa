@@ -130,6 +130,8 @@ def test_a_survey_leads_round_through_the_other_doors(monkeypatch, query, chain)
         "cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1, "mode": 1, "nearby": []})
     row = next(h for h in vision.survey(s, query) if h["ref"] in ("00000063", "0000000E"))
     assert row["door_chain"] == chain and row["getting_there"]["ref"] == "0000000A"
+    first = vision.survey(s, "exits")[0]
+    assert first["ref"] == "0000000A" and "outside" in first["note"]  # 20 leads to private rooms
     s.stuck_targets = {"0000000A": 2}  # two walks there failed
     assert vision.no_go(s, s.cur) == {"0000000A"}
 

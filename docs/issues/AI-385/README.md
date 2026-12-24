@@ -1,6 +1,6 @@
 # AI-385: the way out led through a wall
 
-**Status: FIXED on 2026-12-24. Live check: open.**
+**Status: FIXED on 2026-12-24 and checked live.**
 
 ## Seen
 
@@ -19,7 +19,8 @@ For a goal outside it only counted doors.
 
 - `floorroute.ways_out` follows the parts from door to door until it is outside. It takes only doors that a path leads to. Somebody's
   rooms and locked doors come last, and a door is left out when it is a crime to open or two walks to it have failed.
-- Surveys, the steps she takes by herself, and the way out before a trip by map all use it.
+- Surveys, the steps she takes by herself, and the way out before a trip by map all use it. `survey exits` lists the door where the
+  way outside starts first, and says so.
 - An exit in sight that stands on another part is reached by the chain of doors too.
 - When a walk to something on another part gets stuck, the answer names the doors that lead there.
 
@@ -31,6 +32,8 @@ For a goal outside it only counted doors.
   In 98 the old plan started with a door that no path from there reaches, and now does not. In 59 both work and the new one is shorter
   or avoids private rooms. For 450 there is no way out along mapped paths, and the old plan still answers.
 - **Time:** a survey takes 0.5 ms in the middle, 15 ms at most, in 250 interiors.
+- **Live:** `shara_after_013` went on from the save in the sewer. Waterworks, the other half of the Garden Sewers, the exit, and the
+  map to the Arcane University: 13 decisions, and no walk got stuck.
 - **Tests:** `tests/test_play_floorroute.py`.
 
 ## Left open

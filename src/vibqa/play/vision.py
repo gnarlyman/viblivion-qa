@@ -389,7 +389,7 @@ def _floor_route(
         return
     steps = floorroute.chain(getattr(session, "nav", None), world, here, obs["pos"], goal_cell, goal)
     if not steps and hit.get("getting_there") and not hit.get("_interior_detour"):  # that one is confirmed
-        steps = _outward(session, obs, hit, here, goal_cell, goal)
+        steps = _outward(session, obs, hit, goal_cell, goal)
     if not steps:
         return
     first = world._by_ref.get(P.parse_hex_id(steps[0]["ref"]))
@@ -412,15 +412,24 @@ def no_go(session: Any, obs: dict[str, Any]) -> set[str]:
     return {*access_warnings(session, obs), *(ref for ref, times in failed.items() if times >= 2)}
 
 
-def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], here: int, goal_cell: int,
-             goal: Any) -> list[dict[str, Any]] | None:
+def ways_out(session: Any, obs: dict[str, Any]) -> list[tuple[float, list[dict[str, Any]], Any]]:
+    nav, world = getattr(session, "nav", None), getattr(session, "world", None)
+    if nav is None or not hasattr(world, "_cells") or not obs.get("pos"):
+        return []
+    cell = P.parse_hex_id(obs.get("cell_id"))
+    return floorroute.ways_out(nav, world, cell, obs["pos"], no_go(session, obs))
+
+
+def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
+             ) -> list[dict[str, Any]] | None:
     """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
     world, best = session.world, None
-    if not hasattr(world, "_cells"):
+    ways = ways_out(session, obs)
+    if not ways:
         return None
     space = world._space(goal_cell)
     tried: dict[Any, int] = {}
-    for cost, steps, door in floorroute.ways_out(session.nav, world, here, obs["pos"], no_go(session, obs)):
+    for cost, steps, door in ways:
         landing = world._by_ref[door.link]
         outside = world._space(landing.cell)
         tried[outside] = tried.get(outside, 0) + 1
@@ -1019,6 +1028,12 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
             live_doors.get(door["ref"], door)
             for door in world.exits(cell, pos, previous, _LIMIT)
         ]
+        # shara_after_013 stood in the Waterworks before two doors to the same sewer. One of them led out.
+        if len(hits) > 1 and P.is_interior(obs) and (ways := ways_out(session, obs)):
+            first = ways[0][1][0]["ref"]
+            hits = [{**hit, "note": "The way outside starts here."} if hit.get("ref") == first else hit
+                    for hit in hits]
+            hits.sort(key=lambda hit: hit.get("ref") != first)
     elif term in ("path", "paths"):
         grid = skills.nav_for(session, obs)
         if grid:
