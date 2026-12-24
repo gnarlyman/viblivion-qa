@@ -873,3 +873,16 @@ def test_copies_in_another_condition_are_stored_one_row_at_a_time(s, monkeypatch
     done = stash.transfer(s, dict(direction="deposit", item=BLADE, count=2))
     assert (done["outcome"], done["count"]) == ("deposited", 2)
     assert entry(s)["items"][BLADE]["conditions"] == {"25": 1, "100": 1}
+
+
+def test_her_storage_is_hers_in_the_quest_parts_too(s):
+    # AI-417: at Kvatch's part of the career nothing was known of the sack, and the walk past it emptied it.
+    from vibqa.play import loot
+
+    deposit(s)
+    node = {"stash": stash.checkpoint(s)}
+    quest = SimpleNamespace(goal={"success": {"all": []}}, new_game=True, cur=game())
+    assert stash.keeps(quest) and stash.keeps(s)
+    stash.restore(quest, node)
+    assert REF in loot._stores(quest)
+    assert not stash.keeps(SimpleNamespace(goal={}, new_game=False))

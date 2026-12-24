@@ -1286,3 +1286,17 @@ def test_the_way_out_passes_the_fewest_doors_and_leaves_out_shut_ones() -> None:
     assert atlas.way_out("2", here) == world.fmt_id(40)
     assert atlas.way_out("2", here, {world.fmt_id(40)}) is None
     assert atlas.way_out("4", here) is None
+
+
+def test_a_name_is_found_as_the_game_spells_it():
+    # AI-418: "runestone" and "Captain Burd" found nothing. They are the Hestra Rune Stone and Burd.
+    def row(ref, kind):
+        return SimpleNamespace(ref=ref, kind=kind)
+
+    atlas = world.World({}, {}, [], {})
+    atlas._by_name = {"hestra rune stone": [row(1, "ACTI")], "burd": [row(2, "NPC_")],
+                      "captain steffan": [row(3, "NPC_")], "iron sword": [row(4, "WEAP")]}
+    assert atlas.spelled("Runestone") == "rune stone" and atlas.spelled("runestones") == "rune stone"
+    assert atlas.spelled("Captain Burd") == "burd"
+    assert atlas.spelled("rune stone") is None and atlas.spelled("steffan") is None  # found as they are
+    assert atlas.spelled("rusty iron sword") is None and atlas.spelled("Baurus") is None  # a thing, nobody

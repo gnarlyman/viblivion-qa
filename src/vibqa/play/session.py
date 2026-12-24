@@ -720,7 +720,7 @@ class PlaySession:
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
                     self._load_fight_memory()
-                    if preparation.active(self.goal):
+                    if stash.keeps(self):
                         stash.restore(self, self.node)
                     same_goal = self.node.get("goal") == self.opt.goal
                     if self.trail and same_goal:
@@ -1595,7 +1595,7 @@ class PlaySession:
                 extra["breadcrumb_context"] = context
             if self._ck_event:
                 trigger["event"] = self._ck_event
-            if preparation.active(self.goal):
+            if stash.keeps(self):
                 extra["stash"] = stash.checkpoint(self)
         self._ck_due, self._ck_wait, self._ck_event = {}, None, None
         node = checkpoints.commit(
@@ -1947,7 +1947,7 @@ class PlaySession:
             whereabouts.observe(self, before, after)  # AI-383: who has left through a door
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
-            if preparation.active(getattr(self, "goal", None)):  # AI-364
+            if stash.keeps(self):  # AI-364
                 stash.observe(self, before, after, action)
                 keeper.note(self, before, after)  # AI-401
                 preparation.note_opened(self, before, after)

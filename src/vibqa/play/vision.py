@@ -1206,6 +1206,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
+        if not hits and hasattr(world, "spelled") and (other := world.spelled(term)):
+            return _survey(session, f"path to {other}" if path_query else other)
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
         hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))

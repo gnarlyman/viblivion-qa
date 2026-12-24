@@ -1115,6 +1115,21 @@ class World:
         person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
         return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
 
+    def spelled(self, query: str) -> str | None:
+        """What the game calls it, when no name has the words as asked. Captain Steffan spoke of the
+        "runestone", and shara_after_042 searched for it for 25 decisions: it is a Rune Stone. Captain Burd is
+        plain Burd."""
+        term = _words(query)
+        letters = term.replace(" ", "").removesuffix("s")
+        if len(letters) < 5 or any(term in name for name in self._by_name):
+            return None
+        same = re.compile(r"\b" + " ?".join(map(re.escape, letters)))
+        if other := next((m[0] for name in self._by_name if (m := same.search(name)) and m[0] != term), None):
+            return other
+        said = set(term.split())
+        return next((name for name, rows in self._by_name.items() if set(name.split()) < said
+                     and any(r.kind == "NPC_" for r in rows)), None)
+
     def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
               position: list[float]) -> list[dict[str, Any]]:
         """Points given as (kind, name, ref, cell, position), in rows like those of `search`."""

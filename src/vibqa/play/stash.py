@@ -110,6 +110,14 @@ def allowed(session: Any, ref: str) -> bool:
     return place.owner in GUILDS and type(rank) is int and rank >= place.rank
 
 
+def keeps(session) -> bool:
+    """Whether her own storage, and the places she has searched, are remembered: in every part of a career.
+    life_01_028 walked past her sack on the way to Kvatch and took all of it along again."""
+    from vibqa.play import preparation
+
+    return preparation.active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True
+
+
 def restore(session, node=None):
     """Start from this save only, including across goals. No global state or open menus survive a load."""
     saved = (node or {}).get("stash")
