@@ -32,7 +32,10 @@ LOCK_TRIES = 8  # lockpicks spent on one lock at most
 # Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
 # here.
 LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
-MISSES = 4  # places out of reach in a row before a search ends: the rest is on another floor or locked away
+# Frames walked in a row for places out of reach before a search ends: the rest is on another floor or locked
+# away. Four of them cost about 600. Four behind one locked door cost 70, and life_01_006 stopped there, next
+# to the room with the guild's steel armor.
+LOST_WALK = 600
 OPEN_WAITS = 12
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
@@ -380,6 +383,31 @@ def unreached(session: Any) -> dict[str, float]:
     return session.__dict__.setdefault("_missed", {})
 
 
+def _behind(session: Any) -> dict[str, list[str]]:
+    """Locked doors, with the places that could not be reached because of them. Kept like `unreached`."""
+    state = getattr(session, "_stash", None)
+    if isinstance(state, dict):
+        return state.setdefault("behind", {})
+    return session.__dict__.setdefault("_behind", {})
+
+
+def _doors_opened(session: Any) -> None:
+    """What lay behind a locked door counts as new once the door stands open. life_01_006 picked the lock and
+    was told that the building had nothing more."""
+    shut = _behind(session)
+    for door in [d for d in shut if skills.gate_seen(session, d) == "open"]:
+        for place in shut.pop(door):
+            unreached(session).pop(place, None)
+        searched(session).pop(_indoors_in_town(session) or "", None)
+
+
+def finished(session: Any) -> bool:
+    """This room is a town's, and a search in the last three days left nothing in it."""
+    _doors_opened(session)
+    room = _indoors_in_town(session)
+    return bool(room) and _hours(session) - searched(session).get(room, -REFILL_HOURS) < REFILL_HOURS
+
+
 def _pays(session: Any) -> bool:
     world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
     return (belongings_counts(session).get(GOLD, 0) < GOLD_ENOUGH and hasattr(world, "region") and bool(cell)
@@ -459,7 +487,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     found: list[dict[str, Any]] = []
     skipped: dict[str, int] = {}
     gear: list[str] = []
-    owned = missed = 0
+    owned = lost = 0
+    everything = False
     hp0 = session.cur.get("hp")
     outcome = "done"
 
@@ -475,11 +504,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}
     room = _indoors_in_town(session) if not ref else None
-    if room and _hours(session) - searched(session).get(room, -REFILL_HOURS) < REFILL_HOURS:
+    if not ref and finished(session):
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this building already, and it has nothing more for you. Go on with "
                         "something else."}
-    while len(found) < MOST and sum(skipped.values()) < MOST_SKIPPED and missed < MISSES:
+    while len(found) < MOST and sum(skipped.values()) < MOST_SKIPPED and lost < LOST_WALK:
         if session.cur.get("mode") != 1:
             outcome = "menu_opened"
             break
@@ -490,8 +519,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if owned >= OWNED_LIMIT:
             here = [r for r in here if r["type"] in ("NPC_", "CREA")]
         if not here:
+            everything = True
             break
-        row = here[0]
+        row, before = here[0], run.frames
         done.add(row["ref"])
         seen = searched(session)
         seen[row["ref"]] = _hours(session)
@@ -539,9 +569,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
             owned = owned + 1 if why == "owned" else 0
-        missed = missed + 1 if why == "out of reach" else 0
+        lost = lost + run.frames - before if why == "out of reach" else 0
         if why:
             not_opened(row["ref"])
+            if why == "out of reach" and walk.get("blocked_by"):
+                _behind(session).setdefault(walk["blocked_by"], []).append(row["ref"])
             skipped[why] = skipped.get(why, 0) + 1
             if why == "did not open":
                 run.close()
@@ -557,7 +589,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * 0.75:
             outcome = "hp_drop"
             break
-    if room and outcome == "done" and len(found) < MOST:
+    if room and everything:
         searched(session)[room] = _hours(session)
     hint = {}
     if not found and not skipped and outcome == "done":

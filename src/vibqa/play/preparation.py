@@ -560,8 +560,7 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
               "next fight. You have the gold. This takes you to Rasheda in Chorrol. Talk to her and choose "
               "Repair", {"type": "travel", "query": "Rasheda"}, ["condition", "gear"], 60)
     room = loot._indoors_in_town(session)
-    done_here = room and loot._hours(session) - loot.searched(session).get(
-        room, -loot.REFILL_HOURS) < loot.REFILL_HOURS
+    done_here = loot.finished(session)
     if room and "gear" not in unmet and market.rich(session):
         done_here = True  # only hammers are missing, at 18 gold each
     if not done_here and (spots := loot.places(session, obs=obs)):

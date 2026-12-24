@@ -318,6 +318,33 @@ def test_a_place_that_was_not_opened_is_not_searched(monkeypatch):
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and "000000D1" in loot.searched(s)
 
 
+@pytest.mark.parametrize("frames,took", [(17, {"Gold": 1}), (160, {})])
+def test_what_a_locked_door_hides_does_not_end_the_search_and_counts_again_once_it_opens(
+        monkeypatch, frames, took):
+    # life_01_006: four chests behind one door, one step each, ended it beside the guild's steel armor, and
+    # after she had picked the lock the building had "nothing more".
+    behind = [f"000000D{n}" for n in range(1, 6)]
+    s, log = _world(monkeypatch, {**{ref: [GOLD] for ref in behind}, "000000D9": [GOLD]})
+    s._stash = {"hours": 10.0}
+    s.cur.update(cell_id="0x1", cflags=1)
+    s.world = type("World", (), {"region": lambda self, cell: "Leyawiin"})()
+    door, reach = {"state": "shut"}, skills.go_to
+
+    def go_to(session, ref):
+        if ref in behind and door["state"] == "shut":
+            return {"outcome": "locked_door", "blocked_by": "000000DD", "steps": 1, "frames": frames}
+        return reach(session, ref)
+
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "gate_seen", lambda session, ref: door["state"])
+    first = loot.loot(s)
+    assert first["took"] == took and first["skipped"] == {"out of reach": 5 if took else 4}
+    assert loot.finished(s) is bool(took)  # with a long walk for nothing it stops, and may go on
+    door["state"] = "open"
+    assert not loot.finished(s)
+    assert loot.loot(s)["took"] == {"Gold": 5 if took else 6} and loot.finished(s)
+
+
 @pytest.mark.parametrize("height,held,first", [
     (94.0, 5, "hammer"), (-300.0, 5, "barrel"), (94.0, 10, "barrel")])
 def test_a_hammer_in_sight_comes_before_a_nearer_barrel(monkeypatch, height, held, first):
