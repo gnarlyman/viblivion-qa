@@ -280,6 +280,14 @@ def test_progress_is_judged_on_the_way():
     game = _Game()
     out, took = _walk(game, *ahead, where=lambda: [0.0, game.cur["pos"][1] + 900.0, 0.0])
     assert out["outcome"] == "timeout" and took == trip.NO_GAIN_MOVING and "keeps its distance" in out["hint"]
+    # life_01_012: a bandit strolled about at under half her speed while the way led round a bend.
+    game = _Game()
+    away = [(0.0, -300.0 * i, 0.0) for i in range(1, 21)]
+    on = [(300.0 * i, -6000.0, 0.0) for i in range(1, 9)]
+    stroll = game.cur["world_frame"]
+    out, _ = _walk(game, *away, *on, (2400.0, 1500.0, 0.0),
+                   where=lambda: [2400.0 + 2.0 * (game.cur["world_frame"] - stroll), 1500.0, 0.0])
+    assert out["outcome"] == "arrived"
 
 
 @pytest.mark.parametrize("before,ends", [(100.0, "low_breath"), (20.0, "arrived")])

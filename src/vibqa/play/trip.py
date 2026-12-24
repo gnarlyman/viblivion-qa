@@ -39,6 +39,7 @@ PATIENCE = 8 * P.SHIM_FPS  # neither nearer nor on new ground: she gets nowhere.
 NO_GAIN, NO_GAIN_FAR = 45 * P.SHIM_FPS, 0.1  # and frames for each unit still to go
 NO_GAIN_MOVING = 10 * P.SHIM_FPS  # a target that keeps its distance is as fast as she is
 LATELY = 5 * P.SHIM_FPS  # MOVES in this time: it is on the move now, not only when she set out
+PACE = 0.6  # of her own way in that time. A bandit strolling at under half her speed does not get away
 LOOK_AHEAD = 700.0  # units between two looks for traps that have come into sight
 LONGEST = 600 * P.SHIM_FPS
 MEET = 1500.0  # engagement.CONTACT: an enemy farther off than this is no matter yet
@@ -99,7 +100,8 @@ class _Trip:
         self.best, self.ground = self.gap(), {self.square()}
         # The frames at which she was last nearer than ever, and last on ground this trip had not seen.
         self.gained = self.fresh = obs.get("world_frame")
-        self.goals = [(self.fresh, list(goal))] if (goal := where()) else []  # where the goal was LATELY
+        # Where the goal was LATELY, and she.
+        self.goals = [(self.fresh, list(goal), obs.get("pos"))] if (goal := where()) else []
         self.traps_at = obs.get("pos")  # where she last looked for traps
         self.breathless = _short_of_air(obs)
         self.over = False  # she gets nowhere
@@ -124,9 +126,14 @@ class _Trip:
         pos, goal = self.session.cur.get("pos"), self.where()
         return math.dist(pos[:3], goal[:3]) if pos and goal else math.inf
 
-    def moving(self) -> bool:
-        goal = self.where()
-        return bool(goal and self.goals) and math.dist(goal[:3], self.goals[0][1][:3]) > MOVES
+    def outrun(self) -> bool:
+        """The goal is on the move, and about as fast as she is."""
+        goal, pos = self.where(), self.session.cur.get("pos")
+        if not goal or not self.goals:
+            return False
+        _, then, mine = self.goals[0]
+        went = math.dist(goal[:3], then[:3])
+        return went > MOVES and (not pos or not mine or went >= PACE * math.dist(pos[:3], mine[:3]))
 
     def stalled(self, obs: dict[str, Any]) -> bool:
         """Whether she gets nowhere: not even on new ground for a while, or no nearer for a long while."""
@@ -135,7 +142,7 @@ class _Trip:
             return False
         gap, square = self.gap(), self.square()
         if goal := self.where():
-            self.goals.append((now, list(goal)))
+            self.goals.append((now, list(goal), self.session.cur.get("pos")))
             while len(self.goals) > 1 and now - self.goals[1][0] >= LATELY:
                 self.goals.pop(0)
         if gap < self.best - GAIN:
@@ -143,7 +150,7 @@ class _Trip:
         elif square not in self.ground:
             self.fresh = now
         self.ground.add(square)
-        limit = NO_GAIN_MOVING if self.moving() else NO_GAIN + (
+        limit = NO_GAIN_MOVING if self.outrun() else NO_GAIN + (
             NO_GAIN_FAR * self.best if math.isfinite(self.best) else 0.0)
         self.over = now - self.fresh >= PATIENCE or now - self.gained >= limit
         return self.over
@@ -408,7 +415,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 foe := coming(session, session.cur, walking=True)):
             # climb_b_2: nine legs, then "timeout". The next request ran into the enemy that had ended it.
             out = {**out, "outcome": "hostile_near", "hostile": foe, "hint": MET}
-        if out.get("outcome") == "timeout" and trip.moving():
+        if out.get("outcome") == "timeout" and trip.outrun():
             out = {**out, "hint": OUTRUN}
         if len(parts) == 1:
             return {**out, "went_on_after": passed} if passed else out
