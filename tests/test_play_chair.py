@@ -202,6 +202,7 @@ def test_a_thing_behind_a_post_is_looked_at_from_the_other_side():
     assert path and path[-1] in ([200, 300, 0], [200, 480, 0], [0, 520, 0])
     assert not skills._other_side(_hall(), [0, 200, 0], dict(sack, type="NPC_"), [])
     assert skills._other_side(_hall(), [0, 200, 0], dict(sack, type="NPC_"), [], someone=True) == path
+    assert skills._other_side(_hall(), [0, 200, 0], dict(sack, type="ACTI"), []) == path  # a painting
     beside = {"mode": 1, "target": {"ref": "0x00000B02", "form_type": 35}}
     assert skills._someone_before(beside, "00000B01") and not skills._someone_before(beside, "00000B02")
     beside["target"]["form_type"] = 24  # a door

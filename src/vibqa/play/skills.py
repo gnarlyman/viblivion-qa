@@ -719,9 +719,9 @@ def _other_side(grid, pos, ent, avoid, someone=False):
     Or at a person, when it is `someone` else.
 
     life_01_011 stood behind a beam with a sack within arm's reach. In 60 sessions `loot` searched 263 things
-    and left 86 as out of reach."""
+    and left 86 as out of reach. The Unusual Painting in Castle Chorrol hangs behind crates."""
     goal = ent["pos"]
-    if ent["type"] != "CONT" and ent["type"] not in P.ITEM_TYPES and not (
+    if ent["type"] not in ("CONT", "ACTI") and ent["type"] not in P.ITEM_TYPES and not (
             someone and ent["type"] == "NPC_") or not hasattr(grid, "near"):
         return []
     here = (pos[0] - goal[0], pos[1] - goal[1])
