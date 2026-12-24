@@ -565,10 +565,10 @@ def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         if not isinstance(mp, (int, float)) or not isinstance(hp, (int, float)):
             return end("invalid_sample")
         if cost is None or mp >= cost:
-            after, rose = _one_cast(session, gap, skill, seen, add)
+            after, rose, low, poor = _one_cast(session, gap, skill, seen, add)
             if (after.get("hp") or 0) < hp:
                 return end("under_attack")
-            spent = mp - (after.get("mp") or 0.0)
+            spent = mp - low
             if rose:
                 result["casts"] += 1
                 result["gains"] += 1
@@ -581,10 +581,10 @@ def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
                 failed = 0
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
                 continue
-            if cost is not None and gap < CAST_MOST:
+            if cost is not None and gap < CAST_MOST and not poor:
                 gap += CAST_SLOWER
                 continue
-            if cost is None and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp):
+            if not poor and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp) - 1.0:
                 failed += 1  # the first input after a load is swallowed (nat_01_f)
                 if failed > 2:
                     return end("cast_failed")
@@ -602,20 +602,27 @@ def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         result["hours"] += 1
 
 
-def _one_cast(session: Any, gap: int, skill: str, seen: dict[str, int], add: Any) -> tuple[dict, bool]:
-    """One press and the time it takes. The picture is of the cast itself: at the end of it nothing shows any
-    more, and practice looked like magicka going down by itself."""
+def _one_cast(session: Any, gap: int, skill: str, seen: dict[str, int],
+              add: Any) -> tuple[dict, bool, float, bool]:
+    """One press and the time it takes: what is seen then, whether the skill rose, the least magicka on the
+    way, and whether the game said there was too little.
+
+    The picture is of the cast itself: at the end of it nothing shows any more, and practice looked like
+    magicka going down by itself. By then most of a cheap cast has come back, too: shara_after_028 took its
+    last one for a lost press, at 109 of 110 magicka, and stopped."""
     turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
     turn.frames = CAST_SHOWN
-    rose, hp = False, session.cur.get("hp") or 0
+    rose, poor, low, hp = False, False, math.inf, session.cur.get("hp") or 0
     for kind in ("practice_cast", "practice_cast_end"):
         after = session.step(turn, kind)
         add({"steps": 1, "frames": after.get("frames_run")})
+        low = min(low, after.get("mp") or 0.0)
+        poor |= any("enough magicka" in str(line).casefold() for line in after.get("hud_since") or ())
         rose |= advancement.gained(after, skill) and _fresh(after, skill, seen)
         if after.get("mode") != 1 or (after.get("hp") or 0) < hp:
             break
         turn = protocol.TurnFile(session.seq, gap - CAST_SHOWN, False, shot=False)
-    return after, rose
+    return after, rose, low, poor
 
 
 def _fresh(obs: dict[str, Any], skill: str, seen: dict[str, int]) -> bool:

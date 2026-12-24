@@ -249,6 +249,47 @@ def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
     assert s.gaps[0] == chores.CAST_FRAMES and s.gaps[-1] == 120 and s.gaps.count(120) > 20
 
 
+def test_a_cast_that_costs_next_to_nothing_is_a_cast(monkeypatch):
+    # shara_after_028: five magicka a cast, and nearly all of it back before the next one.
+    s = _practice(monkeypatch, casts=60)
+
+    def step(turn, kind):
+        s.cur = dict(s.cur, hud_since=[])
+        if kind == "practice_cast_end":
+            s.gaps[-1] += turn.frames
+            s.cur.update(mp=min(80.0, s.cur["mp"] + (4.9 if s.done % 2 else 4.0)))
+        else:
+            s.gaps.append(turn.frames)
+            s.done += 1
+            s.cur.update(mp=s.cur["mp"] - 5.0)
+            if s.done == 60:
+                s.cur["hud_since"] = ["Your Restoration skill increased."]
+        return s.cur
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 60 and not out["hours"]
+    assert set(s.gaps) == {chores.CAST_FRAMES}
+
+
+def test_too_little_magicka_is_no_lost_press(monkeypatch):
+    s = _practice(monkeypatch, casts=12)
+    plain = s.step
+
+    def step(turn, kind):
+        poor = kind == "practice_cast" and s.cur["mp"] < 18.0
+        obs = plain(turn, kind)
+        if kind == "practice_cast_end":
+            s.cur.update(mp=s.cur["mp"] + 4.0)
+        elif poor:
+            s.cur["hud_since"] = ["You don't have enough Magicka"]
+        return obs
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 12 and set(s.gaps) == {chores.CAST_FRAMES}
+
+
 def test_practice_stops_when_the_level_has_no_room_or_a_foe_comes(monkeypatch):
     full = chores.practice(_practice(monkeypatch, willpower=10))
     assert full["outcome"] == "level_full" and not full["casts"]
