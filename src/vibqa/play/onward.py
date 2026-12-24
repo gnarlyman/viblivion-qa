@@ -19,7 +19,7 @@ import re
 from typing import Any
 
 from vibqa.play import protocol as P
-from vibqa.play import skills, trip, vision
+from vibqa.play import skills, trip, vision, whereabouts
 from vibqa.play.drivers import MODEL_DRIVERS
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
@@ -38,7 +38,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     """The model has decided. Keep where it wants to be. Returns what to do now."""
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
-    door, beyond, following, then = None, False, "walk", None
+    door, beyond, following, then, whom = None, False, "walk", None, None
     if action["type"] == "travel" and "query" in action:
         to, beyond, following = {"query": action["query"]}, True, "look"
         action = {"type": "survey", "query": action["query"]}
@@ -52,8 +52,13 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     elif action["type"] == "go_to" and action.get("ref"):
         door = next((r["ref"] for r in P.nearby_raw(obs) if r["ref"] == action["ref"]
                      and r.get("type") == "DOOR" and skills.is_load_door(session, r["ref"])), None)
+    elif action["type"] == "follow" and (whom := next(
+            (r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), None)):
+        if name := session.name_of(whom["ref"], whom["base"]):
+            to, beyond, following = {"query": name}, True, "follow"
     if door or to:
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
+                           "whom": whom and whom["ref"],
                            "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
     return action
@@ -118,8 +123,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
         plan["cells"].append(cell)
         return _look(plan)
-    if plan["next"] == "unlock":
+    if plan["next"] == "unlock" or plan["next"] == "follow" and last.get("outcome") == "lost" and (
+            whereabouts.left(session, plan["whom"])):  # through a door, before her eyes
         return _look(plan)
+    if plan["next"] == "follow":
+        return None
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
         if (not ref or ref == plan.get("tried") or skills.locked_target(obs) != ref

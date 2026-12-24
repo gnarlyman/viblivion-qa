@@ -443,6 +443,12 @@ class World:
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
 
+    def behind(self, ref: str) -> tuple[int, Point] | None:
+        """The cell behind a load door, and the place of the door on that side."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        other = self._by_ref.get(door.link) if door and door.link else None
+        return (other.cell, other.pos) if other else None
+
     def door_link(self, ref: str) -> str | None:
         """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
         Feast), or None."""
@@ -1013,7 +1019,8 @@ class World:
             if cell in self._worlds:
                 cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))
             if cell in self._cells:
-                seen[record.ref] = {"at_save": True, **({"dead": True} if now.dead else {})}
+                seen[record.ref] = {"at_save": True, **({"dead": True} if now.dead else {}),
+                                    **({"left_by": now.door} if now.door else {})}
                 out.append(record._replace(kind="NPC_", cell=cell, pos=now.pos))
             elif record.kind != _ABSENT:
                 out.append(record)

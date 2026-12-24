@@ -1893,6 +1893,7 @@ class PlaySession:
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
             foes.mark(self, after)  # AI-382: and who would be, had they noticed us
+            whereabouts.observe(self, before, after)  # AI-383: who has left through a door
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
             if preparation.active(getattr(self, "goal", None)):  # AI-364

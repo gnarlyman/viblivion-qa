@@ -88,9 +88,57 @@ def test_a_person_outdoors_far_away_is_placed_by_the_note_of_the_world(monkeypat
     monkeypatch.setattr(whereabouts.ess_diff, "_parse_world_actor_or_refr", lambda rec, ess: parsed)
     spot = struct.pack("<I3f", 0, 1.0, 2.0, 0.0)
     place = whereabouts._place(save, record(0x4, spot))
-    assert place == (60, (1.0, 2.0, 0.0), 0x409, True) and place.brought_on and not place.gone
+    assert place[:4] == (60, (1.0, 2.0, 0.0), 0x409, True) and place.brought_on and not place.gone
     inside = whereabouts._place(save, record(0x80000004, bytes(16) + struct.pack("<I3f", 1, 1.0, 2.0, 3.0)))
     assert inside.cell == 0x1234 and inside.pos == (1.0, 2.0, 3.0)
     assert whereabouts._place(save, record(0x4, spot[:5])) is None  # cut short
     assert whereabouts._place(save, record(0x40, spot)) is None  # never moved
     assert whereabouts.read(None) is None
+
+
+def _chapel():
+    """A chapel with a door to the camp, and Martin beside that door."""
+    atlas = world.World(
+        {1: world._Cell("Camp", 60, (0, 0)), 2: world._Cell("Chapel", None, None)}, {60: ""},
+        [world._Record(BROTHER, 2, "NPC_", "Brother Martin", (900.0, 0.0, 0.0)),
+         world._Record(0x41, 2, "DOOR", "Door to Camp", (1000.0, 0.0, 0.0), 0x42),
+         world._Record(0x42, 1, "DOOR", "Door to Chapel", (50.0, 60.0, 5.0), 0x41)])
+    s = SimpleNamespace(world=atlas, nav=None, survey_query="", _stash=None,
+                        name_of=lambda ref, base: {0x35: "Brother Martin", 0x41: "Door to Camp"}.get(
+                            int(ref or "0", 16)))
+    martin = dict(ref="0x35", ft=35, pos=[900.0, 0.0, 0.0], dead=0)
+    door = dict(ref="0x41", ft=24, pos=[1000.0, 0.0, 0.0])
+    s.cur = dict(mode=1, cell_id="2", cflags=1, pos=[0.0, 0.0, 0.0], rot=[0, 0, 0], nearby_ok=True, hp=9.0,
+                 nearby=[martin, door])
+    return s, martin, door
+
+
+def test_who_leaves_by_a_door_before_her_eyes_is_behind_it(monkeypatch) -> None:
+    s, martin, door = _chapel()
+    monkeypatch.setattr(whereabouts, "read", lambda path: {
+        BROTHER: whereabouts.Place(2, (900.0, 0.0, 0.0), None, False)}.get)
+    whereabouts.saved(s, "save.ess")
+    before, s.cur = s.cur, {**s.cur, "nearby": [door]}
+    # Not there, and nobody saw him go: the save is no help, for she would see him if he were still here.
+    assert all(h["type"] not in ("NPC_", "SPAWN") for h in vision.survey(s, "Brother Martin"))
+    whereabouts.observe(s, before, s.cur)
+    row = vision.compact(vision.survey(s, "Brother Martin"))[0]
+    assert row["cell_name"] == "Camp" and row["seen"] == "you saw them leave through Door to Camp"
+    assert whereabouts.left(s, "00000035").door == "00000041"
+    whereabouts.observe(s, s.cur, before)  # he is back
+    assert whereabouts.left(s, "00000035") is None
+    whereabouts.observe(s, before, s.cur)
+    whereabouts.saved(s, "newer.ess")  # it knows where he went from there
+    assert whereabouts.left(s, "00000035") is None
+
+
+def test_not_everyone_who_is_out_of_sight_has_left_by_a_door() -> None:
+    s, martin, door = _chapel()
+    before = s.cur
+    for change, after in (({}, {"pos": [700.0, 0.0, 0.0]}),  # she was moved herself
+                          ({}, {"cell_id": "1"}), ({}, {"mode": 2}), ({}, {"nearby_ok": 0}),
+                          ({"nearby": [{**martin, "pos": [500.0, 0.0, 0.0]}, door]}, {}),  # far from it
+                          ({"nearby": [{**martin, "dead": 1}, door]}, {}),
+                          ({"cflags": 0, "pos": [-3000.0, 0.0, 0.0]}, {"pos": [-3000.0, 0.0, 0.0]})):
+        whereabouts.observe(s, {**before, **change}, {**before, "nearby": [door], **after})
+        assert whereabouts.left(s, "00000035") is None, (change, after)

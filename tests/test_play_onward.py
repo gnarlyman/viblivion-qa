@@ -130,6 +130,23 @@ def test_the_one_that_is_here_is_meant_and_a_longer_name_will_do():
     assert onward._found([{**here, "name": "Chapel"}], {"query": "Great Chapel of Stendarr"}) is None
 
 
+def test_she_follows_a_leader_through_the_door():
+    # shara_after_006: "Follow me", and Jauffre was out of the chapel. It took 24 decisions to find him.
+    here = world(nearby=[dict(ref=f"0x{SMITH}", ft=35, pos=[50, 0, 0], dead=0)])
+    s = player([smith(via=GATE)], here, name_of=lambda ref, base: "Rasheda")
+    follow = {"type": "follow", "ref": SMITH}
+    assert onward.asked(s, follow, s.cur) == follow
+    assert onward.decide(s, seen("lost"), "") is None  # nobody knows where to
+    onward.asked(s, follow, s.cur)
+    s._left = {SMITH: "behind the gate"}
+    assert onward.decide(s, seen("followed"), "") is None  # still in sight
+    onward.asked(s, follow, s.cur)
+    assert onward.decide(s, seen("lost"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+
+
 def test_a_notice_on_the_way_does_not_end_the_way():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

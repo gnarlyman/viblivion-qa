@@ -1015,7 +1015,7 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
             if not town and len(mapped) == _LIMIT and all(gone(hit) for hit in mapped):
                 mapped = world.search(term, cell, pos, limit=_LIMIT + len(taken), **people)
             for hit in whereabouts.label(session, mapped):
-                if gone(hit):
+                if gone(hit) or whereabouts.not_here(session, hit):
                     continue
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
