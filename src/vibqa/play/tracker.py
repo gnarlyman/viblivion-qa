@@ -501,6 +501,10 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     book = memory(session)
     if shop and not shieldless:
         rows.sort(key=lambda r: {"level_up": 0, "finish_level": 0, "armor": 1}.get(r["id"], 2))
+    if (getattr(session, "goal", None) or {}).get("id") == "own_life":
+        # Prepared for Kvatch once already. From here on the gear is there for the quests.
+        first = {"level_up": 0, "finish_level": 0, "cure": 1, "condition": 2, "quests": 3}
+        rows.sort(key=lambda r: first.get(r["id"], 4))
     # Whatever else is urgent, the free steel, hammers, beds and spells behind it are worth more.
     rows.sort(key=lambda r: {"level_up": 0, "finish_level": 1, "guilds": 2}.get(r["id"], 3))
     if shop and book.get("shield_shop") != shop:

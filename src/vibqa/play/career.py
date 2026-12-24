@@ -6,6 +6,7 @@ career only decides what comes next:
 - the next part when one is done, and the same part again when a session ran out of time
 - an earlier save after a death or a stall, each save once, then the one before it
 - a part of the story that keeps killing her is set aside. She prepares further and comes back to it
+- after the last part a life of her own: quests she picks herself, and 18 health more each time
 
 The state is one small file, so a career goes on after this process ends, also with newer code.
 """
@@ -27,6 +28,7 @@ from vibqa.play import protocol as P
 
 PREPARE = "prepare_kvatch"
 PARTS = ("new_game", "deliver_amulet", PREPARE, "kvatch_sigil", "find_heir", "weynon_priory")
+LIFE = "own_life"  # after the story parts there are guides for. It never runs out
 CLASSIC = ("new_game",)  # the situation model has nothing to say about character creation
 LOST = ("dead", "load_menu", "stalled", "give_up", "loop_guard")
 SPENT = ("max_turns", "max_active_ms", "wall_limit")
@@ -87,10 +89,10 @@ def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] |
         part = state["part"]
         after = state["resume"] if part == PREPARE and state["resume"] else ""
         if not after:
-            at = PARTS.index(part) + 1
-            if at >= len(PARTS):
-                return "halt"
-            after = PARTS[at]
+            at = PARTS.index(part) + 1 if part != LIFE else len(PARTS)
+            after = PARTS[at] if at < len(PARTS) else LIFE
+        if after == LIFE:
+            state["bar"] += 1
         state["resume"] = ""
         _enter(state, after)
         return "next"
@@ -111,7 +113,7 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
                             "session": result.get("session_id")})
     mine = [r for r in state["losses"] if r["part"] == part and r.get("since") == state["began"]]
     here = [r for r in mine if cell and r.get("cell") == cell]
-    if part not in (PARTS[0], PREPARE) and (len(here) >= SAME_PLACE or len(mine) >= IN_ALL):
+    if part not in (PARTS[0], PREPARE, LIFE) and (len(here) >= SAME_PLACE or len(mine) >= IN_ALL):
         state.update(node=state["began"] or state["node"], resume=part, bar=state["bar"] + 1)
         _enter(state, PREPARE)
         return "aside"

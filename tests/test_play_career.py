@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vibqa.play import career, readiness
+from vibqa.play import career, cli, readiness
 from vibqa.play.judge import load_goal
 
 
@@ -23,10 +23,10 @@ def lost(state, cell="00000009"):
 
 
 def test_every_part_is_a_goal_that_can_follow_a_new_game():
-    for part in career.PARTS[1:]:
+    for part in (*career.PARTS[1:], career.LIFE):
         assert load_goal(part)["requires_new_game_node"] is True
     knight = json.loads((career.CHARACTERS / "knight.json").read_text(encoding="utf-8"))
-    for part in career.PARTS:
+    for part in (*career.PARTS, career.LIFE):
         assert "Orc knight" in career.words(knight, part)
 
 
@@ -34,8 +34,16 @@ def test_a_part_done_leads_to_the_next_from_its_last_save():
     s = life("deliver_amulet")
     assert career.settle(s, ended("complete", "a_t5", "a_t9", verdict="passed")) == "next"
     assert (s["part"], s["node"], s["began"]) == (career.PREPARE, "a_t9", "a_t9")
-    last = life(career.PARTS[-1])
-    assert career.settle(last, ended("complete", "a_t9", verdict="passed")) == "halt"
+
+
+def test_after_the_story_she_lives_on_and_aims_higher_each_time():
+    s = life(career.PARTS[-1])
+    for bar in (1, 2):
+        assert career.settle(s, ended("complete", f"a_t{bar}", verdict="passed")) == "next"
+        assert (s["part"], s["node"], s["bar"]) == (career.LIFE, f"a_t{bar}", bar)
+    for _ in range(8):
+        assert career.settle(s, ended("dead", start="a_t2"), lost(s)) == "retry" and s["part"] == career.LIFE
+    assert cli.own_goals(career.LIFE) and cli.own_goals(career.PREPARE) and not cli.own_goals("kvatch_sigil")
 
 
 def test_out_of_time_goes_on_and_a_stop_by_hand_ends_it():

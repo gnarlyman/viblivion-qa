@@ -13,11 +13,12 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 
 `vibqa play career <name> --build-id <n>` plays one character part after part:
 
-`new_game` → `deliver_amulet` → `prepare_kvatch` → `kvatch_sigil` → `find_heir` → `weynon_priory`
+`new_game` → `deliver_amulet` → `prepare_kvatch` → `kvatch_sigil` → `find_heir` → `weynon_priory` → `own_life`
 
 | How a session ended | What comes next |
 |---|---|
 | The part is done | The next part, from its last save |
+| The story parts are over | `own_life`: quests of her own choice, the main quest among them. Each time it is done, the same again with a higher bar |
 | Out of decisions or time | The same part goes on |
 | Death, stall | An earlier save. Each save is tried once, then the one before it. After two losses in one place, not a save inside that place |
 | Three losses in one place, or six in one part of the story | The part is set aside. She goes back to preparing from before it, aims 18 health higher, and then tries again |
@@ -50,4 +51,5 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | 16 of 82 guarded fights stopped on a ten second limit with the foe nearly dead, 15 went on with the same attack | The limit now counts from the foe's last wound, while she is healthy |
 | A locked gate she had the key for: 4 decisions | [AI-380](../AI-380/README.md) |
 | A `done` that the game does not confirm ended the session, and the career would have played the same part again | Refused once, with the reason |
+| A deer ended two walks as an "enemy": it is on the game's list for a moment and then runs | Whoever runs no combat package is no enemy (`reach.py`). All 933 enemies of 147 sessions ran one, the 15 that never did were deer |
 | Six notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |

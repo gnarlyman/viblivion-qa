@@ -1,0 +1,13 @@
+{
+  "id": "own_life",
+  "requires_new_game_node": true,
+  "self_directed": true,
+  "goal_text": "Live your own life in Cyrodiil. You are an Orc knight: sword and shield, heavy armor, and your own healing magic. The gate at Kvatch is closed and Martin is safe. Now choose for yourself: do the quests in your log one after another, the main quest, guild quests and those of people you meet, whichever you are ready for. consult journal gives the next step of each. When one is too dangerous, leave it in the log, do something else and come back stronger. Ask people for more work. Between quests keep yourself fit: `readiness` shows what is measured and missing. Loot and forage on the way, sell what you never use, pay a smith for cheap repairs, brew your own potions, and make every level count. No theft. Stay alive.",
+  "walkthrough": "field_training.txt",
+  "private": {
+    "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
+  },
+  "success": {
+    "ready": true
+  }
+}

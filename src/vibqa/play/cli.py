@@ -321,6 +321,15 @@ def request_stop(d: Path) -> None:
             (mb / "stop").write_text("stop\n", encoding="ascii")
 
 
+def own_goals(goal_id: str) -> bool:
+    from vibqa.play import judge, preparation
+
+    try:
+        return preparation.active(judge.load_goal(goal_id))
+    except FileNotFoundError:
+        return False
+
+
 def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, rules: str) -> Any:
     from vibqa.play.drivers import ClaudeCliDriver, ExternalDriver, MockDriver
     from vibqa.play.protocol import reply_schema
@@ -330,7 +339,7 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
         from vibqa.play.v3 import reply_schema_v3
 
         schema = reply_schema_v3(clean=is_new_game_lineage(getattr(args, "goal", "")))
-        if getattr(args, "goal", "") == "prepare_kvatch":
+        if own_goals(getattr(args, "goal", "")):
             # Goals are kept from game data. Each decision names the one it serves.
             from vibqa.play import tracker
 
