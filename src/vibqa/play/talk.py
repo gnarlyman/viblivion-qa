@@ -15,6 +15,7 @@ from typing import Any
 from vibqa.play import loot, opportunities, quest_log, skills
 
 MOST = 10  # topics per action
+AGAIN = 1.0  # game hours after which someone may have more to say about work
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
 # What is done with a service, not asked about.
 _SERVICE = re.compile(
@@ -40,13 +41,14 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     """Options worth asking about: work first, rumors next. Never a service or a town.
 
     What others already said is asked again. nat_01_zx left out "Earana" with Teekeeus because two townspeople
-    had gossiped about her, and it was the guild's quest."""
-    own = _heard(session, ref)
+    had gossiped about her, and it was the guild's quest. So is work after a while: Deetsan would say more
+    about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand."""
+    own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
         key = label.casefold()
-        if not key or key in asked or key in own or _SERVICE.search(label):
+        if not key or key in asked or _SERVICE.search(label):
             continue
         if key in opportunities._TOWN_TOPICS:
             continue
@@ -54,7 +56,12 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     marked = {"kind": "dialogue", "options": [dict(r) for r in out]}
     opportunities.annotate_work_topics(session, marked)
     work = {r["i"] for r in marked["options"] if r.get("work_topic")}
-    return sorted(out, key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
+
+    def news(row: dict[str, Any]) -> bool:
+        key = " ".join(row["label"].split()).casefold()
+        return key not in own or row["i"] in work and now - at.get((ref, key), -AGAIN) >= AGAIN
+
+    return sorted(filter(news, out), key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
 
 
 def _is_list(menu: dict[str, Any]) -> bool:
@@ -154,6 +161,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
+        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
             continue

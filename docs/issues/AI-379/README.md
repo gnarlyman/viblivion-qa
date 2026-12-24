@@ -53,4 +53,6 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | A `done` that the game does not confirm ended the session, and the career would have played the same part again | Refused once, with the reason |
 | A deer ended two walks as an "enemy": it is on the game's list for a moment and then runs | Whoever runs no combat package is no enemy (`reach.py`). All 933 enemies of 147 sessions ran one, the 15 that never did were deer |
 | Jauffre gave her his chest (iron armor, two healing potions, steel weapons), and `loot` never offered it: the house belongs to the priory | What a script can hand to the player counts as nobody's until she looks at it (`world.py`). 60 places: rented beds, houses for sale, rewards |
+| Every survey in a cave told of ruined chapels, because the game marks a picked mushroom as destroyed too | Only an altar brings that note |
+| Deetsan: "Find me when Falcar's not around". `ask` never raised a topic twice, so she did it by hand, 7 decisions | `ask` raises work again after an hour |
 | Six notices from the add-ons after the Emperor's death, each a decision and a new walk | [AI-380](../AI-380/README.md) |

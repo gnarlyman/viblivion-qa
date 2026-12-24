@@ -91,6 +91,25 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
 
 
+def test_work_is_asked_about_again_after_an_hour(monkeypatch):
+    # onward_try_003: "Find me when Falcar's not around, and then we'll talk", and `ask` never did.
+    s = _session(monkeypatch, {"Recommendation": ("Falcar is here.", None, "list"),
+                               "Rumors": ("Nothing.", None, "list")}, mode=1)
+    s._stash = {"hours": 5.0}
+
+    def ask():
+        s.clicked.clear()
+        s.cur = {"mode": 1, "nearby": []}
+        s.progress.curiosity.observe(dict(
+            action=dict(type="ask", ref=REF), result=dict(go_to=talk.ask(s, REF)),
+            model_obs=dict(place="Guild"), model_obs_after=dict(mode="game", place="Guild")))
+        return s.clicked[:-1]
+
+    assert ask() == ["Recommendation", "Rumors"] and ask() == []
+    s._stash["hours"] = 6.5
+    assert ask() == ["Recommendation"] and ask() == []
+
+
 def test_a_question_is_left_to_the_player(monkeypatch):
     s = _session(monkeypatch, {"Rumors": ("Will you help?", None, "choice"), "Bandits": ("x", None, "list")})
     out = talk.ask(s)
