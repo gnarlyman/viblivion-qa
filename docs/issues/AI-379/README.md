@@ -66,6 +66,8 @@ the Mages Guild in Anvil, and got stuck at Quill-Weave's confession in "A Rat Pr
 fixed, she finished the contract and took the next one, "The Unfortunate Shopkeeper", and finished that too. In `013` she
 gathered and brewed 23 healing potions, 20 of them in three requests, won the last Endurance gain in a fight at Fort Strand,
 earned the level with an Illusion spell, found a free bed at the Kvatch camp, and took +5 in Endurance, Willpower and Intelligence.
+Sessions `014` to `016` brought 16 skill gains in 176 decisions. She took on "The Killing Field" and brought the Jemane brothers
+together in "Separated at Birth".
 
 A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
 
@@ -94,7 +96,8 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `023`, `024`, `025` | Own life | Stopped to load fixes, 150 decisions, 40 min | "The Battle for Castle Kvatch": the passage, the gate, the courtyard and the Great Hall, where she had to leave Savlian to five enemies. 18 kills |
 | `026` | Own life | Stopped to load fixes, 85 decisions, 19 min | Killed the three Flame Atronachs one at a time, found the Count and brought Savlian his ring. Then a level in Anvil with +5 in Endurance and Willpower |
 | `027` | Own life | Stopped to load fixes, 91 decisions, 21 min | "The Desolate Mine": weapons for three guild members, eight goblins, paid. One level |
-| `028` | Own life | Playing | |
+| `028` | Own life | Stopped to load fixes, 75 decisions, 15 min | "Separated at Birth" finished. Asked three people about the family home Weatherleah, and killed two of its ogres on the way there |
+| `029` | Own life | Playing | |
 
 ## Inefficiencies seen
 
@@ -205,3 +208,4 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `onward_try` asked for "Cheydinhal". Two road signs of that name came first of eight hits, 60,000 units away, and she walked to one. Signs close by were marked as such, those from the master files were not. The same rule took any activator named like a place on the map for a sign, so the Shrine of Sanguine was "a road sign, nothing to do here" | Only the eight city names are signs, near or far, and they are left out while anything else bears the name (`world.is_road_sign`) |
 | `onward_try` had 21 healing potions, needed eight more Alchemy gains for Intelligence, and carried 24 Viper's Bugloss Leaves, 23 Bergamot Seeds and 20 Fly Amanita Caps, none of which go together. It asked three innkeepers for food, two pieces each, gathered healing plants, called `brew` with nothing to brew and read the recipes: 14 of 88 decisions, no potion | What brews with the piles in her pack is bought, and gathered once her healing potions are done (`preparation.mates`). On that pack `gather` now names a field of 64 carrots by Weynon Priory. The goal says whether she carries a batch |
 | `shara_after` cast her healing spell 70 times in the guild hall, was told "mp_full", and stopped without a gain. Her casts cost five magicka and four of it are back before the next one, so the last one counted as a lost press. "You don't have enough Magicka" counted as one too and made her wait longer between casts | A cast counts by the lowest magicka on the way, and the message is read (`chores._one_cast`) |
+| `shara_after_028` asked Emfrid about Weatherleah and stood in her shop's menu instead. With nine topics each drag moved the list by one row, `ask` gave up after three, and the number it held for "Rumors" was the barter button by then. 6 decisions | The thumb goes as far as the row needs, as measured in 42 recorded drags (`v3.menu_of`). After a failed pick `ask` reads the list again, and a topic nobody asked is not marked as asked |
