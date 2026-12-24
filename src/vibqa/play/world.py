@@ -1505,9 +1505,9 @@ def _index(
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
             day = [plans[pid] for pid in routines.get(placed.base, ()) if pid in plans]
-            hours, locks = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
+            hours, shuts = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
             providers[fmt_id(ref)] = {**services[placed.base],
-                                      **({"hours" if locks else "maybe_hours": hours} if hours else {})}
+                                      **({"hours" if shuts else "maybe_hours": hours} if hours else {})}
         if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(

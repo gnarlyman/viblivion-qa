@@ -193,9 +193,11 @@ def test_a_search_for_a_shop_at_night_says_when_it_opens(tmp_path):
         _rec(b"TES4", 0)
         + _group(0, b"NPC_", seller(51, "Maro", 101), seller(52, "Varnado", 102), seller(53, "Friar", 102))
         + _group(0, b"PACK", plan(101, 0x311, 8, 12), plan(102, 0x201, 8, 12))
+        + _group(0, b"CONT", _rec(b"CONT", 60, _full("Chest")))
         + _group(0, b"CELL", _cell(30, "The Best Defense", _placed(88, 51, (1, 2, 3), kind=b"ACHR"),
                                    _placed(89, 52, (9, 2, 3), kind=b"ACHR")),
-                 _cell(31, "Chapel", _placed(90, 53, (1, 2, 3), kind=b"ACHR")))
+                 # The chest comes after everyone who sells: shara_after_019 could not start for that.
+                 _cell(31, "Chapel", _placed(90, 53, (1, 2, 3), kind=b"ACHR"), _placed(91, 60, (9, 9, 9))))
     )
     for _ in range(2):  # first build, then the cache
         atlas = world.load(path, tmp_path)
