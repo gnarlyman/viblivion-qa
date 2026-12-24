@@ -90,3 +90,14 @@ def test_missing_save_and_invalid_payloads_fail_closed(tmp_path, monkeypatch) ->
     player.flags |= 0x8
     with pytest.raises(ValueError, match="Unsupported player inventory layout"):
         probe_saves.inventory_count(_SANCTUM, "0000000A")
+
+
+@pytest.mark.parametrize("count,health,broken", [
+    (1, (0.0,), True), (1, (43.8,), False), (2, (5.1, 0.0), False), (2, (0.0, 0.0), True),
+    (2, (0.0,), False)])
+def test_gear_with_a_sound_copy_beside_it_is_not_broken(monkeypatch, tmp_path, count, health, broken) -> None:
+    # onward_try_015: two Rusty Iron Daggers, one at 5 and one at 0. A copy at full health has no entry.
+    stacks = [((43, value),) for value in health]
+    monkeypatch.setattr(probe_saves, "_read_record", lambda *a: (None, None))
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *a: ([(0x47AC2, count, stacks)], ()))
+    assert probe_saves.broken_gear(tmp_path) == ({"00047AC2"} if broken else set())

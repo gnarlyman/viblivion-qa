@@ -288,8 +288,9 @@ class _Search:
         self.close()
         return put_on
 
-    def show(self, name: str, tab: str) -> dict[str, Any] | None:
-        """The row of `name` in the open inventory: its tab first, then the list up and down.
+    def show(self, name: str, tab: str, worn: bool = False) -> dict[str, Any] | None:
+        """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
+        one in the best condition, or the `worn` one.
 
         The tab that is open has no button. nat_01_u took five pieces of steel and put none on: the armor tab
         was open, its button was looked for in vain, and that was the end of it."""
@@ -298,9 +299,10 @@ class _Search:
             menu = _menu(self.s)
             if menu.get("kind") != "inventory":
                 return None
-            row = next((o for o in menu["options"] if o.get("label") == name), None)
-            if row is not None:
-                return row
+            alike = [o for o in menu["options"] if o.get("label") == name]
+            if alike:
+                return max(alike, key=lambda o: (worn and bool(o.get("equipped")),
+                                                 (o.get("stats") or {}).get("condition") or 0))
             while moves:
                 i = next((o["i"] for o in menu["options"] if o.get("label") == moves[0]), None)
                 if i is not None and self.pick(i) in ("clicked", "scrolled"):
@@ -319,7 +321,7 @@ class _Search:
             return off
         self.step({"type": "press", "key": "inventory"}, "loot_wear")
         for name in names:
-            row = self.show(name, "Armor and clothing tab")
+            row = self.show(name, "Armor and clothing tab", worn=True)
             if row is not None:
                 if _equipped(self.s, name):
                     self.pick(row["i"])

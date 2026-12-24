@@ -7,7 +7,7 @@ from typing import Any
 
 from vibqa.play import belongings, duel_notice, protocol, skills, v3
 
-_NAVIGATION_LIMIT = 8
+_NAVIGATION_LIMIT = 60  # only against a list that never ends
 _REPAIR_LIMIT = 6
 WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them
 _THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
@@ -29,14 +29,17 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
         label: kind for item, (kind, label, _, enchanted) in carried
         if kind in _THRESHOLD and names[label] == 1 and not enchanted
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
-        and item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
-                                        and item["id"] in getattr(session, "broken_items", ())
-                                        or bool(tool) and item["id"] == tool[0])
+        and (item.get("count") == 1 and (item.get("equipped") is True or broken and kind == "ARMO"
+                                         and item["id"] in getattr(session, "broken_items", ()))
+             or bool(tool) and item["id"] == tool[0])
     }
 
 
-def _row(menu: dict, label: str) -> dict:
+def _row(menu: dict, label: str, best: bool = False) -> dict:
+    """The one row with this label. Of several, none, or the one in the `best` condition."""
     matches = [row for row in menu.get("options", ()) if row["label"] == label]
+    if best and len(matches) > 1:
+        return max(matches, key=lambda row: _condition(row) or 0)
     return matches[0] if len(matches) == 1 else {}
 
 
@@ -57,6 +60,9 @@ class _Visit:
                  whole_round: bool = False, keep: int = 0):
         self.session, self.whole_round, self.keep = session, whole_round, keep
         self.threshold, self.limit = threshold or _THRESHOLD, limit
+        from vibqa.play import chores  # it imports this module
+
+        self.tool = (whole_round and chores.blade_to_mend(session) or ("", ""))[1]
         self.cell = session.cur.get("cell_id")
         self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
 
@@ -86,7 +92,10 @@ class _Visit:
         return picked["outcome"]
 
     def open_hammer(self) -> str:
+        """Scroll until the list ends, not a number of times: shara_after_025 had sixteen hammers behind four
+        volumes and a dozen keys, and closed the pack at the moment they came into view."""
         self.press("inventory")
+        ways, seen = ["Scroll down", "Scroll up"], set()
         for _ in range(_NAVIGATION_LIMIT):
             menu = self.menu()
             if menu.get("kind") != "inventory":
@@ -102,8 +111,19 @@ class _Visit:
                 if picked == "recheck_list":
                     continue
                 break
-            row = _row(menu, "Miscellaneous tab") or _row(menu, "Scroll down") or _row(menu, "Scroll up")
-            if not row or self.select(row) not in ("clicked", "scrolled", "recheck_list"):
+            row = _row(menu, "Miscellaneous tab")
+            if not row:
+                if not seen and not _row(menu, "Scroll up"):
+                    ways = ways[:1]  # at the top: the way down shows all of it
+                view = (ways[0], tuple(r["label"] for r in menu.get("options", ())))
+                if view in seen or not _row(menu, ways[0]):
+                    ways.pop(0)
+                    if not ways:
+                        break
+                    continue
+                seen.add(view)
+                row = _row(menu, ways[0])
+            if self.select(row) not in ("clicked", "scrolled", "recheck_list"):
                 break
         return "hammer_unavailable"
 
@@ -119,7 +139,7 @@ class _Visit:
             if active is None:
                 candidates = []
                 for label, kind in worn.items():
-                    row = _row(menu, label)
+                    row = _row(menu, label, label == self.tool)
                     condition = _condition(row)
                     if condition is not None and (0 < condition or self.whole_round) and (
                             condition < self.threshold[kind]):
@@ -129,7 +149,7 @@ class _Visit:
                 _, condition, label = min(candidates)
                 active = {"label": label, "before": condition, "after": condition, "hammers_spent": 0}
             label = active["label"]
-            row = _row(menu, label)
+            row = _row(menu, label, label == self.tool)
             before = _condition(row)
             if before is None or label not in _worn_gear(self.session, self.whole_round):
                 return "condition_unconfirmed"
@@ -148,7 +168,9 @@ class _Visit:
                         self.result["repairs"].append(active)
                     active.update(after=None, hammers_spent=active["hammers_spent"] + hammers - remaining)
                 return "interrupted"
-            after = _condition(_row(updated, label))
+            after = _condition(_row(updated, label, label == self.tool))
+            if label == self.tool and after is not None and after < before:
+                after = None  # that one is whole and left the list, and another like it stands there
             spent = hammers - updated["repair_hammers"]
             if spent < 0:
                 return "condition_unconfirmed"

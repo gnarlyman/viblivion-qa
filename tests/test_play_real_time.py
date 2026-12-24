@@ -50,6 +50,31 @@ def _skill(s, steps=3):
     return s._run_go_to({"type": "go_to", "ref": "1"}, actor="model", decision={}, model_obs={}, fn=fn)
 
 
+def test_practice_runs_the_clock_faster_and_everything_else_does_not() -> None:
+    # Practice was 42 percent of three characters' time (AI-389).
+    s = _session()
+    sent = []
+    s.execute = lambda action, *, turnfile=None, **more: sent.append(turnfile.text().splitlines()[3])
+
+    def fn():
+        s.step(_walk(), "walk")
+        with P.hurried(s):
+            with P.hurried(s):  # an hour of waiting in the middle of it
+                s.step(_walk(), "countdown")
+            s.step(_walk(), "practice_cast")
+        s.step(_walk(), "walk")
+
+    fn()
+    assert sent == ["0 mouse_move -9 0", f"pace {P.HURRY}", f"pace {P.HURRY}", "0 mouse_move -9 0"]
+
+
+def test_the_clock_is_back_to_normal_after_a_skill_that_failed() -> None:
+    s = _session()
+    with pytest.raises(S.SessionEnd), P.hurried(s):
+        raise S.SessionEnd("game_exited", "")
+    assert s.pace == 1
+
+
 def test_a_skill_runs_on_and_the_game_stands_still_for_the_model() -> None:
     s = _session()
     _skill(s)

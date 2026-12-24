@@ -166,6 +166,10 @@ def capture_inputs_fingerprint(
             except FileNotFoundError:
                 obse_hashes[plugin_name.lower()] = ""
         out["obse_runtime_sha256"] = obse_hashes
+    # H-512: only these scenarios link the archives one by one. Their older goldens ignored every
+    # mod file that replaces an archived one, so they must go stale. All other goldens stay valid.
+    if obse_plugins or resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)[1]:
+        out["overlay_link_dates"] = "target"
     return out
 
 
@@ -268,6 +272,7 @@ def retail_inputs_current(
         or "save_inputs" in cur
         or "weather_pin_optout" in cur
         or "save_sha256" in cur
+        or "overlay_link_dates" in cur
         or name in _SCHEDULE_CHANGED_SINCE_LEGACY
     ):
         return False

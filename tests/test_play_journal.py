@@ -177,6 +177,7 @@ _ALLOWED = {
     ],
     "drivers.py": ["os.rename(tmp, p)"],
     "esm_names.py": ["tmp.replace(cache)"],
+    "ground.py": ["tmp.replace(f)", "tmp.unlink(missing_ok=True)"],  # static map cache only
     "navgrid.py": ["tmp.replace(cache)", "tmp.unlink(missing_ok=True)"],  # static map cache only
     "world.py": ["tmp.replace(cache)", "tmp.unlink(missing_ok=True)"],  # static map cache only
 }

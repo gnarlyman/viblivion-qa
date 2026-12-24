@@ -29,3 +29,14 @@
   - `surface` ends as `ceiling` after four steps without rising. It names the nearest door out.
 
 A lake is as before: there she stays at the surface.
+
+## 3. The pond she could not leave (open)
+
+- **Seen:** `life_01_018`, decisions 4 to 11, and `nat_01_zzx`, turn 232. The pond with Sacred Lotus in the Imperial City lies 250 below
+  the street, between walls. `travel` swam straight at the wall under the next path point and ended `stuck`.
+- **The way out:** one ramp in the west, from (30019, 68492, 3359) up to (30702, 68192, 3589). `gather` found it after she had swum
+  there by hand.
+- **Cause:** the game's path points on that ramp have a gap of 330 units, between (30078, 68425, 3382) and (30394, 68329, 3488). So no
+  way leads out of the water, and the planner takes the nearest point on the street.
+- **Left open:** 2 of 2,704 sessions, about six decisions each. A rule would be: whoever swims goes ashore at a path point near the
+  height of the water, and plans from there.

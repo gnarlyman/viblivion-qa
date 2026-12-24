@@ -31,6 +31,7 @@ HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 # sword from 97 (shara_kv_01).
 WORN_DOWN = field_repair.WORN_DOWN
 CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka goes about 40 frames in
+CAST_SHOWN = 70  # her hand and the light of the spell are in view from about 55 to 95 (cast_test_002)
 CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
@@ -176,10 +177,12 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         return {"outcome": "hostile_near", "steps": 0, "frames": 0}
     found = recipes(session, query)
     if not found:
-        stock = preparation.batch_size(session)
+        stock, note = preparation.batch_size(session), preparation.mates_note(session)
         return {"outcome": "no_batch", "steps": 0, "frames": 0,
                 "hint": f"You need a mortar and {stock} or more of two ingredients that share an effect you "
-                        "know. consult alchemy shows what yours do and where plants grow. gather picks them."}
+                        "know. " + (f"Your piles wait for a partner: {note}. gather and innkeepers have some."
+                                    if note else "consult alchemy shows what yours do and where plants grow. "
+                                    "gather picks them.")}
     makes, pair = found[0]
     names = pair["ingredients"]
     run = _Brew(session)
@@ -393,7 +396,8 @@ def count_down(session: Any, option: int) -> dict[str, Any]:
                 break
             if session.cur.get("mode") == 2 and loot._menu(session).get("kind") not in (None, "sleep_wait"):
                 break  # a message: an enemy came, or the player was arrested
-            run.step(None, "waiting", WAIT_S * protocol.SHIM_FPS)
+            with protocol.hurried(session):
+                run.step(None, "waiting", WAIT_S * protocol.SHIM_FPS)
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames,
             "game_hour": session.cur.get("game_hour")}
 
@@ -485,32 +489,29 @@ def practice(session: Any) -> dict[str, Any]:
     """Cast one spell and wait out the hours. The self heal until Restoration rises once, or, when all bonuses
     of the level are ready, a spell of an unused major skill until the level is earned.
 
-    A Restoration rank takes 15 to 140 casts, all alike. It ends at each rank because only the save shows how
-    many gains the level still has room for."""
+    A Restoration rank takes 15 to 270 casts, all alike, so it ends at each. Once healing is good enough for
+    Kvatch, a spell of Alteration brings the rest of Willpower in a tenth of that and less."""
     if session.cur.get("mode") != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
     last = leveling.finisher(session) if leveling.finishing(session) else None
     if last:
-        spell, skill = last
-        ok, steps, frames = combat_magic.select(session, spell)
-        out = _cast(session, skill, lambda: not leveling.finishing(session)) if ok else {
-            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
-        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
+        out = _cast_spell(session, last, lambda: not leveling.finishing(session))
         if out["outcome"] == "gained":
             out["outcome"] = "level_earned"
             out["hint"] = "The level is earned and its bonuses are fixed. Sleep now: survey bed."
-        return {**out, "spell": spell}
+        return out
     mind = leveling.finisher(session, "Intelligence") if leveling.casting(session) else None
     if mind and readiness.practice_room(leveling.current(session)) == 0:
-        ok, steps, frames = combat_magic.select(session, mind[0])
-        out = _cast(session, mind[1], lambda: True) if ok else {
-            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
-        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
-        return {**out, "spell": mind[0]}
+        return _cast_spell(session, mind, lambda: True)
     if readiness.practice_room(leveling.current(session)) == 0:
         return {"outcome": "level_full", "steps": 0, "frames": 0, "casts": 0, "hours": 0,
                 "hint": "Willpower already has its full +5 this level. More Restoration now is wasted: raise "
                         "something else, and practice again next level. Brew for Intelligence."}
+    if change := leveling.will_spell(session):
+        out = _cast_spell(session, change, lambda: not readiness.practice_room(leveling.current(session)))
+        if out["outcome"] != "cast_failed":
+            return out
+        session._will_spell_failed = True  # the heal does it too
     from vibqa.play import preparation
 
     worker = care._Recovery(session)
@@ -520,6 +521,14 @@ def practice(session: Any) -> dict[str, Any]:
     out = _cast(session, "Restoration", lambda: True)
     out["steps"], out["frames"] = out["steps"] + worker.steps, out["frames"] + worker.frames
     return out
+
+
+def _cast_spell(session: Any, spell: tuple[str, str], enough: Any) -> dict[str, Any]:
+    """`_cast` with this (spell, skill), which is chosen in the Magic menu first."""
+    ok, steps, frames = combat_magic.select(session, spell[0])
+    out = _cast(session, spell[1], enough) if ok else {
+        "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+    return {**out, "steps": out["steps"] + steps, "frames": out["frames"] + frames, "spell": spell[0]}
 
 
 RESTLESS = ("The game allows no waiting while an enemy is somewhere near. Go on with what you came here for. "
@@ -534,6 +543,11 @@ def restless(session: Any, obs: dict[str, Any]) -> bool:
 
 def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     """Cast the selected spell until `skill` has risen and `enough()` says so."""
+    with protocol.hurried(session):
+        return _cast_on(session, skill, enough)
+
+
+def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "gains": 0}
 
     def end(outcome: str, **extra: Any) -> dict[str, Any]:
@@ -556,14 +570,11 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         if not isinstance(mp, (int, float)) or not isinstance(hp, (int, float)):
             return end("invalid_sample")
         if cost is None or mp >= cost:
-            turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
-            turn.frames = gap
-            after = session.step(turn, "practice_cast")
-            add({"steps": 1, "frames": after.get("frames_run")})
+            after, rose, low, poor = _one_cast(session, gap, skill, seen, add)
             if (after.get("hp") or 0) < hp:
                 return end("under_attack")
-            spent = mp - (after.get("mp") or 0.0)
-            if advancement.gained(after, skill) and _fresh(after, skill, seen):
+            spent = mp - low
+            if rose:
                 result["casts"] += 1
                 result["gains"] += 1
                 if enough():
@@ -575,10 +586,10 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
                 failed = 0
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
                 continue
-            if cost is not None and gap < CAST_MOST:
+            if cost is not None and gap < CAST_MOST and not poor:
                 gap += CAST_SLOWER
                 continue
-            if cost is None and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp):
+            if not poor and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp) - 1.0:
                 failed += 1  # the first input after a load is swallowed (nat_01_f)
                 if failed > 2:
                     return end("cast_failed")
@@ -594,6 +605,29 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         if waited["outcome"] not in ("restored", "partial"):
             return end(waited["outcome"], **({"hint": waited["hint"]} if waited.get("hint") else {}))
         result["hours"] += 1
+
+
+def _one_cast(session: Any, gap: int, skill: str, seen: dict[str, int],
+              add: Any) -> tuple[dict, bool, float, bool]:
+    """One press and the time it takes: what is seen then, whether the skill rose, the least magicka on the
+    way, and whether the game said there was too little.
+
+    The picture is of the cast itself: at the end of it nothing shows any more, and practice looked like
+    magicka going down by itself. By then most of a cheap cast has come back, too: shara_after_028 took its
+    last one for a lost press, at 109 of 110 magicka, and stopped."""
+    turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
+    turn.frames = CAST_SHOWN
+    rose, poor, low, hp = False, False, math.inf, session.cur.get("hp") or 0
+    for kind in ("practice_cast", "practice_cast_end"):
+        after = session.step(turn, kind)
+        add({"steps": 1, "frames": after.get("frames_run")})
+        low = min(low, after.get("mp") or 0.0)
+        poor |= any("enough magicka" in str(line).casefold() for line in after.get("hud_since") or ())
+        rose |= advancement.gained(after, skill) and _fresh(after, skill, seen)
+        if after.get("mode") != 1 or (after.get("hp") or 0) < hp:
+            break
+        turn = protocol.TurnFile(session.seq, gap - CAST_SHOWN, False, shot=False)
+    return after, rose, low, poor
 
 
 def _fresh(obs: dict[str, Any], skill: str, seen: dict[str, int]) -> bool:
@@ -706,6 +740,18 @@ def shield_ready(session: Any) -> bool:
         for i in (session.cur.get("possessions") or {}).get("items") or ())
 
 
+BATTLE = 3000.0  # someone else with a weapon out this near is fighting too
+
+
+def in_battle(obs: dict[str, Any], ref: str) -> bool:
+    """Whether others are fighting around her. An enemy busy with somebody else is not marked hostile to her.
+
+    In the plaza of Kvatch shara_after_023 took off her steel three times to train on "a lone weak foe": a
+    scamp, a clannfear and a Dremora, with Savlian Matius and his men at their throats."""
+    return any(r["armed"] and not r["dead"] and r["ref"] != ref and r["type"] in ("NPC_", "CREA")
+               and r["dist"] <= BATTLE for r in protocol.nearby_raw(obs))
+
+
 def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     """Whether this fight is worth drawing out for skill: one weak foe, and health to spare.
 
@@ -719,6 +765,7 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
+                and not in_battle(session.cur, ref)
                 # Another enemy in the last minute matters before the armor comes off. With it on, the sword
                 # is drawn as soon as one is near (practice_over).
                 and not (strict and preparation.followed(session, ref))
@@ -852,13 +899,28 @@ def foe_distance(obs: dict[str, Any], ref: str) -> float:
     return foe["dist"] if foe else 0.0
 
 
+ARMOR_HIT, SWAP_HITS = 1.25, 8  # points a hit gives (SKIL data), and hits to expect of one weak foe
+
+
+def armor_rank_near(session: Any) -> bool:
+    """Whether the hits of one practice fight could raise Heavy Armor.
+
+    The user asked why Shara kept changing between chainmail and steel. In 17 such fights at most five blows
+    landed on her, and in ten of them the next rank was ten to 37 hits away."""
+    if "Heavy Armor" in (getattr(session, "_unsaved_gains", None) or ()):
+        return False  # it has just risen
+    training = getattr(session, "training", None)
+    left = training.points_left(session.saved_stats or {}, "Heavy Armor") if training else None
+    return left is None or left <= SWAP_HITS * ARMOR_HIT
+
+
 def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     """Before a fight, the outfit this level needs.
 
     A hit on a heavy piece trains Heavy Armor, a major skill. With Endurance full it only uses the level up:
     nat_01_s lost one of its five last major gains that way while Strength was still short. So while Strength
     is trained on one weak foe the heavy pieces come off, and light ones take their place where some are
-    carried.
+    carried. Only with a Heavy Armor rank in reach: else the steel does no harm.
     Light Armor is a minor skill. For any other fight the heavy ones go back on."""
     from vibqa.play import preparation
 
@@ -871,7 +933,7 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     # Only when each major gain left is needed for Strength. Else one for Heavy Armor is welcome, and the
     # steel stays on. The user asked why nat_01_za fought a bandit in leather gauntlets: for nothing, by then.
     light = (set(need) == {"Strength"} and need["Strength"] >= level.get("majors_left", 0)
-             and practice_fight(session, ref, strict=True))
+             and armor_rank_near(session) and practice_fight(session, ref, strict=True))
     gone = getattr(session, "broken_items", None) or ()
     worn: dict[int, Any] = {}
     spare: dict[tuple[int, bool], Any] = {}  # by slots and weight class: a heavy one hides no light one
@@ -946,14 +1008,22 @@ def mend(session: Any) -> dict[str, Any]:
     return {**out, "hp_after": session.cur.get("hp")}
 
 
-def lone_shooter(obs: dict[str, Any], ref: str) -> bool:
-    """`ref` is the only live foe about, weak, and fights with a bow or spells."""
+def weak_shooter(obs: dict[str, Any], ref: str) -> bool:
+    """`ref` is weak and shoots, and nothing worse is about: it is alone, or one of a few weak bowmen."""
     from vibqa.play import duel
 
+    ways = {protocol.fmt_id(protocol.parse_hex_id(e.get("ref"))): e.get("strat")
+            for e in obs.get("nearby") or ()}
     foe = spar_foe(obs)
-    raw = next((e for e in obs.get("nearby") or ()
-                if protocol.fmt_id(protocol.parse_hex_id(e.get("ref"))) == ref), {})
-    return bool(foe and foe["ref"] == ref and raw.get("strat") in (duel.STRAT_RANGED_WEAPON, 3, 4))
+    if foe and foe["ref"] == ref:
+        return ways.get(ref) in (duel.STRAT_RANGED_WEAPON, 3, 4)
+    foes = [r for r in protocol.nearby_raw(obs) if r["hostile"] and not r["dead"] and r["dist"] <= 1500]
+    return any(r["ref"] == ref for r in foes) and len(foes) <= BOWMEN and all(
+        ways.get(r["ref"]) == duel.STRAT_RANGED_WEAPON and isinstance(r["hp_base"], (int, float))
+        and r["hp_base"] <= SPAR_FOE_HP for r in foes)
+
+
+BOWMEN = 3  # weak ones at a time to run down. Their arrows took 4 of her 182 health in half a minute
 
 
 def _closed_door(obs: dict[str, Any]) -> str | None:

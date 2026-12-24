@@ -207,3 +207,19 @@ def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
         assert kinds == ["map_open", "map_close"] and s.cur["mode"] == 1
     else:
         assert out["outcome"] == "map_unavailable" and out["entries"] == {}
+
+
+@pytest.mark.parametrize("hud", [["Autosaving..."], ["You cannot fast travel with enemies nearby."]])
+def test_a_click_that_opens_nothing_is_an_enemy_nearby(monkeypatch, hud):
+    # life_01_019: the game's refusal waited behind "Autosaving...", and she set out on foot for Cloud Top.
+    monkeypatch.setattr(world_map._Pages, "open", lambda self: True)
+    monkeypatch.setattr(world_map._Pages, "menu", lambda self: {"kind": "map"})
+    monkeypatch.setattr(world_map, "_destinations", lambda obs: ({}, []))
+    monkeypatch.setattr(world_map, "_names", lambda places, query: ["Weynon Priory"])
+    monkeypatch.setattr(world_map, "select", lambda *a: {
+        "outcome": "travel_unconfirmed", "steps": 1, "frames": 9})
+    steps = []
+    s = SimpleNamespace(seq=1, cur={"mode": 2, "cell_id": "1", "hud": hud},
+                        step=lambda turn, kind: steps.append(kind) or s.cur)
+    out = world_map.travel(s, "Weynon Priory")
+    assert out["outcome"] == "refused_by_game" and out["enemies_near"] and steps == ["map_close"]

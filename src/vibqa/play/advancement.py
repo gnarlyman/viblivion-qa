@@ -87,6 +87,16 @@ class Training:
 
     def rank_progress(self, saved: dict, skill: str) -> int | None:
         """Whole percent toward the next skill rank, estimated from classic settings at the save."""
+        row = self._rank_points(saved, skill)
+        return min(99, int(row[0] / row[1] * 100)) if row else None
+
+    def points_left(self, saved: dict, skill: str) -> float | None:
+        """Points of use the next rank still takes, as of the save."""
+        row = self._rank_points(saved, skill)
+        return row[1] - row[0] if row else None
+
+    def _rank_points(self, saved: dict, skill: str) -> tuple[float, float] | None:
+        """(points of use in this rank, points the rank takes)."""
         rank = (saved.get("skills") or {}).get(skill)
         usage = (saved.get("skill_usage") or {}).get(skill)
         profile = self.profile(saved)
@@ -115,7 +125,7 @@ class Training:
             return None
         if not isfinite(threshold) or usage >= threshold:
             return None
-        return min(99, int(usage / threshold * 100))
+        return usage, threshold
 
     def skill(self, item: dict) -> str | None:
         if item.get("kind") != "spell":

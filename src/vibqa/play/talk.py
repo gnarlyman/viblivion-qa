@@ -18,10 +18,11 @@ MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
 AGAIN = 1.0  # game hours after which someone may have more to say about work
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
-# What is done with a service, not asked about.
+# What is done with a service, not asked about. Whole names: for the word "house" the "Guard House Key" was
+# taken for one, and shara_after_023 left Berich Inian twice without the key to the castle of Kvatch.
 _SERVICE = re.compile(
     r"^(goodbye|persuasion|training|barter|repair|spells|buy spells|recharge|directions|services"
-    r"|serve sentence|pay fine|go to jail|resist arrest)$|\b(bed|room|house|horse|ship|drink)\b", re.I)
+    r"|serve sentence|pay fine|go to jail|resist arrest|bed|drink|buy a horse|buy a house in town)$", re.I)
 _RUMORS = {"rumors", "latest rumors"}
 # Kvatch comes last, and these lead there. Tutorial tips are not a job.
 NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the siege of kvatch",
@@ -185,10 +186,14 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
-        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
+            # The list may have moved, and its numbers with it: "Rumors" had become the barter button.
+            menu = loot._menu(session)
+            if not _is_list(menu):
+                break
             continue
+        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         reply, listed = _settle(run)
         news = sorted(_pending(session) - had)
         asked.append({"topic": label, "reply": " ".join(reply)[:400],

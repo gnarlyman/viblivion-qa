@@ -310,9 +310,9 @@ def test_a_potion_is_for_the_nearly_dead_in_this_campaign(goal, hp, allowed):
 
 
 def test_near_the_end_of_a_level_optional_work_that_could_end_it_is_refused(monkeypatch):
-    def refused(action, used=8, dist=300.0, menu=None):
+    def refused(action, used=8, dist=300.0, menu=None, hostile=0):
         s = _session(monkeypatch, _report(), _level(used=used, Endurance=9, Strength=10, Willpower=10))
-        s.cur = _obs(_actor("000000D1", dead=0, hostile=1, d=dist))
+        s.cur = _obs(_actor("000000D1", dead=0, hostile=hostile, d=dist))
         s._shown_menu = menu
         return preparation.refusal(s, action)
 
@@ -322,6 +322,8 @@ def test_near_the_end_of_a_level_optional_work_that_could_end_it_is_refused(monk
     assert refused({"type": "menu_select", "option": 0}, menu=lock)
     assert not refused({"type": "menu_select", "option": 1}, menu=lock)
     assert refused({"type": "attack", "ref": "000000D1"}, dist=1200.0)
+    # shara_after_024 m8: the scamp was after her and had stopped her walk
+    assert not refused({"type": "attack", "ref": "000000D1"}, dist=1200.0, hostile=1)
     assert not refused({"type": "attack", "ref": "000000D1"})  # it is upon us
 
 

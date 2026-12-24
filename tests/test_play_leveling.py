@@ -196,6 +196,28 @@ def test_an_unused_major_ends_the_level_when_the_bonuses_are_ready():
     assert not leveling.finishing(s) and leveling.plan(leveling.current(s))["state"] == "waiting"
 
 
+def test_willpower_comes_from_a_shield_spell_once_the_healing_is_good_enough():
+    known = {"000000A1": ("Protect", [("Shield", "self")]),
+             "000000A2": ("Flare", [("Fire Damage", "target")]),
+             "000000A3": ("Buoyancy", [("Water Breathing", "self"), ("Feather", "self")]),
+             "000000A4": ("Hero's Guard", [("Shield", "self"), ("Restore Health", "self")])}
+
+    def spell(*spells, restoration=49, majors=MAJORS):
+        saved = {**_saved({}), "custom_class": {"major_skills": sorted(majors)},
+                 "skills": {"Restoration": restoration, "Alteration": 5}}
+        return leveling.will_spell(SimpleNamespace(
+            saved_stats=saved, _unsaved_gains=[],
+            cur={"possessions": {"spells": [{"id": i} for i in spells]}},
+            magic=SimpleNamespace(describe=lambda fid: {"name": known[fid][0], "kind": "spell", "effects": [
+                {"effect": e, "range": r} for e, r in known[fid][1]]})))
+
+    assert spell("000000A2", "000000A4", "000000A3", "000000A1") == ("Protect", "Alteration")
+    assert spell("000000A3") == ("Buoyancy", "Alteration")
+    assert spell("000000A2", "000000A4") is None
+    assert spell("000000A1", restoration=48) is None  # Kvatch needs the healing first
+    assert spell("000000A1", majors={*MAJORS, "Alteration"}) is None  # it would use up the level
+
+
 def test_intelligence_is_the_third_attribute_for_a_caster_until_strength_leads():
     row = {"Endurance": 4, "Willpower": 10}
     assert leveling.plan(_saved(row))["raise"] == ["Endurance", "Strength", "Willpower"]

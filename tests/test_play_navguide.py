@@ -125,6 +125,20 @@ def test_upper_floor_uses_its_own_edge_not_the_one_below() -> None:
     assert below["dz"] < 10 and round(below["distance"]) == 10
 
 
+def test_rejoin_path_goes_up_a_hillside_outdoors(monkeypatch) -> None:
+    # life_01_018 m21: the nearest node 363 above her and 476 away, on the slope of City Isle
+    session, obs = _world()
+    walked = []
+    monkeypatch.setattr(navguide.skills, "travel", lambda s, target, **_: walked.append(target) or {
+        "outcome": "arrived", "steps": 1, "frames": 1})
+    session.cur = {**obs, "pos": [-476.0, 0.0, -363.0]}
+    assert navguide.rejoin_path(session)["outcome"] == "node_on_other_floor"  # a building
+    inside = session.nav.interiors[0xABC]
+    session.nav = navgrid.NavGrid(pts=inside.pts, adj=inside.adj)
+    session.cur["cflags"] = 0
+    assert navguide.rejoin_path(session)["outcome"] == "arrived" and walked
+
+
 def test_rejoin_path_refuses_a_nearest_node_on_another_level(monkeypatch) -> None:
     # DeepSeek v15bd t225: the node was 170 above on an Oblivion walkway; walking at it fell.
     session, obs = _world()

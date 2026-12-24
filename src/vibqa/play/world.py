@@ -96,6 +96,18 @@ class _Arrival(NamedTuple):
     walk_to_second: float = 0
 
 
+# The arms of road signs (`CitySigns*` activators) carry the bare name of a city, and one is spelt "SkinGrad".
+# Only cities have them: with any name on the map counted, the Shrine of Sanguine was a road sign too.
+CITY_SIGNS = frozenset({
+    "anvil", "bravil", "bruma", "cheydinhal", "chorrol", "imperial city", "kvatch", "leyawiin", "skingrad",
+})
+
+
+def is_road_sign(name: str) -> bool:
+    """An activator named exactly after a city: a road sign pointing there."""
+    return " ".join(str(name or "").casefold().split()) in CITY_SIGNS
+
+
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", text.casefold()))
 
@@ -1096,10 +1108,26 @@ class World:
                 matches = self._where_now([*matches, *late], where, seen)
         else:
             return []
+        # A city's name stands on the signs of every road to it, all nearer than its gates.
+        matches = [r for r in matches if r.kind != "ACTI" or not is_road_sign(r.name)] or matches
         # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
         person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
         return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
+
+    def spots(self, places: Sequence[tuple[str, str, str, int, Point]], cell_id: str,
+              position: list[float]) -> list[dict[str, Any]]:
+        """Points given as (kind, name, ref, cell, position), in rows like those of `search`."""
+        source, records = parse_hex_id(cell_id), []
+        for kind, name, ref, cell, pos in places:
+            info = self._cells.get(cell)
+            world = cell if cell in self._worlds else info.world if info else None
+            if world is not None:  # what is always loaded lies in one cell for the whole land
+                cell = self._grid_cell(world, tuple(math.floor(v / _CELL_SIZE) for v in pos[:2])) or cell
+            if cell in self._cells:
+                records.append(_Record(parse_hex_id(ref) or 0, cell, kind, name, pos))
+        origin = self._space(source) if source is not None and source in self._cells else None
+        return self._rank_matches(records, source, origin, position, len(records))
 
     def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
                    seen: dict[int, dict[str, Any]]) -> list[_Record]:

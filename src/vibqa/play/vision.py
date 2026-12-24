@@ -7,9 +7,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, skills, whereabouts
+from vibqa.play import floorroute, hazards, quest_spots, skills, whereabouts
 from vibqa.play import protocol as P
-from vibqa.play.world import service_info
+from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
 _BED_NAME = re.compile(r"\b(?:beds?|bedrolls?)\b", re.IGNORECASE)
@@ -27,19 +27,15 @@ _GROUPS = {
 }
 
 
-# The road-sign arms (`CitySigns*` activators) carry the bare city name. `World.known_place` misses
-# most cities (Skingrad, Bruma, Chorrol, Cheydinhal, Leyawiin...), and one sign is spelt "SkinGrad".
-CITY_SIGNS = frozenset({
-    "anvil", "bravil", "bruma", "cheydinhal", "chorrol", "imperial city", "kvatch", "leyawiin", "skingrad",
-})
-
-
-def is_road_sign(world: Any, name: str) -> bool:
-    """An activator named exactly after a city or a known place: a road sign pointing there."""
-    key = " ".join(str(name or "").casefold().split())
-    if not key:
-        return False
-    return key in CITY_SIGNS or bool(hasattr(world, "known_place") and world.known_place(name))
+def _mark_sign(hit: dict[str, Any]) -> dict[str, Any]:
+    """A road sign's activator is named after the town it points to. Haiku v17ak (`20261218_202744_4ef3`
+    t46-t52) travelled to the "Chorrol" sign outside the town again and again and arrived with nothing to do.
+    onward_try_016 walked to the first "Cheydinhal" of eight, a sign from the master files."""
+    name = hit["name"]
+    if hit["type"] == "ACTI" and is_road_sign(name):
+        hit.update(name=f"Road sign: {name}", signpost=True,
+                   note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
+    return hit
 
 
 SLEEP_QUERIES = frozenset({"sleeping", "asleep", "sleeper", "sleepers"})
@@ -80,13 +76,7 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
         ):
             continue
         hit = dict(ref=obj["ref"], type=kind, name=name, pos=obj["pos"], static=False)
-        world = getattr(session, "world", None)
-        if kind == "ACTI" and is_road_sign(world, name):
-            # A road sign's activator is named after the town it points to. Haiku v17ak
-            # (`20261218_202744_4ef3` t46-t52) travelled to the "Chorrol" sign outside the town
-            # again and again and arrived with nothing to do.
-            hit.update(name=f"Road sign: {name}", signpost=True,
-                       note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
+        _mark_sign(hit)
         if actor:
             hit["dead"] = bool(obj["dead"])
             if obj["hostile"] is not None:
@@ -580,6 +570,21 @@ def empty_survey_hint(query: str) -> str:
     )
 
 
+def ways_instead(session: Any, query: str) -> list[dict[str, Any]]:
+    """The exits of a building or cave, for a search there that found nothing.
+
+    Half of 28 such searches were for the way on: "doors deeper into Telepe", "exit to outdoors". In the
+    passage under Kvatch shara_after_024 looked for "Castle Gatehouse". Both ladders lead to "Kvatch", and
+    she tried to climb the wrong one for thirteen decisions."""
+    term = query.casefold().strip().removeprefix("path to ").strip()
+    if not P.is_interior(session.cur) or not hasattr(session.world, "exits") or term in _GROUPS or (
+            term.startswith(("living", "scenery", "spawn", "supplies", "trade goods"))):
+        return []
+    # The way she came by is the last one to offer, whether or not it is the shortest way outside.
+    rows = sorted(survey(session, "exits"), key=lambda row: bool(row.get("back_to_previous")))
+    return [{**{k: v for k, v in row.items() if k != "note"}, "i": i} for i, row in enumerate(rows)]
+
+
 def last_seen_by_door(session: Any, query: str) -> dict | None:
     """Give an empty actor search a lead from recent observations in the same space."""
     term = query.casefold().strip().removeprefix("path to ").removeprefix("living ").strip()
@@ -950,7 +955,9 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         _by_word(session, query))
     hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
-    return _beds(session, hits)
+    # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
+    # two strangers' doors: the beds had been sorted after they were numbered.
+    return [{**hit, "i": i} for i, hit in enumerate(_beds(session, hits))]
 
 
 _NO_NAME = frozenset(
@@ -1060,7 +1067,9 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term == "trade goods":
+    if not living and term and (spots := quest_spots.rows(session, term)):
+        hits = spots  # AI-391: she named a quest that waits for her to come somewhere
+    elif not living and term == "trade goods":
         hits = trade_goods(session)
     elif not living and term in ("supplies healing", "supplies magicka", "supplies repair"):
         hits = supply_leads(session, term.split()[1], mapped=True)
@@ -1188,7 +1197,7 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                     and term != hit["type"].lower()
                 ):
                     continue
-                hits.append(hit)
+                hits.append(_mark_sign(hit))
             # In an interior, a distant namesake can hide a local fixture that
             # has no interaction name. Keep both choices and prefer live evidence.
             if (

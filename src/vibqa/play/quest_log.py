@@ -50,6 +50,8 @@ class Updates:
         self.pending: set[str] = set()
         self.live: dict[str, str] = {}
         self.newest: str | None = None  # the quest that moved last, for `standing`
+        self.moved: str | None = None  # the quest she already had that moved last, for `afoot`
+        self.moves = 0  # how often one did
         self.unread: set[str] = set()  # quests that moved since the page of current quests was looked at
         self._showing: set[str] = set()
 
@@ -59,13 +61,21 @@ class Updates:
             if isinstance(line, str) and v3.quest_notice(line)
         }
         popup = v3.quest_popup(obs)
+        further = {
+            line.partition(":")[2].strip().casefold() for line in obs.get("hud_since") or []
+            if isinstance(line, str) and line.strip().casefold().startswith("quest updated:")
+        }
         if title := popup.get("qadd_quest_name"):
             showing.add(title.casefold())
+            if str(popup.get("qadd_quest_message")).casefold() == "quest updated":
+                further.add(title.casefold())
         showing.discard("")
         for new in showing - self._showing:
             self.pending.add(new)
             self.unread.add(new)
             self.newest = new
+            if new in further:
+                self.moved, self.moves = new, self.moves + 1
             self.live.pop(new, None)
         if title and popup.get("map_item_body"):
             self.live[title.casefold()] = popup["map_item_body"]
