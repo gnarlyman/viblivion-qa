@@ -30,7 +30,8 @@ HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 # Percent. The user: mend gear in the field only below 90. At Kvatch she stopped after each fight to polish a
 # sword from 97 (shara_kv_01).
 WORN_DOWN = field_repair.WORN_DOWN
-CAST_FRAMES = 150  # a heal's animation; its magicka goes about 40 frames in
+CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka goes about 40 frames in
+CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
 SPAR_TICK = 15
@@ -398,16 +399,17 @@ def count_down(session: Any, option: int) -> dict[str, Any]:
 
 
 def smith(session: Any, stay: bool = False) -> dict[str, Any]:
-    """In a smith's open Repair list, pay for the worn pieces that are cheap to mend, the broken shield first.
+    """In a smith's open Repair list, pay for all that is cheap to mend, the broken shield first.
 
-    The user: a smith costs less than hammers, but some things are very expensive to repair."""
+    The user: a smith costs less than hammers, but some things are very expensive to repair. onward_try_012
+    had nothing below 70 percent, so this was not offered. She paid for five pieces with two clicks each."""
     from vibqa.play import preparation
 
     if not (loot._menu(session).get("repair_service")):
         return {"outcome": "no_smith", "steps": 0, "frames": 0,
                 "hint": "This is not a smith's list. Close it: repair then uses your hammers."}
     run = _Brew(session)
-    cheap, dear = preparation.mending(session)
+    cheap, dear = preparation.mending(session, sound=100)
     names, shield = {n for _, n in cheap + dear}, preparation.mendable_shield(session)
     purse = loot._menu(session)["repair_service"].get("gold") or 0
     most = preparation.smith_most(session, purse)
@@ -422,7 +424,7 @@ def smith(session: Any, stay: bool = False) -> dict[str, Any]:
         gold = menu["repair_service"].get("gold") or 0
         rows = [(o["stats"].get("repair_gold"), o) for o in menu["options"]
                 if o.get("label") in names - tried and o.get("stats")
-                and (o["stats"].get("condition") or 0) < preparation.SOUND]
+                and (o["stats"].get("condition") or 0) < 100]
         rows = [(cost, o) for cost, o in rows if cost is not None]
         left = {o["label"]: cost for cost, o in rows}
         rows = [(cost, o) for cost, o in rows
@@ -520,6 +522,16 @@ def practice(session: Any) -> dict[str, Any]:
     return out
 
 
+RESTLESS = ("The game allows no waiting while an enemy is somewhere near. Go on with what you came here for. "
+            "Practice once this place is cleared, or when you are back in town anyway.")
+
+
+def restless(session: Any, obs: dict[str, Any]) -> bool:
+    """Practice was cut short here by an enemy out of sight. In four of four cases she left the mine at once,
+    with the bandits she had come for still in it, and went back to town to practice."""
+    return bool(obs.get("cell_id")) and getattr(session, "_restless", None) == obs.get("cell_id")
+
+
 def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
     """Cast the selected spell until `skill` has risen and `enough()` says so."""
     result: dict[str, Any] = {"outcome": "done", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "gains": 0}
@@ -532,7 +544,7 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             result[key] += int(part.get(key) or 0)
 
     cost = None
-    failed = 0
+    failed, gap = 0, CAST_FRAMES
     seen: dict[str, int] = {}
     while True:
         obs = session.cur
@@ -545,7 +557,7 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             return end("invalid_sample")
         if cost is None or mp >= cost:
             turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
-            turn.frames = CAST_FRAMES
+            turn.frames = gap
             after = session.step(turn, "practice_cast")
             add({"steps": 1, "frames": after.get("frames_run")})
             if (after.get("hp") or 0) < hp:
@@ -560,7 +572,11 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
                 continue
             if spent > 1.0:
                 result["casts"] += 1
+                failed = 0
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
+                continue
+            if cost is not None and gap < CAST_MOST:
+                gap += CAST_SLOWER
                 continue
             if cost is None and mp >= ((obs.get("possessions") or {}).get("max_mp") or mp):
                 failed += 1  # the first input after a load is swallowed (nat_01_f)
@@ -572,6 +588,9 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             return end("done")
         waited = care.wait_hour(session)
         add(waited)
+        if waited["outcome"] == "wait_blocked":
+            session._restless = session.cur.get("cell_id")
+            return end("wait_blocked", hint=RESTLESS)
         if waited["outcome"] not in ("restored", "partial"):
             return end(waited["outcome"], **({"hint": waited["hint"]} if waited.get("hint") else {}))
         result["hours"] += 1

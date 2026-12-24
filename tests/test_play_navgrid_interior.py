@@ -392,6 +392,33 @@ def test_go_to_outdoors_near_or_swimming_stays_a_straight_walk() -> None:
     assert calls == []
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_a_short_walk_outdoors_that_meets_a_wall_takes_the_street_round_it(known: bool) -> None:
+    # shara_after_009: 330 from Luther Broad's door, at the wall beside it until the ladder ran out, twice.
+    grid = _bar_grid().interiors[INN] if known else None
+    room = _Room(grid, interior=False)
+    room.new_game = True
+    out = skills.go_to(room, NPC)
+    if known:
+        assert out["outcome"] == "arrived" and out["replans"] >= 1, out
+        assert min(p[0] for p in room.path) < -100
+    else:
+        assert out["outcome"] == "stuck"
+
+
+def test_a_sack_on_the_floor_below_is_not_reached_from_above() -> None:
+    """AI-384 life_01_011: a storage sack 179 below her feet counted as arrived, and eight aims missed."""
+    pts = [(0.0, 0.0, 914.0), (-150.0, 0.0, 914.0), (-150.0, 200.0, 735.0), (0.0, 60.0, 735.0)]
+    ext = navgrid.NavGrid(pts=[(5000.0, 0.0, 0.0)], adj=[[]])
+    ext.interiors[INN] = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
+    room = _Room(ext)
+    room.new_game = True
+    room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 23, "pos": [0.0, 60.0, 735.0]}]
+    out = skills.go_to(room, NPC)
+    assert room.sent[0] == "walk" and out["outcome"] != "arrived_no_target", out
+    assert min(p[0] for p in room.path) < -60  # toward the stairs, not at the boards under her feet
+
+
 def test_blocked_headings_apply_across_targets_then_expire_without_masking_graph_edges():
     points = [(0, -200, 0), (300, -200, 0), (300, 200, 0), (0, 200, 0), (0, 600, 0)]
     grid = navgrid.NavGrid(pts=points, adj=[[1], [0, 2], [1, 3], [2, 4], [3]])
@@ -469,8 +496,8 @@ def test_nav_for_never_hands_the_worldspace_graph_indoors() -> None:
     other = {**room.cur, "cell_id": "0x00012345"}
     assert skills.nav_for(room, other) is None  # an interior without a pathgrid: straight walking
     # Control: the session's graph as it is (what go_to_marker used before) is Tamriel's, indoors too, and
-    # routes onto its nodes at (150, y).
-    assert any(p[0] == 150.0 for p in g.route([0.0, 0.0, 914.0], [0.0, 420.0, 915.0], off_factor=6.0))
+    # routes onto its nodes at (150, y). Their height alone would tell, so it is left out.
+    assert any(p[0] == 150.0 for p in g.route([0.0, 0.0], [0.0, 420.0], off_factor=6.0))
 
 
 def test_go_to_marker_indoors_routes_on_the_cells_graph_only() -> None:
@@ -529,9 +556,9 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     assert all(900.0 <= p[2] <= 990.0 for p in nodes), route  # entry and main floor only
     length = sum(math.dist(a[:2], b[:2]) for a, b in zip([start, *nodes], route, strict=True))
     assert length > 1.5 * math.dist(start[:2], nerussa[:2])
-    # Control: without the floor filter the route climbs to the gallery above her and steps off it.
+    # Control: without the heights the route climbs to the gallery above her and steps off it.
     inn.z_tol = None
-    naive = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
+    naive = inn.route(start, nerussa[:2], off_factor=skills.OFF_GRID_LAND)
     assert any(p[2] > 1050.0 for p in naive[:-1])
 
 
@@ -617,22 +644,19 @@ def test_a_known_link_joins_a_platform_to_the_floor_below():
     assert len(moved.for_cell(0x22288).pts) == 1
 
 
-@pytest.mark.parametrize("case", [
-    "rejoin", "same_spot", "other_door", "ordinary_gate", "actor", "cell", "aged", "swimming",
-    "no_landing", "empty_route", "still_blocked",
-])
-def test_retry_nearby_load_door_after_a_direct_miss(case):
-    # nat_01_zd m46-48: the path rejoin changed our position but left the same
-    # load door less than 500 units away. A second straight walk hit the same wall.
-    door, other = "0003040A", "0003040B"
+@pytest.mark.parametrize(
+    "case", ["load_door", "ordinary_gate", "actor", "no_landing", "swimming", "empty_route"])
+def test_a_short_walk_that_meets_a_wall_asks_the_paths_once(case):
+    # nat_01_zd m46-48: a load door less than 500 units away, and a second straight walk hit the same wall.
+    # shara_after_009 met the next one, so it no longer takes a second walk, nor a door.
+    door = "0003040A"
     goal = [0.0, 450.0, 0.0]
-    corner = [210.0, 100.0, 0.0]
     calls = []
 
     class Nav:
         def route(self, a, b, *args, **kw):
             calls.append(b)
-            return [list(b)] if case == "empty_route" else [corner, [210.0, 420.0, 0.0], list(b)]
+            return [list(b)] if case == "empty_route" else [[210.0, 100.0, 0.0], [210.0, 420.0, 0.0], list(b)]
 
     class Blocked(_Room):
         def step(self, tf, kind):
@@ -640,43 +664,35 @@ def test_retry_nearby_load_door_after_a_direct_miss(case):
             self.cur = dict(self.cur, frames_run=tf.frames)
             dx = sum(int(line.split()[2]) for line in tf.lines if line.split()[1] == "mouse_move")
             self.cur["rot"] = [0.0, self.cur["rot"][1] + dx / P.COUNTS_PER_RAD, 0.0]
-            if case == "rejoin" and calls:
-                assert dx > 0  # turned right to the waypoint
-                self.cur["frames_run"] = skills.MAX_FRAMES
-            self.sent.append(kind)
+            self.sent.append((kind, len(calls)))
             return self.cur
 
     s = Blocked(Nav(), interior=False)
     s.new_game = True
     s.names_index = SimpleNamespace(
-        door_approach={} if case == "no_landing" else {door: goal, other: goal},
-        load_doors=set() if case == "ordinary_gate" else {door, other},
+        door_approach={} if case == "no_landing" else {door: goal},
+        load_doors=set() if case == "ordinary_gate" else {door},
     )
     s.cur.update(pos=[0.0, 190.0, 0.0], nearby=[
-        {"ref": "0x" + door, "ft": 35 if case == "actor" else 24, "pos": goal},
-        {"ref": "0x" + other, "ft": 24, "pos": goal},
-    ])
-    assert skills.go_to(s, door)["outcome"] == "stuck"
-    assert not calls  # The ordinary short walk stays direct.
-    s.seq += 30 if case == "aged" else 4
-    if case != "same_spot":
-        s.cur["pos"] = [0.0, 0.0, 0.0]
-    if case == "cell":
-        s.cur["cell_id"] = "0x0000450D"
+        {"ref": "0x" + door, "ft": 35 if case == "actor" else 24, "pos": goal}])
     if case == "swimming":
         s.cur["body"] = {"swimming": 1}
-    # One walk of the trip for the case that ends at the timer.
-    walk = skills._go_to if case == "rejoin" else skills.go_to
-    result = walk(s, other if case == "other_door" else door)
-    if case == "same_spot":
-        assert result["outcome"] == "same_blocked_route"
-    if case == "rejoin":
-        assert result["outcome"] == "timeout" and calls == [goal]
-    elif case in ("empty_route", "still_blocked"):
-        assert result["outcome"] == "stuck" and calls == [goal]
-        # This retry was itself blocked. Moving away does not renew the same attempt.
-        s.cur["pos"] = [0.0, 190.0, 0.0]
-        skills.go_to(s, door)
-        assert calls == [goal]
-    else:
-        assert not calls
+    assert skills.go_to(s, door)["outcome"] == "stuck"
+    assert ("walk", 0) in s.sent  # the ordinary short walk stays direct
+    assert not calls if case == "swimming" else calls
+    asked = len(calls)
+    assert skills.go_to(s, door)["outcome"] == "same_blocked_route" and len(calls) == asked
+
+
+def test_a_way_along_the_grid_comes_before_a_straight_line_through_rock():
+    # AI-381: Undertow Cavern. The door she wanted was 2,465 units off through the rock and 6,252 by the path,
+    # and those who come in through it land 77 under the nearest node.
+    pts = [(0, 0, 0), (0, 1500, 0), (0, 3000, 0), (2400, 3000, 0), (2400, 1500, 0), (2400, 50, 0)]
+    adj = [[1], [0, 2], [1, 3], [2, 4], [3, 5], [4]]
+    grid = navgrid.NavGrid(pts=[tuple(map(float, p)) for p in pts], adj=adj, z_tol=100.0)
+    for depth in (0.0, -77.0):
+        way = grid.route([0, 0, 0], [2400, 0, depth], off_factor=6.0)
+        assert [p[:2] for p in way[-3:]] == [[2400, 1500], [2400, 50], [2400, 0]], depth
+    # Without a way there is only the straight line, and next door it is still the shortest.
+    grid = navgrid.NavGrid(pts=grid.pts, adj=[[1], [0], [3], [2, 4], [3, 5], [4]], z_tol=100.0)
+    assert len(grid.route([0, 0, 0], [2400, 0, 0], off_factor=6.0)) <= 2

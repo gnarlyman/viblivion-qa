@@ -10,6 +10,8 @@ from typing import Any
 from vibqa.play.protocol import at_load_menu
 
 GOALS_DIR = Path(__file__).resolve().parent / "goals"
+OWN = ("model", "onward")  # decided by the player: by the model, or the next step of what it asked for
+PAUSES = ("confirm", "hold")  # the harness standing still, to look again or to let the model think
 
 
 def load_goal(goal_id: str) -> dict[str, Any]:
@@ -246,7 +248,7 @@ def judge_exit_transition(
         span = (t.get("result") or {}).get("skill_turns") or []
         if (
             t.get("actor") == "model"
-            and (t.get("decision") or {}).get("source") == "model"
+            and (t.get("decision") or {}).get("source") in OWN
             and action.get("type") == "menu_select"
             and t.get("seq") is None
             and len(span) == 2
@@ -273,7 +275,7 @@ def judge_exit_transition(
         decision = t.get("decision") or {}
         is_activate = (
             t.get("actor") == "model"
-            and decision.get("source") == "model"
+            and decision.get("source") in OWN
             and t.get("phase") == "play"
             and action.get("type") == "activate"
         )
@@ -323,8 +325,8 @@ def judge_exit_transition(
             is_wait = (
                 action.get("type") == "wait"
                 and (
-                    (t.get("actor") == "harness" and t.get("phase") == "confirm")
-                    or (count == 0 and t.get("actor") == "model" and decision.get("source") == "model")
+                    (t.get("actor") == "harness" and t.get("phase") in PAUSES)
+                    or (count == 0 and t.get("actor") == "model" and decision.get("source") in OWN)
                 )
                 and not re.search(
                     r"(?im)\b(?:key_down|mouse_button|mouse_move)\b", str(t.get("compiled", ""))
@@ -742,7 +744,7 @@ def judge_ready(
     nodes: list[dict] | None = None,
 ) -> dict:
     """AI-364: ready for Kvatch, as measured at a completed checkpoint. The save is the character's proof."""
-    if goal["success"] != {"ready": True}:
+    if {**goal["success"], "endless": True} != {"ready": True, "endless": True}:
         raise ValueError("ready must be a standalone goal")
     saves = {
         t["turn"] for t in turns
@@ -755,7 +757,9 @@ def judge_ready(
         for n in nodes or []
         if n.get("node_id") and not n.get("error") and n.get("turn") in saves and n.get("readiness")
     ]
-    complete = next((s["turn"] for s in scores if s["ready"]), None)
+    # In a life of her own the measures only advise. shara_after_021 was ready, and over in five decisions.
+    endless = goal["success"].get("endless") is True
+    complete = None if endless else next((s["turn"] for s in scores if s["ready"]), None)
     humans = [t["turn"] for t in turns if t.get("actor") == "human"]
     reasons = []
     if humans:
@@ -763,9 +767,9 @@ def judge_ready(
     if forced_stop:
         reasons.append("forced stop")
     if complete is None:
-        reasons.append("not ready at any new save")
+        reasons.append("this goal has no end" if endless else "not ready at any new save")
     return {
-        "verdict": "failed" if reasons else "passed", "reasons": reasons,
+        "verdict": "unverified" if endless else "failed" if reasons else "passed", "reasons": reasons,
         "checks": dict(initial_level=initial_level, complete_turn=complete, saved_scores=scores,
                        human_turns=humans, forced_stop=forced_stop),
     }

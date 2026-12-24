@@ -756,10 +756,39 @@ _TOWN_TOPICS = {"anvil", "bravil", "bruma", "cheydinhal", "chorrol", "kvatch", "
                 "fighters guild", "mages guild", "thieves guild", "dark brotherhood"}
 
 
+def _moving_topics(session: Any, menu: dict) -> None:
+    """Mark the topics whose answer, by the game's own conditions, moves a quest on now. The game shows them
+    lit up. Goodbye names them: a confession heard under another topic had looked like the end of it."""
+    from vibqa.play import quest_log
+
+    gates, saved = getattr(session, "dialogue_gates", None), getattr(session, "saved_journal", None)
+    catalog, speaker = getattr(session, "quest_catalog", None) or {}, (menu.get("text") or [None])[0]
+    bye = next((r for r in menu.get("options", ()) if r.get("label") == "Goodbye"), None)
+    if not getattr(gates, "moves", None) or saved is None or bye is None or not isinstance(speaker, str):
+        return
+    done = {name.casefold() for name in getattr(session, "completed_quests", ())}
+    done |= set(getattr(getattr(session, "quest_updates", None), "pending", ()))  # the save is behind
+    stages = {f: s for f, s in quest_log.stages(saved).items()
+              if f in catalog and catalog[f].title.casefold() not in done}
+    first = []
+    for row in menu["options"]:
+        label = str(row.get("label") or "")
+        if row.get("heard_from_this_npc") or label.casefold() in _PLAIN_TOPICS or (
+                quest := gates.moves_on(speaker, label, stages)) is None:
+            continue
+        for key in ("already_heard", "heard_before", "heard_from"):
+            row.pop(key, None)  # others said something else
+        row["moves_quest"] = catalog[quest].title
+        first.append(label)
+    if first:
+        bye["ask_first"] = first
+
+
 def annotate_work_topics(session: Any, menu: dict | None) -> None:
     """Mark unheard dialogue topics that likely lead to paid work or an open quest (AI-251 v13)."""
     if not menu or menu.get("kind") != "dialogue":
         return
+    _moving_topics(session, menu)
     completed = {name.casefold() for name in getattr(session, "completed_quests", ())}
     cards = [c for c in _job_reference()[0] if c["title"].casefold() not in completed]
     catalog = getattr(session, "quest_catalog", None) or {}
@@ -767,7 +796,8 @@ def annotate_work_topics(session: Any, menu: dict | None) -> None:
     for row in menu.get("options", ()):
         label = " ".join(str(row.get("label") or "").split())
         key = label.casefold()
-        if not key or key in _PLAIN_TOPICS or key in _TOWN_TOPICS or row.get("heard_from_this_npc"):
+        if not key or key in _PLAIN_TOPICS or key in _TOWN_TOPICS or row.get("heard_from_this_npc") or (
+                row.get("moves_quest")):
             continue
         if key in _WORK_TOPICS:
             row["work_topic"] = "guild or paid work"

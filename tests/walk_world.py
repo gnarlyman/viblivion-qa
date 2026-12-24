@@ -102,7 +102,7 @@ class World:
                 ref="0x" + d["ref"], base="0x000000D1", ft=24, open_state=d["state"],
                 pos=list(d.get("pos", a)),
                 mid=[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 60.0], rad=max(60.0, math.dist(a, b) * 0.75)))
-        locked = hit and hit[2] == 24 and self.doors[hit[1]].get("locked")
+        locked = hit and hit[2] == 24 and self.doors.get(hit[1], {}).get("locked")
         obs = dict(
             mode=1, fade_lock=0, cell_id="0x1", cflags=int(self.interior), pos=list(self.pos), hp=self.hp,
             rot=[self.pitch, self.yaw % (2 * math.pi)], world_frame=self.frame, frames_run=frames,

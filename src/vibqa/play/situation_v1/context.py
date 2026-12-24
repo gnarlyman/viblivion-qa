@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from vibqa.play import protocol as P
 from vibqa.play.situation_v1.belief import SituationState
 from vibqa.play.situation_v1.dynamics import ExchangeForecast
 from vibqa.play.situation_v1.memory import SituationCard
@@ -37,17 +38,23 @@ Core rules:
    health so you can heal or break off. Pick the target and the place; it does the swordwork.
 3. In menus, use `menu_select {"option": i}` or `press {"key": "tab"}`. Never send `activate`
    with extra fields — send only `{"type": "activate"}` when `target` is what you want.
-4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"option"}`, `survey {"query"}`,
+4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"query"|"option"}`, `survey {"query"}`,
    `attack {"ref", "style": "auto|melee|guarded|backpedal|tactical"}`, `retreat {"ref", "heal": bool}`,
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
    `wait_hour {"until"}` (hour of the day, 0 to 23, as when a shop opens),
-   `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
+   `recover_magicka`, `menu_select {"option"}`, `press {"key"}`,
+   `look {"right_deg"|"left_deg", "down_deg"|"up_deg"}` (from where you look now; to face something listed
+   in `nearby`, `go_to` its ref instead), `move {"dir": "forward|back|left|right", "ms"}`,
    `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
    `plan {"goals": [...]}`, `fast_travel {"query"}`,
    `done {"claim"}`, `give_up {"reason"}`.
    `go_to` and `travel` walk the whole way, and take what you need close beside it (`took_on_the_way`).
-   They end early when an enemy comes, you are hurt, the quest moves on or the way is blocked. Then decide
-   anew.
+   They go through the doors on it too, and over the map to another town, until you are where you asked to
+   be: ask for the last place, not for the first door. `travel {"query"}` goes to a person, a building or a
+   place by name (`{"query": "Rasheda"}`). Use `survey` to choose among several, then `travel {"option"}`.
+   `fast_travel` leaves the building or cave first, opens the map itself and arrives, in one action.
+   `went_on` lists what was done for that, `just_read` the notices on the way. They end early when an enemy
+   comes, you are hurt, the quest moves on or the way is blocked. Then decide anew.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.
 """
@@ -85,11 +92,13 @@ Preparing a character:
     in a smith's open Repair list it pays him for the cheap pieces, which is money well spent. `ask` without
     a ref goes through the topics of the conversation you are in.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
-    `name_character {"name"}`, `listen`, `follow {"ref"}`,
-    `inspect {"yaw_deg","pitch_deg"}`. In `look` and `inspect`, positive yaw turns right and positive pitch
-    looks down. `dz` counts from your feet, not your eyes. `consult` topics: journal, jobs, opportunities,
-    attributes, alchemy, supplies, trade, curiosity, guide. `survey` finds beds, containers, plants, people
-    and places.
+    `name_character {"name"}`, `listen`, `follow {"ref"}`, `sit {"ref"}` on the free seat nearest to that
+    person, when somebody asks you to,
+    `inspect {"right_deg","down_deg"}`, which turns first like `look`. `dz` counts from your feet, not from
+    your eyes. `last_read_quest` is what your journal says now about the quest that moved last, with the
+    findings still missing: do its next step, and `consult` journal only for another quest.
+    `consult` topics: journal, jobs, opportunities, attributes, alchemy, supplies, trade,
+    curiosity, guide. `survey` finds beds, containers, plants, people and places.
 """
 
 # Keys already synthesized into `situation` whose raw Classic prose/dicts are redundant.
@@ -143,4 +152,4 @@ def compile_situation_observation(
             annotated_nearby.append(row)
         compiled["nearby"] = annotated_nearby
     compiled["situation"] = situation_block
-    return compiled
+    return P.told(compiled)

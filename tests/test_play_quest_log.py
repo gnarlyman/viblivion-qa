@@ -205,3 +205,62 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     ):
         monkeypatch.setattr(quest_log, "parse_ess", lambda _, save=damaged: save)
         assert quest_log.snapshot(path) is None
+
+
+def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):
+    # shara_after_009 and 012: "pending_checkpoint", then map, tab, read and close by hand.
+    title = "The Path of Dawn"
+    master = {1: quest_log.Quest(title, ((10, "Find Baurus."),)),
+              2: quest_log.Quest("Another", ((5, "Go."),))}
+    saved = quest_log.SavedJournal(((1, 10, 0), (2, 5, 0)), 2)
+    updates = quest_log.Updates()
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})
+    assert quest_log.query(master, saved, title, updates=updates)["outcome"] == "pending_checkpoint"
+    updates.shown({title.casefold(): "Follow the man.", "another": "Not news."})
+    assert updates.live == {title.casefold(): "Follow the man."}
+    out = quest_log.query(master, saved, title, updates=updates)
+    assert out["outcome"] == "read" and out["quests"] == [{"title": title, "entry": "Follow the man."}]
+    assert "warning" not in out
+    assert quest_log.query(master, saved, updates=updates)["just_updated"] == out["quests"]
+    updates.observe({"hud_since": []})
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})  # the next one retires it
+    assert quest_log.query(master, saved, title, updates=updates)["outcome"] == "pending_checkpoint"
+    monkeypatch.setattr(quest_log.v3, "quest_popup", lambda obs: obs.get("popup") or {})
+    updates.observe({"popup": {"qadd_quest_name": title, "map_item_body": "He is dead."}})
+    assert quest_log.query(master, saved, title, updates=updates)["quests"][0]["entry"] == "He is dead."
+    updates.saved()
+    assert not updates.live and quest_log.query(master, saved, title, updates=updates)["outcome"] == "read"
+
+
+def test_a_line_that_was_cut_off_on_the_screen_is_completed():
+    whole = "I must meet the gang at The Flowing Bowl. " * 10 + "Then I follow them."
+    master = {1: quest_log.Quest("The Siren's Deception", ((10, whole), (20, "Done.")))}
+    saved, updates = quest_log.SavedJournal(((1, 10, 0),), 1), quest_log.Updates()
+    for text, reads in ((whole[:319], whole), ("I must meet", "I must meet"), ("x" * 319, "x" * 319)):
+        updates.live = {"the siren's deception": text}
+        updates.pending = {"the siren's deception"}
+        assert quest_log.query(master, saved, "The Siren's Deception", updates=updates)[
+            "quests"][0]["entry"] == reads
+
+
+def test_the_quest_that_moved_last_stays_in_sight_with_its_whole_entry():
+    # onward_try_011: Lelles had paid, the notice had taken the entry out of sight, and she left without
+    # the pay that Azzan still owed her.
+    title, long = "The Unfortunate Shopkeeper", "Lelles paid me. " + "Azzan owes me too. " * 25 + "Go."
+    master = {1: quest_log.Quest(title, ((10, "Guard the shop."), (50, long), (100, "Azzan paid me.")),
+                                 frozenset({2})),
+              2: quest_log.Quest("Another", ((5, "Go."),))}
+    updates = quest_log.Updates()
+
+    def now(*log):
+        return quest_log.standing(master, quest_log.SavedJournal(log, 2), updates.newest, updates)
+
+    assert now((1, 10, 0), (2, 5, 0)) == {}
+    updates.observe({"hud_since": [f"Quest updated: {title}"]})
+    assert now((1, 10, 0), (2, 5, 0)) == {}  # the old entry is stale until the next save
+    updates.saved()
+    assert now((1, 50, 1), (1, 10, 0), (2, 5, 0)) == {"name": title, "entry": long}
+    assert now((1, 100, 2), (1, 50, 1), (2, 5, 0)) == {}  # done: nothing left to do for it
+    updates.observe({"hud_since": ["Quest added: Another"]})
+    updates.saved()
+    assert now((1, 50, 1), (2, 5, 0)) == {"name": "Another", "entry": "Go."}

@@ -95,6 +95,18 @@ def test_a_locked_door_far_back_is_not_why_she_is_stuck(walker):
     assert out["outcome"] == "stuck" and "blocked_by" not in out and out["frames"] < 2400
 
 
+@pytest.mark.parametrize("way,ends", [
+    (_line((0, 0), (600, 0), 4) + _line((600, 0), (600, 900), 6) + _line((600, 900), (0, 900), 4), "arrived"),
+    (_line((0, 0), (0, 900), 6), "locked_door")])
+def test_a_locked_door_before_her_ends_a_walk_only_if_the_way_leads_through_it(way, ends):
+    # life_01_012 stood before a guest's room in the Grey Mare. The innkeeper was right behind the door as the
+    # crow flies, a floor below. Two walks to him ended without a step.
+    world = World(walls=[((-400, 120), (-60, 120)), ((60, 120), (400, 120))], refs=[_row(CHEST, (0, 900))],
+                  grid=network(way), doors=[door("000000D5", (-60, 120), (60, 120), locked=True)])
+    out = skills.go_to(world, CHEST)
+    assert out["outcome"] == ends, out
+
+
 def test_someone_who_strolled_a_little_and_stands_still_is_no_runner():
     # In the next room, 1,500 round by the side. He takes a few steps in his first seconds.
     man = _row("00000042", (0, 900), 35, dead=0, hostile=0)
@@ -181,3 +193,72 @@ def test_a_wait_on_purpose_is_not_getting_nowhere(walker, monkeypatch):
     monkeypatch.setattr(skills, "_travel_pause", lambda s, obs: next(waits, None))
     out = _go(world, walker, (0, 1500))
     assert out["outcome"] == "arrived" and out["frames"] > 600 and next(waits, None) is None, out
+
+
+@BOTH
+def test_someone_who_speaks_up_on_the_last_frame_of_a_step_ends_the_walk(walker):
+    # shara_after_003: the step was "completed" with the conversation open. She turned for two minutes.
+    world = World(refs=[_row(CHEST, (0, 2100))], grid=network(_line((0, 0), (0, 2100), 7)))
+    walk, asked = world.step, []
+
+    def step(tf, kind):
+        asked.append(kind)
+        if len(asked) < 6:
+            return walk(tf, kind)
+        world.cur = {**world.cur, "mode": 2, "top_menu": 1009, "stop_reason": "completed", "frames_run": 10}
+        return world.cur
+
+    world.step = step
+    out = _go(world, walker, (0, 2100))
+    assert out["outcome"] == "menu_opened" and len(asked) == 6, out
+
+
+def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
+    # The game refuses it while an enemy is after her. shara_after_006 then walked the whole 88,000 units.
+    from vibqa.play import trip
+
+    foe = dict(ref="FF00186E", base="0x0003E9CB", ft=36, pos=at(0, 5000, 0.0), dead=0, hostile=0, hp=50.0,
+               hostile_game=1, away="after_someone_else")
+    for refs, least in (([], trip.AWAY), ([foe], 5000 + trip.MEET)):
+        world = World(refs=refs, grid=network(_line((0, 0), (0, 9000), 30)))
+        world._map_refused_at = list(world.cur["pos"])
+        out = _go(world, "travel", (0, 9000))
+        gone = math.dist(world.cur["pos"][:2], at(0, 0)[:2])
+        assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
+    world = World(grid=network(_line((0, 0), (0, 9000), 30)))
+    assert _go(world, "travel", (0, 9000))["outcome"] == "arrived"
+
+
+@BOTH
+def test_a_waypoint_she_needs_is_reached_from_another_side(walker):
+    # Arvena Thelas' house: the open door stands across the link from the east, and the stairs lie behind it.
+    behind, stairs = (-326, 8), (-316, 144)
+    grid = network([(-161, -83), (-218, -9), behind, stairs, (188, 156)], [(-161, -83), (-260, -172), behind])
+    walls = [((-262, -38), (-262, 60)), ((-262, 60), (100, 60)), ((-380, -250), (-380, 220)),
+             ((-380, 220), (300, 220)), ((-380, -250), (0, -250)), ((0, -250), (0, 60))]
+    world = World(walls=walls, grid=grid, refs=[_row(CHEST, (188, 156))])
+    world.pos = at(-83, -73)
+    world.cur = world.obs(0)
+    out = _go(world, walker, (188, 156))
+    assert out["outcome"] == "arrived" and not out.get("unstuck"), out
+
+
+def test_a_roof_over_the_door_is_not_the_way_to_it():
+    # Fort Wariel: the roof is 37 from the door across the ground, and 287 above it. The ramp lies nearer.
+    ground = [(0, 0, 0), (0, 300, 0), (0, 600, 0), (300, 900, 0), (600, 900, 0), (600, 700, 0)]
+    grid = network(ground, [(0, 300, 0), (300, 300, 140), (600, 480, 290)])
+    grid.z_tol = None  # outdoors
+    way = grid.route(at(0, 0), at(600, 520), off_factor=skills.OFF_GRID_LAND)
+    assert {p[2] for p in way} == {0.0} and way[-2] == at(600, 700)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_sack_behind_a_shelf_is_reached_by_walking_round_it(blocked):
+    # life_01_015 looked again from the same spot. With the way blocked before, it did not even try.
+    grid = network([(0, 0), (0, 200), (0, 400), (0, 600)], [(0, 400), (250, 400)],
+                   [(0, 0), (250, 0), (250, 400), (250, 600), (250, 800), (0, 800)])
+    shelf, someone = ((-70, 650), (70, 650)), ((-60, 300), (60, 300))
+    w = World(walls=[shelf, *([someone] if blocked else [])], grid=grid,
+              refs=[dict(ref="00000B01", ft=23, pos=at(0, 720))])
+    assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
+    assert w.pos[1] > at(0, 720)[1]

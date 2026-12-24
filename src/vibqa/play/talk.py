@@ -12,9 +12,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import loot, opportunities, quest_log, skills
+from vibqa.play import loot, opportunities, quest_log, skills, whereabouts
 
 MOST = 10  # topics per action
+SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
+AGAIN = 1.0  # game hours after which someone may have more to say about work
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
 # What is done with a service, not asked about.
 _SERVICE = re.compile(
@@ -24,6 +26,10 @@ _RUMORS = {"rumors", "latest rumors"}
 # Kvatch comes last, and these lead there. Tutorial tips are not a job.
 NOT_YET = {"tutorial", "deliver the amulet", "find the heir", "breaking the siege of kvatch",
            "weynon priory", "defense of bruma"}
+
+
+def is_service(label: str) -> bool:
+    return bool(_SERVICE.search(label))
 
 
 def _memory(session: Any) -> Any:
@@ -40,21 +46,28 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     """Options worth asking about: work first, rumors next. Never a service or a town.
 
     What others already said is asked again. nat_01_zx left out "Earana" with Teekeeus because two townspeople
-    had gossiped about her, and it was the guild's quest."""
-    own = _heard(session, ref)
+    had gossiped about her, and it was the guild's quest. So is work after a while: Deetsan would say more
+    about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand."""
+    own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
         key = label.casefold()
-        if not key or key in asked or key in own or _SERVICE.search(label):
-            continue
-        if key in opportunities._TOWN_TOPICS:
+        if not key or key in asked or is_service(label):
             continue
         out.append(row)
-    marked = {"kind": "dialogue", "options": [dict(r) for r in out]}
+    marked = {**menu, "options": [dict(r) for r in menu.get("options") or ()]}
     opportunities.annotate_work_topics(session, marked)
-    work = {r["i"] for r in marked["options"] if r.get("work_topic")}
-    return sorted(out, key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
+    moves = {r["i"] for r in marked["options"] if r.get("moves_quest")}
+    work = moves | {r["i"] for r in marked["options"] if r.get("work_topic")}
+    out = [r for r in out if r["i"] in moves
+           or " ".join(r["label"].split()).casefold() not in opportunities._TOWN_TOPICS]
+
+    def news(row: dict[str, Any]) -> bool:
+        key = " ".join(row["label"].split()).casefold()
+        return key not in own or row["i"] in work and now - at.get((ref, key), -AGAIN) >= AGAIN
+
+    return sorted(filter(news, out), key=lambda r: (r["i"] not in work, r["label"].casefold() not in _RUMORS))
 
 
 def _is_list(menu: dict[str, Any]) -> bool:
@@ -111,6 +124,19 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
 
+def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
+    """Someone with things to sell who offered nothing. shara_after_018 came to Sabine Laul with 38 weight of
+    gear at a quarter to eight in the evening, and went away without a word on why."""
+    world = getattr(session, "world", None)
+    offers = ((getattr(world, "providers", None) or {}).get(ref) or {}).get("offers")
+    if not offers or not labels or any(label in SERVICES for label in labels):
+        return None
+    again = world.serves_again(ref, session.cur.get("game_hour"))
+    return ("They do business, but offered none now."
+            + (f" By their schedule they do again from {again:02d}:00. Come back then, or use wait_hour with "
+               f"until {(again + 1) % 24}." if again is not None else ""))
+
+
 def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
@@ -143,6 +169,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not _is_list(menu):
         # A greeting and nothing more, or a question at once.
         choice = [o["label"] for o in menu.get("options") or ()]
+        # Orok gro-Ghoth went through the castle door as shara_after_015 spoke to him.
+        if opened and not lines and session.cur.get("mode") == 1 and (gone := whereabouts.left(session, ref)):
+            door = session.name_of(gone.door, None) if gone.door else None
+            return end("left", speaker={"ref": ref, "name": name}, asked=[],
+                       hint=f"They went through {door or 'a door'} before you could speak.")
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
                    **({"choose": choice} if choice else {}))
@@ -154,6 +185,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
+        session.__dict__.setdefault("_asked_at", {})[ref, label.casefold()] = loot._hours(session)
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
             continue
@@ -169,6 +201,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
             break
     trade: dict[str, Any] = {}
+    labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
         trade = _business(session, menu)
         run.steps += trade.pop("steps", 0)
@@ -181,11 +214,12 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             run.pick(bye["i"])
             _settle(run)
     news = sorted(_pending(session) - before)
-    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in (
-        "Barter", "Repair", "Training", "Spells", "Buy spells")]
+    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in SERVICES]
+    shut = _off_duty(session, ref, labels)
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"services": offers} if offers else {}), **trade,
+               **({"no_business_now": shut} if shut else {}),
                **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
                    "stay in the log until you are ready. Answer with menu_select, then ask again."}
                   if outcome == "choice" else {}))

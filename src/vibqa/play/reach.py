@@ -22,6 +22,15 @@ makes it count again.
 
 Such an enemy is marked `away` and its `hostile` is cleared, so travel, fights and choices all pass it by.
 `hostile_game` keeps what the game said. It counts again as soon as it has a way to us or comes close.
+
+A deer is on the game's list of enemies for a moment and then runs (onward_try_003: it ended two walks). It
+never runs a combat package. All 933 enemies of 147 recorded sessions ran one from the first look, and the 15
+that never did were deer. Such an animal is `calm` and no enemy, however near.
+
+Whom it is after matters too. An enemy that fights another enemy is left to it. One that fights somebody who
+is no enemy of hers does not stop her walk either, but she may help. In all nine refused attacks on record the
+enemy was after a person on her side: Ilend Vonius at the Oblivion Gate, a legionary on the road, and Baurus
+in the sewer (AI-379). Raven Camoran had 2 of 75 health left when the attack was refused, and Baurus died.
 """
 
 from __future__ import annotations
@@ -33,6 +42,7 @@ from typing import Any
 from vibqa.play import protocol as P
 
 NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
+FRIEND = "after_a_friend"  # the only one of them she may attack
 SETTLE = 120  # frames without a way: a controller starts with False before its first test
 COMING = 150.0  # units nearer to us within SETTLE by its own steps: it is on its way
 LATELY, SETS_OUT = 30, 50.0  # or this much nearer in the last half second: it has just set out
@@ -97,8 +107,14 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     beside = session.__dict__.setdefault("_was_beside", {})
     paths = session.__dict__.setdefault("_foe_paths", {})
     seen = set()
+    friends = {P.parse_hex_id(a.get("ref")) for a in obs.get("nearby") or ()
+               if a.get("ft") in (35, 36) and not a.get("dead") and a.get("hostile") == 0
+               and not a.get("hostile_game")}
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
+        # The shim tells `los` of whoever runs a combat package, and `act` (from the same shim) of everyone.
+        if actor.get("hostile") == 1 and "act" in actor and "los" not in actor:
+            actor.update(hostile=0, calm=1)
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
@@ -123,7 +139,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             continue
         target = P.parse_hex_id(actor.get("after"))
         if target and target != P.PLAYER_REF:
-            why = OTHER
+            why = FRIEND if target in friends else OTHER
         elif ref in since and since[ref]["no_way"]:
             why = NO_WAY
         elif stands_off:
@@ -161,4 +177,6 @@ HINTS = {
 
 def refusal(obs: dict[str, Any] | None, ref: str) -> dict[str, Any] | None:
     why = away(obs, ref)
-    return why and {"outcome": "refused", "steps": 0, "frames": 0, "away": why, "hint": HINTS[why]}
+    if why in (None, FRIEND):
+        return None
+    return {"outcome": "refused", "steps": 0, "frames": 0, "away": why, "hint": HINTS[why]}

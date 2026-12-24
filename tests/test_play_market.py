@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, loot, market, preparation, skills
+from vibqa.play import apparel, loot, market, preparation, skills, world
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000001": "Iron Arrow", "00000002": "Fur Boots",
          "00000003": "Steel Boots", "00000004": "Iron Mace", "00000005": "Club", "00000006": "Shirt",
@@ -97,6 +97,32 @@ def test_the_pile_names_who_buys_it_and_who_would_not(monkeypatch):
     assert market.pile(s)["refused_by"] == ["Seed-Neeus"]
 
 
+def test_one_smith_takes_armor_and_weapons(monkeypatch):
+    # shara_after_018 carried 25 weight of chainmail and 14 of steel. As two piles neither was worth a trip.
+    s = _session(monkeypatch)
+    row = {"why": "", "count": 1}
+    monkeypatch.setattr(market, "unused", lambda session: {
+        "Chainmail Cuirass": dict(row, buyer="armor merchant", value=20, weight=18.0),
+        "Steel Longsword": dict(row, buyer="weapon merchant", value=10, weight=14.0),
+        "Shirt": dict(row, buyer="clothing merchant", value=1, weight=1.0)})
+    assert market.pile(s) is None and market.advice(s) == ""
+    smith = {"offers": ["Weapon merchant", "Armor merchant", "Repair service"]}
+    s.world = world.World({}, {}, [], {}, {"00000001": smith, "00000002": {"offers": ["Clothing merchant"]}})
+    heap = market.pile(s)
+    assert heap["things"] == ["1 Chainmail Cuirass", "1 Steel Longsword"] and heap["weight"] == 32
+    assert market.advice(s).startswith("To sell: 1 Chainmail Cuirass, 1 Steel Longsword. Worth about 30 gold")
+
+
+def test_a_missing_piece_is_bought_with_what_the_rest_of_the_list_leaves(monkeypatch):
+    # life_01 stood before a steel shield at 174 gold with 404, and was sent on to the next smith.
+    needs = {"hammers": {"have": 5}, "heal_spell": {"met": True}, "shield_spell": {"met": True}}
+    monkeypatch.setattr(market.readiness, "report", lambda session, obs: {"needs": needs})
+    s = SimpleNamespace(cur={})
+    assert market.afford(s, 404) == 404 - market.PURSE - 5 * market.readiness.HAMMER_PRICE
+    needs["heal_spell"]["met"] = False  # the spell comes first
+    assert market.afford(s, 404) == market.SHARE * 404
+
+
 def test_sell_needs_an_open_shop(monkeypatch):
     s = _session(monkeypatch)
     monkeypatch.setattr(loot, "_menu", lambda session: {})
@@ -157,26 +183,87 @@ def test_every_stack_of_one_name_is_sold(monkeypatch):
     assert not stacks and out["gold_gained"] == 28 + 35 + 40 + 15 + 2 and "not_bought_here" not in out
 
 
-def test_a_far_town_is_reached_on_the_map(monkeypatch):
+def test_a_far_place_is_reached_on_the_map(monkeypatch):
     from types import SimpleNamespace
 
-    from vibqa.play import preparation
+    from vibqa.play import preparation, world_map
     from vibqa.play import protocol as P
+    from vibqa.play.world import World, _Cell, _Record
 
-    foes = []
+    foes, hub = [], 60
     monkeypatch.setattr(preparation, "active", lambda goal: True)
     monkeypatch.setattr(P, "nearby_raw", lambda obs: foes)
-    world = SimpleNamespace(area_kind=lambda cell: "open world", region=lambda cell: "")
-    s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "0x1", "cflags": 0})
-    far = {"region": "Chorrol", "estimated_walk": 63303}
-    assert preparation.far_town(s, far) == "Chorrol"
-    assert preparation.far_town(s, {**far, "estimated_walk": 9000}) is None
-    assert preparation.far_town(s, {"estimated_walk": 63303}) is None  # a plant or a cave: on foot
+    cells = {1: _Cell("", hub, None), 2: _Cell("Leyawiin", 50, None), 3: _Cell("Guild", None, None),
+             4: _Cell("Guild Upstairs", None, None), 5: _Cell("Undertow Cavern", None, None)}
+
+    def door(ref, cell, x, link):
+        return _Record(ref, cell, "DOOR", "", (x, 0, 0), link)
+
+    world = World(cells, {hub: "Tamriel", 50: "Leyawiin"}, [
+        door(10, 1, 300000, 11), door(11, 2, 0, 10), door(12, 2, 900, 13), door(13, 3, 0, 12),
+        door(14, 3, 50, 15), door(15, 4, 0, 14), door(16, 1, 290000, 17), door(17, 5, 0, 16),
+        _Record(20, 1, "PLACE", "Leyawiin - West Gate", (300100, 0, 0)),
+        _Record(21, 1, "PLACE", "Undertow Cavern", (290100, 0, 0)),
+        _Record(22, 1, "PLACE", "Chorrol North Gate", (500, 0, 0)),
+    ])
+    s = SimpleNamespace(goal={}, world=world, cur={"cell_id": "1", "cflags": 0, "pos": [0, 0, 0]})
+    guild = {"cell": "4", "pos": [5, 5, 0]}  # two rooms behind the city gate
+    cave = {"cell": "5", "pos": [9, 9, 0]}
+    assert preparation.by_map(s, guild)  # the map has not been looked at yet
+    assert not preparation.by_map(s, {"pos": [9000, 0, 0]})  # in sight, so it names no cell
+    assert preparation.by_map(s, {"pos": [13000, 0, 0]})
+    stops = ["Leyawiin - West Gate", "Undertow Cavern", "Chorrol North Gate"]
+    assert world_map._near(s, guild, stops, preparation.FAR) == ["Leyawiin - West Gate", "Undertow Cavern"]
+    assert world_map._near(s, cave, stops, preparation.FAR)[0] == "Undertow Cavern"
+    s.map_stops = stops
+    assert preparation.by_map(s, cave)
+    assert not preparation.by_map(s, {"cell": "1", "pos": [13000, 0, 0]})  # no stop near that
     foes.append({"hostile": 1, "dead": 0})
-    assert preparation.far_town(s, far) is None
+    assert not preparation.by_map(s, cave)
     foes.clear()
-    s.world.area_kind = lambda cell: "separate exterior"  # inside a walled city already
-    assert preparation.far_town(s, far) is None
+    s.cur.update(cell_id="2")  # in the streets of Leyawiin, where the map works too
+    assert not preparation.by_map(s, guild)
+    s.map_stops = ["Chorrol North Gate"]
+    assert preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    # Every part of the story, not only the preparing. In a plane of Oblivion no map takes her anywhere.
+    monkeypatch.setattr(preparation, "active", lambda goal: False)
+    assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    s.new_game = True
+    assert preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+    world._worlds[50] = "Plane of Oblivion"
+    cells[2] = cells[2]._replace(name="")
+    assert not preparation.by_map(s, {"cell": "1", "pos": [700, 0, 0]})
+
+
+@pytest.mark.parametrize("looks,walks,ended,steps", [
+    (["near", "travelled"], ["map_again"], "travelled", 3),
+    (["near", "near"], ["map_again", "hostile_near"], "hostile_near", 4),
+    (["near"] * 9, ["map_again"] * 9, "map_again", 8),  # the last walk never ends for the map: see below
+    (["no_stop_nearer"], ["arrived"], "arrived", 2)])
+def test_a_refused_map_is_looked_at_again_on_the_way(monkeypatch, looks, walks, ended, steps):
+    from types import SimpleNamespace
+
+    from vibqa.play import preparation, world_map
+
+    s, marks = SimpleNamespace(cur={"pos": [1.0, 2.0, 3.0]}), []
+    left, legs = iter(looks), iter(walks)
+
+    def look(session, query, to, saves):
+        how = next(left)
+        return {"outcome": "refused_by_game" if how == "near" else how, "place": "Weynon Priory", "steps": 1,
+                "frames": 100, **({"enemies_near": True} if how == "near" else {})}
+
+    def walk():
+        marks.append(s._map_refused_at)
+        return {"outcome": next(legs), "steps": 1, "frames": 10, "took_on_the_way": {"Flax Seeds": 2}}
+
+    monkeypatch.setattr(world_map, "travel", look)
+    out = preparation.ride(s, {"name": "Weynon Priory"}, walk)
+    assert (out["outcome"], out["steps"]) == (ended, steps) and s._map_refused_at is None
+    assert out["took_on_the_way"] == {"Flax Seeds": 2 * len(marks)}
+    # Only a refusal because of enemies asks for another look, and not without end.
+    assert marks == [[1.0, 2.0, 3.0] if how == "near" and i + 1 < preparation.MAP_LOOKS else None
+                     for i, how in enumerate(looks[:len(marks)])]
 
 
 def test_food_is_bought_to_brew_when_the_level_waits_for_intelligence(monkeypatch):
@@ -225,3 +312,36 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
     assert before[0] - set(market.unused(s)) == {"Shirt"}
     assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}
+
+
+def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):
+    import struct
+
+    from vibqa.play import commerce
+
+    def sub(tag, data):
+        return tag + struct.pack("<H", len(data)) + data
+
+    def rec(kind, fid, flags=0, name="", script=0, text=""):
+        body = (sub(b"FULL", name.encode() + b"\0") if name else b"") + (
+            sub(b"SCRI", struct.pack("<I", script)) if script else b"") + (
+            sub(b"SCTX", text.encode()) if text else b"")
+        return struct.pack("<4sIII4x", kind, len(body), flags, fid) + body
+
+    def group(kind, *records):
+        body = b"".join(records)
+        return struct.pack("<4sI4sI4x", b"GRUP", 20 + len(body), kind, 0) + body
+
+    esm = tmp_path / "a.esm"
+    esm.write_bytes(rec(b"TES4", 0) + group(
+        b"SCPT",
+        rec(b"SCPT", 0x90, text="scn a\nbegin OnAdd player\n  SetStage MQ05 25\nend"),
+        rec(b"SCPT", 0x91, text="scn b\nbegin OnAdd\n  ; setstage MQ05 25\nend"),
+        rec(b"SCPT", 0x92, text="scn c\nbegin OnEquip\n  setstage MQ05 25\nend"),
+    ) + group(
+        b"BOOK",
+        rec(b"BOOK", 1, 0x400, "List of Candidates"), rec(b"BOOK", 2, 0, "Commentaries 3", 0x90),
+        rec(b"BOOK", 3, 0, "A Dull Book", 0x91), rec(b"BOOK", 4, 0, "Another", 0x92),
+        rec(b"BOOK", 5, 0x400, "Note"), rec(b"BOOK", 6, 0, "Note"),
+    ))
+    assert commerce.quest_names(esm) == {"list of candidates", "commentaries 3"}

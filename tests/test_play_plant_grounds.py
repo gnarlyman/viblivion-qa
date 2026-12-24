@@ -45,6 +45,66 @@ def test_gathering_grounds_follow_the_effects_visible_at_the_alchemy_rank():
     assert rows and rows[0]["plants"] == {"Lady's Mantle Leaves": 6, "Aloe Vera Leaves": 4}
 
 
+def _with_a_walled_town() -> W.World:
+    """The town lies at the far end of the land, and a cellar under it."""
+    w = _world()
+    door = lambda ref, cell, link, x: W._Record(  # noqa: E731
+        ref, cell, "DOOR", "Door", (x, 0.0, 0.0), link, (x, 0.0, 0.0, 0.0))
+    cells = {**w._cells, 5: W._Cell("Town", 70, (30, 0)), 6: W._Cell("Cellar", None, None)}
+    doors = [door(50, 6, 51, 0.0), door(51, 5, 50, 122900.0),
+             door(52, 5, 53, 123000.0), door(53, 1, 52, 200.0)]
+    return W.World(cells, {60: "Tamriel", 70: "Town"},
+                   [*w._by_type["FLOR"][2], *w._by_type["FLOR"][3], *doors])
+
+
+def test_from_a_cellar_or_a_town_the_way_out_comes_first():
+    wanted = {"Lady's Mantle": "Lady's Mantle Leaves", "Aloe Vera": "Aloe Vera Leaves"}
+    w = _with_a_walled_town()
+    assert w.open_land("00000005", [123000.0, 0.0, 0.0])[:2] == (W.fmt_id(52), W.fmt_id(1))
+    assert w.open_land("00000006", [0.0, 0.0, 0.0])[0] == W.fmt_id(50)
+    assert w.open_land("00000001", [0.0, 0.0, 0.0]) is None
+    assert w.way_out("00000006", [0.0, 0.0, 0.0]) == W.fmt_id(50)
+    for cell in ("00000005", "00000006"):
+        grounds = w.plant_grounds(wanted, cell, [123000.0, 0.0, 0.0])
+        assert [g["dist"] < 8192 for g in grounds] == [True] and grounds[0]["cell"] == W.fmt_id(2)
+
+
+def test_the_map_brings_far_plants_near_and_swept_ones_do_not_count():
+    w, wanted = _world(), {"Aloe Vera": "Aloe Vera Leaves"}
+    here = ("00000001", [100.0, 100.0, 0.0])
+    w._map_points = {"west gate": [W._Record(900, 3, "REFR", "West Gate", (20 * 4096.0, 2048.0, 0.0))]}
+    by_foot, by_map = (w.plant_grounds(wanted, *here, kinds=1, stops=s) for s in ((), ("West Gate",)))
+    far = {g["cell"]: g for g in by_foot}[W.fmt_id(3)]
+    assert far["dist"] > 80000 and "by_map_from" not in far
+    assert by_map[0]["cell"] == W.fmt_id(3) and by_map[0]["by_map_from"] == "West Gate"
+    assert by_map[0]["dist"] < 4096
+    left = w.plant_grounds(wanted, *here, kinds=1, skip=[far["pos"]])
+    assert W.fmt_id(3) not in {g["cell"] for g in left}
+    picked = {W.fmt_id(r.ref) for r in w._by_type["FLOR"][3]}
+    assert W.fmt_id(3) not in {g["cell"] for g in w.plant_grounds(wanted, *here, kinds=1, picked=picked)}
+
+
+def test_a_batch_in_the_pack_needs_only_one_more_kind():
+    """life_01_016 carried 22 Cairn Bolete Caps."""
+    from types import SimpleNamespace
+
+    from vibqa.play import belongings
+
+    heal = {"effect": "Restore Health", "code": "REHE", "hostile": False, "detrimental": False}
+    ingredients = {"0000000A": ("Lady's Mantle Leaves", [heal], ["Lady's Mantle"]),
+                   "0000000B": ("Aloe Vera Leaves", [heal], ["Aloe Vera"]),
+                   "0000000C": ("Cairn Bolete Cap", [heal], ["Cairn Bolete"])}
+
+    def cells(count, only=None):
+        s = SimpleNamespace(world=_world(), cur={"cell_id": "00000001", "pos": [100.0, 100.0, 0.0],
+                            "possessions": {"items": [{"id": "0000000C", "ft": 25, "count": count}]}})
+        rows = belongings._gathering_grounds(s, ingredients, "restore health", 1, only=only)
+        return {g["cell"] for g in rows}
+
+    assert cells(3) == {W.fmt_id(2)} and cells(22) == {W.fmt_id(2), W.fmt_id(3)}
+    assert cells(3, "aloe vera leaves") == {W.fmt_id(2), W.fmt_id(3)}
+
+
 def test_create_waits_for_ten_of_each_ingredient_then_brews_the_batch():
     from types import SimpleNamespace
 

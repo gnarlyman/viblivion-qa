@@ -81,6 +81,7 @@ ACTION_TYPES_CLEAN = (
     "buy",
     "spar",
     "stash",
+    "sit",
 )
 CHARACTER_CREATION_MENU = "character_creation"
 # Fight-lab setup commands (AI-276). The session refuses them unless it was started with `lab`.
@@ -113,7 +114,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "follow": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
-    "travel": {"type": True, "option": True},
+    "travel": {"type": True, "option": False, "query": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
@@ -129,6 +130,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "brew": {"type": True, "query": False},
     "repair": {"type": True},
     "ask": {"type": True, "ref": False},
+    "sit": {"type": True, "ref": False},
     "practice": {"type": True},
     "sell": {"type": True},
     "buy": {"type": True, "item": False, "count": False},
@@ -327,6 +329,8 @@ def validate_reply_v3(
                     break
         for alias in (*FAST_TRAVEL_ALIASES, "reason"):
             action.pop(alias, None)
+    if typ in ("look", "inspect"):
+        action = P.plain_turn(action)
     spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
     if bad:
@@ -425,6 +429,12 @@ def validate_reply_v3(
                 raise P.ActionError("survey requires 1 to 90 characters")
             out["query"] = query.strip()
         elif typ == "travel":
+            if clean and (query := action.get("query")) and "option" not in action:
+                if not isinstance(query, str) or not query.strip() or len(query) > 90:
+                    raise P.ActionError("travel by name takes a query of 1 to 90 characters")
+                return {"action": {"type": typ, "query": query.strip()}, "why": why, "note": note}
+            if "query" in action or "option" not in action:
+                raise P.ActionError("travel takes either the option of a survey result or a query")
             if n_results == 0:
                 raise P.ActionError("No current route. Use survey with a query before travel.")
             out["option"] = _index(action["option"], n_results, "option", "survey")
@@ -438,22 +448,22 @@ def validate_reply_v3(
     elif typ == "snap_pathgrid":
         if menu_kind:
             raise P.ActionError("snap_pathgrid requires game mode")
-    elif typ == "loot":
+    elif typ in ("loot", "sit"):
         if menu_kind:
-            raise P.ActionError("loot requires game mode; close this menu first")
+            raise P.ActionError(f"{typ} requires game mode; close this menu first")
         if "ref" in action:
             out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "stash":
         direction = action["direction"]
-        if menu_kind or direction not in ("test", "deposit", "withdraw"):
-            raise P.ActionError("stash requires game mode and a direction of test, deposit or withdraw")
+        if menu_kind or direction not in ("deposit", "withdraw"):
+            raise P.ActionError("stash requires game mode and a direction of deposit or withdraw")
         count = action.get("count", 1)
-        if type(count) is not int or not 1 <= count <= 999999 or (direction == "test" and count != 1):
-            raise P.ActionError("Use a positive count up to 999999, or one item for a test")
+        if type(count) is not int or not 1 <= count <= 999999:
+            raise P.ActionError("Use a positive count up to 999999")
         out["direction"] = direction
         if "count" in action:
             out["count"] = count
-        if direction == "withdraw" or "item" in action:  # a deposit without an item packs for Kvatch
+        if direction == "withdraw" or "item" in action:  # a deposit without an item stores all spare gear
             item = action.get("item")
             if not isinstance(item, str) or not re.fullmatch(r"[0-9a-fA-F]{8}", item) or not int(item, 16):
                 raise P.ActionError("Use the eight-digit item ID from the pack or stash")
@@ -564,7 +574,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["direction"] = {"type": "string", "enum": ["test", "deposit", "withdraw"]}
+        act["direction"] = {"type": "string", "enum": ["deposit", "withdraw"]}
         act["item"] = {"type": "string", "pattern": "^[0-9a-fA-F]{8}$"}
         act["style"] = {
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
@@ -629,6 +639,8 @@ def body_of(obs: dict[str, Any]) -> dict[str, Any] | None:
     }
     if type(b.get("sneaking")) is int and b["sneaking"] in (0, 1):
         out["sneaking"] = bool(b["sneaking"])
+    if b.get("sit") == P.SIT_SLEEP_SITTING:
+        out["sitting"] = True
     if out["underwater"] and isinstance(b.get("breath"), (int, float)) and b["breath"] >= 0:
         bmax = float(b.get("breath_max") or BREATH_MAX_S)
         out["breath_pct"] = int(round(100.0 * max(0.0, min(1.0, float(b["breath"]) / bmax))))

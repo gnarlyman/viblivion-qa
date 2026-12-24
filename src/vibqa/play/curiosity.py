@@ -11,7 +11,7 @@ from typing import Any
 from vibqa.play import protocol as P
 from vibqa.play import town_exploration, vision, world, world_map
 from vibqa.play.judge import _physical_activate, _sample_valid
-from vibqa.play.v3 import quest_notice
+from vibqa.play.v3 import quest_notice, quest_popup
 
 _HOUR = re.compile(
     r"\b(?:\d{1,2}(?::\d\d)?\s*(?:[ap]m|in the (?:morning|afternoon|evening)|at night)"
@@ -190,6 +190,11 @@ class Memory:
             ):
                 self.visited[cell] = shown.get("place") or cell
 
+        news = [s for s in after.get("hud_since") or () if isinstance(s, str) and quest_notice(s)]
+        if news or quest_popup(after):
+            # A step of the quest in a box of its own. Quill-Weave's "Mountain Lions" had been heard before
+            # she was seen with the meat. Marked as heard, onward_try_010 left it out three times.
+            self._answers.clear()
         action = rec.get("action") or {}
         result = rec.get("result") or {}
         if action.get("type") == "ask":

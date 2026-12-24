@@ -52,6 +52,14 @@ def test_guarded_progress_is_measured_even_when_the_player_is_hit():
     assert result["exchange"] == {"player_hp": [34, 19.67], "opponent_hp": [22.5, 10.1]}
 
 
+def test_the_time_limit_counts_from_the_last_wound_while_she_is_healthy():
+    long = skills.ATTACK_MAX_FRAMES
+    result, _ = _fight(_sample(95, 22), _sample(90, 10, frames=long), _sample(88, 0, dead=1))
+    assert result["outcome"] == "killed"
+    result, _ = _fight(_sample(95, 22), _sample(90, 10, frames=long), _sample(88, 10, frames=long))
+    assert result["outcome"] == "timeout"  # ten seconds without a wound
+
+
 @pytest.mark.parametrize("control, expected", [
     ("low_hp", "hp_low"), ("kill", "killed"), ("different_ref", "lost"),
     ("safe_recovery", "timeout"), ("unmeasured", "timeout"), ("small_recovery", "timeout"),

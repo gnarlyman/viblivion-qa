@@ -64,6 +64,24 @@ def test_a_way_round_leads_away_first_but_not_for_ever():
     assert back.run()["outcome"] == "arrived"
 
 
+def test_a_way_that_gets_shorter_is_walked_to_its_end():
+    """shara_after_018 rounded the walls of Anvil for 88 seconds, and half of the way was done."""
+    game, ends = _Game(), {}
+    for name, lengths in {"shorter": range(9000, 0, -500), "the same": [9000] * 18}.items():
+        game.cur = {**game.cur, **_at(0), "world_frame": 1000}
+        way = iter(lengths)
+
+        def leg(way=way):
+            for i, left in enumerate(way):
+                game.cur = {**game.cur, **_at(-600 * i), "world_frame": game.cur["world_frame"] + 480}
+                if news := trip.heed(game, game.cur, left):
+                    return {**news, "steps": 1, "frames": 480}
+            return {"outcome": "arrived", "steps": 1, "frames": 480}
+
+        ends[name] = trip.run(game, leg, lambda: GOAL)["outcome"]
+    assert ends == {"shorter": "arrived", "the same": "timeout"}
+
+
 def test_losing_health_ends_the_trip_at_the_timer_but_setting_out_wounded_does_not():
     poisoned = _Game(("timeout", _at(2000, hp=170.0)), ("timeout", _at(4000, hp=130.0)))
     assert poisoned.run()["outcome"] == "timeout" and poisoned.walked == 2
@@ -280,6 +298,14 @@ def test_progress_is_judged_on_the_way():
     game = _Game()
     out, took = _walk(game, *ahead, where=lambda: [0.0, game.cur["pos"][1] + 900.0, 0.0])
     assert out["outcome"] == "timeout" and took == trip.NO_GAIN_MOVING and "keeps its distance" in out["hint"]
+    # life_01_012: a bandit strolled about at under half her speed while the way led round a bend.
+    game = _Game()
+    away = [(0.0, -300.0 * i, 0.0) for i in range(1, 21)]
+    on = [(300.0 * i, -6000.0, 0.0) for i in range(1, 9)]
+    stroll = game.cur["world_frame"]
+    out, _ = _walk(game, *away, *on, (2400.0, 1500.0, 0.0),
+                   where=lambda: [2400.0 + 2.0 * (game.cur["world_frame"] - stroll), 1500.0, 0.0])
+    assert out["outcome"] == "arrived"
 
 
 @pytest.mark.parametrize("before,ends", [(100.0, "low_breath"), (20.0, "arrived")])
@@ -612,6 +638,10 @@ def test_only_plants_she_has_a_use_for(monkeypatch):
     monkeypatch.setattr(wayside.belongings, "_ingredient_counts", lambda p: {"000000B3": 20})
     found = wayside.plants(s, {"pos": [0.0, 0.0, 0.0], "nearby": rows})
     assert [r["ref"] for r in found] == ["00000001"]  # ham is of no use, and of ginseng there is plenty
+    here = {"pos": [0.0, 0.0, 0.0], "nearby": [dict(rows[0], destroyed=1)]}
+    assert not wayside.plants(s, here)  # picked in an earlier session
+    assert not P.nearby_of(dict(here, rot=[0.0, 0.0, 0.0]), lambda ref, base: "Aloe")
+    assert P.nearby_of(dict(here, nearby=rows, rot=[0.0, 0.0, 0.0]), lambda ref, base: "Aloe")
 
 
 def test_only_a_walk_she_asked_for_is_an_errand():

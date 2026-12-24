@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import attackers, reach, skills
+from vibqa.play import attackers, reach, skills, trip
 from vibqa.play import protocol as P
 
 FOE = "0xFF00186E"
@@ -52,6 +52,23 @@ def test_an_older_shim_changes_nothing():
     s = SimpleNamespace(_no_way_since={"FF00186E": {"at": 0, "pos": None, "no_way": False, "track": []}})
     reach.observe(s, obs)
     assert skills._hostiles(obs, 1500.0)
+
+
+def test_a_deer_on_the_list_of_enemies_does_not_end_a_walk():
+    # onward_try_003, turns 3518 and 3523: hostile for one look each, 200 units off, without a combat package.
+    deer = {"ref": "0xFF000921", "base": "0x00031550", "ft": 36, "pos": [200.0, 0.0, 0.0], "dead": 0,
+            "hostile": 1, "hp": 12.0, "mp": 0.0, "act": -1}
+    s = SimpleNamespace()
+    obs = {"world_frame": 45603, "pos": [0.0, 0.0, 0.0], "mode": 1, "nearby": [deer]}
+    assert trip.coming(s, obs, walking=True) == "FF000921"
+    reach.observe(s, obs)
+    assert trip.coming(s, obs, walking=True) is None and not skills._hostiles(obs, 1500.0)
+    assert deer["calm"] == 1 and reach.refusal(obs, "FF000921") is None  # she may still hunt it
+    wolf = {**deer, "hostile": 1, "los": 0, "can_reach": 1, "after": "0x00000014"}
+    wolf.pop("calm")
+    obs["nearby"] = [wolf]
+    reach.observe(s, obs)
+    assert trip.coming(s, obs, walking=True) == "FF000921"
 
 
 def _stand(s, start, frames, pos=(0.0, 100.0, 611.0), **more):
@@ -184,3 +201,30 @@ def test_one_that_has_just_set_out_is_not_given_up():
         obs = _obs(frame, pos=(0.0, 900.0 - 4.0 * ran, 0.0))
         reach.observe(s, obs)
     assert obs["nearby"][0]["hostile"] == 1
+
+
+def _ambush(**baurus):
+    """shara_after_012 t185: Raven Camoran at 2.4 of 75 health, 329 away, after Baurus."""
+    obs = _obs(1000, can=1, after="0x00032A17", pos=(0.0, 329.0, 0.0), hp=2.4, hp_base=75.0)
+    obs["nearby"].append(dict(dict(ref="0x00032A17", base="0x00023F2A", ft=35, pos=[60.0, 380.0, 0.0], dead=0,
+                                   hostile=0, hp=17.8, hp_base=98.0, after=FOE), **baurus))
+    return obs
+
+
+def test_she_may_help_a_friendly_person_who_is_attacked():
+    s, obs = SimpleNamespace(), _ambush()
+    reach.observe(s, obs)
+    reach.observe(s, obs)  # the same look twice changes nothing
+    assert reach.away(obs, FOE) == reach.FRIEND and reach.refusal(obs, FOE) is None
+    assert not skills._hostiles(obs, 1500.0)  # it still ends no walk
+    raven = next(r for r in P.nearby_raw(obs) if r["ref"] == "FF00186E")
+    assert raven["attacks"] == "00032A17"
+
+
+@pytest.mark.parametrize("change", [
+    dict(hostile=1, after="0x00000014"), dict(dead=1), dict(ref="0x00000099")])
+def test_an_enemy_of_an_enemy_and_one_after_nobody_in_sight_are_left_alone(change):
+    s, obs = SimpleNamespace(), _ambush(**change)
+    reach.observe(s, obs)
+    reach.observe(s, obs)
+    assert reach.away(obs, FOE) == reach.OTHER and "someone else" in reach.refusal(obs, FOE)["hint"]

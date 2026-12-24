@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import hazards, reach
+from vibqa.play import hazards, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -39,6 +39,7 @@ PATIENCE = 8 * P.SHIM_FPS  # neither nearer nor on new ground: she gets nowhere.
 NO_GAIN, NO_GAIN_FAR = 45 * P.SHIM_FPS, 0.1  # and frames for each unit still to go
 NO_GAIN_MOVING = 10 * P.SHIM_FPS  # a target that keeps its distance is as fast as she is
 LATELY = 5 * P.SHIM_FPS  # MOVES in this time: it is on the move now, not only when she set out
+PACE = 0.6  # of her own way in that time. A bandit strolling at under half her speed does not get away
 LOOK_AHEAD = 700.0  # units between two looks for traps that have come into sight
 LONGEST = 600 * P.SHIM_FPS
 MEET = 1500.0  # engagement.CONTACT: an enemy farther off than this is no matter yet
@@ -49,6 +50,8 @@ MET = "An enemy is coming and ended this walk. Meet it here, or go on if the way
 OUTRUN = "It keeps its distance: it is as fast as you, or faster. Wait for it to stop, or let it go."
 MOVED_ON = "The quest moved on while you walked. See what it asks for now. The same request walks on."
 BESIDE = "beside_the_way"  # never leaves this module
+MAP_AGAIN = "map_again"  # for preparation.ride alone
+AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
 ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath")
 
 
@@ -95,9 +98,11 @@ class _Trip:
         self.session, self.where, self.goal = session, where, goal
         self.hp0, self.quest = obs.get("hp"), _quest(obs)
         self.best, self.ground = self.gap(), {self.square()}
+        self.left = math.inf  # the least there was still to go along the planned way
         # The frames at which she was last nearer than ever, and last on ground this trip had not seen.
         self.gained = self.fresh = obs.get("world_frame")
-        self.goals = [(self.fresh, list(goal))] if (goal := where()) else []  # where the goal was LATELY
+        # Where the goal was LATELY, and she.
+        self.goals = [(self.fresh, list(goal), obs.get("pos"))] if (goal := where()) else []
         self.traps_at = obs.get("pos")  # where she last looked for traps
         self.breathless = _short_of_air(obs)
         self.over = False  # she gets nowhere
@@ -122,18 +127,27 @@ class _Trip:
         pos, goal = self.session.cur.get("pos"), self.where()
         return math.dist(pos[:3], goal[:3]) if pos and goal else math.inf
 
-    def moving(self) -> bool:
-        goal = self.where()
-        return bool(goal and self.goals) and math.dist(goal[:3], self.goals[0][1][:3]) > MOVES
+    def outrun(self) -> bool:
+        """The goal is on the move, and about as fast as she is."""
+        goal, pos = self.where(), self.session.cur.get("pos")
+        if not goal or not self.goals:
+            return False
+        _, then, mine = self.goals[0]
+        went = math.dist(goal[:3], then[:3])
+        return went > MOVES and (not pos or not mine or went >= PACE * math.dist(pos[:3], mine[:3]))
 
-    def stalled(self, obs: dict[str, Any]) -> bool:
-        """Whether she gets nowhere: not even on new ground for a while, or no nearer for a long while."""
+    def stalled(self, obs: dict[str, Any], left: float | None = None) -> bool:
+        """Whether she gets nowhere: not even on new ground for a while, or no nearer for a long while. Nearer
+        is also less to go than ever along the planned way, `left`. shara_after_018 walked from Anvil's
+        harbor round the town, away from her goal for 88 seconds, and was stopped with half the way done."""
         now = obs.get("world_frame")
         if not isinstance(now, int) or not isinstance(self.gained, int):
             return False
         gap, square = self.gap(), self.square()
+        if left is not None and left < self.left - GAIN:
+            self.left, self.gained, self.fresh = left, now, now
         if goal := self.where():
-            self.goals.append((now, list(goal)))
+            self.goals.append((now, list(goal), self.session.cur.get("pos")))
             while len(self.goals) > 1 and now - self.goals[1][0] >= LATELY:
                 self.goals.pop(0)
         if gap < self.best - GAIN:
@@ -141,7 +155,7 @@ class _Trip:
         elif square not in self.ground:
             self.fresh = now
         self.ground.add(square)
-        limit = NO_GAIN_MOVING if self.moving() else NO_GAIN + (
+        limit = NO_GAIN_MOVING if self.outrun() else NO_GAIN + (
             NO_GAIN_FAR * self.best if math.isfinite(self.best) else 0.0)
         self.over = now - self.fresh >= PATIENCE or now - self.gained >= limit
         return self.over
@@ -196,6 +210,17 @@ class _Trip:
         if isinstance(self.gained, int) and isinstance(since, int):
             self.fresh = self.session.cur.get("world_frame", since)
             self.gained += self.fresh - since
+
+    def work(self, gate: Any) -> dict[str, Any]:
+        """Go to the lever of this gate and use it."""
+        self.busy, began = True, self.session.cur.get("world_frame")
+        try:
+            out = levers.pull(self.session, gate)
+        finally:
+            self.busy = False
+        self.stood(began)
+        self.another_way()
+        return out
 
     def step_aside(self) -> dict[str, Any]:
         from vibqa.play import wayside
@@ -255,8 +280,9 @@ def new_traps(session: Any, obs: dict[str, Any], grid: Any) -> bool:
     return len(grid.risk) > known
 
 
-def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
-    """Asked at each step of a walk: has something come up that ends this leg?"""
+def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[str, Any] | None:
+    """Asked at each step of a walk: has something come up that ends this leg? `left` is what is still to go
+    along the planned way."""
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
@@ -270,8 +296,11 @@ def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if _quest(obs) != trip.quest:
         return {"outcome": "quest_moved_on", "hint": MOVED_ON}
-    if trip.stalled(obs):
+    if trip.stalled(obs, left):
         return {"outcome": "timeout"}
+    if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
+            math.dist(at[:2], obs["pos"][:2]) >= AWAY):
+        return {"outcome": MAP_AGAIN}
     return {"outcome": BESIDE} if trip.sees_something(obs) else None
 
 
@@ -288,6 +317,10 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
         return False
     trip.passed.append("hazard_near")
     return True
+
+
+# What ends a leg without saying anything about the way itself.
+CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN)
 
 
 def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -332,7 +365,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             or getattr(session, "_walk_under_fire", False) or coming(session, session.cur, walking=True)):
         return leg()
     session._trip = trip = _Trip(session, where, goal)
-    parts, passed, gates, stops = [], trip.passed, [], 0
+    parts, passed, gates, stops, worked = [], trip.passed, [], 0, set()
     way, seen = leg, None  # what she walks now, and where a target went out of sight
     # The walkers' own timer rests: `heed` tells when she gets nowhere.
     budget, session.walk_frames = getattr(session, "walk_frames", None), LONGEST
@@ -342,8 +375,14 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         gates.extend(out.get("gates") or ())
         return out
 
+    def shut(out: dict[str, Any] | None) -> Any:
+        """The gate across the way that a lever opens: it ended this walk, or she knows it from before."""
+        goal = where()
+        gate = levers.known_shut(session, goal) if out is None else levers.met(session, out, goal)
+        return gate if gate and gate.ref not in worked else None
+
     try:
-        out = walk(leg)
+        out = {} if (gate := shut(None)) else walk(leg)
         while sum(int(x.get("frames") or 0) for x in parts) < LONGEST:
             if out.get("outcome") == BESIDE:
                 stops += 1
@@ -357,6 +396,14 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 if got.get("outcome") in ENDS and not trip.goes_on(got):
                     out = {k: v for k, v in got.items() if k in ("outcome", "hazard", "hint")}
                     break
+            elif gate := gate or shut(out):
+                worked.add(gate.ref)
+                got = walk(lambda at=gate: trip.work(at))
+                if got["outcome"] != levers.OVER:
+                    out = got
+                    break
+                passed.append(f"{got['used']} opened {gate.name}")
+                gate = None
             elif out.get("outcome") == "lost" and out.get("last_seen") and go and seen is None:
                 seen = out["last_seen"]
                 way, trip.where = (lambda at=seen: go(at)), (lambda at=seen: where() or at)
@@ -378,7 +425,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 foe := coming(session, session.cur, walking=True)):
             # climb_b_2: nine legs, then "timeout". The next request ran into the enemy that had ended it.
             out = {**out, "outcome": "hostile_near", "hostile": foe, "hint": MET}
-        if out.get("outcome") == "timeout" and trip.moving():
+        if out.get("outcome") == "timeout" and trip.outrun():
             out = {**out, "hint": OUTRUN}
         if len(parts) == 1:
             return {**out, "went_on_after": passed} if passed else out

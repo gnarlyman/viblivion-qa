@@ -33,7 +33,8 @@ def plants(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
     """Unpicked plants whose ingredient is useful and not in the pack in plenty."""
     magic = getattr(session, "magic", None)
     harvests, names = getattr(magic, "harvests", None) or {}, getattr(magic, "ingredients", None) or {}
-    rows = [r for r in P.nearby_raw(obs) if r["type"] == "FLOR" and r["base"] in harvests]
+    rows = [r for r in P.nearby_raw(obs)
+            if r["type"] == "FLOR" and r["base"] in harvests and not r["destroyed"]]
     if not rows:
         return []
     held = belongings._ingredient_counts(obs.get("possessions") or {})

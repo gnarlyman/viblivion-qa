@@ -15,6 +15,8 @@ def test_gather_visits_each_unpicked_plant_nearest_first_and_counts_the_yield(mo
         {"ref": "00000B01", "base": "0000F001", "ft": FLOR, "pos": [300.0, 0.0, 0.0]},
         {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]},
         {"ref": "00000B03", "base": "0000F002", "ft": FLOR, "pos": [9000.0, 0.0, 0.0]},  # too far
+        # Picked before this session began: the game marks it.
+        {"ref": "00000B04", "base": "0000F001", "ft": FLOR, "pos": [50.0, 0.0, 0.0], "destroyed": 1},
     ]
     items = {"count": 0}
 
@@ -40,7 +42,7 @@ def test_gather_visits_each_unpicked_plant_nearest_first_and_counts_the_yield(mo
 
     monkeypatch.setattr(skills, "go_to", go_to)
     monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
-    monkeypatch.setattr(gather, "_next_ground", lambda session: None)
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: None)
     s.step = step
     result = gather.gather(s)
     assert order == ["00000B02", "00000B01"]
@@ -57,7 +59,7 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
                         magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Aloe Vera")},
                                               ingredients={}))
     ground = {"near": "Near Gottshaw Inn", "pos": [8000, 0, 0], "dist": 8000, "plants": {}}
-    monkeypatch.setattr(gather, "_next_ground", lambda session: ground)
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
     walks = []
 
     def travel(session, pos, door=None):
@@ -75,18 +77,50 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
     assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
     assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]
 
+def test_a_ground_is_kept_when_somebody_speaks_to_her_on_the_way(monkeypatch):
+    # life_01_017 was stopped by a refugee, and Dasek Moor was written off as out of reach.
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={}, ingredients={}))
+    ground = {"near": "Near Dasek Moor", "pos": [3485, 0, 0], "dist": 3485, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
+    monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "menu_opened"})
+    out = gather.gather(s)
+    assert out["outcome"] == "walking_to_ground" and "menu_opened" in out["hint"]
+    assert s.gather_ground is ground and "swept_grounds" not in vars(s)
+
+
+def test_plants_that_are_all_out_of_reach_do_not_hold_her(monkeypatch):
+    # life_01_017 and onward_try_013: seven sweeps on two slopes, every walk stuck.
+    plant = {"ref": "00000C01", "base": "0000F001", "ft": FLOR, "pos": [500.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [plant],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Bergamot")},
+                                              ingredients={}))
+    ground = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "frames": 9999})
+
+    def travel(session, pos, door=None):
+        session.cur = {**session.cur, "pos": [9000.0, 0.0, 0.0], "nearby": []}
+        return {"outcome": "arrived"}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    assert gather.gather(s)["walked_to_ground"]["outcome"] == "arrived"
+
+
 def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
     """Haiku v17bc called gather eight times from inside Skingrad for a ground 106,646 units away."""
     s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
                                     "possessions": {"items": []}},
                         magic=SimpleNamespace(harvests={}, ingredients={}))
     far = {"near": "Near Gottshaw Inn", "pos": [106646, 0, 0], "dist": 106646, "plants": {}}
-    monkeypatch.setattr(gather, "_next_ground", lambda session: far)
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: far)
     monkeypatch.setattr(skills, "travel", lambda *a, **k: (_ for _ in ()).throw(AssertionError("walked")))
     out = gather.gather(s)
     assert out["outcome"] == "ground_too_far" and "Travel or fast travel" in out["hint"]
     near = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
-    monkeypatch.setattr(gather, "_next_ground", lambda session: near)
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: near)
     monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "stuck", "steps": 5})
     out = gather.gather(s)
     assert out["outcome"] == "ground_unreachable" and s.gather_ground is None
@@ -108,6 +142,18 @@ def test_no_plant_is_picked_with_a_hostile_near(monkeypatch):
     assert gather.gather(s)["outcome"] == "hostile_near"
 
 
+def test_a_sweep_ends_when_the_plants_are_out_of_reach(monkeypatch):
+    # life_01_007: six plants behind a garden wall in Leyawiin, six seconds of climbing each.
+    plants = [{"ref": f"00000B0{n}", "base": "0000F001", "ft": FLOR, "pos": [100.0 * n, 0.0, 0.0]}
+              for n in range(1, 7)]
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "hp": 100, "nearby": plants},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Aloe Vera")}))
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "steps": 9, "frames": 370})
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: [])
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: None)
+    assert [gather.gather(s)["plants_visited"] for _ in range(3)] == [2, 2, 2]  # and never the same again
+
+
 @pytest.mark.parametrize("interruption", ["walk", "before_pick", "stuck"])
 def test_a_plant_can_be_retried_after_a_fight_but_not_a_failed_walk(monkeypatch, interruption):
     ref = "00000B02"
@@ -126,7 +172,7 @@ def test_a_plant_can_be_retried_after_a_fight_but_not_a_failed_walk(monkeypatch,
     monkeypatch.setattr(skills, "go_to", walk)
     monkeypatch.setattr(skills, "_hostiles", lambda obs, reach: (
         [plant] if interruption == "before_pick" and len(walks) == 1 and reach == gather.PICK_CLEAR else []))
-    monkeypatch.setattr(gather, "_next_ground", lambda session: None)
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: None)
     s.step = lambda turn, kind: activations.append(kind) or s.cur
     first = gather.gather(s)
     assert not activations
@@ -162,5 +208,49 @@ def test_preparing_walks_to_known_healing_plants_once_aloe_is_usable(ready, rank
                         saved_stats={"skills": {"Alchemy": rank}})
     ground = gather._next_ground(s)
     assert expect in ground["plants"]
-    if ready:
-        assert ("Travel closer" in ground["hint"]) == (expect == "Aloe")
+    assert "Gather again" in ground["hint"]
+
+
+def test_a_plant_is_known_by_what_it_yields_too(monkeypatch):
+    """life_01_016 asked for Aloe Vera Leaves, and the plant is called Aloe Vera."""
+    plants = [{"ref": f"00000B0{n}", "base": f"0000F00{n}", "ft": FLOR, "pos": [100.0 * n, 0.0, 0.0]}
+              for n in (1, 2)]
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "hp": 100, "nearby": plants},
+                        magic=SimpleNamespace(
+                            harvests={"0000F001": ("1", "Lavender"), "0000F002": ("2", "Aloe Vera")},
+                            ingredients={"1": ("Lavender Sprig", [], []), "2": ("Aloe Vera Leaves", [], [])}))
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "stuck", "frames": 1})
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: None)
+    assert [row["plant"] for row in gather.gather(s, "Aloe Vera Leaves")["visited"]] == ["Aloe Vera"]
+
+
+def test_a_far_ground_is_reached_by_the_map_and_then_the_nearest_is_chosen(monkeypatch):
+    far = {"near": "Near Varus Camp", "cell": "00000002", "pos": [130000, 0, 0], "dist": 130000, "plants": {}}
+    near = {"near": "Near Garlas Agea", "cell": "00000002", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "nearby": [], "cell_id": "00000002"},
+                        magic=SimpleNamespace(harvests={}, ingredients={}),
+                        world=SimpleNamespace(same_space=lambda a, b: True))
+    grounds = [far, near, near]
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: grounds.pop(0))
+    monkeypatch.setattr(gather.preparation, "by_map", lambda session, hit: hit["pos"] == far["pos"])
+    monkeypatch.setattr(gather.world_map, "travel", lambda session, name, to, saves: {
+        "outcome": "travelled", "place": "Anvil Main Gate", "steps": 4, "frames": 90})
+    walks = []
+    monkeypatch.setattr(skills, "travel", lambda session, pos: walks.append(pos) or session.cur.update(
+        pos=pos) or {"outcome": "arrived", "steps": 2, "frames": 30})
+    out = gather.gather(s)
+    assert walks == [[9000.0, 0.0, 0.0]] and out["walked_to_ground"]["near"] == "Near Garlas Agea"
+    assert out["took_the_map_to"] == "Anvil Main Gate"
+
+
+def test_plants_beyond_a_door_are_told_as_such(monkeypatch):
+    ground = {"near": "Near Fort Wariel", "cell": "00000002", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "nearby": [], "cell_id": "00000001"},
+                        magic=SimpleNamespace(harvests={}, ingredients={}),
+                        world=SimpleNamespace(same_space=lambda a, b: a == b))
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: ground)
+    monkeypatch.setattr(gather.preparation, "by_map", lambda session, hit: False)
+    monkeypatch.setattr(skills, "travel", lambda *a: pytest.fail("walked at a wall"))
+    out = gather.gather(s)
+    assert out["outcome"] == gather.OUTSIDE and "Near Fort Wariel" in out["hint"]
+    assert s.gather_ground is ground

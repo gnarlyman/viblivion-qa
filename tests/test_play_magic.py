@@ -156,6 +156,11 @@ def test_alchemy_uses_current_rank_and_harvest_sources_without_leaking_item_effe
     assert read("restore health")["rows"][0] == dict(
         name="Apple", effects=["Damage Health", "Restore Health"], count=2
     )
+    # onward_try_012 asked in whole sentences, and nothing matched.
+    for question in ("Where can I find a Cap to restore health?", "Restore Health: Cap locations"):
+        assert read(question)["rows"] == read("restore health")["rows"]
+        assert read(question)["recipe"]["effect"] == "Restore Health"
+    assert [row["name"] for row in read("Where does the Cairn Bolete grow?")["rows"]] == ["Cap"]
     sample["items_complete"] = False
     assert read("Cairn Bolete")["rows"][0]["count"] is None
     assert read("Cap")["rows"][0]["effects"] == ["Restore Health", "Damage Health"]

@@ -126,11 +126,12 @@ def test_brew_and_repair_are_accepted_in_the_game_only():
 def test_the_smith_mends_the_cheap_pieces_and_the_shield_goes_back_on(monkeypatch):
     """nat_01_zl clicked through this list for 40 turns and mended nothing."""
     prices = {"Iron Shield": [0, 40], "Steel Cuirass": [43, 91], "Iron Gauntlets": [24, 17],
-              "Steel Boots": [57, 19], "Longsword": [86, 11], "Club": [20, 1]}
+              "Steel Boots": [57, 19], "Longsword": [86, 11], "Club": [20, 1], "Steel Helmet": [92, 5]}
     shop = {"screen": "list", "gold": 90, "item": None}
     s = SimpleNamespace(cur={"mode": 2})
-    monkeypatch.setattr(preparation, "mending", lambda session: (
-        [(17, "Iron Gauntlets"), (19, "Steel Boots"), (40, "Iron Shield")], [(91, "Steel Cuirass")]))
+    monkeypatch.setattr(preparation, "mending", lambda session, sound: (
+        [(5, "Steel Helmet"), (17, "Iron Gauntlets"), (19, "Steel Boots"), (40, "Iron Shield")],
+        [(91, "Steel Cuirass")]))
     monkeypatch.setattr(preparation, "mendable_shield", lambda session: "Iron Shield")
 
     def menu_of(session):
@@ -163,9 +164,9 @@ def test_the_smith_mends_the_cheap_pieces_and_the_shield_goes_back_on(monkeypatc
     monkeypatch.setattr(skills, "menu_select", menu_select)
     monkeypatch.setattr(loot._Search, "wear", lambda self, names: names)
     out = chores.smith(s)
-    # 90 gold: the shield, then the gauntlets. Steel Boots would leave 14.
-    assert [r["label"] for r in out["repairs"]] == ["Iron Shield", "Iron Gauntlets"]
-    assert shop["gold"] == 33 and out["put_on"] == ["Iron Shield"]
+    # 90 gold: the shield, then what costs least. Steel Boots would leave 9.
+    assert [r["label"] for r in out["repairs"]] == ["Iron Shield", "Steel Helmet", "Iron Gauntlets"]
+    assert shop["gold"] == 28 and out["put_on"] == ["Iron Shield"]
     assert out["not_mended"] == {"Steel Cuirass": 91, "Steel Boots": 19}
     monkeypatch.setattr(loot, "_menu", lambda session: {"kind": "item_selection", "options": []})
     assert chores.smith(s)["outcome"] == "no_smith"
@@ -186,11 +187,12 @@ def _practice(monkeypatch, *, casts=9, willpower=5, foe_after=None, swallow=()):
     """80 magicka, 18 a cast: four casts an hour, and Restoration rises on cast number `casts`."""
     swallow = list(swallow)
     s = SimpleNamespace(seq=0, saved_stats={"attribute_skill_counts": [{"Willpower": willpower}]},
-                        peak_hp=130.0, done=0,
+                        peak_hp=130.0, done=0, gaps=[],
                         cur={"mode": 1, "hp": 130.0, "mp": 80.0, "possessions": {"max_mp": 80.0}})
 
     def step(turn, kind):
-        assert kind == "practice_cast" and turn.frames == chores.CAST_FRAMES
+        assert kind == "practice_cast"
+        s.gaps.append(turn.frames)
         s.cur = dict(s.cur, hud_since=[])
         if swallow:
             swallow.pop()
@@ -219,10 +221,43 @@ def test_practice_casts_and_waits_until_the_skill_rises(monkeypatch):
     assert capped["outcome"] == "done" and capped["hours"] == chores.PRACTICE_HOURS
 
 
+def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
+    # 150 frames for each cast were more than it needs, and practice took 23 percent of the playing time.
+    s = _practice(monkeypatch, casts=30)
+    plain, since = s.step, [999]
+
+    def step(turn, kind):
+        if since[0] < 118 and s.done:  # still in the animation of the cast before: the press is lost
+            s.gaps.append(turn.frames)
+            since[0] += turn.frames
+            s.cur = dict(s.cur, hud_since=[])
+            return s.cur
+        since[0] = turn.frames
+        return plain(turn, kind)
+
+    s.step = step
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["casts"] == 30
+    assert s.gaps[0] == chores.CAST_FRAMES and s.gaps[-1] == 120 and s.gaps.count(120) > 20
+
+
 def test_practice_stops_when_the_level_has_no_room_or_a_foe_comes(monkeypatch):
     full = chores.practice(_practice(monkeypatch, willpower=10))
     assert full["outcome"] == "level_full" and not full["casts"]
     assert chores.practice(_practice(monkeypatch, foe_after=2))["outcome"] == "hostile_near"
+
+
+def test_practice_cut_short_by_an_enemy_out_of_sight_waits_until_the_place_is_cleared(monkeypatch):
+    # life_01_013 walked back to Chorrol from Crumbling Mine with two of its bandits alive.
+    s = _practice(monkeypatch)
+    s.cur["cell_id"] = "0x00000A01"
+    blocked = {"outcome": "wait_blocked", "steps": 2, "frames": 30, "hint": "Move away first."}
+    monkeypatch.setattr(care, "wait_hour", lambda session: blocked)
+    assert not chores.restless(s, s.cur)
+    out = chores.practice(s)
+    assert out["outcome"] == "wait_blocked" and out["hint"] == chores.RESTLESS and out["casts"] == 4
+    assert chores.restless(s, s.cur) and not chores.restless(s, {"cell_id": "0x00000A02"})
+    assert not chores.restless(s, {})
 
 
 def test_practice_tries_again_when_the_first_input_after_a_load_is_swallowed(monkeypatch):

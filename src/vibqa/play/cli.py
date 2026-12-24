@@ -126,6 +126,7 @@ def add_play_parser(sub: Any) -> None:
         default=None,
         help="New Game branch retries after death, a load screen or a stall (model drivers default to 1)",
     )
+    st.add_argument("--career", type=Path, help="What this character lost before, written by `play career`")
     st.add_argument("--driver-timeout-s", type=float, default=None)
     st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
     st.add_argument("--max-active-ms", type=int, default=15 * 60 * 1000)
@@ -186,6 +187,19 @@ def add_play_parser(sub: Any) -> None:
         "--sample-interactions", action="store_true",
         help="Save up to eight quiet approaches per New Game session for later replay investigation",
     )
+
+    life = psub.add_parser("career", help="Play one character from a new game on, part after part, "
+                                          "also after a death (AI-379)")
+    life.add_argument("name", help="Session names start with it. An existing career goes on where it was")
+    life.add_argument("--build-id", type=int, default=None)
+    life.add_argument("--character", default="knight", help="A file in play/characters")
+    life.add_argument("--driver", choices=MODEL_DRIVERS, default=None)
+    life.add_argument("--model", default=None)
+    life.add_argument("--reasoning-effort", default=None)
+    life.add_argument("--sessions", type=int, default=None, help="Stop after this many sessions")
+    life.add_argument("--from-node", default="", help="Go on from this save")
+    life.add_argument("--part", default="", help="Go on with this part")
+    life.add_argument("--show", action="store_true", help="Print the state and leave")
 
     bc = psub.add_parser("breadcrumbs", help="Learn optional advice from audited tutorial runs")
     learn = bc.add_subparsers(dest="operation", required=True).add_parser("learn")
@@ -307,6 +321,15 @@ def request_stop(d: Path) -> None:
             (mb / "stop").write_text("stop\n", encoding="ascii")
 
 
+def own_goals(goal_id: str) -> bool:
+    from vibqa.play import judge, preparation
+
+    try:
+        return preparation.active(judge.load_goal(goal_id))
+    except FileNotFoundError:
+        return False
+
+
 def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, rules: str) -> Any:
     from vibqa.play.drivers import ClaudeCliDriver, ExternalDriver, MockDriver
     from vibqa.play.protocol import reply_schema
@@ -316,7 +339,7 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
         from vibqa.play.v3 import reply_schema_v3
 
         schema = reply_schema_v3(clean=is_new_game_lineage(getattr(args, "goal", "")))
-        if getattr(args, "goal", "") == "prepare_kvatch":
+        if own_goals(getattr(args, "goal", "")):
             # Goals are kept from game data. Each decision names the one it serves.
             from vibqa.play import tracker
 
@@ -513,6 +536,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         lab=bool(getattr(args, "lab", False)),
         real_time=bool(getattr(args, "real_time", False)),
         decision_mode=getattr(args, "decision_mode", "classic") or "classic",
+        career=json.loads(args.career.read_text(encoding="utf-8")) if getattr(args, "career", None) else None,
     )
     if (
         (opt.max_turns is not None and opt.max_turns <= 0)
@@ -658,6 +682,10 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         return storage_cli(sessions_root(cfg), args)
     if cmd == "start":
         return _start(cfg, args)
+    if cmd == "career":
+        from vibqa.play import career
+
+        return career.run(cfg, args)
     if cmd == "investigate":
         from vibqa.play.investigation import investigate
 

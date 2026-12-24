@@ -63,6 +63,18 @@ def bound(session: Any) -> set[str]:
 
 def spare(session: Any) -> list[tuple[float, str]]:
     """(weight, name) of gear carried but not worn or kept, heaviest first: what storing would free."""
+    return [(weight, name) for weight, name, _, _ in _spare(session)]
+
+
+def to_store(session: Any) -> list[tuple[float, str, str, int]]:
+    """(weight, name, ID, count) of the spare gear that is not for sale, heaviest first. In storage, things to
+    sell would need another trip."""
+    goods = unused(session)
+    return [row for row in _spare(session)
+            if row[0] and row[1] not in goods and session.name_of(None, row[2]) not in goods]
+
+
+def _spare(session: Any) -> list[tuple[float, str, str, int]]:
     gear: apparel.Catalog | None = getattr(session, "apparel", None)
     if gear is None:
         return []
@@ -72,7 +84,7 @@ def spare(session: Any) -> list[tuple[float, str]]:
         piece = gear.weapons.get(fid) or gear.by_id.get(fid)
         if piece and not item.get("equipped") and fid not in keep | bound(session) and (
                 type(item.get("count")) is int):
-            out.append((round(piece.weight * item["count"], 1), piece.name))
+            out.append((round(piece.weight * item["count"], 1), piece.name, fid, item["count"]))
     return sorted(out, reverse=True)
 
 
@@ -86,7 +98,7 @@ def packing(session: Any) -> bool:
 
 
 def to_pack(session: Any) -> dict[str, tuple[str, int]]:
-    """Name to (ID, count) of the alchemy tools and enough ingredients to leave in trusted storage."""
+    """Name to (ID, count) of the alchemy tools and enough ingredients to leave in storage."""
     source = session.cur.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
     if not packing(session) or source.get("items_complete") is not True or None in (load, cap):
@@ -181,10 +193,15 @@ def refusals(session: Any) -> dict[str, list[str]]:
 
 
 def pile(session: Any) -> dict[str, Any] | None:
-    """The unused things as one line for the card, once one kind of merchant makes them worth a trip."""
-    groups: dict[str, dict[str, dict[str, Any]]] = {}
-    for name, row in unused(session).items():
-        groups.setdefault(row["buyer"], {})[name] = row
+    """The unused things as one line for the card, once one kind of merchant makes them worth a trip.
+
+    A smith takes armor and weapons alike. As two piles shara_after_018 had too little of each to sell, and
+    too much of both to carry."""
+    goods, also = unused(session), getattr(getattr(session, "world", None), "also_buy", None)
+    groups = {}
+    for buyer in dict.fromkeys(row["buyer"] for row in goods.values()):
+        takes = {buyer} | (also(buyer) if also else set())
+        groups[buyer] = {name: row for name, row in goods.items() if row["buyer"] in takes}
     best = None
     least = RICH_TRIP if rich(session) else WORTH_A_TRIP
     for buyer, rows in groups.items():
@@ -197,6 +214,16 @@ def pile(session: Any) -> dict[str, Any] | None:
                     "base_value": round(value), "weight": round(weight),
                     **({"refused_by": refused} if refused else {})}
     return best
+
+
+def advice(session: Any) -> str:
+    """What to sell and to whom, as a sentence, or nothing."""
+    if not (heap := pile(session)):
+        return ""
+    return (f"To sell: {', '.join(heap['things'])}. Worth about {heap['base_value']} gold, weighs "
+            f"{heap['weight']}. Survey \"{heap['buyer']}\", open Barter, then use sell."
+            + (f" Do not go back to {', '.join(heap['refused_by'])}: refused already."
+               if heap.get("refused_by") else ""))
 
 
 def _their_side(run: Any, tab: str) -> dict[str, Any] | None:
@@ -326,10 +353,16 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
                 hammers = row.get("stats")
                 break
         gold = (loot._menu(session).get("barter") or {}).get("your_gold")
-        found = [r for r in _upgrades(session, armor) if (r["price"] or 0) <= (gold or 0)]
+        better = _upgrades(session, armor)
+        for row in better:
+            if row["price"]:
+                asked = _prices(session)
+                asked[row["slot"]] = min(row["price"], asked.get(row["slot"], row["price"]))
+        found = [r for r in better if (r["price"] or 0) <= (gold or 0)]
         return end("looked", your_gold=gold, armor_for_sale=len(armor), better_than_yours=found,
                    **({"repair_hammers": hammers} if hammers else {}),
-                   hint="This is all of their armor. Buy one with buy and its name." if found else
+                   hint="This is all of their armor. To buy: "
+                        f"{{\"type\": \"buy\", \"item\": \"{found[0]['item']}\"}}" if found else
                    "This is all of their armor, and nothing you can afford beats yours. Do not look again "
                    "soon.")
     want = item.strip().casefold()
@@ -374,6 +407,12 @@ def _looked(session: Any) -> dict[str, float]:
     """Merchant to the hour their armor was looked through. Saved with the storage state."""
     state = getattr(session, "_stash", None)
     return (state if isinstance(state, dict) else session.__dict__).setdefault("looked", {})
+
+
+def _prices(session: Any) -> dict[str, float]:
+    """Slot to the least a shop has asked for something better there. Saved with the storage state."""
+    state = getattr(session, "_stash", None)
+    return (state if isinstance(state, dict) else session.__dict__).setdefault("prices", {})
 
 
 FIELD_HAMMERS, FIELD_GOLD = 3, 150  # to mend a shield in a cave, and the purse that allows them
@@ -479,20 +518,34 @@ def buy_food(session: Any, names: set[str], count: int, price: float = FOOD_PRIC
     return {"outcome": "done", "bought": bought, "steps": steps, "frames": frames}
 
 
-SHARE = 0.3  # of the purse, the most for one missing piece
+SHARE = 0.3  # of the purse, the most for one missing piece while other things are still to be bought
+PURSE = 50  # gold that stays for beds and small repairs
+
+
+def afford(session: Any, gold: float) -> float:
+    """The most for one missing piece: a small part of the purse, or what the rest of the list leaves.
+
+    life_01 had 404 gold and everything but a steel shield and hammers. The shop asked 174, a third of the
+    purse was less, and the plan sent her to the next smith."""
+    needs = readiness.report(session, session.cur)["needs"]
+    short = readiness.HAMMERS - ((needs.get("hammers") or {}).get("have") or 0)
+    rest = PURSE + readiness.HAMMER_PRICE * max(0, short) + sum(
+        cost for spell, cost in (("heal_spell", preparation.SPELL_GOLD), ("shield_spell", 70))
+        if not (needs.get(spell) or {}).get("met"))
+    return max(SHARE * gold, gold - rest)
 
 
 def to_buy(session: Any, better: Any) -> list[dict[str, Any]]:
-    """The best offer for each slot Kvatch still needs filled, if it is a small part of the purse. Looting
-    comes first, but nat_01_zza had 620 gold after four levels of it, and left
+    """The best offer for each slot Kvatch still needs filled, if she can `afford` it. Looting comes
+    first, but nat_01_zza had 620 gold after four levels of it, and left
     Steel Gauntlets at 86 in the shop."""
     need = readiness.report(session, session.cur)["needs"].get("gear") or {}
-    gold = belongings.gold_count(session.cur.get("possessions") or {}) or 0
+    most = afford(session, belongings.gold_count(session.cur.get("possessions") or {}) or 0)
     out: dict[str, dict[str, Any]] = {}
     for row in better:  # the largest gain first
         slots = set(str(row["slot"]).split("/"))
         if slots & set(need.get("missing") or ()) and row["slot"] not in out and (
-                0 < (row["price"] or 0) <= SHARE * gold):
+                0 < (row["price"] or 0) <= most):
             out[row["slot"]] = row
     return list(out.values())
 

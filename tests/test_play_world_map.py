@@ -157,12 +157,53 @@ def test_fast_travel_action_is_map_only_and_rejects_marker_or_coordinates():
 
 @pytest.mark.parametrize("query,name", [
     ("Chorrol", ["Chorrol North Gate", "Chorrol South Gate", "Chorrol - Castle"]),
+    ("Imperial City, Market District", ["Imperial City Market District"]),
     ("weynon priory", ["Weynon Priory"]), ("Skingrad", []), ("Fort Ash", [])])  # known but never visited
 def test_a_town_is_found_by_its_gate_and_only_visited_places_count(query, name):
     def place(label, row):
         return label, {"map_icon_row": row}
 
     places = [place("Chorrol - Castle", 2), place("Chorrol South Gate", 2), place("Chorrol North Gate", 2),
-              place("Weynon Priory", 2),
+              place("Weynon Priory", 2), place("Imperial City Market District", 2),
               place("Fort Ash Ruins", 1)]
     assert world_map._names(places, query) == name
+
+
+@pytest.mark.parametrize("opens", ["world", "quests", None])  # the page that was read last, or no map
+def test_the_page_of_current_quests_is_read_and_closed(monkeypatch, opens):
+    s = SimpleNamespace(cur={"mode": 1}, seq=0, opt=SimpleNamespace(width=640, height=480))
+    page = {"at": None}
+    kinds = []
+
+    def step(turn, kind):
+        kinds.append(kind)
+        if kind == "map_open" and opens:
+            page["at"], s.cur = opens, {"mode": 2}
+        if kind == "map_close":
+            page["at"], s.cur = None, {"mode": 1}
+        s.cur["frames_run"] = 3
+        return s.cur
+
+    def menu(obs, **kw):
+        if page["at"] is None:
+            return None
+        quests = [{"i": 0, "label": "The Path  of Dawn", "detail": "I must follow the man."}]
+        tab = {"i": 9, "label": "Current quests tab"}  # no button while its page is open
+        return {"kind": "map", "options": [*(quests if page["at"] == "quests" else [tab]),
+                                           {"i": 8, "label": "Active quest tab"}]}
+
+    def click(session, i):
+        page["at"] = "quests"
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = step
+    monkeypatch.setattr(world_map.v3, "menu_of", menu)
+    monkeypatch.setattr(world_map.skills, "menu_select", click)
+    out = world_map.read_quests(s)
+    if opens:
+        click_it = opens == "world"
+        assert out == {"entries": {"the path of dawn": "I must follow the man."}, "outcome": "read",
+                       "steps": 2 + click_it, "frames": 6 + 4 * click_it}
+        assert kinds == ["map_open", "map_close"] and s.cur["mode"] == 1
+    else:
+        assert out["outcome"] == "map_unavailable" and out["entries"] == {}

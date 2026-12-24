@@ -41,7 +41,7 @@ def _row(label, weight=1.0, value=0, category="Misc", **stats):
 
 @pytest.mark.parametrize("row,why", [
     (_row("Gold", 0), "supply"), (_row("Repair Hammer", 1), "supply"), (_row("Lockpick", 0), "supply"),
-    (_row("Mine Key", 0), "supply"),
+    (_row("Mine Key", 0), "supply"), (_row("Gold Trimmed Shoes", 2, 8), None),
     (_row("Lavender Sprig", 0.1, 1, "Ingredients"), "ingredient"),
     (_row("Rat Meat", 1, 1, "Ingredients"), None),  # it brews nothing good
     (_row("Potion of Healing", 0.5, 20, "Potions"), "potion"), (_row("Poison", 0.5, 20, "Potions"), None),
@@ -318,6 +318,33 @@ def test_a_place_that_was_not_opened_is_not_searched(monkeypatch):
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and "000000D1" in loot.searched(s)
 
 
+@pytest.mark.parametrize("frames,took", [(17, {"Gold": 1}), (160, {})])
+def test_what_a_locked_door_hides_does_not_end_the_search_and_counts_again_once_it_opens(
+        monkeypatch, frames, took):
+    # life_01_006: four chests behind one door, one step each, ended it beside the guild's steel armor, and
+    # after she had picked the lock the building had "nothing more".
+    behind = [f"000000D{n}" for n in range(1, 6)]
+    s, log = _world(monkeypatch, {**{ref: [GOLD] for ref in behind}, "000000D9": [GOLD]})
+    s._stash = {"hours": 10.0}
+    s.cur.update(cell_id="0x1", cflags=1)
+    s.world = type("World", (), {"region": lambda self, cell: "Leyawiin"})()
+    door, reach = {"state": "shut"}, skills.go_to
+
+    def go_to(session, ref):
+        if ref in behind and door["state"] == "shut":
+            return {"outcome": "locked_door", "blocked_by": "000000DD", "steps": 1, "frames": frames}
+        return reach(session, ref)
+
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "gate_seen", lambda session, ref: door["state"])
+    first = loot.loot(s)
+    assert first["took"] == took and first["skipped"] == {"out of reach": 5 if took else 4}
+    assert loot.finished(s) is bool(took)  # with a long walk for nothing it stops, and may go on
+    door["state"] = "open"
+    assert not loot.finished(s)
+    assert loot.loot(s)["took"] == {"Gold": 5 if took else 6} and loot.finished(s)
+
+
 @pytest.mark.parametrize("height,held,first", [
     (94.0, 5, "hammer"), (-300.0, 5, "barrel"), (94.0, 10, "barrel")])
 def test_a_hammer_in_sight_comes_before_a_nearer_barrel(monkeypatch, height, held, first):
@@ -376,3 +403,51 @@ def test_locks_within_her_skill_are_picked_on_the_way(monkeypatch, level, extra,
     out, tried = _lock(monkeypatch, level, **extra)
     assert out["took"] == took and tried == tries
     assert took or out["skipped"] == {"locked": 1}
+
+
+def test_what_the_search_could_not_reach_is_named(monkeypatch):
+    # life_01_011 tried the same sack behind a beam eight times: the answer only counted "out of reach".
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD], "000000D2": [GOLD]})
+    reach = skills.go_to
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: (
+        {"outcome": "stuck", "steps": 1, "frames": 5} if ref == "000000D1" else reach(session, ref)))
+    out = loot.loot(s)
+    assert out["took"] == {"Gold": 1} and out["not_reached"] == [{"ref": "000000D1", "walk": "stuck"}]
+
+
+PAPER = ("00022B04", _row("Mythic Dawn Commentaries 1", 5, 40, "Books"))
+QUEST = ("0000510D", _row("Fingers of the Mountain", 1, 0))
+
+
+def test_what_a_quest_is_after_is_taken_wherever_it_lies_and_papers_from_a_body(monkeypatch):
+    # onward_try_008 and shara_after_012 went for the very body with the book on it, and `loot` left it there.
+    kinds = {"000000D2": "CONT"}
+    s, _ = _world(monkeypatch, {"000000D1": [PAPER, ROBE], "000000D2": [PAPER, QUEST]}, kinds=kinds)
+    s.quest_names = {"fingers of the mountain"}
+    s.name_of = lambda ref, base: {PAPER[0]: "the paper", QUEST[0]: "the book"}.get(base, "Bandit")
+    out = loot.loot(s)
+    assert [row["took"] for row in out["searched"]] == [{"the paper": 1}, {"the book": 1}]
+
+
+def test_the_notice_of_a_quest_that_moved_on_does_not_end_the_search(monkeypatch):
+    s, _ = _world(monkeypatch, {"000000D1": [QUEST, GOLD]})
+    s.quest_names = {"fingers of the mountain"}
+    menu_of, pick, shown = v3.menu_of, skills.menu_select, {"notice": False}
+
+    def menu(obs, **kw):
+        if shown["notice"]:
+            return {"kind": "message", "text": ["I have found the book."], "options": [
+                {"i": 0, "label": "Continue"}, {"i": 1, "label": "Make this my active quest"}]}
+        return menu_of(obs, **kw)
+
+    def click(session, i):
+        if shown["notice"]:
+            shown["notice"] = False
+            return {"outcome": "clicked", "steps": 1, "frames": 4}
+        shown["notice"] = len(s.cur["possessions"]["items"]) == 1  # the first thing taken is the book
+        return pick(session, i)
+
+    monkeypatch.setattr(v3, "menu_of", menu)
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = loot.loot(s)
+    assert out["notices"] == ["I have found the book."] and len(out["took"]) == 2
