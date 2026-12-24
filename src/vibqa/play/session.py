@@ -32,6 +32,7 @@ from vibqa.config import AppConfig
 from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
 from vibqa.play import (
     advancement,
+    afoot,
     agenda,
     apparel,
     attackers,
@@ -1300,6 +1301,7 @@ class PlaySession:
         if self.opt.allow_console:
             visible["tcl_enabled"] = bool(getattr(self, "tcl_enabled", False))
         if preparation.active(self.goal) and self._entered_world:
+            afoot.note(self, obs)
             if visible.get("mode") == "game":
                 self._goal_stash = stored = stash.summary(self, obs, visible)
                 if stored:
@@ -2017,7 +2019,7 @@ class PlaySession:
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
         if not hold:
             now = time.monotonic()
-            if shot := now - self._last_shot >= FLOW_SHOT_S:
+            if shot := tf.shot and now - self._last_shot >= FLOW_SHOT_S:
                 self._last_shot = now
             tf = replace(tf, hold=False, shot=shot)
         self._running = not hold

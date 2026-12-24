@@ -91,6 +91,29 @@ def test_prioritizes_weapon_and_continues_above_threshold_with_fresh_rows(monkey
     assert not session.transitions
 
 
+def _pages(count, *last):
+    """A long pack, opened at its top: tab, then `count` pages down."""
+    steps = [("repair_inventory", _inventory(_option(2, "Miscellaneous tab")), None)]
+    for n in range(count):
+        up = [_option(5, "Scroll up")] if n else []
+        steps.append((4 if n else 2, _inventory(_option(9, f"Book {n}"), *up, _option(4, "Scroll down")),
+                      "scrolled" if n else "clicked"))
+    return [*steps, (4, _inventory(*last, _option(5, "Scroll up")), "scrolled")]
+
+
+def test_scrolls_to_the_end_of_a_long_pack_for_its_hammers(monkeypatch):
+    # shara_after_025 closed the pack at the moment her sixteen hammers came into view.
+    session = Session(monkeypatch, [
+        *_pages(14, _option(3, "Repair Hammer", category="Misc")),
+        (3, _repair(20, _option(7, "Steel Longsword", 100), _option(8, "Steel Shield", 100)), "clicked"),
+        *_CLOSE])
+    assert field_repair.maintain(session)["outcome"] == "no_eligible_gear"
+    assert not session.transitions
+    session = Session(monkeypatch, [*_pages(14, _option(9, "Torch")), ("repair_tab", None, None)])
+    assert field_repair.maintain(session)["outcome"] == "hammer_unavailable"
+    assert not session.transitions  # the end of the list, and no second look at it on the way back up
+
+
 @pytest.mark.parametrize("menu", [
     {"kind": "message", "text": ["Unexpected question"], "options": [_option(0, "OK")]},
     {"kind": "item_selection", "text": ["Repair"], "repair_service": {"gold": 20},

@@ -31,6 +31,7 @@ HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 # sword from 97 (shara_kv_01).
 WORN_DOWN = field_repair.WORN_DOWN
 CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka goes about 40 frames in
+CAST_SHOWN = 70  # her hand and the light of the spell are in view from about 55 to 95 (cast_test_002)
 CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
 SPAR_FRAMES = 3600  # a minute behind the shield per action
@@ -556,14 +557,11 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         if not isinstance(mp, (int, float)) or not isinstance(hp, (int, float)):
             return end("invalid_sample")
         if cost is None or mp >= cost:
-            turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
-            turn.frames = gap
-            after = session.step(turn, "practice_cast")
-            add({"steps": 1, "frames": after.get("frames_run")})
+            after, rose = _one_cast(session, gap, skill, seen, add)
             if (after.get("hp") or 0) < hp:
                 return end("under_attack")
             spent = mp - (after.get("mp") or 0.0)
-            if advancement.gained(after, skill) and _fresh(after, skill, seen):
+            if rose:
                 result["casts"] += 1
                 result["gains"] += 1
                 if enough():
@@ -594,6 +592,22 @@ def _cast(session: Any, skill: str, enough: Any) -> dict[str, Any]:
         if waited["outcome"] not in ("restored", "partial"):
             return end(waited["outcome"], **({"hint": waited["hint"]} if waited.get("hint") else {}))
         result["hours"] += 1
+
+
+def _one_cast(session: Any, gap: int, skill: str, seen: dict[str, int], add: Any) -> tuple[dict, bool]:
+    """One press and the time it takes. The picture is of the cast itself: at the end of it nothing shows any
+    more, and practice looked like magicka going down by itself."""
+    turn = protocol.compile_action({"type": "press", "key": "cast"}, session.seq)
+    turn.frames = CAST_SHOWN
+    rose, hp = False, session.cur.get("hp") or 0
+    for kind in ("practice_cast", "practice_cast_end"):
+        after = session.step(turn, kind)
+        add({"steps": 1, "frames": after.get("frames_run")})
+        rose |= advancement.gained(after, skill) and _fresh(after, skill, seen)
+        if after.get("mode") != 1 or (after.get("hp") or 0) < hp:
+            break
+        turn = protocol.TurnFile(session.seq, gap - CAST_SHOWN, False, shot=False)
+    return after, rose
 
 
 def _fresh(obs: dict[str, Any], skill: str, seen: dict[str, int]) -> bool:

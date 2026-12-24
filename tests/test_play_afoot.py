@@ -1,0 +1,104 @@
+"""AI-388: a quest that moved out here comes before errands in town and the plan of a level."""
+
+from types import SimpleNamespace
+
+import pytest
+from test_play_tracker import _session
+
+from vibqa.play import afoot, quest_log, talk
+
+HALL, YARD, CHORROL = "0x0002B53B", "0x000A", "0x000B"
+CASTLE = "The Battle for Castle Kvatch"
+
+
+class _World:
+    def region(self, cell):
+        return {HALL: "Kvatch", YARD: "Kvatch", CHORROL: "Chorrol"}.get(cell, "")
+
+
+def _shara(monkeypatch, **kw):
+    s = _session(monkeypatch, hammers=16, **kw)
+    s.world, s.quest_updates = _World(), quest_log.Updates()
+    s.saved_journal = s.quest_catalog = None
+    s.opt = SimpleNamespace(goal="own_life", career={"losses": []})
+    monkeypatch.setattr(talk, "open_quests", lambda session: [
+        {"title": CASTLE, "entry": "Follow Savlian into the castle."},
+        {"title": "Dagon Shrine", "entry": "."}])
+    monkeypatch.setattr(talk, "leads", lambda session: [])
+    s.cur = {"cell_id": YARD}
+    return s
+
+
+def _moved(s, line=f"Quest updated: {CASTLE}"):
+    s.quest_updates.observe({"hud_since": [line]})
+    s.quest_updates.observe({"hud_since": []})
+    afoot.note(s, s.cur)
+
+
+def _states(s, obs):
+    from vibqa.play import tracker
+
+    return {r["id"]: r for r in tracker.build(s, obs)}
+
+
+def test_a_quest_under_way_comes_before_errands_and_the_level(monkeypatch):
+    s = _shara(monkeypatch)
+    before = _states(s, s.cur)
+    assert before["strength"]["state"] == before["alchemy"]["state"] == "open"
+    _moved(s)
+    hall = {"cell_id": HALL}
+    rows = _states(s, hall)
+    assert next(iter(rows)) == "quests" and CASTLE in rows["quests"]["goal"]
+    assert "Follow Savlian" in rows["quests"]["how"]
+    assert rows["strength"]["state"] == rows["alchemy"]["state"] == "later"
+    assert rows["strength"]["why"] == afoot.AFTER
+    assert rows["condition"]["state"] == "open"  # sixteen hammers in the pack: that is no trip
+
+
+def test_it_ends_in_a_city_and_begins_again_when_the_quest_moves_on(monkeypatch):
+    s = _shara(monkeypatch)
+    _moved(s)
+    assert afoot.quest(s, s.cur)["title"] == CASTLE
+    s.cur = {"cell_id": CHORROL}
+    assert afoot.quest(s, s.cur) is None
+    afoot.note(s, s.cur)
+    s.cur = {"cell_id": YARD}  # back again, for whatever it is this time
+    afoot.note(s, s.cur)
+    assert afoot.quest(s, s.cur) is None
+    _moved(s)
+    assert afoot.quest(s, s.cur)["title"] == CASTLE
+
+
+def test_a_quest_only_heard_of_out_here_is_not_under_way(monkeypatch):
+    s = _shara(monkeypatch)
+    afoot.note(s, s.cur)
+    _moved(s, "Quest added: Dagon Shrine")
+    assert afoot.quest(s, s.cur) is None
+
+
+def test_after_a_death_here_getting_stronger_is_the_better_idea(monkeypatch):
+    s = _shara(monkeypatch)
+    s.saved_stats["level"] = 6
+    _moved(s)
+    s.opt.career["losses"] = [{"cell": HALL, "level": 6, "reason": "dead"}]
+    assert afoot.quest(s, s.cur) is None
+    s.saved_stats["level"] = 7
+    assert afoot.quest(s, s.cur)
+
+
+@pytest.mark.parametrize("change", ["broken", "stalled"])
+def test_errands_open_again_when_she_cannot_go_on(monkeypatch, change):
+    from vibqa.play import tracker
+
+    s = _shara(monkeypatch)
+    _moved(s)
+    if change == "stalled":
+        tracker.memory(s).update(count=5, rest={"quests": 60})
+    else:
+        monkeypatch.setattr(tracker, "_missed", lambda session, items: ["Steel Shield"])
+        s.broken_items = {"0001C6D2"}
+        s.name_of = lambda ref, base: "Steel Shield"
+        s.cur["possessions"] = {"items": [{"id": "0001C6D2"}]}
+        from vibqa.play import readiness
+        readiness.report(s, s.cur)["needs"]["hammers"]["have"] = 0
+    assert _states(s, s.cur)["alchemy"]["state"] == "open"

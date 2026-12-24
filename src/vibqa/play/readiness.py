@@ -181,7 +181,8 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     out["shield_spell"] = _row(spells[1] if spells else None, True, met=bool(spells and spells[1]), share=0.0)
 
     score = sum(WEIGHTS[k] * r["share"] for k, r in out.items()) / sum(WEIGHTS.values())
-    ready = all(r["met"] for r in out.values())
+    own_life = spare_weight(session) == LIFE_WEIGHT  # room for finds is no part of being ready for a fight
+    ready = all(r["met"] for k, r in out.items() if k != "weight" or not own_life)
     return {"ready": ready, "score": 100 if ready else min(99, int(100 * score)), "needs": out}
 
 

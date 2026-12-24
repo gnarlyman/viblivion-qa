@@ -191,9 +191,13 @@ def _practice(monkeypatch, *, casts=9, willpower=5, foe_after=None, swallow=()):
                         cur={"mode": 1, "hp": 130.0, "mp": 80.0, "possessions": {"max_mp": 80.0}})
 
     def step(turn, kind):
-        assert kind == "practice_cast"
-        s.gaps.append(turn.frames)
         s.cur = dict(s.cur, hud_since=[])
+        if kind == "practice_cast_end":
+            assert not turn.shot  # the picture is of the cast, not of what is left after it
+            s.gaps[-1] += turn.frames
+            return s.cur
+        assert kind == "practice_cast" and turn.shot and turn.frames == chores.CAST_SHOWN
+        s.gaps.append(turn.frames)
         if swallow:
             swallow.pop()
         elif s.cur["mp"] >= 18.0:
@@ -227,6 +231,9 @@ def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
     plain, since = s.step, [999]
 
     def step(turn, kind):
+        if kind == "practice_cast_end":
+            since[0] += turn.frames
+            return plain(turn, kind)
         if since[0] < 118 and s.done:  # still in the animation of the cast before: the press is lost
             s.gaps.append(turn.frames)
             since[0] += turn.frames

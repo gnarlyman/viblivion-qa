@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import belongings, bonuses, leveling, readiness, trip, world_map
+from vibqa.play import afoot, belongings, bonuses, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -766,6 +766,9 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     # With the gate closed the same measures say whether a hard fight is wise.
     later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
     packs(session, obs, rep)
+    step = afoot.quest(session, obs)
+    if later:
+        order = [k for k in order if k != "weight"]  # room for finds is no part of being ready for a fight
     card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
                             "score": rep["score"]}
     if order:
@@ -784,6 +787,9 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
             building["capped"] = capped
         if "Endurance" in building.get("train", {}) and rep["needs"]["hammers"]["have"] == 0:
             building["train"]["Endurance"] = NO_HAMMERS
+        if step and building.pop("train", None):
+            building.pop("weapon", None)
+            building["note"] = afoot.LEVEL
     if obs.get("mode") == 1 and (turn := stand(session, obs)):
         card["fight_now"] = turn
     if arms := _arms(session, obs):
@@ -796,7 +802,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     if "potions" in order and obs.get("mode") == 1 and (pairs := brew_targets(
             session, obs.get("possessions") or {})):
         card["next_batch"] = pairs
-    if now := do_now(session, obs, rep, level, stash):
+    now = [o for o in do_now(session, obs, rep, level, stash) if not step or o["id"] in afoot.AT_ONCE]
+    if now:
         card["do_now"] = now
     return card
 
