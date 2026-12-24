@@ -256,7 +256,7 @@ def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, quer
     monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
     monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
-    assert vision.survey(None, query) == [{"name": tried[-1]}]
+    assert vision.survey(None, query) == [{"name": tried[-1], "i": 0}]
 
 
 def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
@@ -269,8 +269,8 @@ def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
     monkeypatch.setattr(vision, "_survey", lambda session, q: [
         h for h in here if q.casefold() in h["name"].casefold()])
     s = SimpleNamespace(world=None, cur={})
-    assert vision.survey(s, "paint stains") == [carpet, pot]
-    assert vision.survey(s, "Chanel's room") == [quarters]
+    assert vision.survey(s, "paint stains") == [{**carpet, "i": 0}, {**pot, "i": 1}]
+    assert vision.survey(s, "Chanel's room") == [{**quarters, "i": 0}]
     for query in ("living paint", "footprint", "path to the door", "supplies paint"):
         assert vision.survey(s, query) == []
 

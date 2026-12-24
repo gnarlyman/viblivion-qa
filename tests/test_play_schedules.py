@@ -242,6 +242,7 @@ def test_a_search_for_a_bed_says_whose_it_is(tmp_path):
                                 cell_id="0000001E", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]))
         rows = vision.survey(s, "bed")
         assert [r["ref"] for r in rows] == ["0000005C", "0000005D", "0000005E", "0000005B"]
+        assert [r["i"] for r in rows] == [0, 1, 2, 3]  # shara_after_027 was led to a stranger's door
         assert ["paid" in rows[0]["sleep"], "guild" in rows[1]["sleep"], "nobody" in rows[2]["sleep"],
                 "crime" in rows[3]["sleep"]] == [True] * 4
         assert vision.compact([{**rows[0], "can_approach": False}])[0]["sleep"] == rows[0]["sleep"]
