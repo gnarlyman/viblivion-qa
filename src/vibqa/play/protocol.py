@@ -680,6 +680,7 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
                 "sit_sleep": e.get("sit_sleep"),
+                "armed": e.get("weapon_drawn") == 1,
                 "destroyed": e.get("destroyed") == 1,
             }
         )

@@ -706,6 +706,18 @@ def shield_ready(session: Any) -> bool:
         for i in (session.cur.get("possessions") or {}).get("items") or ())
 
 
+BATTLE = 3000.0  # someone else with a weapon out this near is fighting too
+
+
+def in_battle(obs: dict[str, Any], ref: str) -> bool:
+    """Whether others are fighting around her. An enemy busy with somebody else is not marked hostile to her.
+
+    In the plaza of Kvatch shara_after_023 took off her steel three times to train on "a lone weak foe": a
+    scamp, a clannfear and a Dremora, with Savlian Matius and his men at their throats."""
+    return any(r["armed"] and not r["dead"] and r["ref"] != ref and r["type"] in ("NPC_", "CREA")
+               and r["dist"] <= BATTLE for r in protocol.nearby_raw(obs))
+
+
 def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     """Whether this fight is worth drawing out for skill: one weak foe, and health to spare.
 
@@ -719,6 +731,7 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
+                and not in_battle(session.cur, ref)
                 # Another enemy in the last minute matters before the armor comes off. With it on, the sword
                 # is drawn as soon as one is near (practice_over).
                 and not (strict and preparation.followed(session, ref))

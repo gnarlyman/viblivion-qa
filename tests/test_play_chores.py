@@ -582,6 +582,20 @@ def test_a_foe_that_came_through_the_door_first_is_not_alone():
     assert chores.practice_fight(s, "00000A01", strict=True)
 
 
+@pytest.mark.parametrize("other,alone", [
+    (dict(x=900.0, ft=35, weapon_drawn=1), False), (dict(x=2200.0, weapon_drawn=1), False),
+    (dict(x=900.0, ft=35), True), (dict(x=4500.0, weapon_drawn=1), True),
+    (dict(x=900.0, weapon_drawn=1, dead=1), True)])
+def test_no_practice_in_the_middle_of_a_battle(other, alone):
+    # shara_after_023 m19, m23 and m25: Savlian's men fought the Daedra, and only one of those was after her
+    other = dict(other)
+    s = SimpleNamespace(goal={"success": {"ready": True}}, cur={
+        "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0}, "world_frame": 1000,
+        "nearby": [_foe("0x00000A01", 500.0, weapon_drawn=1),
+                   {**_foe("0x00000A02", other.pop("x")), "hostile": 0, **other}]})
+    assert chores.practice_fight(s, "00000A01") is alone
+
+
 @pytest.mark.parametrize("hp_base,blade,expected", [
     (20, 37, True), (20, 45, True), (4, 37, False), (20, 46, False)])
 def test_a_weak_foe_trains_blade_and_block_together(monkeypatch, hp_base, blade, expected):
