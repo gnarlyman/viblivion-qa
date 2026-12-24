@@ -526,7 +526,7 @@ def summary(session, obs, visible=None):
                 action = {"type": "survey", "query": row["place"].removeprefix("Near ")}
             else:
                 continue
-            purpose = "Store ingredients and alchemy tools, the last step before Kvatch,"
+            purpose = "Store ingredients, alchemy tools and practice gear, the last step before Kvatch,"
             if not packing:
                 weight, name = spare[0][:2]
                 purpose = f"Store spare gear such as {name} ({weight:g} weight)"

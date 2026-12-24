@@ -123,6 +123,18 @@ def test_a_missing_piece_is_bought_with_what_the_rest_of_the_list_leaves(monkeyp
     assert market.afford(s, 404) == market.SHARE * 404
 
 
+def test_practice_gear_is_packed_away_after_the_herbs(monkeypatch):
+    # onward_try: 80 weight too much for Kvatch, and 45 of it clubs, a mace, daggers and the light outfit.
+    s = _session(monkeypatch)
+    s.world, s._packing = None, True
+    s.cur["possessions"].update(carry_weight=190.0, carry_capacity=250.0)
+    assert list(market.to_pack(s)) == ["Rat Meat", "Iron Mace", "Club", "Fur Boots"]
+    s.cur["possessions"]["carry_weight"] = 150.0  # one mace is enough
+    assert list(market.to_pack(s)) == ["Rat Meat", "Iron Mace"]
+    s._packing = False
+    assert market.to_pack(s) == {}
+
+
 def test_sell_needs_an_open_shop(monkeypatch):
     s = _session(monkeypatch)
     monkeypatch.setattr(loot, "_menu", lambda session: {})
