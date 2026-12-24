@@ -1053,6 +1053,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
     living = term == "living" or term.startswith("living ")
     if living:
         term = term[6:].strip() or "actor"
+    if not living and hasattr(world, "whole_name") and (whole := world.whole_name(term)):
+        return _survey(session, f"path to {whole}" if path_query else whole)
     if term.endswith("s") and term[:-1] in _GROUPS:
         term = term[:-1]
     if term == "enemies":

@@ -273,6 +273,15 @@ def test_a_sack_behind_a_shelf_is_reached_by_walking_round_it(blocked):
     assert w.pos[1] > at(0, 720)[1]
 
 
+def test_a_painting_behind_crates_is_looked_at_from_the_other_side():
+    # onward_try_036: crates held her off before the spot she looks from, and that look was the last (AI-434).
+    grid = network([(0, 0), (0, 240), (0, 480)], [(0, 240), (270, 240), (270, 870), (0, 870)])
+    w = World(walls=[((-300, 540), (210, 540))], grid=grid,
+              refs=[dict(ref="00000B01", ft=18, pos=at(0, 690))])
+    assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
+    assert w.pos[1] > at(0, 540)[1]
+
+
 def _plank_wall():
     """Undertow Cavern: a wall runs across three links of the node she stands at, and the open way is past
     its end. `far` is behind it."""

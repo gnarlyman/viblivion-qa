@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import loot, opportunities, quest_log, skills, whereabouts
+from vibqa.play import dialogue_gates, loot, opportunities, quest_log, skills, whereabouts
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -43,6 +43,19 @@ def _heard(session: Any, ref: str | None) -> set[str]:
     return {topic.casefold() for speaker, topic in answers if speaker == ref}
 
 
+def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
+    """Topics this person held back and would talk about now. Shara won Arnora's trust for "Jorundr", said
+    goodbye with that unasked, and had to speak to her again (AI-432). Asked once more, it counts as heard."""
+    gates, answers = getattr(session, "dialogue_gates", None), getattr(_memory(session), "_answers", None)
+    if not gates or not answers:
+        return set()
+    who = (dialogue_gates._speaker(menu, gates) or "").casefold()
+    now = (getattr(session, "dispositions_seen", None) or {}).get(who, 0)
+    # A persuasion that changed anything sets the count of every answer back.
+    return {t.casefold() for t, needs in gates.opens.get(who, {}).items()
+            if now >= needs and (ref, t) in answers and answers[ref, t].count == 0}
+
+
 def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str]) -> list[dict[str, Any]]:
     """Options worth asking about: work first, rumors next. Never a service or a town.
 
@@ -50,6 +63,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     had gossiped about her, and it was the guild's quest. So is work after a while: Deetsan would say more
     about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand."""
     own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
+    own -= opened(session, menu, ref)
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
@@ -253,7 +267,7 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
             continue
         seen.add(form)  # the first entry is the latest
         key = quest.title.casefold()
-        if key in NOT_YET or key in done or item in quest.completes:
+        if key in NOT_YET or key in done or item in quest.completes or form in saved.done:
             continue
         text = quest_log._entry_text(quest, stage, item) or ""
         out.append({"title": quest.title, "entry": text[:160], **(

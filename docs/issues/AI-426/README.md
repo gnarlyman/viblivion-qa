@@ -1,6 +1,6 @@
 # AI-426: She fell off the edge before a raised drawbridge three times
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.** `shara_after_046` used the handle at decision 15 and crossed the bridge at decision 26.
 
 ## Seen
 
@@ -24,4 +24,13 @@ since.
 - She waits ten seconds after the handle, because it takes two to work and the bridge needs time to come down.
 - When it is down, the falls remembered beside it are forgotten.
 
-`levers.known_shut`, `levers._opened`, `levers.pull`. Test: `tests/test_play_levers.py`.
+## Second part
+
+`shara_after_046` found two more faults on the way to that crossing.
+
+- The walk to the handle ended three times at a warning of dart traps, and the answer called the handle out of reach. On the way to a lever
+  she now walks past traps, and an unfinished walk is called just that.
+- She set out three seconds after she had used the handle herself, and fell again. The handle takes 2 seconds and the bridge 4.5. The next
+  walk now waits for what is left of that.
+
+`levers.known_shut`, `levers._opened`, `levers.pull`, `levers.settle`, `trip.past`. Test: `tests/test_play_levers.py`.

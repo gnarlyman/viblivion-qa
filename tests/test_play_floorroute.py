@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import floorroute, session, vision
+from vibqa.play import floorroute, session, skills, vision
 from vibqa.play import world as atlas
 
 
@@ -177,3 +177,19 @@ def test_a_door_named_before_a_fall_is_not_walked_to_from_below(monkeypatch):
     s.cur["pos"] = [0, 0, 0]
     out = vision.approach(s, hit)
     assert out["outcome"] == "wrong_floor" and out["via_ref"] == "000000A1" and len(walks) == 1
+
+
+def test_a_drop_off_a_ledge_comes_after_every_way_through_doors(monkeypatch):
+    nav, world = _tower()
+    monkeypatch.setattr(world, "_cells", {}, raising=False)
+    nav.cells[TOWER].drops = {3: 1}  # from the upper floor down to the ground
+    down = [0, 0, 1000], TOWER, (500, 0, 0)
+    assert [s["ref"] for s in floorroute.chain(nav, world, TOWER, *down)] == ["000000A2", "000000B1"]
+    game = SimpleNamespace(new_game=True, nav=nav, world=world, cur={"cell_id": "00000010"})
+    grid = SimpleNamespace(drops={3: 1}, descent=lambda *_: [], off_ledge=lambda *_: ["over it"])
+    assert skills._descent(game, grid, down[0], down[2], []) == []
+    del world._by_ref[0xA2]  # no door there any more
+    world = game.world = SimpleNamespace(_by_ref=world._by_ref, _cell_name=world._cell_name)
+    assert floorroute.chain(nav, world, TOWER, *down) == []  # the walk itself leads there
+    assert skills._descent(game, grid, down[0], down[2], []) == ["over it"]
+    assert floorroute.chain(nav, world, TOWER, [0, 0, 0], TOWER, (500, 0, 1000)) is None  # and not back up

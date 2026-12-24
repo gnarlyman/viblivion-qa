@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import onward
+from vibqa.play import curiosity, dialogue_gates, onward, talk
 
 HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
 GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
@@ -556,6 +556,39 @@ def test_with_nothing_left_to_ask_she_says_goodbye():
     assert after("Rumors", "Barter") is None
     assert after("Rumors", clicked=None) is None  # she has only just begun
     assert after("Rumors", persuasion={"opens_at_higher_disposition": {"topics": [1]}}) is None
+
+
+def test_what_someone_held_back_is_asked_once_they_like_her_enough(monkeypatch):
+    # shara_after_047 won Arnora's trust for "Jorundr", said goodbye with that unasked, and had to come back.
+    held = curiosity._Answer("None of your business.", False, 0)
+    memory = SimpleNamespace(_answers={("7", "Rumors"): curiosity._Answer("Mice.", False, 0),
+                                       ("7", "Jorundr"): held}, _speaker="7")
+    s = player(progress=SimpleNamespace(curiosity=memory), dispositions_seen={"arnora auria": 64},
+               dialogue_gates=dialogue_gates.Gates({"arnora auria": {"Jorundr": 60, "The Gold": 80}}))
+    rows = [{"i": i, "label": t} for i, t in enumerate(("Jorundr", "Rumors", "Persuasion", "Goodbye"))]
+    seen = {"mode": "menu", "last": {"clicked_label": "Done"}, "menu": {
+        "kind": "dialogue", "text": ["Arnora Auria"], "options": rows}}
+    s._onward_told = {}
+    out = onward.decide(s, seen, "n")[0]
+    assert out["action"] == {"type": "menu_select", "option": 0} and "hear about Jorundr" in out["why"]
+    assert [r["label"] for r in talk.topics(s, seen["menu"], "7", set())] == ["Jorundr"]
+    held.count = 1  # she has asked again
+    s._onward_told = {}
+    assert onward.decide(s, seen, "n")[0]["action"]["option"] == 3
+    held.count, s.dispositions_seen["arnora auria"], s._onward_told = 0, 59, {}
+    assert onward.decide(s, seen, "n")[0]["action"]["option"] == 3
+
+
+def test_a_free_round_that_did_it_is_the_last():
+    s = player()
+    rows = [{"i": 0, "label": "Bribe"}, {"i": 1, "label": "Start"}, {"i": 2, "label": "Done"}]
+    seen = {"mode": "menu", "last": {"clicked_label": "Coerce", "result": {"persuasion_round": {"net": 8}}},
+            "menu": {"kind": "persuasion", "options": rows,
+                     "persuasion": {"disposition": 64, "free_round": True}}}
+    s._onward_told = {}
+    assert onward.decide(s, seen, "n") is None  # she persuades for a reason of her own
+    s._onward_told = {"went_on": ["a free round: 56 now, 60 for Jorundr"]}
+    assert onward.decide(s, seen, "n")[0]["action"] == {"type": "menu_select", "option": 2}
 
 
 def test_locked_controls_are_waited_for():

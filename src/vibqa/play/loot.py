@@ -448,6 +448,12 @@ def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bo
     return book
 
 
+# Frames until the crosshair shows whether taking a thing is a crime. The sign was up to 14 late.
+# Two characters took "The Refugees" off its shelf in First Edition while the sign was still that of the thing
+# before. Both paid 12 gold to a guard, and one of them stood at the prison gate after that (AI-430).
+SIGN_LATE = 24
+
+
 def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """A supply or better gear lying about. Its price is not shown, so nothing is picked up to sell."""
     if row["type"] == "BOOK":
@@ -693,6 +699,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             walk = _walk_to(session, row["ref"], risky)
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
+        if (session.cur.get("crime_warning") is False and skills._target_ref(session.cur) == row["ref"]
+                and someone_elses(session, row["ref"])):
+            run.step(None, "loot_look", SIGN_LATE)
         obs = session.cur
         why = None
         if walk.get("outcome") == "hazard_near" and not ref:

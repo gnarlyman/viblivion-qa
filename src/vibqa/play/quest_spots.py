@@ -188,10 +188,11 @@ def waiting(session: Any) -> list[tuple[str, Spot]]:
     if not isinstance(known, dict) or not isinstance(master, dict):
         return []
     done = {str(t).casefold() for t in getattr(session, "completed_quests", None) or ()}
+    over = getattr(getattr(session, "saved_journal", None), "done", ())
     been, out = _been(session), []
     for form, spots in known.items():
         quest, stage = master.get(form), stage_of(session, form)
-        if quest is None or stage is None or quest.title.casefold() in done:
+        if quest is None or stage is None or form in over or quest.title.casefold() in done:
             continue
         ahead = [s for s in spots if s.waits(stage) and been.get(s.ref) != s.stage]
         out += [(quest.title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]

@@ -796,12 +796,13 @@ def _capped(saved: dict[str, Any]) -> str | None:
     return None
 
 
-def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
+def _level_card(level: dict[str, Any], quests: bool = False) -> dict[str, Any] | None:
+    """`quests`: the siege is over, and her quests come before a perfect level."""
     if level["state"] == "waiting":
         return {"earned": "Sleep in a safe bed or bedroll without a crime warning. Choose these bonuses "
                           "first. Further gains count toward the level in progress.",
                 "choose": level["raise"], "bonuses": level["bonuses"], "queued": level["queued"],
-                "open": _level_card(level["open"])}
+                "open": _level_card(level["open"], quests)}
     if level["state"] != "building" or not level["need"]:
         return None if level["state"] != "building" else {"on_track": level["raise"],
                                                           "major_gains_left": level["majors_left"]}
@@ -813,8 +814,10 @@ def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
     if level["hold"]:
         card["note"] = (f"This level is almost over: {level['majors_left']} major gains left, and a fight "
                         f"can make two. {level['minors']} minor gains are missing. "
-                        "Look for no fight with the sword or in heavy armor before that. One who is after "
-                        "you is fought all the same: running costs more than a gain.")
+                        + ("Look for no fight just to train or to earn before that. A quest does not wait "
+                           "for it: go on with yours, and fight what stands in its way. " if quests else
+                           "Look for no fight with the sword or in heavy armor before that. ")
+                        + "One who is after you is fought all the same: running costs more than a gain.")
     elif level["tight"]:
         card["note"] = (f"{level['minors']} of these gains have to come from minor skills before the last of "
                         f"the {level['majors_left']} major gains. Do those first.")
@@ -866,7 +869,7 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
     # With the gate closed the same measures say whether a hard fight is wise.
-    later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    later = readiness.own_life(session)
     packs(session, obs, rep)
     step = afoot.quest(session, obs)
     if later:
@@ -885,7 +888,7 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
             card["also_missing"] = order[SHOWN:]
-    if this_level := _level_card(level):
+    if this_level := _level_card(level, quests=later):
         card["this_level"] = this_level
         # While a level waits, practice and equipment advice apply to the row still being filled.
         building = this_level.get("open") or this_level
@@ -999,7 +1002,7 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
     why = f"This level is almost over and {missing} still needs gains. "
     if typ == "spar" and action.get("ref"):  # without one, `partner` looks at the gains itself
         return _no(why + "A blow that gets through trains Heavy Armor. Repair gear or use practice instead.")
-    if typ == "attack":
+    if typ == "attack" and not readiness.own_life(session):  # there it may be what a quest is about
         foe = next((r for r in P.nearby_raw(session.cur) if r["ref"] == action.get("ref")), None)
         # One that is after her comes anyway: shara_after_024 m8 was refused a scamp that had just stopped her
         # walk. And in a battle the others on her side need her.

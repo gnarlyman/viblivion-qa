@@ -333,10 +333,14 @@ class Memory:
         for row in out.get("asked") or ():
             topic, reply = row["topic"], row.get("reply") or ""
             contact.update(topic=topic, reply=reply[-250:])
-            if row.get("quest_news"):
-                contact["quest_notice"] = "Quest news: " + ", ".join(row["quest_news"])
             if _HOUR.search(reply):
                 self._hours[ref, topic] = dict(speaker=name, topic=topic, reply=reply[:320])
+            if row.get("quest_news"):
+                contact["quest_notice"] = "Quest news: " + ", ".join(row["quest_news"])
+                # The journal moved with this very answer, so there may be another by now. Jiv Hiriel said
+                # "not here, come tonight" on Dar-Ma, and that night life_01_033 did not ask him again.
+                self._answers.pop((ref, topic), None)
+                continue
             self._answers.pop((ref, topic), None)
             self._answers[ref, topic] = _Answer(reply, False, 1)
         while len(self._answers) > ANSWERS:

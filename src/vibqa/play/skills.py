@@ -109,7 +109,18 @@ def _descent(
 ) -> list[list[float]]:
     if not getattr(session, "new_game", False) or not hasattr(grid, "descent"):
         return []
-    return grid.descent(start, goal, avoid)
+    if path := grid.descent(start, goal, avoid):
+        return path
+    cell = P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id"))
+    if not getattr(grid, "drops", None) or floorroute.chain(
+            getattr(session, "nav", None), getattr(session, "world", None), cell, start, cell, goal) != []:
+        return []  # no ledge here, or doors lead there
+    return grid.off_ledge(start, goal, avoid)
+
+
+def _off_ledge(grid: Any, before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """This fall is the drop that the way leads over."""
+    return hasattr(grid, "drops_here") and grid.drops_here(before["pos"], after["pos"])
 
 
 def _travel_pause(session: Any, obs: dict) -> tuple[int, str] | None:
@@ -137,7 +148,8 @@ def steep_route(session: Any, obs: dict, goal: list, avoid: list | None = None) 
         if not getattr(grid, "pts", None):
             return None
         here, there = floorroute.part_at(grid, pos), floorroute.part_at(grid, goal)
-        return [] if here is not None and there is not None and here != there else None
+        apart = here is not None and there is not None and here != there
+        return [] if apart and not _descent(session, grid, pos, goal, avoid or []) else None
     if not hasattr(grid, "anchored_route"):
         return []
     return grid.anchored_route(pos, goal, avoid=avoid or [])
@@ -1395,7 +1407,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
     confirms = 0
     bounce = _Bounce()
-    tried_offset = looked_round = False
+    tried_offset = looked_round = held_off = False
     offset_path = False
     turned: set[tuple] = set()  # waypoints she has come at from another side
     gate_tries: dict[str, int] = {}
@@ -1409,7 +1421,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if getattr(session, "new_game", False):
             if steps and (hazard := danger.travel_hazard(previous, obs)) and not (
                 hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)
-            ):
+            ) and not (hazard == "fell" and _off_ledge(grid, previous, obs)):
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             fetching = getattr(session, "_fetching", False)  # a weapon for bare hands (loot._walk_to)
             if steps and (risk := hazards.approaching(session, previous, obs)) and not (
@@ -1584,9 +1596,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         # On the way round a thing she is within reach of it all the time, and would look again from where she
         # has just looked in vain.
         if not following and not way and not (looked_round and wps) and (
-            (at_anchor and d <= PICK_DIST)
+            held_off or (at_anchor and d <= PICK_DIST)
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
+            held_off = False
             result = _aim(session, ref, obs, steps, frames, done)
             if (
                 # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
@@ -1699,7 +1712,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following:
             # AI-308: the fixture's own body stops us short of low_fixture_reach. Aim from here. The base
             # of the Altar of the Nine stops us 143 from its middle, and nat_01_zn never looked at it.
-            return _aim(session, ref, obs, steps, frames, done)
+            # Then from the other side: crates kept onward_try_036 from a painting in Castle Chorrol (AI-434).
+            held_off = True
+            hist.clear()
+            continue
         if (blocked or ahead and gates.in_front(obs, aim)) and (
                 after := gates.attempt(obs, aim, steps)) is not None:
             obs = after
@@ -2670,7 +2686,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         if int(obs.get("mode", 1)) != 1:
             return done("menu_opened")
         if steps and getattr(session, "new_game", False):
-            if hazard := danger.travel_hazard(previous, obs):
+            if (hazard := danger.travel_hazard(previous, obs)) and not (
+                    hazard == "fell" and _off_ledge(grid, previous, obs)):
                 if hazard == "fell":
                     _remember_fall(session, start_cell, seg_from, previous.get("pos"))
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))

@@ -638,6 +638,8 @@ def test_two_majors_from_the_end_no_far_foe_is_sought_out(hp_base, used, hostile
                             hostile=hostile, hp_base=hp_base)]})
     out = preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"})
     assert bool(out) is refused
+    s.opt = SimpleNamespace(goal="own_life")  # there it may be what a quest is about (AI-431)
+    assert preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"}) is None
 
 
 @pytest.mark.parametrize("dist,tries,off", [(900.0, 2, True), (300.0, 1, False)])

@@ -1,6 +1,6 @@
 # AI-424: No way out of a pit: the walking graph stops at an open doorway
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.** `shara_after_045` walked through the joined gap in Scales of the Serpent at decision 5.
 
 ## Seen
 

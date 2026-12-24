@@ -219,3 +219,12 @@ def test_after_kvatch_the_measures_are_for_any_hard_fight(monkeypatch, goal, lab
     from test_preparation import _obs, _report, _session
     s = _session(monkeypatch, _report(), opt=SimpleNamespace(goal=goal, career=None))
     assert label in preparation.view(s, _obs())
+
+
+@pytest.mark.parametrize("quests", [True, False])
+def test_with_the_level_almost_over_a_quest_goes_on_all_the_same(quests):
+    # onward_try_036 kept away from the main quest for 280 decisions, to save two gains (AI-431).
+    row = {"state": "building", "majors_left": 2, "counts": {}, "need": {"Endurance": 3}, "weapon": "Blade",
+           "hold": True, "minors": 3}
+    note = preparation._level_card(row, quests)["note"]
+    assert ("A quest does not wait for it" in note) is quests and "fought all the same" in note

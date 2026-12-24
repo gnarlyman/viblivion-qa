@@ -195,6 +195,13 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     assert quest_log.snapshot(path, expected_sha256="0" * 64) is None
     ess = parse_ess(path)
     player = next(rec for rec in ess.change_records if rec.form_id == 0x14)
+    # The first byte of a quest's record has the game's own "completed" (AI-435).
+    quest = next(r for r in ess.change_records if r.form_type == 59 and r.flags & 0x4)
+    over = replace(quest, data=bytes([quest.data[0] | 2]) + quest.data[1:])
+    with monkeypatch.context() as m:
+        m.setattr(quest_log, "parse_ess", lambda _: replace(
+            ess, change_records=[over if r is quest else r for r in ess.change_records]))
+        assert not saved.done and quest_log.snapshot(path).done == {quest.form_id}
     assert any(form in ess.form_ids for form, _, _ in saved.entries if form < 0xFF000000)
     for damaged in (
         replace(ess, parse_complete=False),
@@ -205,6 +212,16 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     ):
         monkeypatch.setattr(quest_log, "parse_ess", lambda _, save=damaged: save)
         assert quest_log.snapshot(path) is None
+
+
+def test_a_quest_without_a_last_entry_is_over_when_the_game_says_so():
+    # "Now to deliver it to Martin" was all the log had. shara_after_047 went to him three times (AI-435).
+    master = {1: quest_log.Quest("Dagon Shrine", ((70, "Now to deliver it to Martin."), (100, None)))}
+    for done in (frozenset(), frozenset({1})):
+        saved = quest_log.SavedJournal(((1, 70, 0),), 1, done=done)
+        row, = quest_log.query(master, saved, "Dagon Shrine")["quests"]
+        assert row.get("finished", False) is bool(done) and ("is over" in row.get("note", "")) is bool(done)
+        assert quest_log.finished(master, saved, "Dagon Shrine") is bool(done)
 
 
 def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):

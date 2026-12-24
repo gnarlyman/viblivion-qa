@@ -165,6 +165,8 @@ def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
     s = SimpleNamespace(quest_catalog=_journal(), completed_quests=[], cur={}, saved_journal=(
         quest_log.SavedJournal(((1, 10, 0), (2, 100, 1), (2, 10, 0), (3, 10, 0), (4, 10, 0)), 4)))
     mine = talk.open_quests(s)
+    assert not talk.open_quests(SimpleNamespace(**{**vars(s), "saved_journal": quest_log.SavedJournal(
+        s.saved_journal.entries, 4, done=frozenset({1}))}))
     assert [q["title"] for q in mine] == ["A Rat Problem"]
     assert mine[0]["entry"] == "See Arvena." and "Mountain lions" in mine[0]["risk"]
     assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
@@ -340,3 +342,20 @@ def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
 def test_a_service_goes_by_its_whole_name(label, service):
     # shara_after_023 m36 and m40: "Guard House Key" was the one thing she had come to Berich Inian for
     assert talk.is_service(label) is service
+
+
+def test_an_answer_that_moved_the_journal_may_have_another_after_it():
+    # Jiv Hiriel said "not here, come tonight" on Dar-Ma. That night `ask` left her out.
+    memory = curiosity.Memory()
+
+    def told(*rows):
+        news = [n for row in rows for n in row.get("quest_news", ())]
+        memory._asked({"speaker": {"ref": REF, "name": "Jiv Hiriel"}, "asked": list(rows),
+                       **({"quest_news": news} if news else {})}, {}, {})
+        return {topic for _, topic in memory._answers}
+
+    first = {"topic": "Hackdirt", "reply": "Leave."}
+    assert told(first, {"topic": "Dar-Ma", "reply": "Tonight.", "quest_news": ["a shadow over hackdirt"]},
+                {"topic": "Rumors", "reply": "None."}) == {"Hackdirt", "Rumors"}
+    assert memory.contacts[REF]["quest_notice"] == "Quest news: a shadow over hackdirt"
+    assert told({"topic": "Dar-Ma", "reply": "Take this key."}) == {"Hackdirt", "Rumors", "Dar-Ma"}

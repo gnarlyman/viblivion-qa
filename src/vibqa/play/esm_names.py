@@ -28,7 +28,7 @@ from pathlib import Path
 
 # 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed);
 # 9: door_rot
-INDEX_VERSION = 9
+INDEX_VERSION = 10
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -52,6 +52,10 @@ NAMED_TYPES = {
     b"SLGM",
     b"WEAP",
 }
+# The base record of the spot where a released prisoner is put. It is a DOOR and leads into the jail, but it
+# cannot be seen or used. shara_after_047 looked for one six times above her at Castle Bruma, and gave the
+# quest up. The real door is inside the castle (AI-433). The game has 28 of them.
+PRISON_MARKER = 4
 _REC = struct.Struct("<4sIII4x")  # type, data size, flags, form ID, (vc info)
 _GRP = struct.Struct("<4sI4sI4x")  # "GRUP", size incl. header, label, group type, (stamp)
 _COMPRESSED = 0x00040000
@@ -292,6 +296,7 @@ def build_index(esm_path: Path) -> NameIndex:
         best = max((region_map[r] for r in cell_regions.get(ext, []) if r in region_map), default=None)
         return best[1] if best else cell_names.get(ext, "")
 
+    ref_xtel = {ref: dest for ref, dest in ref_xtel.items() if ref_base.get(ref) != PRISON_MARKER}
     door_names: dict[str, str] = {}
     for ref, dest in ref_xtel.items():
         base_name = names.get(f"{ref_base.get(ref, 0):08X}")

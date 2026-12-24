@@ -61,6 +61,9 @@ BLOCKED = (600.0, 4000.0)  # price of a link she was stopped on, once and again:
 GAP, GAP_RISE = 320.0, 40.0  # how long it is at most, and how far up or down
 GAP_LINE, GAP_ON = 0.97, 0.95  # cosine of the turn into it at the end of the one way, and out of it
 GAP_PRICE = 400.0  # nobody has walked it: a way round that is not much longer comes first
+DROP_OUT, DROP_DOWN = (100.0, 320.0), 500.0  # how far out from a ledge one lands, and how deep. 600 hurts
+DROP_LINE = 0.95  # cosine of the turn from the way to the ledge to the way off it
+DROP_PRICE = 600.0
 GOAL_Z_BELOW = 110.0
 GOAL_Z_ABOVE = 60.0
 
@@ -78,6 +81,7 @@ class NavGrid:
     # Never persist these in the shared ESM cache or remove a real connection.
     risk: dict[tuple[int, int], float] = field(default_factory=dict)
     gaps: set[tuple[int, int]] = field(default_factory=set)  # links that are only supposed (see _join_gaps)
+    drops: dict[int, int] = field(default_factory=dict)  # one way down off a ledge, supposed too (_add_drops)
     _buckets: dict[tuple[int, int], list[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -124,9 +128,13 @@ class NavGrid:
         j = next((n for _, n in self.near(b[0], b[1], 1.0) if abs(self.pts[n][2] - b[2]) <= 1.0), None)
         i = None if j is None else next(
             (n for _, n in self.near(a[0], a[1], INDOOR_ANCHOR)
-             if j in self.adj[n] and abs(self.pts[n][2] - a[2]) <= START_Z_TOL), None)
+             if (j in self.adj[n] or self.drops.get(n) == j)
+             and abs(self.pts[n][2] - a[2]) <= START_Z_TOL), None)
         if i is None:
             return False
+        if self.drops.get(i) == j:
+            del self.drops[i]
+            return True
         if (i, j) in self.gaps:  # so there is no passage
             self.gaps -= {(i, j), (j, i)}
             self.adj[i].remove(j)
@@ -163,13 +171,32 @@ class NavGrid:
 
         return self._indoor_path(start, goal, avoid, [])
 
+    def off_ledge(self, start: list[float], goal: list[float], avoid: list[list[float]]) -> list[list[float]]:
+        """The way to another part of this place by a drop off the end of a ledge (see _add_drops)."""
+        if not self.drops or self.z_tol is None or len(start) < 3 or len(goal) < 3:
+            return []
+        return self._indoor_path(start, goal, avoid, [], self.drops)
+
+    def drops_here(self, before: list[float], after: list[float]) -> bool:
+        """Whether a fall from `before` to `after` is one of these drops, and no deeper than it."""
+        for i, j in self.drops.items():
+            (x, y, z), (u, v, low) = self.pts[i], self.pts[j]
+            if before[2] > z + START_Z_TOL or after[2] < low - START_Z_TOL:
+                continue
+            size = math.hypot(u - x, v - y) or 1.0
+            ahead = ((before[0] - x) * (u - x) + (before[1] - y) * (v - y)) / size
+            aside = abs((before[0] - x) * (v - y) - (before[1] - y) * (u - x)) / size
+            if -DROP_OUT[0] <= ahead <= size + DROP_OUT[0] and aside <= DROP_OUT[0]:
+                return True
+        return False
+
     def detour(self, start, goal, avoid, gates):
         """Route around observed closed gates without mutating the shared graph."""
         if not gates or self.z_tol is None:
             return []
         return self._indoor_path(start, goal, avoid, gates)
 
-    def _indoor_path(self, start, goal, avoid, gates):
+    def _indoor_path(self, start, goal, avoid, gates, drops=None):
         blocked = {
             i
             for point in gates
@@ -228,7 +255,7 @@ class NavGrid:
                 return False
             dz = self.pts[i][2] - self.pts[j][2]
             if not gates:
-                return 100 <= dz <= 210
+                return drops is None and 100 <= dz <= 210
             return (
                 abs(dz) <= 60
                 and min(len(self.adj[i]), len(self.adj[j])) == 1
@@ -253,6 +280,8 @@ class NavGrid:
             p = self.pts[i]
             candidates = [(j, 0) for j in self.adj[i]]
             candidates.extend((j, 600) for d, j in self.near(*p[:2], 260 if gates else 210) if gap(i, j, d))
+            if drops and i in drops:
+                candidates.append((drops[i], DROP_PRICE))
             for j, penalty in candidates:
                 value = g + math.dist(p, self.pts[j]) + penalty
                 if j not in blocked and value < cost.get(j, math.inf):
@@ -755,6 +784,24 @@ def _join_gaps(grid: NavGrid) -> NavGrid:
     return grid
 
 
+def _add_drops(grid: NavGrid) -> NavGrid:
+    """Where a way of an interior ends at a ledge over another part, and points at a way below.
+
+    The commander's rooms under Pale Pass let the player out on a balcony, 221 units over the hall that leads
+    outside. No door leads on from there, and shara_after_046 walked at its walls. The path data ends at the
+    lip and goes on below, straight ahead. There are 32 such ledges in the game. A drop like this is a guess,
+    so any chain of doors comes first (see skills._descent), and `block` takes it away."""
+    for g in grid.interiors.values():
+        for i in [i for i, near in enumerate(g.adj) if len(near) == 1]:
+            here = _reached(g, i)
+            for d, j in g.near(g.pts[i][0], g.pts[i][1], DROP_OUT[1]):
+                if (d >= DROP_OUT[0] and j not in here and GAP_RISE < g.pts[i][2] - g.pts[j][2] <= DROP_DOWN
+                        and _straight(g, i, j) >= DROP_LINE):
+                    g.drops[i] = j
+                    break
+    return grid
+
+
 def _reached(grid: NavGrid, start: int) -> set[int]:
     seen, todo = {start}, [start]
     while todo:
@@ -777,7 +824,7 @@ def _straight(grid: NavGrid, end: int, on: int) -> float:
 
 
 def load(esm_path: Path, cache_dir: Path) -> NavGrid:
-    return _join_gaps(_add_known_links(_load(esm_path, cache_dir)))
+    return _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir))))
 
 
 def _load(esm_path: Path, cache_dir: Path) -> NavGrid:

@@ -112,6 +112,7 @@ class _Trip:
         # back to a shelf three times.
         self.stops = STOPS and bool(getattr(session, "_errand", False)) and not _alive(obs, self.goal)
         self.busy = False  # at something beside the way
+        self.must = False  # and the way leads on only when that is done
         self.spent = 0  # frames of that
         self.looked: int | None = None
         self.beside: dict[str, Any] = {}
@@ -213,11 +214,12 @@ class _Trip:
 
     def work(self, gate: Any) -> dict[str, Any]:
         """Go to the lever of this gate and use it."""
-        self.busy, began = True, self.session.cur.get("world_frame")
+        self.busy = self.must = True
+        began = self.session.cur.get("world_frame")
         try:
             out = levers.pull(self.session, gate)
         finally:
-            self.busy = False
+            self.busy = self.must = False
         self.stood(began)
         self.another_way()
         return out
@@ -310,9 +312,11 @@ def met(session: Any, obs: dict[str, Any]) -> str | None:
 
 
 def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
-    """Whether she walks on past this trap. The warning comes once, and only real damage ends a trip."""
+    """Whether she walks on past this trap. The warning comes once, and only real damage ends a trip. A thing
+    beside the way is not worth one. A lever is: the darts along the hall to the handle of the drawbridge in
+    Fangs of the Serpent warned three times, and shara_after_046 was told that it was out of reach."""
     trip = getattr(session, "_trip", None)
-    if not trip or trip.busy or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
+    if not trip or trip.busy and not trip.must or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
             session, obs, walking=True):
         return False
     trip.passed.append("hazard_near")
@@ -382,6 +386,10 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         return gate if gate and gate.ref not in worked else None
 
     try:
+        if goal_at := where():
+            began = session.cur.get("world_frame")
+            levers.settle(session, goal_at)
+            trip.stood(began)
         out = {} if (gate := shut(None)) else walk(leg)
         while sum(int(x.get("frames") or 0) for x in parts) < LONGEST:
             if out.get("outcome") == BESIDE:

@@ -19,6 +19,7 @@ _PLAYER = 0x14
 _PLAYER_RECORD = 50  # ACHR
 _PLAYER_VERSION = 0x7D
 _ENTRY_LIMIT = 600
+CHANGE_QUEST_FLAGS, COMPLETED = 0x4, 0x2  # TESQuest::SaveGame writes the flags first: one byte
 _HISTORY_PAGE_SIZE = 3
 
 
@@ -37,6 +38,10 @@ class SavedJournal:
     entries: tuple[tuple[int, int, int], ...]
     active: int
     script_only: frozenset[int] = frozenset()
+    # Quests the game has marked as completed. The parts of the main quest end in a stage without a journal
+    # entry, so the log alone does not tell. shara_after_047 went to Martin three times to deliver the
+    # Mysterium Xarxes, which lay on his table (AI-435).
+    done: frozenset[int] = frozenset()
 
 
 CUT_AT = 300  # characters from which on a line of the screen may be cut off
@@ -138,6 +143,8 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
         return False
     form = forms[0]
     quest = master[form]
+    if form in saved.done:
+        return True
     for fid, stage, item in saved.entries:
         if fid == form:
             return item in quest.completes and 0 <= item < len(quest.entries) \
@@ -201,7 +208,10 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJou
         rec.form_id for rec in save.change_records
         if rec.form_type == 59 and rec.flags == CHANGE_QUEST_SCRIPT_ONLY
     ).difference(form for form, _, _ in tail["quest_log"])
-    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only)
+    done = frozenset(
+        rec.form_id for rec in save.change_records
+        if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
@@ -502,7 +512,9 @@ def query(
             row["entry"] = text
             if item in quest.completes:
                 row["finished"] = True
-            if term:
+            elif form in saved.done:
+                row.update(finished=True, note="This quest is over. Its last entry is no longer to be done.")
+            if term and not row.get("finished"):
                 row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
         rows.append(row)
     return {

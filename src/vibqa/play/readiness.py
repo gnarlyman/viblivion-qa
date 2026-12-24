@@ -23,6 +23,9 @@ HAMMERS = 10
 SPARE_WEIGHT = 100  # a Caitiff's Drain Strength takes 100 carry capacity for 10 s (AI-363 Part J)
 HAMMER_PRICE = 18  # about, in gold
 LIFE_WEIGHT = 50  # room for a find or two, once the siege is over
+# A few hammers do for one cave. onward_try_036 was on its way to the Mythic Dawn's shrine with 96 of 100, all
+# but the tenth hammer. It read that it was not ready for a hard fight, and left for a painting (AI-431).
+LIFE_HAMMERS = 3
 CONDITION = 85  # percent of a piece's full health
 # The least base armor rating a slot's piece needs: steel's. Iron falls short, dwarven and better pass.
 ARMOR = {"torso": 11.25, "legs": 6.75, "feet": 4.5, "hands": 4.5, "head": 4.5, "shield": 13.5}
@@ -136,11 +139,15 @@ def _row(have: Any, target: Any, *, met: bool | None = None, share: float | None
     return {"have": have, "target": target, "met": bool(met), "share": share, **extra}
 
 
+def own_life(session: Any) -> bool:
+    """The siege is over, and what she prepares for is the quests she has."""
+    return getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+
+
 def spare_weight(session: Any) -> int:
     """How much she should still be able to carry. In her own life the tools stay in the pack: shara_after_018
     crossed the province twice to put away what the next brew needs."""
-    own_life = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
-    return LIFE_WEIGHT if own_life else SPARE_WEIGHT
+    return LIFE_WEIGHT if own_life(session) else SPARE_WEIGHT
 
 
 def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
@@ -181,8 +188,11 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     out["shield_spell"] = _row(spells[1] if spells else None, True, met=bool(spells and spells[1]), share=0.0)
 
     score = sum(WEIGHTS[k] * r["share"] for k, r in out.items()) / sum(WEIGHTS.values())
-    own_life = spare_weight(session) == LIFE_WEIGHT  # room for finds is no part of being ready for a fight
-    ready = all(r["met"] for k, r in out.items() if k != "weight" or not own_life)
+    # Room for finds is no part of being ready for a fight, and neither is a whole stock of hammers.
+    enough = {"weight"} if own_life(session) else set()
+    if enough and (out["hammers"]["have"] or 0) >= LIFE_HAMMERS:
+        enough.add("hammers")
+    ready = all(r["met"] for k, r in out.items() if k not in enough)
     return {"ready": ready, "score": 100 if ready else min(99, int(100 * score)), "needs": out}
 
 

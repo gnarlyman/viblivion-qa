@@ -152,7 +152,7 @@ def _journal(session: Any, page: int) -> dict:
     start = (page - 1) * 4
     for form, stage, item in saved.entries:
         quest = session.quest_catalog.get(form)
-        if not quest or form in seen or quest.title.casefold() in done:
+        if not quest or form in seen or form in saved.done or quest.title.casefold() in done:
             continue
         seen.add(form)
         if len(seen) <= start:

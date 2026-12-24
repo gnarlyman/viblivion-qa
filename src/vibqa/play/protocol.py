@@ -18,6 +18,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from vibqa.play.esm_names import PRISON_MARKER
+
 SHIM_FPS = 60
 RESUME_PLAY = "Dismiss the notification and resume play before reporting completion"
 TRANSPORT_RETRIES = 3  # driver launch retries at the same frozen observation
@@ -704,6 +706,8 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
         if ref is None or ref == PLAYER_REF or not e.get("pos"):
             continue
         ft = e.get("ft")
+        if ft == 24 and parse_hex_id(e.get("base")) == PRISON_MARKER:
+            continue
         pos, mid = [float(v) for v in e["pos"]], e.get("mid")
         if mid and e.get("dead"):
             pos = [float(v) for v in mid]  # a body lies where it is drawn (AI-370)

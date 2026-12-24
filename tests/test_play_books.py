@@ -135,6 +135,23 @@ def test_a_book_of_someone_else_is_not_taken_when_she_asks(monkeypatch):
     assert loot.loot(s, "000000A1")["skipped"] == {"owned": 1} and "Take" not in log
 
 
+@pytest.mark.parametrize("owner, press", [(True, "Exit"), (False, "Take")])
+def test_a_late_sign_of_theft_is_waited_for(monkeypatch, owner, press):
+    """Two characters stole the same book, because the sign was still that of the thing before (AI-430)."""
+    s, log = _room(monkeypatch, ARMORER, owned=False)
+    monkeypatch.setattr(loot, "someone_elses", lambda session, ref: owner)
+    quick = s.step
+
+    def step(turn, kind):
+        if kind == "loot_look":
+            s.cur["crime_warning"] = True
+        return quick(turn, kind)
+
+    s.step = step
+    assert loot.loot(s, "000000A1")["outcome"] == "done"
+    assert press in log and ("loot_look" in log) is owner
+
+
 def test_the_press_that_opens_a_book_leaves_it_open():
     """The key also closes a book, so the crosshair comes back to it just before (AI-400)."""
     turn = protocol.compile_action({"type": "activate"}, 7)

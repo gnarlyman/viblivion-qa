@@ -39,6 +39,7 @@ NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
 BED = "like to rest"  # "How long would you like to rest?"
+FREE_ROUND = "a free round:"  # of persuasion, which costs nothing
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
@@ -118,7 +119,8 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen)
-               or _only_answer(session, seen) or _goodbye(session, seen) or _wait(seen)):
+               or _only_answer(session, seen) or _trusted(session, seen) or _goodbye(session, seen)
+               or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -223,6 +225,19 @@ def _only_answer(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": rows[0]["i"]}, "why": why}
 
 
+def _trusted(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """What this person held back, once she is liked well enough for it."""
+    menu = seen.get("menu") or {}
+    if menu.get("kind") != "dialogue" or seen.get("stalled"):
+        return None
+    free = talk.opened(session, menu, getattr(talk._memory(session), "_speaker", None))
+    row = next((r for r in menu.get("options") or () if str(r.get("label")).casefold() in free), None)
+    why = row and f"liked well enough now to hear about {row['label']}"
+    if not row or why in session._onward_told.get("went_on", ()):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
+
+
 def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """She has had her answer, and there is nothing else to ask here and nothing to buy. She left 17 times out
     of 22 then. The other times she asked about what she had heard from somebody else, which counts as new."""
@@ -265,12 +280,16 @@ def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     else:
         offer, result = menu.get("persuasion") or {}, last.get("result") or {}
         out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics")
+        done = next((r for r in rows if r.get("label") == "Done"), None)
+        if done and not out_of_reach and result.get("persuasion_round") and any(
+                w.startswith(FREE_ROUND) for w in session._onward_told.get("went_on", ())):
+            return {"action": {"type": "menu_select", "option": done["i"]}, "why": "that is high enough"}
         helps = last.get("clicked_label") == "Persuasion" or (
             (result.get("persuasion_round") or {}).get("net") or 0) > 0
         row = next((r for r in rows if r.get("label") == "Start"), None)
         if not (out_of_reach and helps and offer.get("free_round")):
             return None
-        why = (f"a free round: {offer['disposition']} now, "
+        why = (f"{FREE_ROUND} {offer['disposition']} now, "
                f"{out_of_reach[0]['needs_disposition']} for {out_of_reach[0]['topic']}")
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
 
