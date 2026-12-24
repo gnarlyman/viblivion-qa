@@ -11,7 +11,9 @@ import { showToast } from "../api.js";
 const TARGET_S = 0.08; // wanted distance to the newest frame, at least
 const MARGIN_S = 0.02; // and this much more than the longest wait for a frame
 const MOST_S = 0.4;
-const JUMP_S = 0.6;
+const JUMP_S = 0.25; // this much further behind: jump, once, rather than run visibly fast
+const START_JUMP_S = 0.06; // and in the first moments, when a jump goes unnoticed
+const START_MS = 2000;
 const RETRY_MS = 1000;
 const SOUND_RATE = 48000;
 const LEAD_S = 0.05; // how far ahead sound is scheduled, at least
@@ -197,6 +199,7 @@ export class LivePlayer {
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(source);
     this.shown = false;
+    this.opened = performance.now();
     source.addEventListener("sourceopen", () => {
       if (!this.socket || source.readyState !== "open") return;
       this.buffer = source.addSourceBuffer(this.mime);
@@ -234,8 +237,9 @@ export class LivePlayer {
     }
     const { target } = this;
     const behind = end - video.currentTime;
-    if (video.currentTime < start || behind > target + JUMP_S) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
-    else video.playbackRate = behind > target + 0.2 ? 1.1 : behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
+    const jump = performance.now() - this.opened < START_MS ? START_JUMP_S : JUMP_S;
+    if (video.currentTime < start || behind > target + jump) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
+    else video.playbackRate = behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
     video.dataset.targetMs = Math.round(target * 1000);
     if (video.paused) video.play().catch(() => {});
     if (!buffer.updating && end - start > 20) buffer.remove(start, end - 8);

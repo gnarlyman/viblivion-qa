@@ -38,7 +38,7 @@ cannot connect.
 
 The game stops for 5 to 140 ms between two actions, up to three times a second, while the harness works out the next one. The player
 kept only 80 ms in hand: it stalled at such a stop and then ran 5 to 15 percent fast to catch up. It now stays as far behind as the
-longest recent wait and corrects by 3 percent. Each stop was also a hole in the sound. `Smoother` (`live/sound.py`) plays a few waves
+longest recent wait, corrects by 3 percent, and jumps once when it is more than 0.25 s off. Each stop was also a hole in the sound. `Smoother` (`live/sound.py`) plays a few waves
 twice instead: in 45 s of a real session 85 holes became 1. Sound that comes evenly passes unchanged. It adds about 90 ms to the sound,
 which is about what the picture waits.
 
