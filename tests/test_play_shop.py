@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play import care, chores, loot, market, preparation, protocol, skills, v3
+from vibqa.play.session import PlaySession
 
 
 def _piece(name, base, mask=1 << 13, heavy=True):
@@ -133,6 +134,18 @@ def test_wait_until_takes_an_hour_of_the_day():
     for bad in (24, -1, "8", True):
         with pytest.raises(protocol.ActionError):
             reply(until=bad)
+
+
+@pytest.mark.parametrize("hour,at_door,waited", [
+    (3.8, True, 9), (20.0, True, 9), (12.0, True, None), (3.8, False, None)])
+def test_waiting_at_a_locked_shop_at_night_is_waiting_for_it_to_open(monkeypatch, hour, at_door, waited):
+    """onward_try_002 waited "for business hours" with full magicka: no hour passed."""
+    s = PlaySession.__new__(PlaySession)
+    s.goal, s.cur = "", {"game_hour": hour}
+    monkeypatch.setattr(skills, "locked_target", lambda obs: "0001A2B3" if at_door else None)
+    monkeypatch.setattr(chores, "wait_until", lambda session, until: {"outcome": "waited", "until": until})
+    monkeypatch.setattr(care, "wait_hour", lambda session: {"outcome": "restored"})
+    assert s._wait_or_mend().get("until") == waited
 
 
 def test_three_hammers_are_bought_for_the_field_where_they_are_sold():

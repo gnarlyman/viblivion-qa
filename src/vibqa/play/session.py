@@ -4456,6 +4456,9 @@ class PlaySession:
 
     def _wait_or_mend(self) -> dict[str, Any]:
         """Wait an hour. Where the game forbids it, a preparation campaign heals by magic at once."""
+        opens = tracker.opening_hour(self.cur.get("game_hour"))
+        if opens is not None and skills.locked_target(self.cur):
+            return chores.wait_until(self, opens)  # a shop at night: until it opens
         out = care.wait_hour(self)
         if out.get("outcome") != "wait_blocked" or not preparation.active(getattr(self, "goal", None)):
             return out

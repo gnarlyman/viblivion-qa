@@ -198,6 +198,12 @@ SHIELD_PRICE = 100
 SHOP_HOURS = (8, 19)
 
 
+def opening_hour(hour: Any) -> int | None:
+    """The hour to wait for when shops are shut now, or None by day."""
+    shut = isinstance(hour, (int, float)) and not SHOP_HOURS[0] <= hour < SHOP_HOURS[1]
+    return SHOP_HOURS[0] + 1 if shut else None
+
+
 def shield_shop(session: Any, missing: Any, gold: float | None) -> tuple[str, str, str, bool] | None:
     """(smith, town, shop, whether shops are shut) to try next when only the shield is missing. Five levels of
     bodies had none."""

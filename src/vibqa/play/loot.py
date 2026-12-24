@@ -36,7 +36,7 @@ MISSES = 4  # places out of reach in a row before a search ends: the rest is on 
 OPEN_WAITS = 12
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
-_SUPPLY = re.compile(r"^(gold\b|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
+_SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
 _APPARATUS = ("mortar", "alembic", "retort", "calcinator")
 _GRADES = ("novice", "apprentice", "journeyman", "expert", "master")
 

@@ -41,7 +41,7 @@ def _row(label, weight=1.0, value=0, category="Misc", **stats):
 
 @pytest.mark.parametrize("row,why", [
     (_row("Gold", 0), "supply"), (_row("Repair Hammer", 1), "supply"), (_row("Lockpick", 0), "supply"),
-    (_row("Mine Key", 0), "supply"),
+    (_row("Mine Key", 0), "supply"), (_row("Gold Trimmed Shoes", 2, 8), None),
     (_row("Lavender Sprig", 0.1, 1, "Ingredients"), "ingredient"),
     (_row("Rat Meat", 1, 1, "Ingredients"), None),  # it brews nothing good
     (_row("Potion of Healing", 0.5, 20, "Potions"), "potion"), (_row("Poison", 0.5, 20, "Potions"), None),
