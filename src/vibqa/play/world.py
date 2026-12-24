@@ -26,7 +26,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 18
+_VERSION = 19
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -36,7 +36,7 @@ _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
 _STRUCTURES = {b"CELL", b"WRLD"}
-_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"PACK", b"STAT"}
+_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
     "container": {"CONT"},
@@ -1098,6 +1098,18 @@ def _ownership(subs: dict[bytes, bytes]) -> list[int] | None:
     return [owner, required] if owner and 0 <= required <= 127 else None
 
 
+_GIVES = re.compile(r"(?:(\w+)\s*\.\s*setownership|setcellownership\s+(\w+))[ \t]*(\w*)", re.IGNORECASE)
+
+
+def _given(script: str) -> set[str]:
+    """The editor names of what this script can make the player's own: no new owner named means the player.
+    Rented beds, houses for sale, a few rewards. Jauffre unlocks his chest and gives it to her,
+    and `loot` passed it by, as the house belongs to the priory (`life_01`)."""
+    lines = "\n".join(line.split(";")[0] for line in script.splitlines())
+    return {(ref or cell).casefold() for ref, cell, owner in _GIVES.findall(lines)
+            if owner.casefold() in ("", "player", "playerref", "playerfaction")}
+
+
 def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
     """Only bounded daily windows with a specific place, never a guessed object-type target."""
     schedule, place = subs.get(b"PSDT", b""), subs.get(b"PLDT", b"")
@@ -1151,6 +1163,7 @@ def _index(
     packages, routines = {}, {}
     books = {}
     owners = {}
+    editor_names, given = {}, set()
     locks = set()
     catalog = magic.catalog(esm_path)
     restorative_spells = catalog.restorative_spells
@@ -1162,6 +1175,14 @@ def _index(
             continue
         raw = E._record_data(buf, body, size, flags)
         subs = dict(E._subrecords(raw))
+        if kind in (b"SCPT", b"QUST"):
+            for tag, text in E._subrecords(raw):  # a quest has a script for each of its stages
+                if tag == b"SCTX":
+                    given |= _given(E._zstr(text))
+        if kind in (b"CELL", b"REFR") and b"EDID" in subs:
+            editor_names[E._zstr(subs[b"EDID"]).casefold()] = ref
+        if kind == b"QUST":
+            continue
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
         if flags & _DISABLED and not (b"XMRK" in subs and b"XESP" in subs):
@@ -1212,6 +1233,8 @@ def _index(
         else:
             forms[ref] = (kind.decode("ascii"), name)
 
+    # Only a look at the thing itself tells whose it is by now.
+    owners.update({fmt_id(editor_names[name]): None for name in given if name in editor_names})
     grids = {(info.world, *info.grid): cell for cell, info in cells.items() if info.grid is not None}
     records = []
     scenery = defaultdict(lambda: defaultdict(list))

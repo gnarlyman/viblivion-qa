@@ -340,6 +340,36 @@ def test_service_search_keeps_placements_distinct_from_present_providers(tmp_pat
     assert not world._services(b"")
 
 
+def test_what_a_script_can_give_her_is_nobodys_until_she_looks(tmp_path):
+    # life_01: "I keep a few things here in my chest. Help yourself." The house is the priory's, so `loot`
+    # passed the chest by. Rented beds and bought houses change hands the same way.
+    def edid(name):
+        return _sub(b"EDID", name.encode() + b"\0")
+
+    owner = _sub(b"XOWN", struct.pack("<I", 0xAA))
+    master = tmp_path / "Gifts.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"SCPT", _rec(b"SCPT", 2, _sub(
+            b"SCTX", b"JauffreChest.unlock\r\nJauffreChest.setOwnership playerFaction\r\n"
+                     b"; Desk.SetOwnership\r\nset x to 1\r\nBed.SetOwnership\r\nShelf.SetOwnership Willet")))
+        + _group(0, b"QUST", _rec(b"QUST", 3, _sub(b"SCTX", b"; nothing yet")
+                                  + _sub(b"SCTX", b"SetCellOwnership HouseForSale")))
+        + _group(0, b"CONT", _rec(b"CONT", 1, _full("Chest")))
+        + _group(0, b"CELL",
+                 _rec(b"CELL", 0x100, _full("Priory") + owner), _group(6, 0x100, _group(
+                     8, 0x100, _placed(0x11, 1, (5, 0, 0), extra=edid("JauffreChest")),
+                     _placed(0x12, 1, (6, 0, 0), extra=edid("Desk")),
+                     _placed(0x13, 1, (7, 0, 0), extra=edid("Bed") + owner),
+                     _placed(0x14, 1, (8, 0, 0), extra=edid("Shelf")))),
+                 _rec(b"CELL", 0x200, _full("House") + edid("HouseForSale") + owner), _group(6, 0x200, _group(
+                     8, 0x200, _placed(0x21, 1, (5, 0, 0)), _placed(0x22, 1, (6, 0, 0), extra=owner)))))
+    atlas = world.load(master, tmp_path)
+    whose = {ref: atlas.owner_match(ref, cell, {}) for ref, cell in (
+        ("11", "100"), ("12", "100"), ("13", "100"), ("14", "100"), ("21", "200"), ("22", "200"))}
+    assert whose == {"11": None, "12": False, "13": None, "14": False, "21": None, "22": False}
+
+
 def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):
     def owner(form, rank=0):
         return _sub(b"XOWN", struct.pack("<I", form)) + _sub(b"XRNK", struct.pack("<i", rank))
