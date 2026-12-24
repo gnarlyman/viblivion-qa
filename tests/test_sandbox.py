@@ -184,6 +184,38 @@ def test_normalize_and_filter_ini_overrides() -> None:
         normalize_ini_overrides({"NoSectionKey": "1"})
 
 
+def test_overlay_links_carry_the_date_of_their_target(tmp_path: Path) -> None:
+    """H-512: Retail reads a link's own date, so a linked .bsa must not look newer than a mod file."""
+    archive_date, mod_date = 1_760_000_000, 1_766_000_000
+    game_data, mod_data = tmp_path / "GameData", tmp_path / "Mod" / "Data"
+    for path, date in (
+        (game_data / "Oblivion - Meshes.bsa", archive_date),
+        (game_data / "Textures" / "game.dds", archive_date),
+        (mod_data / "Textures" / "head.dds", mod_date),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        os.utime(path, (date, date))
+
+    sb = tmp_path / "sandbox"
+    sb.mkdir()
+    stage_sandbox_data(sb / "Data", game_data, mod_overlays=[mod_data])
+
+    def listed_dates(folder: Path) -> dict[str, int]:
+        # The directory listing is what the 32-bit CRT's _stat reads.
+        with os.scandir(folder) as it:
+            return {e.name: int(e.stat(follow_symlinks=False).st_mtime) for e in it if e.is_file()}
+
+    assert listed_dates(sb / "Data") == {"Oblivion - Meshes.bsa": archive_date}
+    assert listed_dates(sb / "Data" / "Textures") == {"game.dds": archive_date, "head.dds": mod_date}
+    assert int((game_data / "Oblivion - Meshes.bsa").stat().st_mtime) == archive_date
+    assert int((mod_data / "Textures" / "head.dds").stat().st_mtime) == mod_date
+
+    safe_remove_sandbox(sb)
+    assert (game_data / "Oblivion - Meshes.bsa").is_file()
+    assert (mod_data / "Textures" / "head.dds").is_file()
+
+
 def test_scenario_obse_plugins_isolation_and_fingerprint(tmp_path: Path) -> None:
     cfg_dir = DEFAULT_REPO_ROOT / "sandbox_config"
     assert normalize_scenario_obse_plugins(None) == []

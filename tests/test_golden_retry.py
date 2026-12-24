@@ -132,3 +132,25 @@ def test_schedule_change_makes_golden_stale(tmp_path) -> None:
     (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
     assert not ro.retail_inputs_current(cfg, run)
     assert ro.retail_inputs_current(cfg, legacy)
+
+
+def test_mod_overlay_goldens_from_before_the_link_date_fix_are_stale(tmp_path) -> None:
+    """H-512: only scenarios with mod files or OBSE plugins lose their older goldens."""
+    import json as _json
+    from types import SimpleNamespace
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for n in ("s_walk", "s_modded"):
+        (scripts / f"{n}.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
+    idx = {"scenarios": [{"name": "s_walk"}, {"name": "s_modded", "mod_overlays": ["mods/x/Data"]}]}
+    (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
+    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+
+    assert "overlay_link_dates" not in ro.capture_inputs_fingerprint(cfg, "s_walk")
+    fp = ro.capture_inputs_fingerprint(cfg, "s_modded")
+    assert fp["overlay_link_dates"] == "target"
+    run = {"scenario_name": "s_modded", "summary": {"capture_inputs": fp}}
+    assert ro.retail_inputs_current(cfg, run)
+    run["summary"] = {"capture_inputs": {k: v for k, v in fp.items() if k != "overlay_link_dates"}}
+    assert not ro.retail_inputs_current(cfg, run)
