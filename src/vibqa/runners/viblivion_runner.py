@@ -64,6 +64,7 @@ from vibqa.sandbox import (
     ini_overrides_dict,
     normalize_ini_overrides,
     normalize_scenario_mod_overlays,
+    normalize_scenario_obse_plugins,
     normalize_scenario_plugins,
     safe_remove_sandbox,
     scenario_testfile_ini_overrides,
@@ -77,6 +78,7 @@ from vibqa.scenarios import (
     load_scenario_index,
     resolve_save_checkpoints,
     resolve_scenario_mod_config,
+    resolve_scenario_obse_plugins,
 )
 from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts, repro_weather_pin_skip_reason
@@ -1974,9 +1976,15 @@ def run_viblivion_scenario(
             shutil.copy2(cfg.shim_dll, sdl_dst)
 
         raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
+        raw_obse_plugins = resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
         extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
         mod_overlays = normalize_scenario_mod_overlays(
             raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
+        )
+        # 64-bit viblivion implements OBSE extensions natively inside Oblivion64.exe, so
+        # scenario-declared 32-bit obse_plugins stage zero DLLs here and are recorded as metadata.
+        obse_plugins = normalize_scenario_obse_plugins(
+            raw_obse_plugins or scenario.get("obse_plugins")
         )
         write_instance_plugins(
             cfg.sandbox_config_dir / "Plugins.txt",
@@ -2545,6 +2553,7 @@ def run_viblivion_scenario(
             "timing_mode": timing_mode_str,
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
+            **({"obse_plugins": obse_plugins} if obse_plugins else {}),
             **({"weather_pin_skipped": weather_pin_skipped} if weather_pin_skipped else {}),
             "force_high_va": bool(force_high_va and is_shim),
             # Requested setting (a run-config identity used for matching) and what actually ran.

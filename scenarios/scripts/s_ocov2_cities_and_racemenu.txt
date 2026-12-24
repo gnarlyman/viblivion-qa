@@ -1,0 +1,213 @@
+# s_ocov2_cities_and_racemenu: OCOv2 + Blockhead interior/exterior daylight & ShowRaceMenu validation; captures aged Breton Jauffre (0001CB98) inside WeynonPrioryHouse, Brother Martin (0001E745) and High Elf M Ancotar (000975B8) on flat ChorrolExterior14 cobblestones in midday Clear sunlight, then opens ShowRaceMenu to exercise live OCOv2 gender/race/eye switching (Dark Elf F -> High Elf F) and confirms Return -> Done -> Yes cleanly back to mode=1.
+# shot: weynon_jauffre_aged_breton @2040
+# shot: chorrol_noon_martin_septim @3488
+# shot: chorrol_noon_ancotar_highelf_m @4048
+# shot: racemenu_ocov2_open @4351
+# shot: racemenu_ocov2_female_darkelf @4539
+# shot: racemenu_ocov2_female_highelf @4631
+# shot: post_racemenu_chorrol_mode1 @4888
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+856 key_down 0x1C
+859 key_up 0x1C
+870 text tai
+898 key_down 0x1C
+901 key_up 0x1C
+912 text fw 00038EEE 1
+948 key_down 0x1C
+951 key_up 0x1C
+962 text set gamehour to 12
+1008 key_down 0x1C
+1011 key_up 0x1C
+1022 text coc WeynonPrioryHouse
+1074 key_down 0x1C
+1077 key_up 0x1C
+1508 key_down 0x29
+1512 key_up 0x29
+1536 text fw 00038EEE 1
+1572 key_down 0x1C
+1575 key_up 0x1C
+1586 text set gamehour to 12
+1632 key_down 0x1C
+1635 key_up 0x1C
+1646 text prid 0001CB98
+1682 key_down 0x1C
+1685 key_up 0x1C
+1696 text enable
+1724 key_down 0x1C
+1727 key_up 0x1C
+1738 text moveto player 0 56 0
+1788 key_down 0x1C
+1791 key_up 0x1C
+1802 text SetAngle Z 180
+1840 key_down 0x1C
+1843 key_up 0x1C
+1854 text player.SetAngle X -3
+1904 key_down 0x1C
+1907 key_up 0x1C
+1918 text player.SetAngle Z 0
+1966 key_down 0x1C
+1969 key_up 0x1C
+1980 key_down 0x29
+1984 key_up 0x29
+2054 key_down 0x29
+2058 key_up 0x29
+2082 text coc ChorrolExterior14
+2134 key_down 0x1C
+2137 key_up 0x1C
+2598 key_down 0x29
+2602 key_up 0x29
+2626 text fw 00038EEE 1
+2662 key_down 0x1C
+2665 key_up 0x1C
+2676 text set gamehour to 12
+2722 key_down 0x1C
+2725 key_up 0x1C
+2736 text player.SetPos X -70126
+2790 key_down 0x1C
+2793 key_up 0x1C
+2804 text player.SetPos Y 94124
+2856 key_down 0x1C
+2859 key_up 0x1C
+2870 text player.SetPos Z 14474
+2922 key_down 0x1C
+2925 key_up 0x1C
+2936 text player.SetAngle X -3
+2986 key_down 0x1C
+2989 key_up 0x1C
+3000 text player.SetAngle Z 0
+3048 key_down 0x1C
+3051 key_up 0x1C
+3062 text prid 0001E745
+3098 key_down 0x1C
+3101 key_up 0x1C
+3112 text enable
+3140 key_down 0x1C
+3143 key_up 0x1C
+3154 text moveto player 0 56 0
+3204 key_down 0x1C
+3207 key_up 0x1C
+3218 text SetPos X -70126
+3258 key_down 0x1C
+3261 key_up 0x1C
+3272 text SetPos Y 94180
+3310 key_down 0x1C
+3313 key_up 0x1C
+3324 text SetPos Z 14474
+3362 key_down 0x1C
+3365 key_up 0x1C
+3376 text SetAngle Z 180
+3414 key_down 0x1C
+3417 key_up 0x1C
+3428 key_down 0x29
+3432 key_up 0x29
+3502 key_down 0x29
+3506 key_up 0x29
+3530 text prid 0001E745
+3566 key_down 0x1C
+3569 key_up 0x1C
+3580 text disable
+3608 key_down 0x1C
+3611 key_up 0x1C
+3622 text prid 000975B8
+3658 key_down 0x1C
+3661 key_up 0x1C
+3672 text enable
+3700 key_down 0x1C
+3703 key_up 0x1C
+3714 text moveto player 0 58 0
+3764 key_down 0x1C
+3767 key_up 0x1C
+3778 text SetPos X -70126
+3818 key_down 0x1C
+3821 key_up 0x1C
+3832 text SetPos Y 94182
+3870 key_down 0x1C
+3873 key_up 0x1C
+3884 text SetPos Z 14474
+3922 key_down 0x1C
+3925 key_up 0x1C
+3936 text SetAngle Z 180
+3974 key_down 0x1C
+3977 key_up 0x1C
+3988 key_down 0x29
+3992 key_up 0x29
+4062 key_down 0x29
+4066 key_up 0x29
+4090 text prid 000975B8
+4126 key_down 0x1C
+4129 key_up 0x1C
+4140 text disable
+4168 key_down 0x1C
+4171 key_up 0x1C
+4182 text player.SetAngle X 0
+4230 key_down 0x1C
+4233 key_up 0x1C
+4244 text ShowRaceMenu
+4278 key_down 0x1C
+4281 key_up 0x1C
+4292 key_down 0x29
+4296 key_up 0x29
+4377 mouse_move -400 400
+4380 mouse_move -400 400
+4383 mouse_move -400 400
+4389 mouse_move 175 -355
+4399 mouse_button 0 down
+4403 mouse_button 0 up
+4425 mouse_move -400 400
+4428 mouse_move -400 400
+4431 mouse_move -400 400
+4437 mouse_move 285 -355
+4447 mouse_button 0 down
+4451 mouse_button 0 up
+4473 mouse_move -400 400
+4476 mouse_move -400 400
+4479 mouse_move -400 400
+4485 mouse_move 285 -309
+4495 mouse_button 0 down
+4499 mouse_button 0 up
+4565 mouse_move -400 400
+4568 mouse_move -400 400
+4571 mouse_move -400 400
+4577 mouse_move 285 -309
+4587 mouse_button 0 down
+4591 mouse_button 0 up
+4659 mouse_move -400 400
+4662 mouse_move -400 400
+4665 mouse_move -400 400
+4671 mouse_move 255 -77
+4681 mouse_button 0 down
+4685 mouse_button 0 up
+4707 mouse_move -400 400
+4710 mouse_move -400 400
+4713 mouse_move -400 400
+4719 mouse_move 270 -216
+4729 mouse_button 0 down
+4733 mouse_button 0 up
+4755 mouse_move -400 400
+4758 mouse_move -400 400
+4761 mouse_move -400 400
+4767 mouse_move 255 -77
+4777 mouse_button 0 down
+4781 mouse_button 0 up
+4813 mouse_move -400 400
+4816 mouse_move -400 400
+4819 mouse_move -400 400
+4825 mouse_move 320 -214
+4835 mouse_button 0 down
+4839 mouse_button 0 up

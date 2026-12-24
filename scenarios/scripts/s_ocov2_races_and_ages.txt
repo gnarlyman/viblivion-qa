@@ -1,0 +1,442 @@
+# s_ocov2_races_and_ages: OCOv2 + Blockhead portrait validation in Weye (tgm, global tai, Clear weather + noon); verifies IsPluginInstalled/GetPluginVersion Blockhead and captures 12 deterministic close-up portraits across all 10 playable races, both sexes, vampire, and aged FaceGen overlays (Dark Elf M/F, aged Imperial M Uriel Septim, Imperial F, High Elf F, Wood Elf M, Breton M vampire, Nord F, Redguard M, Orc F, Khajiit F, Argonian M) to confirm Tier-3 gender/age overrides, custom Nuska meshes/eyes/lashes, and zero INSTALL BLOCKHEAD fallback textures.
+# shot: darkelf_m_valen_dreth @2022
+# shot: darkelf_f_alves_uvenim @2578
+# shot: imperial_m_aged_uriel_septim @3134
+# shot: imperial_f_arriana_valga @3690
+# shot: highelf_f_carahil @4246
+# shot: woodelf_m_athragar @4802
+# shot: breton_m_vampire_vicente @5358
+# shot: nord_f_jensine @5914
+# shot: redguard_m_baurus @6470
+# shot: orc_f_borba @7026
+# shot: khajiit_f_skrivva @7582
+# shot: argonian_m_amusei @8138
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+856 key_down 0x1C
+859 key_up 0x1C
+870 text tai
+898 key_down 0x1C
+901 key_up 0x1C
+912 text fw 00038EEE 1
+948 key_down 0x1C
+951 key_up 0x1C
+962 text set gamehour to 12
+1008 key_down 0x1C
+1011 key_up 0x1C
+1022 text IsPluginInstalled "Blockhead"
+1090 key_down 0x1C
+1093 key_up 0x1C
+1104 text GetPluginVersion "Blockhead"
+1170 key_down 0x1C
+1173 key_up 0x1C
+1184 text prid 00185fe1
+1220 key_down 0x1C
+1223 key_up 0x1C
+1234 text disable
+1262 key_down 0x1C
+1265 key_up 0x1C
+1276 text player.SetPos X -2.23
+1328 key_down 0x1C
+1331 key_up 0x1C
+1342 text player.SetPos Y -147
+1392 key_down 0x1C
+1395 key_up 0x1C
+1406 text player.SetPos Z -79.28
+1460 key_down 0x1C
+1463 key_up 0x1C
+1474 text player.SetAngle X -4
+1524 key_down 0x1C
+1527 key_up 0x1C
+1538 text player.SetAngle Z 0
+1586 key_down 0x1C
+1589 key_up 0x1C
+1600 text prid 0001FC43
+1636 key_down 0x1C
+1639 key_up 0x1C
+1650 text enable
+1678 key_down 0x1C
+1681 key_up 0x1C
+1692 text moveto player 0 54 0
+1742 key_down 0x1C
+1745 key_up 0x1C
+1756 text SetPos X -2.23
+1794 key_down 0x1C
+1797 key_up 0x1C
+1808 text SetPos Y -93
+1842 key_down 0x1C
+1845 key_up 0x1C
+1856 text SetPos Z -79.28
+1896 key_down 0x1C
+1899 key_up 0x1C
+1910 text SetAngle Z 180
+1948 key_down 0x1C
+1951 key_up 0x1C
+1962 key_down 0x29
+1966 key_up 0x29
+2036 key_down 0x29
+2040 key_up 0x29
+2064 text prid 0001FC43
+2100 key_down 0x1C
+2103 key_up 0x1C
+2114 text disable
+2142 key_down 0x1C
+2145 key_up 0x1C
+2156 text prid 000314E5
+2192 key_down 0x1C
+2195 key_up 0x1C
+2206 text enable
+2234 key_down 0x1C
+2237 key_up 0x1C
+2248 text moveto player 0 54 0
+2298 key_down 0x1C
+2301 key_up 0x1C
+2312 text SetPos X -2.23
+2350 key_down 0x1C
+2353 key_up 0x1C
+2364 text SetPos Y -93
+2398 key_down 0x1C
+2401 key_up 0x1C
+2412 text SetPos Z -79.28
+2452 key_down 0x1C
+2455 key_up 0x1C
+2466 text SetAngle Z 180
+2504 key_down 0x1C
+2507 key_up 0x1C
+2518 key_down 0x29
+2522 key_up 0x29
+2592 key_down 0x29
+2596 key_up 0x29
+2620 text prid 000314E5
+2656 key_down 0x1C
+2659 key_up 0x1C
+2670 text disable
+2698 key_down 0x1C
+2701 key_up 0x1C
+2712 text prid 00032A18
+2748 key_down 0x1C
+2751 key_up 0x1C
+2762 text enable
+2790 key_down 0x1C
+2793 key_up 0x1C
+2804 text moveto player 0 54 0
+2854 key_down 0x1C
+2857 key_up 0x1C
+2868 text SetPos X -2.23
+2906 key_down 0x1C
+2909 key_up 0x1C
+2920 text SetPos Y -93
+2954 key_down 0x1C
+2957 key_up 0x1C
+2968 text SetPos Z -79.28
+3008 key_down 0x1C
+3011 key_up 0x1C
+3022 text SetAngle Z 180
+3060 key_down 0x1C
+3063 key_up 0x1C
+3074 key_down 0x29
+3078 key_up 0x29
+3148 key_down 0x29
+3152 key_up 0x29
+3176 text prid 00032A18
+3212 key_down 0x1C
+3215 key_up 0x1C
+3226 text disable
+3254 key_down 0x1C
+3257 key_up 0x1C
+3268 text prid 0002BA83
+3304 key_down 0x1C
+3307 key_up 0x1C
+3318 text enable
+3346 key_down 0x1C
+3349 key_up 0x1C
+3360 text moveto player 0 54 0
+3410 key_down 0x1C
+3413 key_up 0x1C
+3424 text SetPos X -2.23
+3462 key_down 0x1C
+3465 key_up 0x1C
+3476 text SetPos Y -93
+3510 key_down 0x1C
+3513 key_up 0x1C
+3524 text SetPos Z -79.28
+3564 key_down 0x1C
+3567 key_up 0x1C
+3578 text SetAngle Z 180
+3616 key_down 0x1C
+3619 key_up 0x1C
+3630 key_down 0x29
+3634 key_up 0x29
+3704 key_down 0x29
+3708 key_up 0x29
+3732 text prid 0002BA83
+3768 key_down 0x1C
+3771 key_up 0x1C
+3782 text disable
+3810 key_down 0x1C
+3813 key_up 0x1C
+3824 text prid 0002D06A
+3860 key_down 0x1C
+3863 key_up 0x1C
+3874 text enable
+3902 key_down 0x1C
+3905 key_up 0x1C
+3916 text moveto player 0 54 0
+3966 key_down 0x1C
+3969 key_up 0x1C
+3980 text SetPos X -2.23
+4018 key_down 0x1C
+4021 key_up 0x1C
+4032 text SetPos Y -93
+4066 key_down 0x1C
+4069 key_up 0x1C
+4080 text SetPos Z -79.28
+4120 key_down 0x1C
+4123 key_up 0x1C
+4134 text SetAngle Z 180
+4172 key_down 0x1C
+4175 key_up 0x1C
+4186 key_down 0x29
+4190 key_up 0x29
+4260 key_down 0x29
+4264 key_up 0x29
+4288 text prid 0002D06A
+4324 key_down 0x1C
+4327 key_up 0x1C
+4338 text disable
+4366 key_down 0x1C
+4369 key_up 0x1C
+4380 text prid 00023506
+4416 key_down 0x1C
+4419 key_up 0x1C
+4430 text enable
+4458 key_down 0x1C
+4461 key_up 0x1C
+4472 text moveto player 0 54 0
+4522 key_down 0x1C
+4525 key_up 0x1C
+4536 text SetPos X -2.23
+4574 key_down 0x1C
+4577 key_up 0x1C
+4588 text SetPos Y -93
+4622 key_down 0x1C
+4625 key_up 0x1C
+4636 text SetPos Z -79.28
+4676 key_down 0x1C
+4679 key_up 0x1C
+4690 text SetAngle Z 180
+4728 key_down 0x1C
+4731 key_up 0x1C
+4742 key_down 0x29
+4746 key_up 0x29
+4816 key_down 0x29
+4820 key_up 0x29
+4844 text prid 00023506
+4880 key_down 0x1C
+4883 key_up 0x1C
+4894 text disable
+4922 key_down 0x1C
+4925 key_up 0x1C
+4936 text prid 000250FE
+4972 key_down 0x1C
+4975 key_up 0x1C
+4986 text enable
+5014 key_down 0x1C
+5017 key_up 0x1C
+5028 text moveto player 0 54 0
+5078 key_down 0x1C
+5081 key_up 0x1C
+5092 text SetPos X -2.23
+5130 key_down 0x1C
+5133 key_up 0x1C
+5144 text SetPos Y -93
+5178 key_down 0x1C
+5181 key_up 0x1C
+5192 text SetPos Z -79.28
+5232 key_down 0x1C
+5235 key_up 0x1C
+5246 text SetAngle Z 180
+5284 key_down 0x1C
+5287 key_up 0x1C
+5298 key_down 0x29
+5302 key_up 0x29
+5372 key_down 0x29
+5376 key_up 0x29
+5400 text prid 000250FE
+5436 key_down 0x1C
+5439 key_up 0x1C
+5450 text disable
+5478 key_down 0x1C
+5481 key_up 0x1C
+5492 text prid 0001D20B
+5528 key_down 0x1C
+5531 key_up 0x1C
+5542 text enable
+5570 key_down 0x1C
+5573 key_up 0x1C
+5584 text moveto player 0 54 0
+5634 key_down 0x1C
+5637 key_up 0x1C
+5648 text SetPos X -2.23
+5686 key_down 0x1C
+5689 key_up 0x1C
+5700 text SetPos Y -93
+5734 key_down 0x1C
+5737 key_up 0x1C
+5748 text SetPos Z -79.28
+5788 key_down 0x1C
+5791 key_up 0x1C
+5802 text SetAngle Z 180
+5840 key_down 0x1C
+5843 key_up 0x1C
+5854 key_down 0x29
+5858 key_up 0x29
+5928 key_down 0x29
+5932 key_up 0x29
+5956 text prid 0001D20B
+5992 key_down 0x1C
+5995 key_up 0x1C
+6006 text disable
+6034 key_down 0x1C
+6037 key_up 0x1C
+6048 text prid 00032A17
+6084 key_down 0x1C
+6087 key_up 0x1C
+6098 text enable
+6126 key_down 0x1C
+6129 key_up 0x1C
+6140 text moveto player 0 54 0
+6190 key_down 0x1C
+6193 key_up 0x1C
+6204 text SetPos X -2.23
+6242 key_down 0x1C
+6245 key_up 0x1C
+6256 text SetPos Y -93
+6290 key_down 0x1C
+6293 key_up 0x1C
+6304 text SetPos Z -79.28
+6344 key_down 0x1C
+6347 key_up 0x1C
+6358 text SetAngle Z 180
+6396 key_down 0x1C
+6399 key_up 0x1C
+6410 key_down 0x29
+6414 key_up 0x29
+6484 key_down 0x29
+6488 key_up 0x29
+6512 text prid 00032A17
+6548 key_down 0x1C
+6551 key_up 0x1C
+6562 text disable
+6590 key_down 0x1C
+6593 key_up 0x1C
+6604 text prid 00003644
+6640 key_down 0x1C
+6643 key_up 0x1C
+6654 text enable
+6682 key_down 0x1C
+6685 key_up 0x1C
+6696 text moveto player 0 54 0
+6746 key_down 0x1C
+6749 key_up 0x1C
+6760 text SetPos X -2.23
+6798 key_down 0x1C
+6801 key_up 0x1C
+6812 text SetPos Y -93
+6846 key_down 0x1C
+6849 key_up 0x1C
+6860 text SetPos Z -79.28
+6900 key_down 0x1C
+6903 key_up 0x1C
+6914 text SetAngle Z 180
+6952 key_down 0x1C
+6955 key_up 0x1C
+6966 key_down 0x29
+6970 key_up 0x29
+7040 key_down 0x29
+7044 key_up 0x29
+7068 text prid 00003644
+7104 key_down 0x1C
+7107 key_up 0x1C
+7118 text disable
+7146 key_down 0x1C
+7149 key_up 0x1C
+7160 text prid 00035DD7
+7196 key_down 0x1C
+7199 key_up 0x1C
+7210 text enable
+7238 key_down 0x1C
+7241 key_up 0x1C
+7252 text moveto player 0 54 0
+7302 key_down 0x1C
+7305 key_up 0x1C
+7316 text SetPos X -2.23
+7354 key_down 0x1C
+7357 key_up 0x1C
+7368 text SetPos Y -93
+7402 key_down 0x1C
+7405 key_up 0x1C
+7416 text SetPos Z -79.28
+7456 key_down 0x1C
+7459 key_up 0x1C
+7470 text SetAngle Z 180
+7508 key_down 0x1C
+7511 key_up 0x1C
+7522 key_down 0x29
+7526 key_up 0x29
+7596 key_down 0x29
+7600 key_up 0x29
+7624 text prid 00035DD7
+7660 key_down 0x1C
+7663 key_up 0x1C
+7674 text disable
+7702 key_down 0x1C
+7705 key_up 0x1C
+7716 text prid 000034A7
+7752 key_down 0x1C
+7755 key_up 0x1C
+7766 text enable
+7794 key_down 0x1C
+7797 key_up 0x1C
+7808 text moveto player 0 54 0
+7858 key_down 0x1C
+7861 key_up 0x1C
+7872 text SetPos X -2.23
+7910 key_down 0x1C
+7913 key_up 0x1C
+7924 text SetPos Y -93
+7958 key_down 0x1C
+7961 key_up 0x1C
+7972 text SetPos Z -79.28
+8012 key_down 0x1C
+8015 key_up 0x1C
+8026 text SetAngle Z 180
+8064 key_down 0x1C
+8067 key_up 0x1C
+8078 key_down 0x29
+8082 key_up 0x29
+8152 key_down 0x29
+8156 key_up 0x29
+8180 text prid 000034A7
+8216 key_down 0x1C
+8219 key_up 0x1C
+8230 text disable
+8258 key_down 0x1C
+8261 key_up 0x1C
+8272 key_down 0x29
+8276 key_up 0x29

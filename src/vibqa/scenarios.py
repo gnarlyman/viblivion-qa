@@ -277,6 +277,22 @@ def resolve_scenario_mod_config(
     return plugins, overlays
 
 
+def resolve_scenario_obse_plugins(
+    scenarios_dir: Path,
+    name: str,
+) -> list[str]:
+    """Read per-scenario obse_plugins (.dll list) directly from scenarios/index.json."""
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    if not isinstance(entry, dict):
+        return []
+    raw_obse = entry.get("obse_plugins")
+    return (
+        [str(x).strip() for x in raw_obse if str(x).strip()]
+        if isinstance(raw_obse, list)
+        else []
+    )
+
+
 def load_save_checkpoints_config(config_path: Path) -> dict[str, object]:
     """Read scenarios/save_checkpoints.json if present."""
     if not config_path.is_file():

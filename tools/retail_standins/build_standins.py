@@ -102,16 +102,65 @@ def build_standins(out_dir: Path | None = None, *, quiet: bool = False) -> list[
     if not quiet:
         for p in built_paths:
             print(f"Built {p} ({p.stat().st_size:,} bytes)")
+    built_paths.append(build_obse_launcher(target_dir, quiet=quiet))
     return built_paths
+
+
+def build_obse_launcher(out_dir: Path | None = None, *, quiet: bool = False) -> Path:
+    """Compile 32-bit retail_obse_launch.exe without touching the 4 stand-in DLLs."""
+    src_dir = Path(__file__).resolve().parent
+    target_dir = Path(out_dir) if out_dir is not None else (src_dir / "out")
+    obj_dir = target_dir / "obj"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    obj_dir.mkdir(parents=True, exist_ok=True)
+
+    vcvarsall = find_vcvarsall()
+    src_cpp = src_dir / "retail_obse_launch.cpp"
+    out_obj = obj_dir / "retail_obse_launch.obj"
+    out_exe = target_dir / "retail_obse_launch.exe"
+    if out_exe.is_file():
+        out_exe.unlink()
+    lines = [
+        "@echo off",
+        f'call "{vcvarsall}" x86 >nul || exit /b 1',
+        f'cl.exe /nologo /Brepro /O2 /EHsc /MT /W0 "{src_cpp}" '
+        f'/Fo:"{out_obj}" /Fe:"{out_exe}" '
+        f"/link /NOLOGO /Brepro /SUBSYSTEM:CONSOLE kernel32.lib || exit /b 1",
+    ]
+    cmd_path = obj_dir / "_build_obse_launcher.cmd"
+    cmd_path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
+    try:
+        res = subprocess.run(
+            ["cmd.exe", "/c", str(cmd_path)],
+            cwd=str(target_dir),
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        cmd_path.unlink(missing_ok=True)
+    if res.returncode != 0 or not out_exe.is_file():
+        msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        raise RuntimeError(f"retail_obse_launch.exe build failed: {msg}")
+    if not quiet:
+        print(f"Built {out_exe} ({out_exe.stat().st_size:,} bytes)")
+    return out_exe
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build 32-bit Retail Oblivion stand-in DLLs")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory for *.dll")
+    parser.add_argument(
+        "--launcher-only",
+        action="store_true",
+        help="Build only retail_obse_launch.exe without rebuilding the 4 stand-in DLLs",
+    )
     parser.add_argument("--quiet", action="store_true", help="Suppress per-DLL progress lines")
     args = parser.parse_args(argv)
     try:
-        build_standins(args.out_dir, quiet=args.quiet)
+        if args.launcher_only:
+            build_obse_launcher(args.out_dir, quiet=args.quiet)
+        else:
+            build_standins(args.out_dir, quiet=args.quiet)
     except (FileNotFoundError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

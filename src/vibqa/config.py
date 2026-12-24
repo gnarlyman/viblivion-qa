@@ -16,6 +16,7 @@ else:
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
 # Selects another SDL2 proxy shim DLL for viblivion --shim runs (H-109 experiments).
 SHIM_DLL_ENV = "VIBQA_SHIM_DLL"
+RETAIL_OBSE_DIR_ENV = "VIBQA_RETAIL_OBSE_DIR"
 
 _COMMON_OBLIVION_DIRS: tuple[Path, ...] = (
     Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion"),
@@ -231,6 +232,24 @@ class AppConfig:
     @property
     def logs_dir(self) -> Path:
         return self.artifacts_root / "logs"
+
+    @property
+    def retail_obse_dir(self) -> Path:
+        """Directory holding 32-bit obse_1_2_416.dll and Plugins/*.dll for Retail OBSE scenarios."""
+        override = os.environ.get(RETAIL_OBSE_DIR_ENV, "").strip()
+        if override:
+            p = Path(override).expanduser()
+            return p if p.is_absolute() else (self.artifacts_root / p)
+        return self.artifacts_root / "obse_retail"
+
+    @property
+    def retail_obse_launcher(self) -> Path:
+        """32-bit retail_obse_launch.exe helper for injecting obse_1_2_416.dll on Retail runs."""
+        cand = self.harness_output("tools", "retail_standins", "out", "retail_obse_launch.exe")
+        if cand.is_file():
+            return cand
+        alt = self.standins_dir / "retail_obse_launch.exe"
+        return alt if alt.is_file() else cand
 
     @property
     def default_shim_dll(self) -> Path:

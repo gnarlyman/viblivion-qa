@@ -291,6 +291,7 @@ def compute_retail_oracle_fingerprint(
     weather_sync: bool = False,
     extra_plugins: list[str] | None = None,
     mod_overlays: list[str | Path] | None = None,
+    obse_plugins: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compute a comparability fingerprint for Retail Golden reference captures."""
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
@@ -321,6 +322,9 @@ def compute_retail_oracle_fingerprint(
         fp["extra_plugins"] = [p.lower() for p in norm_plugins]
     if mod_overlays:
         fp["mod_overlays"] = [str(p) for p in mod_overlays]
+    norm_obse = normalize_scenario_obse_plugins(obse_plugins)
+    if norm_obse:
+        fp["obse_plugins"] = [p.lower() for p in norm_obse]
     return fp
 
 
@@ -477,6 +481,81 @@ def normalize_scenario_plugins(raw: Any) -> list[str]:
             seen.add(low)
             out.append(name)
     return out
+
+
+def normalize_scenario_obse_plugins(raw: Any) -> list[str]:
+    """Normalize per-scenario OBSE plugin DLL filenames (.dll), rejecting path traversal."""
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        items = [ln.strip() for ln in raw.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(x).strip() for x in raw if str(x).strip()]
+    else:
+        raise ValueError("obse_plugins must be a list of .dll filenames")
+    out: list[str] = []
+    seen: set[str] = set()
+    for name in items:
+        if "/" in name or "\\" in name or ".." in name or ":" in name:
+            raise ValueError(f"OBSE plugin name must be a bare filename, got: {name!r}")
+        if not name.lower().endswith(".dll") or len(name) <= 4:
+            raise ValueError(f"OBSE plugin name must end with '.dll', got: {name!r}")
+        low = name.lower()
+        if low not in seen:
+            seen.add(low)
+            out.append(name)
+    return out
+
+
+def resolve_retail_obse_plugin_file(retail_obse_dir: Path, plugin_name: str) -> Path:
+    """Locate a 32-bit OBSE plugin DLL under <retail_obse_dir>/Plugins or <retail_obse_dir>."""
+    norm = normalize_scenario_obse_plugins([plugin_name])[0]
+    target_low = norm.lower()
+    for folder in (retail_obse_dir / "Plugins", retail_obse_dir):
+        if not folder.is_dir():
+            continue
+        direct = folder / norm
+        if direct.is_file():
+            return direct
+        for entry in folder.iterdir():
+            if entry.is_file() and entry.name.lower() == target_low:
+                return entry
+    raise FileNotFoundError(
+        f"Retail 32-bit OBSE plugin {norm!r} not found in {retail_obse_dir / 'Plugins'}"
+    )
+
+
+def stage_retail_obse_overlay(
+    sandbox_dir: Path,
+    retail_obse_dir: Path,
+    obse_plugins: list[str] | None,
+) -> Path | None:
+    """Stage 32-bit obse_1_2_416.dll + sandbox-local _obse_overlay/OBSE/Plugins/*.dll for Retail.
+
+    Returns the sandbox-local overlay root to append to `stage_sandbox_data(..., mod_overlays=...)`
+    so neither `game_dir/Data` nor shared `mods/*/Data` folders ever receive `.dll` or `.ini` files.
+    """
+    norm = normalize_scenario_obse_plugins(obse_plugins)
+    if not norm:
+        return None
+    obse_dll = retail_obse_dir / "obse_1_2_416.dll"
+    if not obse_dll.is_file():
+        raise FileNotFoundError(
+            f"Retail 32-bit obse_1_2_416.dll not found at {obse_dll}"
+        )
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(obse_dll, sandbox_dir / "obse_1_2_416.dll")
+
+    overlay_dir = sandbox_dir / "_obse_overlay"
+    plugins_dst = overlay_dir / "OBSE" / "Plugins"
+    plugins_dst.mkdir(parents=True, exist_ok=True)
+    for plugin_name in norm:
+        src_dll = resolve_retail_obse_plugin_file(retail_obse_dir, plugin_name)
+        shutil.copy2(src_dll, plugins_dst / src_dll.name)
+        sibling_ini = src_dll.with_suffix(".ini")
+        if sibling_ini.is_file():
+            shutil.copy2(sibling_ini, plugins_dst / sibling_ini.name)
+    return overlay_dir
 
 
 def normalize_scenario_mod_overlays(

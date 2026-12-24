@@ -34,10 +34,13 @@ from vibqa.sandbox import (
     ini_overrides_dict,
     normalize_ini_overrides,
     normalize_scenario_mod_overlays,
+    normalize_scenario_obse_plugins,
     normalize_scenario_plugins,
+    resolve_retail_obse_plugin_file,
     safe_remove_sandbox,
     scenario_testfile_ini_overrides,
     snapshot_host_dirs,
+    stage_retail_obse_overlay,
     stage_sandbox_data,
     write_instance_ini,
     write_instance_plugins,
@@ -47,6 +50,7 @@ from vibqa.scenarios import (
     load_scenario_index,
     resolve_save_checkpoints,
     resolve_scenario_mod_config,
+    resolve_scenario_obse_plugins,
 )
 from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts
@@ -147,6 +151,21 @@ def capture_inputs_fingerprint(
     # D3D9 does; the opt-out changes Retail's float results with the same DLLs, so it is recorded.
     if retail_fpu_preserve():
         out["fpu_preserve"] = True
+    obse_plugins = normalize_scenario_obse_plugins(
+        resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
+    )
+    if obse_plugins:
+        obse_hashes: dict[str, str] = {
+            "obse_1_2_416.dll": _file_sha16(cfg.retail_obse_dir / "obse_1_2_416.dll"),
+            "retail_obse_launch.exe": _file_sha16(cfg.retail_obse_launcher),
+        }
+        for plugin_name in obse_plugins:
+            try:
+                p_dll = resolve_retail_obse_plugin_file(cfg.retail_obse_dir, plugin_name)
+                obse_hashes[plugin_name.lower()] = _file_sha16(p_dll)
+            except FileNotFoundError:
+                obse_hashes[plugin_name.lower()] = ""
+        out["obse_runtime_sha256"] = obse_hashes
     return out
 
 
@@ -562,10 +581,28 @@ def run_retail_capture(
         for dll in STANDIN_DLLS:
             shutil.copy2(cfg.standins_dir / dll, sandbox_dir / dll)
         raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
+        raw_obse_plugins = resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
         extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
         mod_overlays = normalize_scenario_mod_overlays(
             raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
         )
+        obse_plugins = normalize_scenario_obse_plugins(
+            raw_obse_plugins or scenario.get("obse_plugins")
+        )
+        obse_overlay: Path | None = None
+        launch_exe = sandbox_dir / "Oblivion.exe"
+        if obse_plugins:
+            launcher_src = cfg.retail_obse_launcher
+            if not launcher_src.is_file():
+                raise FileNotFoundError(
+                    f"Retail OBSE launcher missing: {launcher_src}. "
+                    "Build it with `python tools/retail_standins/build_standins.py --launcher-only`."
+                )
+            launch_exe = sandbox_dir / "retail_obse_launch.exe"
+            shutil.copy2(launcher_src, launch_exe)
+            obse_overlay = stage_retail_obse_overlay(
+                sandbox_dir, cfg.retail_obse_dir, obse_plugins
+            )
         write_instance_plugins(
             cfg.sandbox_config_dir / "Plugins.txt",
             sandbox_dir,
@@ -586,7 +623,8 @@ def run_retail_capture(
             engine="retail",
             extra_overrides=[*retail_overrides, *scenario_testfile_ini_overrides(extra_plugins)] or None,
         )
-        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=mod_overlays)
+        staged_overlays = [*mod_overlays, obse_overlay] if obse_overlay is not None else mod_overlays
+        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=staged_overlays)
 
         shot_frames = [int(f) for f in scenario["shot_frames"]]
         shots_csv = ",".join(str(f) for f in shot_frames)
@@ -672,7 +710,7 @@ def run_retail_capture(
         meter = LiveFps()
         with stdout_log.open("wb") as out_fh:
             proc = subprocess.Popen(
-                [str(sandbox_dir / "Oblivion.exe")],
+                [str(launch_exe)],
                 cwd=str(sandbox_dir),
                 env=env,
                 stdout=out_fh,
@@ -772,6 +810,7 @@ def run_retail_capture(
             ("fh.txt", "frame_hash"),
             ("RendererInfo.txt", "renderer_info"),
             ("dsound.log", "dsound_log"),
+            ("obse.log", "obse_log"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
@@ -858,6 +897,7 @@ def run_retail_capture(
             "render_devtype": "hal",
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
+            **({"obse_plugins": obse_plugins} if obse_plugins else {}),
             "oracle_fingerprint": compute_retail_oracle_fingerprint(
                 cfg.sandbox_config_dir,
                 width=width,
@@ -868,6 +908,7 @@ def run_retail_capture(
                 weather_sync=weather_sync,
                 extra_plugins=extra_plugins,
                 mod_overlays=mod_overlays,
+                obse_plugins=obse_plugins,
             ),
             "capture_inputs": capture_inputs,
             "host_changed": host_changed,
