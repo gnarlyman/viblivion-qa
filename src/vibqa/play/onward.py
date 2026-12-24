@@ -4,9 +4,9 @@
 it up again. In 774 of 821 arrivals at a door the next decision was to go through it. The rest were locked
 doors, doors that stood open, and enemies.
 
-So one request now goes the whole way: through the doors, over the map to a far town, and on to what she asked
-for. `travel` also takes a name, and looks it up itself. A notice with nothing to choose is acknowledged, and
-she is given its text.
+So one request now goes the whole way: through the doors, over the map to a far town, and on to what she
+asked for. `travel` also takes a name, and looks it up itself. `fast_travel` leaves the building first. A
+notice with nothing to choose is acknowledged, and she is given its text.
 
 Each step is an ordinary turn, with every check and save that goes with it. Only the question to the model is
 left out. It is asked as soon as anything is not as expected.
@@ -28,26 +28,31 @@ WEAK = 0.5  # of her health or magicka: resting first is her choice
 THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
+EXITS = "exits"
+KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
 
 
 def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str, Any]:
     """The model has decided. Keep where it wants to be. Returns what to do now."""
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
-    door, beyond, following = None, False, "walk"
+    door, beyond, following, then = None, False, "walk", None
     if action["type"] == "travel" and "query" in action:
         to, beyond, following = {"query": action["query"]}, True, "look"
         action = {"type": "survey", "query": action["query"]}
+    elif action["type"] == "fast_travel" and P.is_interior(obs) and (door := _way_out(session, obs)):
+        to, beyond, following, then = _exit(door), True, "look", action
+        action = {"type": "survey", "query": EXITS}
     elif action["type"] == "travel":
         hit = session.survey[action["option"]]
-        to = {"query": session.survey_query, **{k: hit.get(k) for k in ("ref", "name", "cell")}}
+        to = {"query": session.survey_query, **{k: hit.get(k) for k in KEPT}}
         door, beyond = _door(session, hit), bool(hit.get("getting_there"))
     elif action["type"] == "go_to" and action.get("ref"):
         door = next((r["ref"] for r in P.nearby_raw(obs) if r["ref"] == action["ref"]
                      and r.get("type") == "DOOR" and skills.is_load_door(session, r["ref"])), None)
     if door or to:
-        session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "steps": 0,
-                           "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
+        session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
+                           "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
     return action
 
@@ -118,15 +123,34 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "through":
         if cell in plan["cells"] or not plan["beyond"]:
             return None  # it did not open, the way leads in a ring, or this was all she asked for
+        if plan["then"]:
+            if not P.is_interior(obs):
+                session._onward = None
+                return {"action": plan["then"], "why": f"outside now, on to {plan['then']['query']}"}
+            if not (door := _way_out(session, obs)):
+                return None
+            plan["to"] = _exit(door)
+        if plan["to"].get("type") == "CELL" and P.parse_hex_id(plan["to"]["cell"]) == P.parse_hex_id(cell):
+            return None  # she asked for a place and is in it
         plan["cells"].append(cell)
         return _look(plan)
     i = _found(session.survey, plan["to"])
     if i is None:
         return None
     hit = session.survey[i]
-    plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in ("ref", "name", "cell")}}
-    plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there")), next="walk")
+    plan["to"] = {"query": plan["to"]["query"], **{k: hit.get(k) for k in KEPT}}
+    plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
+    world = getattr(session, "world", None)
+    return world.way_out(obs["cell_id"], obs["pos"], vision.access_warnings(session, obs)) if (
+        hasattr(world, "way_out") and obs.get("pos")) else None
+
+
+def _exit(door: str) -> dict[str, Any]:
+    return {"query": EXITS, "ref": door, "name": None, "cell": None}
 
 
 def _look(plan: dict[str, Any]) -> dict[str, Any]:
@@ -137,13 +161,16 @@ def _look(plan: dict[str, Any]) -> dict[str, Any]:
 
 def _found(hits: list[dict[str, Any]], to: dict[str, Any]) -> int | None:
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
-    of thing, like a bed) she chose the second 53 times out of 300."""
+    of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to)][:1]
     else:
         want = to["query"].casefold().removeprefix("path to ").strip()
         fits = [i for i, hit in enumerate(hits)
                 if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold()]
+        first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
+        if len(first) == 1 and None not in first:
+            fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]
     return fits[0] if len(fits) == 1 and hits[fits[0]].get("can_approach") else None
 
 

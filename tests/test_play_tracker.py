@@ -178,7 +178,7 @@ def test_free_gear_in_a_town_comes_before_a_fight_for_it(monkeypatch):
     row = {"place": "2nd Floor", "city": "Leyawiin", "guild": True, "things": ["Steel Cuirass"]}
     monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [row])
     first = tracker.build(s, {})[0]
-    assert first["id"] == "armor" and 'fast_travel "Leyawiin"' in first["how"]
+    assert first["id"] == "armor" and "Free to take in Leyawiin" in first["how"]
     monkeypatch.setattr(free_gear, "offers", lambda session, limit=3: [{**row, "city": None}])
     assert tracker.build(s, {})[0]["id"] != "armor"  # a ruin is a fight as well
     only = {**row, "things": ["2 Repair Hammer"]}

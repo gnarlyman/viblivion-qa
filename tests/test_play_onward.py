@@ -98,6 +98,38 @@ def test_she_chooses_when_the_name_does_not_settle_it(hits):
     assert onward.decide(s, seen("searched"), "") is None
 
 
+def test_a_place_is_reached_once_she_is_in_it():
+    door = {"ref": GATE, "type": "DOOR", "name": "Door to Guild 2nd Floor", "can_approach": True}
+    room = {"name": "Guild 2nd Floor", "cell": "00000003", "type": "CELL", "can_approach": True,
+            "getting_there": door}
+    s = player([door, room])
+    onward.asked(s, {"type": "travel", "query": "guild 2nd floor"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 1}
+    s.cur = world(HALL, GATE)
+    onward.decide(s, seen(), "")
+    s.cur = world(SHOP)
+    assert onward.decide(s, seen(None), "") is None
+
+
+def test_fast_travel_leaves_the_building_first():
+    ways = {HALL: GATE, STREET: DOOR}  # a cellar, the hall above it, and then the street
+    s = player(obs=world(HALL, cflags=1), world=SimpleNamespace(way_out=lambda cell, pos, shut: ways[cell]))
+    trip_ = {"type": "fast_travel", "query": "Chorrol"}
+    assert onward.asked(s, trip_, s.cur) == {"type": "survey", "query": "exits"}
+    for cell, door, after in ((HALL, GATE, STREET), (STREET, DOOR, SHOP)):
+        s.survey = [{"ref": "00000C09", "type": "DOOR", "name": "Door", "can_approach": True},
+                    {"ref": door, "type": "DOOR", "name": "Door", "can_approach": True}]
+        assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 1}
+        s.cur = world(cell, door, cflags=1)
+        assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+        s.cur = world(after, cflags=int(after != SHOP))
+        then = onward.decide(s, seen(None), "")[0]["action"]
+        assert then == (trip_ if after == SHOP else {"type": "survey", "query": "exits"})
+    assert onward.decide(s, seen("travelled"), "") is None
+    s.cur = world(HALL, cflags=0)
+    assert onward.asked(s, trip_, s.cur) == trip_  # outdoors already
+
+
 def test_the_map_to_her_town_is_part_of_the_way():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

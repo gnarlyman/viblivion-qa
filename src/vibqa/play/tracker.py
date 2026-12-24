@@ -111,11 +111,8 @@ def _free(session: Any, kind: str) -> str:
     if row is None:
         return ""
     who = " It belongs to the guild, and you are a member." if row["guild"] else ""
-    # Fast travel works outdoors only: nat_01_zd and ze both tried it in a hall first.
-    out = "Go outside, then " if P.is_interior(getattr(session, "cur", None) or {}) else ""
-    return (f"Free to take in {row['city']}, {row['place']}: {', '.join(row['things'])}.{who} {out}"
-            f"fast_travel \"{row['city']}\", survey \"{row['place']}\", go there and use loot. "
-            "Leave anything with a "
+    return (f"Free to take in {row['city']}, {row['place']}: {', '.join(row['things'])}.{who} "
+            f"Use travel with query \"{row['place']}\" and there loot. Leave anything with a "
             "crime warning. ")
 
 

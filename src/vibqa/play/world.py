@@ -382,6 +382,30 @@ class World:
         )
         return [self._describe(door) for _, door in ranked]
 
+    def way_out(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
+                ) -> str | None:
+        """The first door on the way with the fewest doors from a building or cave to the open air."""
+        cell = parse_hex_id(cell_id)
+        if cell not in self._cells or self._space(cell)[0]:
+            return None
+        reached: dict[Space, _Record | None] = {self._space(cell): None}
+        frontier = list(reached)
+        while frontier:
+            found = sorted(
+                ((self._distance(pos, first or door), (first or door).ref, dest, first or door)
+                 for space in frontier for dest, door in self._edges.get(space, ())
+                 for first in (reached[space],)
+                 if door.link and dest not in reached and fmt_id(door.ref) not in shut),
+                key=lambda row: row[:2])
+            if out := next((first for _, _, dest, first in found if dest[0]), None):
+                return fmt_id(out.ref)
+            frontier = []
+            for _, _, dest, first in found:
+                if dest not in reached:
+                    reached[dest] = first
+                    frontier.append(dest)
+        return None
+
     def door_destination(self, ref: str) -> str | None:
         door = self._by_ref.get(parse_hex_id(ref))
         if door and not door.link:

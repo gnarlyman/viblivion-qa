@@ -1207,3 +1207,22 @@ def test_a_path_query_skips_items_named_after_the_place():
     assert vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "anvil")
     assert not vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "guide to anvil")
     assert not vision._named_item({"type": "DOOR", "name": "Door to Anvil"}, "anvil")
+
+
+def test_the_way_out_passes_the_fewest_doors_and_leaves_out_shut_ones() -> None:
+    def door(ref, cell, link, x):
+        return world._Record(ref, cell, "DOOR", "Door", (x, 0.0, 0.0), link, (x, 0.0, 0.0, 0.0))
+
+    cells = {1: world._Cell("Cellar", None, None), 2: world._Cell("Hall", None, None),
+             3: world._Cell("Tunnel", None, None), 4: world._Cell("Street", 0x3C, (0, 0))}
+    doors = [door(10, 1, 11, 500.0), door(11, 2, 10, 0.0),  # cellar and hall
+             door(20, 1, 21, 10.0), door(21, 3, 20, 0.0),  # cellar and tunnel, nearer
+             door(30, 3, 31, 9000.0), door(31, 2, 30, 50.0),  # tunnel and hall
+             door(40, 2, 41, 100.0), door(41, 4, 40, 0.0)]  # hall and street
+    atlas = world.World(cells, {}, doors)
+    here = [0.0, 0.0, 0.0]
+    assert atlas.way_out("1", here) == world.fmt_id(10)
+    assert atlas.way_out("1", here, {world.fmt_id(10)}) == world.fmt_id(20)
+    assert atlas.way_out("2", here) == world.fmt_id(40)
+    assert atlas.way_out("2", here, {world.fmt_id(40)}) is None
+    assert atlas.way_out("4", here) is None
