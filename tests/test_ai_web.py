@@ -245,6 +245,55 @@ def test_location_prefers_latest_live_status_then_visible_place_then_checkpoint(
     assert ai_web._card(d)["location"] == "Cyrodiil wilderness"
 
 
+def test_equipped_durability_tracks_verified_save_and_unique_live_copies(tmp_path, monkeypatch):
+    from vibqa.play.apparel import Catalog, Piece, Weapon
+
+    d = _session(tmp_path, "gear")
+    catalog = Catalog(
+        {"helm": Piece("Helm", 1, 3, 2, False, health=80),
+         "boots": Piece("Boots", 32, 2, 2, False, health=50),
+         "shirt": Piece("Shirt", 4, 0, 1, False)},
+        {"axe": Weapon("Axe", "Blunt", False, 12, 1, 200, 5, False)},
+    )
+    monkeypatch.setattr(ai_web, "_apparel_catalog", lambda: catalog)
+    items = [dict(id=key, ft=ft, count=1, equipped=True)
+             for key, ft in (("axe", 33), ("helm", 20), ("boots", 20), ("shirt", 22))]
+
+    def write_turn(complete=True):
+        pos = dict(items=items, items_complete=complete)
+        (d / "turns.jsonl").write_text(json.dumps(dict(turn=12, after=dict(possessions=pos))))
+
+    write_turn()
+    client = _client(tmp_path)
+    url = "/api/ai/sessions/gear"
+    assert client.get(url).json()["equipment"]["weapons"][0]["durability_pct"] is None
+    wear = {"axe": 135.9, "helm": None, "shirt": None}
+    monkeypatch.setattr(ai_web, "_read_character", lambda *_: dict(level=2, _wear=wear.copy()))
+    _checkpoint(d, 7, 2)
+    first = client.get(url)
+    eq = first.json()["equipment"]
+    assert eq["turn"] == 12 and first.json()["character"]["turn"] == 7
+    assert eq["weapons"][0]["durability_pct"] == 67
+    assert [row["durability_pct"] for row in eq["armor"]] == [100, None]
+    assert "durability_pct" not in eq["other"][0]
+
+    # A new checkpoint can change durability even when the live inventory hasn't changed.
+    wear.update(axe=0, helm=100)
+    _checkpoint(d, 11, 2)
+    second = client.get(url, headers={"If-None-Match": first.headers["ETag"]})
+    eq = second.json()["equipment"]
+    assert eq["weapons"][0]["durability_pct"] == 0
+    assert eq["armor"][0]["durability_pct"] == 125
+    write_turn(complete=False)
+    assert client.get(url).json()["equipment"]["weapons"][0]["durability_pct"] is None
+    items[0]["count"] = 2
+    items.append({**items[1], "equipped": False})
+    write_turn()
+    eq = client.get(url).json()["equipment"]
+    assert eq["weapons"][0]["durability_pct"] is None
+    assert eq["armor"][0]["durability_pct"] is None
+
+
 def test_only_verified_parent_can_supply_a_resumed_character(tmp_path, monkeypatch):
     receipt = _checkpoint(_session(tmp_path, "parent"), 3, 2)
     monkeypatch.setattr(ai_web, "_read_character", lambda *_: {"level": 2})

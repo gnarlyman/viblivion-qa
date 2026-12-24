@@ -27,7 +27,7 @@ import stat
 import struct
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from pathlib import Path
@@ -39,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
-from vibqa.probe_saves import inventory_count
+from vibqa.probe_saves import inventory_and_wear
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _FRAME_LIMIT = 4 * 1024 * 1024
@@ -353,8 +353,9 @@ def _read_character(root: Path, save: Path) -> dict:
         "skills": stats.get("skills", {}), "attributes": stats.get("attributes", {}), "bonuses": gains,
     }
     try:
-        body["gold"] = inventory_count(save, "0000000F")
-    except ValueError:
+        counts, body["_wear"] = inventory_and_wear(save)
+        body["gold"] = counts.get("0000000F", 0)
+    except (OSError, ValueError, IndexError, struct.error):
         pass
     for read in (
         lambda: affiliations.profile(root, save, stats), lambda: {"records": records.snapshot(save)},
@@ -385,7 +386,7 @@ def _character(root: Path, node: dict) -> dict | None:
         return None
     if not (sheet := _saved_character(root, path, node["save_sha256"], _sig(path))):
         return None
-    return {**sheet, "node_id": node["node_id"], "saved_at": node.get("created_at")}
+    return {**sheet, "node_id": node["node_id"], "turn": node["turn"], "saved_at": node.get("created_at")}
 
 
 @lru_cache(maxsize=256)
@@ -567,7 +568,9 @@ def _apparel_catalog() -> apparel.Catalog | None:
 
 
 @lru_cache(maxsize=128)
-def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any] | None:
+def _live_equipment_cached(
+    path_str: str, sig: tuple[int, int], wear: tuple[tuple[str, float | None], ...],
+) -> dict[str, Any] | None:
     """Tail-read the last 128 KB of turns.jsonl to extract live equipped weapons & armor from the game."""
     p = Path(path_str)
     size = sig[1]
@@ -604,12 +607,28 @@ def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any
             break
     if pos_data is None:
         return None
+    items = [it for it in pos_data["items"] if isinstance(it, dict)]
+    counts = Counter(str(it.get("id")) for it in items)
+    saved = dict(wear)
+
+    def durability(item: dict, kind: str, maximum: int) -> int | None:
+        # Turns identify base forms, not individual copies. Only join unambiguous worn items.
+        key = str(item.get("id"))
+        if (
+            not maximum or key not in saved or pos_data.get("items_complete") is not True
+            or counts[key] != 1 or type(item.get("count")) is not int or item["count"] != 1
+            or protocol.FORM_TYPES.get(item.get("ft")) != kind
+        ):
+            return None
+        health = saved[key]
+        return 100 if health is None else int(100 * health / maximum)
+
     cat = _apparel_catalog()
     weapons: list[dict[str, Any]] = []
     armor: list[dict[str, Any]] = []
     other: list[dict[str, Any]] = []
-    for it in pos_data.get("items") or ():
-        if not isinstance(it, dict) or it.get("equipped") is not True:
+    for it in items:
+        if it.get("equipped") is not True:
             continue
         fid = str(it.get("id") or "")
         if cat is not None and fid in cat.weapons:
@@ -621,6 +640,7 @@ def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any
                 "damage": round(w.damage, 1),
                 "speed": round(w.speed, 2),
                 "two_handed": w.two_handed,
+                "durability_pct": durability(it, "WEAP", w.health),
             })
         elif cat is not None and fid in cat.by_id:
             piece = cat.by_id[fid]
@@ -633,6 +653,7 @@ def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any
                     "slots": slots,
                     "base_armor": round(piece.base, 1),
                     "enchanted": piece.enchanted,
+                    "durability_pct": durability(it, "ARMO", piece.health),
                 })
             else:
                 other.append({"id": fid, "name": piece.name, "slots": slots})
@@ -654,12 +675,12 @@ def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any
     }
 
 
-def _live_equipment(d: Path) -> dict[str, Any] | None:
+def _live_equipment(d: Path, wear: dict[str, float | None]) -> dict[str, Any] | None:
     p = d / "turns.jsonl"
     sig = _sig(p)
     if sig == (0, 0):
         return None
-    return _live_equipment_cached(str(p), sig)
+    return _live_equipment_cached(str(p), sig, tuple(wear.items()))
 
 
 def _situation_snapshot(d: Path) -> dict | None:
@@ -783,13 +804,14 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160)
         mo = _model_obs(d, st)
         character = card.pop("_character")
+        wear = character.pop("_wear", {}) if character else {}
         plan = card.pop("_plan")
         sit_sig = _sig(d / "situation" / "beliefs.jsonl")
         turns_sig = _sig(d / "turns.jsonl")
         body = {
             "session": card,
             "decision_mode": man.get("decision_mode") or "classic",
-            "equipment": _live_equipment(d),
+            "equipment": _live_equipment(d, wear),
             "situation": _situation_snapshot(d),
             "character": character,
             "plan": plan,
