@@ -495,9 +495,41 @@ def _fine_aim(obs: dict, ent: dict, side: int) -> tuple[float, float]:
     return yaw, pitch - (P.pitch_deg_of(obs) or 0.0)
 
 
-def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, done: Any) -> dict[str, Any]:
+COMB_STEP = 2.0  # degrees between two looks at a thing that is mostly hidden. A long look turns 5 a frame
+
+
+def _comb(session: Any, ref: str, obs: dict[str, Any]) -> tuple[dict[str, Any], int, int]:
+    """Look for the part of a small thing that shows, over its whole width, in three rows.
+
+    Gelebourne's Journal lies behind drawers in an inn, with a red edge showing. shara_after_051 swept over
+    it from nearby and never had it under the crosshair (AI-446)."""
+    steps = frames = 0
+    ent = _find(obs, ref)
+    if ent is None or ent["type"] not in P.ITEM_TYPES or not ent.get("rad"):
+        return obs, steps, frames
+    spot = drawn_at(ent) or ent["pos"]
+    flat = max(1.0, math.dist(obs["pos"][:2], spot[:2]))
+    far = math.hypot(flat, obs["pos"][2] + EYE_HEIGHT - spot[2])
+    wide, high = (min(12.0, math.degrees(math.atan2(ent["rad"], d))) for d in (flat, far))
+    middle = math.degrees(math.atan2(obs["pos"][2] + EYE_HEIGHT - spot[2], flat))
+    n = max(1, math.ceil(wide / COMB_STEP))
+    for row, up in enumerate((0.0, -0.6, 0.6)):
+        for k in range(-n, n + 1) if row % 2 == 0 else range(n, -n - 1, -1):
+            yaw = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, spot) + wide * k / n
+            obs = session.step(P.compile_action(
+                {"type": "look", "yaw_deg": P.wrap180(yaw), "stop_on_target": True,
+                 "pitch_deg": middle + up * high - (P.pitch_deg_of(obs) or 0.0)}, session.seq), "comb")
+            steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+            if _target_ref(obs) == ref or obs.get("mode", 1) != 1 or trip.met(session, obs):
+                return obs, steps, frames
+    return obs, steps, frames
+
+
+def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, done: Any, *,
+         hidden: bool = False) -> dict[str, Any]:
     """Face the ref and level the view on it, then try the points of AIM_OFFSETS. Every look is computed
-    from the current pose, so a look that a passing target stopped early is simply resumed."""
+    from the current pose, so a look that a passing target stopped early is simply resumed. `hidden`: it
+    could not be seen from another place already."""
     i = 0
     n = 0
     while i < len(AIM_OFFSETS) and n < AIM_MAX_STEPS:
@@ -552,6 +584,13 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
             break
         if not str(obs.get("stop_reason", "")).startswith("target_changed"):
             i += 1  # reached this aim point without the ref: next point
+    if hidden and _target_ref(obs) != ref:
+        obs, more, spent = _comb(session, ref, obs)
+        steps, frames = steps + more, frames + spent
+        if obs.get("mode", 1) != 1:
+            return done("menu_opened", steps=steps, frames=frames, _obs=obs)
+        if foe := trip.met(session, obs):
+            return done("hostile_near", steps=steps, frames=frames, _obs=obs, hostile=foe, hint=trip.MET)
     # A corpse's reference position can sit well off where its body came to rest (a fish floats): sweep the
     # view from high to low on a few headings; a look stops as soon as the crosshair crosses the ref.
     for oy in SWEEP_YAWS:
@@ -1636,7 +1675,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
             held_off = False
-            result = _aim(session, ref, obs, steps, frames, done)
+            result = _aim(session, ref, obs, steps, frames, done, hidden=looked_round)
             if (
                 # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
                 # guild member in the way had already cost it the one detour of this walk.
@@ -1692,8 +1731,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             afloat = start_interior and not diving and _body(obs).get("swimming") == 1 and not _submerged(obs)
             while wps and waypoint_passed(
                 [*obs["pos"][:2], wps[0][2]] if afloat else obs["pos"], wps,
-                interior=bool(start_interior or door_anchor), rejoined=rejoined,
-                detouring=offset_path,
+                interior=bool(start_interior or door_anchor), detouring=offset_path,
+                # 74 units before the other side of the drawers the journal was still behind them (AI-446).
+                rejoined=rejoined or looked_round,
             ):
                 seg_from = wps.pop(0)
                 rung = _fresh_ladder(rung, obs["pos"], climbed)
@@ -1741,6 +1781,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         ahead = abs(b) <= WALK_MAX_BEARING
         blocked = ahead and (
             wall_grind or (len(hist) >= STUCK_STEPS and sum(hist[-STUCK_STEPS:]) < STUCK_MIN_PROGRESS))
+        if blocked and looked_round and len(wps) == 1 and _dist_xy(obs["pos"], wps[0]) <= WAYPOINT_ARRIVE:
+            seg_from = wps.pop()  # something stands on the very spot: look from here
+            hist.clear()
+            continue
         if blocked and not diving and _path_below(obs, wps):
             diving = True  # AI-381: the wall she is at has an opening under water
             hist.clear()

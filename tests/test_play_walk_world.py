@@ -282,6 +282,43 @@ def test_a_painting_behind_crates_is_looked_at_from_the_other_side():
     assert w.pos[1] > at(0, 540)[1]
 
 
+def _raynils_room():
+    """Olav's Tap and Tack, upstairs: Raynil's room, the hall, and the room beside his past the wall."""
+    grid = network([(504, 355), (506, 234), (563, 137), (548, 40)], [(504, 355), (415, 357), (307, 357)],
+                   [(307, 357), (303, 250), (284, 138)])
+    wall, front = ((400, 20), (400, 300)), ((454, 184), (454, 256))
+    ends = [((400, y), (454, y)) for y in (184, 256)]
+    # The edge of the journal that shows at the south end of the drawers.
+    journal = dict(ref="00038448", ft=21, pos=at(416, 180), rad=16)
+    w = World(walls=[wall, front, *ends], grid=grid, refs=[journal])
+    w.pos = at(479, 250)
+    w.cur = w.obs(0)
+    return w
+
+
+def test_she_looks_behind_the_drawers_from_their_end():
+    w = _raynils_room()
+    out = skills.go_to(w, "00038448")
+    assert out["outcome"] == "arrived", out
+    assert w.pos[0] > at(454, 0)[0] and w.pos[1] < at(0, 184)[1]
+
+
+def test_a_thing_with_one_edge_showing_is_combed_for():
+    w = _raynils_room()
+    w.pos = at(515, 153)
+    whole = w.target
+
+    def edge():
+        hit = whole()
+        off = P.bearing_deg(w.pos, math.degrees(w.yaw), w.refs[0]["pos"])
+        return hit if hit and 3.0 < off < 5.5 else None
+
+    w.target = edge
+    w.cur = w.obs(0)
+    out = skills._aim(w, "00038448", w.cur, 0, 0, lambda outcome, **kw: outcome, hidden=True)
+    assert out == "arrived"
+
+
 def _plank_wall():
     """Undertow Cavern: a wall runs across three links of the node she stands at, and the open way is past
     its end. `far` is behind it."""

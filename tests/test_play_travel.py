@@ -294,7 +294,7 @@ def test_live_indoor_door_routes_to_landing_then_aims_at_ref(monkeypatch, paired
     room.names_index = SimpleNamespace(door_approach={ref: landing + [0]} if paired else {})
     room.cur["nearby"] = [dict(ref=ref, ft=24, pos=pivot)]
 
-    def aim(session, target, obs, steps, frames, done):
+    def aim(session, target, obs, steps, frames, done, **kw):
         assert target == ref
         return done("aimed")
 
