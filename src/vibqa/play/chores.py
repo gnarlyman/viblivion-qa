@@ -489,32 +489,29 @@ def practice(session: Any) -> dict[str, Any]:
     """Cast one spell and wait out the hours. The self heal until Restoration rises once, or, when all bonuses
     of the level are ready, a spell of an unused major skill until the level is earned.
 
-    A Restoration rank takes 15 to 140 casts, all alike. It ends at each rank because only the save shows how
-    many gains the level still has room for."""
+    A Restoration rank takes 15 to 270 casts, all alike, so it ends at each. Once healing is good enough for
+    Kvatch, a spell of Alteration brings the rest of Willpower in a tenth of that and less."""
     if session.cur.get("mode") != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
     last = leveling.finisher(session) if leveling.finishing(session) else None
     if last:
-        spell, skill = last
-        ok, steps, frames = combat_magic.select(session, spell)
-        out = _cast(session, skill, lambda: not leveling.finishing(session)) if ok else {
-            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
-        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
+        out = _cast_spell(session, last, lambda: not leveling.finishing(session))
         if out["outcome"] == "gained":
             out["outcome"] = "level_earned"
             out["hint"] = "The level is earned and its bonuses are fixed. Sleep now: survey bed."
-        return {**out, "spell": spell}
+        return out
     mind = leveling.finisher(session, "Intelligence") if leveling.casting(session) else None
     if mind and readiness.practice_room(leveling.current(session)) == 0:
-        ok, steps, frames = combat_magic.select(session, mind[0])
-        out = _cast(session, mind[1], lambda: True) if ok else {
-            "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
-        out["steps"], out["frames"] = out["steps"] + steps, out["frames"] + frames
-        return {**out, "spell": mind[0]}
+        return _cast_spell(session, mind, lambda: True)
     if readiness.practice_room(leveling.current(session)) == 0:
         return {"outcome": "level_full", "steps": 0, "frames": 0, "casts": 0, "hours": 0,
                 "hint": "Willpower already has its full +5 this level. More Restoration now is wasted: raise "
                         "something else, and practice again next level. Brew for Intelligence."}
+    if change := leveling.will_spell(session):
+        out = _cast_spell(session, change, lambda: not readiness.practice_room(leveling.current(session)))
+        if out["outcome"] != "cast_failed":
+            return out
+        session._will_spell_failed = True  # the heal does it too
     from vibqa.play import preparation
 
     worker = care._Recovery(session)
@@ -524,6 +521,14 @@ def practice(session: Any) -> dict[str, Any]:
     out = _cast(session, "Restoration", lambda: True)
     out["steps"], out["frames"] = out["steps"] + worker.steps, out["frames"] + worker.frames
     return out
+
+
+def _cast_spell(session: Any, spell: tuple[str, str], enough: Any) -> dict[str, Any]:
+    """`_cast` with this (spell, skill), which is chosen in the Magic menu first."""
+    ok, steps, frames = combat_magic.select(session, spell[0])
+    out = _cast(session, spell[1], enough) if ok else {
+        "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
+    return {**out, "steps": out["steps"] + steps, "frames": out["frames"] + frames, "spell": spell[0]}
 
 
 RESTLESS = ("The game allows no waiting while an enemy is somewhere near. Go on with what you came here for. "

@@ -1,6 +1,8 @@
 # AI-391: the spot a quest waits at
 
-**Status: FIXED on 2026-12-24 in tests and on the saves of two characters. Not yet met in a running game.**
+**Status: FIXED on 2026-12-24, seen live.** In `shara_after_030` she surveyed "Legacy Lost" in the guild basement in Chorrol. The way
+led through two doors and over the map to the spot. 972 units from it the quest moved on, and at once a second time, because the
+ogres were dead already: 12 decisions, 11 of them without a question to the model.
 
 ## Seen
 

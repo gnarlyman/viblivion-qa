@@ -71,6 +71,35 @@ def finisher(session: Any, attribute: str | None = None) -> tuple[str, str] | No
     return best[1:] if best else None
 
 
+# Effects of Alteration on herself, the one she needs least magicka for first.
+CHANGES = ("Shield", "Water Walking", "Water Breathing", "Feather", "Fire Shield", "Frost Shield",
+           "Shock Shield")
+HEAL_GOAL = 49  # readiness.SKILLS
+
+
+def will_spell(session: Any) -> tuple[str, str] | None:
+    """(spell, skill) for Willpower once her healing is good enough for Kvatch (AI-392).
+
+    The game counts 4.0 points for a cast of Alteration and 0.6 for one of Restoration, and a low rank needs
+    few. Shara cast her heal 269 times for one gain at Restoration 74, with Alteration at 5: one cast."""
+    magic, saved = getattr(session, "magic", None), current(session)
+    skills, majors = saved.get("skills") or {}, (saved.get("custom_class") or {}).get("major_skills") or ()
+    if (skills.get("Restoration") or 0) < HEAL_GOAL or "Alteration" in majors or getattr(
+            session, "_will_spell_failed", False):
+        return None
+    best = None
+    for row in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("spells") or ():
+        info = magic.describe(str(row.get("id"))) if magic else {}
+        effects = (info or {}).get("effects") or []
+        if not effects or info.get("kind") != "spell" or any(
+                e.get("range") != "self" or e.get("effect") not in CHANGES for e in effects):
+            continue
+        order = len(effects), CHANGES.index(effects[0]["effect"])
+        if best is None or order < best[0]:
+            best = order, info["name"]
+    return (best[1], "Alteration") if best else None
+
+
 BLADE_GOAL = 46  # readiness.SKILLS
 
 

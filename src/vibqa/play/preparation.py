@@ -709,6 +709,9 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     elif room == 0 and leveling.casting(session) and (spell := leveling.finisher(session, "Intelligence")):
         offer("practice_mind", f"Cast {spell[0]} until {spell[1]} rises, in one action. It counts toward "
               "this level's Intelligence, which means more magicka", {"type": "practice"}, ["level"], 60)
+    elif room and "Willpower" in short and (spell := leveling.will_spell(session)):
+        offer("practice_will", f"Cast {spell[0]} until Willpower has its {room} more gains, in one action. "
+              f"{spell[1]} rises many times faster than your healing", {"type": "practice"}, ["level"], 60)
     elif (
         ("Restoration" in (needs["skills"].get("missing") or {}) or "Willpower" in short)
         and room and P.is_interior(obs) and _knows_heal(session, source)
@@ -737,7 +740,7 @@ def _is_heal(session: Any, spell: Any) -> bool:
 
 TRAIN = {  # what adds to each attribute without a major gain, for this build
     "Endurance": "block blows (Block), repair your own gear once it is below 90 percent (Armorer)",
-    "Willpower": "cast your heal (Restoration), cast an attack spell (Destruction)",
+    "Willpower": "practice (your heal, and a shield spell once Restoration is 49), or cast an attack spell",
     "Intelligence": "practice (with Willpower full it casts a Mysticism spell), and brew (Alchemy)",
 }
 NO_HAMMERS = "block blows (Block). You have no hammers, so repair does nothing yet: loot cellars for some"
@@ -747,7 +750,7 @@ GUILDS = {"0002228F": "Fighters Guild", "00022296": "Mages Guild"}
 def _capped(saved: dict[str, Any]) -> str | None:
     """nat_01_g asked for `practice` four times after Willpower had its ten."""
     if readiness.practice_room(saved) == 0:
-        return "Willpower has its full +5. More Restoration practice adds nothing to it this level."
+        return "Willpower has its full +5. More practice adds nothing to it this level."
     return None
 
 

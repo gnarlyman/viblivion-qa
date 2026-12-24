@@ -366,7 +366,9 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                                 if any("shield" in b.casefold() for b in missed) else ""),
             "Strength": (leveling.strength_training(level) + " "
                          + _practice_arm(session, items, level) + _site(session)),
-            "Willpower": "Use practice in a guild hall.",
+            "Willpower": (f"Use practice anywhere without enemies: it casts {change[0]}, which raises "
+                          f"{change[1]} fast." if (change := leveling.will_spell(session)) else
+                          "Use practice in a guild hall."),
             "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now. "
             + _to_brew(session)
             if leveling.blade_short(saved) else

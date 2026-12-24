@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, chores, loot, preparation, protocol, skills, v3
+from vibqa.play import care, chores, combat_magic, leveling, loot, preparation, protocol, skills, v3
 
 ALOE, MANTLE = "Aloe Vera Leaves", "Lady\'s Mantle Leaves"
 
@@ -224,6 +224,37 @@ def test_practice_casts_and_waits_until_the_skill_rises(monkeypatch):
     assert out["outcome"] == "gained" and out["casts"] == 9 and out["hours"] == 2
     capped = chores.practice(_practice(monkeypatch, casts=999))
     assert capped["outcome"] == "done" and capped["hours"] == chores.PRACTICE_HOURS
+
+
+def test_a_shield_spell_brings_all_of_willpower_in_one_action(monkeypatch):
+    # AI-392. shara_after_029 cast her heal 269 times for one gain at Restoration 74, with Alteration at 5.
+    s = _practice(monkeypatch, casts=0)
+    monkeypatch.setattr(leveling, "will_spell", lambda session: None if getattr(
+        session, "_will_spell_failed", False) else ("Protect", "Alteration"))
+    monkeypatch.setattr(leveling, "current", lambda session: {
+        "attribute_skill_counts": [{"Willpower": 5 + len(session.rises)}]})
+    chosen, plain, s.rises = [], s.step, []
+    monkeypatch.setattr(combat_magic, "select", lambda session, name: (chosen.append(name) or True, 3, 30))
+
+    def step(turn, kind):
+        before = s.done
+        plain(turn, kind)
+        if s.done > before and s.done % 3 == 0:
+            s.rises.append(s.done)
+            s.cur["hud_since"] = ["Your Alteration skill increased."]
+        return s.cur
+
+    s.step = step
+    out = chores.practice(s)
+    assert (out["outcome"], out["gains"], out["casts"], out["spell"], out["skill"]) == (
+        "gained", 5, 15, "Protect", "Alteration")
+    assert chosen == ["Protect"]
+    # It is not in the Magic menu: from then on the heal does it, as before.
+    monkeypatch.setattr(combat_magic, "select", lambda session, name: (False, 3, 30))
+    s = _practice(monkeypatch)
+    s.rises = []
+    out = chores.practice(s)
+    assert out["outcome"] == "gained" and out["skill"] == "Restoration" and s._will_spell_failed
 
 
 def test_practice_learns_how_long_a_cast_holds_her(monkeypatch):
