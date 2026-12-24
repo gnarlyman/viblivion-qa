@@ -165,7 +165,7 @@ def no_way_past(risk: dict | None) -> bool:
 def _campaign(session) -> bool:
     from vibqa.play import preparation
 
-    return preparation.active(getattr(session, "goal", None))
+    return preparation.career(session)
 
 
 def advice(session, risk: dict | None = None) -> dict:

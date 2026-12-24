@@ -161,7 +161,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
-ROUTINE_SAVE = 8  # decisions in a preparation campaign without another reason to save
+ROUTINE_SAVE = 8  # decisions in a career without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
 TRANSPORT_ERRORS = ("launch_failed", "empty output", "chat_transport_")
@@ -639,8 +639,6 @@ class PlaySession:
         # people open and shut them (AI-259 v17f).
         self.gate_toggles: dict[str, int] = {}
         self.gate_known: dict[str, str] = {}
-        # Each walk of 8 s was a decision of its own: seven to one chapel (nat_01_zn). Danger still ends it.
-        self.walk_frames = 30 * P.SHIM_FPS if preparation.active(self.goal) else None
         # Ref -> where the target stood at each failed approach this session (skills.given_up).
         self.stuck_where: dict[str, list[list[float]]] = {}
         self.blocked_approaches = []
@@ -659,6 +657,8 @@ class PlaySession:
         }
         # New Game capabilities and input restrictions follow the save lineage across quests.
         self.new_game = is_new_game_lineage(options.goal)
+        # Each walk of 8 s was a decision of its own: seven to one chapel (nat_01_zn). Danger still ends it.
+        self.walk_frames = 30 * P.SHIM_FPS if preparation.career(self) else None
         if self.goal.get("requires_new_game_node") and not options.from_node:
             raise ValueError(f"{options.goal} requires --from-node from a verified New Game session")
         self.navigation = passage.Navigation() if self.new_game else None
@@ -4495,7 +4495,7 @@ class PlaySession:
                 ):
                     self._ck_event = "encounter_ended"
                 elif (
-                    not self._ck_event and preparation.active(self.goal) and not self.progress.alert
+                    not self._ck_event and preparation.career(self) and not self.progress.alert
                     and model_turn - self._last_save_turn >= ROUTINE_SAVE and self.cur.get("mode") == 1
                 ):
                     # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
@@ -4617,7 +4617,7 @@ class PlaySession:
     nav: navgrid.NavGrid | None = None
 
     def _wait_or_mend(self) -> dict[str, Any]:
-        """Wait an hour. Where the game forbids it, a preparation campaign heals by magic at once."""
+        """Wait an hour. Where the game forbids it, she heals by magic at once in her own career."""
         opens = tracker.opening_hour(self.cur.get("game_hour"))
         if opens is not None and skills.locked_target(self.cur):
             return chores.wait_until(self, opens)  # a shop at night: until it opens
@@ -4625,7 +4625,7 @@ class PlaySession:
         if out.get("outcome") == "mp_full" and getattr(self, "new_game", False):
             # shara_after_013 stood at the tomb at 11:06 to see it at noon, and was told that no time passed.
             return chores.wait_until(self, (int(self.cur.get("game_hour") or 0) + 1) % 24)
-        if out.get("outcome") != "wait_blocked" or not preparation.active(getattr(self, "goal", None)):
+        if out.get("outcome") != "wait_blocked" or not preparation.career(self):
             return out
         mended = chores.mend(self)
         return {**mended, "steps": out["steps"] + mended["steps"], "frames": out["frames"] + mended["frames"],
@@ -5060,7 +5060,7 @@ class PlaySession:
                             self, action["ref"], action.get("style", "auto")), action["ref"])
 
                     def engage() -> dict[str, Any]:
-                        if preparation.active(self.goal) and chores.weak_shooter(self.cur, action["ref"]):
+                        if preparation.career(self) and chores.weak_shooter(self.cur, action["ref"]):
                             return chores.run_down(self, action["ref"], strike)
                         return strike()
 

@@ -361,12 +361,11 @@ LAST_STAND_HP_FRAC = 0.15
 
 
 def health_potion_allowed(session: Any) -> bool:
-    """Require a measured emergency for automatic recovery on the Kvatch campaign."""
-    from vibqa.play import duel, preparation
+    """Require a measured emergency for automatic recovery in a character's own career. onward_try_031 drank a
+    potion at 181 of 200 health, with the fight over, because Kvatch was another part (AI-419)."""
+    from vibqa.play import preparation
 
-    goal = getattr(session, "goal", None) or {}
-    preparing = preparation.active(goal)
-    if not preparing and not (goal.get("id") == "kvatch_sigil" and duel.DRINK_HEALTH):
+    if not preparation.career(session):
         return True
     # AI-364, nat_01_k t1451. A blocked wait after a kill says nothing about
     # survival odds. Only duel.py has a live forecast. Care needs near-death HP.
@@ -374,7 +373,7 @@ def health_potion_allowed(session: Any) -> bool:
     maximum = (session.cur.get("possessions") or {}).get("max_hp")
     if not (_number(hp) and _number(maximum) and hp > 0 and maximum > 0):
         return False
-    return preparation.potions_allowed(session) if preparing else hp < maximum * duel.DRINK_NEAR_DEATH
+    return preparation.potions_allowed(session)
 
 
 SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens

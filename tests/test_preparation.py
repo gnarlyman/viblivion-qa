@@ -348,6 +348,21 @@ def test_a_potion_is_for_the_nearly_dead_in_this_campaign(goal, hp, allowed):
     assert preparation.potions_allowed(s) is (hp == 30.0)
 
 
+def test_a_career_is_the_same_career_in_every_part(monkeypatch):
+    """AI-419: what she does where the game refuses to wait, and at a trap, is no matter of the part."""
+    from vibqa.play import care, chores, hazards, session, stash
+
+    monkeypatch.setattr(care, "wait_hour", lambda s: {"outcome": "wait_blocked", "steps": 1, "frames": 5})
+    monkeypatch.setattr(chores, "mend", lambda s: {"outcome": "restored", "steps": 3, "frames": 90})
+    quest, ready = dict(id="weynon_priory"), dict(success=dict(ready=True))
+    for goal, new_game, own in ((quest, True, True), (quest, False, False), (ready, False, True)):
+        s = SimpleNamespace(goal=goal, new_game=new_game, turns=[],
+                            cur={"mode": 1, "hp": 90.0, "possessions": {"max_hp": 100.0}})
+        assert preparation.career(s) is own is stash.keeps(s)
+        assert bool(hazards.advice(s, {"name": "Flame"})) is own
+        assert (session.PlaySession._wait_or_mend(s)["outcome"] == "restored") is own
+
+
 def test_near_the_end_of_a_level_optional_work_that_could_end_it_is_refused(monkeypatch):
     def refused(action, used=8, dist=300.0, menu=None, hostile=0):
         s = _session(monkeypatch, _report(), _level(used=used, Endurance=9, Strength=10, Willpower=10))

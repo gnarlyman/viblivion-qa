@@ -434,6 +434,7 @@ def test_displacement_during_settle_returns_before_opening_menu(monkeypatch):
 
 
 def test_potion_before_magic_then_only_cover_the_remaining_injury(monkeypatch):
+    monkeypatch.setattr(care, "health_potion_allowed", lambda s: True)  # when is another test
     s = _session(monkeypatch, hp=60, potion=True)
     result = care.heal(s)
     assert result["outcome"] == "restored"
@@ -562,26 +563,14 @@ def test_preparation_does_not_infer_near_death_from_a_previous_maximum(monkeypat
     assert "heal_inventory" not in s.log
 
 
-@pytest.mark.parametrize(("hp", "drink"), [(23.9, True), (24, False), (30, False)])
-def test_gate_recovery_obeys_the_duel_near_death_threshold(monkeypatch, hp, drink):
-    from vibqa.play import duel
-
-    monkeypatch.setattr(duel, "DRINK_HEALTH", True)
+@pytest.mark.parametrize("part", ["weynon_priory", "kvatch_sigil"])
+@pytest.mark.parametrize(("hp", "drink"), [(29, True), (31, False), (90, False)])
+def test_in_every_part_of_a_career_a_potion_is_for_the_nearly_dead(monkeypatch, part, hp, drink):
+    """AI-419: onward_try_031 drank a Potion of Healing at 181 of 200 health, after the fight in Kvatch."""
     s = _session(monkeypatch, hp=hp, potion=True)
-    s.goal = {"id": "kvatch_sigil"}
+    s.goal, s.new_game = {"id": part}, True
     _learned_heal(s, max_hp=120)
     assert care.health_potion_allowed(s) is drink
-
-
-def test_unflagged_gate_recovery_keeps_its_original_policy(monkeypatch):
-    from vibqa.play import duel
-
-    monkeypatch.setattr(duel, "DRINK_HEALTH", False)
-    s = _session(monkeypatch, hp=32, potion=True)
-    s.goal = {"id": "kvatch_sigil"}
-    _learned_heal(s)
-
-    assert care.heal(s)["uses"][0]["name"] == "Potion"
 
 
 def test_preparation_never_spends_a_potion_as_a_failed_spell_fallback(monkeypatch):
@@ -620,6 +609,7 @@ def test_after_a_safe_kill_the_same_policy_preserves_emergency_potions(monkeypat
     ],
 )
 def test_critical_or_unconfirmed_cases_keep_the_potion_first(monkeypatch, hp, clean, book):
+    monkeypatch.setattr(care, "health_potion_allowed", lambda s: True)  # when is another test
     s = _session(monkeypatch, hp=hp, potion=True)
     s.new_game = clean
     _learned_heal(s, **book)
@@ -633,6 +623,7 @@ def test_critical_or_unconfirmed_cases_keep_the_potion_first(monkeypatch, hp, cl
 
 @pytest.mark.parametrize("options", [{"confirm": False}, {"mp": 0}, {"gain": 0}])
 def test_unusable_learned_spell_can_fall_back_to_potion(monkeypatch, options):
+    monkeypatch.setattr(care, "health_potion_allowed", lambda s: True)  # when is another test
     s = _session(monkeypatch, hp=72, potion=True, **options)
     _learned_heal(s)
 
@@ -672,6 +663,7 @@ def test_safety_recheck_blocks_potions_and_casts_on_new_danger(monkeypatch):
 @pytest.mark.parametrize("potion", [True, False])
 def test_a_potion_is_drunk_with_a_foe_near_because_the_inventory_pauses(monkeypatch, potion):
     # AI-323: Haiku 269e had heal refused as unsafe five times with a potion in its pack and gave up.
+    monkeypatch.setattr(care, "health_potion_allowed", lambda s: True)  # when is another test
     s = _session(monkeypatch, hp=60, potion=potion)
     s.new_game, s.turns = True, []
     s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [200, 0, 0]}]
@@ -716,6 +708,7 @@ def test_stop_conditions(monkeypatch, options, expected, casts):
 
 
 def test_stop_on_new_danger_and_do_not_click_a_different_menu(monkeypatch):
+    monkeypatch.setattr(care, "health_potion_allowed", lambda s: True)  # when is another test
     for kind, change in [
         ("heal_cast", dict(body={"swimming": 1})),
         ("heal_inventory", dict(menu="dialogue")),

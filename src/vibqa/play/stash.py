@@ -115,7 +115,7 @@ def keeps(session) -> bool:
     life_01_028 walked past her sack on the way to Kvatch and took all of it along again."""
     from vibqa.play import preparation
 
-    return preparation.active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True
+    return preparation.career(session)
 
 
 def restore(session, node=None):

@@ -36,10 +36,16 @@ def active(goal: dict[str, Any] | None) -> bool:
     return ((goal or {}).get("success") or {}).get("ready") is True
 
 
+def career(session: Any) -> bool:
+    """Whether a character's own career is played, in whichever part. What it may drink, when it saves and
+    what it does where the game refuses to wait is no matter of the part (AI-415, AI-417, AI-419)."""
+    return active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True
+
+
 def potions_allowed(session: Any) -> bool:
     """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first. In every
     part of it: at Kvatch onward_try opened her pack at 42% health, and left it seven decisions later."""
-    if not (active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True):
+    if not career(session):
         return True
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")

@@ -1,6 +1,6 @@
 # AI-417: On the way to Kvatch she took everything out of her own sack again
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24 and seen live.**
 
 ## Seen
 
@@ -21,4 +21,7 @@ The record is read, updated and saved in every part of a career: `stash.keeps`, 
 ## Checked
 
 - `tests/test_stash.py`: in a quest part the sack counts as her own.
-- `life_01` starts for Kvatch again from `life_01_027_t00023`, beside the sack. The result will be added here.
+- `life_01_029` started for Kvatch again from `life_01_027_t00023`, beside the sack. It left the basement and the guild without taking
+  anything, and stood at Kvatch after ten decisions.
+- `onward_try` had lost its record the same way: three chests of her own (one with 153 things) and 336 searched places in the save
+  `onward_try_024_t01405`, and nothing in the saves of the amulet part that followed.
