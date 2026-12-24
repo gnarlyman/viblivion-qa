@@ -956,7 +956,7 @@ class World:
             ]
         else:
             return []
-        # The person of that name before their house. life_01 asked for "Vilena Donton" and read of eight doors
+        # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
         person = {r.ref for r in self._people.get(term, ())}
         return self._rank_matches(matches, source, origin, position, limit, first=person)
