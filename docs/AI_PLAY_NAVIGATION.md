@@ -1,6 +1,6 @@
 # Navigation: what the feature will do
 
-**Status:** 2026-12-24. Step 1 is built and has passed three full Kvatch runs in a row, see
+**Status:** 2026-12-24. Step 1 is built and has passed four full Kvatch runs in a row, see
 [Where step 1 stands](#where-step-1-stands-2026-12-24). Steps 2 to 5 are proposals. Issue:
 [AI-368](issues/AI-368/README.md).
 
@@ -333,21 +333,21 @@ and 4 do not depend on it.
 
 **Full Kvatch runs in real time,** all from `shara_kv_01_t00644`, build 357. `rt7` and `rt8` are the old walking.
 
-| | `rt7` | `rt8` | `tr3` | `tr4` | `tr5` | `tr6` |
-|---|---:|---:|---:|---:|---:|---:|
-| Result | passed | passed | **stalled** | passed | passed | passed |
-| Decisions | 142 | 156 | 122 | 100 | 101 | 103 |
-| Requests to walk | 56 | 57 | 28 | 35 | 35 | 32 |
-| Moves by hand | 28 | 26 | 36 | 3 | 2 | 8 |
-| Walks cut off by our own timer | 12 | 12 | 0 | 0 | 1 | 1 |
-| Stops at a trap warning | 10 | 14 | 0 | 0 | 0 | 0 |
-| Health lost, lowest | 639, 87 | 720, 91 | 346, 125 | 749, 106 | 727, 98 | 826, 101 |
-| Falls | 0 | 0 | 0 | 0 | 0 | 0 |
+| | `rt7` | `rt8` | `tr3` | `tr4` | `tr5` | `tr6` | `tr7` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Result | passed | passed | **stalled** | passed | passed | passed | passed |
+| Decisions | 142 | 156 | 122 | 100 | 101 | 103 | 98 |
+| Requests to walk | 56 | 57 | 28 | 35 | 35 | 32 | 32 |
+| Moves by hand | 28 | 26 | 36 | 3 | 2 | 8 | 8 |
+| Walks cut off by our own timer | 12 | 12 | 0 | 0 | 1 | 1 | 0 |
+| Stops at a trap warning | 10 | 14 | 0 | 0 | 0 | 0 | 0 |
+| Health lost, lowest | 639, 87 | 720, 91 | 346, 125 | 749, 106 | 727, 98 | 826, 101 | 657, 107 |
+| Falls | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 - `tr3` gave up in front of an open gate. That is fixed (see "An open door" below), and `tr5` and `tr6` both went through the
   same gate.
 - The code moved between them: `tr3` and `tr4` ran on one version, `tr5` and `tr6` on the next, and the last fix (a wait
-  on purpose) came after. `tr7` is the run on the final code.
+  on purpose) came after. `tr7` ran on the final code.
 
 **How it works now**
 
