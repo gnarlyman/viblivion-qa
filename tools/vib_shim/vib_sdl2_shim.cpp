@@ -1485,8 +1485,57 @@ static bool g_drain = false;   // H-170 worker drain active (VIBQA_DRAIN=1; see 
 static void DrainWorkers();
 static void TurnGate();
 
+// AI play: the game's own record of what is still on its way to the screen. The render thread is done when
+// g_bRtBusy is false, and the RHI worker (iRHIWorkerThreads=1, the default) when the last frame it executed is
+// the last one handed over. Counting presents cannot tell: loading screens present more than once per job.
+static uint64_t g_rvaRtBusy = 0, g_rvaRhiRenderer = 0, g_rvaVtVkDevice = 0;
+static uint32_t g_offRenDevice = 0, g_offVkApiFrame = 0, g_offVkExecFrame = 0;
+
+static int RhiCaughtUp() {   // 1 every frame is on screen, 0 not yet, -1 cannot tell (old PDB, no device yet)
+    if (!g_rvaRtBusy || !g_rvaRhiRenderer || !g_rvaVtVkDevice || !g_offRenDevice || !g_offVkApiFrame || !g_offVkExecFrame)
+        return -1;
+    static const uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+    __try {
+        uintptr_t ren = *(uintptr_t volatile*)(base + (uintptr_t)g_rvaRhiRenderer);
+        uintptr_t dev = ren ? *(uintptr_t volatile*)(ren + g_offRenDevice) : 0;
+        if (!dev || *(uintptr_t volatile*)dev != base + (uintptr_t)g_rvaVtVkDevice)
+            return -1;
+        if (*(unsigned char volatile*)(base + (uintptr_t)g_rvaRtBusy))
+            return 0;   // read first: an idle render thread hands over no more frames
+        uint64_t executed = *(uint64_t volatile*)(dev + g_offVkExecFrame);
+        return *(uint64_t volatile*)(dev + g_offVkApiFrame) == executed + 1 ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+static bool TurnSyncDue();   // this frame's image or hold needs every earlier frame shown and the workers idle
+
 // H-280 (main thread, rt mode, at HarnessTick): wait until the render thread has presented every job handed off.
 static void RtShotSync() {
+    if (g_turn) {
+        int done = RhiCaughtUp();
+        if (done >= 0) {
+            if (done)
+                return;
+            ++g_rtSyncWaits;
+            ULONGLONG t0 = GetTickCount64();
+            for (int spin = 0; RhiCaughtUp() == 0; ++spin) {
+                if (GetTickCount64() - t0 >= kRtSyncTimeoutMs) {
+                    ++g_rtSyncTimeouts;
+                    ShimLog("rhi_sync: timeout f=%lld timeouts=%lld", (long long)g_frame, (long long)g_rtSyncTimeouts);
+                    return;
+                }
+                if (spin < 64)
+                    YieldProcessor();
+                else if (spin < 256)
+                    SwitchToThread();
+                else
+                    Sleep(1);
+            }
+            return;
+        }
+    }
     if (g_mtRtPresents >= g_rtJobs)
         return;
     ++g_rtSyncWaits;
@@ -1528,11 +1577,15 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         uintptr_t ret = (uintptr_t)_ReturnAddress();
         if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_drainFrame != f) {
             s_drainFrame = f;
-            DrainWorkers();
+            // AI play waits only where it takes a picture or holds. In between, the game's threads overlap as
+            // they do for a player, so their races can show (G-197). VIBQA_TURN_DRAIN_EVERY=1: every frame.
+            const bool due = !g_turn || TurnSyncDue();
+            if (due)
+                DrainWorkers();
             // Default settings (RenderThread on): the render thread presents the frame main handed off. Wait
             // until it has, so the turn's screenshot is written and the render thread is idle before the gate
             // samples the state and holds; image and state are then the same frame, as on the main thread.
-            if (g_turn && g_rtMode && g_rtSync)
+            if (g_turn && due && (RhiCaughtUp() >= 0 || (g_rtMode && g_rtSync)))
                 RtShotSync();
             if (g_turn)
                 TurnGate();   // AI play: may hold this frame until the next action arrives
@@ -1542,7 +1595,7 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         uintptr_t ret = (uintptr_t)_ReturnAddress();
         if (ret >= g_mtHarnessLo && ret < g_mtHarnessHi && !g_mtIdleOpen) {
             g_mtIdleOpen = true;   // H-280: a Main::OnIdle has started
-            if (g_rtMode && g_rtSync)
+            if (g_rtMode && g_rtSync && (!g_turn || RhiCaughtUp() < 0))
                 RtShotSync();
         }
     }
@@ -2426,6 +2479,12 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_cc_target_list") == 0) { g_pdb.offCcTargetList = (uint32_t)val; return true; }
     if (_stricmp(key, "off_cc_can_reach") == 0) { g_pdb.offCcCanReach = (uint32_t)val; return true; }
     if (_stricmp(key, "off_cc_maneuver") == 0) { g_pdb.offCcManeuver = (uint32_t)val; return true; }
+    if (_stricmp(key, "rt_busy") == 0) { g_rvaRtBusy = val; return true; }
+    if (_stricmp(key, "rhi_renderer") == 0) { g_rvaRhiRenderer = val; return true; }
+    if (_stricmp(key, "vt_vk_device") == 0) { g_rvaVtVkDevice = val; return true; }
+    if (_stricmp(key, "off_ren_device") == 0) { g_offRenDevice = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_vk_api_frame") == 0) { g_offVkApiFrame = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_vk_exec_frame") == 0) { g_offVkExecFrame = (uint32_t)val; return true; }
     if (_stricmp(key, "off_ref_3d") == 0) { g_pdb.offRef3d = (uint32_t)val; return true; }
     if (_stricmp(key, "off_av_bound") == 0) { g_pdb.offAvBound = (uint32_t)val; return true; }
     if (_stricmp(key, "vt_mid_high_proc") == 0) { g_pdb.rvaVtMidHighProc = val; return true; }
@@ -5954,6 +6013,12 @@ static void TurnEnd(const char* reason) {
             (long long)(g_turnSeq - 1), (long long)g_frame, reason, g_turnFramesRun, unfired, released);
 }
 
+static bool g_turnDrainEvery = false;
+
+static bool TurnSyncDue() {
+    return g_turnDrainEvery || g_turnState == TS_CAPTURE || g_turnState == TS_HOLD;
+}
+
 static void TurnGate() {
     if (!g_turn || g_turnState == TS_EXIT || !g_worldAnchored)
         return;
@@ -5962,9 +6027,9 @@ static void TurnGate() {
         return;
     }
     // In rt mode (the game's render thread, default settings) off-main presents are expected and paired by
-    // RtShotSync before this gate; anything else off main (no main-loop clock, RHI workers) is refused.
-    if (g_turnPresentOffMain && !(g_rtMode && g_rtSync)) {
-        TurnSetError("rhi_worker_present", "vkQueuePresentKHR ran off the main thread (iRHIWorkerThreads != 0)");
+    // RtShotSync, from the game's own counters where the PDB has them. Without either, off main is refused.
+    if (g_turnPresentOffMain && RhiCaughtUp() < 0 && !(g_rtMode && g_rtSync)) {
+        TurnSetError("rhi_worker_present", "vkQueuePresentKHR ran off the main thread and cannot be paired");
         TurnExit("gate_error");
         return;
     }
@@ -6041,6 +6106,9 @@ static void TurnGate() {
         _snprintf_s(name, sizeof(name), _TRUNCATE, "frame_%06lld.bmp", (long long)g_turnSeq);
         TurnPath(vkcap::g_turnShotPath, sizeof(vkcap::g_turnShotPath), name);
         vkcap::g_turnShotOk = -1;
+        // Earlier frames may still be queued, and the next present takes the picture: let them go first.
+        if (RhiCaughtUp() >= 0 || (g_rtMode && g_rtSync))
+            RtShotSync();
         vkcap::g_turnShotArmed = true;
         g_turnState = TS_CAPTURE;
         return;
@@ -6066,6 +6134,7 @@ static void InitTurnGate() {
     g_turn = true;
     vkcap::g_turnHooks = true;
     char buf[64] = {};
+    g_turnDrainEvery = GetEnvironmentVariableA("VIBQA_TURN_DRAIN_EVERY", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnNewGame = GetEnvironmentVariableA("VIBQA_TURN_NEW_GAME", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnVision = g_turnNewGame ||
         (GetEnvironmentVariableA("VIBQA_TURN_VISION", buf, sizeof(buf)) == 1 && buf[0] == '1');

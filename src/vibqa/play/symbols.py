@@ -219,11 +219,18 @@ SLEEP_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     # AI-370: the centre and radius of what is drawn. A fallen body lies away from its reference's position.
     ("off_ref_3d", "TESObjectREFR", "m_spData3D"),
     ("off_av_bound", "NiAVObject", "m_kWorldBound"),
+    # The RHI worker has shown every frame when the last one it executed is the last one handed over.
+    ("off_ren_device", "NiDX9Renderer", "m_pkD3DDevice9"),
+    ("off_vk_api_frame", "rhi::vk::VulkanDevice", "m_uiApiFrame"),
+    ("off_vk_exec_frame", "rhi::vk::VulkanDevice", "m_aExecutedApiFrame"),
 )
 SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
     "vt_mid_high_proc": ("MiddleHighProcess::`vftable'",),
     "vt_high_proc": ("HighProcess::`vftable'",),
     "vt_combat_ctrl": ("CombatController::`vftable'",),
+    "rt_busy": ("g_bRtBusy", "`anonymous namespace'::g_bRtBusy"),
+    "rhi_renderer": ("BSShaderManager::pRenderer",),
+    "vt_vk_device": ("rhi::vk::VulkanDevice::`vftable'",),
 }
 
 
