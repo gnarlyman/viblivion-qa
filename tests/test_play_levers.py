@@ -72,6 +72,23 @@ def test_she_pulls_the_lever_on_her_side_and_walks_on():
     assert levers.is_open(hall, hall.levers.cells[1][0]) is True and hall.go()["outcome"] == "arrived"
 
 
+def test_a_drawbridge_is_lowered_before_she_steps_on_it():
+    # shara_after_044 and 045 fell off the edge before the one in Fangs of the Serpent. Its handle stood beside
+    # their way. The first fall had put the bridge out of all later plans.
+    hall = _Hall(NEAR)
+    bridge = hall.levers.cells[1][0]._replace(name="Drawbridge", hole=True)
+    hall.levers = levers.Levers({1: (bridge,)}, {NEAR.ref: (bridge,)})
+    hall.fall_spots = {"0x00000001": [[740.0, 0.0, 0.0], [0.0, 0.0, 0.0]], "0x00000002": [[740.0, 0.0, 0.0]]}
+    out = hall.go()
+    assert out["outcome"] == "arrived" and hall.walks == [NEAR.ref, None]
+    assert hall.cur["world_frame"] >= 600 + levers.LOWER * P.SHIM_FPS / 1000  # it takes its time
+    assert hall.fall_spots == {"0x00000001": [[0.0, 0.0, 0.0]], "0x00000002": [[740.0, 0.0, 0.0]]}
+    hall = _Hall()  # nothing is known that would lower it: she has to see for herself
+    hall.levers = levers.Levers({1: (bridge._replace(switches=()),)}, {})
+    hall.go()
+    assert hall.walks == [None]
+
+
 def test_a_lever_behind_the_gate_is_named_and_the_next_walk_does_not_try_again():
     # Fort Blueblood: the lever hung 200 units behind the bars.
     hall = _Hall(FAR)

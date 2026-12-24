@@ -25,6 +25,7 @@ SPOT = 260.0  # from a point of the path grid to something beside it
 FLOOR = 170.0  # and in height: a lever hangs on the wall
 HOURS = 72.0  # a place is as it was after three days
 SWING = 2500  # ms for a gate to open
+LOWER = 10000  # ms for a drawbridge: its handle takes two seconds to work, and she must not step on it early
 CHAIN = 6
 OVER = "opened"
 SHUT = "shut_gate"
@@ -42,6 +43,7 @@ class Gate(NamedTuple):
     cell: int
     points: tuple[tuple[float, float, float], ...]  # of the path grid, closed while it is shut
     switches: tuple[Switch, ...]
+    hole: bool = False  # it has to be lowered, and until then there is a drop where it will lie
 
 
 class Levers(NamedTuple):
@@ -121,7 +123,8 @@ def _load(master: Path, size: int, mtime_ns: int) -> Levers:
     for ref in sorted(gates):
         cell, points = closed[ref]
         name = things[placed[ref][0]][0] or "Hidden door"
-        gate = Gate(P.fmt_id(ref), name, cell, points, tuple(switches.get(ref, ())))
+        gate = Gate(P.fmt_id(ref), name, cell, points, tuple(switches.get(ref, ())),
+                    bool(re.search(r"\blowered\b", script(ref))))
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -142,6 +145,14 @@ def _note(session: Any, ref: str, is_open: bool) -> None:
     from vibqa.play import loot
 
     _known(session)[ref] = {"open": is_open, "at": loot._hours(session)}
+
+
+def _opened(session: Any, gate: Gate, now: bool = True) -> None:
+    _note(session, gate.ref, now)
+    falls = getattr(session, "fall_spots", None)
+    if now and gate.hole and isinstance(falls, dict):  # there is a floor now where she fell
+        for cell in [c for c in falls if P.parse_hex_id(c) == gate.cell]:
+            falls[cell] = [p for p in falls[cell] if min(math.dist(p, q) for q in gate.points) > NEAR]
 
 
 def is_open(session: Any, gate: Gate) -> bool | None:
@@ -166,7 +177,7 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
     if not isinstance(levers, Levers) or f"key_down 0x{P.KEY_DIK['activate']:02X}" not in text:
         return
     for gate in levers.works.get(skills._target_ref(before) or "", ()):
-        _note(session, gate.ref, not is_open(session, gate))
+        _opened(session, gate, not is_open(session, gate))
 
 
 # --- The way through ---
@@ -254,8 +265,11 @@ def met(session: Any, out: dict[str, Any], goal: Any) -> Gate | None:
 
 
 def known_shut(session: Any, goal: Any) -> Gate | None:
+    """The gate on the way that has to be opened first. A drawbridge is up until somebody lowers it, and no
+    wall tells her so: Shara fell off the edge before one twice, past the handle that lowers it (AI-426)."""
     gate = across(session, goal)
-    return gate if gate and is_open(session, gate) is False else None
+    state = is_open(session, gate) if gate else True
+    return gate if state is False or state is None and gate.hole and gate.switches else None
 
 
 def pull(session: Any, gate: Gate) -> dict[str, Any]:
@@ -274,10 +288,11 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
         if skills._target_ref(session.cur) != switch.ref or session.cur.get("crime_warning"):
             continue
         _note(session, gate.ref, False)
-        for action in ({"type": "activate"}, {"type": "wait", "ms": SWING}):
+        rest = {"type": "wait", "ms": SWING}
+        for action in ({"type": "activate"}, *[rest] * (LOWER // SWING if gate.hole else 1)):
             obs = session.step(P.compile_action(action, session.seq), "lever")
             steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
-        _note(session, gate.ref, True)
+        _opened(session, gate)
         session.failed_walk = None
         return {"outcome": OVER, "steps": steps, "frames": frames, "used": f"{switch.name} {switch.ref}"}
     return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref, "hint": _shut(gate)}
