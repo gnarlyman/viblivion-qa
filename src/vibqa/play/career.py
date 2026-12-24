@@ -3,7 +3,8 @@
 Every part is a goal of its own, played by an ordinary session (`vibqa play start`) from the last save. The
 career only decides what comes next:
 
-- the next part when one is done, and the same part again when a session ran out of time
+- the next part when one is done: the first one that the save does not show as done. The same part again when
+  a session ran out of time
 - an earlier save after a death or a stall, each save once, then the one before it
 - a part of the story that keeps killing her is set aside. She prepares further and comes back to it
 - after the last part a life of her own: quests she picks herself, and 18 health more each time
@@ -23,8 +24,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import checkpoints, circles
+from vibqa.play import checkpoints, circles, quest_log
 from vibqa.play import protocol as P
+from vibqa.play.judge import load_goal
 
 PREPARE = "prepare_kvatch"
 PARTS = ("new_game", "deliver_amulet", PREPARE, "kvatch_sigil", "find_heir", "weynon_priory")
@@ -74,12 +76,42 @@ def _saves(result: dict[str, Any]) -> list[dict[str, Any]]:
     return [n for n in reversed(result.get("nodes") or ()) if n.get("node_id") and not n.get("error")]
 
 
+def done(entries: dict[int, set[int]], texts: dict[int, set[int]]) -> set[str]:
+    """The parts of the story that a save proves: its journal has reached the last stage of each quest that a
+    part ends with. Only stages with a text (`texts`) leave an entry.
+
+    Shara closed the gate of Kvatch without having delivered the Amulet. She went on to find Martin, who had
+    nothing to say to her."""
+    out = set()
+    for part in PARTS[1:]:
+        needed: dict[int, int] = {}
+        for gate in load_goal(part)["success"].get("gates") or ():
+            for quest, stages in (gate.get("quests") or {}).items():
+                form = int(quest, 16)
+                told_of = [n for n in stages if n in texts.get(form, ())]
+                needed[form] = max([needed.get(form, 0), *told_of])
+        if needed and all(max(entries.get(form, ()), default=-1) >= n for form, n in needed.items()):
+            out.add(part)
+    return out
+
+
+def upcoming(passed: str, proven: set[str] | None) -> str:
+    """The first part of the story not done yet. Without a save to read, the one after `passed`."""
+    if proven is None:
+        proven = set(PARTS[:PARTS.index(passed)] if passed in PARTS else PARTS)
+    have = {PARTS[0], passed, *proven}
+    if "kvatch_sigil" in have:
+        have.add(PREPARE)
+    return next((part for part in PARTS if part not in have), LIFE)
+
+
 def _enter(state: dict[str, Any], part: str) -> None:
     state.update(part=part, began=state["node"], tries={})
 
 
 def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] | None = None,
-           lineage: Callable[[str], list[str]] = lambda nid: [nid]) -> str:
+           lineage: Callable[[str], list[str]] = lambda nid: [nid],
+           proven: Callable[[str], set[str] | None] = lambda nid: None) -> str:
     """Change the state by how a session ended. Returns what was decided: next, on, retry, aside, again or
     halt."""
     reason, new = result.get("stop_reason"), _saves(result)
@@ -89,8 +121,7 @@ def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] |
         part = state["part"]
         after = state["resume"] if part == PREPARE and state["resume"] else ""
         if not after:
-            at = PARTS.index(part) + 1 if part != LIFE else len(PARTS)
-            after = PARTS[at] if at < len(PARTS) else LIFE
+            after = upcoming(part, proven(state["node"]))
         if after == LIFE:
             state["bar"] += 1
         state["resume"] = ""
@@ -260,12 +291,24 @@ def run(cfg: Any, args: Any) -> int:
     if args.show:
         print(json.dumps(state, indent=1))
         return 0
+    esm = cfg.game_dir / "Data" / "Oblivion.esm"
+
+    def proven(nid: str) -> set[str] | None:
+        saved = quest_log.snapshot(root / "_nodes" / nid / "save.ess") if nid and esm.is_file() else None
+        if saved is None:
+            return None
+        reached: dict[int, set[int]] = {}
+        for form, stage, _ in saved.entries:
+            reached.setdefault(form, set()).add(stage)
+        return done(reached, {form: {stage for stage, text in quest.entries if text and stage is not None}
+                              for form, quest in quest_log.catalog(esm).items()})
+
     if state is None:
         if args.build_id is None:
             raise SystemExit("A new career needs --build-id")
         state = fresh(args.name, args.character, args.build_id)
         if args.from_node:
-            state.update(node=args.from_node, part=args.part or PREPARE)
+            state.update(node=args.from_node, part=args.part or upcoming(PARTS[0], proven(args.from_node)))
             state["began"] = args.from_node
     else:
         if args.build_id is not None:
@@ -281,7 +324,6 @@ def run(cfg: Any, args: Any) -> int:
     program = [sys.executable, "-m", "vibqa"]
     if cfg.config_file:
         program += ["--config", str(cfg.config_file)]
-    esm = cfg.game_dir / "Data" / "Oblivion.esm"
     names = load_index(esm, root / "_cache") if esm.is_file() else None
 
     def name_of(ref: Any, base: Any) -> str | None:
@@ -291,8 +333,8 @@ def run(cfg: Any, args: Any) -> int:
     player.update({k: v for k, v in (("--driver", args.driver), ("--model", args.model),
                                      ("--reasoning-effort", args.reasoning_effort)) if v})
     extra = [text for pair in player.items() for text in pair]
-    done = 0
-    while args.sessions is None or done < args.sessions:
+    played = 0
+    while args.sessions is None or played < args.sessions:
         sid = f"{state['name']}_{len(state['sessions']) + 1:03d}"
         context = home / "context" / f"{sid}.json"
         context.parent.mkdir(parents=True, exist_ok=True)
@@ -312,14 +354,14 @@ def run(cfg: Any, args: Any) -> int:
         loss = None
         if result.get("stop_reason") in LOST:
             loss = describe(state, result, last_state(root / sid), name_of)
-        what = settle(state, result, loss, lambda nid: checkpoints.lineage(root, nid))
+        what = settle(state, result, loss, lambda nid: checkpoints.lineage(root, nid), proven)
         state["sessions"][-1].update(
             ended=result.get("stop_reason"), decisions=result.get("model_turns"), wall_s=result.get("wall_s"),
             what=what, headline=(result.get("outcome") or {}).get("headline"))
         save(home, state)
         print(json.dumps({"career": state["name"], **state["sessions"][-1], "next": state["part"],
                           "node": state["node"]}), flush=True)
-        done += 1
+        played += 1
         if what == "halt":
             return 0
     return 0

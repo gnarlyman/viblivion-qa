@@ -36,6 +36,32 @@ def test_a_part_done_leads_to_the_next_from_its_last_save():
     assert (s["part"], s["node"], s["began"]) == (career.PREPARE, "a_t9", "a_t9")
 
 
+TEXTS = {0x1E724: {10, 20, 30, 40, 50}, 0x1E725: {10, 20, 30, 40, 45, 50, 60}, 0x1E726: {10, 20, 25, 30, 50},
+         0x224D8: {8, 10, 20, 30, 40, 50, 60, 70, 80, 90, 200}}  # the stages with a journal text
+
+
+def test_the_save_says_which_parts_of_the_story_are_done():
+    assert career.done({}, TEXTS) == set()
+    assert career.done({0x1E724: {10, 20, 40, 50}, 0x1E725: {10}}, TEXTS) == {"deliver_amulet"}
+    shara = {0x1E724: {10, 20, 30, 40}, 0x224D8: {50, 60, 70, 80, 90}}  # shara_after_001
+    assert career.done(shara, TEXTS) == {"kvatch_sigil"}
+    whole = {0x1E724: {50}, 0x1E725: {10, 50}, 0x1E726: {10, 30, 50}, 0x224D8: {50}}
+    assert career.done(whole, TEXTS) == {*career.PARTS[1:]} - {career.PREPARE}
+
+
+def test_the_next_part_is_the_first_one_the_save_does_not_prove():
+    s = life("kvatch_sigil")
+    assert career.settle(s, ended("complete", "a_t9", verdict="passed"),
+                         proven=lambda nid: {"kvatch_sigil"}) == "next"
+    assert s["part"] == "deliver_amulet"
+    assert career.settle(s, ended("complete", "a_t12", verdict="passed"),
+                         proven=lambda nid: {"deliver_amulet", "kvatch_sigil"}) == "next"
+    assert s["part"] == "find_heir"  # she does not prepare for a gate that is closed
+    assert career.upcoming(career.PREPARE, {"deliver_amulet"}) == "kvatch_sigil"
+    assert career.upcoming("new_game", set()) == "deliver_amulet"
+    assert career.upcoming(career.LIFE, {*career.PARTS}) == career.LIFE
+
+
 def test_after_the_story_she_lives_on_and_aims_higher_each_time():
     s = life(career.PARTS[-1])
     for bar in (1, 2):
