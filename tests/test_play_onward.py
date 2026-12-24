@@ -111,6 +111,25 @@ def test_the_person_comes_before_what_bears_the_name():
     assert onward._found([there], to, SHOP) == 0 and onward._found([there], to, HALL) is None
 
 
+def test_the_one_that_is_here_is_meant_and_a_longer_name_will_do():
+    # onward_try_007: "Altar of the Nine" in the chapel of Chorrol, and "Great Chapel of Stendarr" outside it.
+    out = {"type": "DOOR", "ref": DOOR, "name": "Door to Chorrol"}
+    here = {"name": "Altar of the Nine", "type": "ACTI", "ref": "00010491", "can_approach": True}
+    far = {**here, "ref": None, "cell": "4", "getting_there": out}
+    asked = {"query": "Altar of the Nine"}
+    assert onward._found([far, here, {**far, "cell": "5"}], asked) == 1
+    assert onward._found([here, {**here, "ref": "00010492"}, far], asked) is None  # two of them here
+    other = {**far, "cell": "5", "getting_there": {**out, "ref": "00000D02"}}
+    assert onward._found([far, other], asked) is None
+    doors = [{"name": "Door to Chapel of Stendarr", "type": "DOOR", "ref": ref, "can_approach": True}
+             for ref in ("00000D03", "00000D04")]
+    room = {"name": "Chapel of Stendarr", "type": "CELL", "cell": "6", "can_approach": True,
+            "getting_there": doors[0]}
+    assert onward._found([*doors, room], {"query": "Great Chapel of Stendarr"}) == 2
+    assert onward._found([*doors, room], {"query": "Door to Chapel of Stendarr"}) is None  # which of the two?
+    assert onward._found([{**here, "name": "Chapel"}], {"query": "Great Chapel of Stendarr"}) is None
+
+
 def test_a_notice_on_the_way_does_not_end_the_way():
     s = player([smith(via=GATE)])
     onward.asked(s, {"type": "travel", "option": 0}, s.cur)

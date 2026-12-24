@@ -15,6 +15,7 @@ left out. It is asked as soon as anything is not as expected.
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 from vibqa.play import protocol as P
@@ -177,7 +178,9 @@ def _look(plan: dict[str, Any]) -> dict[str, Any]:
 
 def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> int | None:
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
-    of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one."""
+    of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one. The
+    only one here is meant, not those elsewhere: onward_try_007 asked for the altar of the chapel it stood in,
+    and there are seven more in other towns. And its Great Chapel of Stendarr is the Chapel of Stendarr."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
@@ -185,11 +188,20 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
         fits = [i for i, hit in enumerate(hits)
                 if want in f"{hit.get('name')} {hit.get('leads_to')}".casefold()]
         # "Jauffre" is the person, not Jauffre's Chest.
-        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits
+        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
+            i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]
         first = {(hits[i].get("getting_there") or hits[i]).get("ref") for i in fits}
         if len(first) == 1 and None not in first:
             fits = sorted(fits, key=lambda i: hits[i].get("type") == "DOOR")[:1]
+        elif len(near := [i for i in fits if hits[i].get("ref") and not hits[i].get("cell")]) == 1 and (
+                hits[near[0]].get("type") != "DOOR"):
+            fits = near
     return fits[0] if len(fits) == 1 and hits[fits[0]].get("can_approach") else None
+
+
+def _names_it(asked: str, name: str) -> bool:
+    """Whether she said this name and more. One word is too little for that."""
+    return " " in name and bool(re.search(rf"\b{re.escape(name)}(?!\w)", asked))
 
 
 def _same(hit: dict[str, Any], to: dict[str, Any], here: Any) -> bool:
