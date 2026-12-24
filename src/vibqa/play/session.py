@@ -1378,6 +1378,7 @@ class PlaySession:
                 heard=heard,
                 clean=self.new_game,
                 preferred_refs=attackers.preferred_refs(self, obs),
+                quest_things=self.quest_items if self.new_game else None,
             )
         return P.model_observation(
             obs,

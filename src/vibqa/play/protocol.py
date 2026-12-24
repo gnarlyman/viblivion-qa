@@ -651,6 +651,7 @@ NEARBY_RADIUS = 2000.0
 # on. 4000 is the shim's own `nearby` radius (kNearbyRadius), so nothing farther can be listed anyway.
 NEARBY_HOSTILE_RADIUS = 4000.0
 NEARBY_MAX = 12
+QUEST_MOST = 3  # quest items listed beyond those
 # Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
 VIEW_FOV_DEG = 75.0
 LOCK_PROMPTS = frozenset({
@@ -759,9 +760,20 @@ def rest_state(row: dict[str, Any]) -> dict[str, bool]:
     return {}
 
 
-def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | None = None) -> list[dict]:
+def _other_floor(row: dict[str, Any], z: float) -> bool:
+    """Whether a thing lies on a floor above or below, to judge by how steep the line to it is."""
+    dz = row["pos"][2] - z
+    return (dz < -60.0 or dz > 160.0) and abs(dz) > row["dist"] / 2
+
+
+def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | None = None,
+              quest_things: set[str] | None = None) -> list[dict]:
     """Model-facing `nearby`: doors and actors within NEARBY_RADIUS always, then the nearest named objects,
-    NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None."""
+    NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None.
+
+    With `quest_things` (what the game marks as quest items) those come on top of the twelve, and what lies
+    on her own floor goes before the rest. Six people, four doors, and a mug and a dagger in the bar below
+    filled shara_after_051's list in the room of the journal she had come for (AI-449)."""
     ppos = obs.get("pos")
     yaw = yaw_deg_of(obs)
     if not ppos or yaw is None:
@@ -787,7 +799,13 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
         # displayed order, range checks and total count stay unchanged.
         picked.sort(key=lambda r: r["ref"] not in preferred_refs)
     picked = picked[:NEARBY_MAX]
-    picked += rest[: max(0, NEARBY_MAX - len(picked))]
+    room = max(0, NEARBY_MAX - len(picked))
+    if quest_things is not None:
+        z = float(ppos[2])
+        sought = [r for r in rest if r["base"] in quest_things and not _other_floor(r, z)][:QUEST_MOST]
+        rest = sorted((r for r in rest if r not in sought), key=lambda r: _other_floor(r, z))
+        picked += sought
+    picked += rest[:room]
     picked.sort(key=lambda r: r["dist"])
     out = []
     for r in picked:
@@ -839,6 +857,7 @@ def model_observation(
     senses: int = 1,
     name_of: Any = None,
     preferred_refs: set[str] | None = None,
+    quest_things: set[str] | None = None,
 ) -> dict[str, Any]:
     """vibqa.play.obs.v1 (senses 1) or v2 (adds `nearby`) from a shim observation. Never carries pointers,
     goal identities or extra state. `name_of(ref, base)` names nearby objects (v2)."""
@@ -867,7 +886,7 @@ def model_observation(
             tgt = obs.get("target") or {}
             out["target"]["name"] = name_of(out["target"]["ref"], fmt_id(parse_hex_id(tgt.get("base"))))
         resolve = name_of or (lambda r, b: names.get(r or "") or names.get(b or ""))
-        out["nearby"] = nearby_of(obs, resolve, preferred_refs=preferred_refs)
+        out["nearby"] = nearby_of(obs, resolve, preferred_refs=preferred_refs, quest_things=quest_things)
     if obs.get("hp") is not None:
         out["hp"] = round(float(obs["hp"]), 1)
     out["last"] = last

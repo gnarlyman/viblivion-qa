@@ -1605,13 +1605,14 @@ def model_observation_v3(
     heard: list[str] | None = None,
     clean: bool = False,
     preferred_refs: set[str] | None = None,
+    quest_things: set[str] | None = None,
 ) -> dict[str, Any]:
     if clean:
         # Filter before v2 ranks and caps the list, so omitted actors don't crowd out usable targets.
         obs = {**obs, "nearby": _clean_nearby(obs) if int(obs.get("mode", 0)) == 1 else []}
     base = P.model_observation(
         obs, turn=turn, world0=world0, names=names, last=None, senses=2, name_of=name_of,
-        preferred_refs=preferred_refs,
+        preferred_refs=preferred_refs, quest_things=quest_things,
     )
     out: dict[str, Any] = {"v": 3, **{k: base[k] for k in ("turn", "stop_reason", "t_ms", "mode")}}
     # Character creation already has a cell but can still report a placeholder swimming state.
