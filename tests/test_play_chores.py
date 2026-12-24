@@ -702,3 +702,59 @@ def test_a_foe_that_cost_too_much_is_not_practiced_on_again(monkeypatch):
     assert chores.practice_fight(s, "00000A01")
     s._dear_foes = {chores.spar_foe(s.cur)["base"]}
     assert not chores.practice_fight(s, "00000A01")
+
+
+DOOR = "00000D01"
+
+
+def _barred(door=None, foe=None, **obs):
+    door = {"ref": f"0x{DOOR}", "ft": 24, "open_state": 3, "pos": [0.0, 300.0, 200.0],
+            "mid": [0.0, 100.0, 60.0], "rad": 190.0, **(door or {})}
+    foe = {"ref": "0x00000A01", "ft": 36, "hostile": 1, "los": 0, "pos": [20.0, 220.0, 0.0], **(foe or {})}
+    cur = {"mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [door, foe], "crime_warning": False,
+           "target": {"ref": f"0x{DOOR}", "form_type": 24}, **obs}
+    return SimpleNamespace(cur=cur, seq=0, names_index=SimpleNamespace(load_doors={"00000D02"}))
+
+
+@pytest.mark.parametrize("door,goal,barred", [
+    ({}, [20, 220, 0], True), ({}, [-90, 400, 0], True),
+    ({"open_state": 1}, [20, 220, 0], False), ({"open_state": 2}, [20, 220, 0], False),
+    ({"ref": "0x00000D02"}, [20, 220, 0], False),  # leads to another place
+    ({}, [20, 60, 0], False),  # it is on our side
+    ({}, [0, -220, 0], False), ({}, [400, 0, 0], False),  # the door is behind us, or beside the line
+    ({"mid": [0.0, 100.0, 500.0]}, [20, 220, 0], False),  # a floor above
+    ({"mid": None}, [20, 220, 0], False)])
+def test_a_shut_door_across_the_way_is_known_from_where_it_is_drawn(door, goal, barred):
+    s = _barred(door)
+    assert skills.shut_door_between(s, s.cur, goal) == (DOOR if barred else None)
+
+
+@pytest.mark.parametrize("change,outcome,pressed", [
+    ({}, "killed", 1), ({"crime_warning": True}, "closed_door", 0),
+    ({"target": {"ref": f"0x{DOOR}", "form_type": 24, "locked": 1}}, "closed_door", 0)])
+def test_a_fight_goes_on_through_a_door_she_may_open(monkeypatch, change, outcome, pressed):
+    s, kinds = _barred(**change), []
+    monkeypatch.setattr(skills, "locked_target", lambda obs: DOOR if obs["target"].get("locked") else None)
+
+    def step(turn, kind):
+        kinds.append(kind)
+        s.cur["nearby"][0]["open_state"] = 1
+        return {"frames_run": 40}
+
+    def strike():
+        shut = s.cur["nearby"][0]["open_state"] == 3
+        return {"outcome": "door_shut" if shut else "killed", "blocked_by": DOOR, "steps": 5, "frames": 50,
+                "swings": 0}
+
+    s.step = step
+    out = chores.around(s, strike, "00000A01")
+    assert out["outcome"] == outcome and kinds == ["duel_open_door"] * pressed
+    assert out["steps"] == 5 + 6 * pressed
+
+
+def test_a_door_that_stays_shut_is_tried_once():
+    s = _barred()
+    s.step = lambda turn, kind: {"frames_run": 40}
+    barred = {"outcome": "door_shut", "blocked_by": DOOR, "steps": 1, "frames": 1, "swings": 0}
+    out = chores.around(s, lambda: dict(barred))
+    assert out["outcome"] == "closed_door" and out["steps"] == 3

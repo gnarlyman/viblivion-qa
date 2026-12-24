@@ -665,6 +665,8 @@ def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
 # checked the shaft. VIBQA_DUEL_SHAFT_GUARD=1 on.
 SHAFT_GUARD = os.environ.get("VIBQA_DUEL_SHAFT_GUARD") == "1"
 BLOCKED_FRAMES, BLOCKED_NEAR = 360, 160.0  # six seconds of standing face to face out of sight
+DOOR_NEAR = 200.0  # from the middle of the door: near enough to open it
+DOOR_FRAMES = 30  # a shut door between us for this long, and no sight past it: open it (chores.around)
 SHAFT_PROBE = 160.0  # a power attack's lunge plus a tick of running
 
 
@@ -1150,6 +1152,14 @@ def _xy(a: list[float], b: list[float]) -> float:
     return math.hypot(float(a[0]) - float(b[0]), float(a[1]) - float(b[1]))
 
 
+def _shut_door(session: Any, obs: dict[str, Any], foe: dict[str, Any]) -> str | None:
+    from vibqa.play import skills
+
+    if foe.get("los") == 1 or not foe.get("pos"):  # an idle foe has no sight reading at all
+        return None
+    return skills.shut_door_between(session, obs, foe["pos"], reach=DOOR_NEAR)
+
+
 def _separate_level(grid: Any, start: list[float], goal: list[float]) -> bool:
     """Reject an uphill shortcut only when the pathgrid places us on disconnected levels."""
     from vibqa.play import floorroute, skills
@@ -1419,6 +1429,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     mend_name: str | None = None
     blocked_scene: tuple | None = None
     blocked_from = 0
+    door_since: tuple[str, int] | None = None  # the shut door between us, and since which frame
     zap: dict[str, Any] | None = None  # the strongest learned touch damage spell (Cold Touch: 15)
     zap_cost = 15.0
     zap_t = -10**9
@@ -1672,6 +1683,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
         if gone := e.get("away"):  # it lost its way to us, or turned on someone else (reach.py)
             return done("unreachable", hint=out_of_play.HINTS[gone])
+        # Behind a shut door no blow lands either way (shara_kv_set2 t2345: 24 s of swinging at one).
+        shut = _shut_door(session, obs, e)
+        if shut is None:
+            door_since = None
+        elif door_since is None or door_since[0] != shut:
+            door_since = shut, frames
+        elif frames - door_since[1] >= DOOR_FRAMES:
+            return done("door_shut", blocked_by=shut)
         scene = e.get("hp"), obs.get("hp")
         apart = math.dist(ppos, e["pos"]) if e.get("pos") else math.inf
         if e.get("los") != 0 or apart > BLOCKED_NEAR or scene != blocked_scene:

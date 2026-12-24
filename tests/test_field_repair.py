@@ -134,7 +134,7 @@ def test_stops_at_bound_even_when_each_click_uses_a_hammer(monkeypatch):
 
 def test_full_threshold_and_ambiguous_rows_are_never_clicked(monkeypatch):
     menu = _repair(20, _option(8, "Steel Longsword", 60), _option(7, "Steel Longsword", 67),
-                   _option(5, "Steel Shield", 60))
+                   _option(5, "Steel Shield", field_repair.WORN_DOWN))
     session = Session(monkeypatch, [("repair_inventory", _HAMMER, None), (3, menu, "clicked"), *_CLOSE])
     result = field_repair.maintain(session)
     assert result["outcome"] == "no_eligible_gear"
@@ -232,3 +232,22 @@ def test_only_an_armorer_perk_resumes_personal_batch_repairs(monkeypatch, case):
     if case == "rank":
         assert result["repairs"] == [dict(label="Steel Shield", before=7, after=None, hammers_spent=1,
                                           left_list=True)]
+
+
+def test_the_check_after_a_fight_mends_every_piece_below_ninety(monkeypatch):
+    """shara_kv_full3 t5563: sword 80, armor 64 to 77. The screen opened and shut, nothing was mended."""
+    from vibqa.play import chores
+
+    def menu(*rows):
+        return _repair(8, *rows)
+
+    sword, shield = _option(5, "Steel Longsword", 80), _option(6, "Steel Shield", 77)
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(sword, shield), "clicked"),
+        (5, menu(shield), "clicked"), (6, menu(), "clicked"), *_CLOSE,
+    ])
+    result = chores.mend_worn(session)
+    assert result["outcome"] == "complete"
+    mended = [(r["label"], r["before"]) for r in result["repairs"]]
+    assert mended == [("Steel Longsword", 80), ("Steel Shield", 77)]
+    assert not session.transitions

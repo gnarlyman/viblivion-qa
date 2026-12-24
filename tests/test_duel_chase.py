@@ -2473,3 +2473,18 @@ def test_a_failed_drink_is_not_repeated_in_the_same_fight(monkeypatch):
     s.step = advance
     duel.duel(s, REF)
     assert tries == [1]
+
+
+@pytest.mark.parametrize("sight", [0, None])
+def test_a_fight_ends_at_a_shut_door_instead_of_swinging_at_it(sight):
+    """shara_kv_set2 t2345: the foe stood 115 units off behind a door, and she swung at the door for 24 s."""
+    s = _session(None, pos=[0.0, 200.0, 0.0], can_reach=1, los=sight)
+    door = dict(ref="0x00000D01", ft=24, open_state=3, pos=[0.0, 300.0, 200.0],
+                mid=[0.0, 80.0, 60.0], rad=190.0)
+    s.names_index = SimpleNamespace(load_doors=set())
+    s.cur.update(pos=[0.0, 0.0, 0.0])
+    s.cur["nearby"].append(door)
+    s.step = lambda turn, kind: s.cur
+    result = duel.duel(s, REF)
+    assert result["outcome"] == "door_shut" and result["blocked_by"] == "00000D01"
+    assert result["frames"] <= duel.DOOR_FRAMES + 20

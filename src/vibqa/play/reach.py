@@ -30,6 +30,11 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         return
     since = session.__dict__.setdefault("_no_way_since", {})
     now, pos = obs.get("world_frame"), obs.get("pos")
+    doors = {row["ref"]: row.get("open_state") for row in obs.get("nearby") or () if row.get("ft") == 24}
+    shut = session.__dict__.setdefault("_shut_doors", set())
+    if any(doors.get(ref) in (1, 2) for ref in shut):  # opened, whoever did it: there may be a way now
+        since.clear()
+    session.__dict__["_shut_doors"] = {ref for ref, state in doors.items() if state == 3}
     seen = set()
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))

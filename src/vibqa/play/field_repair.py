@@ -9,7 +9,8 @@ from vibqa.play import belongings, duel_notice, protocol, skills, v3
 
 _NAVIGATION_LIMIT = 8
 _REPAIR_LIMIT = 6
-_THRESHOLD = {"WEAP": 75, "ARMO": 60}
+WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them
+_THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
 
 
 def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
