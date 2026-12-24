@@ -1,6 +1,6 @@
 # Native OBSE Extensions & Clean-Room Mod Compatibility Plan
 
-> **Companion Audit & Core Fix Tracker:** [`docs/reports/obse_audit_and_fixes_2026-12-24.md`](reports/obse_audit_and_fixes_2026-12-24.md) (covering core xOBSE v22.15 fixes in `gnarlyman/viblivion` PRs `#46`, `#48`, `#49`, `#65`, `#66`, and `#68`–`#71`, plus clean-room Native Extensions Waves 1–3 in `#72`, `#73`, and `feat/obse-wave3-menuque`).
+> **Companion Audit & Core Fix Tracker:** [`docs/reports/obse_audit_and_fixes_2026-12-24.md`](reports/obse_audit_and_fixes_2026-12-24.md) (covering core xOBSE v22.15 fixes in `gnarlyman/viblivion` PRs `#46`, `#48`, `#49`, `#65`, `#66`, and `#68`–`#71`, plus clean-room Native Extensions Waves 1–3 in `#72`, `#73`, and `#74`).
 > **Integration Merge Conflicts & Upstream Sequence:** [`docs/reports/integration_merge_conflicts_and_upstream_plan.md`](reports/integration_merge_conflicts_and_upstream_plan.md) (`gnarlyman/viblivion:integration/obse-native-mods` at `83c5166c`, Build `#366`).
 > **Clean-Room Factual Specifications:** [`docs/specs/obse_blockhead_spec.md`](specs/obse_blockhead_spec.md) (Wave 2 Blockhead v11.1) and [`docs/specs/obse_menuque_spec.md`](specs/obse_menuque_spec.md) (Wave 3 MenuQue v16b).
 
