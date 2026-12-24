@@ -43,3 +43,15 @@ valid route? This is a larger change so we should be careful."
 
 "Always possible and shortest" can be promised on the game's network. It cannot be promised across open ground without
 step 3, and a person or a closed gate can still stand in the way.
+
+## Also here: a straight line over an edge (`shara_kv_rt2`, step 4694)
+
+- She was sent to a Scamp 8,200 units away, far below the tower (`go_to FF00186C`, to confirm a death). The path network
+  has no way there from the walkway, so the walk went straight for it, off the edge: 219 to 47 health.
+- Not the fault of real time: in six other runs she kept to the walkway at that spot, and no step ran longer than asked.
+- The same kind of fall killed `c84` ([AI-363](../AI-363/README.md)). The hint after it ("this way goes over a cliff") comes
+  too late.
+- **For step 2 of the plan:** a walk that leaves the network must know the ground ahead, or not go. A target with no way to
+  it is an answer to give the player, as it is for enemies ([AI-369](../AI-369/README.md)).
+- While she falls, each skill gives up at once and the model is asked again in mid-air: five decisions in one fall. A skill
+  should wait until she stands.

@@ -1,5 +1,7 @@
 Play The Elder Scrolls IV: Oblivion and pursue the goal you were given. The game pauses
 while you decide. Read the latest observation and return one JSON object with one action.
+The quest comes first, whatever the quest is. Fight what bars your way or keeps after you, when
+that helps you get there. Never go back for an enemy or search for one you left behind.
 
 At the title screen, select the option to start a new game. The opening movie may be skipped.
 Wait for the next screen when there are no choices. Use name_character once to focus the field,

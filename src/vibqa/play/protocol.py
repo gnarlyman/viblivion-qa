@@ -333,6 +333,8 @@ class TurnFile:
     stop_on_target: bool
     lines: list[str] = field(default_factory=list)
     keep_buttons: int = 0  # AI-352: script-button mask (1 left, 2 right) still held at the end stays held
+    hold: bool = True  # stop the game at the end. False (real time): it runs on until the next turn
+    shot: bool = True  # take a picture at the end. A hold always has one
 
     def text(self) -> str:
         body = [
@@ -342,7 +344,18 @@ class TurnFile:
         ]
         if self.keep_buttons:
             body.append(f"keep_buttons {self.keep_buttons}")
-        return "\n".join([*body, *self.lines, "end"]) + "\n"
+        lines = self.lines
+        if not self.hold:
+            body.append("hold 0")
+            if not self.shot:
+                body.append("shot 0")
+            # A walk goes on over the few frames until the next turn: the key let go on the last frame stays
+            # down, and goes up when the next turn does not press it again.
+            ends = {f"{self.frames - 1} key_up 0x{KEY_DIK[k]:02X}": KEY_DIK[k] for k in (*MOVE_DIRS, "run")}
+            if carry := [ends[line] for line in lines if line in ends]:
+                body.append("carry " + " ".join(f"0x{dik:02X}" for dik in carry))
+                lines = [line for line in lines if line not in ends]
+        return "\n".join([*body, *lines, "end"]) + "\n"
 
 
 def ms_to_frames(ms: float) -> int:

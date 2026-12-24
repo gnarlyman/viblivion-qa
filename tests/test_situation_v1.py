@@ -761,7 +761,7 @@ def test_situation_controller_executes_reflex_without_llm_call(tmp_path: Path) -
     # Turn 0: Tactician LLM called, arms commitment and sets bounded attack slice
     r0, d0 = ctrl.decide(mobs1, 0, "", nearby_refs={"0x000000AA"})
     assert len(calls) == 1
-    assert calls[0]["unresolved_attackers"]["foes"][0]["ref"] == "000000AA"
+    assert "unresolved_attackers" not in calls[0]
     assert d0["source"] == "model"
     assert sess._attack_max_frames == ATTACK_SLICE_NORMAL_FRAMES
 

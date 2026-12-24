@@ -461,7 +461,6 @@ def generate_options(
         # Mapped pathgrid escape route when wounded outdoors (never travel deeper into indoor dungeons!)
         need_escape = (
             state.interior is False
-            and "attacker_search" not in model_obs  # AI-362: this route leads toward a threat
             and (
                 state.player.hp_ratio < 0.65
                 or exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now")

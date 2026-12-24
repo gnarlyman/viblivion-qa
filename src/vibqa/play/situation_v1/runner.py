@@ -14,7 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import attackers, engagement, journal, preparation
+from vibqa.play import engagement, journal, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -200,9 +200,6 @@ class SituationController:
         build_id = (self.session.build or {}).get("id")
         prev = self.prev_state
         compiled_obs, state = self.prepare_observation(self.session.cur, mobs, build_id=build_id)
-        if "unresolved_attackers" not in compiled_obs:
-            if pending := attackers.reminder(self.session, self.session.cur):
-                compiled_obs["unresolved_attackers"] = pending
 
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
         last_result = (mobs.get("last") or {}).get("result") or {}
@@ -306,9 +303,7 @@ class SituationController:
 
         # Arm a fresh falsifiable Commitment if the Tactician chose a multi-step action
         matched = next((o for o in self.last_options if o.action == action), None)
-        # AI-362 recomputes the return leg every observation. A travel index may now refer to a new door.
-        replanning = "attacker_search" in mobs and action.get("type") in ("travel", "go_to")
-        new_comm = None if replanning else arm_commitment(
+        new_comm = arm_commitment(
             state, action, matched_option=matched, note=str(reply.get("note") or "")
         )
         state.active_commitment = new_comm

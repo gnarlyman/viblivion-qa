@@ -142,6 +142,11 @@ def add_play_parser(sub: Any) -> None:
         help="Explicitly allow the restricted tcl console action (needed only for off-path recovery).",
     )
     st.add_argument(
+        "--real-time", action="store_true",
+        help="The game runs at 60 frames a second while a skill is at the controls, and stops only while the "
+             "model chooses. Without it the game also stands still between the steps of a skill",
+    )
+    st.add_argument(
         "--lab",
         action="store_true",
         help="Fight lab (AI-276): also allow console 'player.placeatme <id> <n>' and "
@@ -506,6 +511,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         driver_images=driver_images,
         allow_console=args.allow_console or bool(getattr(args, "lab", False)),
         lab=bool(getattr(args, "lab", False)),
+        real_time=bool(getattr(args, "real_time", False)),
         decision_mode=getattr(args, "decision_mode", "classic") or "classic",
     )
     if (

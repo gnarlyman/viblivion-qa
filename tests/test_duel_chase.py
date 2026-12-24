@@ -1059,9 +1059,9 @@ def test_no_heal_begun_into_a_spell_wound_up_at_us(monkeypatch):
     assert _rest_case(monkeypatch, foe_d=700.0)[0] != "duel_mend"
 
 
-def test_a_foe_that_has_cast_at_us_is_not_handed_back_by_the_leash(monkeypatch):
+def test_the_leash_hands_back_a_foe_far_out_of_sight_also_when_it_attacked_before(monkeypatch):
     # sig_c18 seq 2082-2192: Scamp 2059 cast at us from 845 above (MP 50 -> 40, aimed 3 degrees off);
-    # the chase up its long route reached 4463 away and the leash let it go. Any attacker must die.
+    # the chase up its long route reached 4463 away. It used to go on for any attacker. The quest comes first.
     from vibqa.play import engagement
 
     def run(ours, observed=None):
@@ -1082,9 +1082,8 @@ def test_a_foe_that_has_cast_at_us_is_not_handed_back_by_the_leash(monkeypatch):
 
     ref = duel.P.fmt_id(duel.P.parse_hex_id(REF))
     assert run({}).get("leash")
-    assert not run({ref: "cast"}).get("leash")
-    assert not run({}, {ref: {"reason": "aimed_cast", "dead": False}}).get("leash")  # seen outside a duel
-    assert run({}, {ref: {"reason": "aimed_cast", "dead": True}}).get("leash")
+    assert run({ref: "cast"}).get("leash")
+    assert run({}, {ref: {"reason": "aimed_cast", "dead": False}}).get("leash")
 
 
 def test_an_aimed_release_marks_the_caster_as_an_attacker(monkeypatch):
@@ -2488,3 +2487,22 @@ def test_a_fight_ends_at_a_shut_door_instead_of_swinging_at_it(sight):
     result = duel.duel(s, REF)
     assert result["outcome"] == "door_shut" and result["blocked_by"] == "00000D01"
     assert result["frames"] <= duel.DOOR_FRAMES + 20
+
+
+@pytest.mark.parametrize("buttons,pressed", [(4, 1), (None, 1), (0, 4)])
+def test_a_shield_that_is_not_really_up_is_raised_again(buttons, pressed):
+    """shara_kv_rt1: the button had been let go, and she stood on guard without a shield."""
+    s = _session(None, pos=[0.0, 170.0, 0.0], los=1, act=duel.ACT_ATTACK, yaw=3.14159)
+    s.cur["pos"] = [0.0, 0.0, 0.0]
+    sent = []
+
+    def step(turn, kind):
+        sent.append("0 mouse_button 1 down" in turn.lines)
+        s.cur = dict(s.cur, world_frame=len(sent) * 4, **({} if buttons is None else {"buttons": buttons}))
+        if len(sent) == 4:
+            s.cur["nearby"][0].update(dead=1, hp=0)
+        return s.cur
+
+    s.step = step
+    duel.duel(s, REF)
+    assert sum(sent) == pressed

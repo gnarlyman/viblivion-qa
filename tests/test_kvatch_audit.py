@@ -76,9 +76,14 @@ def test_score_observation_order_and_preserve_assisted_origin(tmp_path):
     assert report["origin_assisted"] and report["result"]["verdict"] == "unverified"
 
 
-@pytest.mark.parametrize(
-    "fault", ["missing", "late", "no_stone", "death", "second_attempt", "console", "gap"],
-)
+@pytest.mark.parametrize("fault", ["missing", "late"])
+def test_an_enemy_left_alive_is_listed_and_does_not_fail_the_run(tmp_path, fault):
+    write_run(tmp_path, fault)
+    report = evaluate(tmp_path)
+    assert report["passed_from_save"] and report["unconfirmed_before_stone"]
+
+
+@pytest.mark.parametrize("fault", ["no_stone", "death", "second_attempt", "console", "gap"])
 def test_goal_met_alone_does_not_prove_a_clean_run(tmp_path, fault):
     write_run(tmp_path, fault)
     assert not evaluate(tmp_path)["passed_from_save"]
