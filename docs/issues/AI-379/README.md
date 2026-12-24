@@ -44,12 +44,14 @@ Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by ha
 | `008` | Getting ready | The game crashed, 35 decisions | [G-198](../G-198/README.md), a fault of the game. The career took the last save and went on by itself |
 | `009` | Getting ready | Stopped to load fixes, 109 decisions, 35 min | Fort Blueblood, Telepe, Onyx Caverns. Level 2 with the full +5 in Endurance, Willpower and Intelligence. [AI-382](../AI-382/README.md) comes from here |
 | `010` | Getting ready | Stopped to load fixes, 34 decisions | Practised healing until she could learn Heal Major Wounds, then bought it and Protect in Cheydinhal, from Chorrol with one request |
-| `011` | Getting ready | Playing | Crumbling Mine: four bandits, two drawn out one by one through a doorway. Brewed to Alchemy 20, trained Block on rats, mended her own gear, and turned round at the next cave to have a disease cured first |
+| `011` | Getting ready | Stopped to load fixes, 139 decisions, 42 min | Crumbling Mine: four bandits, two drawn out one by one through a doorway. Brewed to Alchemy 20, trained Block on rats, mended her own gear, and had two diseases cured, the second a day after the first because an altar blesses once a day. 14 kills, no death |
+| `012` | Getting ready | Playing | Broken Promises Cave, with the new code |
 
 A second game, `onward_try`, tries the same code on another save of the same start: Protect learned, one Fighters Guild
 contract done and paid, level 2 with the full +5 in Endurance, Willpower and Intelligence. No death in 210 decisions. Then
 she drowned in the well of the Mages Guild in Cheydinhal ([AI-381](../AI-381/README.md)). The career took an earlier save and
-went on by itself, and she left the well alone.
+went on by itself, and she left the well alone. In 245 decisions since then she earned the recommendation of the Mages Guild in
+Chorrol, bought a steel shield, sold her brews and spare armor in the Imperial City, and did not die.
 
 A third game, `shara_after`, plays the parts behind the gate from the save in which Shara had closed it:
 
@@ -64,7 +66,9 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | `007` | Weynon Priory | Stopped to load fixes, 0 decisions | |
 | `008` | Weynon Priory | Done, 12 decisions | Heard Martin's speech to the Blades and talked to him. The priory is finished, and the career went on to a life of her own |
 | `009` | Own life | Stopped to load fixes, 57 decisions | Brewed 29 potions, joined the Blades, asked about the Amulet, took the map to the Imperial City and found Baurus. Then she could not get up from her stool: [AI-384](../AI-384/README.md) |
-| `010` | Own life | Playing | The Path of Dawn, with the new code |
+| `010` | Own life | Stalled, 11 decisions | Looked for a free stool by eye. `sit` does that now |
+| `011` | Own life | Stopped to load fixes, 13 decisions | |
+| `012` | Own life | Playing | Sat down beside Baurus, killed the agent who followed him, and brought the first book to Tar-Meena at the Arcane University. She gave her the second. Phintias sent her on to Gwinas, she waited an hour for him, let him buy his book, and talked him into giving her the third. The Path of Dawn, further than any run before |
 
 ## Inefficiencies seen
 
@@ -103,4 +107,7 @@ A third game, `shara_after`, plays the parts behind the gate from the save in wh
 | She claimed "done" five times, because each answer said `completed`. "Aim lower" was sent as a look up in half of all cases | [AI-384](../AI-384/README.md) |
 | Cloud Ruler Temple: the map marker lies below the gate, and she counted as "there" with Martin still on the road | A place is more than its map marker, and the welcome is waited for |
 | A sack for storage on the floor below, then behind a beam, 12 decisions. A stool, 9 decisions. A wall beside a door, twice | [AI-384](../AI-384/README.md) |
-| `loot` with a name left the quest book on the body, because it leaves quest items alone | Open |
+| `loot` with a name left the quest book on the body, because it leaves quest items alone | It takes what a quest is after, and the papers on a body |
+| The saved journal was behind after every conversation about a quest: map, tab, quest, close, 4 decisions | `consult journal` opens the page in the game itself when the save is behind |
+| Cured, sick again within the hour, and half across the country for a blessing the altar gives once a day | The time of the next blessing is kept, and the cure is not offered before then |
+| The summary of a session listed a map marker and a warhammer among the diseases caught | Only what the game calls contracted, and vampirism |
