@@ -479,3 +479,39 @@ def test_a_disease_is_cured_before_the_last_packing(monkeypatch):
     rows = {r["id"]: r for r in tracker.build(s, {})}
     assert "cure" not in rows and rows["weight"]["state"] == "open"
     assert preparation.only_weight(readiness.report(s, {}))
+
+
+def test_a_newcomer_joins_both_guilds_first(monkeypatch):
+    s = _session(monkeypatch)
+    assert "guilds" not in _state(s)  # the save did not say: no guess
+    s.saved_stats["faction_ranks"] = {}
+    first = tracker.build(s, {"game_hour": 12.0})[0]
+    assert first["id"] == "guilds" and first["have"] == 0
+    assert "Vilena Donton" in first["how"] and "Teekeeus" in first["how"] and "wait_hour" not in first["how"]
+    assert "wait_hour with until 9" in tracker.build(s, {"game_hour": 23.0})[0]["how"]
+    s.saved_stats["faction_ranks"] = {"00022296": 0}
+    one = next(r for r in tracker.build(s, {}) if r["id"] == "guilds")
+    assert one["have"] == 1 and "Teekeeus" not in one["how"]
+    s.saved_stats["faction_ranks"]["0002228F"] = 0
+    assert _state(s)["guilds"] == "done"
+    assert tracker.serve(s, {"type": "ask"}, "guilds") == "guilds"
+
+
+@pytest.mark.parametrize("steel, crowded", [(0, False), (5, True)])
+def test_a_crowded_lair_waits_for_armor(monkeypatch, steel, crowded):
+    from vibqa.play import foes, outings
+
+    s = _session(monkeypatch)
+    s.world, s.lairs = SimpleNamespace(_edges={}), {1: {"Bandit": 9}, 2: {"Bandit": 3}}
+    s.cur = {"cell_id": "0x5", "pos": [0, 0, 0], "interior": False}
+    monkeypatch.setattr(outings, "_wilderness_landings", lambda *a: [([0, 0, 0], None)])
+    monkeypatch.setattr(readiness, "gear", lambda session, obs: {str(n): {"ok": n < steel} for n in range(7)})
+    seen = {}
+
+    def nearest(world, rooms, pos, *, skip, limit):
+        seen["skip"] = skip
+        return []
+
+    monkeypatch.setattr(foes, "nearest", nearest)
+    tracker.lair(s)
+    assert (1 not in seen["skip"]) is crowded and 2 not in seen["skip"]

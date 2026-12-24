@@ -22,7 +22,7 @@ BUY = 5  # hammers bought at a time
 HAMMER_PRICE, KEEP_GOLD = 18, 20
 SMITH_VISIT = 60  # gold that makes going to the smith worth it
 NONE = "none"
-IDS = ("level_up", "practice_weapon", "finish_level",
+IDS = ("level_up", "guilds", "practice_weapon", "finish_level",
        "endurance", "strength", "willpower", "attributes", "hammers", "armor",
        "condition", "quests", "alchemy",
        "potions", "restoration", "heal_spell", "shield_spell", "blade", "heavy_armor", "storage", "sell",
@@ -34,7 +34,7 @@ SERVES = {
     "repair": ("endurance", "condition", "armor"), "buy": ("armor", "hammers"),
     "gather": ("alchemy", "potions"), "sell": ("sell", "weight"),
     "stash": ("storage", "weight", "practice_weapon"),
-    "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests",),
+    "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests", "guilds"),
     "spar": ("endurance",),
     "attack": ("strength", "finish_level", "endurance", "armor", "hammers", "blade", "heavy_armor",
                "quests"),
@@ -62,16 +62,40 @@ def lair(session: Any) -> dict[str, Any] | None:
         been[str(cell)] = now
         return {"place": "here", "foes": dict(rooms[cell]), "here": True}
     recent = {int(room) for room, hour in been.items() if now - hour < loot.REFILL_HOURS}
+    if not _armored(session, obs):
+        recent |= {room for room, kinds in rooms.items() if sum(kinds.values()) >= CROWD}
     starts = [at for at, _ in outings._wilderness_landings(world, cell, pos, set())]
     found = [row for at in starts for row in foes.nearest(world, rooms, list(at), skip=recent, limit=1)]
     return min(found, key=lambda r: r["distance"], default=None)
 
 
+def _armored(session: Any, obs: dict[str, Any]) -> bool:
+    """Heavy steel in most slots. Before that, no lair with many people in one room."""
+    worn = readiness.gear(session, obs)
+    return worn is None or sum(1 for piece in worn.values() if piece["ok"]) >= ARMORED
+
+
+CROWD, ARMORED = 8, 5
 FEW_HAMMERS = 3
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
 SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. fast_travel '
               '"Cheydinhal", survey "Mages Guild", then "Trayvond". Ask for Spells in the talk. ')
 GUILD_IDS = ("0002228F", "00022296")  # Fighters, Mages
+# Who takes new members in Chorrol, where the two halls stand side by side.
+RECRUITERS = {"0002228F": ("Fighters Guild", "Vilena Donton"), "00022296": ("Mages Guild", "Teekeeus")}
+
+
+def _guilds(ranks: dict[str, int], hour: Any) -> str:
+    """How to join what she is not in yet. nat_01 fought for days in fur with free steel two towns away."""
+    who = [RECRUITERS[g] for g in RECRUITERS if ranks.get(g, -1) < 0]
+    early = isinstance(hour, (int, float)) and not SHOP_HOURS[0] <= hour < SHOP_HOURS[1]
+    return ("Members may take the guild's steel armor, repair hammers and alchemy tools, sleep in its beds "
+            "and learn its spells. Both halls are in Chorrol: outdoors, fast_travel \"Chorrol\""
+            + (f", use wait_hour with until {SHOP_HOURS[0] + 1}, as they are asleep now" if early else "")
+            + ". " + " ".join(f"Survey \"{name}\" in the {guild}, talk to them, choose Join and accept."
+                       for guild, name in who))
+
+
 WANT_ARM = "Fetch it"
 MORE_BLOWS = "dozens of fights a level"
 WEAK_ARM = 0.7  # a stored weapon this much weaker than the one carried is worth fetching for practice
@@ -271,6 +295,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             "Use a near bed or bedroll without a crime warning and with no enemy about, in a cleared cave "
             "too. "
             + hall + "Choose " + ", ".join(f"{n} +{level['bonuses'][n]}" for n in raising) + ".")
+    joined = saved.get("faction_ranks")
+    if joined is not None:
+        have = sum(1 for g in RECRUITERS if joined.get(g, -1) >= 0)
+        add("guilds", "Join the Fighters Guild and the Mages Guild", have, len(RECRUITERS),
+            _guilds(joined, obs.get("game_hour")), done=have == len(RECRUITERS))
     spell = None
     if building:
         left = level["majors_left"]
@@ -469,6 +498,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     book = memory(session)
     if shop and not shieldless:
         rows.sort(key=lambda r: {"level_up": 0, "finish_level": 0, "armor": 1}.get(r["id"], 2))
+    # Whatever else is urgent, the free steel, hammers, beds and spells behind it are worth more.
+    rows.sort(key=lambda r: {"level_up": 0, "finish_level": 1, "guilds": 2}.get(r["id"], 3))
     if shop and book.get("shield_shop") != shop:
         # The goal had been parked for searching bodies. Another smith is a new errand (nat_01_zzr).
         book["shield_shop"] = shop
