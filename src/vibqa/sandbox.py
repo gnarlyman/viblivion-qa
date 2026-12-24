@@ -630,6 +630,49 @@ def _is_reparse_point(path: Path) -> bool:
         return False
 
 
+def _match_link_date(link: Path, target: Path) -> None:
+    """Give a file symlink its target's modification date, without touching the target (H-512).
+
+    Retail's 32-bit CRT reads the date of the link itself, viblivion the date of the target. A new
+    link is dated "now", so every linked .bsa looked newer than the mod files that replace entries
+    in it, and Retail's "loose file must be newer than the archive" rule rejected all of them.
+    """
+    mtime_ns = target.stat().st_mtime_ns
+    if os.name != "nt":
+        os.utime(link, ns=(mtime_ns, mtime_ns), follow_symlinks=False)
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    k32.SetFileTime.argtypes = (wintypes.HANDLE, wintypes.LPVOID, wintypes.LPVOID, wintypes.LPVOID)
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    file_write_attributes, share_all, open_existing = 0x0100, 0x7, 3
+    open_reparse_point = 0x00200000  # open the link, not what it points to
+    handle = k32.CreateFileW(
+        str(link), file_write_attributes, share_all, None, open_existing, open_reparse_point, None
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        ticks = mtime_ns // 100 + 116_444_736_000_000_000  # 1601 epoch, 100 ns units
+        date = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
+        if not k32.SetFileTime(handle, None, None, ctypes.byref(date)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k32.CloseHandle(handle)
+
+
 def _link_file(src: Path, dst: Path) -> None:
     if dst.exists() or dst.is_symlink():
         dst.unlink()
@@ -645,9 +688,11 @@ def _link_file(src: Path, dst: Path) -> None:
         return
     try:
         os.symlink(src, dst)
-        return
     except OSError:
         pass
+    else:
+        _match_link_date(dst, src)
+        return
     try:
         os.link(src, dst)
         return
