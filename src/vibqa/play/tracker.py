@@ -431,10 +431,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         later="Cure yourself first. After this Kvatch begins." if last and sick else
         None if last or sum(w for w, _ in spare) >= market.WORTH_STORING else
         "Nothing spare to store: the load is worn gear and tools. Each point of Strength carries five more.")
-    add("health", "Health", needs["health"]["have"], readiness.HEALTH, "It grows with Endurance each level.",
+    tall = readiness.health_needed(session)
+    add("health", "Health", needs["health"]["have"], tall, "It grows with Endurance each level.",
         done=needs["health"]["met"], later="It comes with the levels" + (
-            f": {readiness.HEALTH} at level {tall['level']}." if (tall := next(
-                (r for r in seen.get("levels") or () if r["health"] >= readiness.HEALTH), None)) else "."))
+            f": {tall} at level {then['level']}." if (then := next(
+                (r for r in seen.get("levels") or () if r["health"] >= tall), None)) else "."))
     now = level.get("open") or level
     # One trip for both: a mace gain now, and the sword gains after it.
     fetch = "".join(text for skill in dict.fromkeys((now.get("weapon") or "Blade", "Blade"))

@@ -1,0 +1,42 @@
+# AI-379: a character that looks after itself from the new game on
+
+**Status: OPEN, first character playing (`life_01`, since 2026-12-24).**
+
+The user: "start a new game and monitor the agent as it progresses. See if it can effectively beat the Kvatch main quest, with
+minimal influence. [...] It should seek work on its own, train itself, obtain survival things like equipment, potions, and repair
+hammers, on its own. It should maintain its things using gold and skill. It should progress quest lines, and main quests as
+appropriate. If it dies, thats ok, it should load and try to solve the issue or do something else and come back later."
+
+Shara (`nat_01`) got through Kvatch, but I started each of her 77 sessions by hand, chose the save and changed the goal.
+
+## The career (`play/career.py`)
+
+`vibqa play career <name> --build-id <n>` plays one character part after part:
+
+`new_game` → `deliver_amulet` → `prepare_kvatch` → `kvatch_sigil` → `find_heir` → `weynon_priory`
+
+| How a session ended | What comes next |
+|---|---|
+| The part is done | The next part, from its last save |
+| Out of decisions or time | The same part goes on |
+| Death, stall | An earlier save. Each save is tried once, then the one before it. After two losses in one place, not a save inside that place |
+| Three losses in one place, or six in one part of the story | The part is set aside. She goes back to preparing from before it, aims 18 health higher, and then tries again |
+| The harness or the model broke | The same save again. Three in a row without a new save end the career |
+| Stopped by hand | The career ends. The same command goes on where it was |
+
+- After a loss she is told where it was and who was near (`lost_before`): at the start, and whenever she is back in that place,
+  until she is two levels further.
+- The state is `ai_sessions/_careers/<name>/career.json`. Each launch plays on a copy of the code, so edits do not reach a
+  running game. A new launch takes the current code.
+- The character is a file (`play/characters/knight.json`): who she is, and a few words for each part.
+- The combat settings the Kvatch runs passed with are in `knowledge/duel/`. Before, they lived in untracked folders only.
+
+## `life_01`, session by session
+
+| Session | Part | End | What happened |
+|---|---|---|---|
+
+## Inefficiencies seen
+
+| Seen | Issue |
+|---|---|

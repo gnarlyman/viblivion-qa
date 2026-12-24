@@ -40,6 +40,7 @@ from vibqa.play import (
     bonuses,
     breadcrumbs,
     care,
+    career,
     checkpoints,
     chores,
     combat_magic,
@@ -242,6 +243,7 @@ class PlayOptions:
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
     driver_images: bool = True
     recovery: dict[str, Any] | None = None
+    career: dict[str, Any] | None = None  # what earlier sessions of this character lost, and how high to aim
     walkthrough: str | None = None  # reviewed plan path, off, or the goal default
     breadcrumbs: dict[str, Any] | None = None  # immutable batch, copied into the manifest
     sample_interactions: bool = False
@@ -1166,6 +1168,10 @@ class PlaySession:
                 visible["healing_shortage"].update(gap)
             if self.opt.recovery and (turn < 3 or self.progress.alert):
                 visible["previous_attempt"] = self.opt.recovery
+            if losses := (self.opt.career or {}).get("losses"):
+                level = (self.saved_stats or {}).get("level")
+                if memory := career.told(losses, obs.get("cell_id"), turn, level):
+                    visible["lost_before"] = memory
         place = self.world.place(obs.get("cell_id")) if self.world and self._entered_world else ""
         if self.world and self._entered_world:
             if place:
@@ -2556,7 +2562,7 @@ class PlaySession:
                     "damage spells while magicka lasts, and keep the sword for when it runs out.",
         }
 
-    FIGHT_MEMORY = "fight_memory.json"
+    FIGHT_MEMORY = os.environ.get("VIBQA_FIGHT_MEMORY", "fight_memory.json")  # one file for each character
     FIGHT_MEMORY_LEVELS = 3  # a verdict stops applying this many levels after it was made
 
     def _fight_memory_file(self) -> tuple[Path, str] | None:

@@ -16,6 +16,7 @@ from vibqa.play import protocol as P
 
 SKILLS = {"Restoration": 49, "Blade": 46, "Heavy Armor": 50}
 HEALTH = 176
+HEALTH_STEP = 18  # about a level's worth
 POTIONS = 20
 POTION_HEALTH = 600
 HAMMERS = 10
@@ -30,6 +31,12 @@ HAMMER = 0x0C
 # How much of the score each part is worth. What kept the gate runs alive weighs most.
 WEIGHTS = {"health": 15, "skills": 15, "gear": 20, "condition": 5, "potions": 20, "hammers": 5,
            "weight": 5, "heal_spell": 10, "shield_spell": 5}
+
+
+def health_needed(session: Any) -> int:
+    """The health to reach. More after a part of the story was set aside for killing her (career.settle)."""
+    career = getattr(getattr(session, "opt", None), "career", None) or {}
+    return HEALTH + HEALTH_STEP * (career.get("bar") or 0)
 
 
 def _items(obs: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -132,7 +139,7 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     source = obs.get("possessions") or {}
     items = _items(obs)
     ranks = (getattr(session, "saved_stats", None) or {}).get("skills") or {}
-    out: dict[str, dict[str, Any]] = {"health": _row(source.get("max_hp"), HEALTH)}
+    out: dict[str, dict[str, Any]] = {"health": _row(source.get("max_hp"), health_needed(session))}
 
     have = {name: ranks.get(name) for name in SKILLS}
     short = {n: f"{have[n] if have[n] is not None else '?'}/{t}" for n, t in SKILLS.items()
