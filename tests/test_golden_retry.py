@@ -102,7 +102,9 @@ def test_fingerprint_records_new_weather_pin_optout(tmp_path) -> None:
     scripts.mkdir()
     for n in ("s_spawn_guard_fp", "s_menus_tour", "s_walk"):
         (scripts / f"{n}.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
-    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+    cfg = SimpleNamespace(
+        scenarios_dir=tmp_path, standins_dir=tmp_path, artifacts_root=tmp_path, retail_frame_ms=16
+    )
     assert capture_inputs_fingerprint(cfg, "s_spawn_guard_fp").get("weather_pin_optout") is True
     assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_menus_tour")
     assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_walk")
@@ -120,7 +122,9 @@ def test_schedule_change_makes_golden_stale(tmp_path) -> None:
     (scripts / "s_walk.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
     idx = {"scenarios": [{"name": "s_walk", "exit_frame": 1000, "shot_frames": [900]}]}
     (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
-    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+    cfg = SimpleNamespace(
+        scenarios_dir=tmp_path, standins_dir=tmp_path, artifacts_root=tmp_path, retail_frame_ms=16
+    )
     fp = ro.capture_inputs_fingerprint(cfg, "s_walk")
     assert fp.get("schedule")
     run = {"scenario_name": "s_walk", "summary": {"capture_inputs": fp}}
@@ -145,7 +149,9 @@ def test_mod_overlay_goldens_from_before_the_link_date_fix_are_stale(tmp_path) -
         (scripts / f"{n}.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
     idx = {"scenarios": [{"name": "s_walk"}, {"name": "s_modded", "mod_overlays": ["mods/x/Data"]}]}
     (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
-    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+    cfg = SimpleNamespace(
+        scenarios_dir=tmp_path, standins_dir=tmp_path, artifacts_root=tmp_path, retail_frame_ms=16
+    )
 
     assert "overlay_link_dates" not in ro.capture_inputs_fingerprint(cfg, "s_walk")
     fp = ro.capture_inputs_fingerprint(cfg, "s_modded")

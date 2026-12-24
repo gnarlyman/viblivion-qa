@@ -277,6 +277,13 @@ def resolve_scenario_mod_config(
     return plugins, overlays
 
 
+def resolve_scenario_mods(scenarios_dir: Path, name: str) -> list[str]:
+    """Read a scenario's `mods` (names from scenarios/mods.json) from scenarios/index.json."""
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    raw = entry.get("mods") if isinstance(entry, dict) else None
+    return [str(x).strip() for x in raw if str(x).strip()] if isinstance(raw, list) else []
+
+
 def resolve_scenario_obse_plugins(
     scenarios_dir: Path,
     name: str,

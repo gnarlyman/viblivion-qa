@@ -14,8 +14,6 @@ import struct
 import subprocess
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -28,10 +26,10 @@ from vibqa.live import frames, settings
 from vibqa.live import state as live_state
 from vibqa.play import store
 from vibqa.web.ai_start import _require_action
+from vibqa.web.folder_check import folder_call
 
 _HEAD = struct.Struct("<IB")
 _START_TIMEOUT_S = 15.0
-_FOLDER_TIMEOUT_S = 8.0  # a sleeping or missing NAS must not hang the page
 _OLD_SHIM = "This run started before live video was available. New runs have it."
 
 
@@ -116,7 +114,6 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
     root = artifacts_root
     sessions = (root / "ai_sessions").resolve()
     streamers = Streamers(root)
-    checks = ThreadPoolExecutor(2, thread_name_prefix="nas-check")
 
     def session(sid: str) -> dict:
         status = None
@@ -127,16 +124,6 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
         if not store.is_active(sessions / sid, status):
             raise HTTPException(409, "This run has ended.")
         return status
-
-    def folder_call(function, text: str) -> dict:
-        try:
-            return checks.submit(function, text).result(_FOLDER_TIMEOUT_S)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
-        except FutureTimeout:
-            return {"ok": False, "message": "This location did not answer in time."}
-        except OSError as exc:
-            return {"ok": False, "message": f"Cannot write there: {exc.strerror or exc}."}
 
     @app.get("/api/settings/video")
     def get_settings() -> dict:

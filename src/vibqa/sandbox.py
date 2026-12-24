@@ -8,8 +8,13 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
+
+# 2030-01-01 UTC, the date of every unpacked mod file. The game takes a loose file over an archived one only
+# if it is newer (H-512), so this has to be later than any game archive.
+MOD_FILE_DATE = 1_893_456_000
 
 PINNED_FILES = (
     "Oblivion_default.ini",
@@ -179,6 +184,23 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+_SHA_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def cached_sha16(path: Path) -> str:
+    """First 16 hex chars of a file's SHA-256, cached by path, size and mtime (the WebUI asks per request)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        if len(_SHA_CACHE) > 4096:
+            _SHA_CACHE.clear()
+        _SHA_CACHE[key] = file_sha256(path)[:16]
+    return _SHA_CACHE[key]
 
 
 def verify_sandbox_config(
@@ -507,11 +529,13 @@ def normalize_scenario_obse_plugins(raw: Any) -> list[str]:
     return out
 
 
-def resolve_retail_obse_plugin_file(retail_obse_dir: Path, plugin_name: str) -> Path:
-    """Locate a 32-bit OBSE plugin DLL under <retail_obse_dir>/Plugins or <retail_obse_dir>."""
+def resolve_retail_obse_plugin_file(
+    retail_obse_dir: Path, plugin_name: str, *, mod_dirs: Sequence[Path] = ()
+) -> Path:
+    """Locate a 32-bit OBSE plugin DLL in the scenario's mods, else in <retail_obse_dir>[/Plugins]."""
     norm = normalize_scenario_obse_plugins([plugin_name])[0]
     target_low = norm.lower()
-    for folder in (retail_obse_dir / "Plugins", retail_obse_dir):
+    for folder in (*mod_dirs, retail_obse_dir / "Plugins", retail_obse_dir):
         if not folder.is_dir():
             continue
         direct = folder / norm
@@ -529,6 +553,8 @@ def stage_retail_obse_overlay(
     sandbox_dir: Path,
     retail_obse_dir: Path,
     obse_plugins: list[str] | None,
+    *,
+    mod_dirs: Sequence[Path] = (),
 ) -> Path | None:
     """Stage 32-bit obse_1_2_416.dll + sandbox-local _obse_overlay/OBSE/Plugins/*.dll for Retail.
 
@@ -550,7 +576,7 @@ def stage_retail_obse_overlay(
     plugins_dst = overlay_dir / "OBSE" / "Plugins"
     plugins_dst.mkdir(parents=True, exist_ok=True)
     for plugin_name in norm:
-        src_dll = resolve_retail_obse_plugin_file(retail_obse_dir, plugin_name)
+        src_dll = resolve_retail_obse_plugin_file(retail_obse_dir, plugin_name, mod_dirs=mod_dirs)
         shutil.copy2(src_dll, plugins_dst / src_dll.name)
         sibling_ini = src_dll.with_suffix(".ini")
         if sibling_ini.is_file():
@@ -738,12 +764,29 @@ def stage_sandbox_data(
     sandbox_data: Path,
     game_data: Path,
     mod_overlays: list[Path] | None = None,
+    plugin_order: list[str] | None = None,
 ) -> None:
     """Stage sandbox Data directory: bare junction if no overlays, merged overlay tree otherwise."""
     if not mod_overlays:
         create_junction(sandbox_data, game_data)
         return
     _merge_overlay_dir(sandbox_data, [game_data, *mod_overlays])
+    _date_mod_plugins(sandbox_data, mod_overlays, plugin_order or [])
+
+
+def _date_mod_plugins(sandbox_data: Path, mod_overlays: list[Path], plugin_order: list[str]) -> None:
+    """Make the scenario's plugin list the load order: the game sorts plugins by date, oldest first (H-515).
+
+    Each one becomes a copy first. The staged file is a hard link, and its date is the mod file's own.
+    """
+    for n, name in enumerate(plugin_order, 1):
+        source = next((f for d in reversed(mod_overlays) if (f := d / name).is_file()), None)
+        if source is None:
+            continue  # one of the game's own plugins
+        dest = sandbox_data / name
+        dest.unlink()
+        shutil.copyfile(source, dest)
+        os.utime(dest, (MOD_FILE_DATE + 60 * n, MOD_FILE_DATE + 60 * n))
 
 
 def _unlink_reparse_point(path: Path) -> None:

@@ -4416,8 +4416,8 @@
       "plugins": [
         "Oblivion_Character_Overhaul.esp"
       ],
-      "mod_overlays": [
-        "mods/ocov2/Data"
+      "mods": [
+        "ocov2"
       ],
       "obse_plugins": [
         "Blockhead.dll"
@@ -4450,8 +4450,8 @@
       "plugins": [
         "Oblivion_Character_Overhaul.esp"
       ],
-      "mod_overlays": [
-        "mods/ocov2/Data"
+      "mods": [
+        "ocov2"
       ],
       "obse_plugins": [
         "Blockhead.dll"

@@ -361,6 +361,10 @@ def _write_report_cache(
         pass
 
 
+class ModMismatchError(ValueError):
+    """Raised when comparing a Retail and a viblivion run that used different mod files."""
+
+
 class WeatherSyncMismatchError(ValueError):
     """Raised when comparing or pairing runs with mismatched weather_sync settings."""
 
@@ -384,6 +388,27 @@ def validate_weather_sync_match(
         )
 
 
+def validate_mod_match(base: dict[str, Any], cand: dict[str, Any]) -> None:
+    """Refuse a Retail reference that was captured with other mod files than the viblivion run (H-514).
+
+    Two viblivion runs may differ: comparing mod versions is a valid test. Runs from before the files were
+    recorded cannot be checked.
+    """
+    if {base.get("engine_kind"), cand.get("engine_kind")} != {"retail", "viblivion"}:
+        return
+    ours, theirs = (_recorded_mods(run) for run in (base, cand))
+    if ours and theirs and ours != theirs:
+        raise ModMismatchError(
+            f"Runs #{base.get('id')} and #{cand.get('id')} used different mod files ({ours} vs {theirs}). "
+            "Capture both again with the current mods."
+        )
+
+
+def _recorded_mods(run: dict[str, Any]) -> dict[str, Any]:
+    summary = run.get("summary") or {}
+    return summary.get("mod_inputs") or (summary.get("capture_inputs") or {}).get("mod_inputs") or {}
+
+
 def get_cached_or_compare_runs(
     cfg: AppConfig,
     db: Database,
@@ -402,6 +427,7 @@ def get_cached_or_compare_runs(
     if cand is None:
         raise KeyError(f"Candidate run not found: {candidate_run_id}")
     validate_weather_sync_match(base, cand, allow_mismatch=allow_weather_sync_mismatch)
+    validate_mod_match(base, cand)
 
     key = compute_compare_cache_key(cfg, base, cand)
     cache_path = _report_cache_path(cfg, baseline_run_id, candidate_run_id)
@@ -453,6 +479,7 @@ def compare_runs(
     if cand is None:
         raise KeyError(f"Candidate run not found: {candidate_run_id}")
     validate_weather_sync_match(base, cand, allow_mismatch=allow_weather_sync_mismatch)
+    validate_mod_match(base, cand)
 
     scenario_name = cand["scenario_name"]
     cand_summary = cand.get("summary") or {}
@@ -1613,6 +1640,7 @@ def find_matching_vib_run(
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
     shim_jitter: str | None = "",
+    mods: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1631,6 +1659,8 @@ def find_matching_vib_run(
         if status in ("running", "pending"):
             continue
         summary = json.loads(row["summary_json"] or "{}")
+        if mods is not None and (summary.get("mod_inputs") or {}) != mods:
+            continue  # H-514: `mods` is mod_inputs(cfg, scenario); None does not check
         if not _vib_run_matches_config(
             summary,
             harness_mode=harness_mode,

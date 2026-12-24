@@ -47,6 +47,8 @@ from vibqa.crash_dumps import (
     is_crash_exit_code,
 )
 from vibqa.db import Database
+from vibqa.mods.inputs import mod_inputs
+from vibqa.mods.store import scenario_packages
 from vibqa.perf import LiveFps
 from vibqa.probe_effects import archive_snapshot
 from vibqa.probes import evaluate, load_probe, mapped_trigger
@@ -1934,6 +1936,9 @@ def run_viblivion_scenario(
     if not exe_src.is_file():
         raise FileNotFoundError(f"viblivion executable missing: {exe_src}")
 
+    packages = scenario_packages(cfg, scenario_name)
+    mods = mod_inputs(cfg, scenario_name)
+
     cfg.ensure_runtime_dirs()
     run_id = db.create_run(
         build_id=int(build["id"]),
@@ -2155,7 +2160,12 @@ def run_viblivion_scenario(
             engine="viblivion",
             extra_overrides=[*overrides, *scenario_testfile_ini_overrides(extra_plugins)],
         )
-        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=mod_overlays)
+        stage_sandbox_data(
+            sandbox_dir / "Data",
+            cfg.game_dir / "Data",
+            mod_overlays=[*(p.data for p in packages), *mod_overlays],
+            plugin_order=extra_plugins,
+        )
 
         strip_prefixes = (
             "VK_RHI_",
@@ -2554,6 +2564,7 @@ def run_viblivion_scenario(
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
             **({"obse_plugins": obse_plugins} if obse_plugins else {}),
+            **({"mod_inputs": mods} if mods else {}),
             **({"weather_pin_skipped": weather_pin_skipped} if weather_pin_skipped else {}),
             "force_high_va": bool(force_high_va and is_shim),
             # Requested setting (a run-config identity used for matching) and what actually ran.
