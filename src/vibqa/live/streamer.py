@@ -159,7 +159,7 @@ class Streamer:
         asked = shown = 0.0
         hearing = False
         moved = time.monotonic()
-        last, played, frames = None, 0.0, 0  # for the speed: the picture before, and what was counted
+        last, played, frames, speed = None, 0.0, 0, 1  # the picture before, and what was counted since
 
         while src.running():
             sound = self.sound if self.listening or self.recorder else None
@@ -196,8 +196,10 @@ class Streamer:
                 if last and (step := (stamp - last.qpc) / src.qpc_freq) < STEP_S:
                     played, frames = played + step, frames + frame.presents - last.presents
                     if played >= PACE_S:
-                        self.tell(speed=max(1, round(frames / played / GAME_FPS)))
-                        played, frames = 0.0, 0
+                        now_speed = max(1, round(frames / played / GAME_FPS))
+                        if now_speed == speed:  # twice: a loading screen draws fast for a moment
+                            self.tell(speed=speed)
+                        speed, played, frames = now_speed, 0.0, 0
                 last, moved = frame, time.monotonic()
                 if self.game["held"]:
                     self.tell(held=False)
