@@ -16,6 +16,7 @@ import re
 import sqlite3
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -191,10 +192,12 @@ def load_turns(d: Path) -> list[dict[str, Any]]:
 
 def active_sessions(root: Path, *, exclude: str | None = None) -> list[dict[str, Any]]:
     """Brief rows for the running sessions (for /api/active and admission)."""
+    return _active_rows([d for d in session_dirs(root) if d.name != exclude])
+
+
+def _active_rows(dirs: list[Path]) -> list[dict[str, Any]]:
     out = []
-    for d in session_dirs(root):
-        if d.name == exclude:
-            continue
+    for d in dirs:
         st = current_status(d)
         if not isinstance(st, dict) or not is_active(d, st):
             continue
@@ -210,6 +213,82 @@ def active_sessions(root: Path, *, exclude: str | None = None) -> list[dict[str,
             }
         )
     return out
+
+
+def _status_mtime(d: Path) -> int:
+    for name in STATUS_FILES:
+        try:
+            return os.stat(d / name).st_mtime_ns
+        except OSError:
+            continue
+    return 0
+
+
+class SessionIndex:
+    """The session folders for a page that asks every second. Thousands of finished sessions never change,
+    so a full look at the disk happens in the background, at most every `rescan_s`. In between only new
+    folders, the sessions that may still change and the newest finished ones are looked at."""
+
+    def __init__(self, root: Path, *, rescan_s: float = 60.0) -> None:
+        self.root = root
+        self.rescan_s = rescan_s
+        self._lock = threading.Lock()
+        self._scanning = threading.Lock()
+        self._dirs: list[Path] | None = None
+        self._active: dict[str, Path] = {}
+        self._at = 0.0
+        self._root_sig = 0
+
+    def _scan(self) -> None:
+        with self._scanning:
+            try:
+                sig = os.stat(self.root).st_mtime_ns
+            except OSError:
+                sig = 0
+            dirs = session_dirs(self.root)
+            active = {d.name: d for d in dirs if is_active(d)}
+            with self._lock:
+                self._dirs, self._active = dirs, active
+                self._at, self._root_sig = time.monotonic(), sig
+
+    def _refresh(self) -> None:
+        try:
+            changed = os.stat(self.root).st_mtime_ns != self._root_sig  # a session was added or removed
+        except OSError:
+            changed = False
+        if self._dirs is None:
+            self._scan()
+        elif changed:
+            # Look only at the new folders now: a run that just started must show at once.
+            known = {d.name for d in self._dirs}
+            try:
+                sig = os.stat(self.root).st_mtime_ns
+                with os.scandir(self.root) as it:
+                    new = [Path(e.path) for e in it if e.name not in known and SESSION_ID_RE.match(e.name)
+                           and not e.name.startswith("_")]
+            except OSError:
+                return
+            new = [d for d in new if current_status(d) is not None]
+            with self._lock:
+                self._dirs = new + self._dirs
+                self._active.update({d.name: d for d in new})
+                if new:
+                    self._root_sig = sig
+        if time.monotonic() - self._at > self.rescan_s and not self._scanning.locked():
+            self._at = time.monotonic()
+            threading.Thread(target=self._scan, name="session-index", daemon=True).start()
+
+    def dirs(self, recent: int) -> list[Path]:
+        """Every session that may be active and the `recent` newest others (with some to spare), newest
+        first, as `session_dirs` orders them."""
+        self._refresh()
+        with self._lock:
+            picked = list(self._active.values())
+            picked += [d for d in (self._dirs or []) if d.name not in self._active][: recent + 8]
+        return sorted(picked, key=_status_mtime, reverse=True)
+
+    def active(self) -> list[dict[str, Any]]:
+        return _active_rows(self.dirs(0))
 
 
 # ---- host-wide game slots ----
@@ -272,12 +351,16 @@ def sweep_reserved(db_path: Path) -> int:
     return total
 
 
-def slots_in_use(sessions_root: Path, db_path: Path, *, exclude: str | None = None) -> dict[str, Any]:
+def slots_in_use(
+    sessions_root: Path, db_path: Path, *, exclude: str | None = None,
+    plays: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Games the host carries now: the larger of the live Oblivion64 count and what is reserved (running
     sweeps' pool widths plus running play sessions). A play session counts as one game."""
     procs = viblivion_processes()
     sweeps = sweep_reserved(db_path)
-    plays = active_sessions(sessions_root, exclude=exclude)
+    if plays is None:
+        plays = active_sessions(sessions_root, exclude=exclude)
     admitted = [p["session_id"] for p in plays if p["state"] not in UNADMITTED_STATES]
     reserved = sweeps + len(admitted)
     return {

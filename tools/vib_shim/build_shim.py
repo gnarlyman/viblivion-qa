@@ -203,7 +203,8 @@ def build_shim(
     finally:
         build_cmd.unlink(missing_ok=True)
     if res.returncode != 0:
-        msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        # cl reports errors on stdout; stderr often holds only vcvars noise.
+        msg = f"{res.stdout}\n{res.stderr}".strip() or f"exit code {res.returncode}"
         raise RuntimeError(f"vib_sdl2_shim.dll build failed: {msg}")
 
     built_exports = extract_pe_exports(out_dll)

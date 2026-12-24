@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import ipaddress
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -57,28 +55,12 @@ class PlayKeySetting(BaseModel):
     api_key: str
 
 
-def _trusted_host(header: str) -> bool:
-    """DNS rebinding needs a domain name. Accept IP literals, localhost and this machine's name."""
-    host = header.strip().casefold()
-    if host.startswith("["):
-        host = host[1:].split("]", 1)[0]
-    elif host.count(":") == 1:
-        host = host.split(":", 1)[0]
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        pass
-    return host in {"localhost", socket.gethostname().casefold()}
-
-
 def _require_action(request: Request) -> None:
     # A cross-site form cannot set the custom header. The dashboard does not grant CORS access.
-    # A rebound DNS name counts as same-site, so the Host header must also be trusted.
+    # Any host name is fine: the dashboard is also used through a reverse proxy.
     if (
         request.headers.get("x-vibqa-action") != "play"
         or request.headers.get("sec-fetch-site") == "cross-site"
-        or not _trusted_host(request.headers.get("host") or "")
     ):
         raise HTTPException(403, "Use the AI Sessions controls to do this.")
 

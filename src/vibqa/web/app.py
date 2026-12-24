@@ -48,7 +48,6 @@ from vibqa.db import (
 )
 from vibqa.doctor import run_doctor
 from vibqa.perf import find_regressions, perf_rows
-from vibqa.play import store as play_store
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
@@ -60,6 +59,7 @@ from vibqa.sandbox import (
 from vibqa.scenarios import load_scenario_index
 from vibqa.web.ai import register_ai_routes
 from vibqa.web.ai_start import register_start_routes
+from vibqa.web.ai_video import register_video_routes
 from vibqa.web.comparison_history import ComparisonHistory
 from vibqa.web.motion import register_motion_routes
 
@@ -358,6 +358,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     register_motion_routes(app, cfg.artifacts_root)
     register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
     register_start_routes(app, cfg, db)
+    register_video_routes(app, cfg.artifacts_root)
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -977,7 +978,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "job_counts": db.job_counts(),
             # AI play sessions are not DB runs (they must never pair with comparisons) but hold a game each;
             # listed so agents checking the host before a sweep see them (AGENTS.md section 3).
-            "ai_sessions": play_store.active_sessions(cfg.artifacts_root / "ai_sessions"),
+            "ai_sessions": app.state.ai_index.active(),
         }
 
     @app.post("/api/jobs")

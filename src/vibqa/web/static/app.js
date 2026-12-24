@@ -10,6 +10,7 @@ import { renderOverview, patchOverviewProgress } from "./views/overview.js";
 import { renderPerf } from "./views/perf.js";
 import { renderRuns } from "./views/runs.js";
 import { renderScenarios } from "./views/scenarios.js";
+import { renderSettings } from "./views/settings.js";
 
 const ROUTES = {
   overview: renderOverview,
@@ -23,6 +24,7 @@ const ROUTES = {
   builds: renderBuilds,
   perf: renderPerf,
   doctor: renderDoctor,
+  settings: renderSettings,
 };
 
 // Views that fill the full main width (no max-width container).
@@ -34,8 +36,8 @@ let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
-const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
-  ...["overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
+const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js", "/static/views/ai_video.js",
+  ...["overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
