@@ -528,6 +528,19 @@ def routine(session: Any, query: str) -> list[str] | None:
             for p in (seen or {}).get("possible_places") or ()] or None
 
 
+def day_of(session: Any, name: str) -> dict[str, Any] | None:
+    """The same for somebody behind a locked door, and when they come out. shara_after_018 found Velwyn
+    Benirus asleep in his room at four, and took three decisions to wait for the morning."""
+    seen = schedule_hint(session, f"living {name}") or {}
+    now = [p for p in seen.get("possible_places") or () if p.get("now")]
+    if not now:
+        return None
+    until = int(min(now, key=lambda p: bool(p["conditional"]))["hours"][-5:-3])
+    return {"where": routine(session, f"living {name}"),
+            "hint": f"They keep to that place until {until}:00 or so. Do something else until then, or use "
+                    f"wait_hour with until {until}, and look for them again."}
+
+
 def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
     # AI-299: Haiku v17bx read "town: Chorrol" for Modryn Oreyn, but the hint still said to wait,
     # so it waited in Skingrad's guild until the stall detector ended the run.

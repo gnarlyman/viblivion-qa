@@ -558,6 +558,36 @@ def test_with_nothing_left_to_ask_she_says_goodbye():
     assert after("Rumors", persuasion={"opens_at_higher_disposition": {"topics": [1]}}) is None
 
 
+def test_locked_controls_are_waited_for():
+    # shara_after_018 was asked three times in 80 decisions, and each time waited half a second.
+    s, busy = player(), {"mode": "game", "busy": "Controls are still locked"}
+    for _ in range(onward.LISTENS):
+        assert onward.decide(s, busy, "n")[0]["action"] == {"type": "wait", "ms": 500}
+    assert onward.decide(s, busy, "n") is None  # a scene that goes on
+    assert onward.decide(player(), {"mode": "game"}, "n") is None
+
+
+def test_with_the_hours_set_she_begins_to_wait():
+    menu = {"kind": "sleep_wait", "options": [{"i": 0, "label": "Wait"}, {"i": 1, "label": "Cancel"}]}
+    view = {"mode": "menu", "menu": menu, "last": {"result": {"outcome": "set", "hours": 3}}}
+    assert onward.decide(player(), view, "n")[0]["action"] == {"type": "menu_select", "option": 0}
+    assert onward.decide(player(), {**view, "last": {"result": {"outcome": "no_slider"}}}, "n") is None
+
+
+def test_behind_a_locked_door_she_is_told_when_they_get_up(monkeypatch):
+    """shara_after_018: Velwyn Benirus, asleep behind a locked door at four in the morning."""
+    room = {"place": "The Counts Arms Private Rooms", "hours": "00:00-06:00", "now": True}
+    bar = {"place": "The Count's Arms", "hours": "12:00-14:00", "conditional": False, "now": False}
+    s = player([smith()], world=SimpleNamespace(schedule=lambda name, *more: {
+        "name": name, "possible_places": [{**room, "hours": "00:00-08:00", "conditional": True},
+                                          {**room, "conditional": False}, bar]}))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    monkeypatch.setattr(onward.skills, "key_held", lambda *a: None)
+    view = seen("locked_door")
+    assert onward.decide(s, view, "n") is None
+    assert "until 6," in view["their_day"]["hint"] and len(view["their_day"]["where"]) == 3
+
+
 def test_looking_for_somebody_by_name_is_going_there_and_asking():
     # Of 94 lookups of a person by name, 88 were followed by "go there", and 57 of 73 arrivals by speaking.
     here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}

@@ -37,6 +37,7 @@ LISTENS = 4  # times she hears someone out by herself, after which something els
 THERE = ("arrived", "at_door")
 NOTICES = ("message", "generic")
 OK = ("ok", "continue", "done")
+RESTS = ("Wait", "Rest", "Sleep")
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
@@ -115,19 +116,27 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
     if out := (_level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
-               or _only_answer(session, seen) or _goodbye(session, seen)):
+               or _only_answer(session, seen) or _goodbye(session, seen) or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
-    if not plan:
-        return None
-    out = _goes_on(session, session.cur, plan, seen)
+    out = _goes_on(session, session.cur, plan, seen) if plan else None
     if out is None or plan["steps"] >= STEPS:
         session._onward = None
-        return None
+        return _locked(session, seen)
     plan["steps"] += 1
     session._onward_told.setdefault("went_on", []).append(out["why"])
     return out
+
+
+def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The controls are locked while a talk ends. She was asked, and told to wait half a second."""
+    why = "the controls are still locked"
+    if not seen.get("busy") or seen.get("stalled") or (
+            session._onward_told.get("went_on", ()).count(why) >= LISTENS):
+        return None
+    session._onward_told.setdefault("went_on", []).append(why)
+    return {"action": {"type": "wait", "ms": 500}, "why": why}
 
 
 def _notice(seen: dict[str, Any]) -> str | None:
@@ -203,6 +212,15 @@ def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": bye["i"]}, "why": "nothing left to ask here"}
 
 
+def _wait(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The hours are set. She began to wait or to rest all 29 times."""
+    menu, last = seen.get("menu") or {}, (seen.get("last") or {}).get("result") or {}
+    row = next((r for r in menu.get("options") or () if r.get("label") in RESTS), None)
+    if menu.get("kind") != "sleep_wait" or not row or last.get("outcome") != "set" or "hours" not in last:
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": f"for {last['hours']} hours"}
+
+
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """The next click of a free round. shara_after_014 spent 20 decisions on two people. Every wedge she chose
     was the one the wheel's sizes had put first, and before paying she always tried what costs nothing."""
@@ -260,6 +278,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "walk" and last.get("outcome") == "locked_door" and plan["to"]:
         ref = last.get("blocked_by")
         if ref == plan.get("tried") or not (key := skills.key_held(session, obs, ref)):
+            if plan["to"].get("type") in PEOPLE and (day := vision.day_of(session, plan["to"]["name"])):
+                seen["their_day"] = day
             return None
         plan.update(next="unlock", tried=ref)
         return {"action": {"type": "activate"}, "why": f"she has the key: {key}"}
