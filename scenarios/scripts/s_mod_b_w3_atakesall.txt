@@ -1,0 +1,78 @@
+# s_mod_b_w3_atakesall: A To Take All 1.0 (ATakesAll.esp + MenuQue OBSE, 1280x720): in ICMarketDistrict01 populates barrel 000472BA with 100 Gold + 10 Lockpicks and opens ContainerMenu (MenuMode 1008), presses 'A' (0x1E, DX 30) to trigger ATakesAll's TakeAllScript (OnKeyDown 30 -> GetMenuFloatValue user8 == 2 -> ClickMenuButton '#32' 1008), then walks and pans cleanly in mode=1.
+# shot: w3_ata_container_open @2372
+# shot: w3_ata_after_a_key @2502
+# shot: w3_ata_walk_pan_a @2577
+# shot: w3_ata_end @2637
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 337 -152
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 303 -196
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+876 text tai
+908 key_down 0x1C
+911 key_up 0x1C
+924 text coc ICMarketDistrict01
+1032 key_down 0x1C
+1035 key_up 0x1C
+1608 key_down 0x29
+1612 key_up 0x29
+1636 text fw 00038EEE 1
+1708 key_down 0x1C
+1711 key_up 0x1C
+1724 text set gamehour to 12
+1816 key_down 0x1C
+1819 key_up 0x1C
+1832 text prid 000472BA
+1904 key_down 0x1C
+1907 key_up 0x1C
+1920 text additem 0000000F 100
+2020 key_down 0x1C
+2023 key_up 0x1C
+2036 text additem 0000000A 10
+2132 key_down 0x1C
+2135 key_up 0x1C
+2148 text activate player
+2228 key_down 0x1C
+2231 key_up 0x1C
+2244 key_down 0x29
+2248 key_up 0x29
+2422 key_down 0x1E
+2428 key_up 0x1E
+2532 key_down 0x11
+2537 mouse_move 10 0
+2540 mouse_move 10 0
+2543 mouse_move 10 0
+2546 mouse_move 10 0
+2549 mouse_move 10 0
+2552 mouse_move 10 0
+2555 mouse_move 10 0
+2558 mouse_move 10 0
+2561 mouse_move 10 0
+2564 mouse_move 10 0
+2567 mouse_move 10 0
+2570 mouse_move 10 0
+2573 mouse_move 10 0
+2576 mouse_move 10 0
+2579 mouse_move 10 0
+2582 mouse_move 10 0
+2585 mouse_move 10 0
+2587 key_up 0x11
+2588 mouse_move 10 0
+2591 mouse_move 10 0
+2594 mouse_move 10 0
+2597 mouse_move 10 0
+2600 mouse_move 10 0
