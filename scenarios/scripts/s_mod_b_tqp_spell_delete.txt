@@ -1,0 +1,100 @@
+# s_mod_b_tqp_spell_delete: Toggleable Quantity Prompt 3.2.0 + Spell Delete And Item Remove 4.0 (OBSE UI mods, 1280x720): opens Magic menu (F3), hovers a spell and presses Delete (0xD3) for prompt, clicks Yes to delete it, closes Magic menu, opens Inventory (F2) with 30 Lockpicks, triggers TQP config menu via Left Ctrl + T (0x1D + 0x14), clicks Done and closes Inventory cleanly back to mode=1.
+# shot: tqp_world_start @1986
+# shot: tqp_magic_menu @2136
+# shot: tqp_spell_delete_prompt @2291
+# shot: tqp_after_delete @2406
+# shot: tqp_inventory @2616
+# shot: tqp_config_menu @2736
+# shot: tqp_end @2956
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 337 -152
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 303 -196
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+876 text tai
+908 key_down 0x1C
+911 key_up 0x1C
+924 text fw 00038EEE 1
+996 key_down 0x1C
+999 key_up 0x1C
+1012 text set gamehour to 12
+1104 key_down 0x1C
+1107 key_up 0x1C
+1120 text player.addspell 00043CBA
+1236 key_down 0x1C
+1239 key_up 0x1C
+1252 text player.addspell 000A9827
+1368 key_down 0x1C
+1371 key_up 0x1C
+1384 text player.addspell 000A97F4
+1500 key_down 0x1C
+1503 key_up 0x1C
+1516 text player.addspell 000A97DF
+1632 key_down 0x1C
+1635 key_up 0x1C
+1648 text player.additem 0000000A 30
+1772 key_down 0x1C
+1775 key_up 0x1C
+1788 key_down 0x29
+1792 key_up 0x29
+2016 key_down 0x3D
+2020 key_up 0x3D
+2146 mouse_move -400 400
+2149 mouse_move -400 400
+2152 mouse_move -400 400
+2155 mouse_move -400 400
+2158 mouse_move -400 400
+2161 mouse_move -400 400
+2168 mouse_move 225 -450
+2176 mouse_move 0 6
+2179 mouse_move 0 6
+2182 mouse_move 0 6
+2185 mouse_move 0 6
+2188 mouse_move 0 6
+2191 mouse_move 0 6
+2194 mouse_move 0 6
+2197 mouse_move 0 6
+2221 key_down 0xD3
+2225 key_up 0xD3
+2311 mouse_move -400 400
+2314 mouse_move -400 400
+2317 mouse_move -400 400
+2320 mouse_move -400 400
+2323 mouse_move -400 400
+2326 mouse_move -400 400
+2334 mouse_move 640 -380
+2348 mouse_button 0 down
+2352 mouse_button 0 up
+2436 key_down 0x3D
+2440 key_up 0x3D
+2496 key_down 0x3C
+2500 key_up 0x3C
+2636 key_down 0x1D
+2646 key_down 0x14
+2652 key_up 0x14
+2666 key_up 0x1D
+2756 mouse_move -400 400
+2759 mouse_move -400 400
+2762 mouse_move -400 400
+2765 mouse_move -400 400
+2768 mouse_move -400 400
+2771 mouse_move -400 400
+2778 mouse_move 640 -260
+2792 mouse_button 0 down
+2796 mouse_button 0 up
+2846 key_down 0x3C
+2850 key_up 0x3C

@@ -1,0 +1,167 @@
+# s_mod_b_keychain_bookjackets_oblivionxp: Keychain 5.00 + Book Jackets Oblivion Standard Res + Oblivion XP 4.1.5 (OBSE scripted, SkyBSA, 1280x720): in ChorrolExterior14 plaza, opens Inventory (F2) Misc tab with Keychain + jacketed book icons, opens a book in BookMenu and closes via Exit, places a 3D jacketed book (000243D7) on the cobblestones, then fights a Bandit (00069ad1) with Iron Longsword to trigger Oblivion XP, returning cleanly in mode=1.
+# shot: bk_world_start @2988
+# shot: bk_inventory_open @3148
+# shot: bk_inventory_misc_books_keychain @3248
+# shot: bk_book_menu_open @3358
+# shot: bk_floor_book_jacket @3924
+# shot: bk_fight_a @4558
+# shot: bk_fight_b @4668
+# shot: bk_end @4878
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 337 -152
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 303 -196
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+876 text coc ChorrolExterior14
+980 key_down 0x1C
+983 key_up 0x1C
+1556 key_down 0x29
+1560 key_up 0x29
+1584 text fw 00038EEE 1
+1656 key_down 0x1C
+1659 key_up 0x1C
+1672 text set gamehour to 12
+1764 key_down 0x1C
+1767 key_up 0x1C
+1780 text player.additem 00024550 1
+1900 key_down 0x1C
+1903 key_up 0x1C
+1916 text player.additem 00024551 1
+2036 key_down 0x1C
+2039 key_up 0x1C
+2052 text player.additem 000243D7 1
+2172 key_down 0x1C
+2175 key_up 0x1C
+2188 text player.additem 000243DB 1
+2308 key_down 0x1C
+2311 key_up 0x1C
+2324 text player.additem 00000C0C 1
+2444 key_down 0x1C
+2447 key_up 0x1C
+2460 text player.equipitem 00000C0C
+2580 key_down 0x1C
+2583 key_up 0x1C
+2596 text player.SetAngle X 8
+2692 key_down 0x1C
+2695 key_up 0x1C
+2708 text player.SetAngle Z 0
+2804 key_down 0x1C
+2807 key_up 0x1C
+2820 key_down 0x29
+2824 key_up 0x29
+3028 key_down 0x3C
+3032 key_up 0x3C
+3158 mouse_move -400 400
+3161 mouse_move -400 400
+3164 mouse_move -400 400
+3167 mouse_move -400 400
+3170 mouse_move -400 400
+3173 mouse_move -400 400
+3180 mouse_move 502 -112
+3196 mouse_button 0 down
+3200 mouse_button 0 up
+3258 mouse_move -255 -375
+3278 mouse_button 0 down
+3282 mouse_button 0 up
+3373 mouse_move -400 400
+3376 mouse_move -400 400
+3379 mouse_move -400 400
+3382 mouse_move -400 400
+3385 mouse_move -400 400
+3388 mouse_move -400 400
+3393 mouse_move 995 -93
+3408 mouse_button 0 down
+3412 mouse_button 0 up
+3458 key_down 0x3C
+3462 key_up 0x3C
+3518 key_down 0x29
+3522 key_up 0x29
+3546 text player.placeatme 000243D7 1 55 0
+3694 key_down 0x1C
+3697 key_up 0x1C
+3710 text player.SetAngle X 42
+3810 key_down 0x1C
+3813 key_up 0x1C
+3826 key_down 0x29
+3830 key_up 0x29
+3934 mouse_move 0 -6
+3937 mouse_move 0 -6
+3940 mouse_move 0 -6
+3943 mouse_move 0 -6
+3946 mouse_move 0 -6
+3949 mouse_move 0 -6
+3984 key_down 0x29
+3988 key_up 0x29
+4012 text tai
+4044 key_down 0x1C
+4047 key_up 0x1C
+4060 text player.placeatme 00069ad1 1 110 0
+4212 key_down 0x1C
+4215 key_up 0x1C
+4228 text player.SetAngle X 5
+4324 key_down 0x1C
+4327 key_up 0x1C
+4340 key_down 0x29
+4344 key_up 0x29
+4408 key_down 0x2D
+4412 key_up 0x2D
+4468 mouse_move 6 0
+4471 mouse_move 6 0
+4474 mouse_move 6 0
+4477 mouse_move 6 0
+4480 mouse_move 6 0
+4483 mouse_move 6 0
+4486 mouse_move 6 0
+4489 mouse_move 6 0
+4492 mouse_move 6 0
+4495 mouse_move 6 0
+4498 mouse_button 0 down
+4498 mouse_move 6 0
+4501 mouse_move 6 0
+4502 mouse_button 0 up
+4504 mouse_move 6 0
+4507 mouse_move 6 0
+4510 mouse_move 6 0
+4513 mouse_move 6 0
+4516 mouse_move 6 0
+4519 mouse_move 6 0
+4522 mouse_move 6 0
+4525 mouse_move 6 0
+4528 mouse_move 6 0
+4531 mouse_move 6 0
+4534 mouse_move 6 0
+4537 mouse_move 6 0
+4538 mouse_button 0 down
+4540 mouse_move 6 0
+4542 mouse_button 0 up
+4543 mouse_move 6 0
+4546 mouse_move 6 0
+4549 mouse_move 6 0
+4552 mouse_move 6 0
+4555 mouse_move 6 0
+4578 mouse_button 0 down
+4582 mouse_button 0 up
+4618 mouse_button 0 down
+4622 mouse_button 0 up
+4658 mouse_button 0 down
+4662 mouse_button 0 up
+4698 mouse_button 0 down
+4702 mouse_button 0 up
+4738 mouse_button 0 down
+4742 mouse_button 0 up
+4778 mouse_button 0 down
+4782 mouse_button 0 up

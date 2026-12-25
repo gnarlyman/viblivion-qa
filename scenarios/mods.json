@@ -1,6 +1,29 @@
 {
   "version": 1,
   "mods": {
+    "adonnays_elven_weaponry": {
+      "title": "Adonnays Elven Weaponry",
+      "version": "3.75",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 4804
+      },
+      "files": [
+        {
+          "name": "Elven Weaponry 375 full final-4804.7z",
+          "file_id": 22238,
+          "size": 26306981,
+          "sha256": "54b1046e408c196eaae729a4713e6a0e0dffc40b4d02f7b050ba4ceefd0ea95f",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "5f67375bc5648af7278cd120b7379ecb4c67cc4d4a2f336db6a8c93e29eb7be9"
+    },
     "alivewaters": {
       "title": "AliveWaters",
       "version": "0.6",
@@ -52,6 +75,53 @@
         "*readme*"
       ],
       "tree_sha256": "362b497aa7f0cfa26bac25e6d49ced5e0f253718ef46a4406eca5ccd02482923"
+    },
+    "assorted_protective_female_armor": {
+      "title": "Assorted Protective Female Armors",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 44678
+      },
+      "files": [
+        {
+          "name": "Female Glass Armor replacer and retexture-44678-1-0.zip",
+          "file_id": 1000005365,
+          "size": 2334618,
+          "sha256": "17b553f54e5dd7a1f7cf25f1b4048eaed031598742af6a187acc8cfef205716c",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Female Iron Armor replacer-44678-1-0.zip",
+          "file_id": 1000005378,
+          "size": 2065257,
+          "sha256": "3a28db752475c0a7db39d96a4b106cbaa6d0c3f16113a6219fbb428cfe197fac",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Female Chainmail armor replacer-44678-1-0.zip",
+          "file_id": 1000005379,
+          "size": 1952367,
+          "sha256": "62292532787ecb3c88e5018b1d39c105d860f9280cca15dbb0f5977c6af6d48c",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "8125bfb373e72e5a475285e03d670a534c07d7e63ea834052abd3e351e21af3c"
     },
     "better_dungeons": {
       "title": "Better dungeons",
@@ -119,6 +189,52 @@
         "Blockhead.dll": "f85ff22386c5c1498aeb4d1fc1f41d2e4af88e37f3be5419da97fcadc1301a48"
       },
       "tree_sha256": "f988725bac27c4707428cfb9802e698563dd8a0dc3a9834044d57a99fda78157"
+    },
+    "book_jackets_oblivion_standard_r": {
+      "title": "Book Jackets: Oblivion Standard Res",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5570
+      },
+      "files": [
+        {
+          "name": "Book Jackets Oblivion Standard Res-5570.7z",
+          "file_id": 4642,
+          "size": 27711551,
+          "sha256": "3a6a5409aa3489cb87b13e8779692a905f69358e2785127299150dcabba1403c",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "3c8e4c7c48fcfea5d3e193cb288da3d92a0b8f6e5d7c574b6a542f3d4f6aacdd"
+    },
+    "camping": {
+      "title": "Camping",
+      "version": "2.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 37197
+      },
+      "files": [
+        {
+          "name": "Camping 2_3-37197-.7z",
+          "file_id": 1000004483,
+          "size": 3060157,
+          "sha256": "83fad7a38fe5f90d20b09dfdb8c48cacefb245499d7bc5906e5dc9cbafee76f1",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "43f050b39e6839ee5cbf17b678d304c6091bbffbb5417be64bf6ab18c0d714ce"
     },
     "cheydinhal_retexture": {
       "title": "Cheydinhal retexture",
@@ -233,6 +349,29 @@
       },
       "tree_sha256": "de86e1a46096ab8570ce04621c363e8d2751d8deb6d6c611ca51b770fdc06f8d"
     },
+    "creature_diversity": {
+      "title": "Creature Diversity",
+      "version": "1.14b",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 26634
+      },
+      "files": [
+        {
+          "name": "Creature Diversity 1.14b-26634-1-14b-1617485204.7z",
+          "file_id": 1000027447,
+          "size": 230907298,
+          "sha256": "c9703e1e55e199b8b1baff5ef35d3b4357ad26f2d329901cd27701f24cda96fe",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "3537ca024a77602792c81e033171f658202390756214e2cacb5f61540ade7270"
+    },
     "crowded_cities_12": {
       "title": "Crowded Cities 12",
       "version": "1.2",
@@ -255,6 +394,29 @@
         }
       ],
       "tree_sha256": "8623a41ec3a1f7185bc0d1955d27a9f2e8e90460ef1fcf45ac0ec74cb76c8704"
+    },
+    "cyrodiil_re_loaded": {
+      "title": "Cyrodiil Re-Loaded",
+      "version": "5.4",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 47191
+      },
+      "files": [
+        {
+          "name": "Cyrodiil Re-Loaded - VERSION 5.4-47191-5-4-1712514832.rar",
+          "file_id": 1000038156,
+          "size": 65820975,
+          "sha256": "e387ecae45aa5cc74c196d623360c2757331973bb4eb8081b51bef96cf53cc08",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "6e948201f07922fddf72e1cdb006d1b1c5592ad598e4c66e73fbe542a8095763"
     },
     "darkuid_darn": {
       "title": "DarkUId DarN",
@@ -338,6 +500,29 @@
       ],
       "tree_sha256": "c2060e2092404bfc5d9fb2590226a7998537b50d890e0bcac67b47695763f40b"
     },
+    "elven_map_redux": {
+      "title": "Elven Map Redux",
+      "version": "2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 3002
+      },
+      "files": [
+        {
+          "name": "Elven Map Redux-3002.rar",
+          "file_id": 2422,
+          "size": 8746266,
+          "sha256": "50d25c37ed24bd0d936616cdae365074d69057d9ec20129e7e1ba22491cac29d",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "3cddd48700347f3c8e9e9f34816a485151fd3d2f8efb71d33cf3899db3e88cc7"
+    },
     "elys_uncapper": {
       "title": "Oblivion -Elys- Uncapper",
       "version": "0.96",
@@ -395,6 +580,49 @@
       ],
       "tree_sha256": "0dfeac38e754342cc9933de115c52d78583289f5cfb7843b66a4bbfe35caf675"
     },
+    "eve_hgec_eyecandy_variants_expan": {
+      "title": "EVE HGEC Eyecandy Variants Expansion",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 24078
+      },
+      "files": [
+        {
+          "name": "EVE_HGEC_BodyStock and Clothing Wrye Bash BAIN -24078.7z",
+          "file_id": 42172,
+          "size": 46621753,
+          "sha256": "974f6e93bc323df3c2b926f4739a4113707baac0ae4da4acc91b6ce69e236dbb",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            },
+            {
+              "from": "01 Body Textures",
+              "to": "Data"
+            },
+            {
+              "from": "10 Normal C-Cup Underwear",
+              "to": "Data"
+            },
+            {
+              "from": "15 Lowerbody Normal Underwear",
+              "to": "Data"
+            },
+            {
+              "from": "20 Equipment Replacer Upperbody - Normal C-Cup",
+              "to": "Data"
+            },
+            {
+              "from": "25 Equipment Replacer Lowerbody - Normal",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "2178f0cb022ebaa3ce7a8c1f1e3e17b0fd1accbe319dba29b9d722e13329da60"
+    },
     "falling_leaves": {
       "title": "Falling Leaves",
       "version": "1.0",
@@ -441,6 +669,29 @@
       ],
       "tree_sha256": "73d8d342d166d199ffd205b6c19c874a43fb086cc4f70362b5e4355c7736e7e7"
     },
+    "frostmourne_and_lich_kings_armor": {
+      "title": "Frostmourne and Lich Kings Armor",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 17032
+      },
+      "files": [
+        {
+          "name": "Frostmourne And Lich Kings Armor United 1_0-17032-1-0.7z",
+          "file_id": 84833,
+          "size": 22565926,
+          "sha256": "04c0618830d8fea4d94b3f014d42e8ad986c74bb62022e29fefef0e891c35383",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "692db399d2918446093e41284e4597b1ee08302b511555ae1921d0b5e5b6cf46"
+    },
     "harvest_containers": {
       "title": "Harvest Containers",
       "version": "v0.99.10",
@@ -463,6 +714,29 @@
         }
       ],
       "tree_sha256": "e7cc308eab173c4cfdb3ed5420a5ed162e7d3856ddffb216081581c9dcf30ae6"
+    },
+    "harvest_flora": {
+      "title": "Harvest Flora",
+      "version": "3.0.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 2037
+      },
+      "files": [
+        {
+          "name": "Harvest Flora v3_0_1-2037.zip",
+          "file_id": 21250,
+          "size": 5628614,
+          "sha256": "e9ad6781d3976aeb89dd41181dff34ec64ea0f1676d72c9d16431b1374b21577",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "7752f1a9754f5c22c669d0d4ed33f27a04009629c595195dad35e5ecdb342f65"
     },
     "hud_status_bars": {
       "title": "HUD Status Bars",
@@ -494,6 +768,52 @@
         "thumbs.db"
       ],
       "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
+    },
+    "improved_doors_and_flora": {
+      "title": "Improved Doors and Flora",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 8298
+      },
+      "files": [
+        {
+          "name": "Improved Doors and Flora-8298.7z",
+          "file_id": 6830,
+          "size": 17453431,
+          "sha256": "6f77a81c73c79f3c149525340edf136aef57316122189af61812cdb4678055e7",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "ed8edcb6285cd7490206c9bb4d7ae50b0e4df35eee497e52550ceffcf266cdea"
+    },
+    "improved_fires_and_flames": {
+      "title": "Improved Fires and Flames",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 38061
+      },
+      "files": [
+        {
+          "name": "Improved Fires and Flames-38061-1-0.7z",
+          "file_id": 78211,
+          "size": 73960428,
+          "sha256": "1a59a4d684ac85acf04fc02d2c4914e194f038e2cc4dd823ec421c6b9a3c4f74",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "073f7b5ed7ef931b32ea16ab7ecf3d529e6175edfc3c2728020a09df7c3bc4c0"
     },
     "improved_fruits_vegetables_and_m": {
       "title": "Improved Fruits Vegetables and Meats",
@@ -570,6 +890,29 @@
       ],
       "tree_sha256": "5a239add1b3bff693c6e0a22eff0a365b7bf589564a07725a72a53888c863a78"
     },
+    "keychain": {
+      "title": "Keychain",
+      "version": "5.00",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 3409
+      },
+      "files": [
+        {
+          "name": "Keychain v5_00-3409.7z",
+          "file_id": 44324,
+          "size": 39377,
+          "sha256": "3c37a8ad0ba7e0cbee3b05d19958cf04133885ff35c9c7950b89d10242c24fee",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "538bf6eb88fae3b5de7efd119da7d06005ec069920a7375e230bd906b4e9dbec"
+    },
     "kvatch_rebuilt": {
       "title": "Kvatch Rebuilt",
       "version": "3.0.0.3",
@@ -595,6 +938,29 @@
         "*readme*"
       ],
       "tree_sha256": "0a8d3bb6c47d688f22a764bdf02ee3dc9202d24cbccfe600b33b7ab9967b509b"
+    },
+    "landscape_lod_texture_replacemen": {
+      "title": "Landscape LOD Texture Replacement",
+      "version": "1.1b",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 2182
+      },
+      "files": [
+        {
+          "name": "Landscape LOD Texture Replacement-2182.zip",
+          "file_id": 1855,
+          "size": 21721899,
+          "sha256": "35a7fb1fcacabf68e3a491b412023256c64b4e69915b69a0a02ab0ffe4ff8707",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "529e1c9a08e5c4adf2b8c6683d0df2952187d86dda2a8f021c23beb774733f5a"
     },
     "link": {
       "title": "LINK",
@@ -622,6 +988,60 @@
         "*readme*"
       ],
       "tree_sha256": "f9c2c641b6bd61f045d9ef373b4570517afa299a7baf13a04cf1a0751b529aa6"
+    },
+    "lowpoly_grass": {
+      "title": "LowPoly Grass",
+      "version": "1.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5434
+      },
+      "files": [
+        {
+          "name": "LowPoly Grass-5434.zip",
+          "file_id": 4550,
+          "size": 57941,
+          "sha256": "edb2748a5e3a8f11aa54c24b127c2d298ab7a2ffc0eac5ac2cca9fa52a3d3472",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "2692204653d8c4b30f95b60bf662cf83eaed5f3be8e9e9b85c5a98951ba75b28"
+    },
+    "map_marker_overhaul": {
+      "title": "Map Marker Overhaul",
+      "version": "3.9.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 26389
+      },
+      "files": [
+        {
+          "name": "Map Marker Overhaul 3_9_3-26389-3-9-3.7z",
+          "file_id": 86532,
+          "size": 1588016,
+          "sha256": "2067b8c22e588dc17837e1cd595c9f627aeaa141827f0bf8cd19e433c6cba7ec",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            },
+            {
+              "from": "01 Elven Icons",
+              "to": "Data"
+            },
+            {
+              "from": "02 SI additions",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "7329531e32662e4b564d4802a3303bf25f81bcd7f28d051507cb8eb4dda760a2"
     },
     "menuque": {
       "title": "MenuQue - OBSE Plugin",
@@ -651,6 +1071,29 @@
       },
       "tree_sha256": "cfe2374ae08096dde4230ece88f9399189e24c714b9803d18070058edc2af423"
     },
+    "mikes_clothes_replacer_v11": {
+      "title": "Mikes Clothes Replacer v11",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 7487
+      },
+      "files": [
+        {
+          "name": "Mikes Clothes Replacer v11-7487.7z",
+          "file_id": 52642,
+          "size": 57487446,
+          "sha256": "57e87034209546896b63bab901677cc095efd0424d354c62b13c87ed66220fc5",
+          "install": [
+            {
+              "from": "Mike's Clothes Replacer v1.1 (compatibile with UOP 3)",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b634a26b182e277d3ced4855bc0a66b42476f88bc5d1cb760d3471a8927f421f"
+    },
     "mythic_creatures": {
       "title": "Mythic Creatures",
       "version": "1.0",
@@ -673,6 +1116,29 @@
         }
       ],
       "tree_sha256": "00b6f1b9b7a629b15a436f00d3208c7b440e9d5aceb3a0403f591671cdfaae35"
+    },
+    "natural_environments": {
+      "title": "Natural Environments",
+      "version": "2.1.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 2536
+      },
+      "files": [
+        {
+          "name": "Natural Environments-2536.zip",
+          "file_id": 8540,
+          "size": 15724545,
+          "sha256": "b80266b70a69128956e7125ea340ea731288f84bd5c98cd602656df7831d93ab",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "7643131080ec8916f9b5d20dd906ad14747753c22cdb7d11b5723d32f0ea0d43"
     },
     "natural_faces": {
       "title": "Natural Faces",
@@ -725,6 +1191,29 @@
         "*readme*"
       ],
       "tree_sha256": "8903a8200092347a0c6ed43438fa29a9bad41556d106ca1eb1a1cfc9c306b29e"
+    },
+    "oblivion_xp": {
+      "title": "Oblivion XP",
+      "version": "4.1.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 15619
+      },
+      "files": [
+        {
+          "name": "Oblivion XP v415 - Manual Install-15619.rar",
+          "file_id": 46663,
+          "size": 1531507,
+          "sha256": "6f25414f5091a86f90b9c20b368f2ffb691e6c96b7bf5df8377aa2ec69c91cbc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "4f456b8118e77006102ae85151332cb683fb4947156eff730f9edb3f97205eb1"
     },
     "ocov2": {
       "title": "Oblivion Character Overhaul",
@@ -804,6 +1293,29 @@
       },
       "tree_sha256": "ca3e4101149090120b70121b2d295a2e0c61728904f37f2d56588fc3286aefa2"
     },
+    "spell_delete_and_item_remove": {
+      "title": "Spell Delete And Item Remove",
+      "version": "4.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 23069
+      },
+      "files": [
+        {
+          "name": "Spell Delete And Item Remove 4_0-23069.zip",
+          "file_id": 83091,
+          "size": 5201,
+          "sha256": "5a675cde99e0544181f96aa15784cb46f9aaa615f775d985be4c89abb2b5279a",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "492fc63fb1a731c02777cc5e37d3446d27effca4cf89cdb07a8fbf024692e785"
+    },
     "stylish_jump_animation_replacer": {
       "title": "Stylish Jump - Animation Replacer",
       "version": "1.0",
@@ -826,6 +1338,98 @@
         }
       ],
       "tree_sha256": "b00c0004876bf683cd083bfd25d637110cdeb377f614161533a0539712966008"
+    },
+    "toggleable_quantity_prompt_updat": {
+      "title": "Toggleable Quantity Prompt - Updated",
+      "version": "3.2.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 12859
+      },
+      "files": [
+        {
+          "name": "TQP v3-2-0-12859.zip",
+          "file_id": 68684,
+          "size": 17904,
+          "sha256": "15a434a5f5ef435bcce078cf194402e064bdb14f02cd446dab7f5514d5c4dffb",
+          "install": [
+            {
+              "from": "01 Main",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "d6f1eec5616aed60c13203ea2ceb5fbdf1f2f946a445d338967b1b3e28830013"
+    },
+    "tyrael_armor": {
+      "title": "Tyrael Armor",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 22794
+      },
+      "files": [
+        {
+          "name": "Tyrael Armor-22794.rar",
+          "file_id": 38387,
+          "size": 8043888,
+          "sha256": "8ebebf73b0409e04c2eed6baa502489db0ba530d8c3856697a7d88134d498fc4",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "a7ed1f45d72ca3919266a5c4494b4d89d5150f698bafb5487b379148ff31be5a"
+    },
+    "underworld_armor": {
+      "title": "Underworld armor",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 25734
+      },
+      "files": [
+        {
+          "name": "Underworld armor-25734.rar",
+          "file_id": 44964,
+          "size": 14013724,
+          "sha256": "4c957c90ef653dcb07670a767c42e71f7139c6978434f3473c0802429af543e8",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "be11ececbd99c794307619beb4b812584a3288d45307bf4d486a3ec9019ed84e"
+    },
+    "weapon_expansion_pack_for_oblivi": {
+      "title": "Weapon Expansion Pack for Oblivion Nthusiasts",
+      "version": "1.20",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 35560
+      },
+      "files": [
+        {
+          "name": "WEPON Base Install Oblivion Only-35560-1-20-1690251753.zip",
+          "file_id": 1000035510,
+          "size": 19849054,
+          "sha256": "586ec1ddef9bcb8ac9b3d6ff0cb77368ad59d368445c416351dd17ac7b79ecd9",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "54a6c99890eeca5ace1d497c4ca28bb5581b955c8c8aed6d0626bf03fb4e67d6"
     },
     "weapon_improvement_project": {
       "title": "Weapon Improvement Project",

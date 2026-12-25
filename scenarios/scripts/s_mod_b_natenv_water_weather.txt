@@ -1,0 +1,132 @@
+# s_mod_b_natenv_water_weather: Natural Environments 2.1.3 (Max Tael) Habitat+Vegetation+Water+Weather in Tamriel cell (1,9) shallows at noon: pinned Clear weather (fw 00038EEE 1) over the NE climate, NE water shaders (WATR x9) while wading forward, a smooth 40-frame camera pan sweep across river/hills, habitat creatures (hawk/swallow flora spawners) and vegetation grass; motion frames 25-30 apart catch water shimmer, alpha flicker and culling pop-in.
+# shot: natenv_river_start @2447
+# shot: natenv_walk_pan_right_a @2507
+# shot: natenv_walk_pan_right_b @2535
+# shot: natenv_pan_left_water @2582
+# shot: natenv_jump_look_up_sky @2669
+# shot: natenv_end @2737
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+852 key_down 0x1C
+855 key_up 0x1C
+866 text tai
+890 key_down 0x1C
+893 key_up 0x1C
+904 text stopquest Tutorials
+976 key_down 0x1C
+979 key_up 0x1C
+990 text cow Tamriel 1 9
+1050 key_down 0x1C
+1053 key_up 0x1C
+1704 key_down 0x29
+1708 key_up 0x29
+1732 text fw 00038EEE 1
+1786 key_down 0x1C
+1789 key_up 0x1C
+1800 text set gamehour to 12
+1869 key_down 0x1C
+1872 key_up 0x1C
+1883 text player.SetPos X 6000
+1958 key_down 0x1C
+1961 key_up 0x1C
+1972 text player.SetPos Y 39100
+2050 key_down 0x1C
+2053 key_up 0x1C
+2064 text player.SetPos Z 30
+2133 key_down 0x1C
+2136 key_up 0x1C
+2147 text player.SetAngle Z 0
+2219 key_down 0x1C
+2222 key_up 0x1C
+2233 text player.SetAngle X 4
+2305 key_down 0x1C
+2308 key_up 0x1C
+2319 key_down 0x29
+2323 key_up 0x29
+2467 key_down 0x11
+2477 mouse_move 14 0
+2480 mouse_move 14 0
+2483 mouse_move 14 0
+2486 mouse_move 14 0
+2489 mouse_move 14 0
+2492 mouse_move 14 0
+2495 mouse_move 14 0
+2498 mouse_move 14 0
+2501 mouse_move 14 0
+2504 mouse_move 14 0
+2507 mouse_move 14 0
+2510 mouse_move 14 0
+2513 mouse_move 14 0
+2516 mouse_move 14 0
+2519 mouse_move 14 0
+2522 mouse_move 14 0
+2525 mouse_move 14 0
+2528 mouse_move 14 0
+2531 mouse_move 14 0
+2534 mouse_move 14 0
+2557 mouse_move -14 0
+2560 mouse_move -14 0
+2563 mouse_move -14 0
+2566 mouse_move -14 0
+2569 mouse_move -14 0
+2572 mouse_move -14 0
+2575 mouse_move -14 0
+2578 mouse_move -14 0
+2581 mouse_move -14 0
+2584 mouse_move -14 0
+2587 mouse_move -14 0
+2590 mouse_move -14 0
+2593 mouse_move -14 0
+2596 mouse_move -14 0
+2599 mouse_move -14 0
+2602 mouse_move -14 0
+2605 mouse_move -14 0
+2608 mouse_move -14 0
+2611 mouse_move -14 0
+2614 mouse_move -14 0
+2617 key_up 0x11
+2617 mouse_move -14 0
+2620 mouse_move -14 0
+2623 mouse_move -14 0
+2626 mouse_move -14 0
+2629 mouse_move -14 0
+2632 mouse_move -14 0
+2635 mouse_move -14 0
+2637 key_down 0x12
+2638 mouse_move -14 0
+2639 mouse_move 0 -6
+2641 mouse_move -14 0
+2641 key_up 0x12
+2642 mouse_move 0 -6
+2644 mouse_move -14 0
+2645 mouse_move 0 -6
+2647 mouse_move -14 0
+2648 mouse_move 0 -6
+2650 mouse_move -14 0
+2651 mouse_move 0 -6
+2653 mouse_move -14 0
+2654 mouse_move 0 -6
+2656 mouse_move -14 0
+2657 mouse_move 0 -6
+2659 mouse_move -14 0
+2660 mouse_move 0 -6
+2662 mouse_move -14 0
+2665 mouse_move -14 0
+2668 mouse_move -14 0
+2671 mouse_move -14 0
+2674 mouse_move -14 0
