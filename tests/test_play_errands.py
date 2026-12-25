@@ -41,6 +41,50 @@ def test_the_journal_tells_which_of_the_things_it_names_she_carries():
     assert errands.in_the_pack(s, text) is None
 
 
+def _asked_for(*texts, live=None, pending=(), done=(), **more):
+    """A session whose journal has these entries, newest first, one quest each."""
+    return SimpleNamespace(
+        goods_names={"Lettuce", "Yarn", "Bear Pelt", "Garlic", "Skooma", "Grand Soul Gem"}, _stash={},
+        name_of=lambda ref, base: {"01": "Yarn"}.get((base or "")[-2:]) or ref,
+        quest_catalog={i: SimpleNamespace(title=f"Q{i}", entries=[(10, t)], completes=())
+                       for i, t in enumerate(texts)},
+        saved_journal=SimpleNamespace(entries=tuple((i, 10, 0) for i in range(len(texts))),
+                                      done=frozenset(done)),
+        quest_updates=SimpleNamespace(live=live or {}, pending=set(pending)),
+        cur={"possessions": dict(items=[], items_complete=True)}, saved_stats={"level": 9}, **more)
+
+
+def test_what_an_open_quest_asks_her_to_bring_counts_like_an_errand():
+    s = _asked_for("I'll need a head of lettuce, and some yarn as an offering at the statue.",
+                   "She needs six cloves of garlic and five empty Grand Soul Gems.",
+                   "I must bring 20 bear pelts to Bralsa.", "He has squandered his fortune away on skooma.")
+    assert errands.for_quests(s) == {
+        "Lettuce": 1, "Yarn": 1, "Garlic": 6, "Grand Soul Gem": 5, "Bear Pelt": 20}
+    assert errands.short(s)["Yarn"] == 1 and errands.saved(s)["Lettuce"] == 1
+    s.cur["possessions"]["items"] = [dict(id="00000001", count=1)]
+    assert "Yarn" not in errands.short(s) and "Yarn" in errands.things(s)  # she has it, and keeps it
+    s.cur["possessions"]["items"] = []
+    assert "Yarn" not in errands.short(s)  # handed over
+    assert errands.for_quests(_asked_for("I need some yarn.", done=[0])) == {}
+    assert errands.for_quests(_asked_for("I need some yarn.", pending=["q0"])) == {}  # it moved on unread
+    moved = _asked_for("I need some yarn.", pending=["q0"], live={"q0": "I should bring lettuce."})
+    assert errands.for_quests(moved) == {"Lettuce": 1}
+
+
+def test_only_a_merchant_who_may_have_it_is_searched_for_a_quest():
+    from vibqa.play import market
+
+    goods = SimpleNamespace(item=str.casefold, sellers=lambda name, level: {"Ogier": 0.5})
+    s = _asked_for("I need some yarn.", shelves=goods)
+    assert market.errand_goods(s, "Ogier") == {"Yarn": 1} and market.errand_goods(s, "Rasheda") == {}
+    errands.asked(s).setdefault("Ogier", []).append("Yarn")
+    assert market.errand_goods(s, "Ogier") == {}
+    s._stash["hours"] = 80.0  # the shelves have been filled again
+    assert market.errand_goods(s, "Ogier") == {"Yarn": 1}
+    errands.take(s, "Buy Yarn for Sheogorath")
+    assert market.errand_goods(s, "Rasheda") == {"Yarn": 1}  # she says so herself
+
+
 def test_an_old_one_is_questioned_and_a_long_one_is_cut():
     s = SimpleNamespace(_stash={})
     errands.take(s, "word " * 200)

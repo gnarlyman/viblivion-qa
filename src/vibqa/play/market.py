@@ -544,7 +544,8 @@ FAIR = 0.5  # of the purse, the most for a thing the errand names. Above that th
 def errand_goods(session: Any, merchant: str) -> dict[str, int]:
     """What the errand names and she has not got, unless this shop's shelves were searched for it before."""
     seen = errands.asked(session).get(merchant) or ()
-    return {name: n for name, n in errands.short(session).items() if name not in seen}
+    return {name: n for name, n in errands.short(session).items()
+            if name not in seen and errands.sold_here(session, merchant, name)}
 
 
 def business(session: Any, merchant: str) -> tuple[bool, bool, int, dict[str, int]]:

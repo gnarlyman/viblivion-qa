@@ -8,6 +8,10 @@ a line of its own in the reply. It comes back with every observation and is save
 Then shara_after_058 went to The Main Ingredient for Glow Dust. The trade inside `ask` bought practice food,
 said nothing of the Glow Dust on the shelf, 71 gold, and she was at the shrine again without it. So the things
 an errand names count for the harness as well: bought, taken when found, and neither sold nor brewed (AI-466).
+
+So does what an open quest asks her to bring (AI-474). shara_after_059 went to a shop in Leyawiin for the
+yarn Sheogorath wants. She had written no errand, the merchant told her of another quest, and the yarn was
+forgotten.
 """
 
 from __future__ import annotations
@@ -25,6 +29,12 @@ _CLAUSE = re.compile(r"[.;:,!?]|\b(?:and|then|but)\b", re.IGNORECASE)
 _SELL = re.compile(r"(?<!not )(?<!never )(?<!n't )\b(?:sell|sold|selling)\b", re.IGNORECASE)
 _BREW = re.compile(r"\b(?:brew|brews|brewing|potions?|alchemy)\b", re.IGNORECASE)
 _COUNTS = {w: n for n, w in enumerate("two three four five six seven eight nine ten".split(), 2)}
+_COUNTS |= {"twelve": 12, "twenty": 20}
+_MANY = re.compile(rf"\b(\d+|{'|'.join(_COUNTS)})\s+(?:(?:[a-z]+\s+)?of\s+|[a-z]+\s+)?$", re.IGNORECASE)
+_SENTENCE = re.compile(r"[.!?]+(?:\s|$)|[\[\]]")
+# "Faelian has squandered his fortune away on skooma" asks for none.
+_ASKS = re.compile(r"\b(?:need(?:s|ed)?|bring(?:ing)?|offering|collect|gather|acquire|obtain|get|find|"
+                   r"retrieve|return|deliver|leave|give|buy|purchase|fetch)\b", re.IGNORECASE)
 MOST_OF_IT = 20
 SHORTEST = 4  # letters. "Ale" and "Oar" are words of a sentence more often than things
 
@@ -78,20 +88,49 @@ def things(session: Any) -> dict[str, int]:
     """Name to how many, for what the errand is about. Things it means to sell are left out.
 
     One word counts only with a capital, as the game writes it: "a letter" is no Letter."""
+    return {**for_quests(session), **_of_errand(session)}
+
+
+def _of_errand(session: Any) -> dict[str, int]:
     text = (_state(session).get("errand") or {}).get("text") or ""
     out = {seek["name"]: 1} if (seek := _state(session).get("seek")) else {}
-    for name, number, start, end in _named(session, text):
+    for name, start, end in _named(session, text):
         before = [m.end() for m in _CLAUSE.finditer(text, 0, start)]
         after = _CLAUSE.search(text, end)
         if not _SELL.search(text[before[-1] if before else 0:after.start() if after else len(text)]):
-            out[name] = min(MOST_OF_IT, int(number) if number.isdecimal() and int(number)
-                            else _COUNTS.get(number, 1))
+            out[name] = _how_many(text[:start])
     return out
 
 
-def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, str, int, int]]:
-    """Each thing the text names: its name, the word before it, and where. `small`: one word counts without a
-    capital too."""
+def _how_many(before: str) -> int:
+    """By the words before a thing: "20 bear pelts", "six cloves of garlic", "five empty Grand Soul Gems"."""
+    if not (many := _MANY.search(before)):
+        return 1
+    number = many[1].casefold()
+    return min(MOST_OF_IT, int(number) or 1 if number.isdecimal() else _COUNTS[number])
+
+
+def for_quests(session: Any) -> dict[str, int]:
+    """Name to how many, for what the open quests ask her to bring, by the journal."""
+    from vibqa.play import quest_log
+
+    updates = getattr(session, "quest_updates", None)
+    now = (id(getattr(session, "saved_journal", None)), len(getattr(session, "completed_quests", None) or ()),
+           dict(getattr(updates, "live", None) or {}), set(getattr(updates, "pending", None) or ()))
+    if (kept := session.__dict__.get("_quest_things")) is None or kept[0] != now:
+        out: dict[str, int] = {}
+        for text in quest_log.current(session).values():
+            for name, start, end in _named(session, text, small=True):
+                began = max((m.end() for m in _SENTENCE.finditer(text, 0, start)), default=0)
+                stop = _SENTENCE.search(text, end)
+                if _ASKS.search(text[began:stop.start() if stop else len(text)]):
+                    out[name] = max(out.get(name, 0), _how_many(text[began:start]))
+        kept = session.__dict__["_quest_things"] = now, out
+    return kept[1]
+
+
+def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, int, int]]:
+    """Each thing the text names, and where. `small`: one word counts without a capital too."""
     index, out = _index(session) if text else {}, []
     words, at = list(_WORD.finditer(text)), 0
     most = max((len(k.split()) for k in index), default=0)
@@ -102,7 +141,7 @@ def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, str,
             name = index.get(said) or (index.get(said[:-1]) if said.endswith("s") else None)
             if name is None or size == 1 and not (small or text[start].isupper()):
                 continue
-            out.append((name, words[at - 1].group().casefold() if at else "", start, end))
+            out.append((name, start, end))
             at += size - 1
             break
         at += 1
@@ -141,21 +180,44 @@ def short(session: Any) -> dict[str, int]:
     """Name to how many are still to get. What she has had once is not fetched again: it was handed over."""
     if not (wants := things(session)):
         return {}
-    held, state = _held(session), _state(session)
+    held, state, quests = _held(session), _state(session), for_quests(session)
     got = (state.get("errand") or {}).setdefault("got", [])
     got += [name for name, n in wants.items() if held.get(name, 0) >= n and name not in got]
     if (state.get("seek") or {}).get("name") in got:
         del state["seek"]
-    return {name: n - held.get(name, 0) for name, n in wants.items() if name not in got}
+    # And for the quests, until they ask for it no more.
+    if had := [name for name in quests if name in got or name in state.get("quest_got", ())]:
+        state["quest_got"] = had
+    else:
+        state.pop("quest_got", None)
+    return {name: n - held.get(name, 0) for name, n in wants.items() if name not in got and name not in had}
+
+
+def sold_here(session: Any, merchant: str, name: str) -> bool:
+    """Whether this merchant may have a thing that only a quest asks for. Any shop is searched for what the
+    errand names."""
+    goods = getattr(session, "shelves", None)
+    if name in _of_errand(session) or not goods or not (key := goods.item(name)):
+        return True
+    level = (getattr(session, "saved_stats", None) or {}).get("level") or 1
+    return any(session.name_of(ref, None) == merchant for ref in goods.sellers(key, level))
 
 
 def saved(session: Any) -> dict[str, int]:
     """Name to how many the mortar leaves alone. An errand to brew something keeps nothing from it."""
     text = (_state(session).get("errand") or {}).get("text") or ""
-    return {} if _BREW.search(text) else things(session)
+    return for_quests(session) if _BREW.search(text) else things(session)
 
 
 def asked(session: Any) -> dict[str, list[str]]:
-    """Merchant to the things looked for in vain on their shelves. It ends with the errand."""
-    kept = _state(session).get("errand") or _state(session).get("seek")
-    return kept.setdefault("shops", {}) if kept else {}
+    """Merchant to the things looked for in vain on their shelves. It ends with the errand, and for a quest
+    when the shelves are filled again."""
+    from vibqa.play import loot
+
+    state = _state(session)
+    kept = state.get("errand") or state.get("seek")
+    if kept is None and for_quests(session):
+        now, kept = loot._hours(session), state.setdefault("for_quests", {})
+        if now - kept.setdefault("since", now) >= loot.REFILL_HOURS:
+            kept.update(since=now, shops={})
+    return kept.setdefault("shops", {}) if kept is not None else {}
