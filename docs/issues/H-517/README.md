@@ -1,4 +1,4 @@
-# H-517: crash dumps were lost in three ways
+# H-517: crash dumps were lost in four ways
 
 **Harness / QA Runner / Crash dumps** · fixed in `src/vibqa/crash_dumps.py`, used by `play/session.py`,
 `runners/viblivion_runner.py`, `runners/cross_save.py` and `runners/micro_fuzz.py`. New command: `vibqa crashes`
@@ -33,6 +33,18 @@ and 51 never had one.
   `artifacts\vib_run_<id>\crash\where.txt` as the pointer.
 - A dump is about 1 GB. Of a crash at the same place in the same build, five are kept. Further ones stay in the rotating
   folder and are still linked.
+
+## 4. Dumps nobody asked for were not listed
+
+- The user asked "any other dumps we missed?". 75 dumps (305 GB) lay in the folder and `vibqa crashes` did not show them.
+  It read one database, and its games were not the only ones.
+- 64 are from the static audit (own root and database: `D:\StaticAudit\vibqa`). Its 67 crashed runs are repros
+  made on purpose for [G-184](../G-184/README.md) to [G-193](../G-193/README.md).
+- Six are from games started directly in a sandbox (`g197_repro_smoke`, `repro_wave2_verify`, `w2`), all with
+  test builds of the user's other session, linked minutes before.
+- Five are cut off and cannot be read. They were written at the times of static audit runs.
+- **Fix:** every dump in the folder is listed. One that no run or session names shows the place it was started from.
+- Not found: the dumps of four static audit crashes of 2026-12-23, 13:29 to 13:34. Windows logged them.
 
 ## Finding a crash
 

@@ -145,7 +145,8 @@ def minidump(address: int, *, code: int = 0xC0000005, stamp: int = 7) -> bytes:
 def test_a_dump_tells_where_it_crashed(tmp_path: Path) -> None:
     dump = tmp_path / "a.dmp"
     dump.write_bytes(minidump(0x14006B1BC))
-    assert crash_place(dump) == {"code": "0xC0000005", "at": "Oblivion64.exe+0x6b1bc", "image": 7}
+    assert crash_place(dump) == {"code": "0xC0000005", "at": "Oblivion64.exe+0x6b1bc", "image": 7,
+                                 "exe": r"E:\sandboxes\ai_x\Oblivion64.exe"}
     dump.write_bytes(minidump(0x0))
     assert crash_place(dump)["at"] == "0x0"  # a call through a null pointer is in no file
     dump.write_bytes(b"MDMP")  # cut off while it was written

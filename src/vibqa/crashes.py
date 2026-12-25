@@ -1,8 +1,9 @@
 """Every crash of the game with where it happened and where its dump is (H-517): `vibqa crashes`.
 
 Two records are read: the runs in the database and the results of the play sessions. A dump is looked for
-where the record says, then in the crash folder beside the record (`where.txt` or the file itself). The issue
-comes from the pages under `docs/issues`: the one that names this offset in the game's file.
+where the record says, then in the crash folder beside the record (`where.txt` or the file itself). Then come
+the dumps that no record names: a game started by hand, or from another artifacts root with a database of its
+own. The issue comes from the pages under `docs/issues`: the one that names this offset in the game's file.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import crash_place, is_crash_exit_code
+from vibqa.crash_dumps import crash_place, is_crash_exit_code, local_dump_folder
 
 KEPT, ROTATES, GONE, NONE = "kept", "rotates", "gone", "none"
 EXE = "Oblivion64.exe+"
@@ -88,6 +89,20 @@ def of_sessions(cfg: AppConfig) -> list[dict[str, Any]]:
     return out
 
 
+def of_nobody(folder: Path | None, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The dumps no run or session of ours names. 75 lay there on 2026-12-24, and the list said nothing."""
+    named, out = {Path(row["dump"]).name for row in rows if row["dump"]}, []
+    for path in sorted(folder.glob("*.dmp")) if folder else ():
+        if path.name in named:
+            continue
+        place = crash_place(path)
+        home = Path(place.get("exe") or "?").parent
+        out.append({"who": home.name or "?", "when": path.stat().st_mtime, "what": f"started from {home}",
+                    "build": None, "code": place.get("code") or "cut off", "phase": "",
+                    "at": place.get("at") or "", "dump": str(path), "state": ROTATES, "ours": False})
+    return out
+
+
 def issues(docs: Path) -> dict[str, str]:
     """{offset in the game's file: the issue whose page names it}"""
     out: dict[str, str] = {}
@@ -101,10 +116,11 @@ def issues(docs: Path) -> dict[str, str]:
     return out
 
 
-def listing(cfg: AppConfig, docs: Path) -> list[dict[str, Any]]:
-    """All crashes, the newest first."""
+def listing(cfg: AppConfig, docs: Path, dumps: Path | None = None) -> list[dict[str, Any]]:
+    """All crashes, the newest first. `dumps`: where Windows writes them."""
     known = issues(docs)
     rows = [*of_runs(cfg), *of_sessions(cfg)]
+    rows += of_nobody(dumps or local_dump_folder(EXE.rstrip("+")), rows)
     return [{**row, "issue": known.get(row["at"], "")} for row in sorted(rows, key=lambda r: -r["when"])]
 
 
@@ -114,7 +130,8 @@ def report(rows: list[dict[str, Any]], limit: int) -> str:
         when = dt.datetime.fromtimestamp(row["when"]).strftime("%Y-%m-%d %H:%M")
         lines.append(f"{when:<17}{row['who']:<20}{row['build'] or '':<7}{row['at'] or row['code']:<28}"
                      f"{row['issue']:<7}{row['phase']:<9}"
-                     + (row["dump"] if row["state"] == KEPT else f"[{row['state']}] {row['dump']}".rstrip()))
+                     + (row["dump"] if row["state"] == KEPT else f"[{row['state']}] {row['dump']}".rstrip())
+                     + ("" if row.get("ours", True) else f" ({row['what']})"))
     states = Counter(row["state"] for row in rows)
     lines.append(f"{len(rows)} crashes, {min(limit, len(rows))} shown. Dumps: " + ", ".join(
         f"{states[s]} {s}" for s in (KEPT, ROTATES, GONE, NONE)))

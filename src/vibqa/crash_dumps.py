@@ -170,7 +170,8 @@ def find_crash_dump(
 
 def crash_place(dump: Path) -> dict[str, Any]:
     """What a dump says of its crash: {"code": "0xC0000005", "at": "Oblivion64.exe+0x6b1bc", "image": <the
-    build's link time>}. Only the head of the file is read. {} for anything that is no readable dump."""
+    build's link time>, "exe": <the file that ran>}. Only the head of the file is read. {} for anything that
+    is no readable dump."""
     try:
         with dump.open("rb") as fh:
             def read(fmt: str, at: int) -> tuple[Any, ...]:
@@ -182,13 +183,13 @@ def crash_place(dump: Path) -> dict[str, Any]:
                 return {}
             streams = {kind: rva for kind, _, rva in (read("<III", table + 12 * i) for i in range(count))}
             code, _, _, address = read("<IIQQ", streams[EXCEPTION_STREAM] + 8)
-            out = {"code": f"0x{code:08X}", "at": f"0x{address:x}", "image": 0}
+            out = {"code": f"0x{code:08X}", "at": f"0x{address:x}", "image": 0, "exe": ""}
             mods = streams[MODULE_LIST_STREAM]
             for i in range(read("<I", mods)[0]):
                 base, size, _, stamp, name = read("<QIIII", mods + 4 + 108 * i)
                 path = read(f"<{read('<I', name)[0]}s", name + 4)[0].decode("utf-16le")
                 if path.casefold().endswith(".exe"):
-                    out["image"] = stamp
+                    out["image"], out["exe"] = stamp, path
                 if base <= address < base + size:
                     out["at"] = f"{path.replace(chr(92), '/').rpartition('/')[2]}+0x{address - base:x}"
             return out
@@ -198,10 +199,14 @@ def crash_place(dump: Path) -> dict[str, Any]:
 
 def _alike(kept: Path, dump: Path) -> int:
     """How many dumps of a crash at the same place in the same build are kept already."""
-    place = crash_place(dump)
-    if not place or not kept.is_dir():
+    def where(path: Path) -> list[Any]:
+        place = crash_place(path)
+        return [place.get(key) for key in ("code", "at", "image")]
+
+    place = where(dump)
+    if not any(place) or not kept.is_dir():
         return 0
-    return sum(any(crash_place(p) == place for p in home.glob("*.dmp")) for home in kept.iterdir())
+    return sum(any(where(p) == place for p in home.glob("*.dmp")) for home in kept.iterdir())
 
 
 def keep_dump(found: Path, exe_name: str, pid: int, home: Path, owner: str) -> Path:

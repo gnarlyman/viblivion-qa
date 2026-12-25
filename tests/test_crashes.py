@@ -52,7 +52,7 @@ def test_every_crash_is_listed_with_its_dump_and_its_issue(tmp_path):
     page = tmp_path / "docs" / "issues" / "G-198" / "README.md"
     page.parent.mkdir(parents=True)
     page.write_text("Crash at `Oblivion64.exe+0x390B42`.", encoding="utf-8")
-    rows = {r["who"]: r for r in crashes.listing(cfg, tmp_path / "docs")}
+    rows = {r["who"]: r for r in crashes.listing(cfg, tmp_path / "docs", tmp_path / "none")}
     assert set(rows) == {"life_01_008", "V#2", "V#3"}
     life = rows["life_01_008"]
     assert (life["at"], life["issue"], life["build"], life["phase"], life["state"], life["dump"]) == (
@@ -61,3 +61,20 @@ def test_every_crash_is_listed_with_its_dump_and_its_issue(tmp_path):
     text = crashes.report(list(rows.values()), 20)
     assert "3 crashes, 3 shown. Dumps: 1 kept, 0 rotates, 1 gone, 1 none" in text
     assert str(kept) in text and "1x Oblivion64.exe+0x390b42 on build 359 (G-198)" in text
+
+
+def test_a_dump_no_record_names_is_listed_too(tmp_path):
+    # The static audit has a database of its own: 75 dumps lay in the folder, and the list said nothing.
+    cfg, dumps = _root(tmp_path), tmp_path / "dumps"
+    dumps.mkdir()
+    (dumps / "Oblivion64.exe.7.dmp").write_bytes(minidump(0x140390B42))
+    (dumps / "Oblivion64.exe.8.dmp").write_bytes(b"MDMP")  # cut off
+    _session(tmp_path, "life_01_009", "game_exited",
+             {"exit_code": 3221225477, "crash_dump": str(dumps / "Oblivion64.exe.9.dmp")})
+    (dumps / "Oblivion64.exe.9.dmp").write_bytes(minidump(0x140390B42))
+    rows = crashes.listing(cfg, tmp_path / "docs", dumps)
+    loose = {Path(r["dump"]).name: r for r in rows if not r.get("ours", True)}
+    assert set(loose) == {"Oblivion64.exe.7.dmp", "Oblivion64.exe.8.dmp"}  # the session's own comes once
+    assert loose["Oblivion64.exe.7.dmp"]["at"] == "Oblivion64.exe+0x390b42"
+    assert loose["Oblivion64.exe.8.dmp"]["code"] == "cut off"
+    assert "started from" in crashes.report(rows, 20)
