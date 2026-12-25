@@ -1,0 +1,227 @@
+# s_mod_a_mip_lanterns_illumination: Mesh Improvement Project 1.4a (44501) + Lights of Oblivion - Road Lanterns 1.6 (46131) + Illumination Within 1.0 (3700) + SkyBSA (49568): frames a glowing RoadLights Imperial lamppost beside the Weye/IC road at night (22:00), visits Cheydinhal street at night (28,22, 57 Illumination Within window lights) framing glowing house windows without obstruction, and walks Anvil plaza at noon showcasing MIP well/roof/architecture meshes.
+# shot: road_lantern_night_arrival @2607
+# shot: road_lantern_pan_0 @2631
+# shot: road_lantern_pan_1 @2655
+# shot: road_lantern_pan_2 @2679
+# shot: cheydinhal_illumination_night @4265
+# shot: cheydinhal_night_pan_0 @4289
+# shot: cheydinhal_night_pan_1 @4313
+# shot: cheydinhal_night_pan_2 @4337
+# shot: cheydinhal_night_pan_3 @4361
+# shot: anvil_mip_noon @5636
+# shot: anvil_mip_walk_0 @5660
+# shot: anvil_mip_walk_1 @5684
+# shot: anvil_mip_walk_2 @5708
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+785 key_down 0x21
+789 key_up 0x21
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+852 key_down 0x1C
+855 key_up 0x1C
+865 text fw 00038EEE 1
+919 key_down 0x1C
+922 key_up 0x1C
+932 text set gamehour to 22
+1001 key_down 0x1C
+1004 key_up 0x1C
+1014 text stopquest Tutorials
+1086 key_down 0x1C
+1089 key_up 0x1C
+1099 text cow Tamriel 1 7
+1159 key_down 0x1C
+1162 key_up 0x1C
+1752 key_down 0x29
+1756 key_up 0x29
+1772 text fw 00038EEE 1
+1826 key_down 0x1C
+1829 key_up 0x1C
+1839 text set gamehour to 12
+1908 key_down 0x1C
+1911 key_up 0x1C
+1921 text fw 00038EEE 1
+1975 key_down 0x1C
+1978 key_up 0x1C
+1988 text set gamehour to 22
+2057 key_down 0x1C
+2060 key_up 0x1C
+2070 text player.SetPos X 5538
+2145 key_down 0x1C
+2148 key_up 0x1C
+2158 text player.SetPos Y 29760
+2236 key_down 0x1C
+2239 key_up 0x1C
+2249 text player.SetPos Z 320
+2321 key_down 0x1C
+2324 key_up 0x1C
+2334 text player.SetAngle Z 0
+2406 key_down 0x1C
+2409 key_up 0x1C
+2419 text player.SetAngle X -6
+2494 key_down 0x1C
+2497 key_up 0x1C
+2507 key_down 0x29
+2511 key_up 0x29
+2607 key_down 0x11
+2607 mouse_move 10 0
+2610 mouse_move 10 0
+2613 mouse_move 10 0
+2616 mouse_move 10 0
+2619 mouse_move 10 0
+2622 mouse_move 10 0
+2625 mouse_move 10 0
+2628 mouse_move 10 0
+2631 mouse_move 10 0
+2634 mouse_move 10 0
+2637 mouse_move 10 0
+2640 mouse_move 10 0
+2643 mouse_move 10 0
+2646 mouse_move 10 0
+2649 mouse_move 10 0
+2652 mouse_move 10 0
+2655 mouse_move 10 0
+2658 mouse_move 10 0
+2661 mouse_move 10 0
+2664 mouse_move 10 0
+2667 mouse_move 10 0
+2670 mouse_move 10 0
+2673 mouse_move 10 0
+2676 mouse_move 10 0
+2679 key_up 0x11
+2685 key_down 0x29
+2689 key_up 0x29
+2705 text cow CheydinhalWorld 28 22
+2795 key_down 0x1C
+2798 key_up 0x1C
+3388 key_down 0x29
+3392 key_up 0x29
+3408 text fw 00038EEE 1
+3462 key_down 0x1C
+3465 key_up 0x1C
+3475 text set gamehour to 12
+3544 key_down 0x1C
+3547 key_up 0x1C
+3557 text fw 00038EEE 1
+3611 key_down 0x1C
+3614 key_up 0x1C
+3624 text set gamehour to 22
+3693 key_down 0x1C
+3696 key_up 0x1C
+3706 text player.SetPos X 116800
+3787 key_down 0x1C
+3790 key_up 0x1C
+3800 text player.SetPos Y 92050
+3878 key_down 0x1C
+3881 key_up 0x1C
+3891 text player.SetPos Z 7220
+3966 key_down 0x1C
+3969 key_up 0x1C
+3979 text player.SetAngle Z 15
+4054 key_down 0x1C
+4057 key_up 0x1C
+4067 text player.SetAngle X -8
+4142 key_down 0x1C
+4145 key_up 0x1C
+4155 key_down 0x29
+4159 key_up 0x29
+4265 key_down 0x11
+4265 mouse_move -10 0
+4268 mouse_move -10 0
+4271 mouse_move -10 0
+4274 mouse_move -10 0
+4277 mouse_move -10 0
+4280 mouse_move -10 0
+4283 mouse_move -10 0
+4286 mouse_move -10 0
+4289 mouse_move -10 0
+4292 mouse_move -10 0
+4295 mouse_move -10 0
+4298 mouse_move -10 0
+4301 mouse_move -10 0
+4304 mouse_move -10 0
+4307 mouse_move -10 0
+4310 mouse_move -10 0
+4313 mouse_move -10 0
+4316 mouse_move -10 0
+4319 mouse_move -10 0
+4322 mouse_move -10 0
+4325 mouse_move -10 0
+4328 mouse_move -10 0
+4331 mouse_move -10 0
+4334 mouse_move -10 0
+4337 mouse_move -10 0
+4340 mouse_move -10 0
+4343 mouse_move -10 0
+4346 mouse_move -10 0
+4349 mouse_move -10 0
+4352 mouse_move -10 0
+4355 mouse_move -10 0
+4358 mouse_move -10 0
+4361 key_up 0x11
+4367 key_down 0x29
+4371 key_up 0x29
+4387 text cow AnvilWorld -47 -8
+4465 key_down 0x1C
+4468 key_up 0x1C
+5058 key_down 0x29
+5062 key_up 0x29
+5078 text fw 00038EEE 1
+5132 key_down 0x1C
+5135 key_up 0x1C
+5145 text set gamehour to 12
+5214 key_down 0x1C
+5217 key_up 0x1C
+5227 text fw 00038EEE 1
+5281 key_down 0x1C
+5284 key_up 0x1C
+5294 text set gamehour to 12
+5363 key_down 0x1C
+5366 key_up 0x1C
+5376 text player.SetAngle Z 0
+5448 key_down 0x1C
+5451 key_up 0x1C
+5461 text player.SetAngle X 0
+5533 key_down 0x1C
+5536 key_up 0x1C
+5546 key_down 0x29
+5550 key_up 0x29
+5636 key_down 0x11
+5636 mouse_move -10 0
+5639 mouse_move -10 0
+5642 mouse_move -10 0
+5645 mouse_move -10 0
+5648 mouse_move -10 0
+5651 mouse_move -10 0
+5654 mouse_move -10 0
+5657 mouse_move -10 0
+5660 mouse_move -10 0
+5663 mouse_move -10 0
+5666 mouse_move -10 0
+5669 mouse_move -10 0
+5672 mouse_move -10 0
+5675 mouse_move -10 0
+5678 mouse_move -10 0
+5681 mouse_move -10 0
+5684 mouse_move -10 0
+5687 mouse_move -10 0
+5690 mouse_move -10 0
+5693 mouse_move -10 0
+5696 mouse_move -10 0
+5699 mouse_move -10 0
+5702 mouse_move -10 0
+5705 mouse_move -10 0
+5708 key_up 0x11

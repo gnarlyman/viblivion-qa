@@ -10689,6 +10689,282 @@
         "SkyBSA.dll"
       ],
       "source_sha256": "5cb250e0487a97c0b15d7a16a5ae2ca61786f2aa46eaf7387a2090a3d568b265"
+    },
+    {
+      "name": "s_mod_a_cazy_hair",
+      "subsystem": "Mods (Characters/Hair)",
+      "intent": "Cazy Hair Pack 1.01 (40412, Cazy Hairs.esp) + DarkUId DarN (11280) + SkyBSA (49568) at 1280x720: opens showracemenu on the player Breton head, navigates to Hair -> Style and clicks Style forward 11 times onto Cazy Hair Pack styles (ending on Rainy 11), confirms Return -> Done -> Yes, and runs a 3rd-person walk/pan motion burst wearing the Cazy hairstyle in-world.",
+      "status": "confirmed",
+      "exit_frame": 3098,
+      "shot_frames": [
+        2131,
+        2464,
+        2528,
+        2560,
+        2592,
+        2984,
+        3002,
+        3020,
+        3038
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "cazy_hair_pack",
+        "darkuid_darn",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "plugins": [
+        "Cazy Hairs.esp"
+      ],
+      "source_sha256": "9d6cacb4b79dc3e7bdebfabeb60a3505e90d62560e0388e4c14780b849131e30"
+    },
+    {
+      "name": "s_mod_a_mip_lanterns_illumination",
+      "subsystem": "Mods (Visuals/Lighting)",
+      "intent": "Mesh Improvement Project 1.4a (44501) + Lights of Oblivion - Road Lanterns 1.6 (46131) + Illumination Within 1.0 (3700) + SkyBSA (49568): frames a glowing RoadLights Imperial lamppost beside the Weye/IC road at night (22:00), visits Cheydinhal street at night (28,22, 57 Illumination Within window lights) framing glowing house windows without obstruction, and walks Anvil plaza at noon showcasing MIP well/roof/architecture meshes.",
+      "status": "confirmed",
+      "exit_frame": 5774,
+      "shot_frames": [
+        2607,
+        2631,
+        2655,
+        2679,
+        4265,
+        4289,
+        4313,
+        4337,
+        4361,
+        5636,
+        5660,
+        5684,
+        5708
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "mesh_improvement_project",
+        "lights_of_oblivion_road_lanterns",
+        "illumination_within",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "RoadLights.esp",
+        "IlluminationWithin.esp"
+      ],
+      "source_sha256": "bc2316fc8e20b4f16d5348bb021eb348452e08dcaea720187073a09a4d3f42f5"
+    },
+    {
+      "name": "s_mod_a_archery_osso",
+      "subsystem": "Mods (Combat/Audio)",
+      "intent": "Archery Rebalance 1.0 (23484) + Oblivion Stereo Sound Overhaul 0.9 (5861): verifies GMArcheryRebalance GMSTs (fArrowSpeedMult=3000, fArrowGravityBase=0.15) via getgs in Harness.log, equips Iron Bow + Iron Arrows in WeyeExterior at noon, draws and looses 3 high-velocity arrows across the road with motion bursts & stereo audio.",
+      "status": "confirmed",
+      "exit_frame": 3272,
+      "shot_frames": [
+        2870,
+        2900,
+        2925,
+        3005,
+        3030,
+        3110,
+        3135,
+        3212
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "archery_rebalance",
+        "oblivion_stereo_sound_overhaul"
+      ],
+      "plugins": [
+        "GMArcheryRebalance.esp"
+      ],
+      "source_sha256": "f531623bdf1a6747ec24fa3d18c7c26390b02617d08215ce83eda188b53aae75"
+    },
+    {
+      "name": "s_mod_a_oco_new_eyes_apachii",
+      "subsystem": "Mods (Characters/Hair)",
+      "intent": "New Eyes for OCO v2 1.5 (46995) + Apachii Hair Wigs 2.0 (40774) + OCOv2 + Blockhead + SkyBSA (49568): in Chorrol Chapel of Stendarr spawns Brother Martin (00033907) facing the player (SetPos 75u back) for an unobstructed close-up of OCOv2 + New Eyes for OCO v2 eye textures, then equips two Apachii Hair Wigs (0C0015B2 blonde, 0C0015B3 long ponytail) in 3rd-person orbit/walk motion bursts.",
+      "status": "confirmed",
+      "exit_frame": 3670,
+      "shot_frames": [
+        3199,
+        3219,
+        3239,
+        3259,
+        3307,
+        3325,
+        3343,
+        3361,
+        3550,
+        3568,
+        3586,
+        3604
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "ocov2",
+        "blockhead",
+        "new_eyes_for_oco_v2",
+        "apachii_hair_wigs",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll",
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Oblivion_Character_Overhaul.esp",
+        "Apachii_Wigs_MaleFemale.esp"
+      ],
+      "source_sha256": "f9901dbb3ed65e4cbd3c2e50f48c489526c5a8ac3e2bf531735f81315ffd7fe9"
+    },
+    {
+      "name": "s_mod_a_bpn_qal_aulias",
+      "subsystem": "Mods (Gameplay/OBSE)",
+      "intent": "Basic Primary Needs 6.3 (37088) + Quest Award Leveller 2.1.0 (5701) + Auto Update Leveled Items And Spells 1.2.5 (39635) + MenuQue (OBSE): gives player level-1 Chillrend (00068BFC), raises level to 15 via setlevel 15 to trigger AULIAS/QAL auto-leveling scripts, adds BPN Empty Canteen (0D00B981), dismisses AULIAS UOPS startup advisory popup cleanly, walks/pans WeyeExterior at noon and opens F2 Inventory showing Chillrend & BPN canteen.",
+      "status": "confirmed",
+      "exit_frame": 2766,
+      "shot_frames": [
+        2420,
+        2444,
+        2468,
+        2492,
+        2516,
+        2590,
+        2638,
+        2706
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "quest_award_leveller",
+        "auto_update_leveled_items_and_sp",
+        "basic_primary_needs",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "Quest Award Leveller.esp",
+        "Auto Update Leveled Items And Spells.esp",
+        "Basic Primary Needs.esp"
+      ],
+      "source_sha256": "e46c5e8c91b77621c0900f0d445f11cb7998ef3bc98af3bb6a396c824ae0c28b"
+    },
+    {
+      "name": "s_mod_a_loading_screens",
+      "subsystem": "Mods (UI/Loading)",
+      "intent": "Loading Screens Themed Replacer 1.0 (13012) + SkyBSA (49568) at 1280x720: loads LoadingScreens.esp (278 LSCR records + custom loading_menu.xml + 281 themed DDS screens), triggers interior/exterior cell transitions (WeyeExterior -> ChorrolChapelOfStendarr -> ICMarketDistrictTheGildedCarafe) capturing shots across cell transitions and walking/panning in each destination cell.",
+      "status": "confirmed",
+      "exit_frame": 3902,
+      "shot_frames": [
+        1934,
+        1958,
+        1982,
+        2876,
+        2900,
+        2924,
+        3842
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "loading_screens_themed_replacer",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720"
+      ],
+      "plugins": [
+        "LoadingScreens.esp"
+      ],
+      "source_sha256": "128050efeb19f9f615843c1d2b24dfa4751678fc512538585d78572877fe0fea"
+    },
+    {
+      "name": "s_mod_a_loading_screens_1080p",
+      "subsystem": "Mods (UI/Loading)",
+      "intent": "Loading Screens Themed Replacer 1.0 (13012) + SkyBSA (49568) at 1920x1080: loads LoadingScreens.esp (278 LSCR records + custom loading_menu.xml + 281 themed DDS screens), triggers interior/exterior cell transitions (WeyeExterior -> ChorrolChapelOfStendarr -> ICMarketDistrictTheGildedCarafe) capturing shots across cell transitions and walking/panning in each destination cell.",
+      "status": "confirmed",
+      "exit_frame": 3902,
+      "shot_frames": [
+        1934,
+        1958,
+        1982,
+        2876,
+        2900,
+        2924,
+        3842
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "loading_screens_themed_replacer",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ],
+      "plugins": [
+        "LoadingScreens.esp"
+      ],
+      "source_sha256": "e276b31154e2aef1d1dc2f019e317af99d05c0291fafc39bf7f1317d52efd395"
     }
   ]
 }
