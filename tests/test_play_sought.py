@@ -125,3 +125,20 @@ def test_the_list_of_what_is_near_says_who_waits_for_it():
     _asked(s)
     sought.annotate(s, view)
     assert view["nearby"][0]["quest_item"] == "not in your pack, and Carius Runellius wants to see it"
+
+
+def test_a_quest_that_waits_for_gold_says_so_until_it_was_paid():
+    # AI-475: "I should question him further to see how much he wants for it", and 17 visits to Velwyn.
+    s, title = _shara(), "Where Spirits Have Lease"
+    reply = dialogue_gates.Reply("carius runellius", quest=MS11, gold=5000, to=90)
+    s.dialogue_gates.replies["yes, here's 5,000 gold."] = (reply,)
+    s.quest_catalog = {MS11: SimpleNamespace(title=title, completes=())}
+    assert sought.terms(s, title) == "" and not sought.too_dear(s, title)
+    _asked(s, "Yes, here's 5,000 gold.")
+    assert sought.too_dear(s, title) and sought.terms(s, title) == (
+        "Carius Runellius wants 5,000 gold for it, and you carry 1. Leave it until you have that much.")
+    s.cur["possessions"]["items"][0]["count"] = 6200
+    assert not sought.too_dear(s, title) and sought.terms(s, title) == (
+        "Carius Runellius wants 5,000 gold for it, and you carry 6,200.")
+    s.stage = 90  # paid
+    assert sought.terms(s, title) == "" and s._stash["prices"] == {}

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import curiosity, dialogue_gates, onward, talk, v3
+from vibqa.play import curiosity, dialogue_gates, onward, quest_log, talk, v3
 
 HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
 GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
@@ -777,3 +777,28 @@ def test_who_holds_something_back_is_won_over_without_a_question_to_her():
     memory._answers.clear()
     s._onward_told = {}
     assert then(screen(63, False, "Persuasion")) is None
+
+
+def test_she_lets_some_seconds_pass_where_a_quest_may_have_somebody_come(monkeypatch):
+    # AI-476: the gang walks into The Flowing Bowl ten seconds after her, and the game stood still meanwhile.
+    text = "I have enough information to pay a visit to The Flowing Bowl."
+    monkeypatch.setattr(quest_log, "current", lambda s: {"The Siren's Deception": text})
+    monkeypatch.setattr(onward.P, "is_interior", lambda obs: obs["cell_id"] != STREET)
+    guests = [{"ref": "00000B02", "name": "Isolde"}]
+    monkeypatch.setattr(curiosity, "unasked", lambda s, known: guests)
+    s = player(world=SimpleNamespace(place=lambda cell: {SHOP: "The Flowing Bowl", HALL: "Hall"}[cell]))
+    s.cur = world(HALL)
+    assert onward.decide(s, seen(None), "") is None  # the journal does not name it
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "") is None
+    s.cur = world(SHOP, nearby=[{"ref": "0x5", "ft": 35, "hostile": 1, "pos": [300, 0, 0]}])
+    assert onward.decide(s, seen(None), "") is None
+    s.cur = world(SHOP)
+    for _ in range(3):
+        assert onward.decide(s, seen(None), "")[0]["action"] == {"type": "wait", "ms": 5000}
+    assert onward.decide(s, seen(None), "") is None  # nobody came
+    # Some hours later it is worth another look.
+    assert onward.decide(s, seen("waited"), "")[0]["action"] == {"type": "wait", "ms": 5000}
+    assert onward.decide(s, seen(None), "") is None
+    s._lingered, guests[:] = {}, []  # nobody lives here: no place to meet anyone
+    assert onward.decide(s, seen(None), "") is None

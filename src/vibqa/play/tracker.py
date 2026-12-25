@@ -278,10 +278,11 @@ def _quests(session: Any) -> str:
     from vibqa.play import quest_spots, sought, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
+    mine.sort(key=lambda q: sought.too_dear(session, q["title"]))
     text = sought.says(session)
     if mine:
         text += ("In your log: " + "; ".join(
-            f"{q['title']} ({q.get('risk') or q['entry']})"
+            f"{q['title']} ({sought.terms(session, q['title']) or q.get('risk') or q['entry']})"
             + (f" {spot}" if (spot := quest_spots.how(session, q["title"])) else "") for q in mine[:4])
             + ". Do one only when you feel ready for it: weigh what it risks against your health, gear and "
             "magicka. consult journal with its title gives the next step. The rest can wait in the log. ")

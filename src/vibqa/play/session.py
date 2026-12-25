@@ -4871,6 +4871,8 @@ class PlaySession:
                     if len(result.get("quests") or ()) <= 3:
                         for row in result.get("quests") or ():
                             row.update(errands.in_the_pack(self, str(row.get("entry") or "")) or {})
+                            if price := sought.terms(self, str(row.get("title") or "")):
+                                row["price"] = price
                     if result.get("outcome") == "read" and any(
                         row.get("title") == "Tutorial" for row in result.get("quests") or []
                     ):

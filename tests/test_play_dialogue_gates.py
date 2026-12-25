@@ -289,3 +289,25 @@ def test_what_a_quest_not_begun_will_want_is_for_her_to_find_out(tmp_path):
     assert gates.shows("Agata", "Gather Clues", {MS11: 20}, None, {77: 9}) == (False, ((77, 10),))
     assert gates.shows("Agata", "Gather Clues", {MS11: 20}, None, {77: 10}) == (True, ((77, 10),))
     assert dialogue_gates.things(((77, 10),), lambda ref, base: "Nirnroot") == "10 Nirnroot"
+
+
+def test_a_choice_that_takes_gold_says_how_much(tmp_path):
+    # AI-475: the two answers of Velwyn Benirus to "Yes, here's 5,000 gold." in the game's order.
+    gold, topic, him = 0xF, "Mountain Lions", _cond(72, 1, QUILL, op=0)
+    quest = _sub(b"QSTI", CONFESSION.to_bytes(4, "little"))
+    gates = _quest_talk(
+        tmp_path, _rec(b"INFO", 90, quest + him + _cond(47, 5000, gold, op=4, flags=2)),
+        _rec(b"INFO", 91, quest + him + _script("player.removeitem gold001 5000\r\nsetstage FGC01Rats 30")))
+    reply = gates.price("Quill-Weave", topic, {})
+    assert (reply.gold, reply.quest, reply.to) == (5000, CONFESSION, 30)
+    assert gates.price("Quill-Weave", "Anvil", {}) is None
+
+    def shown(purse):
+        menu = dict(kind="dialogue", text=["Quill-Weave"], options=[dict(label=topic)])
+        dialogue_gates.annotate(menu, gates, {}, {}, purse)
+        return menu["options"][0]
+
+    assert shown({gold: 1133}) == {
+        "label": topic, "price": "5,000 gold. You carry 1,133, too little: come back when you have it."}
+    assert shown({gold: 6000})["price"] == "5,000 gold. You carry 6,000."
+    assert "price" not in shown(None)

@@ -15,6 +15,8 @@ response to one person applies at a stage of a quest and sets a later one.
 AI-456: some answers are for whoever carries a thing. Carius hears nothing about Gelebourne without his
 journal, and shara_after_055 had read it, left it in the room, and asked Carius three times over. The gate
 sent her: one answer of his about Raynil needs a disposition of 70, and the quest was long past that one.
+
+AI-475: some answers take gold, and the result script says how much.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from typing import Any
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 
+_GOLD = 0xF
 _GET_ITEM_COUNT = 47
 _GET_STAGE = 58
 _GET_IS_ID = 72
@@ -39,6 +42,7 @@ _DELETED = 0x20
 _TOPIC_CHILDREN = 7
 _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re.I)
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
+_PAYS = re.compile(r"\bremoveitem\s+(?:gold001|0*f)\b[\s,]+(\d+)", re.I)
 _SETS = re.compile(r"\bsetstage\s+(\w+)[\s,]+(\d+)", re.I)
 
 
@@ -53,6 +57,8 @@ class Reply:
     loss: int = 0  # of disposition
     moves: bool = False  # sets a stage as well
     quest: int = 0  # whose answer it is: that of a quest that is over is not given any more
+    gold: int = 0  # it takes from the player
+    to: int | None = None  # the stage it sets of its own quest
 
     def lacks(self, pack: dict[int, int]) -> tuple[tuple[int, int], ...]:
         """(item, how many) it wants to see and she does not carry."""
@@ -121,7 +127,7 @@ class Gates:
         has not begun is for her to find out. `past`: quests that are over and things she has handed over."""
         for reply in self._said(speaker, topic) if pack is not None and topic != "Goodbye" else ():
             wanted = reply.lacks({})
-            if wanted and reply.who and reply.quest not in past and all(
+            if wanted and reply.who and not reply.gold and reply.quest not in past and all(
                     quest in (stages or {}) and quest not in past for quest, _, _ in reply.at) and not any(
                     item in past for item, _ in reply.lacks(pack)):
                 lacks = reply.lacks(pack)
@@ -129,6 +135,17 @@ class Gates:
                 if reply.fits(stages or {}, score, held) is not False:
                     return not lacks, lacks or wanted
             if reply.fits(stages or {}, score, pack):
+                break
+        return None
+
+    def price(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
+              score: int | None = None) -> Reply | None:
+        """The answer that this person gives now to whoever has the gold for it."""
+        for reply in self._said(speaker, topic):
+            fits = reply.fits(stages or {}, score, {_GOLD: 10 ** 9})
+            if fits is not False and reply.gold and reply.who:  # not a room of who knows whom
+                return reply
+            if fits:
                 break
         return None
 
@@ -172,7 +189,7 @@ def catalog(esm_path: Path) -> Gates:
     names: dict[int, str] = {}
     topics: dict[int, str] = {}
     gates: dict[tuple[int, int], int] = {}
-    replies: dict[int, list[tuple[int | None, Reply]]] = {}
+    replies: dict[int, list[tuple[int | None, Reply, list[tuple[str, str]]]]] = {}
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
 
@@ -233,6 +250,7 @@ def catalog(esm_path: Path) -> Gates:
             if plain and speaker is not None and needs is not None:
                 gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
             script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
+            pays = {int(n) for n in _PAYS.findall(script)}
             loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
             owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
             replies.setdefault(topic, []).append((speaker if plain else None, Reply(
@@ -240,10 +258,11 @@ def catalog(esm_path: Path) -> Gates:
                 needs=needs if plain else None, items=tuple(items) if plain else (),
                 known=plain and known, loss=max(loss, 0),
                 moves=bool(_SET_STAGE.search(script)),
-                quest=struct.unpack_from("<I", owner)[0] if owner else 0)))
+                quest=struct.unpack_from("<I", owner)[0] if owner else 0,
+                gold=min(pays) if len(pays) == 1 else 0), sets := _SETS.findall(script)))
             if loss > 0:
                 pass  # no step on the way of a quest
-            elif plain and speaker is not None and at and (sets := _SETS.findall(script)):
+            elif plain and speaker is not None and at and sets:
                 steps.append((speaker, topic, at, sets))
 
     walk(E._REC.size + header_size, len(buf))
@@ -265,10 +284,12 @@ def catalog(esm_path: Path) -> Gates:
     for topic, rows in replies.items():
         title = topics.get(topic, "").casefold()
         if not title or title == "greeting" or not any(
-                reply.loss or reply.needs is not None or reply.lacks({}) for _, reply in rows):
+                r.loss or r.gold or r.needs is not None or r.lacks({}) for _, r, _ in rows):
             continue
         # One name for several people names nobody: what they say is left out, as in `opens`.
-        named = [(speaker_key(speaker), reply) for speaker, reply in rows]
+        named = [(speaker_key(speaker), replace(reply, to=max(
+            (int(n) for name, n in sets if quests.get(name.casefold()) == reply.quest), default=None)))
+            for speaker, reply, sets in rows]
         said[title] = (*said.get(title, ()),
                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}
@@ -414,6 +435,10 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
         if not isinstance(label, str):
             continue
         _for_the_bearer(option, gates.shows(speaker, label, stages, last, pack, past), name_of)
+        if pack is not None and (reply := gates.price(speaker, label, stages, last)):
+            purse = pack.get(_GOLD, 0)
+            option["price"] = f"{reply.gold:,} gold. You carry {purse:,}" + (
+                ", too little: come back when you have it." if purse < reply.gold else ".")
         if (needs := gated.get(label)) is not None:
             gate: dict = {"needs_disposition": needs}
             if type(last) is int:
