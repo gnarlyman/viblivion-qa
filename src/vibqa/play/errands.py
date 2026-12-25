@@ -80,9 +80,10 @@ def things(session: Any) -> dict[str, int]:
     One word counts only with a capital, as the game writes it: "a letter" is no Letter."""
     text = (_state(session).get("errand") or {}).get("text") or ""
     index = _index(session) if text else {}
+    out = {seek["name"]: 1} if (seek := _state(session).get("seek")) else {}
     if not index:
-        return {}
-    words, out, at = list(_WORD.finditer(text)), {}, 0
+        return out
+    words, at = list(_WORD.finditer(text)), 0
     most = max(len(k.split()) for k in index)
     while at < len(words):
         for size in range(min(most, len(words) - at), 0, -1):
@@ -103,6 +104,12 @@ def things(session: Any) -> dict[str, int]:
     return out
 
 
+def seek(session: Any, name: str) -> None:
+    """She has set out to a merchant for this thing. It counts like one her errand names, until she has it."""
+    if (_state(session).get("seek") or {}).get("name") != name:
+        _state(session)["seek"] = {"name": name}
+
+
 def _held(session: Any) -> dict[str, int]:
     out: dict[str, int] = {}
     for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
@@ -113,11 +120,15 @@ def _held(session: Any) -> dict[str, int]:
 
 
 def short(session: Any) -> dict[str, int]:
-    """Name to how many are still to get."""
+    """Name to how many are still to get. What she has had once is not fetched again: it was handed over."""
     if not (wants := things(session)):
         return {}
-    held = _held(session)
-    return {name: n - held.get(name, 0) for name, n in wants.items() if held.get(name, 0) < n}
+    held, state = _held(session), _state(session)
+    got = (state.get("errand") or {}).setdefault("got", [])
+    got += [name for name, n in wants.items() if held.get(name, 0) >= n and name not in got]
+    if (state.get("seek") or {}).get("name") in got:
+        del state["seek"]
+    return {name: n - held.get(name, 0) for name, n in wants.items() if name not in got}
 
 
 def saved(session: Any) -> dict[str, int]:
@@ -128,5 +139,5 @@ def saved(session: Any) -> dict[str, int]:
 
 def asked(session: Any) -> dict[str, list[str]]:
     """Merchant to the things looked for in vain on their shelves. It ends with the errand."""
-    kept = _state(session).get("errand")
+    kept = _state(session).get("errand") or _state(session).get("seek")
     return kept.setdefault("shops", {}) if kept else {}

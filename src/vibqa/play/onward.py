@@ -28,6 +28,7 @@ from typing import Any
 from vibqa.play import (
     belongings,
     dialogue_gates,
+    errands,
     free_gear,
     gather,
     leveling,
@@ -87,6 +88,9 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     elif action["type"] == "travel":
         hit = session.survey[action["option"]]
         to = {"query": session.survey_query, **{k: hit.get(k) for k in KEPT}}
+        if hit.get("_good"):  # a merchant, for a thing she looked for
+            to["query"] = hit["name"]
+            errands.seek(session, hit["_good"])
         door, beyond = _door(session, hit), bool(hit.get("getting_there"))
     elif action["type"] == "go_to" and action.get("ref"):
         row = next((r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), {})

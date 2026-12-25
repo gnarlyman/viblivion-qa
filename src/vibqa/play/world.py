@@ -891,6 +891,16 @@ class World:
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
 
+    def provider_rows(self, about: dict[str, dict], cell_id: str, position: list[float],
+                      limit: int) -> list[dict[str, Any]]:
+        """These merchants, by reference, with what `about` says of each, the shortest way first."""
+        source = parse_hex_id(cell_id)
+        origin = self._space(source) if source is not None and source in self._cells else None
+        details = {r.ref: {**about[ref], "_provider_ref": ref}
+                   for r in self._providers if (ref := fmt_id(r.ref)) in about}
+        return self._rank_matches([r for r in self._providers if r.ref in details], source, origin, position,
+                                  limit, details=details)
+
     def seats(self, cell_id: str) -> list[dict[str, Any]]:
         """Chairs, stools and benches in the cell. Beds and altars are furniture to the game as well."""
         rows = self._by_type.get("FURN", {}).get(parse_hex_id(cell_id), ())

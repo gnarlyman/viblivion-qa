@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, quest_spots, skills, whereabouts
+from vibqa.play import floorroute, hazards, quest_spots, shelves, skills, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.world import is_road_sign, service_info
 
@@ -1213,6 +1213,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
         hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))
+    if not living:
+        hits = shelves.rows(session, term, hits, _LIMIT)
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
@@ -1347,6 +1349,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "seen",
                 "hostile",
                 "possible_services",
+                "sells",
                 "sells_again",
                 "sleep",
                 "last_dialogue",

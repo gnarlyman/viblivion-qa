@@ -82,6 +82,7 @@ from vibqa.play import (
     reach,
     readiness,
     seats,
+    shelves,
     skills,
     sought,
     stash,
@@ -620,6 +621,7 @@ class PlaySession:
         self.quest_items: set[str] = set()
         self.quest_names: set[str] = set()
         self.goods_names: set[str] = set()
+        self.shelves = None
         self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
@@ -1475,6 +1477,7 @@ class PlaySession:
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
                         self.goods_names = commerce.goods_names(esm)
+                        self.shelves = shelves.load(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
                         self.partners = partner.load(esm)
@@ -4996,6 +4999,8 @@ class PlaySession:
                     result["cure_note"] = note
                 if note := vision.shut_note(self.survey):
                     result["shops"] = note
+                if note := shelves.note(self, action["query"]):
+                    result["where_to_get_it"] = note
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):

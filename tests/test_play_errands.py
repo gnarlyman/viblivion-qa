@@ -143,6 +143,7 @@ def test_it_is_taken_from_a_body_and_neither_brewed_nor_sold(monkeypatch):
     pack = SimpleNamespace(room=50, fits=lambda weight: True, hammers=0)
     assert loot.wanted(s, row, pack) is None  # she has it
     s.cur["possessions"]["items"].pop(0)
+    errands.take(s, "Another Glow Dust for Azura.")
     assert loot.wanted(s, row, pack) == "errand"
     both = {"effect": "Restore Fatigue", "code": "REFA", "hostile": False, "detrimental": False}
     s.magic = SimpleNamespace(ingredients={s.ids[n]: (n, [both], n) for n in ("Glow Dust", "Apple")})
