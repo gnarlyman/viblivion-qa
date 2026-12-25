@@ -114,7 +114,7 @@ def test_or_conditions_other_functions_and_shared_names_are_not_gates(tmp_path):
     assert not _master(tmp_path, [_rec(b"INFO", 80, _cond(72, 1, 51, op=0) + _cond(76, 60, op=4))]).opens
     assert not _master(tmp_path, [_rec(b"INFO", 80, _cond(76, 60))]).opens
     assert not _master(tmp_path, [_rec(b"INFO", 80, info)], npcs=((51, "Guard"), (52, "Guard"))).opens
-    assert not _master(tmp_path, accuse=[_rec(b"INFO", 82, _script("moddisposition player 10"))]).costs
+    assert not _master(tmp_path, accuse=[_rec(b"INFO", 82, _script("moddisposition player 10"))]).replies
 
 
 CONFESSION, RUMORS, LIONS, QUILL = 218899, 73, 72, 52
@@ -224,10 +224,68 @@ def test_what_an_accusation_costs_depends_on_the_person_and_the_quest(tmp_path):
         menu = dict(kind="dialogue", text=["Chanel"], options=rows)
         dialogue_gates.annotate(menu, gates, {"chanel": score}, {quest: quest_at})
         assert ("lowers_disposition" in rows[0]) is (quest_at < 60)
-        return rows[0]["disposition_gate"]
+        return rows[0].get("disposition_gate")
 
     assert "choose Persuasion" in gate(55)["hint"] and "now" in gate(72)["hint"]
     assert "hint" not in gate(55, dict(label="Goodbye"))
     # Nobody had shown onward_try_038 what she thinks of it. Below 70 she says that she does not trust it yet.
     assert "costs nothing" in gate(None)["hint"] and "met" not in gate(None)
-    assert "costs nothing" not in gate(None, quest_at=40)["hint"]  # and before that it costs 20
+    assert gate(None, quest_at=40) is None  # before that no liking helps, and it costs 20
+
+
+JOURNAL, MS11 = 0x38447, 0x17839
+
+
+def _carius(tmp_path):
+    """What Carius says of Raynil and of Gelebourne, as in the game and in its order."""
+    his, said = _cond(72, 1, 51, op=0), _script("")
+    return _master(tmp_path, npcs=((51, "Carius Runellius"), (52, "Erline Lirrian")), clues=[
+        _rec(b"INFO", 80, his + _cond(58, 85, MS11)), _rec(b"INFO", 81, his + _cond(58, 30, MS11)),
+        _rec(b"INFO", 82, his + _cond(58, 5, MS11) + _cond(76, 70)),
+        _rec(b"INFO", 83, his + _cond(58, 5, MS11))],
+        accuse=[_rec(b"INFO", 84, _cond(72, 1, 52, op=0) + said),
+                _rec(b"INFO", 85, his + _cond(58, 85, MS11)),
+                _rec(b"INFO", 86, his + _cond(79, 1, MS11, op=0) + _cond(47, 1, JOURNAL, op=0, flags=2)),
+                _rec(b"INFO", 87, his)])
+
+
+def test_an_answer_the_quest_has_passed_is_no_reason_to_win_somebody_over(tmp_path):
+    # shara_after_055 was told to ask Carius of Raynil "now", 73 being more than 70, and did three times.
+    gates = _carius(tmp_path)
+    assert gates.gated("Carius Runellius", {MS11: 5}, 60) == {"Gather Clues": 70}
+    assert gates.gated("Carius Runellius", {MS11: 80}, 60) == {} == gates.gated("Erline Lirrian", {}, 60)
+    assert gates.gated("Carius Runellius", {}, 60) == {"Gather Clues": 70}  # not known how far she is
+    menu = {"kind": "dialogue", "text": ["Carius Runellius"], "options": [{"label": "Gather Clues"}]}
+    dialogue_gates.annotate(menu, gates, {"carius runellius": 73}, {MS11: 80})
+    assert menu["options"] == [{"label": "Gather Clues"}]
+    screen = {"kind": "persuasion", "text": ["Carius Runellius"], "options": [],
+              "persuasion": {"disposition": 60}}
+    dialogue_gates.annotate(screen, gates, {}, {MS11: 80})
+    assert screen["persuasion"] == {"disposition": 60}
+
+
+def test_what_somebody_wants_to_see_is_said_before_she_asks_a_third_time(tmp_path):
+    # She had read Gelebourne's Journal and left it in the room. "What proof have you brought me?"
+    gates, topic = _carius(tmp_path), "Yes, I accuse you of the crime."
+    pack = dialogue_gates.carried({"items_complete": True, "items": [{"id": f"0x{JOURNAL:08X}", "count": 1}]})
+
+    def row(pack, stage=80, **more):
+        menu = {"kind": "dialogue", "text": ["Carius Runellius"], "options": [{"label": topic, **more}]}
+        dialogue_gates.annotate(menu, gates, {}, {MS11: stage}, pack, lambda *a: "Gelebourne's Journal")
+        return menu["options"][0]
+
+    assert "whoever carries Gelebourne's Journal. It is not in your pack" in row({})["needs_item"]
+    held = row(pack, already_heard=True, heard_from_this_npc=True)
+    assert "Ask this now" in held["new_answer"] and "already_heard" not in held
+    assert "new_answer" not in row(pack, same_reply_count=2)  # it changed nothing
+    assert row({}, stage=85) == row(None) == {"label": topic}  # he has it, and a list that is not whole
+    assert gates.shows("Erline Lirrian", topic, {MS11: 80}, None, {}) is None
+
+
+def test_what_a_quest_not_begun_will_want_is_for_her_to_find_out(tmp_path):
+    gates = _master(tmp_path, npcs=((51, "Agata"),), clues=[
+        _rec(b"INFO", 80, _cond(72, 1, 51, op=0) + _cond(58, 20, MS11) + _cond(47, 9, 77, 2, flags=2))])
+    assert gates.shows("Agata", "Gather Clues", {}, None, {}) is None
+    assert gates.shows("Agata", "Gather Clues", {MS11: 20}, None, {77: 9}) == (False, ((77, 10),))
+    assert gates.shows("Agata", "Gather Clues", {MS11: 20}, None, {77: 10}) == (True, ((77, 10),))
+    assert dialogue_gates.things(((77, 10),), lambda ref, base: "Nirnroot") == "10 Nirnroot"

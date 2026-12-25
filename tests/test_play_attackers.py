@@ -135,3 +135,12 @@ def test_a_quest_item_in_the_room_is_listed_whoever_else_is_about():
     sought = {r["base"] for r in rows if names[r["ref"]] in ("journal", "letter")}
     assert listed(quest_things=sought) == (["letter", "bowl", "journal"], P.NEARBY_MAX + 1)
     assert listed(quest_things=set())[0] == ["bowl", "journal"]
+
+    def marked(*held):  # shara_after_055 had read the journal, and went to show it to Carius without it
+        obs["possessions"] = {"items": [{"id": f"0x{int(i, 16):08X}"} for i in held]}
+        view = v3.model_observation_v3(obs, turn=1, world0=0, names={}, last=None, clean=True,
+                                       name_of=lambda r, b: names.get(b, "Guest"), quest_things=sought)
+        return [r["name"] for r in view["nearby"] if r.get("quest_item") == "not in your pack"]
+
+    assert marked("F") == ["letter", "journal"]
+    assert marked("F", next(b for b in sought if names[b] == "journal")) == ["letter"]

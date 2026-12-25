@@ -773,7 +773,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
 
     With `quest_things` (what the game marks as quest items) those come on top of the twelve, and what lies
     on her own floor goes before the rest. Six people, four doors, and a mug and a dagger in the bar below
-    filled shara_after_051's list in the room of the journal she had come for (AI-449)."""
+    filled shara_after_051's list in the room of the journal she had come for (AI-449). They are marked while
+    she does not carry them: she had read it, and went to show it to Carius without it (AI-456)."""
     ppos = obs.get("pos")
     yaw = yaw_deg_of(obs)
     if not ppos or yaw is None:
@@ -808,6 +809,7 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
     picked += rest[:room]
     picked.sort(key=lambda r: r["dist"])
     out = []
+    has = {parse_hex_id(i.get("id")) for i in (obs.get("possessions") or {}).get("items") or ()}
     for r in picked:
         b = bearing_deg(ppos, yaw, r["pos"])
         item: dict[str, Any] = {
@@ -838,6 +840,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
             # SetDestroyed (AI-308): the game will not activate it, e.g. Knights of the Nine's
             # desecrated altars.
             item["destroyed"] = True
+        if r["base"] in (quest_things or ()) and has and parse_hex_id(r["base"]) not in has:
+            item["quest_item"] = "not in your pack"
         out.append(item)
     return out
 

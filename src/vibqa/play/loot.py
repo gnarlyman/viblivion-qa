@@ -30,7 +30,8 @@ MOST_READ = 5  # books opened at the end of one search
 WATCHED = 2000.0  # someone alive this near sees her take a thing off an altar
 ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
-KEEP_FREE = 20.0  # carry weight never used up by loot
+KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
+PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Steel Mace is 19, a Club 8
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
@@ -84,12 +85,16 @@ class _Pack:
             if catalog and (weapon := catalog.weapons.get(fid)) and not weapon.two_handed:
                 if weapon.skill == "Blade":
                     self.blade = max(self.blade, weapon.rating)
-                elif weapon.skill == "Blunt":
+                elif weapon.skill == "Blunt" and weapon.weight <= PRACTICE_WEIGHT:
                     self.blunt = max(self.blunt, weapon.rating)
             if catalog and (piece := catalog.by_id.get(fid)) and piece.base:
                 self.covered |= piece.mask
                 if piece.heavy:
                     self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
+
+    def fits(self, weight: float) -> bool:
+        """A ring or a book always does. With seven free, life_01_035 left everything (AI-457)."""
+        return weight <= self.room - KEEP_FREE or weight <= belongings.A_THING <= self.room - weight
 
 
 def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
@@ -106,7 +111,7 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
         return "quest"
-    if weight > pack.room - KEEP_FREE:
+    if not pack.fits(weight):
         return None
     if body and row.get("category") == "Books":
         return "papers"
@@ -126,7 +131,8 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         weapons = catalog.weapons_by_name.get(name.casefold(), set())
         if weapon := next((w for w in weapons if not w.two_handed), None):
             best = {"Blade": pack.blade, "Blunt": pack.blunt}.get(weapon.skill)
-            if best is not None and weapon.rating > best:
+            if best is not None and weapon.rating > best and (
+                    weapon.skill == "Blade" or weapon.weight <= PRACTICE_WEIGHT):
                 return "better weapon"
         pieces = catalog.by_name.get(name.casefold(), set())
         piece = next(iter(pieces)) if len(pieces) == 1 else None
@@ -435,7 +441,7 @@ def _keeps(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """Whether to take a free book along after a look into it: for its quest, or for its price."""
     book = (getattr(session, "books", None) or {}).get(row["base"])
     return bool(book) and (book.quest or (
-        book.value >= WORTH and book.value >= WORTH * book.weight and book.weight <= pack.room - KEEP_FREE))
+        book.value >= WORTH and book.value >= WORTH * book.weight and pack.fits(book.weight)))
 
 
 def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bool) -> books.Book | None:

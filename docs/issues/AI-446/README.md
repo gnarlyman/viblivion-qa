@@ -1,6 +1,6 @@
 # AI-446: A thing behind the furniture was looked at from behind the wall
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -34,6 +34,8 @@ in the frame of that look.
 
 In the recordings of the three careers five other walks went round a thing indoors. Three of them would choose the same place again. The
 other two are the same chest, which was reached once and missed once from the place chosen then.
+
+Live: `shara_after_054`, decisions 11 and 39. She went to the journal in one walk of four seconds each time.
 
 `skills._other_side`, `skills._aim`, `skills._comb`, `skills._go_to`. Tests: `tests/test_play_chair.py`, `tests/test_play_passage.py`,
 `tests/test_play_walk_world.py` (Raynil's room).

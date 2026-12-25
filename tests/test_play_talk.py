@@ -7,6 +7,7 @@ import pytest
 from vibqa.play import (
     belongings,
     curiosity,
+    dialogue_gates,
     loot,
     market,
     opportunities,
@@ -454,7 +455,7 @@ def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, he
     # Olav tells of Raynil Dralas from 70 on. shara_after_048 went to him seven times.
     topics = {"Raynil Dralas": ("Not to you.", None, "list"), "Persuasion": ("", None, "list")}
     s = _session(monkeypatch, topics, mode=1)
-    s.dialogue_gates = SimpleNamespace(opens={"sabine laul": {"Raynil Dralas": 70}}, costs={})
+    s.dialogue_gates = dialogue_gates.Gates({"sabine laul": {"Raynil Dralas": 70}})
     s.dispositions_seen = {"sabine laul": now}
     s.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", **(
         {"previous_persuasion": last} if last else {})}
@@ -466,3 +467,20 @@ def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, he
         assert "Goodbye" not in s.clicked and s.cur["mode"] == 2
     else:
         assert "held_back" not in out and s.clicked[-1] == "Goodbye"
+
+
+def test_what_they_want_to_see_is_asked_again_once_it_is_in_her_pack(monkeypatch):
+    # Carius had told shara_after_055 of Gelebourne, and answers otherwise to whoever carries the journal.
+    s = _session(monkeypatch, {"Gelebourne": ("What proof have you?", None, "list")}, mode=1)
+    s.dialogue_gates = dialogue_gates.Gates(replies={"gelebourne": (
+        dialogue_gates.Reply("sabine laul", items=((7, 3, 1.0),)), dialogue_gates.Reply("sabine laul"))})
+    s.name_of = lambda ref, base: "Sabine Laul" if ref else "Gelebourne's Journal"
+    s.progress.curiosity._answers[REF, "Gelebourne"] = curiosity._Answer("A vampire as well.", False, 1)
+    things = []
+    monkeypatch.setattr(talk.dialogue_gates, "carried", lambda source: {i: 1 for i in things})
+    out = talk.ask(s, REF)
+    assert out["asked"] == [] and out["needs_item"] == {"Gelebourne": "Gelebourne's Journal"}
+    assert "not in your pack" in out["hint"]
+    s.cur, things[:] = {"mode": 1, "nearby": []}, [7]
+    out = talk.ask(s, REF)
+    assert [a["topic"] for a in out["asked"]] == ["Gelebourne"] and "needs_item" not in out

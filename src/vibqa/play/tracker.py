@@ -125,6 +125,8 @@ def _free(session: Any, kind: str) -> str:
 def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     """The weapon to practice with, when it is not at hand. nat_01_t stored both of its maces with a gain
     still to make, and two rusty daggers that land four times as many blows on a foe as its longsword."""
+    from vibqa.play import loot
+
     gear, skill = getattr(session, "apparel", None), level.get("weapon") or "Blade"
     if gear is None:
         return ""
@@ -137,7 +139,7 @@ def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     held = [w for i in items if (w := arm(P.fmt_id(P.parse_hex_id(i.get("id")))))]
     boxes = ((getattr(session, "_stash", None) or {}).get("containers") or {}).items()
     stored = [(w.rating, w.name, ref, box.get("place")) for ref, box in boxes if box.get("state") == "trusted"
-              for fid in box.get("items") or {} if (w := arm(fid))]
+              for fid in box.get("items") or {} if (w := arm(fid)) and w.weight <= loot.PRACTICE_WEIGHT]
     best = min(stored, default=None)
     where = f"{best[1]} is in your storage {best[2]} ({best[3]})" if best else ""
     if not held:

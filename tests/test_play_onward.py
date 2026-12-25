@@ -748,7 +748,7 @@ def test_who_holds_something_back_is_won_over_without_a_question_to_her():
     # more, and she had 2,783.
     memory = SimpleNamespace(_answers={("7", "Raynil Dralas"): SimpleNamespace(count=1)}, _speaker="7")
     s = player(progress=SimpleNamespace(curiosity=memory), dispositions_seen={"olav": 59},
-               dialogue_gates=SimpleNamespace(opens={"olav": {"Raynil Dralas": 70}}, costs={}))
+               dialogue_gates=dialogue_gates.Gates({"olav": {"Raynil Dralas": 70}}))
     topic = {"topic": "Raynil Dralas", "needs_disposition": 70}
 
     def then(view):

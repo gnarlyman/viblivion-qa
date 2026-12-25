@@ -11,6 +11,10 @@ AI-379: the game lights up a topic with something new behind it. Quill-Weave con
 outside Arvena's house.", but the quest only moves with her "Mountain Lions". onward_try left it unasked in
 five talks and went back and forth between her and Arvena for 90 decisions. `moves` has the topics whose
 response to one person applies at a stage of a quest and sets a later one.
+
+AI-456: some answers are for whoever carries a thing. Carius hears nothing about Gelebourne without his
+journal, and shara_after_055 had read it, left it in the room, and asked Carius three times over. The gate
+sent her: one answer of his about Raynil needs a disposition of 70, and the quest was long past that one.
 """
 
 from __future__ import annotations
@@ -21,9 +25,12 @@ import struct
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from vibqa.play import esm_names as E
+from vibqa.play import protocol as P
 
+_GET_ITEM_COUNT = 47
 _GET_STAGE = 58
 _GET_IS_ID = 72
 _GET_DISPOSITION = 76
@@ -41,13 +48,25 @@ class Reply:
     who: str = ""  # casefolded, "" for anybody
     at: tuple[tuple[int, int, float], ...] = ()  # (quest, comparison, stage)
     needs: int | None = None  # disposition
+    items: tuple[tuple[int, int, float], ...] = ()  # (item, comparison, how many the player carries)
     known: bool = True  # whether these are all of its conditions
     loss: int = 0  # of disposition
     moves: bool = False  # sets a stage as well
 
-    def fits(self, stages: dict[int, int], score: int | None) -> bool | None:
+    def lacks(self, pack: dict[int, int]) -> tuple[tuple[int, int], ...]:
+        """(item, how many) it wants to see and she does not carry."""
+        wanted = ((item, int(n) + (op == 2)) for item, op, n in self.items if op in (0, 2, 3))
+        return tuple((item, n) for item, n in wanted if pack.get(item, 0) < n)
+
+    def fits(self, stages: dict[int, int], score: int | None,
+             pack: dict[int, int] | None = None) -> bool | None:
         """None when it cannot be told."""
         sure = self.known
+        for item, op, n in self.items:
+            if pack is None:
+                sure = False
+            elif not _COMPARE[op](pack.get(item, 0), n):
+                return False
         for quest, op, value in self.at:
             if quest not in stages:
                 sure = False
@@ -65,14 +84,50 @@ class Reply:
 class Gates:
     # {speaker (casefolded): {topic: lowest disposition that opens a response}}
     opens: dict[str, dict[str, int]] = field(default_factory=dict)
-    # {topic casefolded: every answer to it, in the game's order}, of topics that may cost disposition
-    costs: dict[str, tuple[Reply, ...]] = field(default_factory=dict)
+    # {topic casefolded: every answer to it, in the game's order}, of topics where one costs disposition, or
+    # is only for whoever they like or whoever carries a thing
+    replies: dict[str, tuple[Reply, ...]] = field(default_factory=dict)
     # {(speaker, topic), both casefolded: ((quest, ((comparison, stage), ...), the stage it sets), ...)}
     moves: dict[tuple[str, str], tuple[tuple[int, tuple[tuple[int, float], ...], int], ...]] = field(
         default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.opens or self.costs or self.moves)
+        return bool(self.opens or self.replies or self.moves)
+
+    def _said(self, speaker: str, topic: str) -> list[Reply]:
+        return [r for r in self.replies.get(topic.casefold(), ()) if r.who in ("", speaker.casefold())]
+
+    def gated(self, speaker: str, stages: dict[int, int] | None = None,
+              score: int | None = None) -> dict[str, int]:
+        """{topic: the disposition it takes} for what this person can still say, with the quests at these
+        stages. An answer the game never gets to is no reason to win anybody over (AI-456)."""
+        out = {}
+        for topic, needs in self.opens.get(speaker.casefold(), {}).items():
+            rows, found = self._said(speaker, topic), []
+            for reply in rows:
+                if reply.needs is not None and reply.fits(stages or {}, 100) is not False:
+                    found.append(reply.needs)
+                if reply.fits(stages or {}, score):
+                    break
+            if found or not rows:
+                out[topic] = min(found, default=needs)
+        return out
+
+    def shows(self, speaker: str, topic: str, stages: dict[int, int] | None, score: int | None,
+              pack: dict[int, int] | None) -> tuple[bool, tuple[tuple[int, int], ...]] | None:
+        """(whether she carries it, ((item, how many), ...)) when this person has an answer for whoever
+        carries something, and nothing that is said before it gets in the way. What belongs to a quest she
+        has not begun is for her to find out."""
+        for reply in self._said(speaker, topic) if pack is not None and topic != "Goodbye" else ():
+            wanted = reply.lacks({})
+            if wanted and reply.who and all(quest in (stages or {}) for quest, _, _ in reply.at):
+                lacks = reply.lacks(pack)
+                held = {**pack, **dict(lacks)}  # as if she had it
+                if reply.fits(stages or {}, score, held) is not False:
+                    return not lacks, lacks or wanted
+            if reply.fits(stages or {}, score, pack):
+                break
+        return None
 
     def moves_on(self, speaker: str, topic: str, stages: dict[int, int]) -> int | None:
         """The quest this person's answer moves on, with the quests at these stages."""
@@ -90,9 +145,9 @@ class Gates:
         life_01_035 had all the evidence against Chanel, and backed out of the accusation four times: it was
         shown what accusing Orgnolf costs, and what accusing her without evidence does (AI-445)."""
         found = []
-        for reply in self.costs.get(topic.casefold(), ()):
+        for reply in self._said(speaker, topic):
             fits = reply.fits(stages or {}, score)
-            if reply.who not in ("", speaker.casefold()) or fits is False:
+            if fits is False:
                 continue
             if reply.loss:
                 found.append(reply)
@@ -153,6 +208,7 @@ def catalog(esm_path: Path) -> Gates:
             speaker = needs = None
             plain = known = True
             at: dict[int, list[tuple[int, float]]] = {}
+            items: list[tuple[int, int, float]] = []
             for tag, value in fields:
                 if tag not in (b"CTDA", b"CTDT") or len(value) < 20:
                     continue
@@ -167,6 +223,8 @@ def catalog(esm_path: Path) -> Gates:
                     needs = int(limit) + (1 if op == 2 else 0)
                 elif function == _GET_STAGE and op < len(_COMPARE) and not flag & 4:  # 4: against a global
                     at.setdefault(param, []).append((op, limit))
+                elif function == _GET_ITEM_COUNT and op < len(_COMPARE) and flag & 7 == 2:  # 2: the player's
+                    items.append((param, op, limit))
                 else:
                     known = False
             if plain and speaker is not None and needs is not None:
@@ -175,7 +233,8 @@ def catalog(esm_path: Path) -> Gates:
             loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
             replies.setdefault(topic, []).append((speaker if plain else None, Reply(
                 at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
-                needs=needs if plain else None, known=plain and known, loss=max(loss, 0),
+                needs=needs if plain else None, items=tuple(items) if plain else (),
+                known=plain and known, loss=max(loss, 0),
                 moves=bool(_SET_STAGE.search(script)))))
             if loss > 0:
                 pass  # no step on the way of a quest
@@ -197,15 +256,16 @@ def catalog(esm_path: Path) -> Gates:
     for (speaker, topic), needs in gates.items():
         if (who := speaker_key(speaker)) and (title := topics.get(topic)) and needs <= 100:
             opens.setdefault(who, {})[title] = needs
-    costs: dict[str, tuple[Reply, ...]] = {}
+    said: dict[str, tuple[Reply, ...]] = {}
     for topic, rows in replies.items():
         title = topics.get(topic, "").casefold()
-        if not title or title == "greeting" or not any(reply.loss for _, reply in rows):
+        if not title or title == "greeting" or not any(
+                reply.loss or reply.needs is not None or reply.lacks({}) for _, reply in rows):
             continue
         # One name for several people names nobody: what they say is left out, as in `opens`.
         named = [(speaker_key(speaker), reply) for speaker, reply in rows]
-        costs[title] = (*costs.get(title, ()),
-                        *(replace(reply, who=who) for who, reply in named if who is not None))
+        said[title] = (*said.get(title, ()),
+                       *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}
     for speaker, topic, at, sets in steps:
         who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
@@ -214,7 +274,7 @@ def catalog(esm_path: Path) -> Gates:
         for name, stage in sets:
             if needs := at.get(quest := quests.get(name.casefold())):
                 moves.setdefault((who, title), []).append((quest, tuple(needs), int(stage)))
-    return Gates(opens, costs, {k: tuple(v) for k, v in moves.items()})
+    return Gates(opens, said, {k: tuple(v) for k, v in moves.items()})
 
 
 MOST_BRIBES = 6
@@ -226,7 +286,7 @@ def _speaker(menu: dict, gates: Gates) -> str | None:
     """The person's name. A persuasion screen's text starts with wheel labels (v17e: ['Bribe',
     'Orok gro-Ghoth', ...] made "Bribe" the speaker, so no gate or bribe advice was shown)."""
     text = [t for t in menu.get("text") or () if isinstance(t, str) and t.strip()]
-    known = set(gates.opens) | {r.who for rows in gates.costs.values() for r in rows if r.who}
+    known = set(gates.opens) | {r.who for rows in gates.replies.values() for r in rows if r.who}
     for t in text:
         if t.casefold() in known:
             return t
@@ -245,19 +305,54 @@ def bribes(offer: dict, score: int, needs: int) -> tuple[int, int] | None:
     return (n, n * gold) if at >= needs else None
 
 
+def carried(possessions: dict | None) -> dict[int, int] | None:
+    """{item: how many}, or None when the list is not whole."""
+    if (possessions or {}).get("items_complete") is not True:
+        return None
+    out: dict[int, int] = {}
+    for item in possessions.get("items") or ():
+        form, count = P.parse_hex_id(item.get("id")), item.get("count")
+        if form is not None and type(count) is int:
+            out[form] = out.get(form, 0) + count
+    return out
+
+
+def things(items: Any, name_of: Any) -> str:
+    """"Gelebourne's Journal", "10 Nirnroot", or nothing when one of them has no name."""
+    names = [(name_of(None, P.fmt_id(item)) if name_of else None, n) for item, n in items]
+    return " and ".join(f"{n} {name}" if n > 1 else name for name, n in names) if all(
+        name for name, _ in names) else ""
+
+
+SAME = 2  # times the same answer came: then the thing in her pack changes nothing
+
+
+def _for_the_bearer(option: dict, shown: tuple | None, name_of: Any) -> None:
+    if not shown or not (what := things(shown[1], name_of)):
+        return
+    if not shown[0]:
+        option["needs_item"] = (f"They have another answer for whoever carries {what}. It is not in your "
+                                "pack: get it, then ask this.")
+    elif (option.get("same_reply_count") or 0) < SAME:
+        for key in ("already_heard", "heard_before", "heard_from", "heard_from_this_npc"):
+            option.pop(key, None)
+        option["new_answer"] = f"You carry {what}, and they have an answer for whoever does. Ask this now."
+
+
 def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None,
-             stages: dict[int, int] | None = None) -> None:
-    """Persuasion: name the topics a higher disposition opens. Dialogue: mark gated and costly choices.
+             stages: dict[int, int] | None = None, pack: dict[int, int] | None = None,
+             name_of: Any = None) -> None:
+    """Persuasion: name the topics a higher disposition opens. Dialogue: mark gated and costly choices, and
+    those that are for whoever carries a thing.
 
     `seen` remembers the last disposition shown on this speaker's persuasion screen. `stages` is where her
-    quests stand.
+    quests stand, `pack` what she carries.
     """
     if not menu or not gates or menu.get("kind") not in ("dialogue", "persuasion"):
         return
     speaker = _speaker(menu, gates)
     if speaker is None:
         return
-    gated = gates.opens.get(speaker.casefold(), {})
     if menu["kind"] == "persuasion":
         offer = menu.get("persuasion") or menu.get("wheel")
         score = offer.get("disposition") if isinstance(offer, dict) else None
@@ -265,6 +360,7 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
             return
         if seen is not None:
             seen[speaker.casefold()] = score
+        gated = gates.gated(speaker, stages, score)
         above = sorted((needs, topic) for topic, needs in gated.items() if needs > score)
         if not above:
             return
@@ -307,10 +403,12 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
             pair = option.get(key)
             if isinstance(pair, list) and len(pair) == 2 and type(pair[1]) is int and type(last) is not int:
                 last = pair[1]
+    gated = gates.gated(speaker, stages, last if type(last) is int else None)
     for option in menu.get("options", []):
         label = option.get("label")
         if not isinstance(label, str):
             continue
+        _for_the_bearer(option, gates.shows(speaker, label, stages, last, pack), name_of)
         if (needs := gated.get(label)) is not None:
             gate: dict = {"needs_disposition": needs}
             if type(last) is int:

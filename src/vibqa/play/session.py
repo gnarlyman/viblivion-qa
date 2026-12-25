@@ -1025,6 +1025,7 @@ class PlaySession:
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
+                dialogue_gates.carried(obs.get("possessions")), self.name_of,
             )
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))

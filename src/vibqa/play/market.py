@@ -35,17 +35,21 @@ PLAIN_ARROW = re.compile(r"^(iron|steel|silver|dwarven|elven|glass|ebony|daedric
 
 def kept(session: Any) -> set[str]:
     """Item IDs never sold or stored: the best and the practice weapon of each skill, and the best piece of
-    each weight class for each slot."""
+    each weight class for each slot.
+
+    One of each, and no heavy mace: life_01_035 and onward_try_038 each carried one of 43, worth 40 gold, for
+    Blunt practice. With 20 always kept free they had no room for a single thing worth taking (AI-457)."""
     gear: apparel.Catalog | None = getattr(session, "apparel", None)
     if gear is None:
         return set()
     items = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i)
              for i in (session.cur.get("possessions") or {}).get("items") or ()]
+    arms = [(w, f) for f, _ in items if (w := gear.weapons.get(f)) and not w.two_handed]
+    light = [(w, f) for w, f in arms if w.weight <= loot.PRACTICE_WEIGHT]
+    keep = {_best([(w.rating, f) for w, f in arms if w.skill == "Blade"])}
     # The weakest of each kind stays too: more blows a foe means more practice (chores.ready_weapon).
-    keep = {_best([(-w.rating, f) for f, _ in items if (w := gear.weapons.get(f)) and not w.two_handed
-                   and w.skill == skill]) for skill in ("Blade", "Blunt")}
-    keep |= {_best([(w.rating, f) for f, _ in items if (w := gear.weapons.get(f)) and not w.two_handed
-                   and w.skill == skill]) for skill in ("Blade", "Blunt")}
+    keep |= {_best([(sign * w.rating, f) for w, f in light if w.skill == skill])
+             for skill, sign in (("Blade", -1), ("Blunt", -1), ("Blunt", 1))}
     # The best piece of each weight for each slot stays. One of them is off at any time: light ones are worn
     # while Strength is trained, and the heavy ones go back on after (chores.ready_armor).
     outfit: dict[tuple[int, bool], tuple[float, str]] = {}
@@ -169,6 +173,7 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
     for mask in worn:
         covered |= mask
     out: dict[str, dict[str, Any]] = {}
+    names = Counter(session.name_of(None, f) for f, _ in items)
     taken = {session.name_of(None, f) for f, i in items if i.get("equipped")}
     for fid, item in items:
         # A home-made potion gets an ID of its own, and only the save knows its name. Shara carried 65 of
@@ -176,6 +181,8 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
         own = (magic.describe(fid) or {}).get("name") if magic and fid.startswith("FF") else None
         name, kind = session.name_of(None, fid) or own, P.FORM_TYPES.get(item.get("ft"))
         count = item.get("count")
+        if fid in keep and type(count) is int:
+            count -= 1
         if (not name or item.get("equipped") or type(count) is not int or count < 1 or name in taken
                 or fid in bound(session)):
             continue  # a worn thing of the same name could be sold in its place
@@ -183,7 +190,9 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
         known = gear.weapons.get(fid) or gear.by_id.get(fid)
         if price.get("enchanted") or price.get("scripted") or known and known.enchanted:
             continue
-        if kind == "AMMO" and PLAIN_ARROW.search(name):
+        if fid in keep:  # an enchanted one of the same name could be sold in its place
+            why = "one of them is enough" if price and names[name] == 1 else None
+        elif kind == "AMMO" and PLAIN_ARROW.search(name):
             why = "no bow"
         elif kind == "WEAP" and price and fid in gear.weapons and fid not in keep:
             why = "a better one is carried"
@@ -667,17 +676,28 @@ def sell(session: Any) -> dict[str, Any]:
     # potions unsold and four merchants down as refusing them (nat_01_zy).
     tried: dict[tuple, int] = {}
 
+    def still(name: str) -> int:
+        """How many of them are left to sell: the last one of what she keeps stays."""
+        after = loot.belongings_counts(session)
+        gone = sum(n - after.get(f, 0) for f, n in before.items() if session.name_of(None, f) == name)
+        return rows[name]["count"] - gone
+
     def stack(o: dict[str, Any]) -> tuple:
         stats = o.get("stats") or {}
         return str(o["label"]), stats.get("value"), stats.get("count"), stats.get("weight")
 
     tabs = list(TABS)  # one kind at a time keeps the lists short
-    scrolled, outcome = 99, "done"
+    scrolled, outcome, picked = 99, "done", ""
     for _ in range(CLICKS):
         menu = loot._menu(session)
         kind = menu.get("kind")
         if kind == "quantity":
-            ok = _option(menu, "ok")
+            shown = next((int(t) for t in menu.get("text") or () if str(t).isdigit()), 0)
+            fits = True
+            if picked and 0 < (most := still(picked)) < shown:
+                fits = skills.set_quantity(session, most)["outcome"] == "set"
+                menu = loot._menu(session)
+            ok = _option(menu, "ok" if fits else "cancel")
             if ok is None or run.pick(ok) != "clicked":
                 outcome = "stuck"
                 break
@@ -697,10 +717,11 @@ def sell(session: Any) -> dict[str, Any]:
                     break
                 continue
             row = next((o for o in menu["options"] if o.get("label") in rows and scrolled < 99
-                        and tried.get(stack(o), 0) < TRIES
+                        and tried.get(stack(o), 0) < TRIES and still(o["label"]) > 0
                         and not o.get("equipped") and (o.get("category") or o.get("stats"))), None)
             if row is not None:
                 tried[stack(row)] = tried.get(stack(row), 0) + 1
+                picked = row["label"]
                 run.pick(row["i"])
                 continue
             down = _option(menu, "scroll down")
