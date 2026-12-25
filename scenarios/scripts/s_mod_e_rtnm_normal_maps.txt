@@ -1,0 +1,98 @@
+# s_mod_e_rtnm_normal_maps: Really Textured Normal Maps for Vanilla v1.1 Part 1+2 (38204) + SkyBSA; moving torchlight dusk walk/strafe then midday sunlit pan along ICMarketDistrict01 carved stonework showcasing specular normal-map relief.
+# shot: rtnm_torch_dusk_1 @2788
+# shot: rtnm_torch_strafe_r @2808
+# shot: rtnm_torch_walk_1 @2866
+# shot: rtnm_torch_walk_2 @2896
+# shot: rtnm_torch_wall_closeup @2941
+# shot: rtnm_sunlight_wall_1 @3234
+# shot: rtnm_sunlight_pan_2 @3271
+# shot: rtnm_end_mode1 @3311
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+832 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+882 text tai
+918 key_down 0x1C
+922 key_up 0x1C
+932 text stopquest Tutorials
+1032 key_down 0x1C
+1036 key_up 0x1C
+1046 text coc ICMarketDistrict01
+1158 key_down 0x1C
+1162 key_up 0x1C
+1632 key_down 0x29
+1636 key_up 0x29
+1656 text fw 00038EEE 1
+1732 key_down 0x1C
+1736 key_up 0x1C
+1746 text set gamehour to 20
+1842 key_down 0x1C
+1846 key_up 0x1C
+1856 text player.SetPos X 32230
+1964 key_down 0x1C
+1968 key_up 0x1C
+1978 text player.SetPos Y 69782
+2086 key_down 0x1C
+2090 key_up 0x1C
+2100 text player.SetPos Z 3507
+2204 key_down 0x1C
+2208 key_up 0x1C
+2218 text player.SetAngle Z 206
+2326 key_down 0x1C
+2330 key_up 0x1C
+2340 text player.SetAngle X -3
+2444 key_down 0x1C
+2448 key_up 0x1C
+2458 text player.additem 0002CF9F 1
+2582 key_down 0x1C
+2586 key_up 0x1C
+2596 text player.equipitem 0002CF9F
+2720 key_down 0x1C
+2724 key_up 0x1C
+2734 key_down 0x29
+2738 key_up 0x29
+2788 key_down 0x20
+2828 key_up 0x20
+2836 key_down 0x11
+2896 key_up 0x11
+2904 mouse_move 40 0
+2909 mouse_move 40 0
+2914 mouse_move 40 0
+2919 mouse_move 40 0
+2924 mouse_move 40 0
+2929 mouse_move 40 0
+2934 mouse_move 40 0
+2939 mouse_move 40 0
+2956 key_down 0x29
+2960 key_up 0x29
+2980 text set gamehour to 12
+3076 key_down 0x1C
+3080 key_up 0x1C
+3090 text fw 00038EEE 1
+3166 key_down 0x1C
+3170 key_up 0x1C
+3180 key_down 0x29
+3184 key_up 0x29
+3234 mouse_move -40 0
+3239 mouse_move -40 0
+3244 mouse_move -40 0
+3249 mouse_move -40 0
+3254 mouse_move -40 0
+3259 mouse_move -40 0
+3264 mouse_move -40 0
+3269 mouse_move -40 0

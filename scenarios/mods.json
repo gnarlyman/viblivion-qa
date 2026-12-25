@@ -24,6 +24,29 @@
       ],
       "tree_sha256": "5f67375bc5648af7278cd120b7379ecb4c67cc4d4a2f336db6a8c93e29eb7be9"
     },
+    "alive_waters_updated": {
+      "title": "Alive Waters Updated",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 44069
+      },
+      "files": [
+        {
+          "name": "Alive Waters-44069-1-0.7z",
+          "file_id": 1000020438,
+          "size": 468658,
+          "sha256": "991f79d703c5c6720bc5d1ab5ae0ce4fbd30b463de9c4c5fec0a9c1c50bd3d2d",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "164b5ff506cc1ba1faf12cbf50e9baabc3c08f6ef777eb40f32711982ede4cb2"
+    },
     "alivewaters": {
       "title": "AliveWaters",
       "version": "0.6",
@@ -204,6 +227,29 @@
       ],
       "tree_sha256": "c5b3a8a9a63395a592fb0200a54e587f306a1b9c0bde33889930522a02b74a76"
     },
+    "arena_redone_hd": {
+      "title": "Arena Redone HD",
+      "version": "1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 47156
+      },
+      "files": [
+        {
+          "name": "Arena Redone HD Bain_NMM Installer-47156-1-2.7z",
+          "file_id": 1000014824,
+          "size": 296703687,
+          "sha256": "ac9a910884cfe8a8dddb734165c117855db0d03430e6d6262702d6516d9481b4",
+          "install": [
+            {
+              "from": "00 Core [2K]",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b8a33883f8b693115293db3027b6fee10c775f316daedaaad669378b380329fb"
+    },
     "assorted_protective_female_armor": {
       "title": "Assorted Protective Female Armors",
       "version": "1.0",
@@ -320,6 +366,29 @@
       ],
       "tree_sha256": "743d3eea466f597b73533aef4be2529d5af70a4c5224b2c049b438f984ae1218"
     },
+    "better_dark_brotherhood_sanctuar": {
+      "title": "Better Dark Brotherhood Sanctuary",
+      "version": "3.41",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 22135
+      },
+      "files": [
+        {
+          "name": "Better Dark Brotherhood Sanctuary-22135-3-41-000.7z",
+          "file_id": 1000015621,
+          "size": 44366324,
+          "sha256": "5ad3e49a82858b1db3bda1c730fbe49a3ddd24c035294eddb78963555aa13d98",
+          "install": [
+            {
+              "from": "00 Core Files (Required)",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "484f1b28b03966b2aece87b412352a16cb6b4eb4cae0885ee8645b08a7953696"
+    },
     "better_dungeons": {
       "title": "Better dungeons",
       "version": "12",
@@ -432,6 +501,29 @@
         }
       ],
       "tree_sha256": "3c8e4c7c48fcfea5d3e193cb288da3d92a0b8f6e5d7c574b6a542f3d4f6aacdd"
+    },
+    "bruma_retexture": {
+      "title": "Bruma retexture",
+      "version": "1.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 44677
+      },
+      "files": [
+        {
+          "name": "Bruma Retexture 1.5 - 1K-44677-1-5-1549565074.rar",
+          "file_id": 1000021299,
+          "size": 49267329,
+          "sha256": "f592bf18302899c1c54705d4b96dbec7f9af6530bbaf30760ef706540d219ec4",
+          "install": [
+            {
+              "from": "Bruma Retexture 1.5 1K",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "0a8e5e5b50d038f6f295fe166449cc6b163112d6846ca31db7f9b23d67bbc90b"
     },
     "camping": {
       "title": "Camping",
@@ -699,6 +791,29 @@
         "ConScribe.dll": "1249c6e3c7e23d05c7c2e04cc5993dc1e22bcdb8049e5c128bae7e0d393c0951"
       },
       "tree_sha256": "de86e1a46096ab8570ce04621c363e8d2751d8deb6d6c611ca51b770fdc06f8d"
+    },
+    "coronerras_maximum_compatibility": {
+      "title": "Coronerras Maximum Compatibility Skeletons",
+      "version": "1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 27945
+      },
+      "files": [
+        {
+          "name": "Skeletons-27945.7z",
+          "file_id": 50991,
+          "size": 17391,
+          "sha256": "b16fa0e279423701214bf0c9c9707d4d68cef65e5b163e6e118a787e19517335",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "431e9d95a7edd54f915590dfaf5c53e47b426a17a559459888f9423147a1fb79"
     },
     "creature_diversity": {
       "title": "Creature Diversity",
@@ -1214,6 +1329,29 @@
       ],
       "tree_sha256": "73d8d342d166d199ffd205b6c19c874a43fb086cc4f70362b5e4355c7736e7e7"
     },
+    "floating_weapons_fix_enemies_kee": {
+      "title": "Floating weapons Fix (Enemies keep weapons in inventory)",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 46674
+      },
+      "files": [
+        {
+          "name": "Enemies keep weapons in inventory-46674-.7z",
+          "file_id": 1000016516,
+          "size": 622,
+          "sha256": "25a4cb6378b722f39a49c0b1a2c57000859b1dbb619521cb4fef64e7db6a6477",
+          "install": [
+            {
+              "from": "Enemy Weapons dont drop",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "a6a8811d07a9c39298d48eb02db8bc2239db9bd871e21709221087137c87a103"
+    },
     "frostmourne_and_lich_kings_armor": {
       "title": "Frostmourne and Lich Kings Armor",
       "version": "1.0",
@@ -1329,6 +1467,29 @@
       ],
       "tree_sha256": "7752f1a9754f5c22c669d0d4ed33f27a04009629c595195dad35e5ecdb342f65"
     },
+    "hoarfrost_castle": {
+      "title": "Hoarfrost Castle",
+      "version": "1.2.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 14714
+      },
+      "files": [
+        {
+          "name": "Hoarfrost Castle-14714.7z",
+          "file_id": 47254,
+          "size": 7370531,
+          "sha256": "9833d57efab9040adb8e5c2ebeab92b0c34c461e7a8b886e01988a4663a47930",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "c660da5f6e4976681509ce9426b0038dd96691785ed15ff12a5ccf31f767fb90"
+    },
     "hud_status_bars": {
       "title": "HUD Status Bars",
       "version": "5.3.2",
@@ -1359,6 +1520,60 @@
         "thumbs.db"
       ],
       "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
+    },
+    "idle_dialogues": {
+      "title": "Idle Dialogues",
+      "version": "1.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 38466
+      },
+      "files": [
+        {
+          "name": "Idle Dialogue - Version 1-3-38466.zip",
+          "file_id": 83163,
+          "size": 6306,
+          "sha256": "7665b0155ceaa17d7d353d969c8db7f6d4e12889fd1163389d7441a9a5bff77f",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "8967d9abbada838e68d50c2bedd70c8c89b374c70612fb38a605fa2d1669efa2"
+    },
+    "idles_poses_replace": {
+      "title": "Idles Poses Replace",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 16500
+      },
+      "files": [
+        {
+          "name": "Idles_Poses_Replace-16500.rar",
+          "file_id": 23066,
+          "size": 944985,
+          "sha256": "0dc64875f06e2a621577f51aa8f1d9735d1864c2b53df4c571e59a764fdbe80f",
+          "install": [
+            {
+              "from": "OneHand1",
+              "to": "Data"
+            },
+            {
+              "from": "Bow1",
+              "to": "Data"
+            },
+            {
+              "from": "Staff1",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "8cd25afd5f745a373bc4402f72a9342803ac026b689f3aa9a1c38f73c0c833ce"
     },
     "ift_improved_facial_textures": {
       "title": "IFT Improved Facial Textures",
@@ -1428,6 +1643,41 @@
         }
       ],
       "tree_sha256": "411799af58c24e50a26cb73f9d5b991925f4594cf581e52962a1f1d64ce5ac2f"
+    },
+    "improved_bravil": {
+      "title": "Improved Bravil",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 10383
+      },
+      "files": [
+        {
+          "name": "Improved Bravil-10383.7z",
+          "file_id": 9152,
+          "size": 51748529,
+          "sha256": "e87f82c3656e9d15847ddd79b1d8108e57f240c2a511073bbabab0faebad25e4",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "BravilUpdate-10383.7z",
+          "file_id": 15404,
+          "size": 11267510,
+          "sha256": "777bc61d515b3be44e73e9e2c6aad0b5a709da7cc96cfd6aaba4425e7e1a0fe2",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "958c00f4dc7b526dcaded6c2085daed15eb5554cc033447feda2cc25a1a37560"
     },
     "improved_chorrol": {
       "title": "Improved Chorrol",
@@ -1535,6 +1785,29 @@
         "*readme*"
       ],
       "tree_sha256": "312e222818f5e36aaae0308a60bf36c7064adc98a5a39a8a82dd6323151323d2"
+    },
+    "improved_moons": {
+      "title": "Improved Moons",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 45545
+      },
+      "files": [
+        {
+          "name": "Improved Moons-45545-1-0.7z",
+          "file_id": 1000007978,
+          "size": 943435,
+          "sha256": "db92b0eb11dd8657e4b341153043e06406a769801bbcdb63578d30b4e74a1a86",
+          "install": [
+            {
+              "from": "Improved Moons/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "14b2d45cae40d0b93fe3f9b422af8c75ad715523645036b50d8325032da0024c"
     },
     "improved_signs": {
       "title": "Improved Signs",
@@ -1729,6 +2002,52 @@
         "*readme*"
       ],
       "tree_sha256": "f9c2c641b6bd61f045d9ef373b4570517afa299a7baf13a04cf1a0751b529aa6"
+    },
+    "living_economy": {
+      "title": "Living Economy",
+      "version": "3.70",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 4432
+      },
+      "files": [
+        {
+          "name": "LivingEconomy-3_70-withmissingCutthroatMerchants-4432.rar",
+          "file_id": 18524,
+          "size": 551859,
+          "sha256": "9fa002a9b8765714a62341f0c1177596be726dc4dd8c7913bab9a02f1d5a2772",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "cf2079f76a50211bd4ac76f0c0a942901710010e9dbaa49aca4f20da43bf93e5"
+    },
+    "lore_friendly_replacer_for_defau": {
+      "title": "Lore-Friendly Replacer for Default Hair for OCO v2",
+      "version": "265",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 48588
+      },
+      "files": [
+        {
+          "name": "Lore-Friendly Replacer for Default Hair v0.265-48588-265-1547164494.zip",
+          "file_id": 1000021113,
+          "size": 69160532,
+          "sha256": "e1571578f075f2bbc8eea15a276328c95e9d754e8d5f26e91197d4dd3c3f2910",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "631f6458760811b74ccc786f052f4a1bd4d51906936080c984791ce54785bcb5"
     },
     "lost_paladins_of_the_divines": {
       "title": "Lost Paladins of the Divines",
@@ -2119,6 +2438,41 @@
         }
       ],
       "tree_sha256": "06db3d298aab66017937ec249de4ffd23dec8d2908002ddcaf979a40c3d54c42"
+    },
+    "really_textured_normal_maps_for": {
+      "title": "Really Textured Normal Maps for Vanilla",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 38204
+      },
+      "files": [
+        {
+          "name": "RTNM_Part1_v1_1-38204.7z",
+          "file_id": 79050,
+          "size": 200999619,
+          "sha256": "2bb52b50cdabe17edb53b0d02852efed8157ff942e968f2ab54775fa45e79c33",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "RTNM_Part2_v1_1-38204.7z",
+          "file_id": 79053,
+          "size": 151261394,
+          "sha256": "42e9011ebda2083487978e4185b531f0fa9cb94a62f45b94f356c2ae946eb6fa",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "f04a406b7d2a337fb8fb95df21cf263475357df2e3acb1c40bd31434f5fb41ba"
     },
     "ruined_ruins": {
       "title": "Ruined Ruins",
@@ -2517,6 +2871,29 @@
         }
       ],
       "tree_sha256": "be11ececbd99c794307619beb4b812584a3288d45307bf4d486a3ec9019ed84e"
+    },
+    "unofficial_oblivion_patch_uop": {
+      "title": "Unofficial Oblivion Patch - UOP",
+      "version": "3.5.9a",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5296
+      },
+      "files": [
+        {
+          "name": "Unofficial Oblivion Patch-5296-3-5-9a-1778520578.7z",
+          "file_id": 1000044866,
+          "size": 158517260,
+          "sha256": "b87026ed71e4f36623703321670382fee3204d9effcbd00ebf773e8f90c494fc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "902670e196bd1344bbc90830350dd977d4515652635f34cebb42ee13a30beda2"
     },
     "weapon_expansion_pack_for_oblivi": {
       "title": "Weapon Expansion Pack for Oblivion Nthusiasts",

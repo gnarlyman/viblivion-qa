@@ -1,0 +1,75 @@
+# s_mod_e_improved_bravil: Improved Bravil v1.1 + BravilUpdate (10383) + SkyBSA; cow BravilWorld 16 -9 onto Bravil canal street/bridge, midday Clear walk and pan across retextured Bravil wood planks and stone walls.
+# shot: bravil_start @2508
+# shot: bravil_walk_1 @2538
+# shot: bravil_walk_2 @2568
+# shot: bravil_walk_3 @2598
+# shot: bravil_pan_1 @2633
+# shot: bravil_pan_2 @2663
+# shot: bravil_end_mode1 @2703
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+832 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+882 text tai
+918 key_down 0x1C
+922 key_up 0x1C
+932 text stopquest Tutorials
+1032 key_down 0x1C
+1036 key_up 0x1C
+1046 text cow BravilWorld 16 -9
+1154 key_down 0x1C
+1158 key_up 0x1C
+1628 key_down 0x29
+1632 key_up 0x29
+1652 text fw 00038EEE 1
+1728 key_down 0x1C
+1732 key_up 0x1C
+1742 text set gamehour to 12
+1838 key_down 0x1C
+1842 key_up 0x1C
+1852 text player.SetPos X 66219
+1960 key_down 0x1C
+1964 key_up 0x1C
+1974 text player.SetPos Y -35017
+2086 key_down 0x1C
+2090 key_up 0x1C
+2100 text player.SetPos Z 404
+2200 key_down 0x1C
+2204 key_up 0x1C
+2214 text player.SetAngle Z 250
+2322 key_down 0x1C
+2326 key_up 0x1C
+2336 text player.SetAngle X -4
+2440 key_down 0x1C
+2444 key_up 0x1C
+2454 key_down 0x29
+2458 key_up 0x29
+2508 key_down 0x11
+2598 key_up 0x11
+2606 mouse_move 55 0
+2611 mouse_move 55 0
+2616 mouse_move 55 0
+2621 mouse_move 55 0
+2626 mouse_move 55 0
+2631 mouse_move 55 0
+2636 mouse_move 55 0
+2641 mouse_move 55 0
+2646 mouse_move 55 0
+2651 mouse_move 55 0
+2656 mouse_move 55 0
+2661 mouse_move 55 0

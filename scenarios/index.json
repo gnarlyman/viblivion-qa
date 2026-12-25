@@ -10266,6 +10266,429 @@
       "obse_plugins": [
         "SkyBSA.dll"
       ]
+    },
+    {
+      "name": "s_mod_e_uop",
+      "subsystem": "World & Cells",
+      "intent": "Unofficial Oblivion Patch v3.5.9a (Nexus 5296) + SkyBSA: verifies UOP startup quests/spells in Harness.log and walks/pans Imperial City Market District street with loose UOP mesh/texture overrides.",
+      "status": "confirmed",
+      "exit_frame": 2767,
+      "shot_frames": [
+        2512,
+        2542,
+        2572,
+        2602,
+        2637,
+        2667,
+        2707
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "unofficial_oblivion_patch_uop"
+      ],
+      "plugins": [
+        "Unofficial Oblivion Patch.esp",
+        "UOP Vampire Aging & Face Fix.esp",
+        "Oblivion Citadel Door Fix.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "4679011f775463e02fa532c8b802c1cb920793ca93d117a0ce7d573fbfa21d01"
+    },
+    {
+      "name": "s_mod_e_bruma_retexture",
+      "subsystem": "World & Cells",
+      "intent": "Bruma Retexture v1.5 1K (Nexus 44677) + SkyBSA: midday Clear walk and street pan in BrumaExterior showcasing loose-texture Nordic architecture overrides on both Retail and Viblivion.",
+      "status": "confirmed",
+      "exit_frame": 2269,
+      "shot_frames": [
+        2008,
+        2040,
+        2072,
+        2104,
+        2139,
+        2169,
+        2209
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "bruma_retexture"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "fadf38f6b431aa9e2bda978a59148d17a80b3b4ed62e7834c2a2a5c8b85ebea8"
+    },
+    {
+      "name": "s_mod_e_improved_bravil",
+      "subsystem": "World & Cells",
+      "intent": "Improved Bravil v1.1 + BravilUpdate (Nexus 10383) + SkyBSA: cow BravilWorld 16 -9 canal/bridge walk and pan showcasing loose-texture Bravil shanty wood/stone architecture overrides.",
+      "status": "confirmed",
+      "exit_frame": 2763,
+      "shot_frames": [
+        2508,
+        2538,
+        2568,
+        2598,
+        2633,
+        2663,
+        2703
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "improved_bravil"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "87deef79d57f660cec00db8aacae56479323629f7a20f706a988f5aca692eb50"
+    },
+    {
+      "name": "s_mod_e_improved_moons",
+      "subsystem": "Water & Weather",
+      "intent": "Improved Moons v1.0 (Nexus 45545) + SkyBSA: WeyeExterior Clear night (gamehour 22) upward sky pan centered directly across Masser and Secunda.",
+      "status": "confirmed",
+      "exit_frame": 2367,
+      "shot_frames": [
+        2126,
+        2146,
+        2170,
+        2194,
+        2236,
+        2266,
+        2307
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "improved_moons"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "bcbee933d287cdf3d14329977ae18c2ba0bc64194cfb65665bab2b3d4fc31611"
+    },
+    {
+      "name": "s_mod_e_arena_redone_hd",
+      "subsystem": "World & Cells",
+      "intent": "Arena Redone HD v1.2 2K Core (Nexus 47156) + SkyBSA: walks and pans ICArenaBloodworks and ICArena pit showcasing 2K loose Arena textures and meshes.",
+      "status": "confirmed",
+      "exit_frame": 3255,
+      "shot_frames": [
+        1906,
+        1942,
+        2033,
+        3010,
+        3040,
+        3070,
+        3155,
+        3195
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "arena_redone_hd"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "b333392b05462988c035f6d5fdd2341843a8ff708cb0c22acb4d64b48b4ae717"
+    },
+    {
+      "name": "s_mod_e_better_db_sanctuary",
+      "subsystem": "World & Cells",
+      "intent": "Better Dark Brotherhood Sanctuary v3.41 (Nexus 22135): walkthrough and pan across overhauled CheydinhalSanctuary and CheydinhalSanctuaryQuarters.",
+      "status": "confirmed",
+      "exit_frame": 3207,
+      "shot_frames": [
+        1914,
+        1950,
+        2041,
+        2980,
+        3016,
+        3107,
+        3147
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "better_dark_brotherhood_sanctuar"
+      ],
+      "plugins": [
+        "Better Dark Brotherhood Sanctuary.esp"
+      ],
+      "source_sha256": "8819a6c784ce436c6f8a9a1db37aa82271421560bce9a0c704a78dc6d8343056"
+    },
+    {
+      "name": "s_mod_e_coronerra_skeleton",
+      "subsystem": "Physics & Traps",
+      "intent": "Coronerras Maximum Compatibility Skeletons v1 (Nexus 27945) + SkyBSA: flat ChorrolExterior14 3rd-person daylight drawn steel longsword walk, jump, swing, and camera pan motion burst.",
+      "status": "confirmed",
+      "exit_frame": 3125,
+      "shot_frames": [
+        2795,
+        2820,
+        2853,
+        2883,
+        2926,
+        2952,
+        3005,
+        3025
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "coronerras_maximum_compatibility"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "73751d463c936bfef8f20614a5fef3d4ace8720cbcbe5cf45994d5a1c01f79ee"
+    },
+    {
+      "name": "s_mod_e_floating_weapons_fix",
+      "subsystem": "Combat",
+      "intent": "Floating Weapons Fix (Nexus 46674): verifies iDeathDropWeaponChance=0 and GetDead=1 in Harness.log while killing an armed Bandit in WeyeExterior melee with knockdown/corpse motion burst confirming no dropped/floating weapon.",
+      "status": "confirmed",
+      "exit_frame": 3630,
+      "shot_frames": [
+        3238,
+        3256,
+        3280,
+        3316,
+        3360,
+        3570
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "floating_weapons_fix_enemies_kee"
+      ],
+      "plugins": [
+        "Enemy Weapons dont drop.esp"
+      ],
+      "source_sha256": "64ca8d0ad3fa6f0204be8f68a6582632c5ad20e1a66ed589994935b80df77e83"
+    },
+    {
+      "name": "s_mod_e_lore_friendly_hair",
+      "subsystem": "World & Cells",
+      "intent": "Lore-Friendly Replacer for Default Hair for OCOv2 v0.265 (Nexus 48588) + OCOv2 + Blockhead + SkyBSA: midday ChorrolExterior14 lineup & pan across 4 Kart Hair NPCs (Jensine, Thoronir, Palonirya, Ancotar).",
+      "status": "confirmed",
+      "exit_frame": 5346,
+      "shot_frames": [
+        5121,
+        5135,
+        5153,
+        5171,
+        5189,
+        5229,
+        5253,
+        5286
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "ocov2",
+        "blockhead",
+        "skybsa",
+        "lore_friendly_replacer_for_defau"
+      ],
+      "plugins": [
+        "Oblivion_Character_Overhaul.esp",
+        "Kart Hair Replace v01.esp"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll",
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "6a9bd7dcfd8b042d0be67b80e29253f40f4cac54d24d4971d048c4bcf3c76d54"
+    },
+    {
+      "name": "s_mod_e_living_economy",
+      "subsystem": "Dialogue & Services",
+      "intent": "Living Economy v3.70 + Cutthroat Merchants (Nexus 4432): verifies Cutthroat barter GMSTs and dynamic merchant gold in Harness.log, buys Burgundy Linens in Barter, and exits cleanly to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3624,
+      "shot_frames": [
+        2937,
+        3079,
+        3152,
+        3215,
+        3278,
+        3564
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "living_economy"
+      ],
+      "plugins": [
+        "Living Economy.esp",
+        "Living Economy - Items.esp",
+        "Cutthroat Merchants.esp"
+      ],
+      "source_sha256": "085ada7171f5d4b2901e6f682bcd1c7992010144cc8b1d9bd3a2959fe0841157"
+    },
+    {
+      "name": "s_mod_e_hoarfrost_castle",
+      "subsystem": "World & Cells",
+      "intent": "Hoarfrost Castle v1.2.2 (Nexus 14714): HoarfrostCastleGreatHall walkthrough and pan showcasing roaring central pit fire, grand stone staircase, statue niche, and balcony arches (exterior HoarfrostCastleExt02 cell 000079B3 hangs Retail 1.2.0416 stand-in at frame 1239).",
+      "status": "confirmed",
+      "exit_frame": 2256,
+      "shot_frames": [
+        1939,
+        1969,
+        1999,
+        2049,
+        2074,
+        2126,
+        2156,
+        2196
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "hoarfrost_castle"
+      ],
+      "plugins": [
+        "HoarfrostCastle.esp"
+      ],
+      "source_sha256": "5497d00e903c65b204143cc57f9001492d5a88317cdd6ebc0e97e82193d9309f"
+    },
+    {
+      "name": "s_mod_e_alive_waters_updated",
+      "subsystem": "Water & Weather",
+      "intent": "Alive Waters Updated v1.0 (Nexus 44069) + base AliveWaters assets: underwater Tamriel (1,9) swim/pan showcasing v1.0 fish (Pike, Perch, Knight Fish, Koi, Scaly Slaughterfish) and underwater flora.",
+      "status": "confirmed",
+      "exit_frame": 3997,
+      "shot_frames": [
+        3762,
+        3792,
+        3812,
+        3836,
+        3872,
+        3896,
+        3937
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "alivewaters",
+        "alive_waters_updated"
+      ],
+      "plugins": [
+        "AliveWaters.esp",
+        "AliveWaters - Koi Addon.esp",
+        "AliveWaters - Slaughterfish Addon.esp"
+      ],
+      "source_sha256": "1cf8bf8b922a1e57e9629f8f6b27ae73dc6c407d64bf72758b44a80d29f7f0b3"
+    },
+    {
+      "name": "s_mod_e_rtnm_normal_maps",
+      "subsystem": "Rendering & Debug",
+      "intent": "Really Textured Normal Maps for Vanilla v1.1 (Nexus 38204) + SkyBSA: moving torchlight at dusk and midday sunlight pan along ICMarketDistrict01 stone walls showcasing dynamic normal-map specular relief.",
+      "status": "confirmed",
+      "exit_frame": 3371,
+      "shot_frames": [
+        2788,
+        2808,
+        2866,
+        2896,
+        2941,
+        3234,
+        3271,
+        3311
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "really_textured_normal_maps_for"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "4da7e0ff249beba338beb16d456f2cc954a5e2e9eb5bb749b0796651cc542667"
+    },
+    {
+      "name": "s_mod_e_idle_dialogues",
+      "subsystem": "Dialogue & Services",
+      "intent": "Idle Dialogues v1.3 (Nexus 38466) + OBSE (MenuQue): walks/pans live-AI ICMarketDistrict01 and verifies OBSE PIQuestSCPT moved PIDistributorREF (0B000ED7) to player cell and applied PIIdleCapacity in Harness.log.",
+      "status": "confirmed",
+      "exit_frame": 3008,
+      "shot_frames": [
+        2467,
+        2507,
+        2547,
+        2581,
+        2611,
+        2948
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "menuque",
+        "idle_dialogues"
+      ],
+      "plugins": [
+        "Idle Dialogue.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "source_sha256": "e0715490bb1c39344efda952efabf501d34c40cd2af310916f52d6569b2cb801"
+    },
+    {
+      "name": "s_mod_e_idles_poses_replace",
+      "subsystem": "Physics & Traps",
+      "intent": "Idles Poses Replace v1.0 (Nexus 16500, backup swap-in for raw-.esp borderless_cyrodiil 3578) + SkyBSA: flat ChorrolExterior14 3rd-person showcase of custom OneHand1, Bow1, and Staff1 .kf idle & turn animations.",
+      "status": "confirmed",
+      "exit_frame": 4080,
+      "shot_frames": [
+        3217,
+        3239,
+        3281,
+        3675,
+        3697,
+        3953,
+        3975,
+        4020
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane E Shard E Nexus mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "skybsa",
+        "idles_poses_replace"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "5cb250e0487a97c0b15d7a16a5ae2ca61786f2aa46eaf7387a2090a3d568b265"
     }
   ]
 }
