@@ -98,13 +98,14 @@ def test_dialogue_marks_the_gated_topic_and_the_costly_accusation(tmp_path):
     assert fresh[0]["disposition_gate"]["last_seen_disposition"] == 62 and fresh[0]["disposition_gate"]["met"]
     assert "disposition_gate" not in options[1] and "lowers_disposition" not in options[1]
     cost = options[2]["lowers_disposition"]
-    assert cost["up_to"] == 30 and "quest to another stage" in cost["note"]
+    assert cost["up_to"] == 10 and "quest to another stage" not in cost["note"]  # his own answer comes first
     # Another speaker: no speaker gate, but the generic response cost still applies.
     other = dict(kind="dialogue", text=["Chanel"], options=[dict(label="Gather Clues"),
                                                             dict(label="Yes, I accuse you of the crime.")])
     dialogue_gates.annotate(other, gates, seen)
     assert "disposition_gate" not in other["options"][0]
-    assert other["options"][1]["lowers_disposition"]["up_to"] == 30
+    cost = other["options"][1]["lowers_disposition"]
+    assert cost["up_to"] == 30 and "quest to another stage" in cost["note"]
 
 
 def test_or_conditions_other_functions_and_shared_names_are_not_gates(tmp_path):
@@ -180,3 +181,53 @@ def test_the_menu_shows_what_moves_the_quest_and_goodbye_names_it(tmp_path):
     s.quest_updates.pending = {"a rat problem"}  # the log has moved on since the save
     opportunities.annotate_work_topics(s, moved := menu())
     assert "ask_first" not in moved["options"][2]
+
+
+def test_a_cheap_answer_may_take_more_than_one_bribe(tmp_path):
+    # Paid by Chanel: 11, 9 and 7 at 55, 61 and 67. Olav: 4 at 63 for 45 gold, and 70 is needed.
+    assert dialogue_gates.bribes(dict(gold=45, disposition_bonus=4), 63, 70) == (2, 90)
+    assert dialogue_gates.bribes(dict(gold=30, disposition_bonus=11), 55, 80) == (3, 90)
+    assert dialogue_gates.bribes(dict(gold=30, disposition_bonus=1), 10, 90) is None
+    assert dialogue_gates.bribes(dict(gold=30), 55, 80) is None
+    gates = _orgnolf(tmp_path)
+
+    def advice(purse):
+        bribe = dict(gold=45, disposition_bonus=4, disposition_if_paid=54, gold_if_paid=purse - 45)
+        offer = dict(disposition=50, bribe=bribe)
+        dialogue_gates.annotate(dict(kind="persuasion", text=["Orgnolf Hairy-Legs"], persuasion=offer), gates)
+        return bribe["likely_worth_it"]
+
+    assert "about 3 payments, 135 gold of your 2783" in advice(2783) and "That is little" in advice(2783)
+    assert "about 3 payments" in advice(400) and "That is little" not in advice(400)
+    assert "another way" in advice(100)
+
+
+def test_what_an_accusation_costs_depends_on_the_person_and_the_quest(tmp_path):
+    # The replies of the game to "Yes, I accuse you of the crime.", in its order.
+    chanel, orgnolf, quest = _cond(72, 1, 52, op=0), _cond(72, 1, 51, op=0), 0x3151E
+    enough = _cond(58, 60, quest)
+    gates = _master(tmp_path, npcs=((51, "Orgnolf Hairy-Legs"), (52, "Chanel")), accuse=[
+        _rec(b"INFO", 80, chanel + enough + _cond(76, 70) + _script("SetStage MS51 80")),
+        _rec(b"INFO", 81, chanel + enough + _script("setstage ms51 75")),
+        _rec(b"INFO", 82, chanel + _script("moddisposition player -20")),
+        _rec(b"INFO", 83, orgnolf + enough + _script("moddisposition player -30\r\nSetStage MS51 70")),
+        _rec(b"INFO", 84, orgnolf + _script("moddisposition player -10"))])
+    said = "Yes, I accuse you of the crime."
+    assert gates.cost("Chanel", said, {quest: 60}) is None  # life_01_035 backed out four times
+    assert gates.cost("Chanel", said, {quest: 40}) == (20, False)
+    assert gates.cost("Chanel", said) == (20, False)  # not known how far she is
+    assert gates.cost("Orgnolf Hairy-Legs", said, {quest: 60}) == (30, True)
+    assert gates.cost("Orgnolf Hairy-Legs", said, {quest: 40}) == (10, False)
+
+    def gate(score, *more, quest_at=60):
+        rows = [dict(label=said), dict(label="No, I'm not accusing you."), *more]
+        menu = dict(kind="dialogue", text=["Chanel"], options=rows)
+        dialogue_gates.annotate(menu, gates, {"chanel": score}, {quest: quest_at})
+        assert ("lowers_disposition" in rows[0]) is (quest_at < 60)
+        return rows[0]["disposition_gate"]
+
+    assert "choose Persuasion" in gate(55)["hint"] and "now" in gate(72)["hint"]
+    assert "hint" not in gate(55, dict(label="Goodbye"))
+    # Nobody had shown onward_try_038 what she thinks of it. Below 70 she says that she does not trust it yet.
+    assert "costs nothing" in gate(None)["hint"] and "met" not in gate(None)
+    assert "costs nothing" not in gate(None, quest_at=40)["hint"]  # and before that it costs 20

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import (
+    belongings,
     curiosity,
     loot,
     market,
@@ -104,6 +105,50 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
 
 
+def test_a_talk_that_began_on_the_way_is_gone_on_with(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+
+    def met(session, ref):
+        s.cur = {"mode": 2, "top_menu": 1009}  # they spoke first
+        return dict(outcome="menu_opened", steps=1, frames=1)
+
+    monkeypatch.setattr(skills, "go_to", met)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done" and s.clicked[-1] == "Goodbye" and len(out["asked"]) == 3
+
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(skills, "go_to", met)
+    s.name_of = lambda ref, base: "Reynald Jemane"  # but someone else did
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "menu_opened" and "Sabine Laul" in out["hint"] and not s.clicked
+
+
+def test_a_notice_on_the_way_to_someone_is_closed(monkeypatch):
+    s = _session(monkeypatch, TOPICS, mode=1)
+    walks = []
+
+    def walk(session, ref):
+        walks.append(ref)
+        if len(walks) == 1:
+            s.cur = {"mode": 2, "top_menu": 1001}
+        return dict(outcome="menu_opened" if len(walks) == 1 else "arrived", steps=1, frames=1)
+
+    menu, pick = loot._menu, skills.menu_select
+    notice = {"kind": "generic", "text": ["The enemy agent is dead."], "options": [dict(i=0, label="Ok")]}
+
+    def click(session, i):
+        if s.cur.get("top_menu") == 1001:
+            s.cur = {"mode": 1, "nearby": []}
+            return {"outcome": "clicked", "steps": 1, "frames": 1}
+        return pick(session, i)
+
+    monkeypatch.setattr(skills, "go_to", walk)
+    monkeypatch.setattr(loot, "_menu", lambda x: notice if s.cur.get("top_menu") == 1001 else menu(x))
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = talk.ask(s, REF)
+    assert len(walks) == 2 and out["outcome"] == "done" and len(out["asked"]) == 3
+
+
 def test_work_is_asked_about_again_after_an_hour(monkeypatch):
     # onward_try_003: "Find me when Falcar's not around, and then we'll talk", and `ask` never did.
     s = _session(monkeypatch, {"Recommendation": ("Falcar is here.", None, "list"),
@@ -165,6 +210,8 @@ def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
     s = SimpleNamespace(quest_catalog=_journal(), completed_quests=[], cur={}, saved_journal=(
         quest_log.SavedJournal(((1, 10, 0), (2, 100, 1), (2, 10, 0), (3, 10, 0), (4, 10, 0)), 4)))
     mine = talk.open_quests(s)
+    assert not talk.open_quests(SimpleNamespace(**{**vars(s), "saved_journal": quest_log.SavedJournal(
+        s.saved_journal.entries, 4, done=frozenset({1}))}))
     assert [q["title"] for q in mine] == ["A Rat Problem"]
     assert mine[0]["entry"] == "See Arvena." and "Mountain lions" in mine[0]["risk"]
     assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
@@ -340,3 +387,82 @@ def test_ask_begins_with_what_moves_a_quest_on(monkeypatch):
 def test_a_service_goes_by_its_whole_name(label, service):
     # shara_after_023 m36 and m40: "Guard House Key" was the one thing she had come to Berich Inian for
     assert talk.is_service(label) is service
+
+
+def test_an_answer_that_moved_the_journal_may_have_another_after_it():
+    # Jiv Hiriel said "not here, come tonight" on Dar-Ma. That night `ask` left her out.
+    memory = curiosity.Memory()
+
+    def told(*rows):
+        news = [n for row in rows for n in row.get("quest_news", ())]
+        memory._asked({"speaker": {"ref": REF, "name": "Jiv Hiriel"}, "asked": list(rows),
+                       **({"quest_news": news} if news else {})}, {}, {})
+        return {topic for _, topic in memory._answers}
+
+    first = {"topic": "Hackdirt", "reply": "Leave."}
+    assert told(first, {"topic": "Dar-Ma", "reply": "Tonight.", "quest_news": ["a shadow over hackdirt"]},
+                {"topic": "Rumors", "reply": "None."}) == {"Hackdirt", "Rumors"}
+    assert memory.contacts[REF]["quest_notice"] == "Quest news: a shadow over hackdirt"
+    assert told({"topic": "Dar-Ma", "reply": "Take this key."}) == {"Hackdirt", "Rumors", "Dar-Ma"}
+
+
+def test_a_choice_can_be_made_again_and_comes_last(monkeypatch):
+    # onward_try_037 did not accuse Chanel at first. After that `ask` left "Accuse" out.
+    s = _session(monkeypatch, TOPICS)
+    memory = s.progress.curiosity
+    asked = [{"topic": "Weather", "reply": "Fine."}, {"topic": "Accuse", "reply": "Me?"}]
+    memory._asked({"speaker": {"ref": REF, "name": "Chanel"}, "outcome": "choice", "asked": asked}, {}, {})
+    assert {t for _, t in memory._answers} == {"Weather"} and memory.choices == {(REF, "Accuse")}
+    rows = [dict(i=i, label=t) for i, t in enumerate(("Accuse", "Mice", "Weather"))]
+    assert [r["label"] for r in talk.topics(s, {"options": rows}, REF, set())] == ["Mice", "Accuse"]
+    memory._asked({"speaker": {"ref": REF, "name": "Chanel"}, "outcome": "done",
+                   "asked": [{"topic": "Accuse", "reply": "It was me."}]}, {}, {})
+    assert not memory.choices and (REF, "Accuse") in memory._answers
+
+
+def test_with_nothing_new_to_ask_she_hears_what_there_is(monkeypatch):
+    topics = {"Visit a prisoner": ("Go on.", None, "list"), "Barter": ("", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    s.progress.curiosity._answers[REF, "Visit a prisoner"] = curiosity._Answer("Go on.", False, 1)
+    out = talk.ask(s, REF)
+    assert out["asked"] == [] and out["told_before"] == ["Visit a prisoner"]
+
+
+@pytest.mark.parametrize("deaf, outcome, spoken", [(1, "done", 2), (2, "done", 3), (9, "greeting_only", 3)])
+def test_whoever_did_not_hear_her_is_spoken_to_again(monkeypatch, deaf, outcome, spoken):
+    # Bittneld was asleep. Burd walked on, and shara_after_043 noted that he had no lead.
+    s, calls = _session(monkeypatch, TOPICS, mode=1), []
+    speak = loot._Search.step
+
+    def step(self, action, kind, frames=6):
+        calls.append(kind)
+        if len(calls) > deaf:
+            speak(self, action, kind, frames)
+
+    monkeypatch.setattr(loot._Search, "step", step)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == outcome and calls == ["talk_open"] * spoken
+    assert ("no answer" in out.get("hint", "")) is (outcome == "greeting_only")
+
+
+@pytest.mark.parametrize("now, last, gold, held", [
+    (59, None, 0, 70), (75, None, 0, None),  # liked well enough: it was something else
+    (63, dict(disposition=63, free_round=False, bribe_gold=45, offered_bonus=4), 2783, 70),
+    (63, dict(disposition=63, free_round=False, bribe_gold=45, offered_bonus=4), 400, None),
+    (63, dict(disposition=63, free_round=True, bribe_gold=45, offered_bonus=4), 0, 70)])
+def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, held):
+    # Olav tells of Raynil Dralas from 70 on. shara_after_048 went to him seven times.
+    topics = {"Raynil Dralas": ("Not to you.", None, "list"), "Persuasion": ("", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    s.dialogue_gates = SimpleNamespace(opens={"sabine laul": {"Raynil Dralas": 70}}, costs={})
+    s.dispositions_seen = {"sabine laul": now}
+    s.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", **(
+        {"previous_persuasion": last} if last else {})}
+    monkeypatch.setattr(belongings, "gold_count", lambda source: gold)
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "done"
+    if held:
+        assert out["held_back"] == [{"topic": "Raynil Dralas", "needs_disposition": held}]
+        assert "Goodbye" not in s.clicked and s.cur["mode"] == 2
+    else:
+        assert "held_back" not in out and s.clicked[-1] == "Goodbye"

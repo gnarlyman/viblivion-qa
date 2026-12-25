@@ -386,7 +386,8 @@ def test_lock_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
             select, select, {"type": "name_character", "name": "Ab"}, select, wait, wait, wait, wait
         ),
     )
-    session = _session(fresh_launch, driver, walkthrough=str(guide))
+    # Eight decisions without a save are due for one, which this game cannot make.
+    session = _session(fresh_launch, driver, walkthrough=str(guide), checkpoints=False)
     session.world = SimpleNamespace(place=lambda _: "North Hall")
     session.names["000000A1"] = "Arch"
     result = session.run()

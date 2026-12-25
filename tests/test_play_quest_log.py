@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import struct
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -143,7 +144,8 @@ def test_history_uses_saved_order_and_paginates_verified_entries(master):
     assert second["quests"][0]["entries"] == ["First choice."]
     assert quest_log.query(master, saved, "history Unfinished Business", page=3)["quests"][0]["entries"] == []
     latest = quest_log.query(master, saved, "Unfinished Business", page=2)
-    assert latest["quests"][0] == {"title": "Unfinished Business", "active": True, "entry": "Second choice."}
+    assert latest["quests"][0]["entry"] == "Second choice."
+    assert latest["quests"][0]["further_on"] == "A later outcome."
 
 
 def test_history_requires_an_exact_saved_title_and_does_not_cross_a_pending_update(master):
@@ -195,6 +197,13 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     assert quest_log.snapshot(path, expected_sha256="0" * 64) is None
     ess = parse_ess(path)
     player = next(rec for rec in ess.change_records if rec.form_id == 0x14)
+    # The first byte of a quest's record has the game's own "completed" (AI-435).
+    quest = next(r for r in ess.change_records if r.form_type == 59 and r.flags & 0x4)
+    over = replace(quest, data=bytes([quest.data[0] | 2]) + quest.data[1:])
+    with monkeypatch.context() as m:
+        m.setattr(quest_log, "parse_ess", lambda _: replace(
+            ess, change_records=[over if r is quest else r for r in ess.change_records]))
+        assert not saved.done and quest_log.snapshot(path).done == {quest.form_id}
     assert any(form in ess.form_ids for form, _, _ in saved.entries if form < 0xFF000000)
     for damaged in (
         replace(ess, parse_complete=False),
@@ -205,6 +214,16 @@ def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
     ):
         monkeypatch.setattr(quest_log, "parse_ess", lambda _, save=damaged: save)
         assert quest_log.snapshot(path) is None
+
+
+def test_a_quest_without_a_last_entry_is_over_when_the_game_says_so():
+    # "Now to deliver it to Martin" was all the log had. shara_after_047 went to him three times (AI-435).
+    master = {1: quest_log.Quest("Dagon Shrine", ((70, "Now to deliver it to Martin."), (100, None)))}
+    for done in (frozenset(), frozenset({1})):
+        saved = quest_log.SavedJournal(((1, 70, 0),), 1, done=done)
+        row, = quest_log.query(master, saved, "Dagon Shrine")["quests"]
+        assert row.get("finished", False) is bool(done) and ("is over" in row.get("note", "")) is bool(done)
+        assert quest_log.finished(master, saved, "Dagon Shrine") is bool(done)
 
 
 def test_what_the_game_has_just_shown_replaces_the_saved_entry(monkeypatch):
@@ -264,3 +283,36 @@ def test_the_quest_that_moved_last_stays_in_sight_with_its_whole_entry():
     updates.observe({"hud_since": ["Quest added: Another"]})
     updates.saved()
     assert now((1, 50, 1), (2, 5, 0)) == {"name": "Another", "entry": "Go."}
+
+
+def test_a_late_entry_of_an_early_part_does_not_hide_how_far_the_quest_is(master):
+    # onward_try_037 had "enough clues to make an accusation", asked the Countess whom to question, and read
+    # nothing but that from then on.
+    entries = ((0x401, 5, 0), (0x401, 40, 4), (0x401, 20, 2))
+    saved, updates = quest_log.SavedJournal(entries, 0x401), quest_log.Updates()
+
+    def read(saved=saved):
+        return quest_log.query(master, saved, "Unfinished Business", updates=updates)["quests"][0]
+
+    row = read()
+    assert (row["entry"], row["further_on"]) == ("Check in at the guild.", "A later outcome.")
+    known = quest_log.standing(master, saved, "Unfinished Business", updates)
+    assert known["further_on"] == "A later outcome."
+    assert "further_on" not in read(quest_log.SavedJournal(entries[1:], 0x401))
+    updates.live["unfinished business"] = "Check in at the guild."  # the box on the screen, before a save
+    assert read()["further_on"] == "A later outcome."
+    updates.live["unfinished business"] = "A later outcome."
+    assert "further_on" not in read()
+
+
+def test_a_late_entry_does_not_set_the_stage_back():
+    log = ((18, "Only two were unaccounted for."), (60, "I now have enough clues."),
+           (75, "She needs to trust me."))
+    s = SimpleNamespace(
+        quest_catalog={5: quest_log.Quest("Canvas the Castle", log), 6: quest_log.Quest("Other", log)},
+        saved_journal=quest_log.SavedJournal(((5, 18, 0), (5, 60, 1), (6, 18, 0)), 0),
+        quest_updates=quest_log.Updates())
+    assert quest_log.stages_now(s) == {5: 60, 6: 18}
+    s.quest_updates.live["canvas the castle"] = "She needs to"  # the popup is cut off
+    s.quest_updates.pending.add("other")  # moved on, and not read yet
+    assert quest_log.stages_now(s) == {5: 75}

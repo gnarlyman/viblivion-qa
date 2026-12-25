@@ -312,8 +312,9 @@ def healing_potions(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda p: -p["total"])
 
 
-def drink_health(session: Any) -> tuple[dict[str, Any] | None, int, int]:
-    """Drink the strongest carried healing potion. Returns the one the inventory lost, or None."""
+def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] | None, int, int]:
+    """Drink the strongest carried healing potion. Returns the one the inventory lost, or None. `quick`: one
+    that heals at once goes before a stronger one that takes its time."""
     from vibqa.play.magic import _key
 
     def counts() -> dict[str, dict[str, Any]]:
@@ -322,7 +323,7 @@ def drink_health(session: Any) -> tuple[dict[str, Any] | None, int, int]:
     before = counts()
     if not before:
         return None, 0, 0
-    want = _key(max(before.values(), key=lambda p: p["total"])["name"])
+    want = _key(max(before.values(), key=lambda p: (quick and not p["seconds"], p["total"]))["name"])
     _, steps, frames = drink(
         session, "Restore Health", fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) == want,
         stock=lambda: sum(p["count"] for p in counts().values()),

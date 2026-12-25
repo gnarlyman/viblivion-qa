@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, belongings, leveling, readiness
+from vibqa.play import afoot, belongings, keeper, leveling, partner, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -34,7 +34,7 @@ SERVES = {
     "gather": ("alchemy", "potions"), "sell": ("sell", "weight"),
     "stash": ("weight", "practice_weapon"),
     "loot": ("hammers", "armor", "alchemy", "potions", "quests"), "ask": ("quests", "guilds"),
-    "spar": ("endurance",),
+    "spar": ("endurance", "strength", "blade", "finish_level", "attributes"),
     "attack": ("strength", "finish_level", "endurance", "armor", "hammers", "blade", "heavy_armor",
                "quests"),
 }
@@ -328,6 +328,9 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                      "state": "done" if done else "later" if later else "open",
                      **({"why": later} if later and not done else {})})
 
+    sparring = partner.how(session)
+    if whose := keeper.advice(session, obs):
+        add("own_things", "Get your own things back", None, None, whose)
     if level.get("state") == "waiting":
         # nat_01_zb took 25 decisions: bandits at one bedroll, a tent in the way of the next, then the hall.
         ranks_ = saved.get("faction_ranks") or {}
@@ -351,6 +354,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             spell = leveling.finisher(session)
             add("finish_level", "All bonuses are ready: finish the level and sleep", leveling.MAJORS - left,
                 leveling.MAJORS,
+                sparring + "Each rank of Blade counts. Then sleep." if sparring else
                 f"Use practice now, anywhere without enemies: it casts {spell[0]} until {spell[1]} earns "
                 "the level. Then sleep. Other skill gains before that are lost." if spell else
                 "Fight with the sword in heavy armor. The tenth major gain earns the level.")
@@ -361,17 +365,22 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         worn_down = worst_now < _chores.WORN_DOWN
         how = {
             "Endurance": "Repair worn gear: it trains Armorer." if hammers and worn_down else
+            sparring + "Any single weak enemy (rat, crab, wolf) serves too: spar with its ref. " if sparring
+            and not any("shield" in b.casefold() for b in missed) else
             "Find a single weak enemy (rat, crab, wolf) and use spar on it before you kill it. "
             + _site(session) + (" Your shield is broken: mend or replace it before you spar."
                                 if any("shield" in b.casefold() for b in missed) else ""),
-            "Strength": (leveling.strength_training(level) + " "
+            "Strength": (sparring or leveling.strength_training(level) + " "
                          + _practice_arm(session, items, level) + _site(session)),
             "Willpower": (f"Use practice anywhere without enemies: it casts {change[0]}, which raises "
                           f"{change[1]} fast." if (change := leveling.will_spell(session)) else
                           "Use practice in a guild hall."),
-            "Intelligence": "Brew: any pair will do, and it uses up no major gain. Those are for Blade now. "
+            # With the level almost over a Mysticism spell would end it. life_01_024 was told to cast one,
+            # and looked for single plants on a hill, with 1,633 gold for what an innkeeper sells.
+            "Intelligence": "Brew: any pair will do, and it uses up no major gain. "
+            + ("Those are for Blade now. " if leveling.blade_short(saved) else "Too few of those are left. ")
             + _to_brew(session)
-            if leveling.blade_short(saved) else
+            if leveling.blade_short(saved) or level.get("hold") else
                             "Use practice anywhere without enemies: with Willpower full it casts a Mysticism "
                             "spell, a major skill you never fight with. Brewing counts too and uses up "
                             "no major gain: brew first.",
@@ -468,7 +477,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             advice = ("Practice Blunt first. Return to Blade when the plan switches back."
                       if building and level["weapon"] == "Blunt" and "Strength" in short else
                       "Fight with the sword.")
-            how = advice + " " + _practice_arm(session, items, {"weapon": "Blade"}).strip()
+            how = sparring or advice + " " + _practice_arm(session, items, {"weapon": "Blade"}).strip()
         add(gid, name, have, target, how + when, done=have >= target,
             later=held)
 
@@ -572,7 +581,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                 r.update(goal=f"Under way: {step['title']}", how=(
                     f"{step['entry']} You are in the middle of it, so see this through before anything else. "
                     "Heal and repair on the way."), afoot=True)
-            elif r["state"] == "open" and r["id"] not in afoot.HERE and not (
+            elif r["state"] == "open" and r["id"] not in ("own_things", *afoot.HERE) and not (
                     r["id"] == "condition" and hammers):
                 r.update(state="later", why=afoot.AFTER)
         rows.sort(key=lambda r: r["id"] != "quests")
@@ -595,6 +604,12 @@ def serve(session: Any, action: dict[str, Any], named: str | None) -> str:
     return gid
 
 
+# A level that is earned waits for a bed and for nothing else. onward_try_021 fought two attackers beside a
+# bedroll, found it blocked and took the map to her guild hall. There it was set aside as twelve decisions
+# without progress, and at the bed she pressed Cancel five times: "no bonuses are confirmed ready".
+NEVER_PARKED = ("level_up",)
+
+
 def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
     """Count the decisions spent on the current goal since it last moved. Turning to another goal and back
     does not reset it: Shara went between one shop and one cellar for 60 decisions (`nat_01_i`)."""
@@ -610,6 +625,8 @@ def note_progress(session: Any, rows: list[dict[str, Any]]) -> None:
     row = next((r for r in rows if r["id"] == focus["id"]), None)
     if row is None or row["state"] != "open":
         focus["id"] = None
+        return
+    if row["id"] in NEVER_PARKED:
         return
     spent = book["spent"].setdefault(row["id"], {"n": 0, "value": row["have"]})
     spent["n"] += 1

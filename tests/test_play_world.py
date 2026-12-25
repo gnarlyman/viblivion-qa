@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hazards, navgrid, vision, world
+from vibqa.play import esm_names, hazards, navgrid, vision, world
+from vibqa.play import protocol as P
 
 
 @pytest.mark.parametrize("case", ["linked", "same_floor", "missing", "other_cell", "unpaired", "exterior"])
@@ -627,7 +628,8 @@ def test_scripted_hazards_need_active_script_and_matching_live_ref(tmp_path):
         assert grid.risk[0, 1] > 0
 
 
-def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
+def test_a_walk_keeps_off_a_flame_and_goes_on():
+    # AI-406: 590 walks stopped 190 to 420 units off a torch that singes only who stands in it.
     script = "begin OnTrigger Player\r\n if active == 0\n cast TrapFlame Player\n endif\nend\n"
     risk = hazards.classify(script)
     assert risk == {"effect": "trap spell", "player_trigger": True}
@@ -636,23 +638,20 @@ def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
         assert "player_trigger" not in hazards.classify(other)
     info = dict(name="Flame", type="ACTI", base="00000001", **risk)
     s = SimpleNamespace(world=SimpleNamespace(hazards={"00000011": info}))
+    s.new_game = True
     before = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[dict(ref="11", base="1", ft=18,
                                                                       pos=[0, 430, 0])])
     after = dict(before, pos=[0, 20, 0])
-
-    def approaching(*args):
-        s.__dict__.pop("_hazards_warned", None)  # AI-304: each check here is a fresh approach
-        return hazards.approaching(s, *args)
-
-    assert approaching(before, after)
-    assert approaching(before, after, [0, 500, 0])
-    assert not approaching(before, after, [0, 500, 500])
-    assert not approaching(before, after, [500, 20, 0])
-    assert approaching(after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
     target = {"ref": "11", "base": "1", "form_type": 18}
-    assert approaching(before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
-    info.pop("player_trigger")
-    assert approaching(before, after, [500, 20, 0])
+    grid = navgrid.NavGrid(pts=[(0, 0, 0), (0, 800, 0), (200, 0, 0), (200, 800, 0)], adj=[[1], [0], [3], [2]])
+    hazards.prepare(s, before, grid)
+    assert grid.risk[0, 1] > 0 and (2, 3) not in grid.risk
+    assert not hazards.approaching(s, before, after)
+    assert not hazards.approaching(s, after, dict(after, pos=[0, 420, 0]))
+    assert not hazards.approaching(s, before, dict(after, target=target))
+    info.pop("player_trigger")  # the same spell from a trap that shoots
+    assert hazards.approaching(s, before, after)
+    assert hazards.approaching(s, before, dict(after, target=target))["on_crosshair"]
 
 
 def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):
@@ -1288,3 +1287,52 @@ def test_the_way_out_passes_the_fewest_doors_and_leaves_out_shut_ones() -> None:
     assert atlas.way_out("2", here) == world.fmt_id(40)
     assert atlas.way_out("2", here, {world.fmt_id(40)}) is None
     assert atlas.way_out("4", here) is None
+
+
+def test_a_name_is_found_as_the_game_spells_it():
+    # AI-418: "runestone" and "Captain Burd" found nothing. They are the Hestra Rune Stone and Burd.
+    def row(ref, kind):
+        return SimpleNamespace(ref=ref, kind=kind)
+
+    atlas = world.World({}, {}, [], {})
+    atlas._by_name = {"hestra rune stone": [row(1, "ACTI")], "burd": [row(2, "NPC_")],
+                      "captain steffan": [row(3, "NPC_")], "iron sword": [row(4, "WEAP")]}
+    assert atlas.spelled("Runestone") == "rune stone" and atlas.spelled("runestones") == "rune stone"
+    assert atlas.spelled("Captain Burd") == "burd"
+    assert atlas.spelled("rune stone") is None and atlas.spelled("steffan") is None  # found as they are
+    assert atlas.spelled("rusty iron sword") is None and atlas.spelled("Baurus") is None  # a thing, nobody
+
+
+def test_a_person_is_found_by_part_of_their_name():
+    # The journal said "Countess Carvain", and nobody by that name was known. "Countess Valga" found only the
+    # door of her bedroom.
+    def rows(*kinds):
+        return [SimpleNamespace(ref=i, kind=kind) for i, kind in enumerate(kinds)]
+
+    atlas = world.World({}, {}, [], {})
+    atlas._by_name = {
+        "countess narina carvain": rows("NPC_"), "countess arriana valga": rows("NPC_"),
+        "countess valga s bedchambers": rows("DOOR"), "brother martin": rows("NPC_"), "baurus": rows("NPC_"),
+        "imperial watch captain": rows("NPC_"), "imperial legion captain": rows("NPC_"),
+        "iron war axe": rows("WEAP")}
+    assert atlas.whole_name("Countess Carvain") == "countess narina carvain"
+    assert atlas.whole_name("Countess Valga") == "countess arriana valga"
+    for query in ("Brother Martin", "Baurus", "Imperial Captain", "iron axe", "Countess", ""):
+        assert atlas.whole_name(query) is None  # found as it is, more than one, a thing, or too little said
+
+
+def test_where_released_prisoners_are_put_is_no_door(tmp_path):
+    # shara_after_047 looked for the one of Castle Bruma above her head, and gave up a quest (AI-433).
+    path, marker = tmp_path / "jail.esm", esm_names.PRISON_MARKER
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"DOOR", _rec(b"DOOR", marker, _full("Door")),
+                                  _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL",
+                 _cell(1, "Yard", _placed(21, 13, (900, 0, 0), link=22),
+                       _placed(23, marker, (9, 0, 0), link=24)),
+                 _cell(2, "Jail", _placed(22, 13, (0, 0, 0), link=21),
+                       _placed(24, marker, (5, 0, 0), link=23))))
+    assert set(world.load(path, tmp_path)._by_ref) == {21, 22}
+    assert esm_names.load_index(path, tmp_path).load_doors == {"00000015", "00000016"}
+    rows = [dict(ref=ref, base=base, ft=24, pos=[9, 0, 0]) for ref, base in (("17", "0x4"), ("15", "0xD"))]
+    assert [r["ref"] for r in P.nearby_raw({"pos": [0, 0, 0], "nearby": rows})] == ["00000015"]

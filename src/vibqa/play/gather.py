@@ -17,6 +17,11 @@ from vibqa.play import belongings, preparation, skills, trip, world_map
 from vibqa.play import protocol as P
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
+HINTS = {
+    **dict.fromkeys(("no_plants", "none_left"), "No unpicked wild plants are loaded nearby."),
+    "no_room": "You can carry nothing more: one more thing and you cannot walk. First sell, store or drop "
+               "what you do not use.",
+}
 PICK_CLEAR = 900.0  # no hostile this near while a plant is picked
 GATHER_MAX = 12  # plants per action, so the model regains control regularly
 # Frames walked in a row for things never reached before a sweep ends. In Leyawiin the plants behind a garden
@@ -165,6 +170,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         if skills._hostiles(obs, skills.HOSTILE_NEAR):
             outcome = "hostile_near"
             break
+        if belongings.full(obs):
+            outcome = "no_room"
+            break
         plants = []
         for row in P.nearby_raw(obs):
             if row.get("type") != "FLOR" or _key(row.get("ref")) in picked or row.get("base") not in harvests:
@@ -237,8 +245,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         **extra,
         "outcome": outcome, "steps": steps, "frames": frames, "plants_visited": len(visited),
         "harvested": harvested, "gained": gained, "visited": visited[-6:],
-        **({"hint": "No unpicked wild plants are loaded nearby."} if outcome in ("no_plants", "none_left")
-           else {}),
+        **({"hint": HINTS[outcome]} if outcome in HINTS else {}),
     }
 
 

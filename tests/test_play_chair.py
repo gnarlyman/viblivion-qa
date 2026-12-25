@@ -212,6 +212,17 @@ def test_a_thing_behind_a_post_is_looked_at_from_the_other_side():
     assert not skills._other_side(one_side, [0, 200, 0], sack, [])
 
 
+def test_the_other_side_is_not_behind_the_wall_of_the_next_room():
+    # The upper floor of Olav's Tap and Tack: Raynil's room, the hall and the room beside his.
+    inn = navgrid.NavGrid(
+        pts=[(504, 355, -136), (506, 234, -136), (563, 137, -134), (548, 40, -134),
+             (415, 357, -135), (307, 357, -135), (303, 250, -136), (284, 138, -134)],
+        adj=[[1, 4], [0, 2], [1, 3], [2], [0, 5], [4, 6], [5, 7], [6]], z_tol=100)
+    journal = {"type": "BOOK", "pos": [416, 188, -123]}  # on the floor behind the drawers
+    path = skills._other_side(inn, [479, 228, -137], journal, [])
+    assert path and path[-1] == [563, 137, -134]
+
+
 @pytest.mark.parametrize("goal,label", [
     ("own_life", "ready_for_a_hard_fight"), ("prepare_kvatch", "ready_for_kvatch"),
 ])
@@ -219,3 +230,12 @@ def test_after_kvatch_the_measures_are_for_any_hard_fight(monkeypatch, goal, lab
     from test_preparation import _obs, _report, _session
     s = _session(monkeypatch, _report(), opt=SimpleNamespace(goal=goal, career=None))
     assert label in preparation.view(s, _obs())
+
+
+@pytest.mark.parametrize("quests", [True, False])
+def test_with_the_level_almost_over_a_quest_goes_on_all_the_same(quests):
+    # onward_try_036 kept away from the main quest for 280 decisions, to save two gains (AI-431).
+    row = {"state": "building", "majors_left": 2, "counts": {}, "need": {"Endurance": 3}, "weapon": "Blade",
+           "hold": True, "minors": 3}
+    note = preparation._level_card(row, quests)["note"]
+    assert ("A quest does not wait for it" in note) is quests and "fought all the same" in note

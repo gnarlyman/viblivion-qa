@@ -277,6 +277,7 @@ LURE_FRAMES = 30 * P.SHIM_FPS
 RETREAT_FIRST = os.environ.get("VIBQA_DUEL_RETREAT_FIRST") == "1"
 KITE = RETREAT_FIRST and os.environ.get("VIBQA_DUEL_KITE", "1") != "0"
 KITE_OTHERS_R = 2500.0
+ON_US_D = 600.0  # a foe this near counts among those of the fight
 KITE_CLEAR = 1500.0
 KITE_WALK = 5000.0  # trail walked back at most (c29: the door was 2800 back, up two ramps)
 KITE_MIN = 250.0  # a route shorter than this separates nothing
@@ -1189,6 +1190,34 @@ def _route_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[f
     return path
 
 
+ON_WAY = 60.0  # this near the line between two waypoints she is on it
+
+
+def _ahead(route: list[list[float]], ppos: list[float]) -> list[list[float]]:
+    """The route without the points already passed (AI-402).
+
+    A route begins at the nearest node, and that may lie behind. The chase made a new one every second:
+    life_01 ran along a walkway after a wizard straight ahead, turned round for the node behind, turned again,
+    and got nowhere for 5.5 s (`life_01_023`, Fort Nikel). On the line from one point to the next, the first
+    is behind."""
+    while len(route) >= 2:
+        a, b = route[0], route[1]
+        dx, dy = float(b[0]) - float(a[0]), float(b[1]) - float(a[1])
+        px, py = float(ppos[0]) - float(a[0]), float(ppos[1]) - float(a[1])
+        long = math.hypot(dx, dy)
+        if long < 1.0:
+            route = route[1:]
+            continue
+        along, off = (px * dx + py * dy) / long, abs(px * dy - py * dx) / long
+        level = float(a[2]) + (float(b[2]) - float(a[2])) * min(1.0, max(0.0, along / long))
+        if not 0.0 < along or off > ON_WAY or along > long + ON_WAY or abs(float(ppos[2]) - level) > 100.0:
+            break
+        route = route[1:]
+        if along < long:
+            break  # between these two: the next one is ahead
+    return route
+
+
 def _cover_route(session: Any, obs: dict[str, Any], ppos: list[float], *, near: list[float] | None = None,
                  radius: float = 0.0, foes: list[list[float]] | None = None) -> list[list[float]]:
     """Pathgrid waypoints to the nearest likely-hidden node (navguide detour heuristic; the shim's LOS flag
@@ -1336,6 +1365,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     hide_fail_t = -10**9  # frame no cover was found
     ambush_frames = 0  # frames spent out of sight, waiting for it to come round
     hides = 0
+    near_ticks, near_foes = 0, 0  # how many were on us, on average: `foes` of the result
     draw_route: list[list[float]] = []  # trail points back the way we came (see DRAW)
     draw_legs = 0
     draw_fail_t = -10**9
@@ -1576,6 +1606,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             "zaps": [zaps, zapped],
             "reach": reach_of(first or {}).to_json(),
         }
+        if near_foes > near_ticks:
+            out["foes"] = round(near_foes / near_ticks, 1)
         if kills:
             out["also_killed"] = kills
         if draw_legs:
@@ -1924,6 +1956,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # ---- decide ----
         shared = _shared(obs, views)
         opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared)
+        if pressing_n := sum(1 for v in views if v.d <= ON_US_D):
+            near_ticks, near_foes = near_ticks + 1, near_foes + pressing_n
         if SWITCH_OPEN and not opp.open:
             # Two at once: whichever just recoiled off our shield (or is staggered) is the one to hit now.
             opened = [v for v in views if v.open and v.d <= POWER_NEAR and abs(v.b) < 45.0]
@@ -2727,8 +2761,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if not hide_route or frames - hide_t > 120:
                 # Never toward any of them: sig_bait7a seq 173-237 hid its way 1600 back into the hall from
                 # the door it had kited to, into all three Scamps (died); bait7b the same from 281.
-                kin = (_kite_others(obs, ppos, opp.ref, memory, getattr(session, "name_of", None))
-                       if KITE else [])
+                kin = _bystanders(session, obs, ppos, opp.ref, memory)
                 hide_route = _cover_route(session, obs, ppos, foes=[*(v.e["pos"] for v in views), *kin])
                 if not hide_route and HIDE_TRAIL and not any(v.strat == STRAT_RANGED_WEAPON for v in seeing):
                     # No cover point: back along the ground we walked, away from them, out of their sight.
@@ -2896,7 +2929,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             perched = abs(float(opp.e["pos"][2]) - float(ppos[2])) > 60.0 and stuck_frames > 20
             if not cliff and (opp.d > 250.0 or perched) and (blocked or chase_route):
                 if not chase_route or frames - chase_t > 60:
-                    chase_route = _route_to(session, obs, ppos, opp.e["pos"])
+                    chase_route = _ahead(_route_to(session, obs, ppos, opp.e["pos"]), ppos)
                     chase_t = frames
                 while chase_route and _xy(chase_route[0], ppos) < 60.0:
                     chase_route.pop(0)
@@ -3273,6 +3306,22 @@ def _off_walked(walked: list[list[float]], pos: Any) -> float:
         if abs(float(pos[2]) - float(p[2])) < FRONTIER_DZ:
             best = min(best, _xy(p, pos))
     return best
+
+
+def _bystanders(session: Any, obs: dict[str, Any], ppos: list[float], pursuer: str,
+                memory: dict[str, Any]) -> list[list[float]]:
+    """Where those stand who would join in: _kite_others, and everyone outside the law, alert or not. Shara
+    hid from Harrow's spells by running 1,200 units down the hall, up to two guards who had not noticed. A
+    step toward an unaware one within 1,000 wakes them four times as often as standing still (121 and 27 of
+    1,000 recorded steps)."""
+    out = _kite_others(obs, ppos, pursuer, memory, getattr(session, "name_of", None))
+    outlaws = getattr(session, "outlaws", None) or ()
+    return out + [
+        [float(v) for v in e["pos"][:3]] for e in obs.get("nearby") or ()
+        if e.get("ft") == 35 and not e.get("dead") and e.get("hostile") != 1
+        and isinstance(e.get("pos"), list)
+        and P.fmt_id(P.parse_hex_id(e.get("base"))) in outlaws
+        and P.fmt_id(P.parse_hex_id(e.get("ref"))) != pursuer and _d3(ppos, e["pos"]) < KITE_OTHERS_R]
 
 
 def _kite_others(obs: dict[str, Any], ppos: list[float], pursuer: str, memory: dict[str, Any],

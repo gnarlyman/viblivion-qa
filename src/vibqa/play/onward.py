@@ -25,7 +25,19 @@ import os
 import re
 from typing import Any
 
-from vibqa.play import gather, leveling, loot, skills, talk, trip, vision, whereabouts
+from vibqa.play import (
+    belongings,
+    dialogue_gates,
+    free_gear,
+    gather,
+    leveling,
+    loot,
+    skills,
+    talk,
+    trip,
+    vision,
+    whereabouts,
+)
 from vibqa.play import protocol as P
 from vibqa.play.drivers import MODEL_DRIVERS
 
@@ -33,13 +45,18 @@ ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
+CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
-NOTICES = ("message", "generic")
+NOTICES = belongings.NOTICES
 OK = ("ok", "continue", "done")
 RESTS = ("Wait", "Rest", "Sleep")
+BED = "like to rest"  # "How long would you like to rest?"
+FREE_ROUND = "a free round:"  # of persuasion, which costs nothing
+PAID, HELD = "a bribe:", "held back until she is liked better:"
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
+TOWNS = {*(c.casefold() for c in free_gear.CITIES), "kvatch"}
 KEPT = ("ref", "name", "cell", "type")  # what a destination is known by
 PEOPLE = ("NPC_", "SPAWN")
 PLACES = ("CELL", "PLACE")
@@ -53,6 +70,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
+    foot = {"on_foot": True} if action.get("on_foot") else {}
     if action["type"] == "follow":
         session.__dict__.setdefault("_led_by", set()).add(action.get("ref"))
     if action["type"] == "travel" and "query" in action:
@@ -85,7 +103,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         following = "gather"
     if door or to or action["type"] == "gather" or action["type"] == "go_to" and action.get("ref"):
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
-                           "asked": action, "floors": [],
+                           "asked": action, "floors": [], "foot": foot,
                            "whom": whom and whom["ref"], "ask": following == "ask",
                            "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
@@ -115,8 +133,11 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         if session._onward:
             session._onward["read"] = True
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := (_level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
-               or _only_answer(session, seen) or _goodbye(session, seen) or _wait(seen)):
+    if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
+               or _persuade(session, seen) or _hear_out(session, seen)
+               or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
+               or _goodbye(session, seen) or _take_along(seen)
+               or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -172,6 +193,42 @@ def _level_up(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
 
 
+def _arm(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She has no weapon, and one lies free, or the one who took hers is dead (AI-401). There is nothing to
+    think about."""
+    from vibqa.play import preparation  # it imports the walk, and the walk this module
+
+    obs = getattr(session, "cur", None) or {}
+    if seen.get("mode") != "game" or obs.get("mode") != 1 or seen.get("busy"):
+        return None
+    offers = preparation.arm_offers(session, obs)
+    return {"action": offers[0]["action"], "why": offers[0]["why"]} if offers else None
+
+
+def at_bed(menu: dict[str, Any]) -> bool:
+    """The menu asks how long to rest, not how long to wait."""
+    return menu.get("kind") == "sleep_wait" and any(BED in str(t).casefold() for t in menu.get("text") or ())
+
+
+def _rest(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She is at a bed with a level earned. One hour of sleep brings the level-up screen."""
+    menu = seen.get("menu") or {}
+    row = next((r for r in menu.get("options") or () if r.get("label") in RESTS), None)
+    if (not at_bed(menu) or not row or seen.get("stalled")
+            or leveling.plan(leveling.current(session)).get("state") != "waiting"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": "the level is earned: sleep"}
+
+
+def _take_along(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The open book is one a quest is after, and nobody owns it."""
+    menu = seen.get("menu") or {}
+    row = next((r for r in menu.get("options") or () if r.get("label") == "Take"), None)
+    if not menu.get("for_a_quest") or not row or seen.get("stalled"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": "a quest is after this book: taken"}
+
+
 def _hear_out(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """Someone with a long story is still telling it. She was asked 20 times what to do meanwhile."""
     menu, why = seen.get("menu") or {}, "they are still talking"
@@ -194,6 +251,19 @@ def _only_answer(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": rows[0]["i"]}, "why": why}
 
 
+def _trusted(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """What this person held back, once she is liked well enough for it."""
+    menu = seen.get("menu") or {}
+    if menu.get("kind") != "dialogue" or seen.get("stalled"):
+        return None
+    free = talk.opened(session, menu, getattr(talk._memory(session), "_speaker", None))
+    row = next((r for r in menu.get("options") or () if str(r.get("label")).casefold() in free), None)
+    why = row and f"liked well enough now to hear about {row['label']}"
+    if not row or why in session._onward_told.get("went_on", ()):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
+
+
 def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """She has had her answer, and there is nothing else to ask here and nothing to buy. She left 17 times out
     of 22 then. The other times she asked about what she had heard from somebody else, which counts as new."""
@@ -203,6 +273,8 @@ def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if menu.get("kind") != "dialogue" or not bye or seen.get("stalled") or (
             last.get("clicked_label") in (None, "Goodbye")):
         return None
+    if last["clicked_label"] == "Done" and not any(w.startswith(HELD) for w in _won(session)):
+        return None  # she persuaded them for something: onward_try_037 won Chanel over to accuse her
     if (menu.get("persuasion") or {}).get("opens_at_higher_disposition") or any(
             r is not bye and r["label"] != "Persuasion" and talk.is_service(r["label"]) for r in rows):
         return None
@@ -221,28 +293,59 @@ def _wait(seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": f"for {last['hours']} hours"}
 
 
+def _won(session: Any) -> list[str]:
+    """What the harness itself did here to be liked better."""
+    return [w for w in session._onward_told.get("went_on", ()) if w.startswith((FREE_ROUND, PAID, HELD))]
+
+
+def _win_over(seen: dict[str, Any]) -> dict[str, Any] | None:
+    """Someone who would tell more if they liked her better. She always tried to be, and needed three
+    decisions for it: a Charm she does not have, the conversation once more, and "Persuasion" (AI-442)."""
+    menu, held = seen.get("menu") or {}, ((seen.get("last") or {}).get("result") or {}).get("held_back")
+    row = next((r for r in menu.get("options") or () if r.get("label") == "Persuasion"), None)
+    if menu.get("kind") != "dialogue" or not held or not row or seen.get("stalled"):
+        return None
+    return {"action": {"type": "menu_select", "option": row["i"]},
+            "why": f"{HELD} {held[0]['needs_disposition']} for {held[0]['topic']}"}
+
+
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """The next click of a free round. shara_after_014 spent 20 decisions on two people. Every wedge she chose
     was the one the wheel's sizes had put first, and before paying she always tried what costs nothing."""
     menu, last = seen.get("menu") or {}, seen.get("last") or {}
-    if menu.get("kind") != "persuasion" or seen.get("stalled") or (
-            len(session._onward_told.get("went_on", ())) >= STEPS):
+    if menu.get("kind") != "persuasion" or len(session._onward_told.get("went_on", ())) >= CLICKS:
         return None
     rows = menu.get("options") or ()
     if wedges := [r for r in rows if "reaction" in r]:  # all four have to be played before she can leave
         best = (menu.get("wheel") or {}).get("best_next_by_rotation") or [r["label"] for r in wedges]
         row = next((r for r in wedges if r["label"] in best), None)
         why = row and f"{row['label']} ({row['reaction']}, {row['size_pct']} percent)"
+    elif seen.get("stalled"):
+        return None
     else:
-        offer, result = menu.get("persuasion") or {}, last.get("result") or {}
-        out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics")
+        offer, result, won = menu.get("persuasion") or {}, last.get("result") or {}, _won(session)
+        out_of_reach = (offer.get("opens_at_higher_disposition") or {}).get("topics") or ()
+        done = next((r for r in rows if r.get("label") == "Done"), None)
+        if done and won and not any(won[-1].endswith(f" for {t['topic']}") for t in out_of_reach):
+            return {"action": {"type": "menu_select", "option": done["i"]}, "why": "that is high enough"}
+        heard = talk._heard(session, getattr(talk._memory(session), "_speaker", None))
+        held = [t for t in out_of_reach if t["topic"].casefold() in heard]  # she asked for these
+        to = next(iter(held or out_of_reach), None)
         helps = last.get("clicked_label") == "Persuasion" or (
             (result.get("persuasion_round") or {}).get("net") or 0) > 0
-        row = next((r for r in rows if r.get("label") == "Start"), None)
-        if not (out_of_reach and helps and offer.get("free_round")):
+        if not to:
             return None
-        why = (f"a free round: {offer['disposition']} now, "
-               f"{out_of_reach[0]['needs_disposition']} for {out_of_reach[0]['topic']}")
+        if offer.get("free_round"):
+            row, how = next((r for r in rows if helps and r.get("label") == "Start"), None), FREE_ROUND
+        else:
+            terms = offer.get("bribe") or {}
+            due = held and dialogue_gates.bribes(terms, offer["disposition"], to["needs_disposition"])
+            purse = (terms.get("gold_if_paid") or 0) + (terms.get("gold") or 0)
+            cheap = due and due[1] <= dialogue_gates.SMALL_CHANGE * purse and (
+                sum(w.startswith(PAID) for w in won) < dialogue_gates.MOST_BRIBES)
+            row = next((r for r in rows if r.get("label") == "Bribe"), None) if cheap else None
+            how = f"{PAID} {terms.get('gold')} gold,"
+        why = f"{how} {offer['disposition']} now, {to['needs_disposition']} for {to['topic']}"
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
 
 
@@ -334,7 +437,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return None  # she asked for a place and is in it
         plan["cells"].append(cell)
         return _look(plan)
-    i = _found(session.survey, plan["to"], cell)
+    i = _found(session.survey, plan["to"], cell, _is_in(session, plan["to"]["query"]))
     if i is None:
         return None
     hit = session.survey[i]
@@ -345,7 +448,8 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if _leads_back(session, plan) or _door(session, hit) in plan["floors"]:
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
-    return {"action": {"type": "travel", "option": i}, "why": f"on to {hit.get('name') or 'it'}"}
+    return {"action": {"type": "travel", "option": i, **plan["foot"]},
+            "why": f"on to {hit.get('name') or 'it'}"}
 
 
 def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
@@ -408,12 +512,23 @@ def _look(plan: dict[str, Any]) -> dict[str, Any]:
     return {"action": {"type": "survey", "query": query}, "why": f"looking for {query} from here"}
 
 
-def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> int | None:
+def _is_in(session: Any, name: str) -> bool:
+    """Whether she is in the town of this name."""
+    world, cell = getattr(session, "world", None), (session.cur or {}).get("cell_id")
+    if not hasattr(world, "region") or not cell:
+        return False
+    return name.casefold().strip() in world.region(cell).casefold()
+
+
+def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
+           there: bool = False) -> int | None:
     """The same thing as before. The first time, the only thing with that name: with two of them (or a kind
     of thing, like a bed) she chose the second 53 times out of 300. A room and the door to it are one. The
     only one here is meant, not those elsewhere: onward_try_007 asked for the altar of the chapel it stood in,
     and there are seven more in other towns. And its Great Chapel of Stendarr is the Chapel of Stendarr.
-    Of several with exactly that name the person or the room is meant, not one of the doors to it."""
+    Of several with exactly that name the person or the room is meant, not one of the doors to it. A town has
+    no such name of its own, and any gate to it will do: onward_try_038 asked for Kvatch and was sent into a
+    tent, to a shield called Kvatch Shield (AI-453). `there`: she is in it already."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
     else:
@@ -426,7 +541,11 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None) -> 
         # There are two houses called Weatherleah. No way leads to the one a quest will bring later.
         fits = [i for i in fits if not hits[i].get("no_route")] or fits
         # "Jauffre" is the person, not Jauffre's Chest.
-        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or fits or [
+        fits = [i for i in fits if not hits[i].get("signpost")]
+        town = not there and want.split(",")[0] in TOWNS  # "Imperial City, Market District" is one too
+        gates = [] if not town else [i for i in fits if hits[i].get("type") == "DOOR" and str(
+            hits[i].get("name")).casefold().endswith(f" to {want}")][:1]
+        fits = [i for i in fits if str(hits[i].get("name")).casefold() == want] or gates or fits or [
             i for i, hit in enumerate(hits) if _names_it(want, str(hit.get("name") or "").casefold())]
         for kinds in (PEOPLE, *((p,) for p in PLACES)):
             named = [i for i in fits if hits[i].get("type") in kinds

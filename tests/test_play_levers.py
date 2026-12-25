@@ -72,6 +72,23 @@ def test_she_pulls_the_lever_on_her_side_and_walks_on():
     assert levers.is_open(hall, hall.levers.cells[1][0]) is True and hall.go()["outcome"] == "arrived"
 
 
+def test_a_drawbridge_is_lowered_before_she_steps_on_it():
+    # shara_after_044 and 045 fell off the edge before the one in Fangs of the Serpent. Its handle stood
+    # beside their way. The first fall had put the bridge out of all later plans.
+    hall = _Hall(NEAR)
+    bridge = hall.levers.cells[1][0]._replace(name="Drawbridge", hole=True)
+    hall.levers = levers.Levers({1: (bridge,)}, {NEAR.ref: (bridge,)})
+    hall.fall_spots = {"0x00000001": [[740.0, 0.0, 0.0], [0.0, 0.0, 0.0]], "0x00000002": [[740.0, 0.0, 0.0]]}
+    out = hall.go()
+    assert out["outcome"] == "arrived" and hall.walks == [NEAR.ref, None]
+    assert hall.cur["world_frame"] >= 600 + levers.LOWER * P.SHIM_FPS / 1000  # it takes its time
+    assert hall.fall_spots == {"0x00000001": [[0.0, 0.0, 0.0]], "0x00000002": [[740.0, 0.0, 0.0]]}
+    hall = _Hall()  # nothing is known that would lower it: she has to see for herself
+    hall.levers = levers.Levers({1: (bridge._replace(switches=()),)}, {})
+    hall.go()
+    assert hall.walks == [None]
+
+
 def test_a_lever_behind_the_gate_is_named_and_the_next_walk_does_not_try_again():
     # Fort Blueblood: the lever hung 200 units behind the bars.
     hall = _Hall(FAR)
@@ -139,3 +156,47 @@ def test_a_bandit_who_has_not_noticed_her_is_an_enemy_all_the_same():
     hall.world = SimpleNamespace(_edges={})
     text = tracker._site(hall)
     assert "2 alive in this part. The nearest is a Black Bow Bandit, FF0009C4, 2500 units away" in text
+
+
+def _bridge(hall):
+    bridge = hall.levers.cells[1][0]._replace(name="Drawbridge", hole=True)
+    hall.levers = levers.Levers({1: (bridge,)}, {NEAR.ref: (bridge,)})
+    return bridge
+
+
+def test_a_drawbridge_she_lowered_herself_has_time_to_come_down():
+    # shara_after_046 used the handle, set out 3 seconds later and walked off the edge once more.
+    hall = _Hall(NEAR)
+    _bridge(hall)
+    hall.walk(NEAR.ref)
+    hall.step(P.compile_action({"type": "activate"}, 0), "play")
+    used = hall.cur["world_frame"]
+    hall.cur["world_frame"] += 60
+    assert hall.go()["outcome"] == "arrived" and hall.walks == [NEAR.ref, None]
+    assert hall.cur["world_frame"] - 300 - used == pytest.approx(levers.LOWER * P.SHIM_FPS / 1000, abs=60)
+    before = hall.cur["world_frame"]
+    hall.cur["pos"] = [0.0, 0.0, 0.0]
+    hall.go()
+    assert hall.cur["world_frame"] == before + 300  # it is down by now
+
+
+def test_a_walk_to_the_handle_that_ended_early_is_not_called_out_of_reach(monkeypatch):
+    hall = _Hall(NEAR)
+    _bridge(hall)
+    monkeypatch.setattr(skills, "_go_to", lambda *a, **k: {"outcome": "hazard_near", "steps": 1, "frames": 9})
+    out = hall.go()
+    assert out["outcome"] == levers.SHUT and out["hint"].endswith("go_to that ref and activate it.")
+    assert "out of reach" not in out["hint"] and NEAR.ref in out["hint"]
+
+
+def test_traps_on_the_way_to_a_lever_are_walked_past(monkeypatch):
+    # Three dart traps along the hall to the handle ended three walks, and with them the trip.
+    hall, asked = _Hall(NEAR), []
+    _bridge(hall)
+
+    def walk(session, ref, **_):
+        asked.append(trip.past(session, session.cur, {"name": "Dart Trap"}))
+        return session.walk(ref)
+
+    monkeypatch.setattr(skills, "_go_to", walk)
+    assert hall.go()["outcome"] == "arrived" and asked == [True]

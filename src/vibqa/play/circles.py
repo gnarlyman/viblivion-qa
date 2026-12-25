@@ -18,6 +18,7 @@ from collections import Counter
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import v3
 
 TELL = 45  # decisions without a gain before she is told
 STOP = 100  # and before the session ends as stalled
@@ -33,7 +34,9 @@ class Gains:
         self._tried: Counter[str] = Counter()
         self._cells: set[int] = set()
         self._stages: set[tuple[Any, Any]] = set()
+        self._news: set[tuple[Any, Any]] = set()  # what a quest said in a box of its own
         self._dead: set[Any] = set()
+        self.foes: set[str] = set()  # whoever was seen alive and after her: a dead one is hostile no more
         self._most: dict[Any, int] = {}
         self._fresh = ""
 
@@ -48,6 +51,11 @@ class Gains:
             self.dry, self.since, self.last, self._fresh = 0, rec.get("turn"), self._fresh, ""
             self._tried.clear()
             return
+        # The clicks of a persuasion are the harness's own, eight for one decision. They told life_01_034 that
+        # she was going in circles, and she left the witness, the castle and the quest.
+        if (rec.get("decision") or {}).get("source") == "onward" and (
+                rec.get("action") or {}).get("type") == "menu_select":
+            return
         self.dry += 1
         self._tried[_label(rec)] += 1
 
@@ -61,9 +69,20 @@ class Gains:
         if stage[0] and stage not in self._stages:
             self._stages.add(stage)
             out = "a quest step"
+        # Only the active quest has its stage in the observation.
+        news = v3.quest_popup(obs)
+        if said := (news.get("qadd_quest_name"), news.get("map_item_body")):
+            if any(said) and said not in self._news:
+                self._news.add(said)
+                out = "a quest step"
         for r in obs.get("nearby") or ():
-            if isinstance(r, dict) and r.get("dead") and r.get("hostile") and r.get("ref") not in self._dead:
-                self._dead.add(r.get("ref"))
+            ref = P.fmt_id(P.parse_hex_id(r.get("ref"))) if isinstance(r, dict) else None
+            if not ref:
+                continue
+            if r.get("hostile") and not r.get("dead"):
+                self.foes.add(ref)
+            elif r.get("dead") and (r.get("hostile") or ref in self.foes) and ref not in self._dead:
+                self._dead.add(ref)
                 out = "a kill"
         held = obs.get("possessions") or {}
         if held.get("items_complete") and isinstance(held.get("items"), list):

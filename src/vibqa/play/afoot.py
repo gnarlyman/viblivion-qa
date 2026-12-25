@@ -14,7 +14,8 @@ from typing import Any
 from vibqa.play import free_gear, quest_log
 
 HERE = {"quests", "finish_level"}  # goals that need no trip. Repairs too, with a hammer in the pack
-AT_ONCE = {"loot", "ask", "brew", "repair", "mend_practice_blade", "forage", "finish_level"}  # of `do_now`
+AT_ONCE = {"loot", "ask", "brew", "repair", "mend_practice_blade", "forage", "finish_level",
+           "arm_yourself", "own_things"}  # of `do_now`
 AFTER = "After this quest step. It would mean a trip to a town and back."
 LEVEL = ("A quest is under way. Fight as it needs, with your best weapon and in your armor. The plan for "
          "this level waits.")

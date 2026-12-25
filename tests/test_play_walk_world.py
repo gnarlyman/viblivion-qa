@@ -84,6 +84,17 @@ def test_rocks_in_open_country_do_not_use_up_her_remedies(walker):
 
 
 @BOTH
+def test_too_much_to_carry_is_not_a_blocked_way(walker):
+    """life_01_035 picked herbs until it could not move, and was refused the walk as blocked (AI-451)."""
+    world = World(walls=[((-3000, 900), (3000, 900))], refs=[_row(CHEST, (0, 1200))],
+                  grid=network(_line((0, 0), (0, 1200), 4)))
+    world.load = {"carry_weight": 260.05, "carry_capacity": 260.0}
+    out = _go(world, walker, (0, 1200))
+    assert out["outcome"] == "over_encumbered" and "over-encumbered by" in out["hint"], out
+    assert not world.stuck_targets and not getattr(world, "failed_walk", None)
+
+
+@BOTH
 def test_a_locked_door_far_back_is_not_why_she_is_stuck(walker):
     # A street turns before a locked house and ends 6,000 units on at a fence. There she tries each remedy,
     # the jump too. Her own steps to the side used to give them back, and she went to and fro for two minutes.
@@ -219,9 +230,18 @@ def test_the_map_is_looked_at_again_once_she_is_away_from_the_fight():
 
     foe = dict(ref="FF00186E", base="0x0003E9CB", ft=36, pos=at(0, 5000, 0.0), dead=0, hostile=0, hp=50.0,
                hostile_game=1, away="after_someone_else")
-    for refs, least in (([], trip.AWAY), ([foe], 5000 + trip.MEET)):
-        world = World(refs=refs, grid=network(_line((0, 0), (0, 9000), 30)))
+    # While that enemy is still at it the answer is no at any distance (AI-409), so she looks once it gave up.
+    for gives_up, least in ((0, trip.AWAY), (7000, 7000)):
+        world = World(refs=[foe] if gives_up else [], grid=network(_line((0, 0), (0, 9000), 30)))
         world._map_refused_at = list(world.cur["pos"])
+        walk = world.step
+
+        def step(tf, kind, world=world, walk=walk, gives_up=gives_up):
+            if math.dist(world.cur["pos"][:2], at(0, 0)[:2]) >= gives_up:
+                world.refs.clear()
+            return walk(tf, kind)
+
+        world.step = step
         out = _go(world, "travel", (0, 9000))
         gone = math.dist(world.cur["pos"][:2], at(0, 0)[:2])
         assert out["outcome"] == trip.MAP_AGAIN and least <= gone < least + 300, out
@@ -262,3 +282,97 @@ def test_a_sack_behind_a_shelf_is_reached_by_walking_round_it(blocked):
               refs=[dict(ref="00000B01", ft=23, pos=at(0, 720))])
     assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
     assert w.pos[1] > at(0, 720)[1]
+
+
+def test_a_painting_behind_crates_is_looked_at_from_the_other_side():
+    # onward_try_036: crates held her off before the spot she looks from, and that look was the last (AI-434).
+    grid = network([(0, 0), (0, 240), (0, 480)], [(0, 240), (270, 240), (270, 870), (0, 870)])
+    w = World(walls=[((-300, 540), (210, 540))], grid=grid,
+              refs=[dict(ref="00000B01", ft=18, pos=at(0, 690))])
+    assert skills.go_to(w, "00000B01")["outcome"] == "arrived"
+    assert w.pos[1] > at(0, 540)[1]
+
+
+def _raynils_room():
+    """Olav's Tap and Tack, upstairs: Raynil's room, the hall, and the room beside his past the wall."""
+    grid = network([(504, 355), (506, 234), (563, 137), (548, 40)], [(504, 355), (415, 357), (307, 357)],
+                   [(307, 357), (303, 250), (284, 138)])
+    wall, front = ((400, 20), (400, 300)), ((454, 184), (454, 256))
+    ends = [((400, y), (454, y)) for y in (184, 256)]
+    # The edge of the journal that shows at the south end of the drawers.
+    journal = dict(ref="00038448", ft=21, pos=at(416, 180), rad=16)
+    w = World(walls=[wall, front, *ends], grid=grid, refs=[journal])
+    w.pos = at(479, 250)
+    w.cur = w.obs(0)
+    return w
+
+
+def test_she_looks_behind_the_drawers_from_their_end():
+    w = _raynils_room()
+    out = skills.go_to(w, "00038448")
+    assert out["outcome"] == "arrived", out
+    assert w.pos[0] > at(454, 0)[0] and w.pos[1] < at(0, 184)[1]
+
+
+def test_a_thing_with_one_edge_showing_is_combed_for():
+    w = _raynils_room()
+    w.pos = at(515, 153)
+    whole = w.target
+
+    def edge():
+        hit = whole()
+        off = P.bearing_deg(w.pos, math.degrees(w.yaw), w.refs[0]["pos"])
+        return hit if hit and 3.0 < off < 5.5 else None
+
+    w.target = edge
+    w.cur = w.obs(0)
+    out = skills._aim(w, "00038448", w.cur, 0, 0, lambda outcome, **kw: outcome, hidden=True)
+    assert out == "arrived"
+
+
+def _plank_wall():
+    """Undertow Cavern: a wall runs across three links of the node she stands at, and the open way is past
+    its end. `far` is behind it."""
+    far = [(-200, 300), (0, 300), (200, 300)]
+    lines = [[(0, 0), spot, (0, 900)] for spot in far]
+    grid = network(*lines, far, [(0, 0), (500, 0), (500, 300), (200, 300)])
+    return World(walls=[((-600, 120), (420, 120))], refs=[_row(CHEST, (0, 900))], grid=grid), grid
+
+
+@BOTH
+def test_a_wall_across_links_is_gone_round_and_remembered(walker):
+    """onward_try_023 left the nodes behind a plank wall out of her plans one by one, and with them the way
+    past its end. Twenty decisions later she was still there (AI-408)."""
+    world, grid = _plank_wall()
+    out = _go(world, walker, (0, 900))
+    assert out["outcome"] == "arrived" and out.get("unstuck", 0) == 0, out
+    spent = world.frame
+    world.pos = at(0, 0)
+    world.failed_walk, world.cur = None, world.obs(0)
+    assert _go(world, walker, (0, 900))["outcome"] == "arrived"
+    assert world.frame - spent < spent - 1000  # the second time she goes round at once
+
+
+def test_a_link_costs_more_each_time_she_is_stopped_on_it():
+    _, grid = _plank_wall()
+    here, there = at(0, 0), at(0, 300)
+    assert grid.block(here, there) and list(grid.risk.values()) == [600.0, 600.0]
+    assert grid.block(at(30, 20), there) and set(grid.risk.values()) == {4000.0}  # from beside the node
+    assert not grid.block(here, there) and not grid.block(here, at(500, 300))  # full price; no such link
+
+
+def test_somebody_in_the_way_does_not_bar_a_link():
+    world, grid = _plank_wall()
+    world.refs.append(_row("000000F1", (0, 60), 35, dead=0, hostile=0))
+    world.cur = world.obs(0)
+    assert skills._barred(world, grid, world.cur, [], [at(0, 300)], at(0, 0), at(0, 900)) == "unknown"
+    assert not grid.risk
+
+
+def test_somebody_on_this_side_of_a_gate_is_not_behind_it():
+    # onward_try_035 stood 75 units from Baurus at a gate in the sewers. The gate was under the crosshair, and
+    # the walk to him ended as "locked_door".
+    gate, here = [512.0, 2976.0, 0.0], [642.0, 3025.0, 0.0]
+    baurus, raven = [567.0, 3034.0, 0.0], [170.0, 3006.0, 0.0]
+    assert not skills._through(None, here, baurus, gate, [])
+    assert skills._through(None, here, raven, gate, [])

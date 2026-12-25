@@ -88,6 +88,7 @@ class Memory:
         self._speaker: str | None = None
         self._continuing = False
         self._answers: OrderedDict[tuple[str, str], _Answer] = OrderedDict()
+        self.choices: set[tuple[str, str]] = set()  # (person, topic) that ended in a choice of hers
         self._hours: OrderedDict[tuple[str, str], dict[str, str]] = OrderedDict()
 
     def repeated_topic(self, target: dict) -> dict | None:
@@ -300,7 +301,12 @@ class Memory:
                     self._hours.popitem(last=False)
             self._continuing = bool(self._speaker and dialogue.get("outcome") == "max_lines")
             old = self._answers.pop((ref, topic), None)
-            if not notices and not self._continuing and not continued and len(text) <= 500:
+            self.choices.discard((ref, topic))
+            rows = following.get("options") or ()
+            if self._speaker and following.get("kind") == "dialogue" and len(rows) > 1 and not any(
+                    r.get("label") == "Goodbye" for r in rows):
+                self.choices.add((ref, topic))  # as in `_asked`
+            elif not notices and not self._continuing and not continued and len(text) <= 500:
                 closed = dialogue.get("outcome") == "closed" and end.get("mode") == "game"
                 same = old and (old.text, old.closed) == (text, closed)
                 count = 1 + (old.count if same else 0)
@@ -333,11 +339,21 @@ class Memory:
         for row in out.get("asked") or ():
             topic, reply = row["topic"], row.get("reply") or ""
             contact.update(topic=topic, reply=reply[-250:])
-            if row.get("quest_news"):
-                contact["quest_notice"] = "Quest news: " + ", ".join(row["quest_news"])
             if _HOUR.search(reply):
                 self._hours[ref, topic] = dict(speaker=name, topic=topic, reply=reply[:320])
+            if row.get("quest_news"):
+                contact["quest_notice"] = "Quest news: " + ", ".join(row["quest_news"])
+                # The journal moved with this very answer, so there may be another by now. Jiv Hiriel said
+                # "not here, come tonight" on Dar-Ma, and that night life_01_033 did not ask him again.
+                self._answers.pop((ref, topic), None)
+                continue
             self._answers.pop((ref, topic), None)
+            self.choices.discard((ref, topic))
+            if out.get("outcome") == "choice" and row is out["asked"][-1]:
+                # She can decide otherwise the next time. onward_try_037 did not accuse Chanel yet. After that
+                # "Accuse" counted as heard: `ask` left it out, and a talk ended before she came to it.
+                self.choices.add((ref, topic))
+                continue
             self._answers[ref, topic] = _Answer(reply, False, 1)
         while len(self._answers) > ANSWERS:
             self._answers.popitem(last=False)

@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import afoot, belongings, bonuses, leveling, readiness, trip, world_map
+from vibqa.play import afoot, belongings, bonuses, foes, keeper, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -19,7 +19,7 @@ LOOT_REACH = 1500.0
 LOW_SPARE = 40  # carry weight left at which a trip to storage pays
 
 HOW = {
-    "health": "Raise Endurance by 5 at every level-up: each level adds a tenth of it.",
+    "health": "Raise Endurance at every level-up until it is 100: each level adds a tenth of it.",
     "skills": "Skills rise by use: cast your heal at full magicka, fight with the blade, wear heavy armor.",
     "gear": "Search armed enemies you defeat and unowned chests. Buy only what looting has not turned up.",
     "condition": "In town pay a smith. In the field use your hammers on what is below 90 percent.",
@@ -36,10 +36,19 @@ def active(goal: dict[str, Any] | None) -> bool:
     return ((goal or {}).get("success") or {}).get("ready") is True
 
 
+def career(session: Any) -> bool:
+    """Whether a character's own career is played, in whichever part. What it may drink, when it saves and
+    what it does where the game refuses to wait is no matter of the part (AI-415, AI-417, AI-419)."""
+    return active(getattr(session, "goal", None)) or getattr(session, "new_game", False) is True
+
+
 def potions_allowed(session: Any) -> bool:
-    """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first."""
-    if not active(getattr(session, "goal", None)):
-        return True
+    """The user's rule for this campaign: a healing potion only when nearly dead. Magic heals first. In every
+    part of it: at Kvatch onward_try opened her pack at 42% health, and left it seven decisions later."""
+    return not career(session) or nearly_dead(session)
+
+
+def nearly_dead(session: Any) -> bool:
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
     if not isinstance(hp, (int, float)) or not full or hp <= NEARLY_DEAD * full:
@@ -594,6 +603,26 @@ def _shield_errand(session: Any, obs: dict[str, Any], needs: dict[str, Any], gol
             f"{gold:.0f} gold. This takes you there", {"type": "travel", "query": name})
 
 
+def arm_offers(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
+    """With nothing to fight with: her own things on a body, else a weapon that lies free. Also in a fight."""
+    from vibqa.play import loot  # it imports this module
+
+    if (body := keeper.body(session, obs)) and loot.fetches(session, body["ref"]) < loot.ARM_TRIES:
+        who = keeper.of(session)["name"]
+        return [{"id": "own_things", "why": f"{who} is dead and has all her things",
+                 "summary": f"Take all your things back from {who}'s body, and put your gear on, in one "
+                 "action. The game stands still while you do",
+                 "action": {"type": "loot", "ref": body["ref"]}, "helps": ["gear"], "seconds": 10}]
+    if not (lying := loot.arms(session, obs)):
+        return []
+    row = lying[0]
+    name = session.name_of(row["ref"], row["base"]) or "weapon"
+    return [{"id": "arm_yourself", "why": f"no weapon at all, and a {name} lies free",
+             "summary": f"You have no weapon. A {name} lies {row['dist']:.0f} units away and nobody owns it. "
+             "Take it and put it in your hand, in one action, before anything else",
+             "action": {"type": "loot", "ref": row["ref"]}, "helps": ["gear"], "seconds": 8}]
+
+
 def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[str, Any],
            stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Preparation that is possible from here, each a real action: {id, summary, action, helps, seconds}.
@@ -602,12 +631,20 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     nearby = P.nearby_raw(obs)
     if obs.get("mode") != 1:
         return []
+    first = [{k: v for k, v in o.items() if k != "why"} for o in arm_offers(session, obs)]
     if any(r["hostile"] and not r["dead"] for r in nearby):
-        return _spar_offer(session, obs, level)
+        return first + _spar_offer(session, obs, level)
     source, needs = obs.get("possessions") or {}, rep["needs"]
     unmet = {k for k, r in needs.items() if not r["met"]}
     short = level.get("need") or {}
-    out = []
+    out = first
+    if row := keeper.alone(session, obs):
+        name = keeper.of(session)["name"]
+        out.append({"id": "own_things",
+                    "summary": f"{name} has all your things, and no friend of theirs is near. To attack "
+                    f"them is no crime. {name} is {row['dist']:.0f} units away. Then loot the body",
+                    "action": {"type": "attack", "ref": row["ref"], "style": "tactical"}, "helps": ["gear"],
+                    "seconds": 30})
 
     from vibqa.play import care, market  # they import this module
 
@@ -663,7 +700,8 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
         offer("rest", "A level is earned and its bonuses are fixed. Sleep now, in any bed or bedroll without "
               "a crime warning, in a cleared cave too. Endurance first",
               {"type": "survey", "query": "bed"}, ["health"], 60)
-    found = _batches(session, source)
+    refused = bool(foes.blockers(session, obs))  # AI-409: the game allows no brewing and no repairs then
+    found = [] if refused else _batches(session, source)
     for makes, pair in found[:1]:
         heals = "Restore Health" in pair["effects"]
         what = f"{' and '.join(pair['effects'])} from {' + '.join(pair['ingredients'])}"
@@ -681,6 +719,8 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     worst, hammers = needs["condition"]["have"], needs["hammers"]["have"] or 0
     from vibqa.play import chores
 
+    if refused:
+        hammers = 0
     if (tool := chores.blade_to_mend(session)) and hammers > 1 and "Blade" in (
             needs["skills"].get("missing") or {}):
         offer("mend_practice_blade", f"Mend the {tool[1]} with a hammer. It is your practice weapon: ten "
@@ -703,7 +743,11 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
     if chores.restless(session, obs):
         return out
     room = readiness.practice_room(leveling.current(session))
-    if leveling.finishing(session) and (spell := leveling.finisher(session)):
+    from vibqa.play import partner
+
+    if fight := partner.offer(session, obs):  # Blade is the skill she lacks, so a level ends with it too
+        out.append(fight)
+    elif leveling.finishing(session) and (spell := leveling.finisher(session)):
         offer("finish_level", f"All bonuses of this level are ready. End it now: cast {spell[0]} until the "
               "level is earned, in one action. Then sleep", {"type": "practice"}, ["level", "health"], 90)
     elif room == 0 and leveling.casting(session) and (spell := leveling.finisher(session, "Intelligence")):
@@ -754,12 +798,13 @@ def _capped(saved: dict[str, Any]) -> str | None:
     return None
 
 
-def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
+def _level_card(level: dict[str, Any], quests: bool = False) -> dict[str, Any] | None:
+    """`quests`: the siege is over, and her quests come before a perfect level."""
     if level["state"] == "waiting":
         return {"earned": "Sleep in a safe bed or bedroll without a crime warning. Choose these bonuses "
                           "first. Further gains count toward the level in progress.",
                 "choose": level["raise"], "bonuses": level["bonuses"], "queued": level["queued"],
-                "open": _level_card(level["open"])}
+                "open": _level_card(level["open"], quests)}
     if level["state"] != "building" or not level["need"]:
         return None if level["state"] != "building" else {"on_track": level["raise"],
                                                           "major_gains_left": level["majors_left"]}
@@ -771,7 +816,10 @@ def _level_card(level: dict[str, Any]) -> dict[str, Any] | None:
     if level["hold"]:
         card["note"] = (f"This level is almost over: {level['majors_left']} major gains left, and a fight "
                         f"can make two. {level['minors']} minor gains are missing. "
-                        "Do not fight with the sword or take hits in heavy armor before that.")
+                        + ("Look for no fight just to train or to earn before that. A quest does not wait "
+                           "for it: go on with yours, and fight what stands in its way. " if quests else
+                           "Look for no fight with the sword or in heavy armor before that. ")
+                        + "One who is after you is fought all the same: running costs more than a gain.")
     elif level["tight"]:
         card["note"] = (f"{level['minors']} of these gains have to come from minor skills before the last of "
                         f"the {level['majors_left']} major gains. Do those first.")
@@ -808,6 +856,14 @@ def packs(session: Any, obs: dict[str, Any], rep: dict[str, Any]) -> bool:
     return session._packing
 
 
+def _can_lighten(session: Any) -> bool:
+    """Whether she carries anything worth a walk to a merchant or to her storage."""
+    from vibqa.play import market  # it imports this module
+
+    return bool(market.pile(session)) or (
+        sum(row[0] for row in market.to_store(session)) >= market.WORTH_STORING)
+
+
 def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> dict[str, Any]:
     """The compact readiness card for the model."""
     rep = readiness.report(session, obs)
@@ -815,11 +871,15 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     level = leveling.plan(saved)
     order = readiness.gaps(rep)
     # With the gate closed the same measures say whether a hard fight is wise.
-    later = getattr(getattr(session, "opt", None), "goal", None) == "own_life"
+    later = readiness.own_life(session)
     packs(session, obs, rep)
     step = afoot.quest(session, obs)
     if later:
         order = [k for k in order if k != "weight"]  # room for finds is no part of being ready for a fight
+    elif "weight" in order and len(order) > 1 and not _can_lighten(session):
+        # onward_try_021 read here that weight was missing most, and on the goals that nothing was spare. It
+        # looked through its pack twelve times and turned round at a lair. The tools go last (`packs`).
+        order = [k for k in order if k != "weight"]
     card: dict[str, Any] = {"ready_for_a_hard_fight" if later else "ready_for_kvatch": rep["ready"],
                             "score": rep["score"]}
     if order:
@@ -830,7 +890,7 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
             card["also_missing"] = order[SHOWN:]
-    if this_level := _level_card(level):
+    if this_level := _level_card(level, quests=later):
         card["this_level"] = this_level
         # While a level waits, practice and equipment advice apply to the row still being filled.
         building = this_level.get("open") or this_level
@@ -942,9 +1002,9 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
         return None
     typ, missing = action.get("type"), ", ".join((level.get("open") or level)["need"])
     why = f"This level is almost over and {missing} still needs gains. "
-    if typ == "spar":
+    if typ == "spar" and action.get("ref"):  # without one, `partner` looks at the gains itself
         return _no(why + "A blow that gets through trains Heavy Armor. Repair gear or use practice instead.")
-    if typ == "attack":
+    if typ == "attack" and not readiness.own_life(session):  # there it may be what a quest is about
         foe = next((r for r in P.nearby_raw(session.cur) if r["ref"] == action.get("ref")), None)
         # One that is after her comes anyway: shara_after_024 m8 was refused a scamp that had just stopped her
         # walk. And in a battle the others on her side need her.

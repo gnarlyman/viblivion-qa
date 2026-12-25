@@ -17,6 +17,7 @@ from vibqa.play import (
     care,
     combat_magic,
     field_repair,
+    foes,
     leveling,
     loot,
     protocol,
@@ -24,6 +25,7 @@ from vibqa.play import (
     skills,
 )
 
+NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
 STUCK = 3  # potions in a row that used nothing up
 HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
@@ -51,6 +53,7 @@ MEND_FRAMES = 18000  # five minutes of healing by magic
 PRACTICE_FOE_HP = 90.0  # a ringleader of 44 took 22 blows of a club and gave back 60 health of 130
 TRAIN_HEALTH = 0.4  # below this share of full health a practice fight turns into a real one
 COMPANY = 1200.0  # so does another enemy this near
+JOINS = 2000.0  # one this near comes to the fight before there is much practice in it
 
 
 def recipes(session: Any, query: str | None = None) -> list[tuple[int, dict[str, Any]]]:
@@ -173,8 +176,8 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
 
     if session.cur.get("mode") != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
-    if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
-        return {"outcome": "hostile_near", "steps": 0, "frames": 0}
+    if why := foes.hint(session):
+        return {"outcome": "hostile_near", "steps": 0, "frames": 0, "hint": why}
     found = recipes(session, query)
     if not found:
         stock, note = preparation.batch_size(session), preparation.mates_note(session)
@@ -195,7 +198,10 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
     earlier: list[dict[str, Any]] = []
     done_before = 0
     if not run.open():
-        outcome = "no_mortar"
+        # onward_try_019 brewed beside a scamp, was told that she had no mortar, and took the map to Chorrol
+        # to look for one with hers in the pack.
+        outcome = "hostile_near" if any(
+            NO_BREWING in str(t).casefold() for t in session.cur.get("hud_since") or ()) else "no_mortar"
     while outcome == "done" and made < MOST_POTIONS:
         if made - done_before >= makes or not all(_held(session, names)):
             following = [m for m in recipes(session, query)
@@ -228,6 +234,9 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
     return {"outcome": outcome if closed else "menu_opened", "steps": run.steps, "frames": run.frames,
             "brewed": made, "effects": pair["effects"], "ingredients": names,
             **({"before_that": earlier} if earlier else {}),
+            **({"hint": foes.hint(session) or "The game allows no brewing while an enemy is after you, and "
+                        "one is, out of your sight. Get away from here, then brew."}
+               if outcome == "hostile_near" else {}),
             "ingredients_left": dict(zip(names, _held(session, names), strict=True))}
 
 
@@ -293,8 +302,8 @@ def repair(session: Any) -> dict[str, Any]:
     """Repair worn gear with carried hammers. It trains Armorer, and so Endurance. At a smith, pay him."""
     if session.cur.get("mode") == 2:
         return smith(session)
-    if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
-        return {"outcome": "hostile_near", "steps": 0, "frames": 0}
+    if why := foes.hint(session):
+        return {"outcome": "hostile_near", "steps": 0, "frames": 0, "hint": why}
     broken = {session.name_of(None, f) for f in getattr(session, "broken_items", None) or ()}
     if tool := blade_to_mend(session):
         broken.discard(tool[1])  # mended, but the sword stays in hand
@@ -306,8 +315,8 @@ def repair(session: Any) -> dict[str, Any]:
     result["frames"] = result.get("frames", 0) + before.frames
     if result["outcome"] == "hammer_unavailable" and any(
             "enemies are nearby" in str(line) for line in session.cur.get("hud") or ()):
-        result.update(outcome="enemies_near", hint="The game allows no repairs with an enemy about. Find it, "
-                      "or leave.")
+        result.update(outcome="enemies_near", hint=foes.hint(session) or "The game allows no repairs while "
+                      "an enemy is after you, and one is, out of your sight. Get away from here first.")
     if result["outcome"] == "no_eligible_gear":
         if on:
             result["outcome"] = "complete"
@@ -649,6 +658,19 @@ def _los(obs: dict[str, Any], ref: str) -> Any:
                  if protocol.fmt_id(protocol.parse_hex_id(n.get("ref"))) == ref), None)
 
 
+def face(session: Any, obs: dict[str, Any], foe: dict[str, Any]) -> tuple[float, list[str], int]:
+    """(how far she has to turn, the mouse lines for it, the frames they take) to look at this foe."""
+    pitch = math.degrees(math.atan2(
+        float(obs["pos"][2]) + skills.EYE_HEIGHT - (foe["pos"][2] + bodies.middle(session, foe, 45.0)),
+        max(foe["dist"], 1.0)))
+    turn = protocol.bearing_deg(obs["pos"], protocol.yaw_deg_of(obs) or 0.0, foe["pos"])
+    dx, dy = protocol.look_counts(
+        max(-60.0, min(60.0, turn)),
+        max(-30.0, min(30.0, max(bodies.LOOK_UP, min(bodies.LOOK_DOWN, pitch))
+                         - (protocol.pitch_deg_of(obs) or 0.0))))
+    return turn, *skills._mouse_lines(dx, dy)
+
+
 SPAR_REACH = 700.0  # from here a foe that means to fight comes by itself
 
 
@@ -706,16 +728,7 @@ def spar(session: Any, ref: str) -> dict[str, Any]:
         hidden = hidden + 1 if _los(obs, ref) == 0 else 0
         if hidden > BLOCKED_TICKS:  # nat_01_zg held its shield up to a mine post for a minute
             return end("blocked_view", hint="Something stands between you. Use attack: it steps around.")
-        flat = max(foe["dist"], 1.0)
-        pitch = math.degrees(math.atan2(
-            float(obs["pos"][2]) + skills.EYE_HEIGHT - (
-                foe["pos"][2] + bodies.middle(session, foe, 45.0)), flat))
-        turn = protocol.bearing_deg(obs["pos"], protocol.yaw_deg_of(obs) or 0.0, foe["pos"])
-        dx, dy = protocol.look_counts(
-            max(-60.0, min(60.0, turn)),
-            max(-30.0, min(30.0, max(bodies.LOOK_UP, min(bodies.LOOK_DOWN, pitch))
-                             - (protocol.pitch_deg_of(obs) or 0.0))))
-        lines, n = skills._mouse_lines(dx, dy)
+        _, lines, n = face(session, obs, foe)
         if not held:
             lines.append("0 mouse_button 1 down")
             held = True
@@ -757,7 +770,12 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
 
     A blow that lands is worth half a point whatever its damage (SKIL data, PlayerCharacter::UseSkill), and a
     Blade rank takes 22 points at 33. That is 44 blows, at three a foe with a longsword. nat_01_w got one
-    point from a whole fight, and a Flare took the last blow. A rusty dagger lands four times as many."""
+    point from a whole fight, and a Flare took the last blow. A rusty dagger lands four times as many.
+
+    The user: "why does shara_after_041 switch its weapon back and forth before each fight". She fled from the
+    shrine of the Mythic Dawn, and each pursuer that came alone was fought with an axe instead of her katana.
+    106 such fights with nobody else about gave 11 blows each, and she came out 7 health better. 49 with
+    another enemy within JOINS, noticed or not, gave 6 and cost 14."""
     from vibqa.play import preparation
 
     full, foe = (session.cur.get("possessions") or {}).get("max_hp") or 0, spar_foe(session.cur) or {}
@@ -765,7 +783,7 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
-                and not in_battle(session.cur, ref)
+                and not in_battle(session.cur, ref) and not foes.company(session, ref, JOINS)
                 # Another enemy in the last minute matters before the armor comes off. With it on, the sword
                 # is drawn as soon as one is near (practice_over).
                 and not (strict and preparation.followed(session, ref))
@@ -865,6 +883,22 @@ def settle(run: Any) -> None:
         run.step(None, "outfit_wait", 10)
 
 
+BLOW, REAL_BLOWS = 0.5, 14  # points a blow gives (SKIL data), and what a fight in earnest takes at most
+
+
+def spares_the_level(session: Any, ref: str) -> bool:
+    """Whether to fight with the lesser weapon because a Blade rank would end the level too early.
+
+    shara_after_041 met five guards at once with a Steel War Axe, her katana in the pack. The axe took 48
+    swings for one of them, and he hit her 67 times. So only against one enemy, in good health, and with a
+    rank within reach of this fight."""
+    training = getattr(session, "training", None)
+    left = training.points_left(session.saved_stats or {}, "Blade") if training else None
+    full = (session.cur.get("possessions") or {}).get("max_hp") or 0
+    fit = (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full
+    return fit and (left is None or left <= REAL_BLOWS * BLOW) and not foes.company(session, ref, JOINS)
+
+
 def ready_weapon(session: Any, ref: str) -> str | None:
     """Before a fight, draw the weapon whose skill this level needs. The inventory pauses the game.
 
@@ -879,7 +913,8 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     level = leveling.plan(leveling.current(session))
     level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
     training = practice_fight(session, ref)  # not in a crowd: nat_01_s fought five with a club, to 29 HP
-    skill = level.get("weapon", "Blade") if training or level.get("hold") else "Blade"
+    lesser = training or level.get("hold") and spares_the_level(session, ref)
+    skill = level.get("weapon", "Blade") if lesser else "Blade"
     catalog, broken = session.apparel, getattr(session, "broken_items", None) or ()
     best: tuple[float, str, bool] | None = None
     for item in (session.cur.get("possessions") or {}).get("items") or ():

@@ -25,6 +25,7 @@ PART_DZ = 150.0
 DOOR_COST = 400.0  # a door costs as much as this much walking: prefer fewer transitions
 MAX_DOORS = 8
 PRIVATE_COST = 8000.0  # somebody's rooms, or a locked door: only when the way round is this much longer
+DROP_COST = 20000.0  # nobody has tried this ledge, and there is no way back up: only when no door will do
 _CACHE: dict[tuple[str, int], tuple[Any, Any]] = {}  # (kind, id(obj)) -> (obj, value); NavGrid has slots
 
 
@@ -35,7 +36,8 @@ def _cached(kind: str, obj: Any) -> Any:
 
 def _parts(grid: Any) -> list[int]:
     """The part (lowest node index reached) of each node, cached on the grid."""
-    cached = _cached("parts", grid)
+    kind = f"parts{len(getattr(grid, 'gaps', ()))}"  # a supposed passage that was none splits a part
+    cached = _cached(kind, grid)
     if cached is not None and len(cached) == len(grid.pts):
         return cached
     part = [-1] * len(grid.pts)
@@ -49,7 +51,7 @@ def _parts(grid: Any) -> list[int]:
                 if part[j] < 0:
                     part[j] = i
                     stack.append(j)
-    _CACHE[("parts", id(grid))] = (grid, part)
+    _CACHE[(kind, id(grid))] = (grid, part)
     return part
 
 
@@ -91,7 +93,7 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
     """The doors to take, in order, from `pos` to stand on the part of `goal` (both interior points).
 
     None when there is no pathgrid to judge by, when `pos` already shares a part with `goal`, or when no
-    chain of interior doors joins them."""
+    chain of interior doors joins them. Empty when the way is a drop off a ledge of this very place."""
     if nav is None or world is None:
         return None
     grid = nav.for_cell(cell)
@@ -130,6 +132,14 @@ def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear:
         if cost > best.get(node, math.inf):
             continue
         yield cost, node, at, path
+        grid = nav.for_cell(node[0])
+        for i, j in (getattr(grid, "drops", None) or {}).items():  # off a ledge, see navgrid._add_drops
+            if (parts := _parts(grid))[i] == node[1]:
+                nxt, step_cost = (node[0], parts[j]), cost + math.dist(at, grid.pts[i]) + DROP_COST
+                if step_cost < best.get(nxt, math.inf):
+                    best[nxt] = step_cost
+                    tie += 1
+                    heapq.heappush(heap, (step_cost, tie, nxt, tuple(grid.pts[j]), path))
         if len(path) >= MAX_DOORS:
             continue
         for rec in doors.get(node[0], ()):

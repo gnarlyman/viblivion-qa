@@ -112,6 +112,17 @@ def test_a_create_that_makes_nothing_is_given_up(monkeypatch):
     assert out["outcome"] == "no_progress" and out["brewed"] == 0 and s.cur["mode"] == 1
 
 
+def test_brewing_beside_an_enemy_names_the_enemy(monkeypatch):
+    """onward_try_019 was told that she had no mortar, and took the map to Chorrol for one (AI-398)."""
+    s, state = _world(monkeypatch)
+    monkeypatch.setattr(skills, "menu_select",
+                        lambda session, i: {"outcome": "clicked", "steps": 1, "frames": 1})
+    assert chores.brew(s)["outcome"] == "no_mortar"
+    s.cur["hud_since"] = ["You cannot create potions when enemies are nearby."]
+    out = chores.brew(s)
+    assert out["outcome"] == "hostile_near" and "out of your sight" in out["hint"]
+
+
 def test_brew_and_repair_are_accepted_in_the_game_only():
     def reply(menu=None, **action):
         return v3.validate_reply_v3(dict(action=action, why="w"), clean=True, menu_kind=menu)["action"]
@@ -627,6 +638,8 @@ def test_two_majors_from_the_end_no_far_foe_is_sought_out(hp_base, used, hostile
                             hostile=hostile, hp_base=hp_base)]})
     out = preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"})
     assert bool(out) is refused
+    s.opt = SimpleNamespace(goal="own_life")  # there it may be what a quest is about (AI-431)
+    assert preparation._ends_the_level(s, {"type": "attack", "ref": "00000A01"}) is None
 
 
 @pytest.mark.parametrize("dist,tries,off", [(900.0, 2, True), (300.0, 1, False)])
@@ -916,3 +929,19 @@ def test_a_door_that_stays_shut_is_tried_once():
     barred = {"outcome": "door_shut", "blocked_by": DOOR, "steps": 1, "frames": 1, "swings": 0}
     out = chores.around(s, lambda: dict(barred))
     assert out["outcome"] == "closed_door" and out["steps"] == 3
+
+
+@pytest.mark.parametrize("change,goal,between", [
+    ({}, [418.1, 433.6, -136.0], True), ({}, [414.6, 356.8, -135.0], True),
+    ({}, [505.8, 233.9, -136.0], True),  # past the hinge: that is wall
+    ({}, [700.0, 332.0, -137.0], False),  # away from the leaf
+    ({"open_state": 3}, [418.1, 433.6, -136.0], False), ({"open_state": 2}, [418.1, 433.6, -136.0], False),
+    ({"mid": [543.6, 351.7, 300.0]}, [418.1, 433.6, -136.0], False),  # a floor above
+    ({"pos": [549.7, 60.0, -58.7]}, [418.1, 433.6, -136.0], False),  # its point is not at the hinge
+    ({"ref": "0x00000D02"}, [418.1, 433.6, -136.0], False)])
+def test_the_leaf_of_an_open_door_in_the_way(change, goal, between):
+    # The door of Raynil Dralas's room, and shara_after_049 between its leaf and the wall.
+    door = {"open_state": 1, "pos": [549.7, 301.9, -58.7], "mid": [543.6, 351.7, -58.7], "rad": 90.5}
+    door.update(change)
+    s = _barred(door, pos=[575.0, 332.0, -137.0])
+    assert skills.open_leaf_between(s, s.cur, goal) == (DOOR if between else None)

@@ -25,6 +25,7 @@ SPOT = 260.0  # from a point of the path grid to something beside it
 FLOOR = 170.0  # and in height: a lever hangs on the wall
 HOURS = 72.0  # a place is as it was after three days
 SWING = 2500  # ms for a gate to open
+LOWER = 10000  # ms for a drawbridge: its handle takes 2 seconds, it takes 4.5, and she must not be early
 CHAIN = 6
 OVER = "opened"
 SHUT = "shut_gate"
@@ -42,6 +43,7 @@ class Gate(NamedTuple):
     cell: int
     points: tuple[tuple[float, float, float], ...]  # of the path grid, closed while it is shut
     switches: tuple[Switch, ...]
+    hole: bool = False  # it has to be lowered, and until then there is a drop where it will lie
 
 
 class Levers(NamedTuple):
@@ -121,7 +123,8 @@ def _load(master: Path, size: int, mtime_ns: int) -> Levers:
     for ref in sorted(gates):
         cell, points = closed[ref]
         name = things[placed[ref][0]][0] or "Hidden door"
-        gate = Gate(P.fmt_id(ref), name, cell, points, tuple(switches.get(ref, ())))
+        gate = Gate(P.fmt_id(ref), name, cell, points, tuple(switches.get(ref, ())),
+                    bool(re.search(r"\blowered\b", script(ref))))
         cells.setdefault(cell, []).append(gate)
         for switch in gate.switches:
             works.setdefault(switch.ref, []).append(gate)
@@ -141,7 +144,16 @@ def _known(session: Any) -> dict[str, dict[str, Any]]:
 def _note(session: Any, ref: str, is_open: bool) -> None:
     from vibqa.play import loot
 
-    _known(session)[ref] = {"open": is_open, "at": loot._hours(session)}
+    now = (getattr(session, "cur", None) or {}).get("world_frame")
+    _known(session)[ref] = {"open": is_open, "at": loot._hours(session), "frame": now}
+
+
+def _opened(session: Any, gate: Gate, now: bool = True) -> None:
+    _note(session, gate.ref, now)
+    falls = getattr(session, "fall_spots", None)
+    if now and gate.hole and isinstance(falls, dict):  # there is a floor now where she fell
+        for cell in [c for c in falls if P.parse_hex_id(c) == gate.cell]:
+            falls[cell] = [p for p in falls[cell] if min(math.dist(p, q) for q in gate.points) > NEAR]
 
 
 def is_open(session: Any, gate: Gate) -> bool | None:
@@ -166,7 +178,7 @@ def observe(session: Any, before: dict[str, Any], text: str) -> None:
     if not isinstance(levers, Levers) or f"key_down 0x{P.KEY_DIK['activate']:02X}" not in text:
         return
     for gate in levers.works.get(skills._target_ref(before) or "", ()):
-        _note(session, gate.ref, not is_open(session, gate))
+        _opened(session, gate, not is_open(session, gate))
 
 
 # --- The way through ---
@@ -254,8 +266,26 @@ def met(session: Any, out: dict[str, Any], goal: Any) -> Gate | None:
 
 
 def known_shut(session: Any, goal: Any) -> Gate | None:
+    """The gate on the way that has to be opened first. A drawbridge is up until somebody lowers it, and no
+    wall tells her so: Shara fell off the edge before one twice, past the handle that lowers it (AI-426)."""
     gate = across(session, goal)
-    return gate if gate and is_open(session, gate) is False else None
+    state = is_open(session, gate) if gate else True
+    return gate if state is False or state is None and gate.hole and gate.switches else None
+
+
+def settle(session: Any, goal: Any) -> None:
+    """Let a drawbridge on the way come down. shara_after_046 used the handle herself, set out 3 seconds
+    later and walked off the edge while the bridge was still coming."""
+    gate = across(session, goal)
+    row = _known(session).get(gate.ref) if gate and gate.hole else None
+    now, then = session.cur.get("world_frame"), (row or {}).get("frame")
+    if not row or not row["open"] or not isinstance(now, int) or not isinstance(then, int):
+        return
+    left = LOWER * P.SHIM_FPS // 1000 - (now - then)
+    while now >= then and left > 0 and session.cur.get("mode") == 1:
+        some = min(left, SWING * P.SHIM_FPS // 1000)
+        session.step(P.TurnFile(session.seq, some, False), "lever")
+        left -= some
 
 
 def pull(session: Any, gate: Gate) -> dict[str, Any]:
@@ -263,6 +293,7 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
     from vibqa.play import skills
 
     steps = frames = 0
+    near = None  # a switch on our side that this walk did not get to
     for switch in in_reach(session, gate):
         for _ in range(3):  # a trap on the way ends a walk once
             walk = skills._go_to(session, switch.ref)
@@ -272,19 +303,25 @@ def pull(session: Any, gate: Gate) -> dict[str, Any]:
         if session.cur.get("mode") != 1 or walk.get("outcome") in ("hostile_near", "hp_drop", "cell_changed"):
             return {**walk, "steps": steps, "frames": frames}
         if skills._target_ref(session.cur) != switch.ref or session.cur.get("crime_warning"):
+            near = near or switch
             continue
         _note(session, gate.ref, False)
-        for action in ({"type": "activate"}, {"type": "wait", "ms": SWING}):
+        rest = {"type": "wait", "ms": SWING}
+        for action in ({"type": "activate"}, *[rest] * (LOWER // SWING if gate.hole else 1)):
             obs = session.step(P.compile_action(action, session.seq), "lever")
             steps, frames = steps + 1, frames + int(obs.get("frames_run") or 0)
-        _note(session, gate.ref, True)
+        _opened(session, gate)
         session.failed_walk = None
         return {"outcome": OVER, "steps": steps, "frames": frames, "used": f"{switch.name} {switch.ref}"}
-    return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref, "hint": _shut(gate)}
+    return {"outcome": SHUT, "steps": steps, "frames": frames, "blocked_by": gate.ref,
+            "hint": _shut(gate, near)}
 
 
-def _shut(gate: Gate) -> str:
+def _shut(gate: Gate, near: Switch | None = None) -> str:
     text = f"The {gate.name} is shut across the only way there. "
+    if near:
+        return text + (f"{near.name} {near.ref} opens it, on this side, but the walk to it ended early: "
+                       "go_to that ref and activate it.")
     if gate.switches:
         name = f"{gate.switches[0].name} {gate.switches[0].ref}"
         return text + (f"{name} opens it, and that is on the other side or out of reach. Another door of "

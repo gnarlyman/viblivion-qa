@@ -6,7 +6,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from vibqa.play import protocol, skills, v3
+from vibqa.play import foes, protocol, skills, v3
 
 _PAGE = 10
 _OPEN = {"outcome": "open_world_map", "hint": "Press map and select the World map tab."}
@@ -278,6 +278,8 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
     times until the session ended as stalled."""
     pages = _Pages(session, destination=query)
     out, step, menu, click, leave = pages.out, pages.step, pages.menu, pages.click, pages.leave
+    if why := foes.hint(session):  # it opens, takes the click, and says no
+        return leave("refused_by_game", enemies_near=True, hint=why)
     if not pages.open():
         return leave("map_unavailable")
     if _destinations(session.cur) is None:
@@ -311,7 +313,7 @@ def travel(session: Any, query: str, to: dict[str, Any] | None = None, saves: fl
             "cannot fast travel with enemies nearby" in str(line).casefold()
             for line in session.cur.get("hud") or ()):
         return leave("refused_by_game", enemies_near=True,
-                     hint="An enemy is still after you. Get away from it or end the fight, then use "
+                     hint="An enemy is still after you, out of your sight. Go on, away from here, then use "
                           "fast_travel again.")
     if chosen["outcome"] != "location_clicked":
         return leave(chosen["outcome"], **({"hint": chosen["hint"]} if chosen.get("hint") else {}))

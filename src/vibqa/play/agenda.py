@@ -152,7 +152,7 @@ def _journal(session: Any, page: int) -> dict:
     start = (page - 1) * 4
     for form, stage, item in saved.entries:
         quest = session.quest_catalog.get(form)
-        if not quest or form in seen or quest.title.casefold() in done:
+        if not quest or form in seen or form in saved.done or quest.title.casefold() in done:
             continue
         seen.add(form)
         if len(seen) <= start:
@@ -162,7 +162,8 @@ def _journal(session: Any, page: int) -> dict:
         row = {"title": quest.title}
         if quest.title.casefold() in session.quest_updates.pending:
             row["pending_checkpoint"] = True
-        elif entry := quest_log._entry_text(quest, stage, item):
+        elif entry := quest_log.further_on(quest, [(s, i) for f, s, i in saved.entries if f == form]) or (
+                quest_log._entry_text(quest, stage, item)):
             row["entry"] = entry if len(entry) <= 140 else entry[:139].rsplit(" ", 1)[0] + "…"
         rows.append(row)
     return {"journal": rows}

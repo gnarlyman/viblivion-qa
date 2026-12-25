@@ -611,3 +611,27 @@ def test_a_step_of_a_quest_makes_what_was_heard_worth_asking_again():
         menu = dict(kind="dialogue", text=["Pat"], options=[dict(o) for o in options])
         memory.annotate(menu)
         assert menu["options"][0].get("already_heard") is (None if box else True)
+
+
+def test_a_topic_that_ends_in_a_choice_is_not_over():
+    # life_01_035 asked Chanel "Accuse", said no for now, and the harness ended the talk for her.
+    s = _session()
+    talk = _talk()
+    talk["model_obs_after"]["menu"]["options"].insert(0, dict(i=2, label="Accuse"))
+    s.progress.remember_visit(talk)
+    memory = s.progress.curiosity
+    yes_no = dict(kind="dialogue", text=["Pat"], options=[dict(i=0, label="Yes."), dict(i=1, label="No.")])
+
+    def click(topic, option, menu, following):
+        memory.observe(dict(
+            seq=2, actor="model", action=dict(type="menu_select", option=option),
+            before=_obs(2), after=_obs(2, 2),
+            result=dict(stop_reason="clicked", dialogue=dict(outcome="topics", lines=[f"{topic}?"])),
+            model_obs=dict(mode="menu", menu=menu),
+            model_obs_after=dict(mode="menu", heard=[f"{topic}?"], menu=following)))
+
+    list_ = talk["model_obs_after"]["menu"]
+    click("Accuse", 2, list_, yes_no)
+    assert memory.choices == {("00000001", "Accuse")} and ("00000001", "Accuse") not in memory._answers
+    click("Rumors", 0, list_, list_)
+    assert ("00000001", "Rumors") in memory._answers and len(memory.choices) == 1

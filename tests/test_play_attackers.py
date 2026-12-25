@@ -111,3 +111,27 @@ def test_no_goal_makes_her_go_back_for_an_enemy():
     texts = [p.read_text(encoding="utf-8") for p in files]
     assert texts and not any("must die" in t for t in texts)
     assert not any(hasattr(attackers, name) for name in ("finish_refusal", "reminder", "objective_enabled"))
+
+
+def test_a_quest_item_in_the_room_is_listed_whoever_else_is_about():
+    from vibqa.play import protocol as P
+    from vibqa.play import v3
+
+    guests = [dict(ft=35, ref=f"{i + 48:08X}", base="7", pos=[0, 150 + i * 90, -178], dead=0, hostile=0)
+              for i in range(10)]
+    thing = {"mug": [0, 100, -110], "bowl": [0, 160, 50], "journal": [0, 165, 14], "letter": [0, 90, -200]}
+    rows = [dict(ft=21, ref=f"{n + 80:08X}", base=f"{n + 80:08X}", pos=at)
+            for n, at in enumerate(thing.values())]
+    obs = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[*guests, *rows], cell_id="000302F4")
+    names = {r["ref"]: name for r, name in zip(rows, thing, strict=True)}
+
+    def listed(**kw):
+        view = v3.model_observation_v3(
+            obs, turn=1, world0=0, names={}, last=None, clean=True,
+            name_of=lambda r, b: names.get(b, "Guest"), **kw)
+        return [r["name"] for r in view["nearby"] if r["name"] != "Guest"], len(view["nearby"])
+
+    assert listed() == (["letter", "mug"], P.NEARBY_MAX)  # both in the bar below
+    sought = {r["base"] for r in rows if names[r["ref"]] in ("journal", "letter")}
+    assert listed(quest_things=sought) == (["letter", "bowl", "journal"], P.NEARBY_MAX + 1)
+    assert listed(quest_things=set())[0] == ["bowl", "journal"]

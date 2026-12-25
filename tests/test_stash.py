@@ -332,6 +332,13 @@ def test_manual_deposits_keep_the_same_gear_as_the_stash_skill(s, case):
         s.cur = dialog
     with pytest.raises(P.ActionError):
         stash.check_action(s, s.cur, {}, {"type": "activate"} if case == "activate" else SELECT)
+    if case in ("weapon", "shield"):  # before Kvatch the gear for training stays there (onward_try_022)
+        s._packing = True
+        stash.check_action(s, s.cur, {}, SELECT)
+        s.cur["possessions"]["items"][case == "shield"]["equipped"] = True
+        with pytest.raises(P.ActionError):
+            stash.check_action(s, s.cur, {}, SELECT)
+        s._packing = False
     if case == "quantity":
         s.cur = quantity(2, "quantity_button_cancel", carried=bag)
         stash.check_action(s, s.cur, {}, SELECT)
@@ -842,3 +849,40 @@ def test_the_last_step_packs_ingredients_until_there_is_room(s, monkeypatch):
     s._packing = False
     simulate(s, monkeypatch, [("stash_open", inv_button()), ("loot_close", game())])
     assert stash.transfer(s, action)["outcome"] == "refused"  # what was put in is gone
+
+
+def test_copies_in_another_condition_are_stored_one_row_at_a_time(s, monkeypatch):
+    # onward_try_024 d36: "unconfirmed, count 0" for one of two clubs, and it went on with 19 weight too much.
+    deposit(s)
+
+    def pack(*conditions):
+        screen = menu("inventory", "Iron War Axe" if conditions else None,
+                      [(BLADE, len(conditions))] if conditions else [])
+        screen["menu_tiles_ok"] = False
+        rows = screen["view"]["options"]
+        for n, condition in enumerate(conditions):
+            row = dict(rows[0], i=n, _px=[100, 120 + 30 * n], stats=dict(count=1, condition=condition))
+            rows[n:n + 1] = [row]
+        return screen
+
+    inside = inv_button()
+    inside["menu_tiles_ok"] = False
+    inside["possessions"]["items"] = pack(25, 100)["possessions"]["items"]
+    simulate(s, monkeypatch, [("stash_open", inside), ("click", pack(25, 100)), ("click", pack(100)),
+                              ("click", pack()), ("loot_close", game())])
+    done = stash.transfer(s, dict(direction="deposit", item=BLADE, count=2))
+    assert (done["outcome"], done["count"]) == ("deposited", 2)
+    assert entry(s)["items"][BLADE]["conditions"] == {"25": 1, "100": 1}
+
+
+def test_her_storage_is_hers_in_the_quest_parts_too(s):
+    # AI-417: at Kvatch's part of the career nothing was known of the sack, and the walk past it emptied it.
+    from vibqa.play import loot
+
+    deposit(s)
+    node = {"stash": stash.checkpoint(s)}
+    quest = SimpleNamespace(goal={"success": {"all": []}}, new_game=True, cur=game())
+    assert stash.keeps(quest) and stash.keeps(s)
+    stash.restore(quest, node)
+    assert REF in loot._stores(quest)
+    assert not stash.keeps(SimpleNamespace(goal={}, new_game=False))

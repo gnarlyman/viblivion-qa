@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import floorroute, session, vision
+from vibqa.play import floorroute, session, skills, vision
 from vibqa.play import world as atlas
 
 
@@ -161,3 +161,35 @@ def test_the_doors_ahead_are_forgotten_outside():
     assert floorroute.pending(s, {"cell_id": "0x1", "pos": HERE, "cflags": 1})
     assert floorroute.pending(s, {"cell_id": "0x4", "pos": HERE, "cflags": 0}) is None
     assert s._floor_route is None
+
+
+def test_a_door_named_before_a_fall_is_not_walked_to_from_below(monkeypatch):
+    # shara_after_044 looked for the commander from the upper floor and fell into the pit. Three more walks to
+    # the same door ended at the wall under it.
+    nav, world = _tower()
+    walks = []
+    monkeypatch.setattr(vision.skills, "travel", lambda *a, **k: walks.append(a) or {"outcome": "arrived"})
+    door = {"type": "DOOR", "ref": "000000A3", "pos": [500, 0, 1000]}
+    hit = {"can_approach": True, "static": True, "type": "SPAWN", "name": "Commander", "getting_there": door}
+    s = SimpleNamespace(nav=nav, world=world, cur={
+        "cell_id": "00000010", "pos": [0, 0, 1000], "cflags": 1, "nearby": []})
+    assert vision.approach(s, hit)["outcome"] == "arrived" and len(walks) == 1
+    s.cur["pos"] = [0, 0, 0]
+    out = vision.approach(s, hit)
+    assert out["outcome"] == "wrong_floor" and out["via_ref"] == "000000A1" and len(walks) == 1
+
+
+def test_a_drop_off_a_ledge_comes_after_every_way_through_doors(monkeypatch):
+    nav, world = _tower()
+    monkeypatch.setattr(world, "_cells", {}, raising=False)
+    nav.cells[TOWER].drops = {3: 1}  # from the upper floor down to the ground
+    down = [0, 0, 1000], TOWER, (500, 0, 0)
+    assert [s["ref"] for s in floorroute.chain(nav, world, TOWER, *down)] == ["000000A2", "000000B1"]
+    game = SimpleNamespace(new_game=True, nav=nav, world=world, cur={"cell_id": "00000010"})
+    grid = SimpleNamespace(drops={3: 1}, descent=lambda *_: [], off_ledge=lambda *_: ["over it"])
+    assert skills._descent(game, grid, down[0], down[2], []) == []
+    del world._by_ref[0xA2]  # no door there any more
+    world = game.world = SimpleNamespace(_by_ref=world._by_ref, _cell_name=world._cell_name)
+    assert floorroute.chain(nav, world, TOWER, *down) == []  # the walk itself leads there
+    assert skills._descent(game, grid, down[0], down[2], []) == ["over it"]
+    assert floorroute.chain(nav, world, TOWER, [0, 0, 0], TOWER, (500, 0, 1000)) is None  # and not back up

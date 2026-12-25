@@ -110,6 +110,14 @@ def allowed(session: Any, ref: str) -> bool:
     return place.owner in GUILDS and type(rank) is int and rank >= place.rank
 
 
+def keeps(session) -> bool:
+    """Whether her own storage, and the places she has searched, are remembered: in every part of a career.
+    life_01_028 walked past her sack on the way to Kvatch and took all of it along again."""
+    from vibqa.play import preparation
+
+    return preparation.career(session)
+
+
 def restore(session, node=None):
     """Start from this save only, including across goals. No global state or open menus survive a load."""
     saved = (node or {}).get("stash")
@@ -441,7 +449,7 @@ def check_action(session, obs, visible, parsed):
 
     # Menu rows have names but no form IDs. A same-name copy could be the one
     # reserved for practice. A quantity dialog must check its original item.
-    kept = market.kept(session)
+    kept = market.stays(session)
     if kept:
         item = session._stash_pending["row"] if top == QUANTITY else row
         name = item.get("label")
@@ -587,8 +595,10 @@ def _move_stack(run, ref, fid, name, count, deposit):
     session = run.s
     moved = 0
     split = False
-    # Small stacks transfer one per click. Larger stacks open a quantity dialog.
-    for _ in range(3):
+    # Small stacks transfer one per click. Larger stacks open a quantity dialog. Copies in another condition
+    # have a row each, and go one row at a time: onward_try_024 went between its crate and the smith with two
+    # clubs that "unconfirmed" kept in the pack.
+    for _ in range(3 if not deposit else 8):
         rows = _find_rows(run, "inventory" if deposit else "container", name)
         if not rows or (session._stash_open or {}).get("ref") != ref:
             break
@@ -598,9 +608,9 @@ def _move_stack(run, ref, fid, name, count, deposit):
         receipt = entry.get("items", {}).get(fid, {})
         last_copy = not deposit and receipt.get("count") == 1 and "conditions" in receipt
         split = split or len(rows) > 1 or last_copy
-        if split:
-            if deposit:
-                break
+        if split and deposit:
+            row = min(rows, key=lambda r: r["stats"].get("condition") or 0)
+        elif split:
             row = _split_row(entry.get("items", {}), fid, name, rows)
             if not row or count > 3:
                 return dict(
@@ -609,7 +619,8 @@ def _move_stack(run, ref, fid, name, count, deposit):
                 )
         before = receipt.get("count", 0)
         # A split match proves the whole remaining count. Re-read the rows after each click.
-        available = before if split else row["stats"].get("count", 1)
+        available = (sum(r["stats"].get("count", 1) for r in rows) if deposit else
+                     before if split else row["stats"].get("count", 1))
         if not fid or available < count - moved or row.get("equipped"):
             break
         if deposit:
@@ -733,7 +744,7 @@ def _transfer_open(run, ref, action):
         if fid in market.bound(session):
             return dict(outcome="refused", hint=f"{name} is a quest item. It cannot be stored, and it weighs "
                         "nothing.")
-        if fid in market.kept(session):
+        if fid in market.stays(session):
             return dict(outcome="refused", hint=f"Keep {name}: the best or the practice piece of its kind.")
     if direction == "withdraw":
         stored = entry.get("items", {}).get(fid, {})

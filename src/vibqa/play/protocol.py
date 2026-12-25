@@ -15,8 +15,10 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
+
+from vibqa.play.esm_names import PRISON_MARKER
 
 SHIM_FPS = 60
 RESUME_PLAY = "Dismiss the notification and resume play before reporting completion"
@@ -454,6 +456,30 @@ def compile_move(action: dict[str, Any], seq: int, *, frames: int) -> TurnFile:
     )
 
 
+BOOK_FORM = 21
+BOOK_FLICK, BOOK_BACK, BOOK_PRESS = 400, 3, 8  # mouse counts aside, and the frames of the way back and press
+
+
+def open_book(turn: TurnFile, obs: dict[str, Any]) -> TurnFile:
+    """The press that opens a book, made so that the book stays open (AI-400).
+
+    The key that activates also closes a book. With the crosshair at rest on one, the game opened and closed
+    it on one press: in 73 of 84 presses since build 135, and Shara could not take the Mysterium Xarxes. While
+    the name under the crosshair is still fading in the book stays open, 12 times of 12 on two books. So the
+    crosshair is flicked aside and back first.
+    """
+    target, press = obs.get("target") or {}, f"0 key_down 0x{KEY_DIK['activate']:02X}"
+    if (target.get("form_type") != BOOK_FORM or obs.get("mode") != 1
+            or not turn.lines or turn.lines[0] != press):
+        return turn
+    late = []
+    for line in turn.lines:
+        frame, rest = line.split(" ", 1)
+        late.append(f"{int(frame) + BOOK_PRESS} {rest}")
+    return replace(turn, frames=turn.frames + BOOK_PRESS, lines=[
+        f"0 mouse_move {BOOK_FLICK} 0", f"{BOOK_BACK} mouse_move {-BOOK_FLICK} 0", *late])
+
+
 def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
     """Compile a validated physical action to a turn file. `done` / `give_up` are not compiled."""
     typ = action["type"]
@@ -625,6 +651,7 @@ NEARBY_RADIUS = 2000.0
 # on. 4000 is the shim's own `nearby` radius (kNearbyRadius), so nothing farther can be listed anyway.
 NEARBY_HOSTILE_RADIUS = 4000.0
 NEARBY_MAX = 12
+QUEST_MOST = 3  # quest items listed beyond those
 # Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
 VIEW_FOV_DEG = 75.0
 LOCK_PROMPTS = frozenset({
@@ -680,6 +707,8 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
         if ref is None or ref == PLAYER_REF or not e.get("pos"):
             continue
         ft = e.get("ft")
+        if ft == 24 and parse_hex_id(e.get("base")) == PRISON_MARKER:
+            continue
         pos, mid = [float(v) for v in e["pos"]], e.get("mid")
         if mid and e.get("dead"):
             pos = [float(v) for v in mid]  # a body lies where it is drawn (AI-370)
@@ -731,9 +760,20 @@ def rest_state(row: dict[str, Any]) -> dict[str, bool]:
     return {}
 
 
-def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | None = None) -> list[dict]:
+def _other_floor(row: dict[str, Any], z: float) -> bool:
+    """Whether a thing lies on a floor above or below, to judge by how steep the line to it is."""
+    dz = row["pos"][2] - z
+    return (dz < -60.0 or dz > 160.0) and abs(dz) > row["dist"] / 2
+
+
+def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | None = None,
+              quest_things: set[str] | None = None) -> list[dict]:
     """Model-facing `nearby`: doors and actors within NEARBY_RADIUS always, then the nearest named objects,
-    NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None."""
+    NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None.
+
+    With `quest_things` (what the game marks as quest items) those come on top of the twelve, and what lies
+    on her own floor goes before the rest. Six people, four doors, and a mug and a dagger in the bar below
+    filled shara_after_051's list in the room of the journal she had come for (AI-449)."""
     ppos = obs.get("pos")
     yaw = yaw_deg_of(obs)
     if not ppos or yaw is None:
@@ -759,7 +799,13 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
         # displayed order, range checks and total count stay unchanged.
         picked.sort(key=lambda r: r["ref"] not in preferred_refs)
     picked = picked[:NEARBY_MAX]
-    picked += rest[: max(0, NEARBY_MAX - len(picked))]
+    room = max(0, NEARBY_MAX - len(picked))
+    if quest_things is not None:
+        z = float(ppos[2])
+        sought = [r for r in rest if r["base"] in quest_things and not _other_floor(r, z)][:QUEST_MOST]
+        rest = sorted((r for r in rest if r not in sought), key=lambda r: _other_floor(r, z))
+        picked += sought
+    picked += rest[:room]
     picked.sort(key=lambda r: r["dist"])
     out = []
     for r in picked:
@@ -811,6 +857,7 @@ def model_observation(
     senses: int = 1,
     name_of: Any = None,
     preferred_refs: set[str] | None = None,
+    quest_things: set[str] | None = None,
 ) -> dict[str, Any]:
     """vibqa.play.obs.v1 (senses 1) or v2 (adds `nearby`) from a shim observation. Never carries pointers,
     goal identities or extra state. `name_of(ref, base)` names nearby objects (v2)."""
@@ -839,7 +886,7 @@ def model_observation(
             tgt = obs.get("target") or {}
             out["target"]["name"] = name_of(out["target"]["ref"], fmt_id(parse_hex_id(tgt.get("base"))))
         resolve = name_of or (lambda r, b: names.get(r or "") or names.get(b or ""))
-        out["nearby"] = nearby_of(obs, resolve, preferred_refs=preferred_refs)
+        out["nearby"] = nearby_of(obs, resolve, preferred_refs=preferred_refs, quest_things=quest_things)
     if obs.get("hp") is not None:
         out["hp"] = round(float(obs["hp"]), 1)
     out["last"] = last

@@ -39,6 +39,7 @@ from vibqa.play import (
     belongings,
     bodies,
     bonuses,
+    books,
     breadcrumbs,
     care,
     career,
@@ -61,6 +62,7 @@ from vibqa.play import (
     hazards,
     hotkeys,
     journal,
+    keeper,
     levers,
     loot,
     magic,
@@ -70,6 +72,7 @@ from vibqa.play import (
     onward,
     opportunities,
     outcome,
+    partner,
     passage,
     preparation,
     quest_log,
@@ -158,7 +161,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
-ROUTINE_SAVE = 8  # decisions in a preparation campaign without another reason to save
+ROUTINE_SAVE = 8  # decisions in a career without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
 TRANSPORT_ERRORS = ("launch_failed", "empty output", "chat_transport_")
@@ -636,8 +639,6 @@ class PlaySession:
         # people open and shut them (AI-259 v17f).
         self.gate_toggles: dict[str, int] = {}
         self.gate_known: dict[str, str] = {}
-        # Each walk of 8 s was a decision of its own: seven to one chapel (nat_01_zn). Danger still ends it.
-        self.walk_frames = 30 * P.SHIM_FPS if preparation.active(self.goal) else None
         # Ref -> where the target stood at each failed approach this session (skills.given_up).
         self.stuck_where: dict[str, list[list[float]]] = {}
         self.blocked_approaches = []
@@ -656,6 +657,8 @@ class PlaySession:
         }
         # New Game capabilities and input restrictions follow the save lineage across quests.
         self.new_game = is_new_game_lineage(options.goal)
+        # Each walk of 8 s was a decision of its own: seven to one chapel (nat_01_zn). Danger still ends it.
+        self.walk_frames = 30 * P.SHIM_FPS if preparation.career(self) else None
         if self.goal.get("requires_new_game_node") and not options.from_node:
             raise ValueError(f"{options.goal} requires --from-node from a verified New Game session")
         self.navigation = passage.Navigation() if self.new_game else None
@@ -717,7 +720,7 @@ class PlaySession:
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
                     self._load_fight_memory()
-                    if preparation.active(self.goal):
+                    if stash.keeps(self):
                         stash.restore(self, self.node)
                     same_goal = self.node.get("goal") == self.opt.goal
                     if self.trail and same_goal:
@@ -921,6 +924,9 @@ class PlaySession:
                 return self.names[key]
         if self.names_index is not None and (name := self.names_index.name_of(ref, base)):
             return name
+        magic = self.__dict__.get("magic")
+        if base and base.startswith("FF") and magic is not None:  # her own brew: the save names it
+            return (magic.describe(base) or {}).get("name")
         # AI-338: a plugin can swap a placed object's base (Knights of the Nine's chapel altars).
         world = self.__dict__.get("world")
         plugin_base = (P.parse_hex_id(base) or 0) >> 24 not in (0, 0xFF)
@@ -994,6 +1000,8 @@ class PlaySession:
                     )
                 if self.training and (profile := self.training.profile(self.saved_stats)):
                     visible["last_checkpoint"]["class"] = profile["class"]
+            if visible["mode"] == "game" and (who := foes.view(self, obs)):
+                visible["enemies_near"] = who  # AI-409: what the game refuses, and because of whom
             if visible["mode"] == "game" and self.pursuit.pending(obs):
                 visible["pursuit"] = "A nearby hostile may follow through the door. Check for pursuit."
             if visible["mode"] == "game" and (lost := self.progress.encounter.missing(obs)):
@@ -1016,7 +1024,7 @@ class PlaySession:
             self.progress.annotate_answers(visible.get("menu"), obs.get("possessions"))
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
-                getattr(self, "dispositions_seen", None),
+                getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
             )
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
@@ -1027,6 +1035,7 @@ class PlaySession:
             self.may_take_book = belongings.book_permission(
                 visible, getattr(self, "may_take_book", False), decision_turn
             )
+            belongings.quest_book(self, visible, decision_turn)
             belongings.annotate_unarmed(visible, obs.get("possessions") or {}, self.name_of)
             belongings.show_trade(visible.get("menu"), self.pending_trade, obs)
             commerce.annotate_sale(
@@ -1209,7 +1218,11 @@ class PlaySession:
                 visible["previous_attempt"] = self.opt.recovery
             if losses := (self.opt.career or {}).get("losses"):
                 level = (self.saved_stats or {}).get("level")
-                if memory := career.told(losses, obs.get("cell_id"), turn, level):
+                fallen = {self.name_of(r["ref"], r["base"]) for r in P.nearby_raw(obs) if r["dead"]}
+                if memory := career.told(losses, obs.get("cell_id"),
+                                         turn if self.opt.career.get("again", True) else max(turn, 3), level,
+                                         stripped=keeper.of(self) is not None,
+                                         beaten=fallen | {b["name"] for b in self.beaten.values()}):
                     visible["lost_before"] = memory
         place = self.world.place(obs.get("cell_id")) if self.world and self._entered_world else ""
         if self.world and self._entered_world:
@@ -1313,18 +1326,25 @@ class PlaySession:
                 visible["readiness"] = preparation.view(self, obs, stored)
             # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
             visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+        if self.new_game and self._entered_world:
             if not preparation.potions_allowed(self):
                 (visible.get("menu") or {}).pop("drink_now", None)
                 (visible.get("injury") or {}).pop("emergency_potion", None)  # nat_01_x opened its pack for it
+            elif potion := (visible.get("injury") or {}).get("emergency_potion"):
+                visible["injury"]["emergency_potion"] = {
+                    **potion, "action": {"type": "heal"}, "note": "heal drinks as many as you need at once, "
+                    "with an enemy beside you too: the pack stops the game."}
             if visible.get("mode") != "game" and (close := preparation.threats(obs, 900.0)):
                 # A menu hides the list of actors, and nat_01_x read that as "no hostiles" ten times.
                 visible["paused_fight"] = (
-                    f"{len(close)} living enemies stand {round(min(r['dist'] for r in close))} away or more. "
+                    f"{len(close)} living {'enemy stands' if len(close) == 1 else 'enemies stand'} "
+                    f"{round(min(r['dist'] for r in close))} away or more. "
                     "Closing this menu goes on with the fight: attack, or leave at once.")
             for row in (visible.get("menu") or {}).get("options") or ():
                 if row.get("label") == "Repair Hammer":
                     row.pop("buy_warning", None)  # she may buy them: the goal says how many
-            if (visible.get("menu") or {}).get("kind") in ("lockpick", "sleep_wait"):
+            if (visible.get("menu") or {}).get("kind") in ("lockpick", "sleep_wait") and not onward.at_bed(
+                    visible["menu"]):
                 visible["menu"]["if_it_is_a_shop"] = (
                     "Shut for the night. Close this and use wait_hour {\"until\": 9}, one action.")
             if (visible.get("menu") or {}).get("barter") and (goods := market.unused(self)):
@@ -1359,6 +1379,7 @@ class PlaySession:
                 heard=heard,
                 clean=self.new_game,
                 preferred_refs=attackers.preferred_refs(self, obs),
+                quest_things=self.quest_items if self.new_game else None,
             )
         return P.model_observation(
             obs,
@@ -1444,6 +1465,9 @@ class PlaySession:
                         self.quest_names = commerce.quest_names(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
+                        self.partners = partner.load(esm)
+                        self.books = books.load(esm)
+                        self.outlaws = keeper.outlaws(esm)
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache")
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
@@ -1455,6 +1479,7 @@ class PlaySession:
                         self.bodies = bodies.load(esm)
                         self.lairs = foes.load(esm)
                         self.enemies = foes.enemies(esm)
+                        self.tempers = foes.tempers(esm)
                         self.levers = levers.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -1576,7 +1601,7 @@ class PlaySession:
                 extra["breadcrumb_context"] = context
             if self._ck_event:
                 trigger["event"] = self._ck_event
-            if preparation.active(self.goal):
+            if stash.keeps(self):
                 extra["stash"] = stash.checkpoint(self)
         self._ck_due, self._ck_wait, self._ck_event = {}, None, None
         node = checkpoints.commit(
@@ -1928,8 +1953,9 @@ class PlaySession:
             whereabouts.observe(self, before, after)  # AI-383: who has left through a door
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
-            if preparation.active(getattr(self, "goal", None)):  # AI-364
+            if stash.keeps(self):  # AI-364
                 stash.observe(self, before, after, action)
+                keeper.note(self, before, after)  # AI-401
                 preparation.note_opened(self, before, after)
             skills.note_gate_toggle(self, before, after, text)
             if self.model_world0 is not None:
@@ -2022,7 +2048,7 @@ class PlaySession:
             return rec
 
         before = self.cur
-        tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
+        tf = P.open_book(turnfile if turnfile is not None else P.compile_action(action, self.seq), before)
         if not hold:
             now = time.monotonic()
             if shot := tf.shot and now - self._last_shot >= FLOW_SHOT_S:
@@ -2501,6 +2527,9 @@ class PlaySession:
             return result
         if actor.get("dead") or it1 <= 0 or row["you_lost"] < 10:
             return result
+        # Several were on us: each took its share. Harrow (62 health) and three guards killed Shara, and for
+        # that he was "too strong" when she met him alone.
+        many = max(1.0, float(result.get("foes") or 1.0))
         # Health you would still lose to finish it, if the exchanges so far are typical.
         needed = row["you_lost"] * it1 / row["it_lost"] if row["it_lost"] > 0 else math.inf
         if needed < hp1 * 0.8:
@@ -2510,7 +2539,8 @@ class PlaySession:
         cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
         prior = too_strong.get(actor.get("base") or ref) or {}
         too_strong[actor.get("base") or ref] = {
-            "name": name, "you_lost": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
+            "name": name, "you_lost": round(row["you_lost"] / many),
+            "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
             "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
             **({"regenerates": True} if prior.get("regenerates") else {}),
         }
@@ -2678,7 +2708,7 @@ class PlaySession:
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
                 continue
-            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates")
+            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates", "armor")
             strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
 
     @staticmethod
@@ -2706,7 +2736,7 @@ class PlaySession:
         `beat_you_before` warning with ogres 380 away. It died at t72, trapped between them and
         the farmhouse door.
         """
-        strong = getattr(self, "too_strong", None) or {}
+        strong = PlaySession._still_too_strong(self)
         by_cell: dict[str, list[dict]] = {}
         for entry in strong.values():
             for cell in entry.get("cells", ()):
@@ -2777,7 +2807,7 @@ class PlaySession:
         """
         PlaySession._mark_summons(self, visible, obs)
         beaten = getattr(self, "beaten", None) or {}
-        strong = getattr(self, "too_strong", None) or {}
+        strong = PlaySession._still_too_strong(self)
         if not beaten and not strong:
             return
         best = max(beaten.values(), key=lambda b: b["hp_base"]) if beaten else None
@@ -2880,12 +2910,50 @@ class PlaySession:
                 del broken[key]
         return PlaySession._broken_note(broken) if broken else None
 
+    ARMOR_BACK = 3  # so many more pieces on than in a lost fight make it another fight
+
+    @staticmethod
+    def _armor_on(obs: dict | None) -> int:
+        return sum(1 for i in ((obs or {}).get("possessions") or {}).get("items") or ()
+                   if i.get("equipped") is True and P.FORM_TYPES.get(i.get("ft")) == "ARMO")
+
+    def _still_too_strong(self) -> dict[str, dict]:
+        """The lost fights that still say something. Shara fought the Mythic Dawn in a robe, bare-handed: that
+        is no reason to fear one of them with her steel on (AI-401)."""
+        on = PlaySession._armor_on(getattr(self, "cur", None))
+        return {base: seen for base, seen in (getattr(self, "too_strong", None) or {}).items()
+                if "armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK}
+
+    def _too_many(self, actor: dict[str, Any], strong: dict[str, dict]) -> dict | None:
+        """Refuse a first blow that brings more of them than she can stand, by what one of them cost before.
+
+        `shara_after_038` read that the others would help Harrow, attacked him, and had five on her."""
+        others, hp = keeper.friends(self, self.cur, actor), (self.cur or {}).get("hp")
+        if not others or not isinstance(hp, (int, float)):
+            return None
+        won = getattr(self, "beaten", None) or {}
+        cost = [(strong.get(r["base"]) or won.get(r["base"]) or {}).get("you_lost") for r in (actor, *others)]
+        known = [c for c in cost if isinstance(c, (int, float))]
+        if not known or (total := sum(known) / len(known) * len(cost)) <= 0.8 * hp:
+            return None
+        name = self.name_of(actor["ref"], actor["base"]) or "They"
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"Not attacking: {name} is not alone. {len(others)} of their friends are near, and the "
+                    f"first blow brings them all. One of them cost you about {total / len(cost):.0f} health "
+                    f"before, so this is {total:.0f} against your {hp:.0f}. Get them apart, get better gear "
+                    "first, or leave them be.",
+        }
+
     def _known_too_strong(self, ref: str) -> dict | None:
         """Refuse starting a fight with a creature of a kind that already proved too strong this session."""
         actor = skills._find(self.cur or {}, ref)
         if not actor or actor.get("hostile") == 1:
             return None  # defending yourself is always allowed
-        seen = (getattr(self, "too_strong", None) or {}).get(actor.get("base") or ref)
+        strong = PlaySession._still_too_strong(self)
+        if refusal := PlaySession._too_many(self, actor, strong):
+            return refusal
+        seen = strong.get(actor.get("base") or ref)
         if not seen:
             return None
         # Judge the health it has left: a nearly dead one of a strong kind is worth finishing.
@@ -3062,11 +3130,11 @@ class PlaySession:
         now = str((cur.get("target") or {}).get("ref") or "")
         if not bed or now.upper().replace("0X", "") != bed.upper().replace("0X", ""):
             return None
-        foes = [
+        near = foes.blockers(self, cur, waiting=True) or [
             r for r in cur.get("nearby") or ()
             if isinstance(r, dict) and r.get("hostile") == 1 and not r.get("dead") and r.get("hp") != 0
         ]
-        if not foes:
+        if not near:
             # AI-342: DeepSeek 2134 (Grayrock Cave, t8-t14) saw no live hostile nearby but the game kept
             # refusing the same bedroll. The enemy it counts is out of the agent's sight; a third try fails.
             refusals = 0
@@ -3091,7 +3159,7 @@ class PlaySession:
         named = ", ".join(
             f"{self.name_of(r.get('ref'), r.get('base')) or 'a hostile'} "
             f"({str(r.get('ref') or '').upper().replace('0X', '')})"
-            for r in foes[:4]
+            for r in near[:4]
         )
         return {
             "outcome": "refused", "frames": 0, "steps": 0,
@@ -3114,7 +3182,7 @@ class PlaySession:
             doors = world.exits(obs.get("cell_id"), obs["pos"], None, 12)
         except (AttributeError, KeyError, TypeError, ValueError):
             return []
-        strong = getattr(self, "too_strong", None) or {}
+        strong = PlaySession._still_too_strong(self)
         danger = {c for e in strong.values() for c in e.get("cells", ())}
         out = []
         for door in doors:
@@ -4386,10 +4454,12 @@ class PlaySession:
             ):
                 self._bed_arrivals.add(bed)
                 self._progress_event = self._progress_event or "ready_bed"
+            if base := opened_book(rec):
+                books.note(self, base)
             if (
                 self.new_game and not self._progress_event and self.training
                 and preparation.develops(self.goal)
-                and (base := opened_book(rec)) and base in self.training.books
+                and base and base in self.training.books
                 and base not in self.progress.opened_books
             ):
                 # A quicksave message can occupy the HUD until long after a skill was learned.
@@ -4431,7 +4501,7 @@ class PlaySession:
                 ):
                     self._ck_event = "encounter_ended"
                 elif (
-                    not self._ck_event and preparation.active(self.goal) and not self.progress.alert
+                    not self._ck_event and preparation.career(self) and not self.progress.alert
                     and model_turn - self._last_save_turn >= ROUTINE_SAVE and self.cur.get("mode") == 1
                 ):
                     # The user: save checkpoints often. nat_01_zze went 1,260 steps without one.
@@ -4464,7 +4534,8 @@ class PlaySession:
             ):
                 self._sampled_targets.add(ref)
                 self._ck_event = f"approach:{ref}"
-            node = None if reached in ("exited", "dead", "load_menu", "stalled") else self._maybe_checkpoint()
+            node = None if reached in ("exited", "dead", "load_menu", "stalled") else (
+                self._save_on_goal() if reached == "complete" and self.new_game else self._maybe_checkpoint())
             if node is not None:
                 if node.get("node_id"):
                     self._last_save_turn = model_turn
@@ -4482,8 +4553,37 @@ class PlaySession:
                     # explains why play resumed without revealing private judge data.
                     last = {**(last or {}), "resume_play": P.RESUME_PLAY}
                     continue
+            if reached == "complete" and self.new_game and self.opt.checkpoints and not (node or {}).get(
+                    "node_id") and self._goal_unsaved < self.GOAL_TURNS:
+                self._goal_unsaved += 1  # an enemy at her heels, or water: she plays on until it can be saved
+                continue
             if reached is not None:
                 return reached
+
+    GOAL_WAITS, GOAL_TURNS = 40, 10
+    _goal_unsaved = 0
+
+    def _save_on_goal(self) -> dict[str, Any] | None:
+        """The part is done, and it is over only once it is saved: the next one starts from the last save.
+
+        onward_try_027 took the Sigil Stone of Kvatch, and her last look fell into the fade after the gate had
+        closed. No save was made there, and find_heir began in the tower again, with the gate open."""
+        for _ in range(self.GOAL_WAITS):
+            self._ck_event = "goal_completed"
+            if node := self._maybe_checkpoint():
+                return node
+            if not self.opt.checkpoints or (self.cur.get("hp") or 0) <= 0 or P.at_load_menu(self.cur):
+                return None
+            if self._ck_wait not in ("invalid sample", "menu", "fade"):
+                return None  # it does not pass by itself
+            self._honour_control()
+            self._check_wall()
+            if self.cur.get("mode") == 2:
+                if not care._close_message(self):
+                    return None  # the journal's notice: she reads it, and the save comes after
+                continue
+            self.execute({"type": "wait", "ms": 500.0}, actor="harness", phase="settle")
+        return None
 
     @staticmethod
     def _nearby_refs(mobs: dict[str, Any]) -> set[str] | None:
@@ -4523,7 +4623,7 @@ class PlaySession:
     nav: navgrid.NavGrid | None = None
 
     def _wait_or_mend(self) -> dict[str, Any]:
-        """Wait an hour. Where the game forbids it, a preparation campaign heals by magic at once."""
+        """Wait an hour. Where the game forbids it, she heals by magic at once in her own career."""
         opens = tracker.opening_hour(self.cur.get("game_hour"))
         if opens is not None and skills.locked_target(self.cur):
             return chores.wait_until(self, opens)  # a shop at night: until it opens
@@ -4531,12 +4631,13 @@ class PlaySession:
         if out.get("outcome") == "mp_full" and getattr(self, "new_game", False):
             # shara_after_013 stood at the tomb at 11:06 to see it at noon, and was told that no time passed.
             return chores.wait_until(self, (int(self.cur.get("game_hour") or 0) + 1) % 24)
-        if out.get("outcome") != "wait_blocked" or not preparation.active(getattr(self, "goal", None)):
+        if out.get("outcome") != "wait_blocked" or not preparation.career(self):
             return out
         mended = chores.mend(self)
         return {**mended, "steps": out["steps"] + mended["steps"], "frames": out["frames"] + mended["frames"],
-                "hint": "The game does not allow waiting here: an enemy is somewhere near. You healed by "
-                        "magic instead. Waiting again will not work until you are farther away."}
+                "hint": (foes.hint(self, waiting=True) or "The game does not allow waiting here: an enemy is "
+                         "somewhere near, out of your sight. It will not work until you are farther away."
+                         ) + " You healed by magic instead."}
 
     def _chore(self, result: dict[str, Any]) -> dict[str, Any]:
         """A chore that made something is worth a save: the save shows new potions and skill gains."""
@@ -4611,6 +4712,8 @@ class PlaySession:
             and self.pursuit.pending(self.cur)
         ):
             return lambda: skills.watch_pursuit(self, action["ms"])
+        if typ == "wait" and self.new_game and skills.lets_a_scene_play(self.cur, action["ms"]):
+            return lambda: skills.listen(self)
         if typ == "name_character":
             return lambda: skills.name_character(self, action["name"])
         if typ == "retreat":
@@ -4641,6 +4744,8 @@ class PlaySession:
             return lambda: self._chore(stash.transfer(self, action))
         if typ == "sell":
             return lambda: market.sell(self)
+        if typ == "spar" and "ref" not in action:
+            return lambda: partner.train(self)
         if typ == "spar":
             def train() -> dict[str, Any]:
                 if chores.duel_instead(self, action["ref"]):
@@ -4963,7 +5068,7 @@ class PlaySession:
                             self, action["ref"], action.get("style", "auto")), action["ref"])
 
                     def engage() -> dict[str, Any]:
-                        if preparation.active(self.goal) and chores.weak_shooter(self.cur, action["ref"]):
+                        if preparation.career(self) and chores.weak_shooter(self.cur, action["ref"]):
                             return chores.run_down(self, action["ref"], strike)
                         return strike()
 
@@ -5103,6 +5208,8 @@ class PlaySession:
         }
         # The static part, once, before admission (the WebUI shows the label while a session waits). What is
         # learnt later (symbols, admission, launches, first obs, pre-rolls) lands in result.json "run".
+        if code := checkpoints.code_id():
+            self.manifest["code"] = code
         if self.clean_origin:
             self.manifest["origin_assisted"] = self.clean_origin["assisted"]
         if self.new_game:

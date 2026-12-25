@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import hazards, levers, reach
+from vibqa.play import foes, hazards, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -112,6 +112,7 @@ class _Trip:
         # back to a shelf three times.
         self.stops = STOPS and bool(getattr(session, "_errand", False)) and not _alive(obs, self.goal)
         self.busy = False  # at something beside the way
+        self.must = False  # and the way leads on only when that is done
         self.spent = 0  # frames of that
         self.looked: int | None = None
         self.beside: dict[str, Any] = {}
@@ -213,14 +214,35 @@ class _Trip:
 
     def work(self, gate: Any) -> dict[str, Any]:
         """Go to the lever of this gate and use it."""
-        self.busy, began = True, self.session.cur.get("world_frame")
+        self.busy = self.must = True
+        began = self.session.cur.get("world_frame")
         try:
             out = levers.pull(self.session, gate)
         finally:
-            self.busy = False
+            self.busy = self.must = False
         self.stood(began)
         self.another_way()
         return out
+
+    def land(self) -> dict[str, Any]:
+        """After a fall: "landed" when she is unhurt and still on a mapped path. She runs down steep steps
+        faster than she drops, so stairs in Bruma and two guild houses ended nine walks as falls (AI-440)."""
+        from vibqa.play import navguide, skills
+
+        session, before = self.session, self.session.cur
+        down = _land(session)
+        obs, mapped = session.cur, None
+        hurt = (before.get("hp") or 0) - (obs.get("hp") or 0)
+        if (obs.get("mode") == 1 and obs.get("pos") and obs.get("cell_id") == before.get("cell_id")
+                and self.passed.count("fell") < STAIRS and hurt < 5):
+            mapped = navguide._nearest_segment(skills.nav_for(session, obs), obs["pos"])
+        if (not mapped or max(mapped["distance"], mapped["dz"]) > ON_PATH
+                or coming(session, obs, walking=True)):
+            return {**down, "outcome": "fell"}
+        # What was noted as a ledge to keep away from is a flight of steps.
+        (getattr(session, "fall_spots", None) or {}).pop(obs["cell_id"], None)
+        self.another_way()
+        return {**down, "outcome": "landed"}
 
     def step_aside(self) -> dict[str, Any]:
         from vibqa.play import wayside
@@ -299,7 +321,7 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     if trip.stalled(obs, left):
         return {"outcome": "timeout"}
     if (at := getattr(session, "_map_refused_at", None)) and not _about(obs) and (
-            math.dist(at[:2], obs["pos"][:2]) >= AWAY):
+            math.dist(at[:2], obs["pos"][:2]) >= AWAY) and not foes.blockers(session, obs):
         return {"outcome": MAP_AGAIN}
     return {"outcome": BESIDE} if trip.sees_something(obs) else None
 
@@ -310,9 +332,11 @@ def met(session: Any, obs: dict[str, Any]) -> str | None:
 
 
 def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
-    """Whether she walks on past this trap. The warning comes once, and only real damage ends a trip."""
+    """Whether she walks on past this trap. The warning comes once, and only real damage ends a trip. A thing
+    beside the way is not worth one. A lever is: the darts along the hall to the handle of the drawbridge in
+    Fangs of the Serpent warned three times, and shara_after_046 was told that it was out of reach."""
     trip = getattr(session, "_trip", None)
-    if not trip or trip.busy or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
+    if not trip or trip.busy and not trip.must or hazards.no_way_past(risk) or not trip.fit(obs) or coming(
             session, obs, walking=True):
         return False
     trip.passed.append("hazard_near")
@@ -333,6 +357,36 @@ def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         session._errand = False
 
 
+KEEPER = 1500.0  # units from a locked door: somebody on the way to it
+KEEPER_LOOK, KEEPER_LOOKS = P.SHIM_FPS // 2, 40
+
+
+def let_in(session: Any, door: str | None) -> dict[str, Any]:
+    """Wait at a locked door while somebody walks up to open it. The jailor of Bruma told shara_after_048 that
+    she could see the prisoner, got up and followed her to the door. She had given up after six seconds."""
+    from vibqa.play import skills
+
+    out = {"outcome": "locked_door", "steps": 0, "frames": 0}
+    before: dict[str, float] = {}
+    came, idle = False, 0
+    while door and idle < (6 if came else 3) and out["steps"] < KEEPER_LOOKS and session.cur.get("mode") == 1:
+        rows = P.nearby_raw(session.cur)
+        at = next((r["pos"] for r in rows if r["ref"] == door), None)
+        now = {r["ref"]: math.dist(r["pos"][:2], at[:2]) for r in rows if at and r["type"] == "NPC_"
+               and not r["dead"] and not r["hostile"]}
+        if skills.gate_seen(session, door) == "open":
+            return {**out, "outcome": "let_in"}
+        if not any(far <= KEEPER for far in now.values()) or met(session, session.cur):
+            break
+        nearer = any(far <= KEEPER and before.get(ref, 0.0) - far >= STILL for ref, far in now.items())
+        came, idle, before = came or nearer, 0 if nearer else idle + 1, now
+        obs = session.step(P.TurnFile(session.seq, KEEPER_LOOK, False), "let_in")
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run") or KEEPER_LOOK)
+    return out
+
+
+STAIRS, ON_PATH = 3, 120.0  # so many flights of steps on one trip, and units from a mapped path
 LANDING = 10  # frames between two looks at whether she has landed
 LONGEST_FALL = 10 * P.SHIM_FPS
 
@@ -353,7 +407,7 @@ def run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], lis
     """Walk legs until one of them ends for a reason. `where` tells where the goal is now, `goal` is its ref,
     and `go` walks to the place at which a target went out of sight."""
     out = _run(session, leg, where, go, goal)
-    if ON and out.get("outcome") == "fell" and not getattr(session, "_trip", None):
+    if ON and out.get("outcome") == "fell" and "legs" not in out and not getattr(session, "_trip", None):
         down = _land(session)
         out = {**out, **{k: int(out.get(k) or 0) + down[k] for k in down}}
     return out
@@ -382,6 +436,10 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         return gate if gate and gate.ref not in worked else None
 
     try:
+        if goal_at := where():
+            began = session.cur.get("world_frame")
+            levers.settle(session, goal_at)
+            trip.stood(began)
         out = {} if (gate := shut(None)) else walk(leg)
         while sum(int(x.get("frames") or 0) for x in parts) < LONGEST:
             if out.get("outcome") == BESIDE:
@@ -410,7 +468,10 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 passed.append("lost")
             elif out.get("outcome") == "arrived" and way is not leg:
                 way = leg  # nobody here: look once more
-            elif trip.goes_on(out):
+            elif out.get("outcome") == "locked_door" and walk(
+                    lambda at=out.get("blocked_by"): let_in(session, at))["outcome"] == "let_in":
+                passed.append("somebody opened the door")
+            elif trip.goes_on(out) or out.get("outcome") == "fell" and walk(trip.land)["outcome"] == "landed":
                 passed.append(out["outcome"])
             else:
                 break

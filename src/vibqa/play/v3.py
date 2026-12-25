@@ -114,7 +114,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "follow": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
-    "travel": {"type": True, "option": False, "query": False},
+    "travel": {"type": True, "option": False, "query": False, "on_foot": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
@@ -134,7 +134,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "practice": {"type": True},
     "sell": {"type": True},
     "buy": {"type": True, "item": False, "count": False},
-    "spar": {"type": True, "ref": True},
+    "spar": {"type": True, "ref": False},  # without one: a creature she summons herself
     "stash": {"type": True, "direction": True, "item": False, "count": False},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
@@ -429,15 +429,18 @@ def validate_reply_v3(
                 raise P.ActionError("survey requires 1 to 90 characters")
             out["query"] = query.strip()
         elif typ == "travel":
+            if "on_foot" in action and type(action["on_foot"]) is not bool:
+                raise P.ActionError("travel on_foot must be true or false")
+            foot = {"on_foot": True} if action.get("on_foot") else {}
             if clean and (query := action.get("query")) and "option" not in action:
                 if not isinstance(query, str) or not query.strip() or len(query) > 90:
                     raise P.ActionError("travel by name takes a query of 1 to 90 characters")
-                return {"action": {"type": typ, "query": query.strip()}, "why": why, "note": note}
+                return {"action": {"type": typ, "query": query.strip(), **foot}, "why": why, "note": note}
             if "query" in action or "option" not in action:
                 raise P.ActionError("travel takes either the option of a survey result or a query")
             if n_results == 0:
                 raise P.ActionError("No current route. Use survey with a query before travel.")
-            out["option"] = _index(action["option"], n_results, "option", "survey")
+            out.update(option=_index(action["option"], n_results, "option", "survey"), **foot)
     elif typ == "evade":
         if menu_kind:
             raise P.ActionError("evade requires game mode")
@@ -471,7 +474,8 @@ def validate_reply_v3(
     elif typ == "spar":
         if menu_kind:
             raise P.ActionError("spar requires game mode")
-        out["ref"] = _ref(action["ref"], nearby_refs)
+        if "ref" in action:
+            out["ref"] = _ref(action["ref"], nearby_refs)
     elif typ == "ask":
         if menu_kind and menu_kind != "dialogue":
             raise P.ActionError("ask works in a conversation, or in the world with a ref")
@@ -580,6 +584,8 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
         }
         act["heal"] = {"type": "boolean"}
+        act["on_foot"] = {"type": "boolean"}
+        act["until"] = {"type": "integer", "minimum": 0, "maximum": 23}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
         act["slot"] = {"type": "integer", "minimum": 1, "maximum": 8}
@@ -1604,13 +1610,14 @@ def model_observation_v3(
     heard: list[str] | None = None,
     clean: bool = False,
     preferred_refs: set[str] | None = None,
+    quest_things: set[str] | None = None,
 ) -> dict[str, Any]:
     if clean:
         # Filter before v2 ranks and caps the list, so omitted actors don't crowd out usable targets.
         obs = {**obs, "nearby": _clean_nearby(obs) if int(obs.get("mode", 0)) == 1 else []}
     base = P.model_observation(
         obs, turn=turn, world0=world0, names=names, last=None, senses=2, name_of=name_of,
-        preferred_refs=preferred_refs,
+        preferred_refs=preferred_refs, quest_things=quest_things,
     )
     out: dict[str, Any] = {"v": 3, **{k: base[k] for k in ("turn", "stop_reason", "t_ms", "mode")}}
     # Character creation already has a cell but can still report a placeholder swimming state.

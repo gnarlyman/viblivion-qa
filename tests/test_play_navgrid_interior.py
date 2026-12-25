@@ -696,3 +696,60 @@ def test_a_way_along_the_grid_comes_before_a_straight_line_through_rock():
     # Without a way there is only the straight line, and next door it is still the shortest.
     grid = navgrid.NavGrid(pts=grid.pts, adj=[[1], [0], [3], [2, 4], [3, 5], [4]], z_tol=100.0)
     assert len(grid.route([0, 0, 0], [2400, 0, 0], off_factor=6.0)) <= 2
+
+
+def _pit_and_hall(turn=0.0, rise=0.0, gap=220.0):
+    """A way that ends at a doorway, and one that goes on behind it: the pit in Scales of the Serpent."""
+    x, y = 300.0 + gap, turn
+    pts = [(0.0, 0.0, 0.0), (150.0, 0.0, 0.0), (300.0, 0.0, 0.0),
+           (x, y, rise), (x + 200.0, y, rise), (x + 400.0, y, rise)]
+    cell = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], [4], [3, 5], [4]], z_tol=navgrid.START_Z_TOL)
+    return navgrid._join_gaps(navgrid.NavGrid(pts=[], adj=[], interiors={1: cell})).for_cell(1)
+
+
+@pytest.mark.parametrize("shape,joined", [
+    ({}, True), ({"turn": 120.0}, False), ({"rise": 90.0}, False), ({"gap": 500.0}, False)])
+def test_a_way_that_ends_and_goes_on_straight_ahead_is_one_way(shape, joined):
+    # shara_after_044 fell into a pit whose way out has such a gap, and no plan led out of it.
+    grid = _pit_and_hall(**shape)
+    assert bool(grid.gaps) is joined
+    assert (3 in grid.adj[2]) is joined and (2 in grid.adj[3]) is joined
+
+
+def test_a_supposed_passage_is_given_up_when_she_is_stopped_there():
+    from vibqa.play import floorroute
+
+    grid = _pit_and_hall()
+    here, there = [0.0, 0.0, 0.0], [920.0, 0.0, 0.0]
+    assert floorroute.part_at(grid, here) == floorroute.part_at(grid, there)
+    assert grid.block(list(grid.pts[1]), list(grid.pts[2])) and grid.gaps  # a real link gets a price only
+    assert grid.block(list(grid.pts[2]), list(grid.pts[3])) and not grid.gaps
+    assert grid.adj[2] == [1] and grid.adj[3] == [4]
+    assert floorroute.part_at(grid, here) != floorroute.part_at(grid, there)
+
+
+def _ledge(out=274.0, down=221.0, turn=0.0):
+    """The balcony in Scales of the Serpent, and the hall below that leads outside."""
+    pts = [(-400.0, 0.0, 624.0), (-200.0, 0.0, 624.0), (0.0, 0.0, 624.0),
+           (out, turn, 624.0 - down), (out + 300.0, turn, 624.0 - down), (out + 600.0, turn, 624.0 - down)]
+    cell = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], [4], [3, 5], [4]], z_tol=navgrid.START_Z_TOL)
+    return navgrid._add_drops(navgrid.NavGrid(pts=[], adj=[], interiors={1: cell})).for_cell(1)
+
+
+@pytest.mark.parametrize("shape,found", [
+    ({}, {2: 3}), ({"down": 700.0}, {}), ({"out": 40.0}, {}), ({"out": 500.0}, {}), ({"turn": 200.0}, {})])
+def test_a_way_that_ends_at_a_ledge_and_goes_on_below_is_a_drop(shape, found):
+    # shara_after_046 came out on that balcony with the Madstone. No door leads on from there.
+    assert _ledge(**shape).drops == found
+
+
+def test_a_drop_leads_down_and_never_up():
+    grid = _ledge()
+    above, below = [-400.0, 0.0, 624.0], [874.0, 0.0, 403.0]
+    assert [p[0] for p in grid.off_ledge(above, below, [])] == [-400.0, -200.0, 0.0, 274.0, 574.0, 874.0]
+    assert grid.off_ledge(below, above, []) == [] and grid.descent(above, below, []) == []
+    assert grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 560.0])  # over the lip, on the way down
+    assert not grid.drops_here([-400.0, 300.0, 620.0], [-400.0, 330.0, 560.0])  # another edge of it
+    assert not grid.drops_here([30.0, 10.0, 620.0], [60.0, 10.0, 200.0])  # and deeper than it goes
+    assert grid.block(list(grid.pts[2]), list(grid.pts[3])) and not grid.drops  # there is a rail
+    assert grid.off_ledge(above, below, []) == []

@@ -103,7 +103,7 @@ def test_pause_during_door_pursuit_checks_for_arrivals_within_a_quarter_second(u
     arrival = dict(sample(150, 39, cell="0x00000043"), cflags=1, nearby_ok=True)
     s = SimpleNamespace(cur=arrival, seq=0, new_game=True, pursuit=danger.Pursuit())
     wait = {"type": "wait", "ms": 5000}
-    assert PlaySession._skill_for(s, wait) is None
+    assert PlaySession._skill_for(s, {**wait, "ms": 500}) is None  # a longer one would listen (AI-425)
     s.pursuit.crossed(before, arrival, 1500)
     s.cur = dict(arrival, mode=2)
     assert PlaySession._skill_for(s, wait) is None
@@ -287,3 +287,31 @@ def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
     zs = iter([0.0] * 400)
     skills.travel(s, [500.0, 0.0, 0.0])
     assert plans[1] == s.fall_spots["0x00014986"]
+
+
+def test_a_drop_the_way_leads_over_is_no_fall(monkeypatch):
+    # From the balcony in Scales of the Serpent to the hall below it: 221 units, and nothing to be hurt by.
+    grid = SimpleNamespace(drops_here=lambda before, after: after[2] >= -230.0)
+    monkeypatch.setattr(skills, "nav_for", lambda *_: grid)
+    monkeypatch.setattr(skills.hazards, "prepare", lambda *_: None)
+    monkeypatch.setattr(skills.hazards, "approaching", lambda *_: None)
+    monkeypatch.setattr(skills, "steep_route", lambda *_, **__: None)
+    monkeypatch.setattr(skills, "detour", lambda *_, **__: [])
+    monkeypatch.setattr(skills, "_descent", lambda *_, **__: [[100.0, 0.0, 0.0], [300.0, 0.0, -221.0]])
+    grid.near = lambda *_: []
+
+    def walk(*heights):
+        zs = iter(heights)
+
+        def step(turn, kind):
+            frame = s.cur["world_frame"] + 11
+            s.cur = travel_sample(frame, z=next(zs, heights[-1]), cell="0x0003887C")
+            s.cur["pos"][0] = 40.0 * (frame - 100) / 11
+            return s.cur
+
+        s = SimpleNamespace(new_game=True, seq=0, step=step,
+                            cur=travel_sample(100, z=0.0, cell="0x0003887C"))
+        return skills.travel(s, [600.0, 0.0, -221.0])["outcome"]
+
+    assert walk(0.0, 0.0, -8.0, -110.0, -221.0) == "arrived"
+    assert walk(0.0, 0.0, -8.0, -110.0, -300.0) == "fell"

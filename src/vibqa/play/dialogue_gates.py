@@ -18,7 +18,7 @@ from __future__ import annotations
 import operator
 import re
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -36,11 +36,37 @@ _SETS = re.compile(r"\bsetstage\s+(\w+)[\s,]+(\d+)", re.I)
 
 
 @dataclass(frozen=True)
+class Reply:
+    """One of the answers to a topic. The game gives the first whose conditions hold."""
+    who: str = ""  # casefolded, "" for anybody
+    at: tuple[tuple[int, int, float], ...] = ()  # (quest, comparison, stage)
+    needs: int | None = None  # disposition
+    known: bool = True  # whether these are all of its conditions
+    loss: int = 0  # of disposition
+    moves: bool = False  # sets a stage as well
+
+    def fits(self, stages: dict[int, int], score: int | None) -> bool | None:
+        """None when it cannot be told."""
+        sure = self.known
+        for quest, op, value in self.at:
+            if quest not in stages:
+                sure = False
+            elif not _COMPARE[op](stages[quest], value):
+                return False
+        if self.needs is not None:
+            if type(score) is not int:
+                sure = False
+            elif score < self.needs:
+                return False
+        return True if sure else None
+
+
+@dataclass(frozen=True)
 class Gates:
     # {speaker (casefolded): {topic: lowest disposition that opens a response}}
     opens: dict[str, dict[str, int]] = field(default_factory=dict)
-    # {(speaker casefolded or "", topic casefolded): (largest disposition loss, also sets a stage)}
-    costs: dict[tuple[str, str], tuple[int, bool]] = field(default_factory=dict)
+    # {topic casefolded: every answer to it, in the game's order}, of topics that may cost disposition
+    costs: dict[str, tuple[Reply, ...]] = field(default_factory=dict)
     # {(speaker, topic), both casefolded: ((quest, ((comparison, stage), ...), the stage it sets), ...)}
     moves: dict[tuple[str, str], tuple[tuple[int, tuple[tuple[int, float], ...], int], ...]] = field(
         default_factory=dict)
@@ -57,13 +83,22 @@ class Gates:
                 return quest
         return None
 
-    def cost(self, speaker: str, topic: str) -> tuple[int, bool] | None:
-        # Responses for any speaker apply to this one as well: take the worst of both.
-        key = topic.casefold()
-        found = [c for c in (self.costs.get((speaker.casefold(), key)), self.costs.get(("", key))) if c]
-        if not found:
-            return None
-        return max(c[0] for c in found), any(c[1] for c in found)
+    def cost(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
+             score: int | None = None) -> tuple[int, bool] | None:
+        """The worst this may do now: (loss of disposition, whether it also sets a stage).
+
+        life_01_035 had all the evidence against Chanel, and backed out of the accusation four times: it was
+        shown what accusing Orgnolf costs, and what accusing her without evidence does (AI-445)."""
+        found = []
+        for reply in self.costs.get(topic.casefold(), ()):
+            fits = reply.fits(stages or {}, score)
+            if reply.who not in ("", speaker.casefold()) or fits is False:
+                continue
+            if reply.loss:
+                found.append(reply)
+            if fits:
+                break  # what comes after this one is not said
+        return (max(r.loss for r in found), any(r.moves for r in found)) if found else None
 
 
 @lru_cache(maxsize=2)
@@ -79,7 +114,7 @@ def catalog(esm_path: Path) -> Gates:
     names: dict[int, str] = {}
     topics: dict[int, str] = {}
     gates: dict[tuple[int, int], int] = {}
-    losses: dict[tuple[int | None, int], tuple[int, bool]] = {}
+    replies: dict[int, list[tuple[int | None, Reply]]] = {}
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
 
@@ -116,7 +151,7 @@ def catalog(esm_path: Path) -> Gates:
             if topic is None:
                 continue
             speaker = needs = None
-            plain = True
+            plain = known = True
             at: dict[int, list[tuple[int, float]]] = {}
             for tag, value in fields:
                 if tag not in (b"CTDA", b"CTDT") or len(value) < 20:
@@ -132,14 +167,18 @@ def catalog(esm_path: Path) -> Gates:
                     needs = int(limit) + (1 if op == 2 else 0)
                 elif function == _GET_STAGE and op < len(_COMPARE) and not flag & 4:  # 4: against a global
                     at.setdefault(param, []).append((op, limit))
+                else:
+                    known = False
             if plain and speaker is not None and needs is not None:
                 gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
             script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
             loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
+            replies.setdefault(topic, []).append((speaker if plain else None, Reply(
+                at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
+                needs=needs if plain else None, known=plain and known, loss=max(loss, 0),
+                moves=bool(_SET_STAGE.search(script)))))
             if loss > 0:
-                key = (speaker if plain else None, topic)
-                old = losses.get(key, (0, False))
-                losses[key] = (max(old[0], loss), old[1] or bool(_SET_STAGE.search(script)))
+                pass  # no step on the way of a quest
             elif plain and speaker is not None and at and (sets := _SETS.findall(script)):
                 steps.append((speaker, topic, at, sets))
 
@@ -158,15 +197,15 @@ def catalog(esm_path: Path) -> Gates:
     for (speaker, topic), needs in gates.items():
         if (who := speaker_key(speaker)) and (title := topics.get(topic)) and needs <= 100:
             opens.setdefault(who, {})[title] = needs
-    costs: dict[tuple[str, str], tuple[int, bool]] = {}
-    for (speaker, topic), (loss, stage) in losses.items():
-        who, title = speaker_key(speaker), topics.get(topic)
-        if who is None or not title or title.casefold() == "greeting":
+    costs: dict[str, tuple[Reply, ...]] = {}
+    for topic, rows in replies.items():
+        title = topics.get(topic, "").casefold()
+        if not title or title == "greeting" or not any(reply.loss for _, reply in rows):
             continue
-        # A response for any speaker also covers a named one; keep the worst case per key.
-        for key in {(who, title.casefold()), ("", title.casefold())}:
-            old = costs.get(key, (0, False))
-            costs[key] = (max(old[0], loss), old[1] or stage)
+        # One name for several people names nobody: what they say is left out, as in `opens`.
+        named = [(speaker_key(speaker), reply) for speaker, reply in rows]
+        costs[title] = (*costs.get(title, ()),
+                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}
     for speaker, topic, at, sets in steps:
         who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
@@ -178,6 +217,8 @@ def catalog(esm_path: Path) -> Gates:
     return Gates(opens, costs, {k: tuple(v) for k, v in moves.items()})
 
 
+MOST_BRIBES = 6
+SMALL_CHANGE = 0.05  # of her gold: worth paying for an answer she asked for
 _WHEEL_WORDS = {"bribe", "rotate", "done", "admire", "boast", "coerce", "joke", "disposition maxed"}
 
 
@@ -185,17 +226,31 @@ def _speaker(menu: dict, gates: Gates) -> str | None:
     """The person's name. A persuasion screen's text starts with wheel labels (v17e: ['Bribe',
     'Orok gro-Ghoth', ...] made "Bribe" the speaker, so no gate or bribe advice was shown)."""
     text = [t for t in menu.get("text") or () if isinstance(t, str) and t.strip()]
-    known = {s for s in gates.opens} | {s for s, _ in gates.costs if s}
+    known = set(gates.opens) | {r.who for rows in gates.costs.values() for r in rows if r.who}
     for t in text:
         if t.casefold() in known:
             return t
     return next((t for t in text if t.casefold() not in _WHEEL_WORDS), None)
 
 
-def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None) -> None:
+def bribes(offer: dict, score: int, needs: int) -> tuple[int, int] | None:
+    """(payments, gold) that bring somebody to `needs`. The price stays. The bonus is a share of what is
+    missing to 100: 11, 9 and 7 for Chanel at 55, 61 and 67."""
+    gold, bonus = offer.get("gold"), offer.get("disposition_bonus")
+    if type(gold) is not int or type(bonus) is not int or not 0 <= score < needs <= 100:
+        return None
+    share, at, n = bonus / (100 - score), score, 0
+    while at < needs and n < MOST_BRIBES:
+        at, n = at + max(1, int(share * (100 - at))), n + 1
+    return (n, n * gold) if at >= needs else None
+
+
+def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None,
+             stages: dict[int, int] | None = None) -> None:
     """Persuasion: name the topics a higher disposition opens. Dialogue: mark gated and costly choices.
 
-    `seen` remembers the last disposition shown on this speaker's persuasion screen.
+    `seen` remembers the last disposition shown on this speaker's persuasion screen. `stages` is where her
+    quests stand.
     """
     if not menu or not gates or menu.get("kind") not in ("dialogue", "persuasion"):
         return
@@ -224,7 +279,15 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
         if type(paid) is int and bribe:
             needs, topic = above[0]
             # The game data names the topic; it replaces the guess to repeat whichever topic was refused.
+            due, left = bribes(bribe, score, needs), bribe.get("gold_if_paid")
+            purse = left + bribe["gold"] if due and type(left) is int else 0
+            # Olav's answer took two bribes of 45 gold. "Raise disposition another way first" sent
+            # shara_after_048 to him seven times, with 2,783 gold in her pocket (AI-442).
             bribe["likely_worth_it"] = (
+                f"One payment reaches {paid}, and {topic} needs {needs}: about {due[0]} payments, {due[1]} "
+                f"gold of your {purse}." + (" That is little. Pay it if you need the answer, then choose "
+                                       f"{topic}." if due[1] <= SMALL_CHANGE * purse else "")
+                if paid < needs and due and due[1] <= purse else
                 f"Paying reaches {paid}, enough for {topic} (needs {needs}). If you need it and can spare "
                 f"the gold, pay, then choose {topic} itself, not the topic that was refused."
                 if paid >= needs else
@@ -258,8 +321,17 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
                         f"Disposition {last} meets the {needs} this person needs for {label}. Ask {label} "
                         "now. Hearing it from someone else is not this person's answer."
                     )
+            if not gate.get("met") and not any(o.get("label") == "Goodbye" for o in menu["options"]):
+                # onward_try_038 had all the evidence against Chanel and backed out twice, because nobody had
+                # shown it what she thinks of it. She liked it well enough (AI-450).
+                free = type(last) is not int and not gates.cost(speaker, label, stages, needs - 1)
+                gate["hint"] = (
+                    f"What they think of you is not known. Choose it now if you mean it: below {needs} they "
+                    "only hold back, and that costs nothing. Then choose Persuasion and ask again." if free
+                    else f"Below {needs} they hold back. If you are not sure of it, give another "
+                         "answer for now, choose Persuasion, whose rounds are free, and ask again.")
             option["disposition_gate"] = gate
-        if cost := gates.cost(speaker, label):
+        if cost := gates.cost(speaker, label, stages, last):
             loss, stage = cost
             option["lowers_disposition"] = {
                 "up_to": loss,

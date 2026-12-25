@@ -92,7 +92,8 @@ Preparing a character:
     in a smith's open Repair list it pays him for the cheap pieces, which is money well spent. `ask` without
     a ref goes through the topics of the conversation you are in.
     `drop {"option"}`, `set_quantity {"count"}`, `set_hours {"hours"}` in the wait menu,
-    `name_character {"name"}`, `listen`, `follow {"ref"}`, `sit {"ref"}` on the free seat nearest to that
+    `name_character {"name"}`, `listen` while people talk or act out a scene (up to a minute in one decision,
+    where each `wait` is one of its own), `follow {"ref"}`, `sit {"ref"}` on the free seat nearest to that
     person, when somebody asks you to,
     `inspect {"right_deg","down_deg"}`, which turns first like `look`. `dz` counts from your feet, not from
     your eyes. `last_read_quest` is what your journal says now about the quest that moved last, with the

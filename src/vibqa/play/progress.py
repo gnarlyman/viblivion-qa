@@ -627,10 +627,12 @@ class Progress:
             if raw["hp_base"] >= (self.beaten.get(base) or {}).get("hp_base", 0):
                 self.beaten[base] = {"name": name, "hp_base": raw["hp_base"], "you_lost": lost}
 
-    def remember_visit(self, rec: dict[str, Any], *, source_session: str | None = None) -> None:
-        """Replay visible interactions up to a save without carrying over a stalled attempt."""
+    def remember_visit(self, rec: dict[str, Any], *, source_session: str | None = None,
+                       walks: bool = True) -> None:
+        """Replay visible interactions up to a save without carrying over a stalled attempt. `walks`: whether
+        its failed walks say anything about the walks of now."""
         action = rec.get("action") or {}
-        if source_session is not None and action.get("type") == "go_to" and action.get("ref"):
+        if source_session is not None and walks and action.get("type") == "go_to" and action.get("ref"):
             # Parents' failed walks; live ones are counted by the walker into the same dict.
             outcome = ((rec.get("result") or {}).get("go_to") or {}).get("outcome")
             if outcome in ("stuck", "arrived_no_target", "locked_door"):

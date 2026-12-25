@@ -299,7 +299,8 @@ them hit you. After a fountain restores at least 10 HP, leave and resume the obj
 When a mapped objective door is within roughly 1000 route units and HP is at least half, go
 directly to that door instead of starting fights, detouring, or waiting; passing through the
 door is how you escape pursuit in these towers.
-At low HP, injury.emergency_potion identifies a carried instant self heal. In combat,
+At low HP, injury.emergency_potion identifies a carried instant self heal. When it names an
+action, send that action: one decision drinks what you need. Otherwise, in combat,
 open inventory and follow menu.drink_now: it names the option to choose (the potion row,
 Scroll down, or the Alchemy tab). Otherwise choose the Alchemy tab, then the potion row. Changing tabs alone
 uses nothing. Check the gain and count. injury.gradual_heal takes time. If you have
@@ -540,6 +541,9 @@ Actions and their fields
   Swimming with full air allows one selected self-heal per request. If unsafe, seek shore.
 - wait_hour opens Wait and confirms only a verified one-hour Wait for low mp. Check
   mp_after. If blocked or no gain, read any message and change strategy before retrying.
+  enemies_near names who keeps the game from allowing what the_game_refuses lists. Never ask for
+  one of those while it is there, do what its first says. Who has not noticed you blocks only
+  waiting and sleeping, so heal by magic and go on.
   With until, an hour of the day from 0 to 23, it waits for that hour in one action, whatever your mp:
   for a shop to open, for daylight, or for somebody to come or leave. When someone has to be gone
   first, survey "living Name": their routine tells when they are elsewhere.
@@ -560,6 +564,7 @@ Actions and their fields
   and survey again outside. Local gates and doors into shops do not leave town.
 - travel with query goes to a person, a building or a place by name, through doors and over the map to
   another town. If several fit, you get the survey and choose. fast_travel leaves the building or cave first.
+  Add on_foot true when the road itself matters: a quest says to follow a road, or somebody waits along it.
 - travel with option approaches index i in the current survey. Results refresh after movement
   or combat in this area. Read the new indices. If absent, survey again before travel.
 - evade with option walks the pathgrid route to cover_candidates[option]. Use it for
@@ -579,6 +584,8 @@ Actions and their fields
   one action. menu.sell lists it.
 - spar faces one weak enemy (ref) behind the shield without striking, until Block rises or you are at half
   health. It is the way to train Block. Heal or finish the enemy with attack afterwards.
+  Without a ref it summons a creature with a spell you know and trains sword and shield on it, one after
+  the other, for some minutes. Do it where no people and no enemies are near.
 - practice casts your heal and waits, hour by hour, until Restoration rises once. Use it somewhere safe
   such as a guild hall, instead of press cast and wait_hour. A single cast shows its magicka cost only
   on the next turn: it did not fail.

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import onward
+from vibqa.play import curiosity, dialogue_gates, onward, talk, v3
 
 HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
 GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
@@ -473,8 +473,10 @@ def test_a_round_of_persuasion_is_played_out():
     assert onward.decide(s, wheel(four, ["Coerce"]), "n")[0]["action"]["option"] == 3
     assert onward.decide(s, wheel([("hates", 25)]), "n")[0]["action"]["option"] == 0  # the last one
     assert onward.decide(s, wheel([]), "n") is None  # the reactions were not read
-    assert onward.decide(s, wheel(four, ["Admire"], stalled="No change."), "n") is None
     assert "loves" not in s._onward_told["went_on"][0] and len(s._onward_told["went_on"]) == 3
+    # life_01_034 was told in the middle of a round that she was going in circles, and paid 30 gold.
+    assert onward.decide(s, wheel(four, ["Admire"], stalled="No change."), "n")[0]["action"]["option"] == 0
+    assert onward.decide(s, {**offer(), "stalled": "No change."}, "n") is None
 
 
 @pytest.mark.parametrize("view, goes_on", [
@@ -555,7 +557,41 @@ def test_with_nothing_left_to_ask_she_says_goodbye():
     assert after("Rumors", "Stolen Painting") is None  # somebody else told her of it
     assert after("Rumors", "Barter") is None
     assert after("Rumors", clicked=None) is None  # she has only just begun
+    assert after("Rumors", clicked="Done") is None  # she persuaded them for something
     assert after("Rumors", persuasion={"opens_at_higher_disposition": {"topics": [1]}}) is None
+
+
+def test_what_someone_held_back_is_asked_once_they_like_her_enough(monkeypatch):
+    # shara_after_047 won Arnora's trust for "Jorundr", said goodbye with that unasked, and had to come back.
+    held = curiosity._Answer("None of your business.", False, 0)
+    memory = SimpleNamespace(_answers={("7", "Rumors"): curiosity._Answer("Mice.", False, 0),
+                                       ("7", "Jorundr"): held}, _speaker="7")
+    s = player(progress=SimpleNamespace(curiosity=memory), dispositions_seen={"arnora auria": 64},
+               dialogue_gates=dialogue_gates.Gates({"arnora auria": {"Jorundr": 60, "The Gold": 80}}))
+    rows = [{"i": i, "label": t} for i, t in enumerate(("Jorundr", "Rumors", "Persuasion", "Goodbye"))]
+    seen = {"mode": "menu", "last": {"clicked_label": "Done"}, "menu": {
+        "kind": "dialogue", "text": ["Arnora Auria"], "options": rows}}
+    s._onward_told = {}
+    out = onward.decide(s, seen, "n")[0]
+    assert out["action"] == {"type": "menu_select", "option": 0} and "hear about Jorundr" in out["why"]
+    assert [r["label"] for r in talk.topics(s, seen["menu"], "7", set())] == ["Jorundr"]
+    held.count, seen["last"]["clicked_label"] = 1, "Jorundr"  # she has asked again
+    s._onward_told = {}
+    assert onward.decide(s, seen, "n")[0]["action"]["option"] == 3
+    held.count, s.dispositions_seen["arnora auria"], s._onward_told = 0, 59, {}
+    assert onward.decide(s, seen, "n")[0]["action"]["option"] == 3
+
+
+def test_a_free_round_that_did_it_is_the_last():
+    s = player()
+    rows = [{"i": 0, "label": "Bribe"}, {"i": 1, "label": "Start"}, {"i": 2, "label": "Done"}]
+    seen = {"mode": "menu", "last": {"clicked_label": "Coerce", "result": {"persuasion_round": {"net": 8}}},
+            "menu": {"kind": "persuasion", "options": rows,
+                     "persuasion": {"disposition": 64, "free_round": True}}}
+    s._onward_told = {}
+    assert onward.decide(s, seen, "n") is None  # she persuades for a reason of her own
+    s._onward_told = {"went_on": ["a free round: 56 now, 60 for Jorundr"]}
+    assert onward.decide(s, seen, "n")[0]["action"] == {"type": "menu_select", "option": 2}
 
 
 def test_locked_controls_are_waited_for():
@@ -565,6 +601,28 @@ def test_locked_controls_are_waited_for():
         assert onward.decide(s, busy, "n")[0]["action"] == {"type": "wait", "ms": 500}
     assert onward.decide(s, busy, "n") is None  # a scene that goes on
     assert onward.decide(player(), {"mode": "game"}, "n") is None
+
+
+@pytest.mark.parametrize("state, text, taken", [
+    ("waiting", "How long would you like to rest?", True),
+    ("building", "How long would you like to rest?", False),
+    ("waiting", "How long would you like to wait?", False)])
+def test_with_a_level_earned_she_sleeps_at_the_bed(monkeypatch, state, text, taken):
+    """onward_try_021 pressed Cancel five times at the bed of her guild hall (AI-397)."""
+    menu = {"kind": "sleep_wait", "text": [text],
+            "options": [{"i": 0, "label": "Rest"}, {"i": 1, "label": "Cancel"}]}
+    monkeypatch.setattr(onward.leveling, "current", lambda s: {})
+    monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": state})
+    went = onward.decide(player(), {"mode": "menu", "menu": menu}, "n")
+    assert (went[0]["action"] if went else None) == ({"type": "menu_select", "option": 0} if taken else None)
+
+
+def test_with_no_weapon_she_takes_the_one_that_lies_free(monkeypatch):
+    offer = {"id": "arm_yourself", "why": "a dagger lies free", "action": {"type": "loot", "ref": "00000C11"}}
+    monkeypatch.setattr("vibqa.play.preparation.arm_offers", lambda s, obs: [offer])
+    assert onward.decide(player(), {"mode": "game"}, "n")[0]["action"] == offer["action"]
+    assert onward.decide(player(), {"mode": "game", "busy": "Controls are still locked"}, "n")[0]["action"][
+        "type"] == "wait"
 
 
 def test_with_the_hours_set_she_begins_to_wait():
@@ -638,9 +696,84 @@ def test_the_place_is_meant_and_not_one_of_its_doors():
     assert onward._found(doors, {"query": guild}) is None
 
 
+def test_a_town_is_meant_and_not_what_bears_its_name():
+    """onward_try_038 asked for Kvatch, and was sent into a tent to a shield called Kvatch Shield (AI-453)."""
+    way = {"type": "DOOR", "ref": DOOR, "name": "Oak Door"}
+    gate = {"name": "Gate to Kvatch", "type": "DOOR", "cell": STREET, "can_approach": True}
+    shield = {**gate, "name": "Kvatch Shield", "type": "ARMO", "cell": SHOP, "getting_there": way}
+    sign = {**gate, "name": "Road sign: Kvatch", "type": "ACTI", "ref": "00000C02", "signpost": True}
+    want = {"query": "Kvatch"}
+    assert onward._found([shield, {**gate, "getting_there": way}, sign, gate], want) == 1
+    assert onward._found([sign], want) is None and onward._found([shield], want) == 0
+    assert onward._found([gate, gate], want, there=True) is None  # she is in it
+    halls = [{**gate, "name": "Door to Fighters Guild"}] * 2  # every town has one
+    assert onward._found(halls, {"query": "Fighters Guild"}) is None
+
+
+@pytest.mark.parametrize("foot", [{}, {"on_foot": True}])
+def test_a_way_to_be_walked_is_walked(foot):
+    """The ambush of the Anvil Recommendation waits on the Gold Road, and the map went past it (AI-453)."""
+    s = player([smith(via=GATE)])
+    assert onward.asked(s, {"type": "travel", "query": "Rasheda", **foot}, s.cur)["type"] == "survey"
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0, **foot}
+    action = {"type": "travel", "query": "Rasheda", **foot}
+    assert v3.validate_reply_v3({"action": action, "why": "w"}, clean=True)["action"] == action
+    action = {"type": "travel", "option": 0, "on_foot": bool(foot)}
+    assert v3.validate_reply_v3({"action": action, "why": "w"}, clean=True, n_results=1)["action"] == {
+        "type": "travel", "option": 0, **foot}
+
+
+def test_the_model_can_send_every_field_there_is():
+    """`wait_hour` took an hour, and no model was able to send one: it was missing from the schema."""
+    fields = v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]
+    assert {k for kind in v3.ACTION_TYPES_CLEAN for k in v3.action_keys(kind, clean=True)} <= set(fields)
+
+
 def test_a_second_place_of_that_name_without_a_way_is_not_meant():
     # shara_after_029: two houses are called Weatherleah, and one of them is for later.
     house = {"name": "Weatherleah", "type": "CELL", "cell": SHOP, "can_approach": True}
     later = {**house, "cell": "00095347", "can_approach": False, "no_route": True}
     assert onward._found([house, later], {"query": "Weatherleah"}) == 0
     assert onward._found([later], {"query": "Weatherleah"}) is None
+
+
+def _olav(*labels, kind="dialogue", last=None, **more):
+    rows = [{"i": i, "label": label} for i, label in enumerate(labels)]
+    return {"mode": "menu", "last": last or {}, "menu": {
+        "kind": kind, "text": ["Olav"], "options": rows, **more}}
+
+
+def test_who_holds_something_back_is_won_over_without_a_question_to_her():
+    # shara_after_048, 158 to 195: 70 is needed for Raynil Dralas, the free rounds ended at 63, 45 gold gave 4
+    # more, and she had 2,783.
+    memory = SimpleNamespace(_answers={("7", "Raynil Dralas"): SimpleNamespace(count=1)}, _speaker="7")
+    s = player(progress=SimpleNamespace(curiosity=memory), dispositions_seen={"olav": 59},
+               dialogue_gates=SimpleNamespace(opens={"olav": {"Raynil Dralas": 70}}, costs={}))
+    topic = {"topic": "Raynil Dralas", "needs_disposition": 70}
+
+    def then(view):
+        out = onward.decide(s, view, "n")
+        return out and view["menu"]["options"][out[0]["action"]["option"]]["label"]
+
+    def screen(score, free, clicked, net=None, purse=2783):
+        bribe = dict(gold=45, disposition_bonus=4, disposition_if_paid=score + 4, gold_if_paid=purse - 45)
+        gate = {"opens_at_higher_disposition": {"topics": [topic]}} if score < 70 else {}
+        last = {"clicked_label": clicked, "result": {"persuasion_round": {"net": net}} if net else {}}
+        return _olav("Bribe", *(["Start"] if free else []), "Done", kind="persuasion", last=last,
+                     persuasion=dict(disposition=score, free_round=free, bribe=bribe, **gate))
+
+    list_ = ("Raynil Dralas", "Persuasion", "Goodbye")
+    assert then(_olav(*list_, last={"result": {"outcome": "done", "held_back": [topic]}})) == "Persuasion"
+    assert then(screen(59, True, "Persuasion")) == "Start"
+    assert then(screen(63, False, "Boast", 4, purse=400)) is None  # a tenth of her gold is hers to spend
+    assert then(screen(63, False, "Boast", 4)) == "Bribe"
+    assert then(screen(67, False, "Bribe")) == "Bribe"
+    assert then(screen(71, False, "Bribe")) == "Done"
+    s.dispositions_seen["olav"], memory._answers["7", "Raynil Dralas"].count = 71, 0
+    assert then(_olav(*list_, last={"clicked_label": "Done"})) == "Raynil Dralas"
+    memory._answers["7", "Raynil Dralas"].count = 1
+    assert then(_olav(*list_, last={"clicked_label": "Raynil Dralas"})) == "Goodbye"
+    # What she never asked about is not worth gold.
+    memory._answers.clear()
+    s._onward_told = {}
+    assert then(screen(63, False, "Persuasion")) is None

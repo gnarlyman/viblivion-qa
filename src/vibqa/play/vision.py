@@ -1053,6 +1053,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
     living = term == "living" or term.startswith("living ")
     if living:
         term = term[6:].strip() or "actor"
+    if not living and hasattr(world, "whole_name") and (whole := world.whole_name(term)):
+        return _survey(session, f"path to {whole}" if path_query else whole)
     if term.endswith("s") and term[:-1] in _GROUPS:
         term = term[:-1]
     if term == "enemies":
@@ -1206,6 +1208,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
+        if not hits and hasattr(world, "spelled") and (other := world.spelled(term)):
+            return _survey(session, f"path to {other}" if path_query else other)
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
         hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))
@@ -1531,6 +1535,11 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
         return {"outcome": "no_route", "frames": 0, "steps": 0}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")
+    if ref and leg["type"] == "DOOR" and not escape and P.is_interior(session.cur) and (
+            chain := floorroute.for_target(session, session.cur, leg)):
+        # She has left the floor she looked round on. shara_after_044 fell into a pit, and the door that the
+        # survey had named was up above: three walks ended at the wall under it (AI-424).
+        return {"outcome": "wrong_floor", "frames": 0, "steps": 0, **chain}
     # Both walking paths must yield for the same escape, even when the door is already loaded.
     kwargs = {"escape_from": skills.escape_pursuers(session.cur)} if escape else {}
     if ref and (not hit["static"] or leg["type"] == "DOOR"):

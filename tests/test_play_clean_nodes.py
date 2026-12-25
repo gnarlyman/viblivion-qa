@@ -188,6 +188,25 @@ def test_service_history_stops_at_selected_checkpoint_and_does_not_inherit_stall
     assert "recent_visits" not in other
 
 
+@pytest.mark.parametrize("then, now, counted", [(None, None, 1), ("a1", "a1", 1), ("a1", "b2", 0)])
+def test_a_walk_that_failed_with_older_code_may_be_tried_again(tmp_path, monkeypatch, then, now, counted):
+    """The walk to a journal was mended, and shara_after_054 still shied away from it for ten decisions,
+    because four walks of the sessions before had failed (AI-455)."""
+    from vibqa.play.progress import Progress
+
+    first, rows = _fixture(tmp_path, "fresh")
+    rows[0].update(action={"type": "go_to", "ref": "000000AB"}, model_turn=0,
+                   result={"go_to": {"outcome": "stuck"}})
+    _write_rows(tmp_path / "fresh", rows)
+    manifest = tmp_path / "fresh" / "manifest.json"
+    kept = json.loads(manifest.read_text(encoding="utf-8"))
+    _write(manifest, {**kept, **({"code": then} if then else {})})
+    monkeypatch.setattr(C, "code_id", lambda: now)
+    visits = Progress()
+    C.clean_progress(tmp_path, first, visits=visits)
+    assert visits.failed_targets == ({"000000AB": 1} if counted else {})
+
+
 def test_plant_attempts_follow_delivered_input_only_up_to_the_selected_save(tmp_path):
     from vibqa.play.progress import Progress
 

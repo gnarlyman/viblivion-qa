@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import gather, skills
+from vibqa.play import gather, loot, preparation, skills, wayside
 from vibqa.play import protocol as P
 
 FLOR = next(k for k, v in P.FORM_TYPES.items() if v == "FLOR")
@@ -49,6 +49,26 @@ def test_gather_visits_each_unpicked_plant_nearest_first_and_counts_the_yield(mo
     assert result["harvested"] == 2 and result["gained"] == {"Aloe Vera Leaves": 2}
     assert result["outcome"] == "none_left"
     assert gather.gather(s)["outcome"] == "no_plants"  # picked plants are not revisited
+
+
+def test_nothing_is_picked_up_that_she_cannot_carry(monkeypatch):
+    """life_01_035 had room for 0.45. Five herbs on the way, and it could not walk any more (AI-451)."""
+    plant = {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, magic=SimpleNamespace(
+        harvests={"0000F001": ("000A7924", "Aloe Vera")},
+        ingredients={"000A7924": ("Aloe Vera Leaves", [], [])}))
+    monkeypatch.setattr(preparation, "useful_ingredients", lambda session: {"Aloe Vera Leaves"})
+    hammer = {"label": "Repair Hammer", "category": "loose"}
+    s.apparel, s.name_of = None, lambda *a: ""
+
+    def with_load(weight):
+        s.cur = {"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [plant], "possessions": {
+            "items": [], "items_complete": True, "carry_weight": weight, "carry_capacity": 260.0}}
+        return bool(wayside.plants(s, s.cur)), loot.wanted(s, hammer, loot._Pack(s))
+
+    assert with_load(200.0) == (True, "supply") and with_load(259.55) == (False, None)
+    out = gather.gather(s)
+    assert out["outcome"] == "no_room" and "carry nothing more" in out["hint"]
 
 
 def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):

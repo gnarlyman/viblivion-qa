@@ -50,6 +50,7 @@ def _ready(**change):
         training=SimpleNamespace(durability={f: ("ARMO", "x", 100, False) for f in (*ARMOR, *WEAPONS)},
                                  schools={"REHE": "Restoration", "SHLD": "Alteration"},
                                  spell_min_skill={"000A9822": 25}),
+        opt=SimpleNamespace(goal=change.get("goal", "prepare_kvatch")),
     )
     obs = {"possessions": dict(
         items=items, items_complete=change.get("complete", True), spells_complete=True,
@@ -85,6 +86,13 @@ def test_each_gap_blocks_the_gate(change, missing):
     rep = _ready(**change)
     assert not rep["ready"] and rep["score"] < 100
     assert missing in readiness.gaps(rep)
+
+
+@pytest.mark.parametrize("hammers, ready", [(9, True), (3, True), (2, False)])
+def test_in_her_own_life_a_few_hammers_do(hammers, ready):
+    # onward_try_036 left the story for a painting, for want of the tenth (AI-431).
+    rep = _ready(goal="own_life", hammers=hammers, weight=200.0)
+    assert rep["ready"] is ready and "hammers" in readiness.gaps(rep)  # still worth buying
 
 
 def test_worn_gear_without_a_health_entry_is_whole():

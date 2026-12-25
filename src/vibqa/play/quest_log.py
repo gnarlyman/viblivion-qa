@@ -19,6 +19,7 @@ _PLAYER = 0x14
 _PLAYER_RECORD = 50  # ACHR
 _PLAYER_VERSION = 0x7D
 _ENTRY_LIMIT = 600
+CHANGE_QUEST_FLAGS, COMPLETED = 0x4, 0x2  # TESQuest::SaveGame writes the flags first: one byte
 _HISTORY_PAGE_SIZE = 3
 
 
@@ -37,6 +38,10 @@ class SavedJournal:
     entries: tuple[tuple[int, int, int], ...]
     active: int
     script_only: frozenset[int] = frozenset()
+    # Quests the game has marked as completed. The parts of the main quest end in a stage without a journal
+    # entry, so the log alone does not tell. shara_after_047 went to Martin three times to deliver the
+    # Mysterium Xarxes, which lay on his table (AI-435).
+    done: frozenset[int] = frozenset()
 
 
 CUT_AT = 300  # characters from which on a line of the screen may be cut off
@@ -138,6 +143,8 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
         return False
     form = forms[0]
     quest = master[form]
+    if form in saved.done:
+        return True
     for fid, stage, item in saved.entries:
         if fid == form:
             return item in quest.completes and 0 <= item < len(quest.entries) \
@@ -146,10 +153,28 @@ def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -
 
 
 def stages(saved: SavedJournal | None) -> dict[int, int]:
-    """Where each quest in the log stands: the latest entry of a quest comes first."""
+    """Where each quest in the log stands. A late entry of an early part does not set the game's stage back:
+    TESQuest::SetStageDone only ever raises it."""
     out: dict[int, int] = {}
     for form, stage, _ in getattr(saved, "entries", None) or ():
-        out.setdefault(form, stage)
+        out[form] = max(stage, out.get(form, stage))
+    return out
+
+
+def stages_now(session: Any) -> dict[int, int]:
+    """The same, with what the game has shown since the save. A quest that moved on unread is left out."""
+    out, updates = stages(getattr(session, "saved_journal", None)), getattr(session, "quest_updates", None)
+    master, live = getattr(session, "quest_catalog", None) or {}, getattr(updates, "live", None) or {}
+    moved = set(getattr(updates, "pending", None) or ()) | set(live)
+    for form, quest in master.items() if moved else ():
+        if (title := quest.title.casefold()) not in moved:
+            continue
+        head = " ".join(str(live.get(title) or "").split())
+        at = [s for s, text in quest.entries if s is not None and text and head and text.startswith(head)]
+        if at:
+            out[form] = max(*at, out.get(form, 0))
+        else:
+            out.pop(form, None)
     return out
 
 
@@ -201,7 +226,10 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJou
         rec.form_id for rec in save.change_records
         if rec.form_type == 59 and rec.flags == CHANGE_QUEST_SCRIPT_ONLY
     ).difference(form for form, _, _ in tail["quest_log"])
-    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only)
+    done = frozenset(
+        rec.form_id for rec in save.change_records
+        if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
@@ -213,6 +241,30 @@ def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
     if len(text) > _ENTRY_LIMIT:
         return text[:_ENTRY_LIMIT].rsplit(" ", 1)[0] + "…"
     return text
+
+
+def further_on(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> str | None:
+    """The entry of the furthest stage, when the newest one belongs to an earlier part of the quest (AI-438).
+
+    onward_try_037 found the last clue and read "I now have enough clues to make an accusation". Then she
+    asked the Countess whom to question, which she had not done before. That entry took its place, and she
+    went back and forth between two witnesses for 60 decisions."""
+    if not recorded:
+        return None
+    if live is None:
+        newest = recorded[0][0]
+    else:
+        head = " ".join(live.split())
+        newest = max((s for s, text in quest.entries if s is not None and text and text.startswith(head)),
+                     default=None)
+    best = max(recorded, key=lambda r: r[0])
+    return _entry_text(quest, *best) if newest is not None and best[0] > newest else None
+
+
+def _further(quest: Quest, recorded: list[tuple[int, int]], live: str | None = None) -> dict[str, str]:
+    text = further_on(quest, recorded, live)
+    return {"further_on": text, "note": "The newest entry belongs to an earlier part of this quest. "
+                                        "You are already as far as further_on says."} if text else {}
 
 
 def _reference_text(quest: Quest, after: int = -1) -> list[str]:
@@ -423,7 +475,8 @@ def standing(
     rows = [r for r in read.get("quests") or () if r["title"].casefold() == title.casefold()] if read else []
     if read.get("outcome") != "read" or len(rows) != 1 or not rows[0].get("entry") or rows[0].get("finished"):
         return {}
-    return {"name": rows[0]["title"], **{k: rows[0][k] for k in ("entry", "findings_set") if k in rows[0]}}
+    return {"name": rows[0]["title"],
+            **{k: rows[0][k] for k in ("entry", "further_on", "findings_set") if k in rows[0]}}
 
 
 def query(
@@ -449,7 +502,8 @@ def query(
     live = getattr(updates, "live", {}) if not history else {}
     pending = updates.pending - live.keys() if updates else set()
     if (fresh := [form for form in matches if titles[form] in live]) and (len(fresh) == 1 or not term):
-        rows = [{"title": master[form].title, "entry": _uncut(master[form], live[titles[form]])}
+        rows = [{"title": master[form].title, "entry": (text := _uncut(master[form], live[titles[form]])),
+                 **_further(master[form], [(s, i) for f, s, i in saved.entries if f == form], text)}
                 for form in fresh]
         if term and len(matches) == 1:
             return {**response, "source": "the game, just now", "outcome": "read", "quests": rows}
@@ -502,8 +556,13 @@ def query(
             row["entry"] = text
             if item in quest.completes:
                 row["finished"] = True
-            if term:
-                row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
+            elif form in saved.done:
+                row.update(finished=True, note="This quest is over. Its last entry is no longer to be done.")
+            if not row.get("finished"):
+                recorded = [(s, i) for fid, s, i in saved.entries if fid == form]
+                row.update(_further(quest, recorded))
+                if term:
+                    row.update(findings(quest, recorded))
         rows.append(row)
     return {
         **response, "outcome": "ambiguous" if ambiguous else "read", "quests": rows,

@@ -243,13 +243,29 @@ def unarmed_choices(source: dict[str, Any], name_of: Any) -> list[str] | None:
     return choices
 
 
+NOTICES = ("message", "generic")  # kinds of menu
+A_THING = 1.0  # what a repair hammer weighs, and more than most plants give
+
+
+def full(obs: dict[str, Any]) -> bool:
+    """Whether she can carry nothing more. life_01_035 had 0.45 left. It picked five plants on its way, could
+    not walk any farther, and had to drop a pearl. Later it did the same with a hammer (AI-451)."""
+    source = obs.get("possessions") or {}
+    load, cap = source.get("carry_weight"), source.get("carry_capacity")
+    return isinstance(load, (int, float)) and isinstance(cap, (int, float)) and cap - load < A_THING
+
+
 def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:
-    """Carry a clear live pick only into the book menu opened by that activation."""
+    """Carry a clear live pick only into the book menu opened by that activation. A notice about the quest may
+    come up before the pages do: shara_after_054 was told that it could not take the journal (AI-452)."""
     target = view.get("target") or {}
     if target.get("type") == "BOOK":
-        target["inspection"] = "Activate to read in place even if owned. Exit without taking."
+        target["inspection"] = (
+            "Nobody owns this copy. To keep it use loot with its ref: that takes it in one action. Activate "
+            "opens it to read." if target.get("crime_warning") is False else
+            "Activate to read in place even if owned. Exit without taking.")
     menu = view.get("menu") or {}
-    if menu.get("kind") != "book":
+    if menu.get("kind") not in ("book", *NOTICES):
         return False
     if decision and decision["action"]["type"] == "activate":
         before = decision.get("before") or {}
@@ -260,9 +276,23 @@ def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:
             ref and ref == seen.get("ref") and raw.get("form_type") == 21 and seen.get("type") == "BOOK"
             and before.get("crime_warning") is False and seen.get("crime_warning") is False
         )
-    if not may_take:
+    if not may_take and menu["kind"] == "book":
         menu["read_in_place"] = "Taking is unavailable. Choose Exit to leave the book here."
     return may_take
+
+
+def quest_book(session: Any, view: dict, decision: dict | None) -> None:
+    """Say of an open book that a quest is after it. shara_after_054 read Gelebourne's Journal, left it where
+    it lay, and was told "I have no proof with me" by the guard. It went back, and left it again (AI-452)."""
+    from vibqa.play import books
+
+    if decision and decision["action"]["type"] == "activate":
+        at = (decision.get("before") or {}).get("target") or {}
+        session._opened = P.fmt_id(P.parse_hex_id(at.get("base")))
+    menu = view.get("menu") or {}
+    if (menu.get("kind") == "book" and not menu.get("read_in_place")
+            and books.for_quest(session, getattr(session, "_opened", None))):
+        menu["for_a_quest"] = "A quest is after this book, and nobody owns it. Take it along."
 
 
 def annotate_pickup(view: dict, obs: dict) -> None:

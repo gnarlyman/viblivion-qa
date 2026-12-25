@@ -5,7 +5,8 @@ career only decides what comes next:
 
 - the next part when one is done: the first one that the save does not show as done. The same part again when
   a session ran out of time
-- an earlier save after a death or a stall, each save once, then the one before it
+- an earlier save after a death or a stall, each save once, then the one before it. After two losses in one
+  place it is a save from outside of it, and after two without her gear one from when she still had it
 - a part of the story that keeps killing her is set aside. She prepares further and comes back to it
 - after the last part a life of her own: quests she picks herself, and 18 health more each time
 
@@ -20,13 +21,15 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from vibqa.play import checkpoints, circles, quest_log
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
+from vibqa.procinfo import own_process_identity, probe_process
 
 PREPARE = "prepare_kvatch"
 PARTS = ("new_game", "deliver_amulet", PREPARE, "kvatch_sigil", "find_heir", "weynon_priory")
@@ -35,6 +38,8 @@ CLASSIC = ("new_game",)  # the situation model has nothing to say about characte
 LOST = ("dead", "load_menu", "stalled", "give_up", "loop_guard")
 SPENT = ("max_turns", "max_active_ms", "wall_limit")
 HALTED = ("stopped", "interrupted", "disk_low", "disk_full")
+PLAYING = "playing.json"  # which process plays this character
+AGAIN = 2  # losses in one place, or without her gear, before she goes back further than that
 SAME_PLACE = 3  # losses in one place before a part of the story is set aside
 IN_ALL = 6  # losses in one part, wherever they were
 FAILURES = 3  # sessions in a row that broke without a new save
@@ -111,7 +116,8 @@ def _enter(state: dict[str, Any], part: str) -> None:
 
 def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] | None = None,
            lineage: Callable[[str], list[str]] = lambda nid: [nid],
-           proven: Callable[[str], set[str] | None] = lambda nid: None) -> str:
+           proven: Callable[[str], set[str] | None] = lambda nid: None,
+           about: Callable[[str], dict[str, Any]] = lambda nid: {}) -> str:
     """Change the state by how a session ended. Returns what was decided: next, on, retry, aside, again or
     halt."""
     reason, new = result.get("stop_reason"), _saves(result)
@@ -132,32 +138,38 @@ def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] |
     if reason in SPENT:
         return "on"
     if reason in LOST:
-        return _after_loss(state, result, new, loss or {}, lineage)
+        return _after_loss(state, result, new, loss or {}, lineage, about)
     state["failures"] += 1  # the harness, the game or the model broke
     return "halt" if state["failures"] >= FAILURES else "again"
 
 
 def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[str, Any]],
-                loss: dict[str, Any], lineage: Callable[[str], list[str]]) -> str:
-    part, cell = state["part"], loss.get("cell")
+                loss: dict[str, Any], lineage: Callable[[str], list[str]],
+                about: Callable[[str], dict[str, Any]]) -> str:
+    part, cell, start = state["part"], loss.get("cell"), result.get("from_node") or ""
+    keeper = about(new[0]["node_id"] if new else start).get("keeper")
     state["losses"].append({**loss, "part": part, "reason": result.get("stop_reason"),
-                            "session": result.get("session_id")})
+                            "session": result.get("session_id"), **({"keeper": keeper} if keeper else {})})
     mine = [r for r in state["losses"] if r["part"] == part and r.get("since") == state["began"]]
     here = [r for r in mine if cell and r.get("cell") == cell]
     if part not in (PARTS[0], PREPARE, LIFE) and (len(here) >= SAME_PLACE or len(mine) >= IN_ALL):
         state.update(node=state["began"] or state["node"], resume=part, bar=state["bar"] + 1)
         _enter(state, PREPARE)
         return "aside"
-    start = result.get("from_node") or ""
     gain = result.get("last_gain") or {}
     if (gain.get("decisions_since") or 0) >= circles.TELL and type(gain.get("turn")) is int:
         # The saves made while she went in circles only lead back into the circle (AI-378).
         new = [n for n in new if n.get("turn", 0) <= gain["turn"]]
     places = {n["node_id"]: _cell(n.get("cell_id")) for n in new}
-    # Each save is tried once. From the second loss in one place on, not from a save inside it.
+    # Each save is tried once. From the second loss in one place on, not from a save inside it. Shara went
+    # back and forth between two halls of the shrine, and died in each of them twice from saves in the other.
+    cells = [r.get("cell") for r in mine]
+    deadly = {c for c in cells if c and cells.count(c) >= AGAIN}
+    robbed = sum(1 for r in mine if r.get("keeper")) >= AGAIN
     row = [*places, *([*lineage(start)] if start else [])]
     pick = next((n for n in row if not state["tries"].get(n)
-                 and not (len(here) > 1 and places.get(n) == cell)), "")
+                 and (places.get(n) or about(n).get("cell")) not in deadly
+                 and not (robbed and about(n).get("keeper"))), "")
     if not pick:
         state["tries"] = {}
         pick = row[-1] if row else start
@@ -174,7 +186,9 @@ def _cell(value: Any) -> str | None:
 # --- What a loss was ---
 
 def last_state(session_dir: Path) -> dict[str, Any]:
-    """The last observation of a session."""
+    """The last observation of a session in which she was alive. With her death the game clears who was after
+    her: Shara was told of "no enemy near: a fall, a trap or water" where five of the Mythic Dawn had killed
+    her, and turned back at that door with three of them beaten (shara_after_040)."""
     out: dict[str, Any] = {}
     with (session_dir / "turns.jsonl").open(encoding="utf-8") as stream:
         for line in stream:
@@ -182,7 +196,8 @@ def last_state(session_dir: Path) -> dict[str, Any]:
                 after = json.loads(line).get("after")
             except ValueError:
                 continue
-            if isinstance(after, dict) and after.get("cell_id") is not None:
+            if isinstance(after, dict) and after.get("cell_id") is not None and (
+                    not out or after.get("hp") != 0):
                 out = after
     return out
 
@@ -202,11 +217,40 @@ def describe(state: dict[str, Any], result: dict[str, Any], last: dict[str, Any]
             "since": state["began"], "level": level}
 
 
-def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None) -> str | None:
+def about(root: Path, nid: str) -> dict[str, Any]:
+    """Where a save stands, and who has her things there (keeper.py)."""
+    try:
+        node = checkpoints.load(root, nid)
+    except (OSError, ValueError):
+        return {}
+    kept = (node.get("stash") or {}).get("keeper")
+    return {"cell": _cell(node.get("cell_id")),
+            "keeper": {"name": kept.get("name"), "cell": _cell(kept.get("cell"))} if kept else None}
+
+
+def _robbed(losses: list[dict[str, Any]], here: str | None, turn: int, beaten: set[str]) -> str | None:
+    """The way she lost her gear, before it happens again."""
+    row = next((r for r in reversed(losses) if r.get("keeper")), None)
+    if row is None or not (turn < 3 and row is losses[-1] or here and here == row["keeper"].get("cell")):
+        return None
+    who = row["keeper"].get("name") or "someone"
+    if who in beaten:
+        return None
+    deaths = [r for r in losses if (r.get("keeper") or {}).get("name") == who]
+    return (f"You gave {who} all your things and died {len(deaths)} times without them. This is a save from "
+            "before that. Keep your gear on this time: say no when you are asked for it, and fight in it if "
+            "it comes to that, where they reach you one at a time. Or leave it for later and come back "
+            "stronger.")
+
+
+def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None,
+         stripped: bool = False, beaten: Iterable[str] = ()) -> str | None:
     """What she remembers of a place that killed her, when she starts again and when she is back there."""
     if not losses:
         return None
     here = _cell(cell)
+    if not stripped and (robbed := _robbed(losses, here, turn, set(beaten))):
+        return robbed
     last = losses[-1]
     row = last if turn < 3 else next((r for r in reversed(losses) if here and r.get("cell") == here), None)
     if not row or type(level) is int and type(row.get("level")) is int and level > row["level"] + 1:
@@ -214,6 +258,10 @@ def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None) 
     times = sum(1 for r in losses if r.get("cell") == row.get("cell"))
     where = row.get("place") or "the wilds"
     foes = " and ".join(f"{n} {name}" for name, n in (row.get("foes") or {}).items())
+    if (kept := row.get("keeper")) and not stripped:
+        return (f"You died {times} times: {where}" + (f", with {foes} near you" if foes else "")
+                + f". {kept.get('name') or 'Someone'} had all your gear then. With it on this is another "
+                "fight.")
     if row["reason"] in ("dead", "load_menu"):
         what = f"You died here: {where}" if turn >= 3 else f"You died: {where}"
         what += f", with {foes} near you" if foes else ", with no enemy near: a fall, a trap or water"
@@ -224,6 +272,13 @@ def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None) 
         return text + (f"That makes {times} times. Leave this place for later: do something else, and come "
                        "back stronger or by another way.")
     return text + "Do it differently this time, or do something else first and come back."
+
+
+def briefing(state: dict[str, Any]) -> dict[str, Any]:
+    """What a session is told of the life before it. `again`: the last session ended in the last loss."""
+    losses, sessions = state["losses"][-8:], state["sessions"]
+    return {"losses": losses, "bar": state["bar"],
+            "again": bool(losses and sessions and sessions[-1]["session"] == losses[-1].get("session"))}
 
 
 # --- Running it ---
@@ -281,12 +336,37 @@ def environment(home: Path, code: Path, shim: Path) -> dict[str, str]:
             "PYTHONUTF8": "1", "VIBQA_SHIM_DLL": str(shim)}
 
 
+def alone(home: Path, patience_s: float = 90.0, pause: Callable[[float], None] = time.sleep) -> bool:
+    """No other process plays this character. One that was told to stop gets the time to write down where she
+    is: onward_try_020 was started ten seconds after the stop of 019 and began at the save before it."""
+    note, waited = home / PLAYING, 0.0
+    while _runs(note):
+        if waited >= patience_s:
+            return False
+        pause(1.0)
+        waited += 1.0
+    home.mkdir(parents=True, exist_ok=True)
+    note.write_text(json.dumps(own_process_identity()), encoding="utf-8")
+    return True
+
+
+def _runs(note: Path) -> bool:
+    """The process that wrote this note is still there, and is no other one with the same number."""
+    try:
+        pid, begun = json.loads(note.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+    return pid != os.getpid() and probe_process(pid) == ("alive", begun)
+
+
 def run(cfg: Any, args: Any) -> int:
     from vibqa.play.esm_names import load_index
     from vibqa.play.session import sessions_root
 
     root = sessions_root(cfg)
     home = folder(root, args.name)
+    if not args.show and not alone(home):
+        raise SystemExit(f"{args.name} is being played already. Stop that session first (vibqa play stop).")
     state = load(home)
     if args.show:
         print(json.dumps(state, indent=1))
@@ -338,8 +418,7 @@ def run(cfg: Any, args: Any) -> int:
         sid = f"{state['name']}_{len(state['sessions']) + 1:03d}"
         context = home / "context" / f"{sid}.json"
         context.parent.mkdir(parents=True, exist_ok=True)
-        context.write_text(json.dumps({"losses": state["losses"][-8:], "bar": state["bar"]}),
-                           encoding="utf-8")
+        context.write_text(json.dumps(briefing(state)), encoding="utf-8")
         state["sessions"].append({"session": sid, "part": state["part"], "from": state["node"],
                                   "code": code.name})
         save(home, state)
@@ -354,7 +433,8 @@ def run(cfg: Any, args: Any) -> int:
         loss = None
         if result.get("stop_reason") in LOST:
             loss = describe(state, result, last_state(root / sid), name_of)
-        what = settle(state, result, loss, lambda nid: checkpoints.lineage(root, nid), proven)
+        what = settle(state, result, loss, lambda nid: checkpoints.lineage(root, nid), proven,
+                      lambda nid: about(root, nid))
         state["sessions"][-1].update(
             ended=result.get("stop_reason"), decisions=result.get("model_turns"), wall_s=result.get("wall_s"),
             what=what, headline=(result.get("outcome") or {}).get("headline"))

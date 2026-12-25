@@ -40,6 +40,19 @@ TEXTS = {0x1E724: {10, 20, 30, 40, 50}, 0x1E725: {10, 20, 30, 40, 45, 50, 60}, 0
          0x224D8: {8, 10, 20, 30, 40, 50, 60, 70, 80, 90, 200}}  # the stages with a journal text
 
 
+def test_one_process_plays_a_character(tmp_path, monkeypatch):
+    """onward_try_020 began ten seconds after the stop of 019, before it had written down its last save."""
+    home, waits = tmp_path / "a", []
+    assert career.alone(home) and career.alone(home)  # her own note is no reason to wait
+    (home / career.PLAYING).write_text(json.dumps([4, "then"]), encoding="utf-8")
+    monkeypatch.setattr(career, "probe_process", lambda pid: ("alive", "then" if len(waits) < 3 else "later"))
+    assert career.alone(home, pause=waits.append) and len(waits) == 3
+    waits.clear()
+    (home / career.PLAYING).write_text(json.dumps([4, "then"]), encoding="utf-8")
+    monkeypatch.setattr(career, "probe_process", lambda pid: ("alive", "then"))
+    assert not career.alone(home, patience_s=5, pause=waits.append) and len(waits) == 5
+
+
 def test_the_save_says_which_parts_of_the_story_are_done():
     assert career.done({}, TEXTS) == set()
     assert career.done({0x1E724: {10, 20, 40, 50}, 0x1E725: {10}}, TEXTS) == {"deliver_amulet"}
@@ -99,6 +112,43 @@ def test_a_second_loss_in_one_place_does_not_go_on_from_a_save_inside_it():
     assert s["node"] == "a_t1"
 
 
+def test_after_two_losses_in_each_of_two_halls_she_goes_back_to_before_both():
+    """Shara died twice in the shrine from a save in its antechamber, and the other way round (AI-401)."""
+    cells = {"a_t9": "00000008", "a_t7": "00000009", "a_t5": "00000008", "a_t1": "00000001"}
+    s = life(career.LIFE)
+    for place in ("00000008", "00000008", "00000009", "00000009"):
+        career.settle(s, ended("dead", start="a_t9"), lost(s, place), lambda nid: list(cells),
+                      about=lambda nid: {"cell": cells[nid]})
+    assert s["node"] == "a_t1"
+
+
+def test_after_two_losses_without_her_gear_she_goes_back_to_when_she_had_it():
+    who = {"name": "Harrow", "cell": "0000000C"}
+    s = life(career.LIFE)
+    for place in ("00000008", "00000009"):
+        career.settle(s, ended("dead", start="a_t9"), lost(s, place), lambda nid: ["a_t9", "a_t7", "a_t5"],
+                      about=lambda nid: {"cell": "0000000C", "keeper": None if nid == "a_t5" else who})
+    assert s["node"] == "a_t5" and s["losses"][-1]["keeper"] == who
+    for cell, turn in (("0x00000001", 0), ("0x0000000C", 40)):  # at the start, and where it was taken
+        assert "You gave Harrow all your things and died 2 times" in career.told(s["losses"], cell, turn)
+    assert career.told(s["losses"], "0x00000001", 40) is None
+    assert career.told(s["losses"], "0x0000000C", 40, beaten={"Harrow"}) is None
+    back = career.told(s["losses"], "0x00000009", 40)
+    assert "2 Scamp" in back and "Harrow had all your gear then" in back
+    assert "You died" in career.told(s["losses"], "0x0000000C", 0, stripped=True)
+
+
+def test_a_save_tells_where_it_stands_and_who_has_her_things(tmp_path):
+    node = tmp_path / "_nodes" / "a_t1"
+    node.mkdir(parents=True)
+    assert career.about(tmp_path, "a_t1") == {}
+    (node / "save.ess").write_bytes(b"")
+    (node / "node.json").write_text(json.dumps({"cell_id": "0x00033912", "stash": {
+        "keeper": {"name": "Harrow", "cell": "0x0001E8CD", "items": {}}}}), encoding="utf-8")
+    assert career.about(tmp_path, "a_t1") == {
+        "cell": "00033912", "keeper": {"name": "Harrow", "cell": "0001E8CD"}}
+
+
 def test_a_part_that_keeps_killing_her_waits_until_she_has_prepared_further():
     s = life()
     for n in range(career.SAME_PLACE - 1):
@@ -147,6 +197,25 @@ def test_the_loss_names_living_enemies_close_by():
         {"ref": "0x3", "base": "0x2", "pos": [100, 0, 0], "dist": 100, "hostile": 1, "dead": 1, "hp": 0}]}
     row = career.describe(state, ended("dead"), last, lambda ref, base: "Scamp")
     assert row["cell"] == "00000009" and row["foes"] == {"Scamp": 1} and row["since"] == "a_t1"
+
+
+def test_only_the_session_after_a_loss_begins_with_it():
+    s = life(career.LIFE, sessions=[{"session": "a_002"}])
+    career.settle(s, ended("dead"), lost(s))
+    assert career.briefing(s)["again"] is True
+    s["sessions"].append({"session": "a_003"})  # stopped by hand
+    assert career.briefing(s)["again"] is False and career.briefing(s)["losses"] == s["losses"]
+
+
+def test_who_killed_her_is_read_before_the_game_clears_it(tmp_path):
+    """shara_after_038: five of the Mythic Dawn at 24 health, none hostile at 0."""
+    foe = {"ref": "0x1", "base": "0x2", "pos": [100, 0, 0], "dead": 0, "hp": 5}
+    rows = [{"cell_id": "0x9", "hp": hp, "pos": [0, 0, 0], "nearby": [{**foe, "hostile": int(hp > 0)}]}
+            for hp in (24.0, 0.0)]
+    (tmp_path / "turns.jsonl").write_text("".join(json.dumps({"after": r}) + "\n" for r in rows),
+                                          encoding="utf-8")
+    row = career.describe(life(), ended("dead"), career.last_state(tmp_path), lambda ref, base: "Harrow")
+    assert row["foes"] == {"Harrow": 1}
 
 
 def test_the_code_played_is_a_copy(tmp_path):

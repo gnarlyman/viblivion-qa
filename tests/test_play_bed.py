@@ -283,13 +283,22 @@ def test_wait_hour_rejects_pending_pursuit_even_in_empty_room():
     [
         ({}, "wait_blocked"), ({"mode": 2, "top_menu": 1001}, "wait_blocked"),
         (_sleep_menu(), "wait_unconfirmed"), (_sleep_menu(label="Wait", hours=2), "wait_unconfirmed"),
-        (dict(_sleep_menu(label="Wait"), hp=99), "interrupted"),
     ],
 )
 def test_wait_hour_never_confirms_a_bed_another_duration_or_a_refusal(prompt, outcome):
     s = _refill_session(prompt)
     assert care.wait_hour(s)["outcome"] == outcome
     assert [kind for _, kind in s.turns] == ["heal_wait_menu"]
+
+
+def test_a_blow_ends_the_wait_and_closes_its_menu_but_a_smoldering_burn_does_not():
+    # onward_try_027 and 029: 0.03 health less, and the Wait menu stayed open for her to deal with.
+    s = _refill_session(dict(_sleep_menu(label="Wait"), hp=88), dict(mode=1, top_menu=0))
+    assert care.wait_hour(s)["outcome"] == "interrupted"
+    assert [kind for _, kind in s.turns] == ["heal_wait_menu", "click"] and s.cur["mode"] == 1
+    s = _refill_session(dict(_sleep_menu(label="Wait"), hp=99.97), dict(mode=1, top_menu=0, mp=80, hp=100))
+    assert care.wait_hour(s)["outcome"] == "restored"
+    assert [kind for _, kind in s.turns] == ["heal_wait_menu", "click"]
 
 
 @pytest.mark.parametrize(

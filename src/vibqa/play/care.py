@@ -6,11 +6,11 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, skills, v3
+from vibqa.play import combat_magic, danger, engagement, foes, skills, v3
 from vibqa.play import protocol as P
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
-MAX_CASTS = 8
+MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
 MAX_WAIT_S = 6
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
 
@@ -361,12 +361,11 @@ LAST_STAND_HP_FRAC = 0.15
 
 
 def health_potion_allowed(session: Any) -> bool:
-    """Require a measured emergency for automatic recovery on the Kvatch campaign."""
-    from vibqa.play import duel, preparation
+    """Require a measured emergency for automatic recovery in a character's own career. onward_try_031 drank a
+    potion at 181 of 200 health, with the fight over, because Kvatch was another part (AI-419)."""
+    from vibqa.play import preparation
 
-    goal = getattr(session, "goal", None) or {}
-    preparing = preparation.active(goal)
-    if not preparing and not (goal.get("id") == "kvatch_sigil" and duel.DRINK_HEALTH):
+    if not preparation.career(session):
         return True
     # AI-364, nat_01_k t1451. A blocked wait after a kill says nothing about
     # survival odds. Only duel.py has a live forecast. Care needs near-death HP.
@@ -374,7 +373,12 @@ def health_potion_allowed(session: Any) -> bool:
     maximum = (session.cur.get("possessions") or {}).get("max_hp")
     if not (_number(hp) and _number(maximum) and hp > 0 and maximum > 0):
         return False
-    return preparation.potions_allowed(session) if preparing else hp < maximum * duel.DRINK_NEAR_DEATH
+    return preparation.potions_allowed(session)
+
+
+SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
+MOST_DRINKS = 6  # healing potions in one go, with a foe near
+LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 
 
 class _Recovery:
@@ -385,6 +389,7 @@ class _Recovery:
         self.hp = session.cur.get("hp")
         self.frames = self.steps = 0
         self.regen_steps = 0
+        self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
         self.hint: str | None = None
         self.reserve: dict[str, Any] | None = None
@@ -399,6 +404,20 @@ class _Recovery:
         obs = self.s.step(turn, self.purpose + "_" + key)
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
+
+    def unhurt(self, start: dict[str, Any]) -> bool:
+        """No blow since. A burn that still smolders takes 0.03 health in the two frames before the menu. The
+        wait was given up for it, and the menu left open: two decisions more (onward_try_027, 029)."""
+        hp = self.s.cur.get("hp")
+        if self.s.cur.get("cell_id") != start["cell_id"] or not _number(hp) or hp < self.hp - SEEPS:
+            return False
+        self.hp = min(self.hp, hp)
+        return True
+
+    def cancel(self, prompt: dict[str, Any]) -> str:
+        if row := next((r for r in prompt["options"] if r["label"] == "Cancel"), None):
+            self.click(row)
+        return "interrupted"
 
     def wait_hour(self, maximum: float) -> str:
         """Advance the clock only when explicitly requested and Wait offers one hour."""
@@ -421,8 +440,8 @@ class _Recovery:
         buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
         if len(buttons) == 1 and "1 hour" not in prompt["text"]:
             # The slider remembers a previous wait. Never accept that duration.
-            if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
-                return "interrupted"
+            if not self.unhurt(start):
+                return self.cancel(prompt)
             reset = skills.set_hours(self.s, 1)
             self.frames += reset["frames"]
             self.steps += reset["steps"]
@@ -432,8 +451,8 @@ class _Recovery:
             buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
         if len(buttons) != 1 or "1 hour" not in prompt["text"]:
             return "wait_unconfirmed"
-        if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
-            return "interrupted"
+        if not self.unhurt(start):
+            return self.cancel(prompt)
         self.click(buttons[0])
         if self.s.cur.get("mode") == 2:
             countdown = menu()
@@ -708,7 +727,25 @@ class _Recovery:
     def potion_under_fire(self) -> str:
         """AI-323: drink with a foe near. The inventory pauses the game, so a potion is safe where
         a cast is not. Haiku 269e (t58-t66) had heal refused as unsafe five times with a Weak Potion
-        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP."""
+        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP.
+
+        As many as it takes to be out of mortal danger. onward_try_037 needed seven decisions in her pack to
+        drink three, at 42 of 219 with two guards at her back (AI-448)."""
+        from vibqa.play import preparation
+
+        while len(self.uses) < MOST_DRINKS and (not self.uses or preparation.nearly_dead(self.s)):
+            before = self.s.cur
+            drunk, steps, frames = combat_magic.drink_health(self.s, quick=True)
+            self.steps, self.frames = self.steps + steps, self.frames + frames
+            if not drunk:
+                break
+            after = self.s.cur
+            self.uses.append({"name": drunk["name"], "hp": [before["hp"], after.get("hp")],
+                              "mp": [before.get("mp"), after.get("mp")]})
+            if drunk["seconds"] or self.s.cur.get("mode") != 1:  # it goes on healing by itself
+                break
+        if self.uses:
+            return "partial"
         saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
         drunk = len(self.uses)
         try:
@@ -725,6 +762,7 @@ class _Recovery:
         self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
         cost = spell["stats"]["magicka_cost"]
         selected = (self.s.cur.get("possessions") or {}).get("selected_spell")
+        lost = 0
         for attempt in range(MAX_CASTS):
             # The heal can land before the previous cast's animation and cooldown end.
             if attempt:
@@ -740,6 +778,10 @@ class _Recovery:
             self.step("cast")
             sent_at = self.steps
             if reason := self.measure(spell, before):
+                if reason == "no_gain" and lost < LOST_KEYS and self.not_cast(before):
+                    lost += 1
+                    self.uses.pop()
+                    continue
                 # AI-363 c61. A pursuer can arrive on the cast input itself, before the
                 # first settle step. Hand back control without waiting for the effect.
                 if reason == "unsafe" and self.steps == sent_at and self.s.cur["hp"] == before["hp"]:
@@ -750,6 +792,12 @@ class _Recovery:
                 # waiting through a recovery tick while pursuers close again.
                 return "partial"
         return "cast_limit"
+
+    def not_cast(self, before: dict[str, Any]) -> bool:
+        """The key did nothing: no magicka went. In 30 of 121 heals after a kill the first one was lost, and
+        she went on wounded. shara_after_043 entered a ruin at 100 of 255 health, magicka full (AI-421)."""
+        was, now = before.get("mp"), self.s.cur.get("mp")
+        return _number(was) and _number(now) and now >= was
 
     def surface_cast(self) -> str:
         """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
@@ -833,7 +881,8 @@ class _Recovery:
         )
         self.step(
             "settle",
-            P.SHIM_FPS // 10 if critical or last_type not in ("attack", "retreat") else P.SHIM_FPS,
+            P.SHIM_FPS // 10 if critical or not self.fought and last_type not in ("attack", "retreat")
+            else P.SHIM_FPS,
         )
         if reason := self.stop():
             return reason
@@ -895,11 +944,14 @@ def recover_magicka(session: Any) -> dict[str, Any]:
 
 def wait_hour(session: Any) -> dict[str, Any]:
     """Use the game's Wait menu to recover magicka. Never activate a bed or retry a refusal."""
+    if why := foes.hint(session):  # in combat: the game never allowed it
+        return {"outcome": "wait_blocked", "steps": 0, "frames": 0, "hint": why}
     out = _refill(session, advance_hour=True)
     if out["outcome"] == "wait_blocked" and (steps := _close_message(session)):
         # The game's "You cannot wait with enemies nearby" box used to stay open for the next turn.
         out["steps"] += steps
-        out["hint"] = "The game refused to wait: an enemy is near. Deal with it or move away first."
+        out["hint"] = foes.hint(session, waiting=True) or (
+            "The game refused to wait: an enemy is near, out of your sight. Move on, and wait elsewhere.")
     if out["outcome"] == "restored" and not out["steps"]:
         # Full magicka passes no time. "restored" here led Haiku to believe an hour had passed while
         # it waited for an NPC's schedule (AI-251 v16e).
@@ -1207,8 +1259,9 @@ def _standoff(session: Any) -> bool:
     )
 
 
-def heal(session: Any) -> dict[str, Any]:
+def heal(session: Any, *, fought: bool = False) -> dict[str, Any]:
     recovery = _Recovery(session)
+    recovery.fought = fought
     new_game = getattr(session, "new_game", False)
     urgent = new_game and emergency(session.cur, recovery.goal)
     desperate = not urgent and new_game and last_stand(session.cur, recovery.goal)
@@ -1350,7 +1403,7 @@ def _after_kill(session: Any, result: dict[str, Any]) -> None:
             if waited["outcome"] == "restored" or session.cur.get("mode") != 1:
                 return
     if session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5 and not risk(session.cur):
-        recovery = heal(session)
+        recovery = heal(session, fought=True)
         result["care"] = recovery
         for key in ("steps", "frames"):
             result[key] += recovery[key]
@@ -1507,7 +1560,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
         and not risk(session.cur)
         and session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5
     ):
-        recovery = heal(session)
+        recovery = heal(session, fought=True)
         result["care"] = recovery
         for key in ("steps", "frames"):
             result[key] += recovery[key]

@@ -30,7 +30,9 @@ COUNTRY = 700.0  # units without any network: open country
 
 
 def plants(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
-    """Unpicked plants whose ingredient is useful and not in the pack in plenty."""
+    """Unpicked plants whose ingredient is useful and not in the pack in plenty, while she has room for it."""
+    if belongings.full(obs):
+        return []
     magic = getattr(session, "magic", None)
     harvests, names = getattr(magic, "harvests", None) or {}, getattr(magic, "ingredients", None) or {}
     rows = [r for r in P.nearby_raw(obs)

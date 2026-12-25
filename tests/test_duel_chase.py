@@ -83,6 +83,68 @@ def test_visible_active_downhill_and_unknown_cases_continue(foe):
     assert duel.duel(s, REF)["outcome"] == "killed"
 
 
+@pytest.mark.parametrize("at, left", [
+    ((0, 150, 0), 2),  # past the first point, on the line to the second
+    ((0, -40, 0), 3),  # not there yet
+    ((300, 150, 0), 3),  # beside the line: round the corner the first point may be the only way
+    ((0, 150, 200), 3),  # the floor above
+    ((0, 420, 0), 1)])  # past both
+def test_a_chase_does_not_turn_back_for_a_point_already_passed(at, left):
+    """life_01_023 turned round every second on a walkway, with the wizard straight ahead (AI-402)."""
+    route = [[0, 0, 0], [0, 400, 0], [0, 800, 0]]
+    assert duel._ahead(route, list(at)) == route[3 - left:]
+
+
+def test_a_hide_keeps_away_from_outlaws_who_have_not_noticed():
+    """Shara hid from Harrow by running up to two guards at peace, and they joined him (shara_after_036)."""
+    guard = dict(ref="0x0001F159", base="0x00097CAF", ft=35, pos=[0.0, 900.0, 0.0], hostile=0, dead=0)
+    monk = {**guard, "ref": "0x000000A1", "base": "0x000000B1"}
+    away = {**guard, "ref": "0x000000A2", "pos": [0.0, 2600.0, 0.0]}
+    s = SimpleNamespace(outlaws={"00097CAF": frozenset({1})})
+    seen = duel._bystanders(s, {"nearby": [guard, monk, away]}, [0.0, 0.0, 0.0], "0003391B", {})
+    assert seen == [[0.0, 900.0, 0.0]]
+    assert duel._bystanders(s, {"nearby": [guard]}, [0.0, 0.0, 0.0], "0001F159", {}) == []
+
+
+@pytest.mark.parametrize("foes, blamed", [(None, 238), (3.4, 70)])
+def test_each_of_several_takes_its_share_of_a_loss(monkeypatch, foes, blamed):
+    """Harrow and three guards killed her, and then he was "too strong" when he stood alone."""
+    monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda *a: None)
+    man = dict(ref="0x0003391B", base="0x00033905", ft=35, pos=[50.0, 0.0, 0.0], hostile=1, dead=0,
+               hp=62.0, hp_base=62.0)
+    s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 238.0, "nearby": [man]},
+                        name_of=lambda ref, base: "Harrow", progress=None)
+
+    def fight():
+        s.cur = {**s.cur, "hp": 0.0, "nearby": [{**man, "hp": 20.0}]}
+        return {"outcome": "hp_low", "swings": 12, **({"foes": foes} if foes else {})}
+
+    PlaySession._watch_fight(s, "0003391B", fight)
+    assert s.too_strong["00033905"]["you_lost"] == blamed
+    s.cur = {**s.cur, "hp": 238.0, "nearby": [{**man, "hostile": 0}]}
+    assert bool(PlaySession._known_too_strong(s, "0003391B")) is (foes is None)
+
+
+@pytest.mark.parametrize("guards, worn, hp, refused", [
+    (4, 0, 238.0, "4 of their friends"),  # shara_after_038: he and four guards, and she died
+    (1, 0, 238.0, None), (4, 5, 238.0, None),  # the loss was one in a robe
+    (0, 0, 100.0, None)])
+def test_a_first_blow_counts_everyone_it_brings(guards, worn, hp, refused):
+    row = dict(ft=35, hostile=0, dead=0, hp=62.0, hp_base=62.0)
+    near = [dict(row, ref="0x0003391B", base="0x00033905", pos=[50.0, 0.0, 0.0]),
+            dict(row, ref="0x000000C1", base="0x000000C2", pos=[60.0, 0.0, 0.0]),  # of another band
+            *(dict(row, ref=f"0x0001F15{n}", base="0x0001F14B", pos=[700.0 * n, 0.0, 0.0])
+              for n in range(1, guards + 1))]
+    items = [dict(id=f"0000000{n}", ft=20, count=1, equipped=True) for n in range(worn)]
+    s = SimpleNamespace(
+        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": hp, "nearby": near, "possessions": {"items": items}},
+        outlaws={"00033905": frozenset({1, 2}), "0001F14B": frozenset({1}), "000000C2": frozenset({3})},
+        name_of=lambda ref, base: "Harrow",
+        too_strong={"00033905": {"name": "Harrow", "you_lost": 63, "it_lost_pct": 100, "armor": 0}})
+    said = PlaySession._known_too_strong(s, "0003391B")
+    assert (refused in said["hint"]) if refused else said is None
+
+
 def test_missing_graph_or_unmapped_ground_is_inconclusive():
     assert not duel._separate_level(None, START, UPPER)
     assert not duel._separate_level(_grid(), [-1000.0, 0.0, 0.0], UPPER)

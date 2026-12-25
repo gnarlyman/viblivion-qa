@@ -437,7 +437,8 @@ def ongoing_work(session: Any) -> dict:
     catalog = getattr(session, "quest_catalog", None)
     if not saved or not catalog or not (needs := _work_needs(session)):
         return {}
-    titles = {catalog[f].title.casefold() for f, _, _ in saved.entries if f in catalog}
+    titles = {catalog[f].title.casefold() for f, _, _ in saved.entries
+              if f in catalog and f not in saved.done}
     titles.difference_update(name.casefold() for name in session.completed_quests)
     leads = []
     for card in _job_reference()[0]:

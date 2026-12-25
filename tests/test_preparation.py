@@ -57,7 +57,26 @@ def test_the_card_names_the_biggest_gaps_and_how_to_close_them(monkeypatch):
     assert not card["ready_for_kvatch"] and card["score"] == 40
     assert card["missing"][0] == {"need": "potions", "now": "4/20 brewed, restoring 60/600",
                                   "how": preparation.HOW["potions"]}
-    assert len(card["missing"]) == 3 and len(card["also_missing"]) == 1
+    assert len(card["missing"]) == 3 and "also_missing" not in card
+
+
+def test_weight_is_missing_only_when_something_can_go(monkeypatch):
+    """onward_try_021 read "put spares in a container" with nothing spare, and turned back twice (AI-404)."""
+    from vibqa.play import market
+
+    rep = _report(weight=_need(16, 100, False), hammers=_need(2, 10, False))
+    s = _session(monkeypatch, rep)
+
+    def missing():
+        return [row["need"] for row in preparation.view(s, _obs())["missing"]]
+
+    assert missing() == ["hammers"]
+    fur = (market.WORTH_STORING, "Fur Shield", "000000A9", 1)
+    monkeypatch.setattr(market, "to_store", lambda session: [fur])
+    assert set(missing()) == {"hammers", "weight"}
+    monkeypatch.setattr(market, "to_store", lambda session: [])
+    monkeypatch.setattr(preparation.readiness, "report", lambda *a: _report(weight=_need(16, 100, False)))
+    assert missing() == ["weight"]  # the last thing: now the tools go to the storage
 
 
 def test_bodies_and_plants_are_offered_once_and_never_beside_a_live_foe(monkeypatch):
@@ -96,6 +115,24 @@ def test_only_a_full_batch_is_offered_for_brewing(monkeypatch):
     # Six leaves and five hams make eleven potions with one pile, in one brewing.
     assert _ids(preparation.view(s, _obs(possessions=pack))) == ["brew"]
     assert any("Brew 12 potions" in r["summary"] for r in card(12)["do_now"])
+
+
+def test_nothing_is_offered_that_the_game_refuses_with_an_enemy_after_her(monkeypatch):
+    # AI-409: the boar had no way to her, so the harness no longer called it hostile. The game did.
+    from vibqa.play import foes
+
+    fx = [dict(code="REHE", effect="Restore Health", hostile=False, detrimental=False)]
+    magic = SimpleNamespace(harvests={}, mortars={"000105E3"}, describe=lambda f: {},
+                            ingredients={"000000A1": ("Aloe", fx, []), "000000A2": ("Mantle", fx, [])})
+    rep = _report(potions=_need(None, {}, False), condition=_need(60, 85, False), hammers=_need(4, 10, False))
+    s = _session(monkeypatch, rep, {"skills": {"Alchemy": 25}}, magic=magic)
+    pack = dict(items_complete=True, items=[
+        dict(id="000105E3", ft=19, count=1), dict(id="000000A1", ft=25, count=30),
+        dict(id="000000A2", ft=25, count=12)])
+    assert {"brew", "repair"} <= set(_ids(preparation.view(s, _obs(possessions=pack))))
+    boar = {**_actor("000000D9", dead=0, d=620.0), "hostile_game": 1, "away": "no_way"}
+    assert foes.blockers(s, _obs(boar)) and not {"brew", "repair"} & set(
+        _ids(preparation.view(s, _obs(boar, possessions=pack))))
 
 
 def test_healing_is_practiced_indoors_while_the_level_has_room_for_it(monkeypatch):
@@ -159,7 +196,7 @@ def test_sleep_card_separates_earned_bonuses_from_the_open_level(monkeypatch, qu
     building = earned["open"]
     assert building["major_gains_left"] == 1
     assert building["gains_needed"] == {"Endurance": 1, "Strength": 4}
-    assert building["weapon"] == "Blunt" and "Do not fight with the sword" in building["note"]
+    assert building["weapon"] == "Blunt" and "no fight with the sword" in building["note"]
     assert "no hammers" in building["train"]["Endurance"]
     assert "practice" in building["capped"] and "capped" not in earned
 
@@ -172,7 +209,7 @@ def test_the_card_plans_the_level_and_warns_before_it_is_fixed(monkeypatch):
     assert card["gains_needed"] == {"Endurance": 6, "Strength": 7, "Willpower": 8}
     assert card["major_gains_left"] == 5 and "from minor skills" in card["note"]
     last = this_level(_level(used=9, Endurance=9, Strength=10, Willpower=10))
-    assert last["weapon"] == "Blunt" and "Do not fight with the sword" in last["note"]
+    assert last["weapon"] == "Blunt" and "no fight with the sword" in last["note"]
 
 
 @pytest.mark.parametrize("counts", [dict(Endurance=10, Strength=8, Willpower=8), dict(Endurance=2)])
@@ -307,6 +344,23 @@ def test_the_card_remembers_guilds_and_missing_hammers(monkeypatch):
 def test_a_potion_is_for_the_nearly_dead_in_this_campaign(goal, hp, allowed):
     s = SimpleNamespace(goal=goal, cur={"hp": hp, "possessions": {"max_hp": 130.0}})
     assert preparation.potions_allowed(s) is allowed
+    s.new_game = True  # AI-415: her own career, in the quest parts too
+    assert preparation.potions_allowed(s) is (hp == 30.0)
+
+
+def test_a_career_is_the_same_career_in_every_part(monkeypatch):
+    """AI-419: what she does where the game refuses to wait, and at a trap, is no matter of the part."""
+    from vibqa.play import care, chores, hazards, session, stash
+
+    monkeypatch.setattr(care, "wait_hour", lambda s: {"outcome": "wait_blocked", "steps": 1, "frames": 5})
+    monkeypatch.setattr(chores, "mend", lambda s: {"outcome": "restored", "steps": 3, "frames": 90})
+    quest, ready = dict(id="weynon_priory"), dict(success=dict(ready=True))
+    for goal, new_game, own in ((quest, True, True), (quest, False, False), (ready, False, True)):
+        s = SimpleNamespace(goal=goal, new_game=new_game, turns=[],
+                            cur={"mode": 1, "hp": 90.0, "possessions": {"max_hp": 100.0}})
+        assert preparation.career(s) is own is stash.keeps(s)
+        assert bool(hazards.advice(s, {"name": "Flame"})) is own
+        assert (session.PlaySession._wait_or_mend(s)["outcome"] == "restored") is own
 
 
 def test_near_the_end_of_a_level_optional_work_that_could_end_it_is_refused(monkeypatch):
