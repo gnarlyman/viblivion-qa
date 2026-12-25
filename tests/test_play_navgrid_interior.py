@@ -644,6 +644,17 @@ def test_a_known_link_joins_a_platform_to_the_floor_below():
     assert len(moved.for_cell(0x22288).pts) == 1
 
 
+def test_the_gate_of_fort_grief_joins_the_road_to_the_courtyard():
+    # onward_try_052 turned the handle, and no path led through the open gate (AI-510).
+    road, yard = (100579.0, -22809.0, 240.0), (101194.0, -22471.0, 360.0)
+    nodes = [(100419.0, -22716.0, 236.0), road, yard, (101460.0, -22382.0, 382.0)]
+    world = navgrid.NavGrid(pts=list(nodes), adj=[[1], [0], [3], [2]])
+    path = navgrid._add_known_links(world).route(list(nodes[0]), list(nodes[3]), off_factor=8.0)
+    assert [100702.0, -22526.0, 258.0] in [list(p) for p in path]
+    elsewhere = navgrid.NavGrid(pts=[road], adj=[[]])  # without the courtyard: nothing to join
+    assert len(navgrid._add_known_links(elsewhere).pts) == 1
+
+
 @pytest.mark.parametrize(
     "case", ["load_door", "ordinary_gate", "actor", "no_landing", "swimming", "empty_route"])
 def test_a_short_walk_that_meets_a_wall_asks_the_paths_once(case):

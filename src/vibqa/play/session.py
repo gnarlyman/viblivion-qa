@@ -29,7 +29,13 @@ from typing import Any
 from vibqa import probe_saves
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
+from vibqa.crash_dumps import (
+    crash_place,
+    find_crash_dump,
+    is_crash_exit_code,
+    keep_dump,
+    report_crashes,
+)
 from vibqa.play import (
     advancement,
     afoot,
@@ -48,6 +54,7 @@ from vibqa.play import (
     circles,
     combat_magic,
     commerce,
+    companions,
     contents,
     curiosity,
     danger,
@@ -62,6 +69,7 @@ from vibqa.play import (
     ground,
     hazards,
     hotkeys,
+    hurting,
     immunity,
     journal,
     keeper,
@@ -86,6 +94,7 @@ from vibqa.play import (
     reach,
     readiness,
     seats,
+    shed,
     shelves,
     skills,
     sought,
@@ -94,6 +103,7 @@ from vibqa.play import (
     store,
     supply_lists,
     talk,
+    told,
     tracker,
     trip,
     vision,
@@ -1079,6 +1089,8 @@ class PlaySession:
                 staffs.annotate(self, visible)
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
+                if with_her := companions.view(self, obs):
+                    visible["goes_with_you"] = with_her
                 if shield := combat_magic.protection(self, obs):
                     plan = visible.get("last_checkpoint") or {}
                     shield.update(combat_magic.protection_context(self, shield, plan))
@@ -1494,6 +1506,7 @@ class PlaySession:
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
                         self.quest_things = quest_things.load(esm)
+                        self.door_asks = told.load(esm)
                         self.staffs = staffs.load(esm)
                         self.partners = partner.load(esm)
                         self.books = books.load(esm)
@@ -1764,6 +1777,7 @@ class PlaySession:
             }
         )
         out = (self.dir / "vib_stdout.log").open("ab")
+        report_crashes()
         try:
             self.proc = self._popen(
                 [str(self.sandbox / self.exe.name)],
@@ -1801,32 +1815,21 @@ class PlaySession:
             info["clean_exit"] = False
             if dump := self._keep_crash_dump(self.proc):
                 info["crash_dump"] = dump
+                if place := crash_place(Path(dump)):
+                    info["crash_at"] = place["at"]
         self.proc = None
         return info
 
     def _keep_crash_dump(self, proc: Any) -> str | None:
-        """Move this process's WER dump into the session folder (G-154). WER keeps only DumpCount
-        dumps in its folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
+        """Keep this process's WER dump for the session (G-154). WER keeps only DumpCount dumps in its
+        folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
         args = proc.args if isinstance(proc.args, (list, tuple)) else [proc.args]
         exe = Path(str(args[0])).name if args else "Oblivion64.exe"
         try:
             found = find_crash_dump(exe, proc.pid)
             if found is None:
                 return None
-            target = self.dir / "crash" / found.name
-            target.parent.mkdir(exist_ok=True)
-            try:
-                found.replace(target)  # same volume: a rename, no copy of the ~1 GB dump
-            except OSError:
-                return str(found)  # still record where it is
-            # H-508: a fault during exit teardown can fault again; WER then writes a second
-            # `<exe>(1).<pid>.dmp`. Keep it with the first instead of leaving it in the folder.
-            for extra in found.parent.glob(f"{exe}(*).{int(proc.pid)}.dmp"):
-                try:
-                    extra.replace(target.parent / extra.name)
-                except OSError:
-                    pass
-            return str(target)
+            return str(keep_dump(found, exe, proc.pid, self.dir / "crash", self.dir.name))
         except OSError:
             return None
 
@@ -1981,6 +1984,7 @@ class PlaySession:
             if after.get("mode") == 1:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
+            hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
@@ -2110,6 +2114,7 @@ class PlaySession:
 
         first = self.turn_index
         frames_run = 0
+        losing = bool(hurting.burning(self))  # it hurt before this step: she wants out (AI-501)
         hold_remaining = tf.frames - 1  # each pulse releases the key on its last frame
         while hold_remaining:
             self._honour_control()
@@ -2124,10 +2129,10 @@ class PlaySession:
             reason = part["result"]["stop_reason"] or "invalid_sample"
             if reason != "completed":
                 break
-            if hazard := danger.travel_hazard(previous, self.cur):
+            if (hazard := danger.travel_hazard(previous, self.cur)) and not (losing and hazard == "hp_drop"):
                 reason = hazard
                 break
-            if danger.travel_hazard(before, self.cur) == "hp_drop":
+            if not losing and danger.travel_hazard(before, self.cur) == "hp_drop":
                 reason = "hp_drop"
                 break
             if self.cur.get("mode") != 1:
@@ -2536,7 +2541,8 @@ class PlaySession:
         PlaySession._note_broken_gear(self, worn0, result, self.__dict__.pop("_fight_ended", None))
         # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
         # evidence that this creature beat us or that its entire kind is too strong.
-        if result.get("disconnected_above"):
+        PlaySession._also_beaten(self, result)
+        if result.get("disconnected_above") or result.get("outcome") == "unreachable":
             return result
         hp1 = (self.cur or {}).get("hp")
         actor, it1 = PlaySession._actor_health(self.cur, ref)
@@ -2576,16 +2582,20 @@ class PlaySession:
         if needed < hp1 * 0.8:
             return result
         name = self.name_of(ref, actor.get("base")) or "this creature"
-        too_strong = self.__dict__.setdefault("too_strong", {})
-        cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
-        prior = too_strong.get(actor.get("base") or ref) or {}
-        too_strong[actor.get("base") or ref] = {
-            "name": name, "you_lost": round(row["you_lost"] / many),
-            "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
-            "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
-            **({"regenerates": True} if prior.get("regenerates") else {}),
-        }
-        PlaySession._save_fight_memory(self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
+        # AI-505: she had killed Flame Atronachs when one more was put down as too strong. One bad exchange
+        # does not undo a kill of the same kind, a death does. The advice for this fight stands all the same.
+        if hp1 <= 0 or (actor.get("base") or ref) not in (self.__dict__.get("beaten") or {}):
+            too_strong = self.__dict__.setdefault("too_strong", {})
+            cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
+            prior = too_strong.get(actor.get("base") or ref) or {}
+            too_strong[actor.get("base") or ref] = {
+                "name": name, "you_lost": round(row["you_lost"] / many),
+                "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
+                "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
+                **({"regenerates": True} if prior.get("regenerates") else {}),
+            }
+            PlaySession._save_fight_memory(
+                self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
         progress = getattr(self, "progress", None)
         trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
         losing = (f"You are losing this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
@@ -2610,6 +2620,21 @@ class PlaySession:
             "hint": losing + advice,
         }
         return result
+
+    def _also_beaten(self, result: dict) -> None:
+        """Those killed in a fight with somebody else are beaten too (AI-505): the Flame Atronach that Shara
+        was told to fear died so one fight later, and the warning stayed."""
+        for ref in result.get("also_killed") or ():
+            actor = skills._find(self.cur or {}, ref) or {}
+            base, health = actor.get("base"), actor.get("hp_base")
+            if not base or not isinstance(health, (int, float)):
+                continue
+            lost = round((self.__dict__.get("_fight_ledger", {}).get(ref) or {}).get("you_lost", 0.0))
+            beaten = self.__dict__.setdefault("beaten", {})
+            beaten.setdefault(base, {"name": self.name_of(ref, base) or "creature", "hp_base": health,
+                                     "you_lost": lost})
+            if self.__dict__.get("too_strong", {}).pop(base, None) is not None:
+                PlaySession._save_fight_memory(self, base, None)
 
     REGEN_SWINGS, REGEN_NET = 3, 0.05
 
@@ -2958,12 +2983,18 @@ class PlaySession:
         return sum(1 for i in ((obs or {}).get("possessions") or {}).get("items") or ()
                    if i.get("equipped") is True and P.FORM_TYPES.get(i.get("ft")) == "ARMO")
 
+    BEATING = 0.25  # a lost exchange says something from this share of her full health on
+
     def _still_too_strong(self) -> dict[str, dict]:
         """The lost fights that still say something. Shara fought the Mythic Dawn in a robe, bare-handed: that
-        is no reason to fear one of them with her steel on (AI-401)."""
+        is no reason to fear one of them with her steel on (AI-401). Nor is a scratch: 52 of 219 health lost
+        to a Flame Atronach sent her back out of the Bruma Gate when she had 277 (AI-505)."""
         on = PlaySession._armor_on(getattr(self, "cur", None))
+        full = ((getattr(self, "cur", None) or {}).get("possessions") or {}).get("max_hp")
+        scratch = PlaySession.BEATING * full if isinstance(full, (int, float)) else 0.0
         return {base: seen for base, seen in (getattr(self, "too_strong", None) or {}).items()
-                if "armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK}
+                if ("armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK)
+                and (seen.get("regenerates") or seen.get("you_lost", scratch) >= scratch)}
 
     def _too_many(self, actor: dict[str, Any], strong: dict[str, dict]) -> dict | None:
         """Refuse a first blow that brings more of them than she can stand, by what one of them cost before.
@@ -4381,7 +4412,8 @@ class PlaySession:
             self._shown_menu = mobs.get("menu") or {}
             if self._shown_menu.get("kind") != "alchemy":
                 self._brew_batch = None  # a batch lasts while the alchemy menu stays open
-            if action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur):
+            if (action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur)
+                    and not self.cur.get("controls_off")):
                 skills.get_up(self)
             skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)
             if skill is not None:
@@ -4681,7 +4713,7 @@ class PlaySession:
         if typ == "activate" and (
             refusal := PlaySession._blind_activation(self, action)
             or PlaySession._bed_blocked_by_foes(self, action)
-            or self._unusable_bed(action) or self._inert_activation(action)
+            or self._unusable_bed(action) or self._inert_activation(action) or told.refusal(self)
             or self._locked_home(action)
         ):
             return lambda: refusal
@@ -5115,6 +5147,8 @@ class PlaySession:
                         self._fight_ended = self.cur
                         if back := chores.redress(self, before, during):
                             out = {**out, "back_on": back}
+                    if out.get("outcome") == "killed" and (fetched := shed.take_back(self)):
+                        out = {**out, "picked_up_again": fetched}
                     return {**out, **({"fought_with": drawn} if drawn else {}),
                             **({"outfit": dressed} if dressed else {})}
 

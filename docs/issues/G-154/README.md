@@ -155,3 +155,10 @@ The triage matched all 46 dumps in `E:\ViblivionQA\dumps` and 17 more in session
 - Vanilla has the same order: `Free` is PC1.2.1 `0x007B8530`, and the `WinMain` tail is the same. Its x86 pool memory sits in Bethesda's `MemoryHeap`, which stays mapped until the end, so the stale release is probably silent there. Not tested on Retail.
 
 The geometry leak that leaves the shader referenced at quit is tracked as [G-163](../G-163/README.md).
+
+## Six more on build 359 (2026-12-24)
+
+AI play sessions `life_01_011`, `life_01_015`, `onward_try_019`, `onward_try_038`, `onward_try_047` and `shara_after_060`
+crashed on quit at `Oblivion64+0x6b1bc`, `NiPointer<NiD3DPass>::~NiPointer+0xc`, called from an array destructor at exit.
+Each faulted twice. That is 6 of the 161 finished sessions of the three careers. Dumps:
+`F:\ViblivionQA\dumps\kept\<session>\`. Read in full: `onward_try_047` and `shara_after_060`; the others by their offset.

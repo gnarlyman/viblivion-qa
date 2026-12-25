@@ -142,3 +142,13 @@ def test_not_everyone_who_is_out_of_sight_has_left_by_a_door() -> None:
                           ({"cflags": 0, "pos": [-3000.0, 0.0, 0.0]}, {"pos": [-3000.0, 0.0, 0.0]})):
         whereabouts.observe(s, {**before, **change}, {**before, "nearby": [door], **after})
         assert whereabouts.left(s, "00000035") is None, (change, after)
+
+
+def test_a_creature_that_the_quest_switches_on_is_found_too(monkeypatch) -> None:
+    """The Gatekeeper stands there once for each range of levels, and life_01_050 was led to a skeleton."""
+    records = [SimpleNamespace(form_id=r, form_type=kind) for r, kind in ((LATE, 50), (HERO, 51), (GONE, 49))]
+    save = SimpleNamespace(change_records=records)
+    monkeypatch.setattr(whereabouts.ess_diff, "parse_ess", lambda path: save)
+    whereabouts._people.cache_clear()
+    assert set(whereabouts._people("a.ess", 1, 1)[1]) == {LATE, HERO}
+    whereabouts._people.cache_clear()

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from vibqa.play import drivers
 from vibqa.play.drivers import ClaudeCliDriver, DecisionRequest, ExternalDriver, MockDriver, user_prompt
 
 _PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSfkAAAAASUVORK5CYII="
@@ -140,3 +141,12 @@ def test_other_drivers_do_not_read_or_share_the_screenshot(tmp_path: Path) -> No
     assert ExternalDriver(tmp_path).decide(request).error == "cancelled"
     pending = (tmp_path / "pending_0001_001.json").read_text(encoding="utf-8")
     assert "screenshot" not in json.loads(pending) and str(shot) not in pending
+
+
+def test_the_claude_child_caches_for_minutes_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An hour's cache costs twice the input to write, and no later turn reads what a turn wrote.
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent")
+    monkeypatch.setenv("PATH_FOR_TEST", "kept")
+    env = drivers._child_env()
+    assert env["FORCE_PROMPT_CACHING_5M"] == "1" and env["PATH_FOR_TEST"] == "kept"
+    assert "CLAUDE_CODE_SESSION_ID" not in env

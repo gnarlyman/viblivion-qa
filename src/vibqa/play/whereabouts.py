@@ -5,8 +5,8 @@ for Savlian Matius at his barricade, twice, eight decisions. The save had him in
 that on the compass.
 
 The save keeps the place of everybody the game has moved, also far away. A person outdoors whose cell is not
-loaded has no cell there, but a note of the world (`ExtraPersistentCell`). Quest people who start switched
-off are in the save with their flags once a quest brings them on.
+loaded has no cell there, but a note of the world (`ExtraPersistentCell`). Quest people and creatures that
+start switched off are in the save with their flags once a quest brings them on.
 
 Newer than any save is what she sees herself. shara_after_006 watched Jauffre leave the chapel by its door,
 and was led back to where the save had him, 14 decisions. In 60 sessions 66 people vanished beside a door and
@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 from vibqa.compare import ess_diff
 from vibqa.play import protocol as P
 
-_PERSON = 50  # ACHR in a save
+_ACTORS = (50, 51)  # people and creatures in a save
 _CREATED, _MOVED, _OTHER_CELL = 0x2, 0xC, 0x80000000
 _OFF = 0x820  # switched off or deleted
 _HOME_WORLD = 0x11  # ExtraPersistentCell
@@ -55,7 +55,7 @@ class Place(NamedTuple):
 @lru_cache(maxsize=2)
 def _people(path: str, size: int, mtime_ns: int) -> tuple[Any, dict[int, Any]]:
     save = ess_diff.parse_ess(Path(path))
-    return save, {rec.form_id: rec for rec in save.change_records if rec.form_type == _PERSON}
+    return save, {rec.form_id: rec for rec in save.change_records if rec.form_type in _ACTORS}
 
 
 def _place(save: Any, rec: Any) -> Place | None:

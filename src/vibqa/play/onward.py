@@ -27,16 +27,19 @@ from typing import Any
 
 from vibqa.play import (
     belongings,
+    companions,
     dialogue_gates,
     errands,
     free_gear,
     gather,
+    hurting,
     leveling,
     loot,
     quest_log,
     skills,
     sought,
     talk,
+    told,
     trip,
     vision,
     whereabouts,
@@ -50,6 +53,7 @@ HURT = 0.1  # share of full health lost since she asked, after which she decides
 WEAK = 0.5  # of her health or magicka: resting first is her choice
 CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
 MEETING = 3  # waits of five seconds among the people of a place that the journal names (see `_linger`)
+SCENE_WAITS = 20  # of three seconds each, while the game itself holds the controls
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
 NOTICES = belongings.NOTICES
@@ -138,12 +142,13 @@ def decide(session: Any, seen: dict[str, Any], note: str) -> tuple[dict[str, Any
 
 def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if notice := _notice(seen):
-        session._onward_told.setdefault("just_read", []).append(notice)
+        lacks = told.note(session, notice)  # a door that says what it wants
+        session._onward_told.setdefault("just_read", []).append(f"{notice} {lacks}" if lacks else notice)
         if session._onward:
-            session._onward["read"] = True
+            session._onward["read"] = notice
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
-               or _persuade(session, seen) or _hear_out(session, seen)
+    if out := (_scene(session, seen) or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
+               or _level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
                or _goodbye(session, seen) or _take_along(seen) or sought.step(session, seen)
                or _wait(seen)):
@@ -157,6 +162,27 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     plan["steps"] += 1
     session._onward_told.setdefault("went_on", []).append(out["why"])
     return out
+
+
+def _scene(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The game takes the controls while a scene plays, for 23 seconds after the talk in Haskill's chair. Two
+    models tried nine ways to get up there, and each cost a decision (AI-512)."""
+    why = "a scene plays, and no key works until it is over"
+    if seen.get("mode") != "game" or not (getattr(session, "cur", None) or {}).get("controls_off") or (
+            session._onward_told.get("went_on", ()).count(why) >= SCENE_WAITS):
+        return None
+    return {"action": {"type": "wait", "ms": 3000}, "why": why}
+
+
+def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The walk is over, and she stands where the ground hurts. If this is where she wanted to be, she says
+    what for."""
+    ended = ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    if not getattr(session, "cur", None) or not (
+            hurting.turn_back(session) or ended not in THERE and hurting.burning(session)):
+        return None
+    session._onward = None  # what she asked for lies beyond it
+    return {"action": {"type": "rejoin_path"}, "why": hurting.WHY}
 
 
 def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -393,8 +419,12 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
     cell, last = obs.get("cell_id"), (seen.get("last") or {}).get("result") or {}
-    if plan.pop("read", False) and plan["next"] == "walk" and plan["to"]:
-        return _look(plan)  # a notice stopped her on the way
+    if (read := plan.pop("read", "")) and plan["next"] == "walk" and plan["to"]:
+        # A notice stopped her on the way. "I have found the Shrine of Tiber Septim. Its entrance is blocked
+        # by some kind of enchantment" is about where she is going, and she has to think again (AI-501).
+        said = " ".join(read.casefold().split())
+        names = (str(plan["to"].get(k) or "").casefold() for k in ("query", "name"))
+        return None if any(name and name in said for name in names) else _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
         if str(last.get("place")).casefold() == str(plan["to"].get("name")).casefold():
             return None  # that was all she asked for
@@ -404,6 +434,10 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             ) and whereabouts.left(session, plan["whom"]):  # through a door, before her eyes
         return _look(plan)
     if plan["next"] in ("follow", "ask"):
+        # shara_after_068 asked for Earana at seven in the evening, and three times stood at her locked room.
+        if last.get("outcome") == "locked_door" and plan["to"] and (
+                day := vision.day_of(session, plan["to"]["query"])):
+            seen["their_day"] = day
         return None
     if plan["next"] == "gather":
         if last.get("outcome") != gather.OUTSIDE or not (door := _way_out(session, obs, land=True)):
@@ -488,10 +522,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
 
 
 def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
-    """It is at the crosshair, and neither a lock nor a law keeps her from it."""
+    """It is at the crosshair, neither a lock nor a law keeps her from it, and nobody would stay behind."""
     return skills._target_ref(obs) == ref and not (
         obs.get("crime_warning") or skills.locked_target(obs) == ref
-        or ref in vision.access_warnings(session, obs))
+        or ref in vision.access_warnings(session, obs)
+        or skills.is_load_door(session, ref) and companions.fighting(session, obs))
 
 
 def _by_name(hit: dict[str, Any], query: str) -> bool:

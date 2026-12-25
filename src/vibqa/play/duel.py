@@ -26,6 +26,7 @@ from typing import Any
 from vibqa.play import bodies, immunity, poisons, powers
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
+from vibqa.play import shed as ballast
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -61,6 +62,9 @@ POWER_FATIGUE = 60.0
 # (CombatFormulas.cpp), and a power attack costs about a quarter of the bar. Power attacks and lunges
 # only while the bar is at least this share of its rested peak; below it, tap and let it recover.
 FATIGUE_SHARE = float(os.environ.get("VIBQA_DUEL_FATIGUE_SHARE", "0.65"))
+# Into a recoil it is worth the last of the bar (AI-507): of 394 four missed, for 15.1 damage and 3.4 health
+# lost, where a tap does 5.0. A lunge costs 8 to 9 health, so it keeps the higher share.
+SURE_SHARE = float(os.environ.get("VIBQA_DUEL_SURE_SHARE", "0.3"))
 LAST_FLOOR = 0.15  # below this share of health even a nearly dead foe is not worth staying for (rh9 died)
 # Power attacks issued within 125 land 20 of 22 times, farther about half (rh3/rh4/k4 traces); half of a power
 # attack is still twice a tap. pn A/B, two batches: Clannfear 89 vs 120.5 lost at 165 vs 125.
@@ -514,7 +518,7 @@ POISON = True  # what is in the pack goes on the blade, see poisons.py
 POISON_GAP = 30  # frames between two tries
 POISON_NEAR = 1200.0  # units: it is coming, and nothing is wasted on one that never does
 DRINK_GAP = 900  # frames: one potion's effect runs about 13 s
-DRINK_FATIGUE = 0.35  # of the highest fatigue seen
+DRINK_FATIGUE = 0.35  # of her full fatigue
 # DRINK_HEALTH (AI-364): healing potions as a last resort. They are brewed from scarce plants, so magic does
 # the ordinary healing (the user: "when you're nearly dead or predicted to die"). Drink only
 #   nearly dead: below DRINK_NEAR_DEATH of our health, or
@@ -527,6 +531,10 @@ DRINK_NEAR_DEATH = 0.2
 DRINK_AT_RISK = 0.4
 DRINK_CLEAR = 0.35  # nearly dead: enough once this much is in hand or on its way
 DRINK_MAX = 4
+DRINK_FAILS = 3  # one miss used to stop it: onward_try died with 31 healing potions in the pack (AI-504)
+SHED_TRIES = 3  # times she puts down spare weight in one fight
+BROKE = ("Your weapon broke, and nothing else in your pack hurts this enemy. Bare hands do one or two health "
+         "a blow. Get away: a door, higher ground, far off. Then repair it with a hammer or at a smith.")
 POTION_MP = 39.0  # magicka a carried Restore Magicka potion is counted as, for the projection
 # Meet a wind-up with our own power attack instead of the shield (it cannot block while it swings).
 TRADE = os.environ.get("VIBQA_DUEL_TRADE", "0") == "1"
@@ -672,6 +680,78 @@ def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
                 z - float(grid.pts[i][2]) >= EDGE_DROP for _, i in grid.near(nx, ny, PERCH_REACH)):
             out.add(key)
     return frozenset(out)
+
+
+# CORNER (AI-509): a stagger pushes her back about CORNER_BACK, out of the enemy's reach. With something in
+# the way she stays in reach, and each blow can stagger her again: 19 health lost per such stagger against 3
+# with room, and most of the deaths in 496 staggers. With a mapped path within CORNER_PATH of the spot behind
+# her none of 196 was stopped, with walked ground within CORNER_WALKED 4 of 278, with neither about half.
+CORNER = os.environ.get("VIBQA_DUEL_CORNER", "0") != "0"  # no gain measured in 16 replays: off
+CORNER_BACK = 100.0
+CORNER_PATH, CORNER_WALKED = 60.0, 50.0
+CORNER_STAND = 130.0  # this near a path she can stand
+CORNER_NEAR = 300.0  # an enemy this close can use it
+CORNER_TURN = tuple(range(20, 181, 20))  # degrees round the enemy: out of a corner it is the half circle
+CORNER_STILL, CORNER_SHUT = 24, 180  # frames without moving: that side is shut, for this long
+
+
+def _footing(spots: dict[tuple, list[float]], *points: Any) -> None:
+    """Note where somebody stood, one point for each patch of ground."""
+    for p in points:
+        if isinstance(p, (list, tuple)) and len(p) >= 3:
+            x, y, z = (float(v) for v in p[:3])
+            spots.setdefault((round(x / 25.0), round(y / 25.0), round(z / 60.0)), [x, y, z])
+
+
+def _known_ground(grid: Any, walked: Any, at: list[float], path: float) -> bool | None:
+    """Whether `at` is free ground: near a path or where somebody walked. None where nothing is mapped."""
+    x, y, z = at
+    if any(abs(float(p[2]) - z) < LEDGE_DZ and math.hypot(float(p[0]) - x, float(p[1]) - y) <= CORNER_WALKED
+           for p in walked):
+        return True
+    if grid is None or not hasattr(grid, "near"):
+        return None
+    off = _off_path(grid, x, y, z)
+    return None if off == math.inf else off <= path
+
+
+def _way_round(grid: Any, walked: Any, ppos: list[float], foe: list[float], shut: Any = ()) -> str | None:
+    """The side to circle `foe` to when a stagger would push her into something (see CORNER), else None."""
+    x, y, z = (float(v) for v in ppos[:3])
+    fx, fy = float(foe[0]), float(foe[1])
+    d = math.hypot(x - fx, y - fy)
+    if d < 1.0:
+        return None
+
+    # In a corner she may already be farther off the paths than CORNER_STAND: a step no farther off is free.
+    here = _off_path(grid, x, y, z) if grid is not None and hasattr(grid, "near") else math.inf
+    limit = CORNER_STAND if here == math.inf else max(CORNER_STAND, here)
+
+    def free(angle: float) -> tuple[bool, bool]:
+        """Whether she can stand there, and whether there is room behind."""
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        ux, uy = ((x - fx) * c - (y - fy) * s) / d, ((x - fx) * s + (y - fy) * c) / d
+        out = d + CORNER_BACK
+        stand = _known_ground(grid, walked, [fx + ux * d, fy + uy * d, z], limit)
+        room = _known_ground(grid, walked, [fx + ux * out, fy + uy * out, z], CORNER_PATH)
+        return stand is True, room is True
+
+    behind = [x + (x - fx) / d * CORNER_BACK, y + (y - fy) / d * CORNER_BACK, z]
+    if _known_ground(grid, walked, behind, CORNER_PATH) is not False:
+        return None
+    best: tuple[int, str] | None = None
+    for key, sign in (("right", 1), ("left", -1)):  # she faces it: her right is counterclockwise round it
+        if key in shut:
+            continue
+        for turn in CORNER_TURN:
+            stand, room = free(sign * turn)
+            if not stand:
+                break
+            if room:
+                if best is None or turn < best[0]:
+                    best = (turn, key)
+                break
+    return best[1] if best else None
 
 
 # SHAFT_GUARD: no move key, forward included, whose step would cross the open center of the upper Blood
@@ -828,13 +908,26 @@ def heal_pressed(gain: float, bites: list[float], near: int) -> bool:
     return near <= 2 and gain >= PRESSED_GAIN * bite * max(1, near)
 
 
-def _power_floor(session: Any, fat: float) -> float:
-    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of the highest fatigue seen."""
-    peak = max(float(getattr(session, "_fatigue_peak", 0.0) or 0.0), float(fat))
-    session._fatigue_peak = peak
+def _full_fatigue(session: Any, obs: dict[str, Any]) -> float:
+    """Her full fatigue as she is now: the highest seen under the same passing effects (AI-502). A power
+    like Berserk lifts it for a minute. What it reached then is no measure for the rest of the session."""
+    effects = [e for e in (obs.get("possessions") or {}).get("effects") or () if isinstance(e, dict)]
+    lifted = frozenset(str(e.get("spell_id") or e.get("source_id")) for e in effects
+                       if e.get("code") in ("FOFA", "FOAT") and e.get("active") and e.get("remaining_s"))
+    tops: dict[frozenset[str], float] | None = getattr(session, "_fatigue_tops", None)
+    if tops is None:
+        tops = session._fatigue_tops = {}
+    tops[lifted] = max(tops.get(lifted, 0.0), float(obs.get("fatigue") or 0.0))
+    return tops[lifted]
+
+
+def _power_floor(session: Any, obs: dict[str, Any], sure: bool = False) -> float:
+    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of her full fatigue. For a `sure`
+    one, into a recoil, SURE_SHARE of it."""
+    full = _full_fatigue(session, obs)
     if getattr(session, "_practice_fight", False):
         return math.inf  # it does the work of four blows and trains like one
-    return max(POWER_FATIGUE, FATIGUE_SHARE * peak)
+    return max(POWER_FATIGUE, (SURE_SHARE if sure else FATIGUE_SHARE) * full)
 
 
 def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: float) -> float:
@@ -1366,6 +1459,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     dodge_t = 0
     dodge_dir = 1
     strafe = 1
+    footing: dict[tuple, list[float]] = {}  # see CORNER: where she walked here, and stood or saw them stand
+    aside_still = cornered = 0  # frames pressed against something, and ticks with nowhere to go
+    aside_shut: dict[str, int] = {}  # the sides found shut, until which frame
     shield_held = False
     kills: list[str] = []
     engaged: str | None = None  # the foe we are fighting now
@@ -1446,6 +1542,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     cell0 = str(obs.get("cell_id"))
     walked0 = [list(p[:3]) for c, p in (session.__dict__.get("_trail") or ()) if c == cell0
                and isinstance(p, (list, tuple)) and len(p) >= 3] if FRONTIER else []
+    if CORNER:
+        _footing(footing, *(p for c, p in (session.__dict__.get("_trail") or ()) if c == cell0))
     frontier_t = 0
     lure_still = 0  # frames pressing a move key without moving
     lure_landed = False  # the anchor has moved to where the lure ended
@@ -1500,6 +1598,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     drink_t: dict[str, int] = {}
     drinks: list[str] = []
     smeared: list[str] = []  # poisons put on the weapon
+    laid_down: list[str] = []  # spare weight, see shed.py
+    held, drew = immunity.in_hand(obs), []  # the weapon in hand, and those drawn after one broke
+    shed_tries = drink_fails = 0
     smear_fails, smear_t = 0, -10**9
     poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
     from vibqa.play import combat_magic
@@ -1658,6 +1759,12 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["bolts"] = bolts
         if drinks:
             out["drank"] = drinks
+        if laid_down:
+            out["put_down"] = laid_down
+        if drew:
+            out["drew_after_break"] = drew
+        if cornered:
+            out["cornered"] = cornered
         if smeared:
             out["poisoned_with"] = {n: smeared.count(n) for n in dict.fromkeys(smeared)}
         if drunk_health:
@@ -2292,6 +2399,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 lineup = "left" if gap > 0 else "right"
         if tether is not None:
             lineup = None  # no strafing toward the lip
+        aside: str | None = None  # see CORNER
+        if CORNER:
+            _footing(footing, ppos, *(v.e["pos"] for v in views))
+            if (lineup is None and not funnel and tether is None and face.d < CORNER_NEAR
+                    and our_act not in (ACT_RECOIL, ACT_STAGGER)):
+                aside = _way_round(grid, footing.values(), ppos, face.e["pos"],
+                                   {k for k, t in aside_shut.items() if frames < t} | set(ledges))
+            if aside:
+                cornered += 1
+                strafe = -1 if aside == "left" else 1
+                aside_still = aside_still + tick if moved < 1.0 else 0
+                if aside_still > CORNER_STILL:
+                    aside_shut[aside], aside_still, aside = frames + CORNER_SHUT, 0, None
         hunted = any(v.ranged and v.los and v.d < 1500.0 for v in views)  # holding only gets us shot
         hide_cycles = session.__dict__.setdefault("_hide_cycles", {})  # see HIDE_CYCLES
         if opp.d < opp.reach.theirs + 60.0:
@@ -2429,6 +2549,30 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             obs = session.cur
             if _dead_now(obs):
                 return done("hp_low", dead=True)
+        if held and (now_held := immunity.in_hand(obs)) != held:
+            broke, held = held, now_held
+            if not now_held and (obs.get("possessions") or {}).get("items_complete"):
+                name, d_steps, d_frames = immunity.another(session, opp.e.get("base"), broke)
+                counts["steps"] = counts.get("steps", 0) + d_steps
+                counts["frames"] = counts.get("frames", 0) + d_frames
+                obs = session.cur
+                if _dead_now(obs):
+                    return done("hp_low", dead=True)
+                if name:
+                    drew.append(name)
+                    held = immunity.in_hand(obs)
+                elif opp.hp is None or opp.hp > LAST_HP:
+                    return done("weapon_broke", hint=BROKE)
+        if (shed_tries < SHED_TRIES and not getattr(session, "_practice_fight", False)
+                and ballast.over(obs) > 0.0):
+            shed_tries += 1
+            names, d_steps, d_frames = ballast.put_down(session)
+            laid_down += names
+            counts["steps"] = counts.get("steps", 0) + d_steps
+            counts["frames"] = counts.get("frames", 0) + d_frames
+            obs = session.cur
+            if _dead_now(obs):
+                return done("hp_low", dead=True)
         if DRINK and potions:
             # A potion is drunk with the game paused: no window is needed. Magicka for heals once the
             # heals run dry; fatigue before the block, the blow and power attacks fade with it.
@@ -2441,7 +2585,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 want_drink = "Restore Magicka"
             elif (
                 isinstance(fat_now, (int, float)) and potions.get("Restore Fatigue", 0) > 0
-                and fat_now < DRINK_FATIGUE * float(getattr(session, "_fatigue_peak", 0.0) or 0.0)
+                and fat_now < DRINK_FATIGUE * _full_fatigue(session, obs)
             ):
                 want_drink = "Restore Fatigue"
             if want_drink and frames - drink_t.get(want_drink, -10**9) > DRINK_GAP:
@@ -2474,7 +2618,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     drunk_health += drunk["total"]
                     health_potions = len(combat_magic.healing_potions(session, session.cur))
                 else:
-                    health_potions = 0  # the menu did not give one: do not open it again this fight
+                    drink_fails += 1
+                    if drink_fails >= DRINK_FAILS:
+                        health_potions = 0  # the menu gives none: do not open it again this fight
                 obs = session.cur
                 if _dead_now(obs):
                     return done("hp_low", dead=True)
@@ -2499,8 +2645,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if ((ARCHER_CHASE and opp.strat == STRAT_RANGED_WEAPON) or last_one) and (
                         opp.d > opp.reach.ours + 60.0):
                     hold("run")  # a cast or a missed blow must not let a backing archer open the gap
-            if lineup:
-                hold(lineup)
+            if lineup or aside:
+                hold(lineup or aside)
         elif (
             last_one and finish_dire and opp.d <= opp.reach.ours + 25.0 and abs(opp.b) < HIT_CONE - 4
             and face is opp and others_clear and (opp.act != ACT_BLOCK or opp.ferr >= HIT_CONE + 4.0)
@@ -2553,7 +2699,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             fat = obs.get("fatigue")
             bow = opp.bow_up
             power = (opp.act in (ACT_RECOIL, ACT_STAGGER) or bow) and isinstance(fat, (int, float))
-            power = power and fat >= _power_floor(session, fat) and (
+            power = power and fat >= _power_floor(session, obs, sure=True) and (
                 opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
@@ -2640,7 +2786,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             TRADE and opp.reach.blocker and melee_threats and melee_threats[0] is opp
             and opp.d <= POWER_NEAR
             and abs(opp.b) < HIT_CONE - 4 and isinstance(obs.get("fatigue"), (int, float))
-            and obs["fatigue"] >= _power_floor(session, obs["fatigue"]) and opp.frac <= TRADE_BELOW
+            and obs["fatigue"] >= _power_floor(session, obs) and opp.frac <= TRADE_BELOW
         ):
             # It is swinging, so it cannot block: put a power attack into it and take its blow.
             kind = "trade"
@@ -2772,12 +2918,13 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             kind = "block"
             blocks += 1
             shield_want = EVADE in ("block", "backblock")
-            if EVADE in ("back", "backblock", "side") or melee_threats[0].d < 70.0 or funnel or low:
+            if aside is None and (
+                    EVADE in ("back", "backblock", "side") or melee_threats[0].d < 70.0 or funnel or low):
                 back()
                 if EVADE in ("back", "side"):
                     hold("run")
-            if lineup:
-                hold(lineup)
+            if lineup or aside:
+                hold(lineup or aside)
             elif FLANK and melee_threats[0].d > 70.0 and tether is None:
                 hold("left" if strafe < 0 else "right")  # keep circling behind the shield
             elif EVADE == "side" and tether is None:
@@ -2923,7 +3070,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             and (not LUNGE_GATE
                  or (abs(float(opp.e["pos"][2]) - float(ppos[2])) < 100.0 and stuck_frames == 0))
             and isinstance(obs.get("fatigue"), (int, float))
-            and obs["fatigue"] >= _power_floor(session, obs["fatigue"])
+            and obs["fatigue"] >= _power_floor(session, obs)
         ):
             # It hovers just past our reach (Caitiffs keep 150-250 away and cast): a forward power attack
             # carries the body into it while the blow lands.
@@ -3041,8 +3188,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hold("run")
             if chase_route or cliff:
                 pass
-            elif lineup:
-                hold(lineup)
+            elif lineup or (aside and near):
+                hold(lineup or aside)
             elif len(views) > 1 and near:
                 hold("left" if strafe < 0 else "right")
             closing = last_opp_d is not None and opp.d < last_opp_d - 4.0
@@ -3084,7 +3231,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             idle_cls = "power_follow" if opp.act == ACT_FOLLOW else "power_idle"
             can_power = (POWER_IDLE and others_clear and isinstance(fat, (int, float))
                          and opp.reach.worth(idle_cls)
-                         and fat >= _power_floor(session, fat) and shield_clear and abs(opp.b) < HIT_CONE - 4
+                         and fat >= _power_floor(session, obs) and shield_clear and abs(opp.b) < HIT_CONE - 4
                          and face is opp
                          and opp.d <= opp.reach.ours + 10.0)
             if RECOIL_ONLY:
@@ -3124,10 +3271,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 kind = "guard"
                 blocks += 1
                 shield_want = True
-                if opp.d < 60.0 or funnel or low:
+                if aside is None and (opp.d < 60.0 or funnel or low):
                     back()
-                if lineup:
-                    hold(lineup)
+                if lineup or aside:
+                    hold(lineup or aside)
                 elif FLANK:
                     # Circle it, shield up: off its heading its blows miss and its shield does not cover.
                     kind = "flank"
@@ -3156,7 +3303,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 "fhp": None if opp.hp is None else round(opp.hp, 1),
                 "fat": obs.get("fatigue"), "mp": mp_now,
                 "reach": [round(opp.reach.ours), round(opp.reach.theirs)],
-                "n_other": len(views) - 1, "lineup": lineup, "funnel": int(funnel),
+                "n_other": len(views) - 1, "lineup": lineup, "aside": aside, "funnel": int(funnel),
                 "pz": round(float(ppos[2])), "ledges": sorted(ledges),
                 # c67/c68: a fall down the shaft and a kite that never reached its door could not be placed.
                 "pxy": [round(float(ppos[0])), round(float(ppos[1]))], "yaw": round(yaw),

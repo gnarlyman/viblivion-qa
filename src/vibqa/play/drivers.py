@@ -578,7 +578,10 @@ def find_claude_exe() -> Path | None:
 def _child_env() -> dict[str, str]:
     # Inherit the login, not the parent Claude Code session's identity.
     drop = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID")
-    return {k: v for k, v in os.environ.items() if not k.upper().startswith(drop)}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(drop)}
+    # No turn reads what the last one cached beyond the fixed rules, and those are read every few seconds. An
+    # entry kept for an hour costs twice the input to write, one kept for five minutes a quarter more.
+    return {**env, "FORCE_PROMPT_CACHING_5M": "1"}
 
 
 def _image_input(prompt: str, image_data: str) -> str:

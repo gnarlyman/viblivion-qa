@@ -757,7 +757,49 @@ def test_a_potion_is_drunk_with_a_foe_near_because_the_inventory_pauses(monkeypa
         assert result["outcome"] == "unsafe" and not result["uses"]
 
 
-@pytest.mark.parametrize("kinds,drunk", [([0, 0, 0], 2), ([9, 9], 1), ([0], 1)])
+def test_a_potion_below_the_first_screen_of_the_pack_goes_before_a_cast(monkeypatch):
+    s = _session(monkeypatch, hp=15)  # nobody near, and the open pack shows no potion
+    s.cur["possessions"] = {"max_hp": 80}
+    s.turns = []
+
+    def drink(session):
+        s.log.append("drunk")
+        s.cur = {**s.cur, "mode": 1, "hp": 80}
+        return {"name": "Restore Health", "seconds": 0, "total": 65}, 5, 90
+
+    monkeypatch.setattr(care.combat_magic, "drink_health", drink)
+    out = care.heal(s)
+    assert out["outcome"] == "restored" and out["uses"][0]["name"] == "Restore Health"
+    assert "drunk" in s.log and "heal_cast" not in s.log
+
+
+def _working(seconds, total):
+    return {"code": "REHE", "active": 1, "state": "timed", "remaining_s": seconds,
+            "magnitude": total / seconds}
+
+
+@pytest.mark.parametrize("working,drunk", [(0, 2), (1, 1), (2, 0), (4, 0)])
+def test_brewed_potions_are_stacked_until_what_they_bring_is_enough(monkeypatch, working, drunk):
+    # life_01_050: 27 of 277 health, fourteen potions that heal over time. It cast for 7 health.
+    s = _session(monkeypatch, hp=27, potion=True)
+    s.turns = []
+    s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [500, 0, 0]}]
+    s.cur["possessions"] = {"max_hp": 277, "effects": [_working(30, 24)] * working}
+
+    def drink(session, quick):
+        book = s.cur["possessions"]
+        s.cur = {**s.cur, "possessions": {**book, "effects": [*book["effects"], _working(30, 24)]}}
+        return {"name": "Restore Health", "seconds": 30, "total": 24}, 3, 40
+
+    monkeypatch.setattr(care.combat_magic, "drink_health", drink)
+    out = care.heal(s)
+    assert out["outcome"] == ("partial" if drunk else "effect_active") and "heal_cast" not in s.log
+    assert len(out["uses"]) == drunk
+    assert "emergency" not in out  # not a cast that failed: she may ask again
+    assert out.get("hint") == {2: care.STILL.format(48), 4: care.FULL}.get(working)
+
+
+@pytest.mark.parametrize("kinds,drunk", [([0, 0, 0], 2), ([9, 9, 9], 2), ([9], 1), ([0], 1)])
 def test_with_foes_near_she_drinks_until_she_is_out_of_mortal_danger(monkeypatch, kinds, drunk):
     # onward_try_037: 42 of 219 health, two guards at her back, seven decisions for three potions.
     s = _session(monkeypatch, hp=42, potion=True)
@@ -771,7 +813,9 @@ def test_with_foes_near_she_drinks_until_she_is_out_of_mortal_danger(monkeypatch
         if not left:
             return None, 0, 0
         seconds = left.pop()
-        s.cur = {**s.cur, "hp": s.cur["hp"] + (0 if seconds else 20)}
+        working = [*s.cur["possessions"].get("effects", ()), *([_working(seconds, 20)] if seconds else [])]
+        s.cur = {**s.cur, "hp": s.cur["hp"] + (0 if seconds else 20),
+                 "possessions": {"max_hp": 219, "effects": working}}
         return {"name": "Weak Potion of Healing", "seconds": seconds, "total": 20}, 3, 40
 
     monkeypatch.setattr(care.combat_magic, "drink_health", drink)

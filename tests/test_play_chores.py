@@ -860,7 +860,8 @@ def test_a_broken_practice_dagger_is_mended_and_the_sword_stays_in_hand(monkeypa
     from vibqa.play import apparel, field_repair
 
     arms = {"000000B1": apparel.Weapon("Longsword", "Blade", False, 13, 1.0, 100, 5, False),
-            "000000B2": apparel.Weapon("Dagger", "Blade", False, 3, 1.0, 100, 5, False)}
+            "000000B2": apparel.Weapon("Dagger", "Blade", False, 3, 1.0, 100, 5, False),
+            "000000B9": apparel.Weapon("Club", "Blunt", False, 8, 1.0, 100, 5, False)}
     items = [dict(id="000000B1", ft=33, count=1, equipped=True), dict(id="000000B2", ft=33, count=1)]
     s = SimpleNamespace(
         goal={"success": {"ready": True}}, apparel=apparel.Catalog({}, arms), broken_items={"000000B2"},
@@ -874,8 +875,12 @@ def test_a_broken_practice_dagger_is_mended_and_the_sword_stays_in_hand(monkeypa
     monkeypatch.setattr(chores.loot._Search, "wear", lambda self, names, **kw: worn.extend(names) or names)
     monkeypatch.setattr(chores, "_mend_round", lambda *a: {
         "outcome": "complete", "steps": 1, "frames": 1, "repairs": [{"label": "Dagger"}]})
-    chores.repair(s)
+    assert "hint" not in chores.repair(s)
     assert not worn
+    # shara_after_069's katana is enchanted, and the hammers did not list it.
+    monkeypatch.setattr(chores, "_mend_round", lambda *a: {"outcome": "no_eligible_gear", "repairs": []})
+    s.broken_items = {"000000B1", "000000B9"}  # the second was sold long ago
+    assert chores.repair(s)["hint"].startswith("Longsword stays broken")
     s.broken_items = set()
     assert chores.blade_to_mend(s) is None and set(field_repair._worn_gear(s, True)) == {"Longsword"}
     items.pop()  # the sword alone is no practice weapon

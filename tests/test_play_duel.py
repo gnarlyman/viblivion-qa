@@ -663,3 +663,54 @@ def test_the_strong_heal_is_found_with_its_cost_at_her_skill():
     ([2.0], 3, False)])
 def test_a_heal_with_a_foe_at_our_heels_has_to_outweigh_the_bites(bites, near, worth):
     assert duel.heal_pressed(25.0, bites, near) is worth
+
+
+def test_what_berserk_lifted_is_no_measure_for_the_rest_of_the_session():
+    # AI-502: 499 for a minute, and then 65% of that asked of a full bar of 284. No power attack came again.
+    berserk = {"code": "FOFA", "active": True, "magnitude": 200, "remaining_s": 40.0, "spell_id": "00047AD3"}
+    lasting = {"code": "FOAT", "active": True, "magnitude": 10, "remaining_s": None, "spell_id": "00022A40"}
+
+    def seen(fatigue: float, *effects: dict) -> dict:
+        return {"fatigue": fatigue, "possessions": {"effects": [lasting, *effects]}}
+
+    s = SimpleNamespace()
+    assert duel._power_floor(s, seen(284.0)) == pytest.approx(duel.FATIGUE_SHARE * 284.0)
+    assert duel._power_floor(s, seen(499.0, berserk)) == pytest.approx(duel.FATIGUE_SHARE * 499.0)
+    assert duel._power_floor(s, seen(120.0)) == pytest.approx(duel.FATIGUE_SHARE * 284.0)
+    assert duel._full_fatigue(s, seen(200.0, {**berserk, "active": False})) == 284.0
+    assert duel._power_floor(s, seen(120.0), sure=True) == pytest.approx(duel.SURE_SHARE * 284.0)
+    s._practice_fight = True
+    assert duel._power_floor(s, seen(284.0), sure=True) == float("inf")
+
+
+class _Paths:
+    """A mapped path from west to east along y = 0."""
+
+    pts = [(x, 0.0, 0.0) for x in range(-600, 601, 100)]
+    adj = [[j for j in (i - 1, i + 1) if 0 <= j < 13] for i in range(13)]
+
+    def near(self, x, y, radius):
+        found = ((math.hypot(p[0] - x, p[1] - y), i) for i, p in enumerate(self.pts))
+        return sorted(f for f in found if f[0] <= radius)
+
+
+def test_with_something_behind_her_she_circles_to_free_ground():
+    paths, foe = _Paths(), [0.0, 0.0, 0.0]
+    assert duel._way_round(paths, [], [130.0, 0.0, 0.0], foe) is None  # the path goes on behind her
+    # North of it, nothing known behind her. Facing south, her right is west.
+    assert duel._way_round(paths, [], [30.0, 126.0, 0.0], foe) == "left"
+    assert duel._way_round(paths, [], [-30.0, 126.0, 0.0], foe) == "right"
+    assert duel._way_round(paths, [], [30.0, 126.0, 0.0], foe, {"left"}) == "right"
+    assert duel._way_round(paths, [], [30.0, 126.0, 0.0], foe, {"left", "right"}) is None
+    # Somebody walked there: free ground, whatever the map says.
+    assert duel._way_round(paths, [[50.0, 220.0, 5.0]], [30.0, 126.0, 0.0], foe) is None
+    assert duel._way_round(paths, [[50.0, 220.0, 300.0]], [30.0, 126.0, 0.0], foe) == "left"  # a floor above
+    # Nothing mapped: no opinion.
+    assert duel._way_round(None, [], [30.0, 126.0, 0.0], foe) is None
+    assert duel._way_round(paths, [], [30.0, 5126.0, 0.0], [0.0, 5000.0, 0.0]) is None
+
+
+def test_each_patch_of_ground_is_noted_once():
+    spots = {}
+    duel._footing(spots, [0.0, 0.0, 0.0], [5.0, 5.0, 2.0], [60.0, 0.0, 0.0], None)
+    assert len(spots) == 2

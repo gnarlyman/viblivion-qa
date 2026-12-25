@@ -783,6 +783,8 @@ def dialogue_speaking(obs: dict[str, Any]) -> bool:
     return False
 
 
+SCENE = ("A scene of the game plays and holds you. No key moves you, gets you up or opens a menu until it is "
+         "over. Use wait and listen.")
 LIST_INSET = 40.0  # a list's rows start at most this far above its scroll track
 
 
@@ -1397,6 +1399,11 @@ def menu_of(
         if det:
             opt["detail"] = det
         out["options"].append(opt)
+    if clean and top == 1008 and any(o["label"] == "All items tab" for o in out["options"]):
+        # Two bodies with only their gold on the open tab: "Take All" left her 92 over her limit (AI-513).
+        for opt in out["options"]:
+            if opt["label"] == "Take All":
+                opt["detail"] = "everything it holds, on the other tabs too"
     if clean and top == 1012:
         duration = {
             t["n"]: t for t in tiles if t.get("n") in _SLEEP_DURATION_TILES and _shown(t) and t.get("s")
@@ -1688,6 +1695,8 @@ def model_observation_v3(
             "until this clears. After waiting, act on the instruction you heard. If activate repeats "
             "the same line already in heard, do not reopen the conversation: follow or go_to instead."
         )
+    if clean and out["mode"] == "game" and obs.get("controls_off"):
+        out["busy"] = SCENE
     out["last"] = None if clean and last and "marker" in last else last
     return out
 

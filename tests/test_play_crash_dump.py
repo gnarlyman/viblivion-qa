@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+from test_crash_dumps import minidump
+
 from vibqa.play import session
 
 
@@ -24,6 +26,13 @@ def test_crash_exit_moves_the_dump_into_the_session(tmp_path, monkeypatch):
     kept = s.dir / "crash" / "Oblivion64.exe.4242.dmp"
     assert info["crash_dump"] == str(kept) and kept.read_bytes() == b"MDMP" and not dump.exists()
     assert info["clean_exit"] is False and s.proc is None
+
+
+def test_the_place_of_the_crash_is_recorded(tmp_path, monkeypatch):
+    dump = tmp_path / "Oblivion64.exe.4242.dmp"
+    dump.write_bytes(minidump(0x14006B1BC))
+    info = session.PlaySession._stop_game(_stopper(tmp_path, 3221225477, monkeypatch, dump), timeout_s=0.1)
+    assert info["crash_at"] == "Oblivion64.exe+0x6b1bc"
 
 
 def test_second_teardown_dump_moves_too(tmp_path, monkeypatch):

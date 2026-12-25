@@ -48,6 +48,7 @@ _TERMINAL_OUTCOMES = frozenset(
         "hostile_near",
         "hazard_near",
         "quest_moved_on",
+        "companion_attacked",
     }
 )
 
@@ -138,6 +139,7 @@ def evaluate_reflex(
     masked_kinds: set[str] | None = None,
     nearby_refs: set[str] | None = None,
     supplies: set[str] | None = None,
+    leaves_behind: bool = False,
 ) -> ReflexVerdict:
     """Evaluate active Commitment at a freeze boundary. Pure & deterministic.
 
@@ -166,6 +168,8 @@ def evaluate_reflex(
         return ReflexVerdict(
             continue_reflex=False, reason="pull_contact", expect_met=False, details={"ref": pull_contact},
         )
+    if leaves_behind and act_type in ("go_to", "travel"):  # somebody who goes with her is in a fight (AI-511)
+        return ReflexVerdict(continue_reflex=False, reason="companion_fights", expect_met=False)
     if comm.slices_executed >= comm.max_slices:
         return ReflexVerdict(continue_reflex=False, reason="max_slices_reached", expect_met=True)
     if curr_state.sim_frame >= comm.deadline_frame:

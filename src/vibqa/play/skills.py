@@ -16,12 +16,14 @@ from typing import Any
 from vibqa.play import (
     attackers,
     bodies,
+    breath,
     danger,
     engagement,
     esm_names,
     floorroute,
     ground,
     hazards,
+    hurting,
     passage,
     plates,
     trip,
@@ -1647,7 +1649,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         gates.observe(obs)
         if getattr(session, "new_game", False):
             if steps and (hazard := danger.travel_hazard(previous, obs)) and not (
-                hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)
+                hazard == "hp_drop"
+                and (getattr(session, "_walk_under_fire", False) or hurting.passing(session))
             ) and not (hazard == "fell" and _off_ledge(grid, previous, obs)):
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             fetching = getattr(session, "_fetching", False)  # a weapon for bare hands (loot._walk_to)
@@ -1761,7 +1764,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             frames += int(obs.get("frames_run", 0))
             confirms += 1
             hazard = danger.travel_hazard(previous, obs) if getattr(session, "new_game", False) else None
-            if hazard and not (hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)):
+            if hazard and not (hazard == "hp_drop" and (
+                    getattr(session, "_walk_under_fire", False) or hurting.passing(session))):
                 return done(hazard)
             if _target_ref(obs) == ref:
                 return done("arrived")
@@ -2165,7 +2169,7 @@ MELEE_AIM_RISE = {"NPC_": 70.0}  # aim at a person's chest, above the reference 
 MELEE_AIM_RISE_CREATURE = 35.0  # a wolf, rat or crab: about the middle of its body
 MELEE_BODY_OVERLAP = 60.0  # feet this close in height stand on the same level: no vertical gap to reach
 MELEE_MAX_DOWN = 30.0  # same level: never look further down than this at a foe (AI-319)
-SURFACE_MAX_FRAMES = 8 * P.SHIM_FPS
+SURFACE_MAX_FRAMES = 40 * P.SHIM_FPS  # she still rises: a ceiling ends it before (AI-493)
 LMB = 0  # turn-file button index of the left mouse button (shim ScriptBtnToSdlBtn: 0 left, 1 right)
 
 
@@ -2741,8 +2745,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             new = _hostiles(obs, HOSTILE_NEAR) - near0
             if new:
                 return done("hostile_near", hostile=sorted(new)[0])
-            bp = _breath_pct(obs)
-            if bp is not None and bp < LOW_BREATH_PCT:
+            if breath.ends(session, obs):
                 return done("low_breath")
         d = V3.dist_xy(obs["pos"], m["pos"])
         # A marker behind a load door: the walk's goal is the door's approach point (the spot outside it
@@ -3056,8 +3059,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         new = _hostiles(obs, HOSTILE_NEAR) - near0
         if new:
             return done("hostile_near", hostile=sorted(new)[0])
-        bp = _breath_pct(obs)
-        if bp is not None and bp < LOW_BREATH_PCT:
+        if breath.ends(session, obs, left=route_length(p, wps, goal) if wps else None):
             return done("low_breath")
         d = _dist_xy(p, goal)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) <= TRAVEL_Z_TOL:
@@ -3231,6 +3233,7 @@ def surface(session: Any) -> dict[str, Any]:
     fwd = P.KEY_DIK["forward"]
     jump = P.KEY_DIK["jump"]
     top, held = (obs.get("pos") or [0, 0, -math.inf])[2], 0
+    breath.ends(session, obs)  # what she has against it is used now (AI-493)
     while True:
         if obs.get("mode") != 1 or _body(obs).get("underwater") not in (0, 1):
             return {"outcome": "interrupted", "steps": steps, "frames": frames}
@@ -3504,8 +3507,7 @@ def attack(
             frames += f_
             steps += k_
             continue
-        bp = _breath_pct(obs)
-        if bp is not None and bp < LOW_BREATH_PCT - 10:
+        if breath.ends(session, obs, LOW_BREATH_PCT - 10):
             return done("low_breath")
         max_frames = getattr(session, "_attack_max_frames", None) or ATTACK_MAX_FRAMES
         # A fight that goes well is not cut short. All 16 guarded fights of nat_01 and life_01 that ran out
@@ -4030,8 +4032,11 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         stalled = stalled + 1 if moving and obs.get("pos") and _dist_xy(pos, obs["pos"]) < 5 else 0
     escape = {}
     if outcome == "blocked" and obs.get("pos"):
-        # AI-296: name the nearest door. Going through a load door ends the chase.
-        doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR"]
+        # AI-296: name the nearest door. Going through a load door ends the chase. One that is locked to her
+        # does not: life_01_050 was sent to a gate at 37 of 277 health, and refused there (AI-519).
+        gates = getattr(session, "blocked_gates", None) or {}
+        doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR" and is_load_door(session, r["ref"])
+                 and r["ref"] not in gates and not shut_to_her(session, obs, r["ref"])]
         if doors:
             door = doors[0]
             name = session.name_of(door["ref"], door["base"]) if hasattr(session, "name_of") else None
@@ -4419,6 +4424,9 @@ def select_row(session: Any, option: int) -> dict[str, Any]:
     return {**out, "steps": steps, "frames": frames}
 
 
+WHOLE_LIST = "All items tab"
+
+
 def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, Any]:
     """Move the menu cursor onto option `option` of the current menu and click it. The cursor moves one
     screen pixel per mouse count (InterfaceManager::UpdateCursor at heights up to 1080). Re-reads the cursor
@@ -4631,11 +4639,16 @@ def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, A
             if len(matches) != 1:
                 return {**opened, "outcome": "recheck_list"}
             selected = menu_select(session, matches[0]["i"], drop=drop)
-            return {
-                **selected,
-                "steps": opened["steps"] + selected["steps"],
-                "frames": opened["frames"] + selected["frames"],
-            }
+            clicks = [opened, selected]
+            # Back to the list she was in. Nobody asked for that tab, and it hides the rest.
+            now = read_menu(session.cur)
+            whole = next((r for r in (now or {}).get("options") or () if r["label"] == WHOLE_LIST), None)
+            if (whole and button["label"] != "Scroll down" and now["kind"] == initial["kind"]
+                    and now.get("showing") == initial.get("showing")
+                    and all(r["label"] != WHOLE_LIST for r in initial["options"])):
+                clicks.append(menu_select(session, whole["i"]))
+            return {**selected, "steps": sum(c["steps"] for c in clicks),
+                    "frames": sum(c["frames"] for c in clicks)}
     before = V3.public_menu(initial)
     # Equipment and spell selection can leave every sampled label unchanged.
     # A second click can undo the first one or consume another item.

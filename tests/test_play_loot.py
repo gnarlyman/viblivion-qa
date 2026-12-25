@@ -63,6 +63,35 @@ def test_what_is_worth_taking(row, why):
     assert loot.wanted(s, row, loot._Pack(s)) == why
 
 
+@pytest.mark.parametrize("carried, broken, found, why", [
+    (("00000041",), (), "Iron Shortsword", "spare weapon"),  # life_01: its only sword broke in a fight
+    (("00000041", "00000044"), (), "Iron Shortsword", None),  # she has one
+    (("00000041", "00000044"), ("00000044",), "Iron Shortsword", "spare weapon"),  # a broken one is none
+    (("00000041",), (), "Rusty Dagger", None),  # too weak to fight on with
+    (("00000041",), (), "Steel Claymore", None),
+])
+def test_a_second_weapon_is_taken_for_when_the_first_breaks(carried, broken, found, why):
+    dagger = apparel.Weapon("Rusty Dagger", "Blade", False, 4, 1.4, 50, 3, False)
+    s = _session([dict(id=f, ft=33, count=1) for f in carried], broken_items=set(broken))
+    s.apparel = apparel.Catalog(CATALOG.by_id, {**CATALOG.weapons, "00000045": dagger})
+    assert loot.wanted(s, _row(found, 8, 5, "Weapons"), loot._Pack(s)) == why
+
+
+@pytest.mark.parametrize("room, worn, why", [
+    (33.0, True, "better armor"),  # life_01_048: 40 for 35
+    (24.0, True, None),  # the difference does not fit either
+    (33.0, False, None),  # the steel one only lies in the pack: nothing gets lighter
+    (80.0, False, "better armor"),
+])
+def test_armor_that_takes_the_place_of_what_she_wears_may_be_heavier_than_the_room(room, worn, why):
+    steel = apparel.Piece("Steel Cuirass", 4, 11.25, 35.0, False, True)
+    dwarven = apparel.Piece("Dwarven Cuirass", 4, 12.5, 40.0, False, True)
+    s = _session([dict(id="00000051", ft=20, count=1, equipped=worn)], weight=225.0 - room)
+    s.apparel = apparel.Catalog({"00000051": steel, "00000052": dwarven}, CATALOG.weapons)
+    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 230, "Armor", condition=80), loot._Pack(s)) == why
+    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 0, "Armor", condition=0), loot._Pack(s)) is None
+
+
 def test_a_bare_slot_takes_any_armor():
     s = _session()
     assert loot.wanted(s, _row("Fur Boots", 2, 1, "Armor"), loot._Pack(s)) == "better armor"
@@ -158,6 +187,39 @@ def test_one_action_searches_everything_around(monkeypatch):
     assert [r["left"] for r in out["searched"]] == [["Mythic Dawn Robe"]] * 3
     assert s.cur["mode"] == 1  # every menu was closed again
     assert loot.loot(s)["outcome"] == "nothing_here" and len(log) == 3  # and none is searched twice
+
+
+def test_the_search_goes_back_to_the_whole_list_from_a_tab(monkeypatch):
+    # onward_try_053 took a potion on the Alchemy tab. The key and 46 gold lay on another one (AI-513).
+    potion = ("00000035", _row("Potion of Healing", 0.5, 94, "Potions"))
+    key = ("0018D13E", _row("First Hunter's Run Key", 0, 0, "Keys"))
+    here = {"000000D1": [ROBE, potion, key, GOLD]}
+    s, _ = _world(monkeypatch, here)
+    state = {"tab": None}
+
+    def rows():
+        return [r for r in here["000000D1"] if state["tab"] in (None, r[1]["category"])]
+
+    def menu_of(obs, **kw):
+        tabs = [dict(i=90, label="All items tab")] if state["tab"] else []
+        return {"kind": "container", "showing": "container", "options": [
+            *(dict(r, i=n) for n, (_, r) in enumerate(rows())), *tabs, dict(i=99, label="Exit")]}
+
+    def menu_select(session, i):
+        if i == 90:
+            state["tab"] = None
+        else:
+            row = rows()[i]
+            state["tab"] = row[1]["category"] if row is potion else state["tab"]
+            here["000000D1"].remove(row)
+            s.cur["possessions"]["items"].append(dict(id=row[0], ft=27, count=1))
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    out = loot.loot(s)
+    assert out["took"] == {potion[0]: 1, key[0]: 1, "Gold": 1}  # the stand-in knows no other names
+    assert "Mythic Dawn Robe" in out["searched"][0]["left"] and not state["tab"]
 
 
 def test_owned_and_locked_things_are_never_opened(monkeypatch):
@@ -474,3 +536,19 @@ def test_a_victim_is_not_robbed_before_the_eyes_of_others(monkeypatch):
     s.gains = SimpleNamespace(foes={"000000D2"})
     assert [r["ref"] for r in loot.places(s)] == ["000000D2"]  # the enemy she killed beside them
     assert [r["ref"] for r in loot.places(s, "000000D1")] == ["000000D1"]  # her own decision
+
+
+def test_a_quests_thing_she_could_not_move_with_is_left_and_said(monkeypatch):
+    # AI-503: the Ring of Burden weighs 150. life_01 took it at the bottom of a well, twice.
+    ring = ("0002E5AC", _row("Ring of Burden", 150, 0))
+    s, _ = _world(monkeypatch, {"000000D1": [ring, GOLD]})
+    s.quest_names = {"ring of burden"}
+    s.cur["possessions"].update(carry_weight=224.0, carry_capacity=270.0)
+    out = loot.loot(s)
+    assert out["took"] == {"Gold": 1} and out["hint"] == loot.TOO_HEAVY
+    assert out["too_heavy"] == {"Ring of Burden": {"weighs": 150, "you_can_take_on": 46}}
+    s, _ = _world(monkeypatch, {"000000D1": [ring, GOLD]})
+    s.quest_names = {"ring of burden"}
+    s.cur["possessions"].update(carry_weight=110.0, carry_capacity=270.0)
+    out = loot.loot(s)
+    assert len(out["took"]) == 2 and "too_heavy" not in out

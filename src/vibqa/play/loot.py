@@ -22,6 +22,7 @@ from vibqa.play import (
     keeper,
     poisons,
     preparation,
+    shed,
     skills,
     v3,
 )
@@ -42,7 +43,9 @@ MOST_READ = 5  # books opened at the end of one search
 WATCHED = 2000.0  # someone alive this near sees her take a thing off an altar
 ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
+TABS = 6  # times it goes back to the whole list from one of its tabs
 KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
+SPARE_SHARE = 0.6  # of her weapon's damage, for one that is worth carrying as a spare
 PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Steel Mace is 19, a Club 8
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
@@ -72,6 +75,11 @@ def _apparatus(name: str) -> tuple[str, int] | None:
     return (kind, next((i for i, g in enumerate(_GRADES) if g in low), 0)) if kind else None
 
 
+TOO_HEAVY = (
+    "The quest is about this, but with it you could not move, so it was left there. First carry that much "
+    "less: sell, store or put down what you can do without for a while, or use Feather. Then loot it.")
+
+
 class _Pack:
     """What the player already has, for judging what is worth taking."""
 
@@ -83,9 +91,11 @@ class _Pack:
         self.blade = self.blunt = 0.0
         self.pure = False  # something against ghosts
         self.hammers = 0
+        self.arms = 0  # whole one-handed weapons
         self.armor: dict[int, float] = {}  # heavy pieces by the slots they fill
         self.covered = 0  # slots any armor carried can fill
-        catalog = session.apparel
+        self.worn: dict[int, Any] = {}  # heavy pieces she has on
+        catalog = getattr(session, "apparel", None)
         for item in source.get("items") or ():
             fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
             if P.parse_hex_id(fid) == 0xC and type(item.get("count")) is int:
@@ -96,6 +106,7 @@ class _Pack:
                 continue  # broken: it fills no slot, so another one is welcome
             if catalog and (weapon := catalog.weapons.get(fid)) and not weapon.two_handed:
                 self.pure |= weapon.gets_through
+                self.arms += weapon.skill in ("Blade", "Blunt")
                 if weapon.skill == "Blade":
                     self.blade = max(self.blade, weapon.rating)
                 elif weapon.skill == "Blunt" and weapon.weight <= PRACTICE_WEIGHT:
@@ -104,10 +115,19 @@ class _Pack:
                 self.covered |= piece.mask
                 if piece.heavy:
                     self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
+                    if item.get("equipped") is True:
+                        self.worn[piece.mask] = piece
 
     def fits(self, weight: float) -> bool:
         """A ring or a book always does. With seven free, life_01_035 left everything (AI-457)."""
         return weight <= self.room - KEEP_FREE or weight <= belongings.A_THING <= self.room - weight
+
+
+    def swaps(self, piece: Any) -> bool:
+        """It is too heavy to add, and not to wear in place of what she has on. life_01_048 left a Dwarven
+        Cuirass (40) with room for 33, in a Steel Cuirass of 35 (AI-508)."""
+        old = self.worn.get(piece.mask) if piece and piece.heavy else None
+        return bool(old) and piece.base > self.armor[piece.mask] and self.fits(piece.weight - old.weight)
 
 
 def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
@@ -123,11 +143,14 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
     if _SUPPLY.search(name):
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
-        return "quest"
+        return "quest" if weight <= pack.room else None  # she could not take a step with it (AI-503)
     if name in errands.short(session):
         return "errand"
+    catalog = session.apparel
+    pieces = catalog.by_name.get(name.casefold(), set()) if catalog and stats.get("condition") != 0 else set()
+    piece = next(iter(pieces)) if len(pieces) == 1 else None
     if not pack.fits(weight):
-        return None
+        return "better armor" if pack.swaps(piece) and "Ceremonial" not in piece.name else None
     if body and row.get("category") == "Books":
         return "papers"
     if row.get("category") == "Books" and books.called(session, name):
@@ -143,7 +166,6 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
             return "potion" if effects and not any(e.get("detrimental") for e in effects) else None
     if tool := _apparatus(name):
         return "alchemy tool" if tool[1] > pack.tools.get(tool[0], -1) else None
-    catalog = session.apparel
     if catalog and stats.get("condition") != 0:
         weapons = catalog.weapons_by_name.get(name.casefold(), set())
         if weapon := next((w for w in weapons if not w.two_handed), None):
@@ -154,8 +176,9 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
             if weapon.gets_through and best is not None and not pack.pure and (
                     weapon.weight <= PRACTICE_WEIGHT):
                 return "hurts ghosts"
-        pieces = catalog.by_name.get(name.casefold(), set())
-        piece = next(iter(pieces)) if len(pieces) == 1 else None
+            if pack.arms == 1 and best is not None and weapon.weight <= PRACTICE_WEIGHT and (
+                    weapon.rating >= SPARE_SHARE * max(pack.blade, pack.blunt)):
+                return "spare weapon"  # for when hers breaks in a fight (AI-506)
         if piece and piece.base and "Ceremonial" in piece.name:
             return None  # for show: armor 1, whatever it is made of
         if piece and piece.heavy and piece.base > pack.armor.get(piece.mask, 0.0):
@@ -183,6 +206,7 @@ class _Search:
         self.locked = False
         self.tries = 0
         self.notices: list[str] = []
+        self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
 
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
@@ -304,6 +328,13 @@ class _Search:
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1
 
+    def _weigh(self, row: dict[str, Any], pack: _Pack) -> None:
+        """Note a quest's thing that would pin her to the spot. The Ring of Burden weighs 150: twice life_01
+        took it at the bottom of a well, could not swim with it, and dropped it again."""
+        name, weight = str(row.get("label", "")), _num((row.get("stats") or {}).get("weight"))
+        if name.casefold() in (getattr(self.s, "quest_names", None) or ()) and weight > pack.room:
+            self.heavy[name] = {"weighs": round(weight), "you_can_take_on": max(0, round(pack.room))}
+
     def take(self, gear: list[str], body: bool = False, hers: set[str] = frozenset()
              ) -> tuple[dict[str, int], list[str]]:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
@@ -313,7 +344,7 @@ class _Search:
         before = belongings_counts(self.s)
         tried: set[str] = set()
         left: dict[str, None] = {}
-        scrolled = 0
+        scrolled = back = 0
         for _ in range(CLICKS + 2 * len(hers)):
             menu = _menu(self.s)
             if menu.get("kind") == "quantity":
@@ -334,6 +365,8 @@ class _Search:
                 break
             rows = [o for o in menu["options"] if o.get("category") or o.get("stats")]
             left.update(dict.fromkeys(str(o.get("label")) for o in rows))
+            for o in rows:
+                self._weigh(o, pack)
             row = next((
                 o for o in rows if o["label"] not in tried and (
                     o["label"] in hers or wanted(self.s, o, pack, body=body))), None)
@@ -343,6 +376,13 @@ class _Search:
                 if self.pick(row["i"]) == "clicked" and why in ("better weapon", "better armor"):
                     gear.append(row["label"])
                 continue
+            # A row half outside the list is clicked on the tab of its kind, and only that kind is shown from
+            # then on. Two hunters kept the keys to the next door that way, and their gold (AI-513).
+            every = next((o["i"] for o in menu["options"] if o.get("label") == "All items tab"), None)
+            if every is not None and back < TABS:
+                back, scrolled = back + 1, 0
+                if self.pick(every) == "clicked":
+                    continue
             down = next((o["i"] for o in menu["options"] if o.get("label") == "Scroll down"), None)
             if down is None or scrolled >= 6 or self.pick(down) not in ("scrolled", "clicked"):
                 break
@@ -828,7 +868,10 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not found and not skipped and not opened and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
+    had = _Pack(session).worn
     worn = run.dress(gear) if outcome == "done" else []
+    dropped = shed.let_go(session, [had[m].name for m, p in _Pack(session).worn.items()
+                                    if m in had and had[m].name != p.name]) if worn else []
     if risky:
         # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
         # three tries were used up. What comes up on the way says little about the way.
@@ -840,7 +883,9 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             took[k] = took.get(k, 0) + n
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "took": took, "searched": found,
             **stopped, **hint,
+            **({"too_heavy": run.heavy, "hint": TOO_HEAVY} if run.heavy else {}),
             **({"read": opened} if opened else {}), **({"put_on": worn} if worn else {}),
+            **({"left_behind": dropped} if dropped else {}),
             **({"skipped": skipped} if skipped else {}),
             **({"not_reached": unseen} if unseen else {}),
             **({"notices": run.notices} if run.notices else {})}

@@ -177,6 +177,8 @@ POSSESSIONS_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("pos_list_next", "BSSimpleList<ItemChange *>", "m_pkNext"),
     ("pos_list_item", "BSSimpleList<ItemChange *>", "m_item"),
     ("pos_worn_flags", "ExtraDataList", "^BaseExtraList.iFlags"),
+    ("pos_followers", "ExtraFollower", "pActorlist"),  # AI-511: who follows the player
+    ("pos_controls_off", "PlayerCharacter", "bControlsDisabled"),  # AI-512: a scene holds the player
     ("ae_list", "PlayerCharacter", "pActiveEffectList"),
     ("ae_next", "BSSimpleList<ActiveEffect *>", "m_pkNext"),
     ("ae_item", "BSSimpleList<ActiveEffect *>", "m_item"),

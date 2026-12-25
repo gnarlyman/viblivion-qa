@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import foes, hazards, levers, reach
+from vibqa.play import breath, companions, foes, hazards, hurting, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -52,7 +52,8 @@ MOVED_ON = "The quest moved on while you walked. See what it asks for now. The s
 BESIDE = "beside_the_way"  # never leaves this module
 MAP_AGAIN = "map_again"  # for preparation.ride alone
 AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
-ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath")
+ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath",
+        hurting.NAME, companions.ATTACKED)
 
 
 def _foes(obs: dict[str, Any], *, let_go: bool = False) -> list[tuple[str, dict[str, Any]]]:
@@ -179,7 +180,7 @@ class _Trip:
         session, why = self.session, leg.get("outcome")
         obs = session.cur
         if (why not in ("timeout", "hazard_near", "hostile_near", "hp_drop") or not leg.get("frames")
-                or obs.get("mode") != 1 or obs.get("fade_lock") or self.over
+                or obs.get("mode") != 1 or obs.get("fade_lock") or self.over or hurting.turn_back(session)
                 or coming(session, obs, walking=why in ("timeout", "hazard_near"))):
             return False
         before, self.ended = self.ended, (why, list(obs.get("pos") or ()))
@@ -308,11 +309,16 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
+    if told := companions.heed(session, obs):
+        return told
     if foe := coming(session, obs, walking=True):
         return {"outcome": "hostile_near", "hostile": foe, "hint": MET}
+    if hurting.turn_back(session):
+        return {"outcome": hurting.NAME}
     if not trip.fit(obs, 0.0):
         return {"outcome": "hp_drop"}
-    if _short_of_air(obs) and not trip.breathless:  # one who sets out like that has been told
+    # One who sets out like that has been told.
+    if breath.ends(session, obs, left=left) and not trip.breathless:
         return {"outcome": "low_breath"}
     if trip.busy:
         return None
@@ -344,7 +350,8 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
 
 
 # What ends a leg without saying anything about the way itself.
-CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN)
+CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN,
+           companions.ATTACKED)
 
 
 def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -486,6 +493,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 foe := coming(session, session.cur, walking=True)):
             # climb_b_2: nine legs, then "timeout". The next request ran into the enemy that had ended it.
             out = {**out, "outcome": "hostile_near", "hostile": foe, "hint": MET}
+        if out.get("outcome") == "hp_drop" and hurting.turn_back(session):
+            out = {**out, "outcome": hurting.NAME}
         if out.get("outcome") == "timeout" and trip.outrun():
             out = {**out, "hint": OUTRUN}
         if len(parts) == 1:

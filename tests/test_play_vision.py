@@ -744,6 +744,18 @@ def test_hidden_row_relocated_by_identity_before_click(monkeypatch):
         s.step = step
         assert skills.menu_select(s, 0)["steps"] == expected
         assert len(clicks) == expected
+    # The click took her to a tab, and the rest of the list was gone from her view (AI-513).
+    views = [[shown, dict(i=1, label="All items tab", _px=[60, 100])], [dict(i=0, label="All items tab",
+             _px=[60, 100])], [tab]]
+    s.cur.update(mode=2, cursor=[0, 0], rows=[item, tab])
+
+    def step(tf, kind):
+        s.cur = {**s.cur, "rows": views.pop(0)}
+        return s.cur
+
+    s.step = step
+    out = skills.menu_select(s, 0)
+    assert (out["outcome"], out["steps"], s.cur["rows"], views) == ("clicked", 3, [tab], [])
 
 
 def test_live_door_preview_uses_floor_point_when_available(monkeypatch):

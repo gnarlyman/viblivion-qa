@@ -17,6 +17,7 @@ from pathlib import Path
 
 import uvicorn
 
+from vibqa import crashes
 from vibqa.compare.coverage_audit import format_coverage_audit_report, run_coverage_audit
 from vibqa.compare.gpu_profiles import VALID_GPU_PROFILES, VulkanLayerUnavailableError
 from vibqa.compare.image_diff import compare_images
@@ -1841,6 +1842,10 @@ def _parser() -> argparse.ArgumentParser:
     doc = sub.add_parser("doctor", help="Run environment & dependency preflight checks")
     doc.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    cr = sub.add_parser("crashes", help="List the game's crashes: where each happened, its dump, its issue")
+    cr.add_argument("--limit", type=int, default=20, help="How many to show, the newest first (default 20)")
+    cr.add_argument("--json", action="store_true", help="Print all of them as JSON")
+
     bs = sub.add_parser("build-standins", help="Compile the 32-bit Retail Oblivion stand-in DLLs")
     bs.add_argument("--out-dir", type=Path, default=None, help="Optional output directory")
 
@@ -2585,6 +2590,11 @@ def _main(argv: list[str] | None = None) -> int:
         rep = audit_viblivion_exe(Path(args.exe))
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
+
+    if args.cmd == "crashes":
+        found = crashes.listing(cfg, cfg.repo_root / "docs")
+        print(json.dumps(found, indent=2) if args.json else crashes.report(found, args.limit))
+        return 0
 
     if args.cmd == "audit-x64":
         src_dir = Path(args.src_dir) if args.src_dir is not None else (cfg.viblivion_repo / "src")

@@ -209,6 +209,11 @@ def test_a_notice_on_the_way_does_not_end_the_way():
     view = {"mode": "menu", "menu": menu, "last": {"result": {"outcome": "menu_opened"}}}
     assert onward.decide(s, view, "")[0]["action"] == {"type": "menu_select", "option": 0}
     assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    # AI-501: what she has just read is about the very place she is going to.
+    menu["text"] = ["I have found Rasheda's smithy. It is closed.", "Quest updated"]
+    s._onward["next"] = "walk"
+    assert onward.decide(s, view, "")[0]["action"] == {"type": "menu_select", "option": 0}
+    assert onward.decide(s, seen("clicked"), "") is None
     menu["options"][1]["label"] = "Leave"
     assert onward.decide(s, view, "") is None
 
@@ -603,6 +608,20 @@ def test_locked_controls_are_waited_for():
     assert onward.decide(player(), {"mode": "game"}, "n") is None
 
 
+def test_a_scene_that_holds_her_is_waited_out():
+    # life_01 was asked nine times how to get out of Haskill's chair, in both sessions (AI-512).
+    s = player()
+    s.cur = {**s.cur, "mode": 1, "controls_off": 1}
+    seen = {"mode": "game", "busy": "A scene"}
+    for _ in range(onward.SCENE_WAITS):
+        assert onward.decide(s, seen, "n")[0]["action"] == {"type": "wait", "ms": 3000}
+    assert onward.decide(s, {"mode": "game"}, "n") is None  # longer than any scene: she is asked
+    s._onward_told = {}
+    assert onward.decide(s, {"mode": "menu", "menu": {"kind": "map"}}, "n") is None
+    s.cur.pop("controls_off")
+    assert onward.decide(s, {"mode": "game"}, "n") is None
+
+
 @pytest.mark.parametrize("state, text, taken", [
     ("waiting", "How long would you like to rest?", True),
     ("building", "How long would you like to rest?", False),
@@ -644,6 +663,12 @@ def test_behind_a_locked_door_she_is_told_when_they_get_up(monkeypatch):
     view = seen("locked_door")
     assert onward.decide(s, view, "n") is None
     assert "until 6," in view["their_day"]["hint"] and len(view["their_day"]["where"]) == 3
+    # The same when she spoke to somebody by name: Earana, at seven in the evening (AI-514).
+    s.cur = world(nearby=[{"ref": SMITH, "base": "00000B02", "pos": [0, 0, 0]}])
+    s.name_of = lambda ref, base: "Rasheda"
+    onward.asked(s, {"type": "ask", "ref": SMITH}, s.cur)
+    view = seen("locked_door")
+    assert onward.decide(s, view, "n") is None and "until 6," in view["their_day"]["hint"]
 
 
 def test_looking_for_somebody_by_name_is_going_there_and_asking():
