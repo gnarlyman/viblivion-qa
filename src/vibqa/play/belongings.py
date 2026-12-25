@@ -247,12 +247,14 @@ NOTICES = ("message", "generic")  # kinds of menu
 A_THING = 1.0  # what a repair hammer weighs, and more than most plants give
 
 
-def full(obs: dict[str, Any]) -> bool:
-    """Whether she can carry nothing more. life_01_035 had 0.45 left. It picked five plants on its way, could
-    not walk any farther, and had to drop a pearl. Later it did the same with a hammer (AI-451)."""
+def full(obs: dict[str, Any], weight: float = 0.0) -> bool:
+    """Whether she can carry nothing more, or not this. life_01_035 had 0.45 left. It picked five plants on
+    its way, could not walk any farther, and had to drop a pearl. Later it did the same with a hammer
+    (AI-451)."""
     source = obs.get("possessions") or {}
     load, cap = source.get("carry_weight"), source.get("carry_capacity")
-    return isinstance(load, (int, float)) and isinstance(cap, (int, float)) and cap - load < A_THING
+    return isinstance(load, (int, float)) and isinstance(cap, (int, float)) and (
+        cap - load < max(A_THING, weight))
 
 
 def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:

@@ -335,9 +335,13 @@ def brews_for_mind(session: Any) -> bool:
     return "Intelligence" in ((level.get("open") or level).get("raise") or ())
 
 
+TOO_HEAVY = 2.0  # an ingredient above this is not worth what the one potion brings: the game has seven
+
+
 def useful_ingredients(session: Any) -> set[str]:
     """Ingredient names worth carrying: they brew something good with another known one now, or they heal
-    from Alchemy 25. Rat meat and the like do neither."""
+    from Alchemy 25. Rat meat and the like do neither. Ten pumpkins weigh as much as a suit of armor."""
+    weights = getattr(session, "weights", None) or {}
     ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
     rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
     slots = min(4, 1 + rank // 25) if type(rank) is int else 1
@@ -350,7 +354,7 @@ def useful_ingredients(session: Any) -> set[str]:
             n for p in pairs if "Restore Health" in p["effects"] for n in p["ingredients"]}
         found |= {row[0] for row in ingredients.values()
                   if any(e.get("effect") == "Restore Health" for e in row[1][:2])}
-        cache[key] = found
+        cache[key] = found - {row[0] for fid, row in ingredients.items() if weights.get(fid, 0.0) > TOO_HEAVY}
     named = errands.things(session)
     return cache[key] | {row[0] for row in ingredients.values() if row[0] in named} if named else cache[key]
 

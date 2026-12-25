@@ -17,6 +17,7 @@ merchants have on their shelves.
 
 - Each merchant's chest, what the merchant carries besides the clothes and weapons, and the leveled lists in both are read from the game
   data. A survey for a thing now begins with up to three merchants, the nearest first, and the chance that they have it at her level.
+- What merchants carry counts only when they trade in such things. Otherwise one of them would sell the key of the own house.
 - The lists are rolled as the engine does it (`TESLeveledList.cpp`): most of them leave out what is more than eight levels below hers.
 - A thing of somebody else is marked as theft and stands last.
 - The answer also says from which level on it is sold when nobody has it yet, which creatures carry it, and whether it grows.

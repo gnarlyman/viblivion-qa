@@ -12,7 +12,19 @@ import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import belongings, bonuses, books, care, errands, gather, keeper, preparation, skills, v3
+from vibqa.play import (
+    belongings,
+    bonuses,
+    books,
+    care,
+    errands,
+    gather,
+    keeper,
+    poisons,
+    preparation,
+    skills,
+    v3,
+)
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -127,6 +139,8 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
             return "ingredient" if name in preparation.useful_ingredients(session) else None
         if row.get("category") == "Potions":
             effects = magic.lookup(name, potion=True)
+            if poisons.worth(session, name):
+                return "poison"
             return "potion" if effects and not any(e.get("detrimental") for e in effects) else None
     if tool := _apparatus(name):
         return "alchemy tool" if tool[1] > pack.tools.get(tool[0], -1) else None
@@ -487,7 +501,8 @@ def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
         return False
     name = session.name_of(row["ref"], row["base"])
     category = "Potions" if row["type"] == "ALCH" else "loose"
-    return bool(name and wanted(session, {"label": name, "category": category}, pack))
+    stats = {"weight": (getattr(session, "weights", None) or {}).get(row["base"], 0.0)}
+    return bool(name and wanted(session, {"label": name, "category": category, "stats": stats}, pack))
 
 
 def _hours(session: Any) -> float:
@@ -554,16 +569,15 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
         return True
     if GOLD in index[row["base"]] and _pays(session):
         return True
-    prices = getattr(session, "commerce", None) or {}
+    weights = getattr(session, "weights", None) or {}
     for fid in index[row["base"]]:
         name = session.name_of(None, fid)
         if not name or name == "Gold" or name == "Lockpick":
             continue
         magic = session.magic
         potion = bool(magic) and (magic.describe(fid) or {}).get("kind") == "potion"
-        weight = (prices.get(fid) or {}).get("weight") or 0.0
         if wanted(session, {"label": name, "category": "Potions" if potion else "loose",
-                            "stats": {"weight": weight}}, pack):
+                            "stats": {"weight": weights.get(fid, 0.0)}}, pack):
             return True
     return False
 

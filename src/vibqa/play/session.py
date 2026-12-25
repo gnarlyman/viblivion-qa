@@ -76,6 +76,7 @@ from vibqa.play import (
     outcome,
     partner,
     passage,
+    poisons,
     preparation,
     quest_log,
     quest_spots,
@@ -621,6 +622,7 @@ class PlaySession:
         self.quest_items: set[str] = set()
         self.quest_names: set[str] = set()
         self.goods_names: set[str] = set()
+        self.weights: dict[str, float] = {}
         self.shelves = None
         self.training = None
         self.apparel: apparel.Catalog | None = None
@@ -1477,6 +1479,7 @@ class PlaySession:
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
                         self.goods_names = commerce.goods_names(esm)
+                        self.weights = commerce.weights(esm)
                         self.shelves = shelves.load(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
@@ -1496,6 +1499,7 @@ class PlaySession:
                         self.enemies = foes.enemies(esm)
                         self.tempers = foes.tempers(esm)
                         self.unfeeling = immunity.load(esm)
+                        self.poisons = poisons.load(esm)
                         self.levers = levers.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)

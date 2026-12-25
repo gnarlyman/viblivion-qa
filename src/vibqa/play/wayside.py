@@ -44,7 +44,8 @@ def plants(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
     picked = {gather._key(r) for r in getattr(session, "gathered_plants", None) or ()}
     return [r for r in rows if gather._key(r["ref"]) not in picked
             and (kind := harvests[r["base"]][0]) in names and names[kind][0] in useful
-            and held.get(kind, 0) < preparation.GLUT]
+            and held.get(kind, 0) < preparation.GLUT
+            and not belongings.full(obs, (getattr(session, "weights", None) or {}).get(kind, 0.0))]
 
 
 def _on_ground(grid: Any, point: list[float]) -> bool:

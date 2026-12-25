@@ -9,7 +9,18 @@ import re
 from collections import Counter
 from typing import Any
 
-from vibqa.play import apparel, belongings, commerce, errands, leveling, loot, preparation, readiness, skills
+from vibqa.play import (
+    apparel,
+    belongings,
+    commerce,
+    errands,
+    leveling,
+    loot,
+    poisons,
+    preparation,
+    readiness,
+    skills,
+)
 from vibqa.play import protocol as P
 
 CLICKS = 160
@@ -210,8 +221,8 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
             why = "no use in brewing"
         elif kind == "ALCH" and magic:
             effects = (magic.describe(fid) or {}).get("effects") or []
-            if effects and not any(e.get("effect") in _KEPT_POTIONS and not e.get("detrimental")
-                                   for e in effects):
+            if effects and not poisons.kept(session, fid) and not any(
+                    e.get("effect") in _KEPT_POTIONS and not e.get("detrimental") for e in effects):
                 why = "not a potion this build drinks"
         if why:
             buyer = commerce._BUYERS.get({"AMMO": "WEAP"}.get(kind, kind), "general merchant")

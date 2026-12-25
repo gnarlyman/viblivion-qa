@@ -77,7 +77,8 @@ def test_the_master_file_gives_the_chest_and_what_the_merchant_carries(tmp_path)
         + group(0, b"INGR", named(b"INGR", DUST, b"Glow Dust"), named(b"INGR", APPLE, b"Apple"))
         + group(0, b"CLOT", named(b"CLOT", BOWL, b"Tan Linens"))
         + group(0, b"CONT", rec(b"CONT", 0x30, has(APPLE, 3)))
-        + group(0, b"NPC_", rec(b"NPC_", 0x31, has(DUST, -1), has(BOWL, 1)))
+        + group(0, b"NPC_", rec(b"NPC_", 0x31, sub(b"AIDT", struct.pack("<4xIbBH", 1 << 4 | 1 << 2, 0, 0, 0)),
+                                sub(b"FULL", b"Ogier Georick\0"), has(DUST, -1), has(BOWL, 1)))
         + group(0, b"CELL", rec(b"CELL", 0x40) + group(6, 0x40, group(
             8, 0x40, placed(b"REFR", 0xA0, 0x30),
             placed(b"ACHR", 0xA01, 0x31, sub(b"XMRC", struct.pack("<I", 0xA0)))))))
@@ -85,6 +86,7 @@ def test_the_master_file_gives_the_chest_and_what_the_merchant_carries(tmp_path)
     assert s.span == 8 and s.sellers("apple", 1) == {OGIER: 1.0}
     assert s.sellers("glow dust", 1) == {OGIER: 1.0}  # his own
     assert s.sellers("tan linens", 1) == {}  # he wears them
+    assert s.holders("glow dust") == ["Ogier Georick"] and s.holders("apple") == []
 
 
 def looker(level, monkeypatch, live=()):
@@ -141,6 +143,40 @@ def test_setting_out_to_a_merchant_is_an_errand_until_she_has_it(monkeypatch):
     s.name_of = lambda ref, base: "Glow Dust"
     s.cur["possessions"] = {"items": [{"id": "00000010", "count": 1}]}
     assert errands.short(s) == {} and errands.things(s) == {}
+
+
+def test_who_has_the_thing_on_them_comes_first_when_it_lies_nowhere(monkeypatch):
+    """onward_try_041 asked for the Brush of Truepaint eight times. It is on the dead thief (AI-470)."""
+    thief = {"type": "SPAWN", "name": "Bosmer Thief", "static": True, "can_approach": True}
+    monkeypatch.setattr(vision, "_survey", lambda session, term: [
+        {"type": "BOOK", "name": "Thief", "static": True}, thief] if term == "Bosmer Thief" else [])
+    s = looker(9, monkeypatch)
+    s.goods_names = {"Silver Bowl"}
+    s.shelves = store(people={"Bosmer Thief": frozenset({f"{BOWL:08X}"})})
+    shut_in = {"type": "MISC", "name": "Silver Bowl", "static": True, "can_approach": False}
+    s.shelves.chests = {}
+    assert shelves.on_somebody(s, "silver bowl", [shut_in]) == [{**thief, "has": "Silver Bowl"}, shut_in]
+    assert "Has it on them, by the game data: Bosmer Thief." in shelves.note(s, "Silver Bowl")
+    free = {**shut_in, "can_approach": True}
+    assert shelves.on_somebody(s, "silver bowl", [free]) == [free]  # it can simply be picked up
+    s.shelves.people = {f"Guard {i}": frozenset({f"{BOWL:08X}"}) for i in range(3)}
+    assert shelves.on_somebody(s, "silver bowl", [shut_in]) == [shut_in]  # a common thing
+
+
+def test_one_word_finds_what_is_near_but_not_loaded(monkeypatch):
+    trolls = [{"ref": f"0000000{i}", "name": "Painted Troll", "static": False, "dead": i > 1}
+              for i in range(4)]
+    body = {"ref": None, "name": "Bosmer Thief", "static": True, "pos": [0, 0, 0], "can_approach": True,
+            "leg_dist": 9000}
+    book = {"ref": "0000000A", "name": "Thief", "static": True, "pos": [5, 5, 5], "can_approach": False}
+    found = {"painted": trolls, "thief": [body, book], "troll": trolls}
+    monkeypatch.setattr(vision, "_survey", lambda session, term: found.get(term, []))
+    # Three trolls fit one word and he alone the other, so he is meant. Two words beat one.
+    assert vision._by_word(None, "Painted Thief") == [body, *trolls]
+    assert vision._by_word(None, "the thief's body") == vision._by_word(None, "Dead Thief") == [body]
+    assert vision._by_word(None, "dead painted troll") == trolls[2:]
+    body["leg_dist"] = 40000
+    assert vision._by_word(None, "Painted Thief") == trolls  # one word is too little to go that far for
 
 
 def test_what_was_handed_over_is_not_bought_again():

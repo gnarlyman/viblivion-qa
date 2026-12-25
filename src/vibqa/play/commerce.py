@@ -135,6 +135,24 @@ def goods_names(esm: Path) -> set[str]:
             and (" " in n or kind not in (b"BOOK", b"KEYM"))}
 
 
+# Where the weight stands in DATA. A potion and an ingredient have nothing else there.
+_WEIGHT_AT = {b"ARMO": 10, b"CLOT": 4, b"WEAP": 24, b"MISC": 4, b"BOOK": 6, b"INGR": 0, b"APPA": 5,
+              b"ALCH": 0, b"KEYM": 4, b"AMMO": 12, b"SLGM": 4}
+
+
+def weights(esm: Path) -> dict[str, float]:
+    """What each thing weighs. Loose food counted as weightless, so life_01_037 picked up two watermelons and
+    two pumpkins, 20 in all, with 17 to spare, and could not walk any more (AI-471)."""
+    out = {}
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)):
+                raw = dict(E._subrecords(data)).get(b"DATA", b"")
+                if len(raw) >= _WEIGHT_AT[kind] + 4:
+                    out[f"{fid:08X}"] = round(struct.unpack_from("<f", raw, _WEIGHT_AT[kind])[0], 2)
+    return out
+
+
 def quest_names(esm: Path) -> set[str]:
     """What a quest is after, by name: quest items, and things whose taking sets a quest stage. Names that
     ordinary things have too are left out. onward_try_008 left the book it had come for on the body."""

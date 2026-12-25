@@ -161,7 +161,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
     names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
     picked: set[str] = session.__dict__.setdefault("gathered_plants", set())
     wanted = only.strip().casefold() if only else None
-    enough = preparation.glut(session) if not only else set()
+    weights = getattr(session, "weights", None) or {}
+    enough = preparation.glut(session) | {
+        k for k in names if weights.get(k, 0.0) > preparation.TOO_HEAVY} if not only else set()
     start_hp = obs.get("hp")
     before = belongings._ingredient_counts(obs.get("possessions") or {})
     visited, harvested, steps, frames, lost, outcome = [], 0, 0, 0, 0, "done"
@@ -182,7 +184,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             if one and _key(row["ref"]) != one:
                 continue
             kind, name = harvests[row["base"]]
-            if kind in enough:
+            if kind in enough or belongings.full(obs, weights.get(kind, 0.0)):
                 continue
             if wanted and not belongings._named(wanted, [name, (names.get(kind) or ("",))[0]]):
                 continue

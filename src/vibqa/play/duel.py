@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bodies, immunity
+from vibqa.play import bodies, immunity, poisons
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 
@@ -499,6 +499,9 @@ HEAL_PER = 7.0  # Heal Minor Wounds: +5 to +10 a cast
 # Drink carried restore potions mid-fight: the inventory pauses the game (the steel knight carries Restore
 # Magicka x3, about 39 over 13 s each, and Restore Fatigue x4).
 DRINK = os.environ.get("VIBQA_DUEL_DRINK", "1") == "1"
+POISON = True  # what is in the pack goes on the blade, see poisons.py
+POISON_GAP = 30  # frames between two tries
+POISON_NEAR = 1200.0  # units: it is coming, and nothing is wasted on one that never does
 DRINK_GAP = 900  # frames: one potion's effect runs about 13 s
 DRINK_FATIGUE = 0.35  # of the highest fatigue seen
 # DRINK_HEALTH (AI-364): healing potions as a last resort. They are brewed from scarce plants, so magic does
@@ -1485,6 +1488,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     potions = _potions(session, obs) if DRINK else {}
     drink_t: dict[str, int] = {}
     drinks: list[str] = []
+    smeared: list[str] = []  # poisons put on the weapon
+    smear_fails, smear_t = 0, -10**9
+    poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
     from vibqa.play import combat_magic
 
     health_potions = len(combat_magic.healing_potions(session, obs)) if DRINK_HEALTH else 0
@@ -1567,6 +1573,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     and _body_act(obs) == ACT_FOLLOW)
         if strike is not None and strike["ref"] == r:
             strike["dealt"] += max(0.0, strike["fhp"] or 0.0)
+            poisons.spent(session)
         elif not released:
             return  # e.g. a summon expiring while chased
         remaining = max(0.0, foe_hp_seen.pop(r, 0.0))
@@ -1635,6 +1642,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["bolts"] = bolts
         if drinks:
             out["drank"] = drinks
+        if smeared:
+            out["poisoned_with"] = {n: smeared.count(n) for n in dict.fromkeys(smeared)}
         if drunk_health:
             out["drank_health"] = round(drunk_health)
         if star_cast:
@@ -1916,7 +1925,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if d_then is not None and v is not None:
                     if now_hp is not None and now_hp < swing_hp - 0.5:
                         v.reach.landed(d_then)
-                        landed_dmg.setdefault(id(v.reach), []).append(swing_hp - now_hp)
+                        poison_due = poisons.spent(session)
+                        landed_dmg.setdefault(id(v.reach), []).append(
+                            max(1.0, swing_hp - now_hp - poison_due))
                     elif prev["aim"] < AIM_OK:
                         v.reach.missed(d_then)
                 swing_hp = None
@@ -1927,7 +1938,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             sv = by_ref.get(strike["ref"])
             now_f = sv.hp if sv is not None else None  # a missing view alone does not prove death
             if isinstance(now_f, (int, float)) and isinstance(strike["fhp"], (int, float)):
-                strike["dealt"] += max(0.0, strike["fhp"] - now_f)
+                fell = max(0.0, strike["fhp"] - now_f)
+                by_poison = min(poison_due, fell)
+                poison_due -= by_poison
+                strike["dealt"] += fell - by_poison
                 strike["fhp"] = now_f
             if frames - strike["t"] > STRIKE_FRAMES or sv is None:
                 book_strike()
@@ -2360,6 +2374,21 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if not race_window:
                 race_struck += 1  # windows taken from the heal, not ticks (Codex, group 16 audit)
             race_window = True
+        if (POISON and smear_fails < 2 and frames - smear_t > POISON_GAP and opp.d < POISON_NEAR
+                and not getattr(session, "_practice_fight", False)
+                and (vial := poisons.ready(session, obs, opp.e.get("base"), opp.hp))):
+            smear_t = frames
+            name, d_steps, d_frames = poisons.smear(session, vial)
+            counts["steps"] = counts.get("steps", 0) + d_steps
+            counts["frames"] = counts.get("frames", 0) + d_frames
+            if name:
+                smeared.append(name)
+                smear_fails = 0
+            else:
+                smear_fails += 1
+            obs = session.cur
+            if _dead_now(obs):
+                return done("hp_low", dead=True)
         if DRINK and potions:
             # A potion is drunk with the game paused: no window is needed. Magicka for heals once the
             # heals run dry; fatigue before the block, the blow and power attacks fade with it.
