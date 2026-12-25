@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import socket
 import struct
 import subprocess
@@ -29,6 +30,8 @@ from vibqa.web.ai_start import _require_action
 from vibqa.web.folder_check import folder_call
 
 _HEAD = struct.Struct("<IB")
+_REPORT = ("seconds", "stalls", "jumps", "shown", "dropped", "held_ms", "reserve_ms", "latency_ms", "phone")
+_log = logging.getLogger("uvicorn.error")  # the server's own log
 _START_TIMEOUT_S = 15.0
 _OLD_SHIM = "This run started before live video was available. New runs have it."
 
@@ -173,7 +176,7 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
             entry = await run_in_threadpool(streamers.ensure, sid, status)
             reader, writer = await asyncio.open_connection("127.0.0.1", entry["port"], limit=1 << 21)
             writer.write(json.dumps({"token": entry["token"], "op": "watch"}).encode() + b"\n")
-            gone = asyncio.ensure_future(_commands(socket_, writer))
+            gone = asyncio.ensure_future(_commands(socket_, writer, sid))
             relay = asyncio.ensure_future(_relay(reader, socket_))
             await asyncio.wait((gone, relay), return_when=asyncio.FIRST_COMPLETED)
             for task in (gone, relay):
@@ -191,15 +194,21 @@ def register_video_routes(app: FastAPI, artifacts_root: Path) -> None:
                 await socket_.close()
 
 
-async def _commands(socket_: WebSocket, writer: asyncio.StreamWriter) -> None:
-    """The page turns the sound on and off. Ends when the page leaves."""
+async def _commands(socket_: WebSocket, writer: asyncio.StreamWriter, sid: str) -> None:
+    """The page turns the sound on and off, and says when the video ran unevenly. Ends when it leaves."""
     with suppress(OSError, RuntimeError, WebSocketDisconnect):
         while True:
             try:
-                on = json.loads(await socket_.receive_text()).get("sound") is True
-            except (ValueError, KeyError, AttributeError):
+                message = json.loads(await socket_.receive_text())
+            except (ValueError, KeyError):
                 continue
-            writer.write(json.dumps({"sound": on}).encode() + b"\n")
+            if not isinstance(message, dict):
+                continue
+            if isinstance(message.get("sound"), bool):
+                writer.write(json.dumps({"sound": message["sound"]}).encode() + b"\n")
+            if isinstance(report := message.get("report"), dict):
+                told = {k: report[k] for k in _REPORT if type(report.get(k)) in (int, float)}
+                _log.info("Live video of %s was uneven: %s", sid, told)
 
 
 async def _relay(reader: asyncio.StreamReader, socket_: WebSocket) -> None:
