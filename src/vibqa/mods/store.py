@@ -315,15 +315,18 @@ def _place(pin: ModPin, file: ModFile, archive: Path, scratch: Path, out: Path) 
         if target is None or _excluded(entry.path, pin.exclude):
             continue
         base = entry.path.rsplit("/", 1)[-1].lower()
-        if base in obse:
-            name, sha = obse[base]
+        rel_obse = target[18:].lower() if target.lower().startswith("data/obse/plugins/") else ""
+        obse_key = rel_obse if rel_obse in obse else (base if base in obse else "")
+        if obse_key:
+            name, sha = obse[obse_key]
             if file_sha256(source) != sha:
                 raise ModsInvalid(f"{pin.name}: {entry.path} is not the pinned {name}")
-            (out / "obse").mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, out / "obse" / name)
+            dest_dll = out / "obse" / name
+            dest_dll.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest_dll)
             settings = source.with_suffix(".ini")
             if settings.is_file():
-                shutil.copyfile(settings, (out / "obse" / name).with_suffix(".ini"))
+                shutil.copyfile(settings, dest_dll.with_suffix(".ini"))
         elif base.endswith(PROGRAM_SUFFIXES):
             dropped.append(entry.path)
         else:
@@ -499,11 +502,19 @@ def hash_members(cfg: AppConfig, archives: list[Path], names: set[str]) -> dict[
             entries = list_archive(archive)
             unpack(archive, entries, work / str(n))
             for entry in entries:
-                base = entry.path.rsplit("/", 1)[-1].lower()
-                if base in names:
+                low_path = entry.path.lower()
+                base = low_path.rsplit("/", 1)[-1]
+                candidates = {base}
+                marker = "obse/plugins/"
+                idx = low_path.find(marker)
+                if idx != -1:
+                    candidates.add(low_path[idx + len(marker) :])
+                matched = candidates & names
+                if matched:
                     sha = file_sha256(work / str(n) / entry.path)
-                    if found.setdefault(base, sha) != sha:
-                        raise ModsInvalid(f"The archive has two different files named {base}")
+                    for key in matched:
+                        if found.setdefault(key, sha) != sha:
+                            raise ModsInvalid(f"The archive has two different files named {key}")
     return found
 
 

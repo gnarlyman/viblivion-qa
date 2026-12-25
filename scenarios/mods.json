@@ -56,6 +56,151 @@
       },
       "tree_sha256": "f988725bac27c4707428cfb9802e698563dd8a0dc3a9834044d57a99fda78157"
     },
+    "dynamic_map": {
+      "title": "Dynamic Map",
+      "version": "2.1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 35969
+      },
+      "files": [
+        {
+          "name": "Dynamic Map 2_1_1-35969.7z",
+          "file_id": 85640,
+          "size": 22981415,
+          "sha256": "de3126cc223c6bd65ad6e37ae8c28c4463eaabf2fcc751685a7374e2d265c9b1",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            },
+            {
+              "from": "01 Color Map",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "desktop.ini",
+        "thumbs.db"
+      ],
+      "tree_sha256": "c2060e2092404bfc5d9fb2590226a7998537b50d890e0bcac67b47695763f40b"
+    },
+    "enhanced_hotkeys": {
+      "title": "Enhanced Hotkeys",
+      "version": "2.3.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 34735
+      },
+      "files": [
+        {
+          "name": "Enhanced Hotkeys 2_3_1-34735-2-3-1.7z",
+          "file_id": 85297,
+          "size": 259046,
+          "sha256": "30b7f6a96fdf7915cf55642a73fbac3d5349244c5014adc89c3cfa58e7f848c5",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "omod conversion data/*",
+        "ehuninstall",
+        "*readme*"
+      ],
+      "tree_sha256": "0dfeac38e754342cc9933de115c52d78583289f5cfb7843b66a4bbfe35caf675"
+    },
+    "hud_status_bars": {
+      "title": "HUD Status Bars",
+      "version": "5.3.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 34905
+      },
+      "files": [
+        {
+          "name": "HUD Status Bars 5_3_2-34905-5-3-2.7z",
+          "file_id": 86447,
+          "size": 945883,
+          "sha256": "39edd4b732fbc79ec5717b4bd009a9c5905cf939303540186a239680b747d56a",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            },
+            {
+              "from": "01 Vanilla style",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "desktop.ini",
+        "thumbs.db"
+      ],
+      "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
+    },
+    "link": {
+      "title": "LINK",
+      "version": "2.0.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 50144
+      },
+      "files": [
+        {
+          "name": "LINK 2_0_2 50144 2.0.2 2026-12-22T22-17Z M4NAxczm.7z",
+          "file_id": 1000047660,
+          "size": 1963881,
+          "sha256": "dc0ab88d20ed5da43662ff8d4a11627a0806ac9933c6e76188162851f9859bd4",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "omod conversion data/*",
+        "*readme*"
+      ],
+      "tree_sha256": "f9c2c641b6bd61f045d9ef373b4570517afa299a7baf13a04cf1a0751b529aa6"
+    },
+    "menuque": {
+      "title": "MenuQue - OBSE Plugin",
+      "version": "v16b",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 32200
+      },
+      "files": [
+        {
+          "name": "MenuQue v16b-32200-v16b.zip",
+          "file_id": 1000004991,
+          "size": 1126124,
+          "sha256": "27d903803a93eaee07160dfaa7eaecf6b6e541f162a37a5461d579afef198cca",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "obse": {
+        "OBSE_Kyoma_MenuQue.dll": "7de2590a69bcbb6e54066f583ad83ed7746360256be9a51cb8b3e08e5de665cf",
+        "MenuQue.dll": "81ca33df96172261ed8792f958a5dc38093174b56041ac4a12887618cf2ba293",
+        "MenuQue/Submodule.Game.dll": "b1f904137a1cdf888f1e4a2f24bd293cb17dd9effb1502021256c25fd5cfbc91"
+      },
+      "tree_sha256": "cfe2374ae08096dde4230ece88f9399189e24c714b9803d18070058edc2af423"
+    },
     "ocov2": {
       "title": "Oblivion Character Overhaul",
       "version": "2.03",
