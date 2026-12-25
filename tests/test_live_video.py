@@ -21,7 +21,7 @@ import av
 import numpy as np
 import pytest
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from vibqa.live import encoder, fmp4, frames, recorder, settings, sound, state, streamer
@@ -498,3 +498,27 @@ def test_a_new_resolution_starts_a_new_file_and_both_are_reported(tmp_path: Path
         assert len(shown) == 10
         sizes.add(shown[0].width)
     assert sizes == {66, 98}
+
+
+def test_an_uneven_video_is_logged_and_the_sound_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Page:
+        said = ['{"sound": true}', "nonsense", "[1]",
+                '{"report": {"stalls": 4, "phone": 1, "seconds": "x\\ny", "z": 1}}']
+
+        async def receive_text(self) -> str:
+            if not self.said:
+                raise WebSocketDisconnect
+            return self.said.pop(0)
+
+    class Writer:
+        got = b""
+
+        def write(self, data: bytes) -> None:
+            self.got += data
+
+    logged = []
+    monkeypatch.setattr(ai_video._log, "info", lambda text, *args: logged.append(text % args))
+    writer = Writer()
+    asyncio.run(ai_video._commands(Page(), writer, "run"))
+    assert writer.got == b'{"sound": true}\n'
+    assert logged == ["Live video of run was uneven: {'stalls': 4, 'phone': 1}"]
