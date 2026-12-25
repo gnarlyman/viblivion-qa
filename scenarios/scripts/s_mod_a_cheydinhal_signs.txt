@@ -1,0 +1,156 @@
+# s_mod_a_cheydinhal_signs: Improved Signs 1.2 (9498) + Cheydinhal Retexture 1.0 (44685) + SkyBSA (49568): frames Cheydinhal shop signs (Borba's Goods and Stores, Mach-Na's Books) and retextured stone/plaster/timber facades at noon with walk and pan motion sweeps.
+# shot: cheydinhal_borbas_sign @2530
+# shot: chey_walk_borbas_0 @2554
+# shot: chey_walk_borbas_1 @2578
+# shot: chey_walk_borbas_2 @2602
+# shot: chey_walk_borbas_3 @2626
+# shot: cheydinhal_machnas_sign @3198
+# shot: chey_walk_machnas_0 @3222
+# shot: chey_walk_machnas_1 @3246
+# shot: chey_walk_machnas_2 @3270
+# shot: chey_walk_machnas_3 @3294
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+785 key_down 0x21
+789 key_up 0x21
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+852 key_down 0x1C
+855 key_up 0x1C
+865 text fw 00038EEE 1
+919 key_down 0x1C
+922 key_up 0x1C
+932 text set gamehour to 12
+1001 key_down 0x1C
+1004 key_up 0x1C
+1014 text stopquest Tutorials
+1086 key_down 0x1C
+1089 key_up 0x1C
+1099 text cow CheydinhalWorld 28 22
+1189 key_down 0x1C
+1192 key_up 0x1C
+1802 key_down 0x29
+1806 key_up 0x29
+1822 text fw 00038EEE 1
+1876 key_down 0x1C
+1879 key_up 0x1C
+1889 text set gamehour to 12
+1958 key_down 0x1C
+1961 key_up 0x1C
+1971 text player.SetPos X 116800
+2052 key_down 0x1C
+2055 key_up 0x1C
+2065 text player.SetPos Y 92050
+2143 key_down 0x1C
+2146 key_up 0x1C
+2156 text player.SetPos Z 7220
+2231 key_down 0x1C
+2234 key_up 0x1C
+2244 text player.SetAngle Z 15
+2319 key_down 0x1C
+2322 key_up 0x1C
+2332 text player.SetAngle X -8
+2407 key_down 0x1C
+2410 key_up 0x1C
+2420 key_down 0x29
+2424 key_up 0x29
+2530 key_down 0x11
+2530 mouse_move -6 0
+2533 mouse_move -6 0
+2536 mouse_move -6 0
+2539 mouse_move -6 0
+2542 mouse_move -6 0
+2545 mouse_move -6 0
+2548 mouse_move -6 0
+2551 mouse_move -6 0
+2554 mouse_move -6 0
+2557 mouse_move -6 0
+2560 mouse_move -6 0
+2563 mouse_move -6 0
+2566 mouse_move -6 0
+2569 mouse_move -6 0
+2572 mouse_move -6 0
+2575 mouse_move -6 0
+2578 mouse_move -6 0
+2581 mouse_move -6 0
+2584 mouse_move -6 0
+2587 mouse_move -6 0
+2590 mouse_move -6 0
+2593 mouse_move -6 0
+2596 mouse_move -6 0
+2599 mouse_move -6 0
+2602 mouse_move -6 0
+2605 mouse_move -6 0
+2608 mouse_move -6 0
+2611 mouse_move -6 0
+2614 mouse_move -6 0
+2617 mouse_move -6 0
+2620 mouse_move -6 0
+2623 mouse_move -6 0
+2626 key_up 0x11
+2636 key_down 0x29
+2640 key_up 0x29
+2656 text player.SetPos X 116850
+2737 key_down 0x1C
+2740 key_up 0x1C
+2750 text player.SetPos Y 91980
+2828 key_down 0x1C
+2831 key_up 0x1C
+2841 text player.SetPos Z 7220
+2916 key_down 0x1C
+2919 key_up 0x1C
+2929 text player.SetAngle Z 115
+3007 key_down 0x1C
+3010 key_up 0x1C
+3020 text player.SetAngle X -6
+3095 key_down 0x1C
+3098 key_up 0x1C
+3108 key_down 0x29
+3112 key_up 0x29
+3198 key_down 0x11
+3198 mouse_move 8 0
+3201 mouse_move 8 0
+3204 mouse_move 8 0
+3207 mouse_move 8 0
+3210 mouse_move 8 0
+3213 mouse_move 8 0
+3216 mouse_move 8 0
+3219 mouse_move 8 0
+3222 mouse_move 8 0
+3225 mouse_move 8 0
+3228 mouse_move 8 0
+3231 mouse_move 8 0
+3234 mouse_move 8 0
+3237 mouse_move 8 0
+3240 mouse_move 8 0
+3243 mouse_move 8 0
+3246 mouse_move 8 0
+3249 mouse_move 8 0
+3252 mouse_move 8 0
+3255 mouse_move 8 0
+3258 mouse_move 8 0
+3261 mouse_move 8 0
+3264 mouse_move 8 0
+3267 mouse_move 8 0
+3270 mouse_move 8 0
+3273 mouse_move 8 0
+3276 mouse_move 8 0
+3279 mouse_move 8 0
+3282 mouse_move 8 0
+3285 mouse_move 8 0
+3288 mouse_move 8 0
+3291 mouse_move 8 0
+3294 key_up 0x11

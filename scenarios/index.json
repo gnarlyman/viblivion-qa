@@ -24,39 +24,41 @@
     {
       "name": "s_alivewaters_underwater_fish",
       "subsystem": "Water & Weather",
-      "intent": "Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check in Tamriel cell (1, 9) near 8 natural LL0WaterRiver/LL0WaterStream spawners. Uses per-scenario mods and plugins so no other scenario or the Steam Data directory is affected.",
-      "status": "unconfirmed",
-      "exit_frame": 3020,
+      "intent": "Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check in Tamriel cell (1, 9) across all 3 plugins (AliveWaters.esp, Koi Addon, Slaughterfish Addon; load order 0B/0C/0D). Spawns schooling Pike, Perch, Asagi Koi, Orange Koi, Knight Fish and Scaly Slaughterfish (with tai so all fish stay framed with 0 audio loadfail), then swims/strafes and pans underwater with 24 burst shots.",
+      "status": "confirmed",
+      "exit_frame": 4454,
       "shot_frames": [
-        2850,
-        2856,
-        2862,
-        2868,
-        2874,
-        2880,
-        2886,
-        2892,
-        2898,
-        2904,
-        2910,
-        2916,
-        2922,
-        2928,
-        2934,
-        2940,
-        2946,
-        2952,
-        2958,
-        2964,
-        2970,
-        2976,
-        2982,
-        2988
+        3512,
+        3542,
+        3566,
+        3596,
+        3620,
+        3650,
+        3674,
+        3704,
+        3768,
+        3818,
+        3868,
+        3918,
+        3968,
+        4018,
+        4068,
+        4118,
+        4128,
+        4152,
+        4176,
+        4200,
+        4224,
+        4248,
+        4272,
+        4296
       ],
       "world_anchor_frame": 750,
-      "owner_note": "Created for AliveWaters (6914) isolated underwater fish flicker check",
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
       "source": "viblivion-qa",
-      "disable_end_save": true,
+      "save_checkpoints": [
+        "end"
+      ],
       "mods": [
         "alivewaters"
       ],
@@ -65,7 +67,7 @@
         "AliveWaters - Koi Addon.esp",
         "AliveWaters - Slaughterfish Addon.esp"
       ],
-      "source_sha256": "7d95917f434807684647aa8c7ae0eb33d9ee248dd81c49e1ccece2819a37a5eb"
+      "source_sha256": "228ff325e69ac63b73d67c18eef130e670bd6fa23ffe20dbcc64e6366e1aa651"
     },
     {
       "name": "s_alt_f4_quit_flash",
@@ -8511,6 +8513,433 @@
       ],
       "obse_plugins": [],
       "source_sha256": "57ccf3473223adca6a843f2e7f7b762c026ddea592527704d92509c2e024cb68"
+    },
+    {
+      "name": "s_mod_a_kvatch_rebuilt",
+      "subsystem": "Mods (Locations)",
+      "intent": "Kvatch Rebuilt 3.0 RC3 (Nexus 15412): teleports to rebuilt Kvatch worldspace KRStage5 (cow KRStage5 28 -4), walks and pans across the rebuilt town streets/walls/castle with smooth camera sweeps and motion shots, then enters the rebuilt Chapel of Akatosh interior (KR0Chapel) and pans/walks the nave.",
+      "status": "confirmed",
+      "exit_frame": 3966,
+      "shot_frames": [
+        2400,
+        2430,
+        2460,
+        2490,
+        2520,
+        2550,
+        2580,
+        2640,
+        2700,
+        2760,
+        2820,
+        3726,
+        3756,
+        3786,
+        3816,
+        3846,
+        3906
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "kvatch_rebuilt"
+      ],
+      "plugins": [
+        "Kvatch Rebuilt.esp"
+      ],
+      "source_sha256": "3ac3ed5ec06dc858285cb9813cdcf5e3a08ffb0041d016b9a1f0a68e10741ecd"
+    },
+    {
+      "name": "s_mod_a_weather_all_natural",
+      "subsystem": "Mods (Weather)",
+      "intent": "Weather - All Natural 1.38 (Nexus 18305, All Natural Base.esm + All Natural.esp): forces each overridden vanilla weather (clear, cloudy, overcast, fog, rain, thunderstorm, snow) with set gamehour 12/19 and sweeps the camera across sky/terrain with paired motion shots.",
+      "status": "confirmed",
+      "exit_frame": 6362,
+      "shot_frames": [
+        2333,
+        2375,
+        2417,
+        2864,
+        2906,
+        2948,
+        3395,
+        3437,
+        3479,
+        3926,
+        3968,
+        4010,
+        4457,
+        4499,
+        4541,
+        4988,
+        5030,
+        5072,
+        5519,
+        5561,
+        5603,
+        6050,
+        6092,
+        6134
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "weather_all_natural",
+        "elys_uncapper"
+      ],
+      "obse_plugins": [
+        "OBSE_Elys_Uncapper.dll"
+      ],
+      "plugins": [
+        "All Natural Base.esm",
+        "All Natural.esp"
+      ],
+      "source_sha256": "f706126bb7b2dc553447c209e38ddea8414ea4f266d6c2d759152f8061d7eebb"
+    },
+    {
+      "name": "s_mod_a_potions_fruits",
+      "subsystem": "Mods (Items)",
+      "intent": "Alluring Potion Bottles v3 (33531) + Improved Fruits Vegetables and Meats (10487) + SkyBSA (49568): enters The Gilded Carafe alchemy shop (ICMarketDistrictTheGildedCarafe), stands facing the 7-bottle potion display counter and nearby shelving with freshly placed retextured fruits/vegetables/bread on the floor, pans and strafes across both potion bottles and produce, and opens F2 Inventory showing custom Alluring Potion icons.",
+      "status": "confirmed",
+      "exit_frame": 4517,
+      "shot_frames": [
+        4107,
+        4135,
+        4163,
+        4191,
+        4219,
+        4247,
+        4275,
+        4303,
+        4331,
+        4399
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "alluring_potion_bottles_v3",
+        "improved_fruits_vegetables_and_m",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Alluring Potion Bottles v3.esp"
+      ],
+      "source_sha256": "4d781b9ca228f6ee1835ef91d3acc471fbe56ce6a9f27b29c8a8379e6d94d2e5"
+    },
+    {
+      "name": "s_mod_a_cobl_items",
+      "subsystem": "Mods (Content Library)",
+      "intent": "Cobl 1.74 (Nexus 21104, Cobl Main.esm + Cobl Glue.esp) + SkyBSA (49568): in Chorrol Chapel of Stendarr places Cobl items (Vintage Brandy, Marshmerrow, Moon Sugar, King Edward Vol 1) in an arc in front of the player (index 01), adds & equips the Cobl Frost Greatmace (Baune Mafre Volenbal), opens F2 Inventory to show Cobl icons/stats, then swings the mace in 3rd-person motion shots.",
+      "status": "confirmed",
+      "exit_frame": 4056,
+      "shot_frames": [
+        3605,
+        3673,
+        3721,
+        3837,
+        3875,
+        3928,
+        3981
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "cobl",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Cobl Main.esm",
+        "Cobl Glue.esp"
+      ],
+      "source_sha256": "dc67b019b7f4bb5af23bd1012124535d43ed9c674b01fae77f6452235400f4a3"
+    },
+    {
+      "name": "s_mod_a_cheydinhal_signs",
+      "subsystem": "Mods (Textures/City)",
+      "intent": "Improved Signs 1.2 (9498) + Cheydinhal Retexture 1.0 (44685) + SkyBSA (49568): frames Cheydinhal shop signs (Borba's Goods and Stores, Mach-Na's Books) and retextured stone/plaster/timber facades at noon with walk and pan motion sweeps.",
+      "status": "confirmed",
+      "exit_frame": 3354,
+      "shot_frames": [
+        2530,
+        2554,
+        2578,
+        2602,
+        2626,
+        3198,
+        3222,
+        3246,
+        3270,
+        3294
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "improved_signs",
+        "cheydinhal_retexture",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "ImprovedSigns.esp"
+      ],
+      "source_sha256": "9a733bfe29bcf808dd248f6d5d36ba36b0c95fc4e96edb33b82d6f2e474ef8f0"
+    },
+    {
+      "name": "s_mod_a_caves_forts",
+      "subsystem": "Mods (Dungeons)",
+      "intent": "Better Dungeons v12/16 (40392, remade caves) + Completely Ruined Ruins v03 (44697, fort ruin textures) + SkyBSA (49568): enters Onyx Caverns and Fingerbowl Cave remade cave interiors, then Fort Irony ruined-fort interior carrying an equipped torch; walks and pans in each cell with burst shots.",
+      "status": "confirmed",
+      "exit_frame": 4241,
+      "shot_frames": [
+        2147,
+        2174,
+        2201,
+        2228,
+        3111,
+        3138,
+        3165,
+        3192,
+        4054,
+        4081,
+        4108,
+        4135
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "better_dungeons",
+        "ruined_ruins",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Better Dungeons.esp"
+      ],
+      "source_sha256": "6279c01888fb6a3769a04b6b27b142646f93908f51a33fd543152d9e6d3be94d"
+    },
+    {
+      "name": "s_mod_a_wip_enemyhealth_720p",
+      "subsystem": "Mods (Weapons/HUD)",
+      "intent": "Weapon Improvement Project 1.9 (43852) + Coloured Enemy Health (3774) + No Psychic Guards (11911) + SkyBSA (49568) at 1280x720: logs getgs iCrimeAlarmRecDistance, equips Fine/Rusty iron weapons, fights a spawned zombie with swings so the coloured enemy health bar shows.",
+      "status": "confirmed",
+      "exit_frame": 3891,
+      "shot_frames": [
+        2929,
+        2965,
+        3013,
+        3061,
+        3109,
+        3354,
+        3409,
+        3464,
+        3710,
+        3763,
+        3816
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "weapon_improvement_project",
+        "coloured_enemy_health",
+        "no_psychic_guards_12",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720"
+      ],
+      "plugins": [
+        "Weapon Improvement Project.esp",
+        "No psychic guards v1.2.esp"
+      ],
+      "source_sha256": "21b32fbe7a13f1888843413b7267927e972f2c2a746eedd5bf27b4d511c7fe40"
+    },
+    {
+      "name": "s_mod_a_wip_enemyhealth_1080p",
+      "subsystem": "Mods (Weapons/HUD)",
+      "intent": "Weapon Improvement Project 1.9 (43852) + Coloured Enemy Health (3774) + No Psychic Guards (11911) + SkyBSA (49568) at 1920x1080: logs getgs iCrimeAlarmRecDistance, equips Fine/Rusty iron weapons, fights a spawned zombie with swings so the coloured enemy health bar shows.",
+      "status": "confirmed",
+      "exit_frame": 3891,
+      "shot_frames": [
+        2929,
+        2965,
+        3013,
+        3061,
+        3109,
+        3354,
+        3409,
+        3464,
+        3710,
+        3763,
+        3816
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "weapon_improvement_project",
+        "coloured_enemy_health",
+        "no_psychic_guards_12",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ],
+      "plugins": [
+        "Weapon Improvement Project.esp",
+        "No psychic guards v1.2.esp"
+      ],
+      "source_sha256": "0273d3afd27c46dad64d8b76ee56bddf6df7db0b61b243be5ac929094aaec0d7"
+    },
+    {
+      "name": "s_mod_a_racemenu_ui",
+      "subsystem": "Mods (UI/Faces)",
+      "intent": "DarkUId DarN 1.6 (11280, with [Fonts] SFontFile_1-5) + Natural Faces v.95 (1965) + SkyBSA (49568) at 1280x720: opens showracemenu on the player head, cycles Eyes, opens Hair page and cycles Style forward into hairstyles with cursor motion, clicks Return -> Done -> Yes back to world, opens F2 Inventory menu to show DarkUId DarN inventory UI, then closes cleanly to mode=1 with qa_end save.",
+      "status": "confirmed",
+      "exit_frame": 3152,
+      "shot_frames": [
+        2153,
+        2178,
+        2224,
+        2270,
+        2351,
+        2428,
+        2480,
+        2532,
+        2562,
+        2632,
+        2882,
+        2970,
+        3024,
+        3092
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "darkuid_darn",
+        "natural_faces",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "plugins": [],
+      "source_sha256": "d8727999e5fbbe1c74faeb81b9cee8f23a00fedd73bb91a82483a50343f8a1cd"
+    },
+    {
+      "name": "s_mod_a_racemenu_ui_1080p",
+      "subsystem": "Mods (UI/Faces)",
+      "intent": "DarkUId DarN 1.6 (11280, with [Fonts] SFontFile_1-5) + Natural Faces v.95 (1965) + SkyBSA (49568) at 1920x1080: opens showracemenu on the player head, cycles Eyes, opens Hair page and cycles Style forward into hairstyles with cursor motion, clicks Return -> Done -> Yes back to world, opens F2 Inventory menu to show DarkUId DarN inventory UI, then closes cleanly to mode=1 with qa_end save.",
+      "status": "confirmed",
+      "exit_frame": 3152,
+      "shot_frames": [
+        2153,
+        2178,
+        2224,
+        2270,
+        2351,
+        2428,
+        2480,
+        2532,
+        2562,
+        2632,
+        2882,
+        2970,
+        3024,
+        3092
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "swarm lane-a Nexus mod Retail comparison",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "darkuid_darn",
+        "natural_faces",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ],
+      "plugins": [],
+      "source_sha256": "85a439da485fed47f47f555f36b275d6297017c200d2e0f16253e69998320129"
     }
   ]
 }

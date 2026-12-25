@@ -1,0 +1,822 @@
+# s_mod_a_weather_all_natural: Weather - All Natural 1.38 (Nexus 18305, All Natural Base.esm + All Natural.esp): forces each overridden vanilla weather (clear, cloudy, overcast, fog, rain, thunderstorm, snow) with set gamehour 12/19 and sweeps the camera across sky/terrain with paired motion shots.
+# shot: wthr_EEE_h12_0 @2333
+# shot: wthr_EEE_h12_1 @2375
+# shot: wthr_EEE_h12_2 @2417
+# shot: wthr_EF0_h12_0 @2864
+# shot: wthr_EF0_h12_1 @2906
+# shot: wthr_EF0_h12_2 @2948
+# shot: wthr_EEC_h12_0 @3395
+# shot: wthr_EEC_h12_1 @3437
+# shot: wthr_EEC_h12_2 @3479
+# shot: wthr_EEF_h12_0 @3926
+# shot: wthr_EEF_h12_1 @3968
+# shot: wthr_EEF_h12_2 @4010
+# shot: wthr_EF2_h12_0 @4457
+# shot: wthr_EF2_h12_1 @4499
+# shot: wthr_EF2_h12_2 @4541
+# shot: wthr_EF1_h19_0 @4988
+# shot: wthr_EF1_h19_1 @5030
+# shot: wthr_EF1_h19_2 @5072
+# shot: wthr_EED_h12_0 @5519
+# shot: wthr_EED_h12_1 @5561
+# shot: wthr_EED_h12_2 @5603
+# shot: wthr_EEE_h19_0 @6050
+# shot: wthr_EEE_h19_1 @6092
+# shot: wthr_EEE_h19_2 @6134
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+785 key_down 0x21
+789 key_up 0x21
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+852 key_down 0x1C
+855 key_up 0x1C
+865 text fw 00038EEE 1
+919 key_down 0x1C
+922 key_up 0x1C
+932 text set gamehour to 12
+1001 key_down 0x1C
+1004 key_up 0x1C
+1014 text stopquest Tutorials
+1086 key_down 0x1C
+1089 key_up 0x1C
+1099 text cow Tamriel 1 9
+1159 key_down 0x1C
+1162 key_up 0x1C
+1732 key_down 0x29
+1736 key_up 0x29
+1752 text fw 00038EEE 1
+1806 key_down 0x1C
+1809 key_up 0x1C
+1819 text set gamehour to 12
+1888 key_down 0x1C
+1891 key_up 0x1C
+1901 text player.SetAngle Z 0
+1973 key_down 0x1C
+1976 key_up 0x1C
+1986 text player.SetAngle X -5
+2061 key_down 0x1C
+2064 key_up 0x1C
+2074 text fw 00038EEE 1
+2128 key_down 0x1C
+2131 key_up 0x1C
+2141 text set gamehour to 12
+2210 key_down 0x1C
+2213 key_up 0x1C
+2223 key_down 0x29
+2227 key_up 0x29
+2333 mouse_move 16 0
+2336 mouse_move 16 0
+2339 mouse_move 16 0
+2342 mouse_move 16 0
+2345 mouse_move 16 0
+2348 mouse_move 16 0
+2351 mouse_move 16 0
+2354 mouse_move 16 0
+2357 mouse_move 16 0
+2360 mouse_move 16 0
+2363 mouse_move 16 0
+2366 mouse_move 16 0
+2369 mouse_move 16 0
+2372 mouse_move 16 0
+2375 mouse_move 16 -3
+2378 mouse_move 16 -3
+2381 mouse_move 16 -3
+2384 mouse_move 16 -3
+2387 mouse_move 16 -3
+2390 mouse_move 16 -3
+2393 mouse_move 16 -3
+2396 mouse_move 16 -3
+2399 mouse_move 16 -3
+2402 mouse_move 16 -3
+2405 mouse_move 16 -3
+2408 mouse_move 16 -3
+2411 mouse_move 16 -3
+2414 mouse_move 16 -3
+2417 mouse_move 16 0
+2420 mouse_move 16 0
+2423 mouse_move 16 0
+2426 mouse_move 16 0
+2429 mouse_move 16 0
+2432 mouse_move 16 0
+2435 mouse_move 16 0
+2438 mouse_move 16 0
+2441 mouse_move 16 0
+2444 mouse_move 16 0
+2447 mouse_move 16 0
+2450 mouse_move 16 0
+2453 mouse_move 16 0
+2456 mouse_move 16 0
+2459 mouse_move -16 0
+2462 mouse_move -16 0
+2465 mouse_move -16 0
+2468 mouse_move -16 0
+2471 mouse_move -16 0
+2474 mouse_move -16 0
+2477 mouse_move -16 0
+2480 mouse_move -16 0
+2483 mouse_move -16 0
+2486 mouse_move -16 0
+2489 mouse_move -16 0
+2492 mouse_move -16 0
+2495 mouse_move -16 0
+2498 mouse_move -16 0
+2501 mouse_move -16 0
+2504 mouse_move -16 0
+2507 mouse_move -16 0
+2510 mouse_move -16 0
+2513 mouse_move -16 0
+2516 mouse_move -16 0
+2519 mouse_move -16 0
+2522 mouse_move -16 0
+2525 mouse_move -16 0
+2528 mouse_move -16 0
+2531 mouse_move -16 0
+2534 mouse_move -16 0
+2537 mouse_move -16 0
+2540 mouse_move -16 0
+2543 mouse_move -16 0
+2546 mouse_move -16 0
+2549 mouse_move -16 0
+2552 mouse_move -16 0
+2555 mouse_move -16 0
+2558 mouse_move -16 0
+2561 mouse_move -16 0
+2564 mouse_move -16 0
+2567 mouse_move -16 0
+2570 mouse_move -16 0
+2573 mouse_move -16 0
+2576 mouse_move -16 0
+2579 mouse_move -16 0
+2582 mouse_move -16 0
+2585 key_down 0x29
+2589 key_up 0x29
+2605 text fw 00038EF0 1
+2659 key_down 0x1C
+2662 key_up 0x1C
+2672 text set gamehour to 12
+2741 key_down 0x1C
+2744 key_up 0x1C
+2754 key_down 0x29
+2758 key_up 0x29
+2864 mouse_move 16 0
+2867 mouse_move 16 0
+2870 mouse_move 16 0
+2873 mouse_move 16 0
+2876 mouse_move 16 0
+2879 mouse_move 16 0
+2882 mouse_move 16 0
+2885 mouse_move 16 0
+2888 mouse_move 16 0
+2891 mouse_move 16 0
+2894 mouse_move 16 0
+2897 mouse_move 16 0
+2900 mouse_move 16 0
+2903 mouse_move 16 0
+2906 mouse_move 16 -3
+2909 mouse_move 16 -3
+2912 mouse_move 16 -3
+2915 mouse_move 16 -3
+2918 mouse_move 16 -3
+2921 mouse_move 16 -3
+2924 mouse_move 16 -3
+2927 mouse_move 16 -3
+2930 mouse_move 16 -3
+2933 mouse_move 16 -3
+2936 mouse_move 16 -3
+2939 mouse_move 16 -3
+2942 mouse_move 16 -3
+2945 mouse_move 16 -3
+2948 mouse_move 16 0
+2951 mouse_move 16 0
+2954 mouse_move 16 0
+2957 mouse_move 16 0
+2960 mouse_move 16 0
+2963 mouse_move 16 0
+2966 mouse_move 16 0
+2969 mouse_move 16 0
+2972 mouse_move 16 0
+2975 mouse_move 16 0
+2978 mouse_move 16 0
+2981 mouse_move 16 0
+2984 mouse_move 16 0
+2987 mouse_move 16 0
+2990 mouse_move -16 0
+2993 mouse_move -16 0
+2996 mouse_move -16 0
+2999 mouse_move -16 0
+3002 mouse_move -16 0
+3005 mouse_move -16 0
+3008 mouse_move -16 0
+3011 mouse_move -16 0
+3014 mouse_move -16 0
+3017 mouse_move -16 0
+3020 mouse_move -16 0
+3023 mouse_move -16 0
+3026 mouse_move -16 0
+3029 mouse_move -16 0
+3032 mouse_move -16 0
+3035 mouse_move -16 0
+3038 mouse_move -16 0
+3041 mouse_move -16 0
+3044 mouse_move -16 0
+3047 mouse_move -16 0
+3050 mouse_move -16 0
+3053 mouse_move -16 0
+3056 mouse_move -16 0
+3059 mouse_move -16 0
+3062 mouse_move -16 0
+3065 mouse_move -16 0
+3068 mouse_move -16 0
+3071 mouse_move -16 0
+3074 mouse_move -16 0
+3077 mouse_move -16 0
+3080 mouse_move -16 0
+3083 mouse_move -16 0
+3086 mouse_move -16 0
+3089 mouse_move -16 0
+3092 mouse_move -16 0
+3095 mouse_move -16 0
+3098 mouse_move -16 0
+3101 mouse_move -16 0
+3104 mouse_move -16 0
+3107 mouse_move -16 0
+3110 mouse_move -16 0
+3113 mouse_move -16 0
+3116 key_down 0x29
+3120 key_up 0x29
+3136 text fw 00038EEC 1
+3190 key_down 0x1C
+3193 key_up 0x1C
+3203 text set gamehour to 12
+3272 key_down 0x1C
+3275 key_up 0x1C
+3285 key_down 0x29
+3289 key_up 0x29
+3395 mouse_move 16 0
+3398 mouse_move 16 0
+3401 mouse_move 16 0
+3404 mouse_move 16 0
+3407 mouse_move 16 0
+3410 mouse_move 16 0
+3413 mouse_move 16 0
+3416 mouse_move 16 0
+3419 mouse_move 16 0
+3422 mouse_move 16 0
+3425 mouse_move 16 0
+3428 mouse_move 16 0
+3431 mouse_move 16 0
+3434 mouse_move 16 0
+3437 mouse_move 16 -3
+3440 mouse_move 16 -3
+3443 mouse_move 16 -3
+3446 mouse_move 16 -3
+3449 mouse_move 16 -3
+3452 mouse_move 16 -3
+3455 mouse_move 16 -3
+3458 mouse_move 16 -3
+3461 mouse_move 16 -3
+3464 mouse_move 16 -3
+3467 mouse_move 16 -3
+3470 mouse_move 16 -3
+3473 mouse_move 16 -3
+3476 mouse_move 16 -3
+3479 mouse_move 16 0
+3482 mouse_move 16 0
+3485 mouse_move 16 0
+3488 mouse_move 16 0
+3491 mouse_move 16 0
+3494 mouse_move 16 0
+3497 mouse_move 16 0
+3500 mouse_move 16 0
+3503 mouse_move 16 0
+3506 mouse_move 16 0
+3509 mouse_move 16 0
+3512 mouse_move 16 0
+3515 mouse_move 16 0
+3518 mouse_move 16 0
+3521 mouse_move -16 0
+3524 mouse_move -16 0
+3527 mouse_move -16 0
+3530 mouse_move -16 0
+3533 mouse_move -16 0
+3536 mouse_move -16 0
+3539 mouse_move -16 0
+3542 mouse_move -16 0
+3545 mouse_move -16 0
+3548 mouse_move -16 0
+3551 mouse_move -16 0
+3554 mouse_move -16 0
+3557 mouse_move -16 0
+3560 mouse_move -16 0
+3563 mouse_move -16 0
+3566 mouse_move -16 0
+3569 mouse_move -16 0
+3572 mouse_move -16 0
+3575 mouse_move -16 0
+3578 mouse_move -16 0
+3581 mouse_move -16 0
+3584 mouse_move -16 0
+3587 mouse_move -16 0
+3590 mouse_move -16 0
+3593 mouse_move -16 0
+3596 mouse_move -16 0
+3599 mouse_move -16 0
+3602 mouse_move -16 0
+3605 mouse_move -16 0
+3608 mouse_move -16 0
+3611 mouse_move -16 0
+3614 mouse_move -16 0
+3617 mouse_move -16 0
+3620 mouse_move -16 0
+3623 mouse_move -16 0
+3626 mouse_move -16 0
+3629 mouse_move -16 0
+3632 mouse_move -16 0
+3635 mouse_move -16 0
+3638 mouse_move -16 0
+3641 mouse_move -16 0
+3644 mouse_move -16 0
+3647 key_down 0x29
+3651 key_up 0x29
+3667 text fw 00038EEF 1
+3721 key_down 0x1C
+3724 key_up 0x1C
+3734 text set gamehour to 12
+3803 key_down 0x1C
+3806 key_up 0x1C
+3816 key_down 0x29
+3820 key_up 0x29
+3926 mouse_move 16 0
+3929 mouse_move 16 0
+3932 mouse_move 16 0
+3935 mouse_move 16 0
+3938 mouse_move 16 0
+3941 mouse_move 16 0
+3944 mouse_move 16 0
+3947 mouse_move 16 0
+3950 mouse_move 16 0
+3953 mouse_move 16 0
+3956 mouse_move 16 0
+3959 mouse_move 16 0
+3962 mouse_move 16 0
+3965 mouse_move 16 0
+3968 mouse_move 16 -3
+3971 mouse_move 16 -3
+3974 mouse_move 16 -3
+3977 mouse_move 16 -3
+3980 mouse_move 16 -3
+3983 mouse_move 16 -3
+3986 mouse_move 16 -3
+3989 mouse_move 16 -3
+3992 mouse_move 16 -3
+3995 mouse_move 16 -3
+3998 mouse_move 16 -3
+4001 mouse_move 16 -3
+4004 mouse_move 16 -3
+4007 mouse_move 16 -3
+4010 mouse_move 16 0
+4013 mouse_move 16 0
+4016 mouse_move 16 0
+4019 mouse_move 16 0
+4022 mouse_move 16 0
+4025 mouse_move 16 0
+4028 mouse_move 16 0
+4031 mouse_move 16 0
+4034 mouse_move 16 0
+4037 mouse_move 16 0
+4040 mouse_move 16 0
+4043 mouse_move 16 0
+4046 mouse_move 16 0
+4049 mouse_move 16 0
+4052 mouse_move -16 0
+4055 mouse_move -16 0
+4058 mouse_move -16 0
+4061 mouse_move -16 0
+4064 mouse_move -16 0
+4067 mouse_move -16 0
+4070 mouse_move -16 0
+4073 mouse_move -16 0
+4076 mouse_move -16 0
+4079 mouse_move -16 0
+4082 mouse_move -16 0
+4085 mouse_move -16 0
+4088 mouse_move -16 0
+4091 mouse_move -16 0
+4094 mouse_move -16 0
+4097 mouse_move -16 0
+4100 mouse_move -16 0
+4103 mouse_move -16 0
+4106 mouse_move -16 0
+4109 mouse_move -16 0
+4112 mouse_move -16 0
+4115 mouse_move -16 0
+4118 mouse_move -16 0
+4121 mouse_move -16 0
+4124 mouse_move -16 0
+4127 mouse_move -16 0
+4130 mouse_move -16 0
+4133 mouse_move -16 0
+4136 mouse_move -16 0
+4139 mouse_move -16 0
+4142 mouse_move -16 0
+4145 mouse_move -16 0
+4148 mouse_move -16 0
+4151 mouse_move -16 0
+4154 mouse_move -16 0
+4157 mouse_move -16 0
+4160 mouse_move -16 0
+4163 mouse_move -16 0
+4166 mouse_move -16 0
+4169 mouse_move -16 0
+4172 mouse_move -16 0
+4175 mouse_move -16 0
+4178 key_down 0x29
+4182 key_up 0x29
+4198 text fw 00038EF2 1
+4252 key_down 0x1C
+4255 key_up 0x1C
+4265 text set gamehour to 12
+4334 key_down 0x1C
+4337 key_up 0x1C
+4347 key_down 0x29
+4351 key_up 0x29
+4457 mouse_move 16 0
+4460 mouse_move 16 0
+4463 mouse_move 16 0
+4466 mouse_move 16 0
+4469 mouse_move 16 0
+4472 mouse_move 16 0
+4475 mouse_move 16 0
+4478 mouse_move 16 0
+4481 mouse_move 16 0
+4484 mouse_move 16 0
+4487 mouse_move 16 0
+4490 mouse_move 16 0
+4493 mouse_move 16 0
+4496 mouse_move 16 0
+4499 mouse_move 16 -3
+4502 mouse_move 16 -3
+4505 mouse_move 16 -3
+4508 mouse_move 16 -3
+4511 mouse_move 16 -3
+4514 mouse_move 16 -3
+4517 mouse_move 16 -3
+4520 mouse_move 16 -3
+4523 mouse_move 16 -3
+4526 mouse_move 16 -3
+4529 mouse_move 16 -3
+4532 mouse_move 16 -3
+4535 mouse_move 16 -3
+4538 mouse_move 16 -3
+4541 mouse_move 16 0
+4544 mouse_move 16 0
+4547 mouse_move 16 0
+4550 mouse_move 16 0
+4553 mouse_move 16 0
+4556 mouse_move 16 0
+4559 mouse_move 16 0
+4562 mouse_move 16 0
+4565 mouse_move 16 0
+4568 mouse_move 16 0
+4571 mouse_move 16 0
+4574 mouse_move 16 0
+4577 mouse_move 16 0
+4580 mouse_move 16 0
+4583 mouse_move -16 0
+4586 mouse_move -16 0
+4589 mouse_move -16 0
+4592 mouse_move -16 0
+4595 mouse_move -16 0
+4598 mouse_move -16 0
+4601 mouse_move -16 0
+4604 mouse_move -16 0
+4607 mouse_move -16 0
+4610 mouse_move -16 0
+4613 mouse_move -16 0
+4616 mouse_move -16 0
+4619 mouse_move -16 0
+4622 mouse_move -16 0
+4625 mouse_move -16 0
+4628 mouse_move -16 0
+4631 mouse_move -16 0
+4634 mouse_move -16 0
+4637 mouse_move -16 0
+4640 mouse_move -16 0
+4643 mouse_move -16 0
+4646 mouse_move -16 0
+4649 mouse_move -16 0
+4652 mouse_move -16 0
+4655 mouse_move -16 0
+4658 mouse_move -16 0
+4661 mouse_move -16 0
+4664 mouse_move -16 0
+4667 mouse_move -16 0
+4670 mouse_move -16 0
+4673 mouse_move -16 0
+4676 mouse_move -16 0
+4679 mouse_move -16 0
+4682 mouse_move -16 0
+4685 mouse_move -16 0
+4688 mouse_move -16 0
+4691 mouse_move -16 0
+4694 mouse_move -16 0
+4697 mouse_move -16 0
+4700 mouse_move -16 0
+4703 mouse_move -16 0
+4706 mouse_move -16 0
+4709 key_down 0x29
+4713 key_up 0x29
+4729 text fw 00038EF1 1
+4783 key_down 0x1C
+4786 key_up 0x1C
+4796 text set gamehour to 19
+4865 key_down 0x1C
+4868 key_up 0x1C
+4878 key_down 0x29
+4882 key_up 0x29
+4988 mouse_move 16 0
+4991 mouse_move 16 0
+4994 mouse_move 16 0
+4997 mouse_move 16 0
+5000 mouse_move 16 0
+5003 mouse_move 16 0
+5006 mouse_move 16 0
+5009 mouse_move 16 0
+5012 mouse_move 16 0
+5015 mouse_move 16 0
+5018 mouse_move 16 0
+5021 mouse_move 16 0
+5024 mouse_move 16 0
+5027 mouse_move 16 0
+5030 mouse_move 16 -3
+5033 mouse_move 16 -3
+5036 mouse_move 16 -3
+5039 mouse_move 16 -3
+5042 mouse_move 16 -3
+5045 mouse_move 16 -3
+5048 mouse_move 16 -3
+5051 mouse_move 16 -3
+5054 mouse_move 16 -3
+5057 mouse_move 16 -3
+5060 mouse_move 16 -3
+5063 mouse_move 16 -3
+5066 mouse_move 16 -3
+5069 mouse_move 16 -3
+5072 mouse_move 16 0
+5075 mouse_move 16 0
+5078 mouse_move 16 0
+5081 mouse_move 16 0
+5084 mouse_move 16 0
+5087 mouse_move 16 0
+5090 mouse_move 16 0
+5093 mouse_move 16 0
+5096 mouse_move 16 0
+5099 mouse_move 16 0
+5102 mouse_move 16 0
+5105 mouse_move 16 0
+5108 mouse_move 16 0
+5111 mouse_move 16 0
+5114 mouse_move -16 0
+5117 mouse_move -16 0
+5120 mouse_move -16 0
+5123 mouse_move -16 0
+5126 mouse_move -16 0
+5129 mouse_move -16 0
+5132 mouse_move -16 0
+5135 mouse_move -16 0
+5138 mouse_move -16 0
+5141 mouse_move -16 0
+5144 mouse_move -16 0
+5147 mouse_move -16 0
+5150 mouse_move -16 0
+5153 mouse_move -16 0
+5156 mouse_move -16 0
+5159 mouse_move -16 0
+5162 mouse_move -16 0
+5165 mouse_move -16 0
+5168 mouse_move -16 0
+5171 mouse_move -16 0
+5174 mouse_move -16 0
+5177 mouse_move -16 0
+5180 mouse_move -16 0
+5183 mouse_move -16 0
+5186 mouse_move -16 0
+5189 mouse_move -16 0
+5192 mouse_move -16 0
+5195 mouse_move -16 0
+5198 mouse_move -16 0
+5201 mouse_move -16 0
+5204 mouse_move -16 0
+5207 mouse_move -16 0
+5210 mouse_move -16 0
+5213 mouse_move -16 0
+5216 mouse_move -16 0
+5219 mouse_move -16 0
+5222 mouse_move -16 0
+5225 mouse_move -16 0
+5228 mouse_move -16 0
+5231 mouse_move -16 0
+5234 mouse_move -16 0
+5237 mouse_move -16 0
+5240 key_down 0x29
+5244 key_up 0x29
+5260 text fw 00038EED 1
+5314 key_down 0x1C
+5317 key_up 0x1C
+5327 text set gamehour to 12
+5396 key_down 0x1C
+5399 key_up 0x1C
+5409 key_down 0x29
+5413 key_up 0x29
+5519 mouse_move 16 0
+5522 mouse_move 16 0
+5525 mouse_move 16 0
+5528 mouse_move 16 0
+5531 mouse_move 16 0
+5534 mouse_move 16 0
+5537 mouse_move 16 0
+5540 mouse_move 16 0
+5543 mouse_move 16 0
+5546 mouse_move 16 0
+5549 mouse_move 16 0
+5552 mouse_move 16 0
+5555 mouse_move 16 0
+5558 mouse_move 16 0
+5561 mouse_move 16 -3
+5564 mouse_move 16 -3
+5567 mouse_move 16 -3
+5570 mouse_move 16 -3
+5573 mouse_move 16 -3
+5576 mouse_move 16 -3
+5579 mouse_move 16 -3
+5582 mouse_move 16 -3
+5585 mouse_move 16 -3
+5588 mouse_move 16 -3
+5591 mouse_move 16 -3
+5594 mouse_move 16 -3
+5597 mouse_move 16 -3
+5600 mouse_move 16 -3
+5603 mouse_move 16 0
+5606 mouse_move 16 0
+5609 mouse_move 16 0
+5612 mouse_move 16 0
+5615 mouse_move 16 0
+5618 mouse_move 16 0
+5621 mouse_move 16 0
+5624 mouse_move 16 0
+5627 mouse_move 16 0
+5630 mouse_move 16 0
+5633 mouse_move 16 0
+5636 mouse_move 16 0
+5639 mouse_move 16 0
+5642 mouse_move 16 0
+5645 mouse_move -16 0
+5648 mouse_move -16 0
+5651 mouse_move -16 0
+5654 mouse_move -16 0
+5657 mouse_move -16 0
+5660 mouse_move -16 0
+5663 mouse_move -16 0
+5666 mouse_move -16 0
+5669 mouse_move -16 0
+5672 mouse_move -16 0
+5675 mouse_move -16 0
+5678 mouse_move -16 0
+5681 mouse_move -16 0
+5684 mouse_move -16 0
+5687 mouse_move -16 0
+5690 mouse_move -16 0
+5693 mouse_move -16 0
+5696 mouse_move -16 0
+5699 mouse_move -16 0
+5702 mouse_move -16 0
+5705 mouse_move -16 0
+5708 mouse_move -16 0
+5711 mouse_move -16 0
+5714 mouse_move -16 0
+5717 mouse_move -16 0
+5720 mouse_move -16 0
+5723 mouse_move -16 0
+5726 mouse_move -16 0
+5729 mouse_move -16 0
+5732 mouse_move -16 0
+5735 mouse_move -16 0
+5738 mouse_move -16 0
+5741 mouse_move -16 0
+5744 mouse_move -16 0
+5747 mouse_move -16 0
+5750 mouse_move -16 0
+5753 mouse_move -16 0
+5756 mouse_move -16 0
+5759 mouse_move -16 0
+5762 mouse_move -16 0
+5765 mouse_move -16 0
+5768 mouse_move -16 0
+5771 key_down 0x29
+5775 key_up 0x29
+5791 text fw 00038EEE 1
+5845 key_down 0x1C
+5848 key_up 0x1C
+5858 text set gamehour to 19
+5927 key_down 0x1C
+5930 key_up 0x1C
+5940 key_down 0x29
+5944 key_up 0x29
+6050 mouse_move 16 0
+6053 mouse_move 16 0
+6056 mouse_move 16 0
+6059 mouse_move 16 0
+6062 mouse_move 16 0
+6065 mouse_move 16 0
+6068 mouse_move 16 0
+6071 mouse_move 16 0
+6074 mouse_move 16 0
+6077 mouse_move 16 0
+6080 mouse_move 16 0
+6083 mouse_move 16 0
+6086 mouse_move 16 0
+6089 mouse_move 16 0
+6092 mouse_move 16 -3
+6095 mouse_move 16 -3
+6098 mouse_move 16 -3
+6101 mouse_move 16 -3
+6104 mouse_move 16 -3
+6107 mouse_move 16 -3
+6110 mouse_move 16 -3
+6113 mouse_move 16 -3
+6116 mouse_move 16 -3
+6119 mouse_move 16 -3
+6122 mouse_move 16 -3
+6125 mouse_move 16 -3
+6128 mouse_move 16 -3
+6131 mouse_move 16 -3
+6134 mouse_move 16 0
+6137 mouse_move 16 0
+6140 mouse_move 16 0
+6143 mouse_move 16 0
+6146 mouse_move 16 0
+6149 mouse_move 16 0
+6152 mouse_move 16 0
+6155 mouse_move 16 0
+6158 mouse_move 16 0
+6161 mouse_move 16 0
+6164 mouse_move 16 0
+6167 mouse_move 16 0
+6170 mouse_move 16 0
+6173 mouse_move 16 0
+6176 mouse_move -16 0
+6179 mouse_move -16 0
+6182 mouse_move -16 0
+6185 mouse_move -16 0
+6188 mouse_move -16 0
+6191 mouse_move -16 0
+6194 mouse_move -16 0
+6197 mouse_move -16 0
+6200 mouse_move -16 0
+6203 mouse_move -16 0
+6206 mouse_move -16 0
+6209 mouse_move -16 0
+6212 mouse_move -16 0
+6215 mouse_move -16 0
+6218 mouse_move -16 0
+6221 mouse_move -16 0
+6224 mouse_move -16 0
+6227 mouse_move -16 0
+6230 mouse_move -16 0
+6233 mouse_move -16 0
+6236 mouse_move -16 0
+6239 mouse_move -16 0
+6242 mouse_move -16 0
+6245 mouse_move -16 0
+6248 mouse_move -16 0
+6251 mouse_move -16 0
+6254 mouse_move -16 0
+6257 mouse_move -16 0
+6260 mouse_move -16 0
+6263 mouse_move -16 0
+6266 mouse_move -16 0
+6269 mouse_move -16 0
+6272 mouse_move -16 0
+6275 mouse_move -16 0
+6278 mouse_move -16 0
+6281 mouse_move -16 0
+6284 mouse_move -16 0
+6287 mouse_move -16 0
+6290 mouse_move -16 0
+6293 mouse_move -16 0
+6296 mouse_move -16 0
+6299 mouse_move -16 0
