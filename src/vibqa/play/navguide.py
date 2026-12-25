@@ -12,8 +12,8 @@ import heapq
 import math
 from typing import Any
 
+from vibqa.play import hurting, skills
 from vibqa.play import protocol as P
-from vibqa.play import skills
 
 ON_PATH_DISTANCE = 40.0
 ON_PATH_DZ = 50.0
@@ -487,8 +487,9 @@ def retrace(session: Any, grid: Any) -> dict[str, Any] | None:
     return _walk_points(session, grid, wps) if wps else None
 
 
-def _walk_points(session: Any, grid: Any, wps: list[list[float]]) -> dict[str, Any]:
-    """Walk straight through `wps` in order, stopping as soon as the player is on the grid."""
+def _walk_points(session: Any, grid: Any, wps: list[list[float]], *, through: bool = False) -> dict[str, Any]:
+    """Walk straight through `wps` in order, stopping as soon as the player is on the grid. With `through` to
+    the last of them, whatever it costs."""
     obs = session.cur
     start_cell = obs.get("cell_id")
     start_interior = P.is_interior(obs)
@@ -532,13 +533,14 @@ def _walk_points(session: Any, grid: Any, wps: list[list[float]]) -> dict[str, A
             outcome = "cell_changed"
             break
         hp = obs.get("hp")
-        if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp0 - hp >= RETRACE_HP_DROP:
+        if not through and isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and (
+                hp0 - hp >= RETRACE_HP_DROP):
             outcome = "hp_drop"
             break
         if skills._hostiles(obs, skills.HOSTILE_NEAR) - near0:
             outcome = "hostile_near"
             break
-        if _on_grid_near(grid, obs.get("pos") or [0.0, 0.0, 0.0]):
+        if not through and _on_grid_near(grid, obs.get("pos") or [0.0, 0.0, 0.0]):
             outcome = "arrived"
             break
     return {"outcome": outcome, "steps": steps, "frames": frames, "retraced": k + 1, "of": len(wps)}
@@ -574,10 +576,13 @@ def _best_rejoin_node(grid: Any, pos: list[float], skip: frozenset[int] = frozen
 
 
 def rejoin_path(session: Any) -> dict[str, Any]:
-    """Follow the pathgrid route from off-grid terrain back to its nearest node."""
+    """Follow the pathgrid route from off-grid terrain back to its nearest node, or her own way back out of
+    ground that hurts."""
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
+    if burn := hurting.burning(session):
+        return hurting.back(session, burn)
     info = path_status(session, obs)
     if info is None:
         return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}

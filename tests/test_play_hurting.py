@@ -1,0 +1,115 @@
+"""Ground that hurts: she walks back out of it instead of being stopped in it (AI-501)."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import hurting, navguide, onward, trip
+
+CELL = "0x00033C06"
+
+
+def look(y, hp, **more):
+    return {"mode": 1, "cell_id": CELL, "pos": [0.0, float(y), 0.0], "hp": hp, "nearby": [], "frames_run": 15,
+            "possessions": {"max_hp": 267.0}, "active_quest": "1", "active_quest_stage": 10, **more}
+
+
+def walk(*looks, **more):
+    """A session after these looks, as `session.deliver` reports them."""
+    s = SimpleNamespace(cur=looks[0], seq=0, new_game=True, driver=SimpleNamespace(name="codex-cli"), **more)
+    for obs in looks:
+        before, s.cur = s.cur, obs
+        navguide.note_trail(s, obs)
+        hurting.observe(s, before, obs)
+    return s
+
+
+# shara_after_066, seq 1846 to 1852: y and health at each look of the walk into the barrier.
+WARD = [look(1630, 267.0), look(1730, 267.0), look(1815, 264.0), look(1899, 258.3), look(1984, 252.3),
+        look(2065, 246.3), look(2146, 240.7)]
+
+
+def test_the_barrier_is_seen_at_the_second_look_and_left_at_a_tenth_of_her_health():
+    assert not hurting.burning(walk(*WARD[:3]))
+    burn = hurting.burning(walk(*WARD[:4]))
+    assert burn["safe"] == [0.0, 1730.0, 0.0] and burn["looks"] == 2
+    assert not hurting.turn_back(walk(*WARD))  # 26 of 267: a strip of it is crossed for that
+    deeper = walk(*WARD, look(2214, 235.0))
+    assert hurting.turn_back(deeper)["lost"] == 32.0
+    deeper._hurting = [{"cell": CELL, "safe": [0.0, 1720.0, 0.0], "times": 1}]
+    assert not hurting.turn_back(deeper)  # she has asked for it again: up to a quarter
+    deeper._hurting[0]["times"] = 2
+    assert hurting.turn_back(deeper) and hurting.turn_back(walk(*WARD[:4], _hurting=deeper._hurting))
+
+
+@pytest.mark.parametrize("more", [
+    {"nearby": [{"ref": "0x00000099", "base": "0x1", "ft": 36, "hostile": 1, "dead": 0,
+                 "pos": [0.0, 2100.0, 0.0]}]},
+    {"body": {"underwater": 1}},
+    {"possessions": {"max_hp": 267.0, "effects": [{"name": "Damage Health", "active": 1, "harmful": 1}]}},
+])
+def test_a_loss_with_another_cause_is_not_the_ground(more):
+    assert not hurting.burning(walk(*[{**obs, **more} for obs in WARD]))
+
+
+def test_blows_and_darts_are_not_the_ground():
+    assert not hurting.burning(walk(look(0, 267.0), look(80, 222.0), look(160, 177.0)))  # 45 each
+    assert not hurting.burning(walk(look(0, 267.0), look(80, 266.0), look(160, 246.0), look(240, 245.0)))
+    assert not hurting.burning(walk(look(0, 267.0), look(80, 264.0), look(160, 264.0), look(240, 261.0)))
+
+
+def _steps(s, monkeypatch, calls):
+    def step(tf, kind):
+        calls.append(kind)
+        s.cur = {**s.cur, "frames_run": tf.frames}
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(navguide, "_walk_points", lambda session, grid, wps, through: calls.append(wps) or {
+        "outcome": "arrived", "steps": len(wps), "frames": 60})
+
+
+def test_she_goes_back_along_her_own_way_and_catches_her_breath(monkeypatch):
+    s, calls = walk(look(1500, 267.0), look(1560, 267.0), *WARD, look(2214, 235.0)), []
+    _steps(s, monkeypatch, calls)
+    seen = dict(s._burn)
+    out = hurting.back(s, seen)
+    assert [p[1] for p in calls[0]] == [2146.0, 2065.0, 1984.0, 1899.0, 1815.0, 1730.0, 1630.0, 1560.0]
+    assert out["outcome"] == "arrived" and out["ground_hurts"]["hp_lost"] == 32
+    assert hurting.ONCE in out["hint"]
+    s._burn = None  # out of it
+    out = hurting.back(s, seen)
+    assert calls[-3:] == ["breather"] * 3 and out["frames"] == 60 + hurting.BREATH
+    assert s._hurting == [{"cell": CELL, "safe": [0.0, 1730.0, 0.0], "times": 2}]
+    assert hurting.TWICE in out["hint"]
+
+
+def test_nobody_is_asked_while_the_ground_hurts():
+    s = walk(*WARD, look(2214, 235.0), _onward={"to": {"query": "Shrine"}}, _onward_told={}, survey=[],
+             names_index=None)
+    ended = {"mode": "game", "last": {"result": {"outcome": "hp_drop"}}}
+    assert onward.decide(s, ended, "")[0]["action"] == {"type": "rejoin_path"} and s._onward is None
+    # A shallow way in: she is out of it as well once the walk is over, unless this was the place.
+    s = walk(*WARD[:5], _onward=None, _onward_told={}, survey=[], names_index=None)
+    assert onward.decide(s, ended, "")[0]["action"] == {"type": "rejoin_path"}
+    assert onward._off_it(s, {"last": {"result": {"outcome": "arrived"}}}) is None
+
+
+def test_a_walk_ends_there(monkeypatch):
+    s = walk(*WARD, look(2214, 235.0))
+    s._trip = SimpleNamespace(fit=lambda obs, share: True)
+    monkeypatch.setattr(trip, "coming", lambda session, obs, walking: None)
+    assert trip.heed(s, s.cur) == {"outcome": "ground_hurts"}
+
+
+def test_a_trip_does_not_go_on_through_it():
+    """ward_lab_2 went on after eleven hits, one step each, because a trap lay near: the barrier itself."""
+    s = walk(*WARD, look(2214, 235.0), hp=267.0)
+    journey = trip._Trip(s, lambda: [0.0, 3000.0, 0.0], None)
+    journey.hp0 = 267.0
+    leg = {"outcome": "hp_drop", "frames": 15}
+    assert not journey.goes_on(leg)
+    s._hurting = [{"cell": CELL, "safe": [0.0, 1730.0, 0.0], "times": 1}]
+    s.cur["nearby"] = [{"ref": "0x00000099", "base": "0x1", "ft": 36, "hostile": 0, "hostile_game": 1,
+                        "dead": 0, "pos": [0.0, 2300.0, 0.0]}]
+    assert journey.goes_on(leg)  # asked again, with something about that explains a hit

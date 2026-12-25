@@ -31,6 +31,7 @@ from vibqa.play import (
     errands,
     free_gear,
     gather,
+    hurting,
     leveling,
     loot,
     quest_log,
@@ -140,10 +141,10 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if notice := _notice(seen):
         session._onward_told.setdefault("just_read", []).append(notice)
         if session._onward:
-            session._onward["read"] = True
+            session._onward["read"] = notice
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
-               or _persuade(session, seen) or _hear_out(session, seen)
+    if out := (_off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
+               or _level_up(session, seen) or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
                or _goodbye(session, seen) or _take_along(seen) or sought.step(session, seen)
                or _wait(seen)):
@@ -157,6 +158,17 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     plan["steps"] += 1
     session._onward_told.setdefault("went_on", []).append(out["why"])
     return out
+
+
+def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The walk is over, and she stands where the ground hurts. If this is where she wanted to be, she says
+    what for."""
+    ended = ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    if not getattr(session, "cur", None) or not (
+            hurting.turn_back(session) or ended not in THERE and hurting.burning(session)):
+        return None
+    session._onward = None  # what she asked for lies beyond it
+    return {"action": {"type": "rejoin_path"}, "why": hurting.WHY}
 
 
 def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -393,8 +405,12 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
     cell, last = obs.get("cell_id"), (seen.get("last") or {}).get("result") or {}
-    if plan.pop("read", False) and plan["next"] == "walk" and plan["to"]:
-        return _look(plan)  # a notice stopped her on the way
+    if (read := plan.pop("read", "")) and plan["next"] == "walk" and plan["to"]:
+        # A notice stopped her on the way. "I have found the Shrine of Tiber Septim. Its entrance is blocked
+        # by some kind of enchantment" is about where she is going, and she has to think again (AI-501).
+        said = " ".join(read.casefold().split())
+        names = (str(plan["to"].get(k) or "").casefold() for k in ("query", "name"))
+        return None if any(name and name in said for name in names) else _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "travelled":  # the map took her to the town
         if str(last.get("place")).casefold() == str(plan["to"].get("name")).casefold():
             return None  # that was all she asked for

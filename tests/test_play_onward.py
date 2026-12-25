@@ -209,6 +209,11 @@ def test_a_notice_on_the_way_does_not_end_the_way():
     view = {"mode": "menu", "menu": menu, "last": {"result": {"outcome": "menu_opened"}}}
     assert onward.decide(s, view, "")[0]["action"] == {"type": "menu_select", "option": 0}
     assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    # AI-501: what she has just read is about the very place she is going to.
+    menu["text"] = ["I have found Rasheda's smithy. It is closed.", "Quest updated"]
+    s._onward["next"] = "walk"
+    assert onward.decide(s, view, "")[0]["action"] == {"type": "menu_select", "option": 0}
+    assert onward.decide(s, seen("clicked"), "") is None
     menu["options"][1]["label"] = "Leave"
     assert onward.decide(s, view, "") is None
 

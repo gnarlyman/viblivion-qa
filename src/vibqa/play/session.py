@@ -68,6 +68,7 @@ from vibqa.play import (
     ground,
     hazards,
     hotkeys,
+    hurting,
     immunity,
     journal,
     keeper,
@@ -1977,6 +1978,7 @@ class PlaySession:
             if after.get("mode") == 1:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
+            hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
@@ -2106,6 +2108,7 @@ class PlaySession:
 
         first = self.turn_index
         frames_run = 0
+        losing = bool(hurting.burning(self))  # it hurt before this step: she wants out (AI-501)
         hold_remaining = tf.frames - 1  # each pulse releases the key on its last frame
         while hold_remaining:
             self._honour_control()
@@ -2120,10 +2123,10 @@ class PlaySession:
             reason = part["result"]["stop_reason"] or "invalid_sample"
             if reason != "completed":
                 break
-            if hazard := danger.travel_hazard(previous, self.cur):
+            if (hazard := danger.travel_hazard(previous, self.cur)) and not (losing and hazard == "hp_drop"):
                 reason = hazard
                 break
-            if danger.travel_hazard(before, self.cur) == "hp_drop":
+            if not losing and danger.travel_hazard(before, self.cur) == "hp_drop":
                 reason = "hp_drop"
                 break
             if self.cur.get("mode") != 1:
