@@ -22,6 +22,7 @@ from vibqa.play import protocol as P
 NO_EFFECT = "your attack has no effect"  # sNormalWeaponsResisted
 FULL = 100
 NEAR = 250.0
+WEAPON = 33  # the form type
 ONLY = "Only silver, Daedric and enchanted weapons hurt it"
 _ABILITY = 4  # SPIT type: always on
 
@@ -77,15 +78,15 @@ def _held(session: Any) -> list[tuple[str, Any, bool]]:
 def arms(session: Any) -> list[tuple[tuple[bool, float], str, str, bool]]:
     """(worth, ID, name, whether in hand) of what she carries that hurts them, the best first. Silver before
     magic, which runs out of charge in the middle of a fight."""
-    skills, dull = (getattr(session, "saved_stats", None) or {}).get("skills") or {}, _dull(session)
-
-    def worth(weapon: Any) -> float:
-        rank = skills.get(weapon.skill)
-        # fDamageSkillBase 0.2, fDamageSkillMult 1.5
-        return round(weapon.rating * (0.2 + 0.015 * (rank if isinstance(rank, (int, float)) else 25)), 2)
-
-    return sorted((((w.pure, worth(w)), f, w.name, on) for f, w, on in _held(session)
+    dull = _dull(session)
+    return sorted((((w.pure, _worth(session, w)), f, w.name, on) for f, w, on in _held(session)
                    if w.gets_through and f not in dull), reverse=True)
+
+
+def _worth(session: Any, weapon: Any) -> float:
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get(weapon.skill)
+    # fDamageSkillBase 0.2, fDamageSkillMult 1.5
+    return round(weapon.rating * (0.2 + 0.015 * (rank if isinstance(rank, (int, float)) else 25)), 2)
 
 
 def _dull(session: Any) -> set[str]:
@@ -107,6 +108,33 @@ def draw(session: Any) -> str | None:
     if best is None or best[3]:
         return None
     return best[2] if loot._Search(session).wear([best[2]], blunt=True) else None
+
+
+def in_hand(obs: dict[str, Any]) -> str | None:
+    """The ID of the weapon she holds, of whatever kind."""
+    items = ((obs or {}).get("possessions") or {}).get("items") or ()
+    return next((_id(i.get("id")) for i in items if i.get("ft") == WEAPON and i.get("equipped")), None)
+
+
+def another(session: Any, base: Any, broke: str) -> tuple[str | None, int, int]:
+    """Her weapon broke in the middle of a fight: draw the best whole one left that hurts this enemy, without
+    leaving the fight. Returns its name, steps and frames (AI-506).
+
+    life_01_048 struck 116 times at three zombies, the last 792 looks of it with bare hands. onward_try_023
+    went on so for 1,596 looks with a Silver Shortsword in the pack."""
+    from vibqa.play import loot
+
+    if (gone := getattr(session, "broken_items", None)) is not None:
+        gone.add(broke)
+    if proof(session, base):
+        rows = [(worth, name) for worth, fid, name, _ in arms(session) if fid != broke]
+    else:
+        rows = [(_worth(session, w), w.name) for f, w, _ in _held(session) if f != broke]
+    if not rows:
+        return None, 0, 0
+    run = loot._Search(session)
+    on = run.wear([max(rows)[1]], blunt=True)
+    return (on[0] if on else None), run.steps, run.frames
 
 
 def hopeless(session: Any, base: Any) -> bool:

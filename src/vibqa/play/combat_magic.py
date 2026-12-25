@@ -323,11 +323,24 @@ def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] |
     before = counts()
     if not before:
         return None, 0, 0
-    want = _key(max(before.values(), key=lambda p: (quick and not p["seconds"], p["total"]))["name"])
-    _, steps, frames = drink(
-        session, "Restore Health", fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) == want,
-        stock=lambda: sum(p["count"] for p in counts().values()),
-    )
+    # Two brews can have one name: "Restore Fatigue" with and without healing. onward_try drank the wrong one,
+    # and nothing more in that fight (AI-504). The list shows how many there are of each.
+    others = {
+        (_key((session.magic.describe(P.fmt_id(P.parse_hex_id(i.get("id"))) or "") or {}).get("name") or ""),
+         i.get("count")) for i in (session.cur.get("possessions") or {}).get("items") or ()
+        if i.get("ft") == 40 and i.get("id") not in before}
+    alike = {name for name, _ in others}
+    best = max(before.values(), key=lambda p: (
+        (_key(p["name"]), p["count"]) not in others, quick and not p["seconds"], p["total"],
+        _key(p["name"]) not in alike, p["count"]))
+    want = _key(best["name"])
+
+    def fits(row: dict) -> bool:
+        return row.get("category") == "Potions" and _key(row["label"]) == want and (
+            want not in alike or ((row.get("stats") or {}).get("count") or 1) == best["count"])
+
+    _, steps, frames = drink(session, "Restore Health", fits=fits,
+                             stock=lambda: sum(p["count"] for p in counts().values()))
     after = counts()
     drunk = next((p for fid, p in before.items() if after.get(fid, {}).get("count", 0) < p["count"]), None)
     return drunk, steps, frames

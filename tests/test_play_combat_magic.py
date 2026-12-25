@@ -105,6 +105,39 @@ def test_drink_health_takes_the_strongest_and_reports_what_the_inventory_lost(mo
     assert drunk["name"] == "Potion of Healing"
 
 
+@pytest.mark.parametrize("plain, healing, aloe, drunk", [
+    (5, 2, 31, "FF00000A"),  # onward_try: the plain one was clicked, and no more was drunk in that fight
+    (5, 2, 0, "FF000008"),  # only the count tells them apart
+    (2, 2, 0, "FF000008"),  # nothing does: she tries
+])
+def test_two_brews_of_one_name_are_told_apart_by_their_count(monkeypatch, plain, healing, aloe, drunk):
+    fatigue, health = _fx("Restore Fatigue", 5, 10), _fx("Restore Health", 4, 14)
+    brews = {"FF000007": dict(name="Restore Fatigue", kind="potion", effects=[fatigue]),
+             "FF000008": dict(name="Restore Fatigue", kind="potion", effects=[fatigue, health]),
+             "FF00000A": dict(name="Restore Health", kind="potion", effects=[health])}
+    stock = {fid: dict(ft=40, id=fid, count=n)
+             for fid, n in zip(brews, (plain, healing, aloe), strict=True) if n}
+    s = SimpleNamespace(
+        opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
+        cur={"possessions": dict(items=list(stock.values()), items_complete=True)},
+        magic=SimpleNamespace(describe=lambda fid: brews.get(fid, {}), lookup=lambda *a, **k: []),
+    )
+    order = list(stock) if plain != healing else [f for f in stock if f != "FF000007"]
+    clicked = []
+
+    def choose(_, i):
+        clicked.append(order[i])
+        stock[order[i]]["count"] -= 1
+        return dict(steps=1, frames=0, outcome="clicked")
+
+    monkeypatch.setattr(skills, "menu_select", choose)
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **kw: dict(kind="inventory", options=[
+        dict(label=brews[f]["name"], category="Potions", i=n, stats={"count": stock[f]["count"]})
+        for n, f in enumerate(order)]))
+    combat_magic.drink_health(s)
+    assert clicked[0] == drunk
+
+
 @pytest.mark.parametrize("style", ["auto", "melee", "guarded"])
 def test_combat_style_is_an_optional_clean_driver_choice(style):
     assert style in v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]["style"]["enum"]

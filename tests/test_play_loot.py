@@ -63,6 +63,20 @@ def test_what_is_worth_taking(row, why):
     assert loot.wanted(s, row, loot._Pack(s)) == why
 
 
+@pytest.mark.parametrize("carried, broken, found, why", [
+    (("00000041",), (), "Iron Shortsword", "spare weapon"),  # life_01: its only sword broke in a fight
+    (("00000041", "00000044"), (), "Iron Shortsword", None),  # she has one
+    (("00000041", "00000044"), ("00000044",), "Iron Shortsword", "spare weapon"),  # a broken one is none
+    (("00000041",), (), "Rusty Dagger", None),  # too weak to fight on with
+    (("00000041",), (), "Steel Claymore", None),
+])
+def test_a_second_weapon_is_taken_for_when_the_first_breaks(carried, broken, found, why):
+    dagger = apparel.Weapon("Rusty Dagger", "Blade", False, 4, 1.4, 50, 3, False)
+    s = _session([dict(id=f, ft=33, count=1) for f in carried], broken_items=set(broken))
+    s.apparel = apparel.Catalog(CATALOG.by_id, {**CATALOG.weapons, "00000045": dagger})
+    assert loot.wanted(s, _row(found, 8, 5, "Weapons"), loot._Pack(s)) == why
+
+
 def test_a_bare_slot_takes_any_armor():
     s = _session()
     assert loot.wanted(s, _row("Fur Boots", 2, 1, "Armor"), loot._Pack(s)) == "better armor"
@@ -474,3 +488,19 @@ def test_a_victim_is_not_robbed_before_the_eyes_of_others(monkeypatch):
     s.gains = SimpleNamespace(foes={"000000D2"})
     assert [r["ref"] for r in loot.places(s)] == ["000000D2"]  # the enemy she killed beside them
     assert [r["ref"] for r in loot.places(s, "000000D1")] == ["000000D1"]  # her own decision
+
+
+def test_a_quests_thing_she_could_not_move_with_is_left_and_said(monkeypatch):
+    # AI-503: the Ring of Burden weighs 150. life_01 took it at the bottom of a well, twice.
+    ring = ("0002E5AC", _row("Ring of Burden", 150, 0))
+    s, _ = _world(monkeypatch, {"000000D1": [ring, GOLD]})
+    s.quest_names = {"ring of burden"}
+    s.cur["possessions"].update(carry_weight=224.0, carry_capacity=270.0)
+    out = loot.loot(s)
+    assert out["took"] == {"Gold": 1} and out["hint"] == loot.TOO_HEAVY
+    assert out["too_heavy"] == {"Ring of Burden": {"weighs": 150, "you_can_take_on": 46}}
+    s, _ = _world(monkeypatch, {"000000D1": [ring, GOLD]})
+    s.quest_names = {"ring of burden"}
+    s.cur["possessions"].update(carry_weight=110.0, carry_capacity=270.0)
+    out = loot.loot(s)
+    assert len(out["took"]) == 2 and "too_heavy" not in out

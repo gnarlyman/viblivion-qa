@@ -218,3 +218,26 @@ def test_the_card_names_what_helps_against_ghosts(monkeypatch, pack, told):
     s = _shara(monkeypatch, *pack)
     arms = preparation._arms(s, s.cur)
     assert any("ghosts" in a for a in arms) is bool(told)
+
+
+@pytest.mark.parametrize("base, broke, carried, drawn", [
+    (WOLF, SILVER, (KATANA, WITS), "Akaviri Katana"),
+    (WISP, SILVER, (KATANA, WITS), "Witsplinter"),  # the best one would do nothing to it
+    (WISP, SILVER, (KATANA,), None),
+    (WOLF, SILVER, (), None),
+])
+def test_when_her_weapon_breaks_she_draws_another(monkeypatch, base, broke, carried, drawn):
+    """AI-506: life_01_048 went on against three zombies with bare hands."""
+    items = [dict(id=f"0x{f}", count=1, ft=33, equipped=False) for f in (broke, *carried)]
+    s = SimpleNamespace(apparel=SimpleNamespace(weapons=ARMS), unfeeling=frozenset({WISP}),
+                        broken_items=set(), saved_stats={}, cur={"mode": 1, "possessions": {"items": items}})
+    assert immunity.in_hand(s.cur) is None
+    monkeypatch.setattr(loot, "_Search", lambda session: SimpleNamespace(
+        steps=3, frames=18, wear=lambda names, blunt=False: names))
+    name, steps, _ = immunity.another(s, base, broke)
+    assert name == drawn and bool(steps) is bool(drawn) and broke in s.broken_items
+
+
+def test_whatever_she_holds_counts_as_a_weapon():
+    items = [dict(id="0x0000000F", ft=30, equipped=True), dict(id=f"0x{KATANA}", ft=33, equipped=True)]
+    assert immunity.in_hand({"possessions": {"items": items}}) == KATANA and immunity.in_hand({}) is None

@@ -663,3 +663,18 @@ def test_the_strong_heal_is_found_with_its_cost_at_her_skill():
     ([2.0], 3, False)])
 def test_a_heal_with_a_foe_at_our_heels_has_to_outweigh_the_bites(bites, near, worth):
     assert duel.heal_pressed(25.0, bites, near) is worth
+
+
+def test_what_berserk_lifted_is_no_measure_for_the_rest_of_the_session():
+    # AI-502: 499 for a minute, and then 65% of that asked of a full bar of 284. No power attack came again.
+    berserk = {"code": "FOFA", "active": True, "magnitude": 200, "remaining_s": 40.0, "spell_id": "00047AD3"}
+    lasting = {"code": "FOAT", "active": True, "magnitude": 10, "remaining_s": None, "spell_id": "00022A40"}
+
+    def seen(fatigue: float, *effects: dict) -> dict:
+        return {"fatigue": fatigue, "possessions": {"effects": [lasting, *effects]}}
+
+    s = SimpleNamespace()
+    assert duel._power_floor(s, seen(284.0)) == pytest.approx(duel.FATIGUE_SHARE * 284.0)
+    assert duel._power_floor(s, seen(499.0, berserk)) == pytest.approx(duel.FATIGUE_SHARE * 499.0)
+    assert duel._power_floor(s, seen(120.0)) == pytest.approx(duel.FATIGUE_SHARE * 284.0)
+    assert duel._full_fatigue(s, seen(200.0, {**berserk, "active": False})) == 284.0

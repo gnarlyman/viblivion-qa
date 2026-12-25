@@ -125,6 +125,63 @@ def test_each_of_several_takes_its_share_of_a_loss(monkeypatch, foes, blamed):
     assert bool(PlaySession._known_too_strong(s, "0003391B")) is (foes is None)
 
 
+@pytest.mark.parametrize("max_hp, seen, refused", [
+    (277.0, {"you_lost": 52, "it_lost_pct": 0}, False),  # Shara and the Flame Atronach of the Bruma Gate
+    (160.0, {"you_lost": 52, "it_lost_pct": 0}, True),
+    (277.0, {"you_lost": 90, "it_lost_pct": 12}, True),
+    (None, {"you_lost": 52, "it_lost_pct": 0}, True),
+    (277.0, {"regenerates": True, "you_lost": 0, "it_lost_pct": 0}, True),
+])
+def test_a_scratch_is_no_proof_that_a_kind_is_too_strong(max_hp, seen, refused):
+    foe = dict(ref="0xFF002B49", base="0x0001E5EF", ft=36, pos=[90.0, 0.0, 0.0], hostile=0, dead=0,
+               hp=150.0, hp_base=150.0)
+    s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": max_hp or 277.0, "nearby": [foe],
+                             "possessions": {"max_hp": max_hp}},
+                        name_of=lambda ref, base: "Flame Atronach", progress=None,
+                        too_strong={"0001E5EF": {"name": "Flame Atronach", **seen}})
+    assert bool(PlaySession._known_too_strong(s, "FF002B49")) is refused
+
+
+@pytest.mark.parametrize("outcome, before, after, beaten, stored", [
+    ("lost", 219.0, 120.0, {}, True),
+    ("unreachable", 219.0, 120.0, {}, False),  # what shot at her was somebody else
+    ("lost", 219.0, 120.0, {"0001E5EF": {"name": "Flame Atronach", "hp_base": 150.0, "you_lost": 90}}, False),
+    ("hp_low", 219.0, 0.0, {"0001E5EF": {"name": "Flame Atronach", "hp_base": 150.0, "you_lost": 90}}, True),
+])
+def test_a_kind_she_has_killed_is_not_too_strong_after_one_bad_exchange(
+        monkeypatch, outcome, before, after, beaten, stored):
+    monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda *a: None)
+    foe = dict(ref="0xFF0021BD", base="0x0001E5EF", ft=36, pos=[90.0, 0.0, 0.0], hostile=1, dead=0,
+               hp=17.5, hp_base=150.0)
+    s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": before, "nearby": [foe]},
+                        name_of=lambda ref, base: "Flame Atronach", progress=None, beaten=dict(beaten))
+
+    def fight():
+        s.cur = {**s.cur, "hp": after}
+        return {"outcome": outcome, "swings": 6}
+
+    PlaySession._watch_fight(s, "FF0021BD", fight)
+    assert bool(getattr(s, "too_strong", {})) is stored
+
+
+def test_one_killed_in_somebody_elses_fight_is_beaten_too(monkeypatch):
+    gone = []
+    monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda self, *row: gone.append(row))
+    scamp = dict(ref="0xFF0021BA", base="0x0002D802", ft=36, pos=[90.0, 0.0, 0.0], hostile=1, dead=0,
+                 hp=80.0, hp_base=80.0)
+    other = {**scamp, "ref": "0xFF0021BD", "base": "0x0001E5EF", "hp": 17.5, "hp_base": 150.0}
+    s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 166.0, "nearby": [scamp, other]},
+                        name_of=lambda ref, base: "Flame Atronach", progress=None,
+                        too_strong={"0001E5EF": {"name": "Flame Atronach", "you_lost": 52, "it_lost_pct": 0}})
+
+    def fight():
+        s.cur = {**s.cur, "hp": 143.0, "nearby": [{**e, "dead": 1, "hp": 0.0} for e in (scamp, other)]}
+        return {"outcome": "killed", "swings": 6, "also_killed": ["FF0021BD"]}
+
+    PlaySession._watch_fight(s, "FF0021BA", fight)
+    assert s.too_strong == {} and ("0001E5EF", None) in gone and s.beaten["0001E5EF"]["hp_base"] == 150.0
+
+
 @pytest.mark.parametrize("guards, worn, hp, refused", [
     (4, 0, 238.0, "4 of their friends"),  # shara_after_038: he and four guards, and she died
     (1, 0, 238.0, None), (4, 5, 238.0, None),  # the loss was one in a robe
@@ -2581,7 +2638,50 @@ def test_healing_potions_are_a_last_resort(monkeypatch, on, hp, foe_hp, total, s
     assert result.get("drank_health", 0) == round(total * expected)
 
 
-def test_a_failed_drink_is_not_repeated_in_the_same_fight(monkeypatch):
+@pytest.mark.parametrize("left, foe_hp, outcome, drew", [
+    ("Steel War Axe", 75.0, "killed", ["Steel War Axe"]),
+    (None, 75.0, "weapon_broke", None),  # with nothing else, the fight ends, and she can think
+    (None, 2.0, "killed", None),  # one more blow does it, with the fist too
+])
+def test_a_weapon_that_breaks_in_the_fight_is_replaced(monkeypatch, left, foe_hp, outcome, drew):
+    def arms(*held):
+        return {"max_hp": 176.0, "items_complete": True, "items": [
+            dict(id=f"0x{f}", ft=33, count=1, equipped=f in held) for f in ("00025220", "000229BD")]}
+
+    def at(*held, dead=0):
+        o = _obs(pos=[0.0, 160.0, 0.0], strat=1, los=1, act=duel.ACT_NONE, hp=foe_hp, dead=dead)
+        o.update(pos=[0.0, 0.0, 0.0], hp=150.0, possessions=arms(*held))
+        return o
+
+    s = _session(None)
+    s.cur = at("00025220")
+    asked = []
+
+    def another(session, base, broke):
+        asked.append(broke)
+        if left:
+            state["held"] = ("000229BD",)
+            session.cur = at(*state["held"])
+        return left, 2, 12
+
+    monkeypatch.setattr(duel.immunity, "another", another)
+    state, seen = {"held": ("00025220",)}, iter(range(12))
+
+    def advance(turn, kind):
+        n = next(seen)
+        if n == 2:
+            state["held"] = ()
+        s.cur = at(*state["held"], dead=int(n >= 6))
+        return s.cur
+
+    s.step = advance
+    out = duel.duel(s, REF)
+    assert out["outcome"] == outcome and out.get("drew_after_break") == drew and asked == ["00025220"]
+    assert ("Bare hands" in out.get("hint", "")) is (outcome == "weapon_broke")
+
+
+def test_three_failed_drinks_end_it_for_the_fight(monkeypatch):
+    """One used to: onward_try died with 31 healing potions in the pack (AI-504)."""
     from vibqa.play import combat_magic
 
     monkeypatch.setattr(duel, "DRINK_HEALTH", True)
@@ -2605,7 +2705,7 @@ def test_a_failed_drink_is_not_repeated_in_the_same_fight(monkeypatch):
 
     s.step = advance
     duel.duel(s, REF)
-    assert tries == [1]
+    assert tries == [1] * duel.DRINK_FAILS
 
 
 @pytest.mark.parametrize("sight", [0, None])

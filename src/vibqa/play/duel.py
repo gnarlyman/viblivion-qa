@@ -26,6 +26,7 @@ from typing import Any
 from vibqa.play import bodies, immunity, poisons, powers
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
+from vibqa.play import shed as ballast
 
 RESUME_PROMOTION = os.environ.get("VIBQA_DUEL_RESUME_PROMOTION", "1") == "1"
 
@@ -514,7 +515,7 @@ POISON = True  # what is in the pack goes on the blade, see poisons.py
 POISON_GAP = 30  # frames between two tries
 POISON_NEAR = 1200.0  # units: it is coming, and nothing is wasted on one that never does
 DRINK_GAP = 900  # frames: one potion's effect runs about 13 s
-DRINK_FATIGUE = 0.35  # of the highest fatigue seen
+DRINK_FATIGUE = 0.35  # of her full fatigue
 # DRINK_HEALTH (AI-364): healing potions as a last resort. They are brewed from scarce plants, so magic does
 # the ordinary healing (the user: "when you're nearly dead or predicted to die"). Drink only
 #   nearly dead: below DRINK_NEAR_DEATH of our health, or
@@ -527,6 +528,10 @@ DRINK_NEAR_DEATH = 0.2
 DRINK_AT_RISK = 0.4
 DRINK_CLEAR = 0.35  # nearly dead: enough once this much is in hand or on its way
 DRINK_MAX = 4
+DRINK_FAILS = 3  # one miss used to stop it: onward_try died with 31 healing potions in the pack (AI-504)
+SHED_TRIES = 3  # times she puts down spare weight in one fight
+BROKE = ("Your weapon broke, and nothing else in your pack hurts this enemy. Bare hands do one or two health "
+         "a blow. Get away: a door, higher ground, far off. Then repair it with a hammer or at a smith.")
 POTION_MP = 39.0  # magicka a carried Restore Magicka potion is counted as, for the projection
 # Meet a wind-up with our own power attack instead of the shield (it cannot block while it swings).
 TRADE = os.environ.get("VIBQA_DUEL_TRADE", "0") == "1"
@@ -828,13 +833,25 @@ def heal_pressed(gain: float, bites: list[float], near: int) -> bool:
     return near <= 2 and gain >= PRESSED_GAIN * bite * max(1, near)
 
 
-def _power_floor(session: Any, fat: float) -> float:
-    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of the highest fatigue seen."""
-    peak = max(float(getattr(session, "_fatigue_peak", 0.0) or 0.0), float(fat))
-    session._fatigue_peak = peak
+def _full_fatigue(session: Any, obs: dict[str, Any]) -> float:
+    """Her full fatigue as she is now: the highest seen under the same passing effects (AI-502). A power
+    like Berserk lifts it for a minute. What it reached then is no measure for the rest of the session."""
+    effects = [e for e in (obs.get("possessions") or {}).get("effects") or () if isinstance(e, dict)]
+    lifted = frozenset(str(e.get("spell_id") or e.get("source_id")) for e in effects
+                       if e.get("code") in ("FOFA", "FOAT") and e.get("active") and e.get("remaining_s"))
+    tops: dict[frozenset[str], float] | None = getattr(session, "_fatigue_tops", None)
+    if tops is None:
+        tops = session._fatigue_tops = {}
+    tops[lifted] = max(tops.get(lifted, 0.0), float(obs.get("fatigue") or 0.0))
+    return tops[lifted]
+
+
+def _power_floor(session: Any, obs: dict[str, Any]) -> float:
+    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of her full fatigue."""
+    full = _full_fatigue(session, obs)
     if getattr(session, "_practice_fight", False):
         return math.inf  # it does the work of four blows and trains like one
-    return max(POWER_FATIGUE, FATIGUE_SHARE * peak)
+    return max(POWER_FATIGUE, FATIGUE_SHARE * full)
 
 
 def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: float) -> float:
@@ -1500,6 +1517,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     drink_t: dict[str, int] = {}
     drinks: list[str] = []
     smeared: list[str] = []  # poisons put on the weapon
+    laid_down: list[str] = []  # spare weight, see shed.py
+    held, drew = immunity.in_hand(obs), []  # the weapon in hand, and those drawn after one broke
+    shed_tries = drink_fails = 0
     smear_fails, smear_t = 0, -10**9
     poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
     from vibqa.play import combat_magic
@@ -1658,6 +1678,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["bolts"] = bolts
         if drinks:
             out["drank"] = drinks
+        if laid_down:
+            out["put_down"] = laid_down
+        if drew:
+            out["drew_after_break"] = drew
         if smeared:
             out["poisoned_with"] = {n: smeared.count(n) for n in dict.fromkeys(smeared)}
         if drunk_health:
@@ -2429,6 +2453,30 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             obs = session.cur
             if _dead_now(obs):
                 return done("hp_low", dead=True)
+        if held and (now_held := immunity.in_hand(obs)) != held:
+            broke, held = held, now_held
+            if not now_held and (obs.get("possessions") or {}).get("items_complete"):
+                name, d_steps, d_frames = immunity.another(session, opp.e.get("base"), broke)
+                counts["steps"] = counts.get("steps", 0) + d_steps
+                counts["frames"] = counts.get("frames", 0) + d_frames
+                obs = session.cur
+                if _dead_now(obs):
+                    return done("hp_low", dead=True)
+                if name:
+                    drew.append(name)
+                    held = immunity.in_hand(obs)
+                elif opp.hp is None or opp.hp > LAST_HP:
+                    return done("weapon_broke", hint=BROKE)
+        if (shed_tries < SHED_TRIES and not getattr(session, "_practice_fight", False)
+                and ballast.over(obs) > 0.0):
+            shed_tries += 1
+            names, d_steps, d_frames = ballast.put_down(session)
+            laid_down += names
+            counts["steps"] = counts.get("steps", 0) + d_steps
+            counts["frames"] = counts.get("frames", 0) + d_frames
+            obs = session.cur
+            if _dead_now(obs):
+                return done("hp_low", dead=True)
         if DRINK and potions:
             # A potion is drunk with the game paused: no window is needed. Magicka for heals once the
             # heals run dry; fatigue before the block, the blow and power attacks fade with it.
@@ -2441,7 +2489,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 want_drink = "Restore Magicka"
             elif (
                 isinstance(fat_now, (int, float)) and potions.get("Restore Fatigue", 0) > 0
-                and fat_now < DRINK_FATIGUE * float(getattr(session, "_fatigue_peak", 0.0) or 0.0)
+                and fat_now < DRINK_FATIGUE * _full_fatigue(session, obs)
             ):
                 want_drink = "Restore Fatigue"
             if want_drink and frames - drink_t.get(want_drink, -10**9) > DRINK_GAP:
@@ -2474,7 +2522,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     drunk_health += drunk["total"]
                     health_potions = len(combat_magic.healing_potions(session, session.cur))
                 else:
-                    health_potions = 0  # the menu did not give one: do not open it again this fight
+                    drink_fails += 1
+                    if drink_fails >= DRINK_FAILS:
+                        health_potions = 0  # the menu gives none: do not open it again this fight
                 obs = session.cur
                 if _dead_now(obs):
                     return done("hp_low", dead=True)
@@ -2553,7 +2603,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             fat = obs.get("fatigue")
             bow = opp.bow_up
             power = (opp.act in (ACT_RECOIL, ACT_STAGGER) or bow) and isinstance(fat, (int, float))
-            power = power and fat >= _power_floor(session, fat) and (
+            power = power and fat >= _power_floor(session, obs) and (
                 opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
@@ -2640,7 +2690,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             TRADE and opp.reach.blocker and melee_threats and melee_threats[0] is opp
             and opp.d <= POWER_NEAR
             and abs(opp.b) < HIT_CONE - 4 and isinstance(obs.get("fatigue"), (int, float))
-            and obs["fatigue"] >= _power_floor(session, obs["fatigue"]) and opp.frac <= TRADE_BELOW
+            and obs["fatigue"] >= _power_floor(session, obs) and opp.frac <= TRADE_BELOW
         ):
             # It is swinging, so it cannot block: put a power attack into it and take its blow.
             kind = "trade"
@@ -2923,7 +2973,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             and (not LUNGE_GATE
                  or (abs(float(opp.e["pos"][2]) - float(ppos[2])) < 100.0 and stuck_frames == 0))
             and isinstance(obs.get("fatigue"), (int, float))
-            and obs["fatigue"] >= _power_floor(session, obs["fatigue"])
+            and obs["fatigue"] >= _power_floor(session, obs)
         ):
             # It hovers just past our reach (Caitiffs keep 150-250 away and cast): a forward power attack
             # carries the body into it while the blow lands.
@@ -3084,7 +3134,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             idle_cls = "power_follow" if opp.act == ACT_FOLLOW else "power_idle"
             can_power = (POWER_IDLE and others_clear and isinstance(fat, (int, float))
                          and opp.reach.worth(idle_cls)
-                         and fat >= _power_floor(session, fat) and shield_clear and abs(opp.b) < HIT_CONE - 4
+                         and fat >= _power_floor(session, obs) and shield_clear and abs(opp.b) < HIT_CONE - 4
                          and face is opp
                          and opp.d <= opp.reach.ours + 10.0)
             if RECOIL_ONLY:

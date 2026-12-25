@@ -93,6 +93,7 @@ from vibqa.play import (
     reach,
     readiness,
     seats,
+    shed,
     shelves,
     skills,
     sought,
@@ -2535,7 +2536,8 @@ class PlaySession:
         PlaySession._note_broken_gear(self, worn0, result, self.__dict__.pop("_fight_ended", None))
         # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
         # evidence that this creature beat us or that its entire kind is too strong.
-        if result.get("disconnected_above"):
+        PlaySession._also_beaten(self, result)
+        if result.get("disconnected_above") or result.get("outcome") == "unreachable":
             return result
         hp1 = (self.cur or {}).get("hp")
         actor, it1 = PlaySession._actor_health(self.cur, ref)
@@ -2575,16 +2577,20 @@ class PlaySession:
         if needed < hp1 * 0.8:
             return result
         name = self.name_of(ref, actor.get("base")) or "this creature"
-        too_strong = self.__dict__.setdefault("too_strong", {})
-        cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
-        prior = too_strong.get(actor.get("base") or ref) or {}
-        too_strong[actor.get("base") or ref] = {
-            "name": name, "you_lost": round(row["you_lost"] / many),
-            "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
-            "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
-            **({"regenerates": True} if prior.get("regenerates") else {}),
-        }
-        PlaySession._save_fight_memory(self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
+        # AI-505: she had killed Flame Atronachs when one more was put down as too strong. One bad exchange
+        # does not undo a kill of the same kind, a death does. The advice for this fight stands all the same.
+        if hp1 <= 0 or (actor.get("base") or ref) not in (self.__dict__.get("beaten") or {}):
+            too_strong = self.__dict__.setdefault("too_strong", {})
+            cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
+            prior = too_strong.get(actor.get("base") or ref) or {}
+            too_strong[actor.get("base") or ref] = {
+                "name": name, "you_lost": round(row["you_lost"] / many),
+                "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
+                "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
+                **({"regenerates": True} if prior.get("regenerates") else {}),
+            }
+            PlaySession._save_fight_memory(
+                self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
         progress = getattr(self, "progress", None)
         trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
         losing = (f"You are losing this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
@@ -2609,6 +2615,21 @@ class PlaySession:
             "hint": losing + advice,
         }
         return result
+
+    def _also_beaten(self, result: dict) -> None:
+        """Those killed in a fight with somebody else are beaten too (AI-505): the Flame Atronach that Shara
+        was told to fear died so one fight later, and the warning stayed."""
+        for ref in result.get("also_killed") or ():
+            actor = skills._find(self.cur or {}, ref) or {}
+            base, health = actor.get("base"), actor.get("hp_base")
+            if not base or not isinstance(health, (int, float)):
+                continue
+            lost = round((self.__dict__.get("_fight_ledger", {}).get(ref) or {}).get("you_lost", 0.0))
+            beaten = self.__dict__.setdefault("beaten", {})
+            beaten.setdefault(base, {"name": self.name_of(ref, base) or "creature", "hp_base": health,
+                                     "you_lost": lost})
+            if self.__dict__.get("too_strong", {}).pop(base, None) is not None:
+                PlaySession._save_fight_memory(self, base, None)
 
     REGEN_SWINGS, REGEN_NET = 3, 0.05
 
@@ -2957,12 +2978,18 @@ class PlaySession:
         return sum(1 for i in ((obs or {}).get("possessions") or {}).get("items") or ()
                    if i.get("equipped") is True and P.FORM_TYPES.get(i.get("ft")) == "ARMO")
 
+    BEATING = 0.25  # a lost exchange says something from this share of her full health on
+
     def _still_too_strong(self) -> dict[str, dict]:
         """The lost fights that still say something. Shara fought the Mythic Dawn in a robe, bare-handed: that
-        is no reason to fear one of them with her steel on (AI-401)."""
+        is no reason to fear one of them with her steel on (AI-401). Nor is a scratch: 52 of 219 health lost
+        to a Flame Atronach sent her back out of the Bruma Gate when she had 277 (AI-505)."""
         on = PlaySession._armor_on(getattr(self, "cur", None))
+        full = ((getattr(self, "cur", None) or {}).get("possessions") or {}).get("max_hp")
+        scratch = PlaySession.BEATING * full if isinstance(full, (int, float)) else 0.0
         return {base: seen for base, seen in (getattr(self, "too_strong", None) or {}).items()
-                if "armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK}
+                if ("armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK)
+                and (seen.get("regenerates") or seen.get("you_lost", scratch) >= scratch)}
 
     def _too_many(self, actor: dict[str, Any], strong: dict[str, dict]) -> dict | None:
         """Refuse a first blow that brings more of them than she can stand, by what one of them cost before.
@@ -5114,6 +5141,8 @@ class PlaySession:
                         self._fight_ended = self.cur
                         if back := chores.redress(self, before, during):
                             out = {**out, "back_on": back}
+                    if out.get("outcome") == "killed" and (fetched := shed.take_back(self)):
+                        out = {**out, "picked_up_again": fetched}
                     return {**out, **({"fought_with": drawn} if drawn else {}),
                             **({"outfit": dressed} if dressed else {})}
 
