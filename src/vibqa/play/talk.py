@@ -351,6 +351,8 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
     saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
     cards = {c["title"].casefold(): c for c in opportunities._job_reference()[0]}
     done = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    now = quest_log.current(session)
+    live = getattr(getattr(session, "quest_updates", None), "live", None) or {}
     out, seen = [], set()
     for form, stage, item in getattr(saved, "entries", None) or ():
         quest = master.get(form)
@@ -361,8 +363,9 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
         if key in NOT_YET or key in done or item in quest.completes or form in saved.done:
             continue
         recorded = [(s, i) for f, s, i in saved.entries if f == form]
-        text = quest_log.further_on(quest, recorded) or quest_log._entry_text(quest, stage, item) or ""
-        out.append({"title": quest.title, "entry": text[:160], **(
+        text = quest_log.further_on(quest, recorded, live.get(key)) or now.get(
+            quest.title) or quest_log._entry_text(quest, stage, item) or ""
+        out.append({"title": quest.title, "entry": text[:160], "text": text, **(
             {"risk": cards[key]["risk"]} if key in cards else {})})
     return out
 

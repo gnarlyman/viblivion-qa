@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, belongings, keeper, leveling, partner, readiness
+from vibqa.play import afoot, belongings, keeper, leveling, partner, quest_log, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -273,19 +273,60 @@ def _storage(stash: dict[str, Any] | None) -> str:
     return f"Go to your storage {ref} ({box['place']}), aim at it"
 
 
+IN_FULL = 4  # quests in the goal with everything about them
+GUILD = "Join the Mages Guild"
+HALLS = {"Anvil": "Anvil Recommendation", "Bravil": "Bravil Recommendation", "Bruma": "Bruma Recommendation",
+         "Cheydinhal": "Cheydinhal Recommendation", "Chorrol": "Fingers of the Mountain",
+         "Leyawiin": "Leyawiin Recommendation", "Skingrad": "Skingrad Recommendation"}
+
+
+def _halls(session: Any) -> str:
+    """Which recommendations she has. The journal only says that she needs all of them."""
+    master = getattr(session, "quest_catalog", None) or {}
+    done = {master[form].title for form in quest_log.over(session) if form in master}
+    have = [town for town, title in HALLS.items() if title in done]
+    left = [town for town in HALLS if town not in have]
+    return ((f"You have those of {', '.join(have)}. " if have else "")
+            + (f"Still to get: {', '.join(left)}." if left else ""))
+
+
+def _told(session: Any, quest: dict[str, Any]) -> str:
+    """One quest: what the journal says, what she lacks for it, what it costs and what it risks.
+
+    The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
+    step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
+    86 characters every time (AI-478)."""
+    from vibqa.play import errands, quest_spots, sought
+
+    title, text = quest["title"], quest.get("text") or quest["entry"]
+    pack = errands.in_the_pack(session, text)
+    lacks = pack["not_in_your_pack"] if pack else ()
+    parts = [text, _halls(session) if title == GUILD else "", sought.terms(session, title),
+             f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
+             f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
+             else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
+    spot = quest_spots.how(session, title)
+    return f"{title} ({' '.join(filter(None, parts))})" + (f" {spot}" if spot else "")
+
+
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import quest_spots, sought, talk
+    from vibqa.play import sought, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
     mine.sort(key=lambda q: sought.too_dear(session, q["title"]))
     text = sought.says(session)
     if mine:
-        text += ("In your log: " + "; ".join(
-            f"{q['title']} ({sought.terms(session, q['title']) or q.get('risk') or q['entry']})"
-            + (f" {spot}" if (spot := quest_spots.how(session, q["title"])) else "") for q in mine[:4])
-            + ". Do one only when you feel ready for it: weigh what it risks against your health, gear and "
-            "magicka. consult journal with its title gives the next step. The rest can wait in the log. ")
+        text += ("In your log: " + "; ".join(_told(session, q) for q in mine[:IN_FULL])
+                 + ". This is all the journal says about them. " + (
+                     "Also in it, consult journal by title for those: " + ", ".join(
+                         q["title"] + (f" ({more.rstrip('. ')})" if (
+                             more := sought.terms(session, q["title"]) or (
+                                 _halls(session) if q["title"] == GUILD else "")) else "")
+                         for q in mine[IN_FULL:])
+                     + ". " if mine[IN_FULL:] else "")
+                 + "Do one only when you feel ready for it: weigh what it risks against your health, gear "
+                 "and magicka. The rest can wait in the log. ")
     if new:
         text += "Known to start: " + "; ".join(
             f"{c['title']} in {c['area']} ({c['start'].split('. ')[0].rstrip('.')}. "

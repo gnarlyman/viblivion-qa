@@ -230,7 +230,34 @@ def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
     assert mine[0]["entry"] == "See Arvena." and "Mountain lions" in mine[0]["risk"]
     assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
     text = tracker._quests(s)
-    assert "In your log: A Rat Problem (Mountain lions" in text and "when you feel ready" in text
+    assert "In your log: A Rat Problem (See Arvena. Risk: Mountain lions" in text
+    assert "when you feel ready" in text and "Also in it" not in text
+
+
+def test_the_goal_has_what_the_journal_says_and_what_is_missing(monkeypatch):
+    # AI-478: Shara read "Blood of the Daedra" nine times, and asked for her pack for each thing she needed.
+    entry = "I'll need a lesser soul gem, a head of lettuce, and some yarn as an offering at the statue."
+    guild, long = "I must acquire recommendations from all of the local Guild Hall leaders.", "And on. " * 40
+    quest = quest_log.Quest
+    log = {1: quest("Sheogorath", ((10, entry),)), 2: quest(tracker.GUILD, ((50, guild),)),
+           3: quest("Anvil Recommendation", ((100, "Done."),), frozenset({0})),
+           4: quest("Azura", ((10, long),)), 5: quest("Hircine", ((10, "A bow."),)),
+           6: quest("Manor", ((10, "Ask him."),))}
+    items = [{"id": "0x00023D69", "count": 1, "name": "Lesser Soul Gem"}]
+    saved = quest_log.SavedJournal(tuple((form, log[form].entries[0][0], 0) for form in log), 4)
+    s = SimpleNamespace(
+        quest_catalog=log, completed_quests=[], world=None, saved_journal=saved, cur={"possessions": {
+            "items_complete": True, "items": items}}, goods_names={"Lesser Soul Gem", "Lettuce", "Yarn"},
+        name_of=lambda ref, base: "Lesser Soul Gem", _stash={"prices": {
+            "Manor": {"who": "Velwyn Benirus", "gold": 5000, "quest": 6, "to": 30}}})
+    monkeypatch.setattr(tracker.quest_log, "stages_now", lambda session: {})
+    text = tracker._quests(s)
+    assert (f"Sheogorath ({entry} You carry Lesser Soul Gem. Not in your pack: Lettuce, Yarn. A survey for "
+            "it by name says where to get it.)") in text
+    assert f"{guild} You have those of Anvil. Still to get: Bravil, Bruma," in text
+    assert long.strip() in text  # whole
+    assert ("Also in it, consult journal by title for those: Manor (Velwyn Benirus wants 5,000 gold for it, "
+            "and you carry 0. Leave it until you have that much).") in text
 
 
 def test_a_quest_nobody_gave_her_is_asked_for_first():
