@@ -1,6 +1,23 @@
 # H-510 · 36 scenario scripts reverted to their original timelines
 
-**Harness / QA Runner & Scripts** · Fixed locally in `97b93bd` on `codex/qa-health`.
+**Harness / QA Runner & Scripts** · Scripts restored in `97b93bd`. Cause fixed on 2026-12-25, after it happened again.
+
+## Cause
+
+`vibqa import-scenarios` copied all confirmed scenarios of `oblivion_host_repo` over `scenarios/scripts` and rewrote `index.json`. That repository stopped on 2026-12-03, so its copies are older. All 50 of its confirmed scenarios are here already, and 36 of them have been improved since.
+
+| When (local) | What happened |
+|---|---|
+| 2026-12-21 11:18 | An agent session ran it to "sync scenarios into vibqa.sqlite". `5442c4d`, committed at 22:00, contains the same 36 old scripts, so this is very likely where they came from. |
+| 2026-12-25 12:29 | Another run, for the same reason, put the same 36 back in the main checkout. Restored before any run used them. |
+
+The help text said "Sync scenarios from a maintainer scenario repository" and did not mention that files are overwritten.
+
+## Prevention
+
+- `import-scenarios` adds only scenarios that are missing here, and lists the ones that differ. `--replace NAME` overwrites a single one on purpose.
+- `sync-scenarios` loads `index.json` into the database and changes no files. Sweeps, runs and the dashboard's start already do the same.
+- Tests: [`test_import_scenarios.py`](../../../tests/test_import_scenarios.py). With the real repository: 0 added, 36 kept, no file changed.
 
 ## Impact
 

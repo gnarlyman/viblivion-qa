@@ -1881,7 +1881,18 @@ def _parser() -> argparse.ArgumentParser:
     bld.add_argument("--clean", action="store_true", help="Perform a clean build")
     bld.add_argument("--json", action="store_true", help="Output raw JSON")
 
-    sub.add_parser("import-scenarios", help="Sync scenarios from a maintainer scenario repository")
+    sub.add_parser(
+        "sync-scenarios",
+        help="Load scenarios/index.json into the database. Changes no scenario files",
+    )
+    imp = sub.add_parser(
+        "import-scenarios",
+        help="Copy missing scenarios from another repository (oblivion_host_repo) into scenarios/",
+    )
+    imp.add_argument(
+        "--replace", action="append", default=[], metavar="NAME",
+        help="Overwrite this scenario with the other repository's version. Can be repeated",
+    )
 
     pe = sub.add_parser("pe-audit", help="Audit an executable's PE imports and runtime DLL isolation")
     pe.add_argument("exe", help="Path to PE executable")
@@ -2579,11 +2590,25 @@ def _main(argv: list[str] | None = None) -> int:
         return 0 if rep["ok"] else 1
 
     if args.cmd == "import-scenarios":
-        entries = import_confirmed_scenarios(cfg.oblivion_host_repo, cfg.scenarios_dir)
-        db = Database(cfg.db_path)
-        db.init_schema()
-        db.sync_scenarios_from_index(entries)
-        print(f"Imported and synced {len(entries)} confirmed scenarios into {cfg.scenarios_dir}")
+        try:
+            result = import_confirmed_scenarios(
+                cfg.oblivion_host_repo, cfg.scenarios_dir, replace=args.replace
+            )
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        _sync_db(cfg)
+        print(f"Added {len(result.added)}, replaced {len(result.replaced)} in {cfg.scenarios_dir}")
+        for name in (*result.added, *result.replaced):
+            print(f"    {name}")
+        if result.kept:
+            print(f"Kept {len(result.kept)} that differ from {cfg.oblivion_host_repo}:")
+            print(f"    {', '.join(result.kept)}")
+        return 0
+
+    if args.cmd == "sync-scenarios":
+        _sync_db(cfg)
+        print(f"Loaded {len(load_scenario_index(cfg.scenarios_dir))} scenarios into {cfg.db_path}")
         return 0
 
     if args.cmd == "pe-audit":
