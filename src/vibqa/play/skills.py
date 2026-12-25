@@ -16,6 +16,7 @@ from typing import Any
 from vibqa.play import (
     attackers,
     bodies,
+    breath,
     danger,
     engagement,
     esm_names,
@@ -2168,7 +2169,7 @@ MELEE_AIM_RISE = {"NPC_": 70.0}  # aim at a person's chest, above the reference 
 MELEE_AIM_RISE_CREATURE = 35.0  # a wolf, rat or crab: about the middle of its body
 MELEE_BODY_OVERLAP = 60.0  # feet this close in height stand on the same level: no vertical gap to reach
 MELEE_MAX_DOWN = 30.0  # same level: never look further down than this at a foe (AI-319)
-SURFACE_MAX_FRAMES = 8 * P.SHIM_FPS
+SURFACE_MAX_FRAMES = 40 * P.SHIM_FPS  # she still rises: a ceiling ends it before (AI-493)
 LMB = 0  # turn-file button index of the left mouse button (shim ScriptBtnToSdlBtn: 0 left, 1 right)
 
 
@@ -2744,8 +2745,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             new = _hostiles(obs, HOSTILE_NEAR) - near0
             if new:
                 return done("hostile_near", hostile=sorted(new)[0])
-            bp = _breath_pct(obs)
-            if bp is not None and bp < LOW_BREATH_PCT:
+            if breath.ends(session, obs):
                 return done("low_breath")
         d = V3.dist_xy(obs["pos"], m["pos"])
         # A marker behind a load door: the walk's goal is the door's approach point (the spot outside it
@@ -3059,8 +3059,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
         new = _hostiles(obs, HOSTILE_NEAR) - near0
         if new:
             return done("hostile_near", hostile=sorted(new)[0])
-        bp = _breath_pct(obs)
-        if bp is not None and bp < LOW_BREATH_PCT:
+        if breath.ends(session, obs, left=route_length(p, wps, goal) if wps else None):
             return done("low_breath")
         d = _dist_xy(p, goal)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) <= TRAVEL_Z_TOL:
@@ -3234,6 +3233,7 @@ def surface(session: Any) -> dict[str, Any]:
     fwd = P.KEY_DIK["forward"]
     jump = P.KEY_DIK["jump"]
     top, held = (obs.get("pos") or [0, 0, -math.inf])[2], 0
+    breath.ends(session, obs)  # what she has against it is used now (AI-493)
     while True:
         if obs.get("mode") != 1 or _body(obs).get("underwater") not in (0, 1):
             return {"outcome": "interrupted", "steps": steps, "frames": frames}
@@ -3507,8 +3507,7 @@ def attack(
             frames += f_
             steps += k_
             continue
-        bp = _breath_pct(obs)
-        if bp is not None and bp < LOW_BREATH_PCT - 10:
+        if breath.ends(session, obs, LOW_BREATH_PCT - 10):
             return done("low_breath")
         max_frames = getattr(session, "_attack_max_frames", None) or ATTACK_MAX_FRAMES
         # A fight that goes well is not cut short. All 16 guarded fights of nat_01 and life_01 that ran out

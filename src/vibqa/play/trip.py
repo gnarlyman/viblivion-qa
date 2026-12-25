@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import companions, foes, hazards, hurting, levers, reach
+from vibqa.play import breath, companions, foes, hazards, hurting, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -317,7 +317,8 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
         return {"outcome": hurting.NAME}
     if not trip.fit(obs, 0.0):
         return {"outcome": "hp_drop"}
-    if _short_of_air(obs) and not trip.breathless:  # one who sets out like that has been told
+    # One who sets out like that has been told.
+    if breath.ends(session, obs, left=left) and not trip.breathless:
         return {"outcome": "low_breath"}
     if trip.busy:
         return None

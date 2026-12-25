@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from vibqa.play import breath
 from vibqa.play.protocol import SHIM_FPS, is_interior, nearby_raw
 from vibqa.play.v3 import quest_notice, quest_popup
 
@@ -158,7 +159,7 @@ def travel_hazard(start: dict, obs: dict) -> str | None:
         return None
 
     hp_before, hp_after = _hp(start), _number(obs.get("hp"))
-    if hp_before is not None and hp_before > 0 and hp_after is not None:
+    if hp_before is not None and hp_before > 0 and hp_after is not None and not breath.drowning(obs):
         loss = hp_before - hp_after
         if loss >= 5 or loss >= max(1, hp_before * 0.25):
             return "hp_drop"
