@@ -1,6 +1,6 @@
 # H-510 · 36 scenario scripts reverted to their original timelines
 
-**Harness / QA Runner & Scripts** · Scripts restored in `97b93bd`. Cause fixed on 2026-12-25, after it happened again.
+**Harness / QA Runner & Scripts** · Scripts restored in `97b93bd`. Cause fixed in [QA #62](https://github.com/gnarlyman/viblivion-qa/pull/62), after it happened again on 2026-12-25.
 
 ## Cause
 
