@@ -2330,6 +2330,8 @@ static struct PossessionsLayout {
     uint32_t listNext = UINT32_MAX;
     uint32_t listItem = UINT32_MAX;
     uint32_t wornFlags = UINT32_MAX;
+    uint32_t followers = UINT32_MAX;
+    uint32_t controlsOff = UINT32_MAX;
     uint64_t defaultSpell = 0;
     uint64_t capacityFn = 0;
     uint64_t baseAvFn = 0;
@@ -2585,6 +2587,8 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "pos_list_next") == 0) { g_possessions.listNext = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_list_item") == 0) { g_possessions.listItem = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_worn_flags") == 0) { g_possessions.wornFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_followers") == 0) { g_possessions.followers = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_controls_off") == 0) { g_possessions.controlsOff = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_default_spell") == 0) { g_possessions.defaultSpell = val; return true; }
     if (_stricmp(key, "pos_capacity_fn") == 0) { g_possessions.capacityFn = val; return true; }
     if (_stricmp(key, "pos_base_av_fn") == 0) { g_possessions.baseAvFn = val; return true; }
@@ -4500,6 +4504,48 @@ static bool SampleNearby(const float* ppos) {
 
 static void TurnObsAdd(const char* fmt, ...);
 
+// AI-511: the actors that follow the player (PlayerCharacter::IsPlayerFollower), from his ExtraFollower list.
+static int ReadFollowers(uint32_t* out, int cap) {
+    static constexpr uint8_t kExtraFollower = 35; // ExtraDataList.h
+    const auto& off = g_possessions;
+    if (!g_pdb.rvaPlayer || !g_pdb.offFormId || off.followers == UINT32_MAX || off.extraHead == UINT32_MAX ||
+        off.extraType == UINT32_MAX || off.extraNext == UINT32_MAX || off.listItem == UINT32_MAX ||
+        off.listNext == UINT32_MAX)
+        return 0;
+    int n = 0;
+    __try {
+        auto at = [](uintptr_t p, uint32_t o) { return *(volatile uintptr_t*)(p + o); };
+        uintptr_t pl = at((uintptr_t)GetModuleHandleA(nullptr), (uint32_t)g_pdb.rvaPlayer);
+        uintptr_t extra = IsValidUserPtr(pl) ? at(pl, off.extraHead) : 0;
+        for (int i = 0; IsValidUserPtr(extra) && i < 256; ++i, extra = at(extra, off.extraNext)) {
+            if (*(volatile uint8_t*)(extra + off.extraType) != kExtraFollower)
+                continue;
+            uintptr_t node = at(extra, off.followers);
+            for (int k = 0; IsValidUserPtr(node) && k < 64 && n < cap; ++k, node = at(node, off.listNext)) {
+                uintptr_t actor = at(node, off.listItem);
+                if (IsValidUserPtr(actor))
+                    out[n++] = *(volatile uint32_t*)(actor + g_pdb.offFormId);
+            }
+            break;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = 0;
+    }
+    return n;
+}
+
+// AI-512: PlayerCharacter::GetControlsDisabled, set by DisablePlayerControls while a scene plays.
+static bool ReadControlsOff() {
+    if (!g_pdb.rvaPlayer || g_possessions.controlsOff == UINT32_MAX)
+        return false;
+    __try {
+        uintptr_t pl = *(volatile uintptr_t*)((uintptr_t)GetModuleHandleA(nullptr) + g_pdb.rvaPlayer);
+        return IsValidUserPtr(pl) && *(volatile uint8_t*)(pl + g_possessions.controlsOff) == 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 static void TurnAddNearby(const TurnSample& t) {
     if (!g_pdb.offCellRefs || !g_pdb.offFormFlags || !t.s.hasPlayer)
         return;
@@ -4519,6 +4565,8 @@ static void TurnAddNearby(const TurnSample& t) {
         if (m != i) { NearbyEnt tmp = g_nearby[i]; g_nearby[i] = g_nearby[m]; g_nearby[m] = tmp; }
     }
     TurnObsAdd(",\"nearby_total\":%d,\"nearby\":[", g_nearbyN);
+    uint32_t followers[16];
+    int nFollowers = ReadFollowers(followers, 16);
     for (int i = 0; i < n; ++i) {
         const NearbyEnt& e = g_nearby[i];
         TurnObsAdd("%s{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"ft\":%d,\"pos\":[%.2f,%.2f,%.2f]", i ? "," : "",
@@ -4538,6 +4586,11 @@ static void TurnAddNearby(const TurnSample& t) {
             TurnObsAdd(",\"hostile\":%d", e.hostile);
         if (e.destroyed)
             TurnObsAdd(",\"destroyed\":1");
+        for (int k = 0; e.actor && k < nFollowers; ++k)
+            if (followers[k] == e.ref) {
+                TurnObsAdd(",\"follows\":1");
+                break;
+            }
         if (e.actor && g_pdb.rvaAvCond && g_pdb.rvaBaseAvCond) {
             // Health (actor value 8) through the script condition functions, which dispatch the virtual
             // Actor/Creature getters themselves. Main thread, at the hold.
@@ -5902,6 +5955,8 @@ static void TurnWriteObs(const TurnSample& t) {
         add(",\"gap_frames\":%d,\"held\":%d", g_turnGap, g_turnState == TS_HOLD ? 1 : 0);
     if (t.im.hasIm)
         add(",\"mode\":%d,\"fade_lock\":%d,\"top_menu\":%d", t.im.mode, t.im.fade ? 1 : 0, t.im.top);
+    if (ReadControlsOff())
+        add(",\"controls_off\":1");
     if (t.s.hasCell)
         add(",\"cell_id\":\"0x%08X\",\"cflags\":%u", (unsigned)t.s.cellId, (unsigned)t.s.cflags);
     if (t.s.hasGameHour && t.s.gameHour >= 0.f && t.s.gameHour < 24.f)

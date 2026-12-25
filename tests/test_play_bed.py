@@ -243,7 +243,8 @@ def test_wait_hour_is_fixed_and_validates_actual_mp_after_countdown_and_fade():
 def test_wait_hour_checks_need_and_safety_before_opening_menu(state, outcome):
     s = _refill_session()
     s.cur.update(state)
-    assert care.wait_hour(s)["outcome"] == outcome
+    out = care.wait_hour(s)
+    assert out["outcome"] == outcome and (out.get("hint") == care.AFLOAT) is ("body" in state)
     assert not s.turns
 
 

@@ -44,7 +44,7 @@ def test_sneaking_uses_current_stance_independently_of_movement_and_equipment() 
 
 
 def _conversation_view(
-    *, drawn=1, sneak=0, dead=0, hostile=0, threat=False, clean=True, last=None, fade_lock=0
+    *, drawn=1, sneak=0, dead=0, hostile=0, threat=False, clean=True, last=None, fade_lock=0, off=0
 ):
     actor = {"ref": "00000123", "ft": 35, "pos": [0, 6, 0], "dead": dead, "hostile": hostile}
     nearby = [actor]
@@ -54,7 +54,7 @@ def _conversation_view(
         "mode": 1, "cell_id": "00000159", "pos": [0, 0, 0], "rot": [0, 0, 0],
         "nearby": nearby, "target": {"ref": actor["ref"], "form_type": actor["ft"]},
         "body": {"sneaking": sneak, "weapon_out": drawn},
-        "fade_lock": fade_lock,
+        "fade_lock": fade_lock, **({"controls_off": 1} if off else {}),
     }
     return V3.model_observation_v3(
         obs, turn=1, world0=0, names={}, last=last, name_of=lambda *_: None, clean=clean
@@ -76,6 +76,7 @@ def test_clean_observation_reports_when_controls_are_still_in_transition():
     assert "busy" not in _conversation_view()
     busy = _conversation_view(fade_lock=1)["busy"]
     assert "wait" in busy.lower() and "invalid_sample" in busy
+    assert _conversation_view(off=1)["busy"] == V3.SCENE  # AI-512
 
 
 def test_route_avoids_points_the_walker_got_stuck_on() -> None:

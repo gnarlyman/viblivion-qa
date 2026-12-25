@@ -2520,6 +2520,7 @@ def test_a_backstep_from_a_blow_does_not_leave_the_walkway(monkeypatch, on, cell
     monkeypatch.setattr(duel, "EDGE_GUARD", on)
     monkeypatch.setattr(duel, "EVADE", "back")
     monkeypatch.setattr(skills, "nav_for", lambda session, obs: _walkway())
+    monkeypatch.setattr(duel, "CORNER", False)  # it would circle instead (AI-509)
 
     def at(dead=0):
         o = _obs(pos=[-40.0, 0.0, 2000.0], strat=1, los=1, act=duel.ACT_ATTACK, hp=75.0, dead=dead,

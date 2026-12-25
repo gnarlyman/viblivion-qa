@@ -54,6 +54,7 @@ from vibqa.play import (
     circles,
     combat_magic,
     commerce,
+    companions,
     contents,
     curiosity,
     danger,
@@ -102,6 +103,7 @@ from vibqa.play import (
     store,
     supply_lists,
     talk,
+    told,
     tracker,
     trip,
     vision,
@@ -1087,6 +1089,8 @@ class PlaySession:
                 staffs.annotate(self, visible)
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
+                if with_her := companions.view(self, obs):
+                    visible["goes_with_you"] = with_her
                 if shield := combat_magic.protection(self, obs):
                     plan = visible.get("last_checkpoint") or {}
                     shield.update(combat_magic.protection_context(self, shield, plan))
@@ -1502,6 +1506,7 @@ class PlaySession:
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
                         self.quest_things = quest_things.load(esm)
+                        self.door_asks = told.load(esm)
                         self.staffs = staffs.load(esm)
                         self.partners = partner.load(esm)
                         self.books = books.load(esm)
@@ -4407,7 +4412,8 @@ class PlaySession:
             self._shown_menu = mobs.get("menu") or {}
             if self._shown_menu.get("kind") != "alchemy":
                 self._brew_batch = None  # a batch lasts while the alchemy menu stays open
-            if action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur):
+            if (action["type"] in PlaySession._ON_FOOT and not hasty and skills.seated(self.cur)
+                    and not self.cur.get("controls_off")):
                 skills.get_up(self)
             skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)
             if skill is not None:
@@ -4707,7 +4713,7 @@ class PlaySession:
         if typ == "activate" and (
             refusal := PlaySession._blind_activation(self, action)
             or PlaySession._bed_blocked_by_foes(self, action)
-            or self._unusable_bed(action) or self._inert_activation(action)
+            or self._unusable_bed(action) or self._inert_activation(action) or told.refusal(self)
             or self._locked_home(action)
         ):
             return lambda: refusal

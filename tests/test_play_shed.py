@@ -93,3 +93,18 @@ def test_she_takes_it_back_once_the_burden_is_gone(monkeypatch, burden, foe, car
     monkeypatch.setattr(skills, "_target_ref", lambda cur: "FF000001")
     assert shed.take_back(s) == got
     assert len(s._put_down) == 2 - len(got)
+
+
+@pytest.mark.parametrize("carried, gone", [(290.0, ["Leather Boots"]), (270.0, [])])
+def test_what_better_armor_replaced_is_left_only_when_it_is_too_much(monkeypatch, carried, gone):
+    """AI-508. She does not come back for it."""
+    s = _her(carried)
+    _bag(monkeypatch, s)
+
+    def select(session, i, drop=False):
+        items = session.cur["possessions"]["items"]
+        items[:] = [x for x in items if NAMES[x["id"][2:]] != i]
+        return {"steps": 1, "frames": 6, "outcome": "clicked"}
+
+    monkeypatch.setattr(skills, "menu_select", select)
+    assert shed.let_go(s, ["Leather Boots"]) == gone and not getattr(s, "_put_down", [])

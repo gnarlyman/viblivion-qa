@@ -10,6 +10,10 @@ recordings this fits eleven times. Ten were strips that she ran through for 1 to
 barrier. So a walk ends when it has cost a tenth of her health, and the next step leads back along her own way
 to that place, through the hurt. Asked again, she goes on into it for a quarter of her health. The third time
 she turns at the edge.
+
+What she has crossed once is no barrier (AI-517). Two dart traps guard a landing in The Hunter's Abyss.
+onward_try_053 ran down over it for 23 health. On its way back a knee-high step held it up for a second in the
+darts, every walk was broken off there, and it was led back down four times, 40 health each.
 """
 
 from __future__ import annotations
@@ -27,11 +31,13 @@ QUIET = 2500.0  # units without an enemy who could have done it
 CLEAR = 150.0  # units she goes back beyond the last place that did not hurt
 SAME = 600.0  # units between two edges of the same ground
 TRIES = (0.1, 0.25)  # shares of full health that the first and the second way into it may cost
+CROSSED = (0.25, 0.25, 0.25, 0.25)  # the same for ground that she has crossed before
 BREATH = 270  # frames she stands still once she is out: within four seconds of a loss no rest is allowed
 NAME = "ground_hurts"
 WHY = "this ground hurts: back to where it did not"
 ONCE = "If it is a narrow strip and you are fit, ask again: you go on into it for a quarter of your health."
 TWICE = "You have tried it twice. Going in again only costs health."
+OVER = "But you have crossed this ground before, for {} health: rest first, then ask for the same way again."
 HINT = ("The ground ahead hurts whoever stands on it. No enemy does it. You are back where it does not. "
         "A barrier or a trap like this usually stays until something has happened. Read what your journal "
         "says of this place, and rest or wait here, not in there. ")
@@ -58,6 +64,9 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     loss, full = was - now, (after.get("possessions") or {}).get("max_hp") or was
     if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= max(BLOW * full, 5.0)
             or _explained(after)):
+        if (burn := session.__dict__.get("_burn")) and before.get("cell_id") == after.get("cell_id") and (
+                loss < LOSS and now > 0):
+            _crossed(session, burn, before["pos"], after["pos"])
         session._burn = None
         return
     frames = int(after.get("frames_run") or 0) + int(after.get("gap_frames") or 0)
@@ -68,6 +77,24 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
                                 "lost": 0.0, "least": pace, "most": pace}
     burn.update(looks=burn["looks"] + 1, lost=burn["lost"] + loss, least=min(burn["least"], pace),
                 most=max(burn["most"], pace))
+
+
+def _crossed(session: Any, burn: dict[str, Any], last: list[float], out: list[float]) -> None:
+    """She is out of it. Beyond the last place that hurt, seen from where she came in, she has crossed it."""
+    into, on = ([b - a for a, b in zip(burn["safe"], p[:3], strict=True)] for p in (last, out))
+    if burn["looks"] < LOOKS or sum(a * b for a, b in zip(into, on, strict=True)) <= sum(a * a for a in into):
+        return
+    if not (known := _known(session, burn)):
+        known = {"cell": burn["cell"], "safe": burn["safe"], "times": 0}
+        session.__dict__.setdefault("_hurting", []).append(known)
+    known.update(times=0, crossed=round(burn["lost"]))
+
+
+def passing(session: Any) -> bool:
+    """Whether she is losing health to ground that she knows and may still cross. Standing still in it, which
+    every end of a walk is, only costs more."""
+    burn = session.__dict__.get("_burn")
+    return bool(burn and _known(session, burn) and not turn_back(session))
 
 
 def burning(session: Any) -> dict[str, Any] | None:
@@ -85,9 +112,9 @@ def turn_back(session: Any) -> dict[str, Any] | None:
     """The same, when it is time to go back."""
     if not (burn := burning(session)):
         return None
-    times, full = (_known(session, burn) or {"times": 0})["times"], (
-        session.cur.get("possessions") or {}).get("max_hp")
-    return None if times < len(TRIES) and burn["lost"] < TRIES[times] * (full or 0.0) else burn
+    known, full = _known(session, burn) or {"times": 0}, (session.cur.get("possessions") or {}).get("max_hp")
+    times, tries = known["times"], CROSSED if "crossed" in known else TRIES
+    return None if times < len(tries) and burn["lost"] < tries[times] * (full or 0.0) else burn
 
 
 def _way(session: Any, burn: dict[str, Any]) -> list[list[float]]:
@@ -121,7 +148,8 @@ def back(session: Any, burn: dict[str, Any]) -> dict[str, Any]:
         stood += int(obs.get("frames_run") or 0) or BREATH // 3
         out["steps"] += 1
     pos = session.cur.get("pos")
+    over = known["times"] < len(CROSSED) and known.get("crossed")
     return {**out, "frames": out["frames"] + stood, NAME: {
         "hp_per_s": round(burn["most"]), "hp_lost": round(burn["lost"]),
         "from_here": round(math.dist(pos[:3], burn["safe"])) if pos else None},
-        "hint": HINT + (TWICE if known["times"] > 1 else ONCE)}
+        "hint": HINT + (OVER.format(over) if over else TWICE if known["times"] > 1 else ONCE)}

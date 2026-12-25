@@ -312,6 +312,14 @@ def healing_potions(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda p: -p["total"])
 
 
+def healing_to_come(obs: dict[str, Any]) -> tuple[float, int]:
+    """The health that potions and spells working in her will still restore, and how many there are."""
+    rows = [e for e in (obs.get("possessions") or {}).get("effects") or ()
+            if isinstance(e, dict) and e.get("active") and e.get("code") == "REHE"
+            and e.get("state") == "timed" and (e.get("remaining_s") or 0) > 0]
+    return sum((e.get("magnitude") or 0) * e["remaining_s"] for e in rows), len(rows)
+
+
 def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] | None, int, int]:
     """Drink the strongest carried healing potion. Returns the one the inventory lost, or None. `quick`: one
     that heals at once goes before a stronger one that takes its time."""
@@ -417,8 +425,9 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
         steps += out["steps"]
         frames += out["frames"]
         asks = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
-        if answer and asks.get("kind") == "message" and asks["options"]:
-            # With something on the blade already, or nothing in hand, there is only an "Ok".
+        if asks.get("kind") == "message" and asks["options"]:
+            # With something on the blade already, or nothing in hand, there is only an "Ok". The same for
+            # a fifth potion while four work. It stayed open, and ended a fight at 109 health (AI-519).
             said = next((r for r in asks["options"] if r["label"] == answer), asks["options"][0])
             out = skills.menu_select(session, said["i"])
             steps += out["steps"]

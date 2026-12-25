@@ -62,6 +62,9 @@ POWER_FATIGUE = 60.0
 # (CombatFormulas.cpp), and a power attack costs about a quarter of the bar. Power attacks and lunges
 # only while the bar is at least this share of its rested peak; below it, tap and let it recover.
 FATIGUE_SHARE = float(os.environ.get("VIBQA_DUEL_FATIGUE_SHARE", "0.65"))
+# Into a recoil it is worth the last of the bar (AI-507): of 394 four missed, for 15.1 damage and 3.4 health
+# lost, where a tap does 5.0. A lunge costs 8 to 9 health, so it keeps the higher share.
+SURE_SHARE = float(os.environ.get("VIBQA_DUEL_SURE_SHARE", "0.3"))
 LAST_FLOOR = 0.15  # below this share of health even a nearly dead foe is not worth staying for (rh9 died)
 # Power attacks issued within 125 land 20 of 22 times, farther about half (rh3/rh4/k4 traces); half of a power
 # attack is still twice a tap. pn A/B, two batches: Clannfear 89 vs 120.5 lost at 165 vs 125.
@@ -679,6 +682,78 @@ def _edge_keys(grid: Any, ppos: list[float], yaw: float) -> frozenset[str]:
     return frozenset(out)
 
 
+# CORNER (AI-509): a stagger pushes her back about CORNER_BACK, out of the enemy's reach. With something in
+# the way she stays in reach, and each blow can stagger her again: 19 health lost per such stagger against 3
+# with room, and most of the deaths in 496 staggers. With a mapped path within CORNER_PATH of the spot behind
+# her none of 196 was stopped, with walked ground within CORNER_WALKED 4 of 278, with neither about half.
+CORNER = os.environ.get("VIBQA_DUEL_CORNER", "0") != "0"  # no gain measured in 16 replays: off
+CORNER_BACK = 100.0
+CORNER_PATH, CORNER_WALKED = 60.0, 50.0
+CORNER_STAND = 130.0  # this near a path she can stand
+CORNER_NEAR = 300.0  # an enemy this close can use it
+CORNER_TURN = tuple(range(20, 181, 20))  # degrees round the enemy: out of a corner it is the half circle
+CORNER_STILL, CORNER_SHUT = 24, 180  # frames without moving: that side is shut, for this long
+
+
+def _footing(spots: dict[tuple, list[float]], *points: Any) -> None:
+    """Note where somebody stood, one point for each patch of ground."""
+    for p in points:
+        if isinstance(p, (list, tuple)) and len(p) >= 3:
+            x, y, z = (float(v) for v in p[:3])
+            spots.setdefault((round(x / 25.0), round(y / 25.0), round(z / 60.0)), [x, y, z])
+
+
+def _known_ground(grid: Any, walked: Any, at: list[float], path: float) -> bool | None:
+    """Whether `at` is free ground: near a path or where somebody walked. None where nothing is mapped."""
+    x, y, z = at
+    if any(abs(float(p[2]) - z) < LEDGE_DZ and math.hypot(float(p[0]) - x, float(p[1]) - y) <= CORNER_WALKED
+           for p in walked):
+        return True
+    if grid is None or not hasattr(grid, "near"):
+        return None
+    off = _off_path(grid, x, y, z)
+    return None if off == math.inf else off <= path
+
+
+def _way_round(grid: Any, walked: Any, ppos: list[float], foe: list[float], shut: Any = ()) -> str | None:
+    """The side to circle `foe` to when a stagger would push her into something (see CORNER), else None."""
+    x, y, z = (float(v) for v in ppos[:3])
+    fx, fy = float(foe[0]), float(foe[1])
+    d = math.hypot(x - fx, y - fy)
+    if d < 1.0:
+        return None
+
+    # In a corner she may already be farther off the paths than CORNER_STAND: a step no farther off is free.
+    here = _off_path(grid, x, y, z) if grid is not None and hasattr(grid, "near") else math.inf
+    limit = CORNER_STAND if here == math.inf else max(CORNER_STAND, here)
+
+    def free(angle: float) -> tuple[bool, bool]:
+        """Whether she can stand there, and whether there is room behind."""
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        ux, uy = ((x - fx) * c - (y - fy) * s) / d, ((x - fx) * s + (y - fy) * c) / d
+        out = d + CORNER_BACK
+        stand = _known_ground(grid, walked, [fx + ux * d, fy + uy * d, z], limit)
+        room = _known_ground(grid, walked, [fx + ux * out, fy + uy * out, z], CORNER_PATH)
+        return stand is True, room is True
+
+    behind = [x + (x - fx) / d * CORNER_BACK, y + (y - fy) / d * CORNER_BACK, z]
+    if _known_ground(grid, walked, behind, CORNER_PATH) is not False:
+        return None
+    best: tuple[int, str] | None = None
+    for key, sign in (("right", 1), ("left", -1)):  # she faces it: her right is counterclockwise round it
+        if key in shut:
+            continue
+        for turn in CORNER_TURN:
+            stand, room = free(sign * turn)
+            if not stand:
+                break
+            if room:
+                if best is None or turn < best[0]:
+                    best = (turn, key)
+                break
+    return best[1] if best else None
+
+
 # SHAFT_GUARD: no move key, forward included, whose step would cross the open center of the upper Blood
 # Feast ring (navguide.crosses_shaft). sig_c67 seq 7991-8021: a power attack and its swing_follow held
 # forward at z 4299 beside the lip; the pathgrid probe saw ground (ledges [] on 2 of 3 ticks), and we fell
@@ -846,12 +921,13 @@ def _full_fatigue(session: Any, obs: dict[str, Any]) -> float:
     return tops[lifted]
 
 
-def _power_floor(session: Any, obs: dict[str, Any]) -> float:
-    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of her full fatigue."""
+def _power_floor(session: Any, obs: dict[str, Any], sure: bool = False) -> float:
+    """The fatigue a power attack needs now: POWER_FATIGUE, or FATIGUE_SHARE of her full fatigue. For a `sure`
+    one, into a recoil, SURE_SHARE of it."""
     full = _full_fatigue(session, obs)
     if getattr(session, "_practice_fight", False):
         return math.inf  # it does the work of four blows and trains like one
-    return max(POWER_FATIGUE, FATIGUE_SHARE * full)
+    return max(POWER_FATIGUE, (SURE_SHARE if sure else FATIGUE_SHARE) * full)
 
 
 def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: float) -> float:
@@ -1383,6 +1459,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     dodge_t = 0
     dodge_dir = 1
     strafe = 1
+    footing: dict[tuple, list[float]] = {}  # see CORNER: where she walked here, and stood or saw them stand
+    aside_still = cornered = 0  # frames pressed against something, and ticks with nowhere to go
+    aside_shut: dict[str, int] = {}  # the sides found shut, until which frame
     shield_held = False
     kills: list[str] = []
     engaged: str | None = None  # the foe we are fighting now
@@ -1463,6 +1542,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     cell0 = str(obs.get("cell_id"))
     walked0 = [list(p[:3]) for c, p in (session.__dict__.get("_trail") or ()) if c == cell0
                and isinstance(p, (list, tuple)) and len(p) >= 3] if FRONTIER else []
+    if CORNER:
+        _footing(footing, *(p for c, p in (session.__dict__.get("_trail") or ()) if c == cell0))
     frontier_t = 0
     lure_still = 0  # frames pressing a move key without moving
     lure_landed = False  # the anchor has moved to where the lure ended
@@ -1682,6 +1763,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["put_down"] = laid_down
         if drew:
             out["drew_after_break"] = drew
+        if cornered:
+            out["cornered"] = cornered
         if smeared:
             out["poisoned_with"] = {n: smeared.count(n) for n in dict.fromkeys(smeared)}
         if drunk_health:
@@ -2316,6 +2399,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 lineup = "left" if gap > 0 else "right"
         if tether is not None:
             lineup = None  # no strafing toward the lip
+        aside: str | None = None  # see CORNER
+        if CORNER:
+            _footing(footing, ppos, *(v.e["pos"] for v in views))
+            if (lineup is None and not funnel and tether is None and face.d < CORNER_NEAR
+                    and our_act not in (ACT_RECOIL, ACT_STAGGER)):
+                aside = _way_round(grid, footing.values(), ppos, face.e["pos"],
+                                   {k for k, t in aside_shut.items() if frames < t} | set(ledges))
+            if aside:
+                cornered += 1
+                strafe = -1 if aside == "left" else 1
+                aside_still = aside_still + tick if moved < 1.0 else 0
+                if aside_still > CORNER_STILL:
+                    aside_shut[aside], aside_still, aside = frames + CORNER_SHUT, 0, None
         hunted = any(v.ranged and v.los and v.d < 1500.0 for v in views)  # holding only gets us shot
         hide_cycles = session.__dict__.setdefault("_hide_cycles", {})  # see HIDE_CYCLES
         if opp.d < opp.reach.theirs + 60.0:
@@ -2549,8 +2645,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if ((ARCHER_CHASE and opp.strat == STRAT_RANGED_WEAPON) or last_one) and (
                         opp.d > opp.reach.ours + 60.0):
                     hold("run")  # a cast or a missed blow must not let a backing archer open the gap
-            if lineup:
-                hold(lineup)
+            if lineup or aside:
+                hold(lineup or aside)
         elif (
             last_one and finish_dire and opp.d <= opp.reach.ours + 25.0 and abs(opp.b) < HIT_CONE - 4
             and face is opp and others_clear and (opp.act != ACT_BLOCK or opp.ferr >= HIT_CONE + 4.0)
@@ -2603,7 +2699,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             fat = obs.get("fatigue")
             bow = opp.bow_up
             power = (opp.act in (ACT_RECOIL, ACT_STAGGER) or bow) and isinstance(fat, (int, float))
-            power = power and fat >= _power_floor(session, obs) and (
+            power = power and fat >= _power_floor(session, obs, sure=True) and (
                 opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
@@ -2822,12 +2918,13 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             kind = "block"
             blocks += 1
             shield_want = EVADE in ("block", "backblock")
-            if EVADE in ("back", "backblock", "side") or melee_threats[0].d < 70.0 or funnel or low:
+            if aside is None and (
+                    EVADE in ("back", "backblock", "side") or melee_threats[0].d < 70.0 or funnel or low):
                 back()
                 if EVADE in ("back", "side"):
                     hold("run")
-            if lineup:
-                hold(lineup)
+            if lineup or aside:
+                hold(lineup or aside)
             elif FLANK and melee_threats[0].d > 70.0 and tether is None:
                 hold("left" if strafe < 0 else "right")  # keep circling behind the shield
             elif EVADE == "side" and tether is None:
@@ -3091,8 +3188,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hold("run")
             if chase_route or cliff:
                 pass
-            elif lineup:
-                hold(lineup)
+            elif lineup or (aside and near):
+                hold(lineup or aside)
             elif len(views) > 1 and near:
                 hold("left" if strafe < 0 else "right")
             closing = last_opp_d is not None and opp.d < last_opp_d - 4.0
@@ -3174,10 +3271,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 kind = "guard"
                 blocks += 1
                 shield_want = True
-                if opp.d < 60.0 or funnel or low:
+                if aside is None and (opp.d < 60.0 or funnel or low):
                     back()
-                if lineup:
-                    hold(lineup)
+                if lineup or aside:
+                    hold(lineup or aside)
                 elif FLANK:
                     # Circle it, shield up: off its heading its blows miss and its shield does not cover.
                     kind = "flank"
@@ -3206,7 +3303,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 "fhp": None if opp.hp is None else round(opp.hp, 1),
                 "fat": obs.get("fatigue"), "mp": mp_now,
                 "reach": [round(opp.reach.ours), round(opp.reach.theirs)],
-                "n_other": len(views) - 1, "lineup": lineup, "funnel": int(funnel),
+                "n_other": len(views) - 1, "lineup": lineup, "aside": aside, "funnel": int(funnel),
                 "pz": round(float(ppos[2])), "ledges": sorted(ledges),
                 # c67/c68: a fall down the shaft and a kite that never reached its door could not be placed.
                 "pxy": [round(float(ppos[0])), round(float(ppos[1]))], "yaw": round(yaw),

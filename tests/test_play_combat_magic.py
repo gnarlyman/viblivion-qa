@@ -56,6 +56,30 @@ def test_drink_finds_hidden_potions_and_checks_the_inventory_delta(monkeypatch, 
                         "drink_tab"]
 
 
+def test_the_notice_that_no_fifth_potion_goes_down_is_closed(monkeypatch):
+    # life_01_050: the notice stayed open, which ended the fight, and took two decisions to leave.
+    profile = [dict(effect="Restore Health", range="self", magnitude=3, hostile=False, detrimental=False)]
+    stack = dict(ft=40, id="FF001393", count=9)
+    s = SimpleNamespace(opt=SimpleNamespace(width=640, height=480), seq=0,
+                        cur={"possessions": dict(items=[stack], items_complete=True)},
+                        magic=SimpleNamespace(describe=lambda _: {"effects": profile},
+                                              lookup=lambda label, **_: profile))
+    pack = dict(kind="inventory", options=[dict(label="Restore Health", category="Potions", i=4)])
+    notice = dict(kind="message", options=[dict(label="Ok", i=0)])
+    shown, clicked = [pack], []
+
+    def choose(_, i):
+        clicked.append(i)
+        shown[:] = [notice] if i == 4 else [pack]
+        return dict(steps=1, frames=2, outcome="clicked")
+
+    s.step = lambda tf, kind: (shown.clear() if kind == "drink_tab" else None) or {"frames_run": 2}
+    monkeypatch.setattr(skills, "menu_select", choose)
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **kw: shown[0] if shown else None)
+    assert combat_magic.drink(s, "Restore Health")[0] is None
+    assert clicked == [4, 0] and not shown
+
+
 def _fx(effect, magnitude, duration, **flags):
     return dict(effect=effect, range="self", magnitude=magnitude, duration=duration,
                 **{"hostile": False, "detrimental": False, **flags})

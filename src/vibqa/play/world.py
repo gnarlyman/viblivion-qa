@@ -27,7 +27,7 @@ from vibqa.play import advancement, commerce, hazards, magic, plates
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 26
+_VERSION = 27
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -37,7 +37,7 @@ _DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
-_ABSENT = "ABSENT"  # a person who is switched off when the game begins
+_ABSENT = "ABSENT"  # a person or a creature that is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
 _TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
@@ -1476,7 +1476,9 @@ def _index(
     for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
-        if flags & _DISABLED and kind not in (b"REFR", b"ACHR"):
+        # The Gatekeeper too stands there eight times, once for each range of levels, and the quest switches
+        # one on. life_01_050 was led to a skeleton of that name three times (AI-516).
+        if flags & _DISABLED and kind not in _PLACED_TYPES:
             continue
         raw = E._record_data(buf, body, size, flags)
         subs = dict(E._subrecords(raw))
@@ -1575,7 +1577,7 @@ def _index(
         if placed.kind in ("PLACE", "MAP_STOP"):
             kind_name = placed.kind
         elif placed.kind == _ABSENT:
-            if kind_name != "NPC_" or not name:
+            if kind_name not in ("NPC_", "CREA") or not name:
                 continue
             kind_name = _ABSENT
         elif placed.kind in ("ACHR", "ACRE"):

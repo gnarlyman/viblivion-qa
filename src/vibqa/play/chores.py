@@ -334,6 +334,13 @@ def repair(session: Any) -> dict[str, Any]:
         else:
             result["hint"] = (f"Everything you wear is at {WORN_DOWN} percent or better. Not worth a hammer: "
                               "ask again after several hard fights, not after each one.")
+    # shara_after_069 heard "Everything you wear is at 90 percent" with its enchanted katana in pieces.
+    items = (session.cur.get("possessions") or {}).get("items") or ()
+    carried = {session.name_of(None, i.get("id")) for i in items}
+    left = sorted(broken & carried - {r["label"] for r in result.get("repairs") or ()})
+    if left and result["outcome"] in ("complete", "no_eligible_gear"):
+        result["hint"] = (f"{', '.join(left)} stays broken: your hammers do not take it. An enchanted piece "
+                          "needs Armorer 50. Any smith mends it for gold.")
     if on:
         result["put_on"] = on
     mended = [r["label"] for r in result.get("repairs") or () if r["label"] in broken]

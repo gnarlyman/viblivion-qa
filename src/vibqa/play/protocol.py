@@ -732,8 +732,9 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "dead": e.get("dead"),
                 "hostile": e.get("hostile"),
                 "away": e.get("away"),
-                "attacks": (
-                    fmt_id(parse_hex_id(e.get("after"))) if e.get("away") == "after_a_friend" else None),
+                "attacks": (fmt_id(parse_hex_id(e.get("after")))
+                            if e.get("away") == "after_a_friend" or e.get("at_companion") else None),
+                "at_companion": e.get("at_companion"),
                 "unaware": e.get("unaware"),
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
@@ -832,6 +833,8 @@ def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | N
                 item["leave_it" if not r["attacks"] else "enemy"] = AWAY[r["away"]]
                 if r["attacks"]:
                     item["attacks"] = r["attacks"]
+            elif r.get("at_companion") and r["attacks"]:
+                item.update(enemy="attacks somebody who goes with you", attacks=r["attacks"])
             elif r.get("unaware"):
                 item["enemy"] = "has not noticed you"
             hp, hb = r.get("hp"), r.get("hp_base")

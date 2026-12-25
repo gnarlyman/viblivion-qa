@@ -48,10 +48,11 @@ def potions_allowed(session: Any) -> bool:
     return not career(session) or nearly_dead(session)
 
 
-def nearly_dead(session: Any) -> bool:
+def nearly_dead(session: Any, coming: float = 0.0) -> bool:
+    """`coming`: health that what she has drunk will still restore."""
     obs = getattr(session, "cur", None) or {}
     hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
-    if not isinstance(hp, (int, float)) or not full or hp <= NEARLY_DEAD * full:
+    if not isinstance(hp, (int, float)) or not full or (hp := hp + coming) <= NEARLY_DEAD * full:
         return True
     # "Or predicted to die": each foe in reach beyond the first is another blow before a cast is done.
     return hp <= full * min(MOST_AT_RISK, NEARLY_DEAD + AT_RISK_EACH * max(0, len(threats(obs)) - 1))

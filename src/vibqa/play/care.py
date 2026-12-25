@@ -398,6 +398,11 @@ def health_potion_allowed(session: Any) -> bool:
 
 SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
 MOST_DRINKS = 6  # healing potions in one go, with a foe near
+UNDER_FIRE = 1200.0  # units: an enemy this near is upon her before a cast or two have helped
+AT_ONCE = 4  # potions that work in her at the same time: the game refuses a fifth
+FULL = ("Four potions work in you already, and the game allows no fifth. They heal you over the next "
+        "seconds: keep out of reach until then.")
+STILL = "What you drank is still at work: about {:.0f} health to come. Keep out of reach until then."
 LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 
 
@@ -412,6 +417,7 @@ class _Recovery:
         self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
         self.hint: str | None = None
+        self.drank = False  # from the pack, with a foe near
         self.reserve: dict[str, Any] | None = None
         self.radius: float | None = None  # hostile radius that makes healing unsafe; None is the default
 
@@ -740,8 +746,16 @@ class _Recovery:
         if reason := self.stop():
             return reason
         before = self.s.cur
-        if self.may_have_potion() and (potion := self.pick(True)):
-            return self.measure(potion, before)
+        if self.may_have_potion():
+            if potion := self.pick(True):
+                return self.measure(potion, before)
+            # Not on the first screen of her pack. life_01_050 cast for 7 health at 27 of 277, with fourteen
+            # brewed potions further down (AI-519).
+            drunk, steps, frames = combat_magic.drink_health(self.s)
+            self.steps, self.frames = self.steps + steps, self.frames + frames
+            if drunk:
+                row = {"label": drunk["name"], "effects": [{"duration": drunk["seconds"]}]}
+                return self.measure(row, before)
         return self.stop()
 
     def potion_under_fire(self) -> str:
@@ -750,11 +764,18 @@ class _Recovery:
         of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP.
 
         As many as it takes to be out of mortal danger. onward_try_037 needed seven decisions in her pack to
-        drink three, at 42 of 219 with two guards at her back (AI-448)."""
+        drink three, at 42 of 219 with two guards at her back (AI-448). A brewed one takes its time, so what
+        is still to come counts, and several work at once: life_01_050 needed ten decisions for four."""
         from vibqa.play import preparation
 
-        while len(self.uses) < MOST_DRINKS and (not self.uses or preparation.nearly_dead(self.s)):
+        while len(self.uses) < MOST_DRINKS:
             before = self.s.cur
+            coming, working = combat_magic.healing_to_come(before)
+            if working >= AT_ONCE and not self.uses:
+                self.hint = FULL
+                return "effect_active"
+            if working >= AT_ONCE or (self.uses or working) and not preparation.nearly_dead(self.s, coming):
+                break
             drunk, steps, frames = combat_magic.drink_health(self.s, quick=True)
             self.steps, self.frames = self.steps + steps, self.frames + frames
             if not drunk:
@@ -762,10 +783,14 @@ class _Recovery:
             after = self.s.cur
             self.uses.append({"name": drunk["name"], "hp": [before["hp"], after.get("hp")],
                               "mp": [before.get("mp"), after.get("mp")]})
-            if drunk["seconds"] or self.s.cur.get("mode") != 1:  # it goes on healing by itself
+            if self.s.cur.get("mode") != 1:
                 break
         if self.uses:
+            self.drank = True
             return "partial"
+        if working:
+            self.hint = STILL.format(coming)
+            return "effect_active"
         saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
         drunk = len(self.uses)
         try:
@@ -867,7 +892,8 @@ class _Recovery:
             and self.s.cur.get("mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5
         )
         if (
-            not surface and getattr(self.s, "new_game", False) and self.stop() == "unsafe"
+            not surface and getattr(self.s, "new_game", False)
+            and "unsafe" in (self.stop(), risk(self.s.cur, UNDER_FIRE))
             and not skills.swimming(self.s.cur) and self.s.magic and self.may_have_potion()
         ):
             return self.potion_under_fire()
@@ -931,6 +957,9 @@ class _Recovery:
         return self.cast_heal(spell) if spell else "no_confirmed_spell"
 
 
+AFLOAT = "You are swimming, and nobody can rest in water. Go to dry ground first."
+
+
 def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
     worker = _Recovery(session)
     before = session.cur.get("mp")
@@ -944,6 +973,8 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
             reason = worker.wait_hour(maximum)
         else:
             reason = worker.recover_magicka(maximum, None, after_heal=True) or "restored"
+    if reason == "unsafe" and not worker.hint and skills.swimming(session.cur):
+        worker.hint = AFLOAT  # onward_try_053 looked for an enemy, twice
     return dict(
         outcome=reason,
         steps=worker.steps,
@@ -1338,6 +1369,8 @@ def heal(session: Any, *, fought: bool = False) -> dict[str, Any]:
     )
     if recovery.hint:
         extra = {"hint": recovery.hint}
+    elif recovery.drank:
+        extra = {}  # no cast that failed: she may ask again (see session._heal_spam)
     elif standoff and outcome == "unsafe":
         # AI-283: Haiku v17be (`20261219_012106_c8ca` t182-t188) healed seven times with two Ogres
         # 123 units away. Each heal was refused, but the old text said "Healed", so it stalled.
@@ -1459,7 +1492,8 @@ def friend_needs_her(session: Any) -> bool:
     at 233 and 228 of 236, ten seconds in all, while goblins were at Rallus and Antus. Both died (AI-460)."""
     hp = session.cur.get("hp")
     return _number(hp) and hp >= HELP_FIRST * target_hp(session.cur, session.peak_hp) and any(
-        a.get("away") == reach.FRIEND and not a.get("dead") for a in session.cur.get("nearby") or ())
+        (a.get("away") == reach.FRIEND or a.get("at_companion")) and not a.get("dead")
+        for a in session.cur.get("nearby") or ())
 
 
 def _after_kill(session: Any, result: dict[str, Any]) -> None:

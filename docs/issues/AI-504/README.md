@@ -43,3 +43,5 @@ Tests: `tests/test_play_shed.py`, `tests/test_play_combat_magic.py`, `tests/test
 ## Still open
 
 With one enemy she never leaves a fight that is going badly, although the ladder was 90 units away.
+
+The last 98 health of `onward_try_050` went in one chain of staggers within 4.9 seconds: [AI-509](../AI-509/README.md).

@@ -113,3 +113,24 @@ def test_a_trip_does_not_go_on_through_it():
     s.cur["nearby"] = [{"ref": "0x00000099", "base": "0x1", "ft": 36, "hostile": 0, "hostile_game": 1,
                         "dead": 0, "pos": [0.0, 2300.0, 0.0]}]
     assert journey.goes_on(leg)  # asked again, with something about that explains a hit
+
+
+def test_ground_that_she_has_crossed_is_no_barrier():
+    """onward_try_053 ran down over a landing between two dart traps, and was led back from it four times."""
+    down = [look(2777, 255.0), look(2706, 248.5), look(2621, 235.1), look(2595, 232.0), look(2520, 232.0)]
+    s = walk(*[{**o, "possessions": {"max_hp": 255.0}} for o in down])
+    assert s._hurting == [{"cell": CELL, "safe": [0.0, 2777.0, 0.0], "times": 0, "crossed": 23}]
+    # The way back up: the step holds her in the darts.
+    for y, hp in ((2600, 255.0), (2671, 248.0), (2678, 240.0), (2678, 232.0), (2678, 223.0), (2678, 214.0)):
+        before, s.cur = s.cur, {**look(y, hp), "possessions": {"max_hp": 255.0}}
+        hurting.observe(s, before, s.cur)
+        assert hurting.passing(s) is (hp < 255.0) and not hurting.turn_back(s)
+    before, s.cur = s.cur, {**look(2678, 190.0), "possessions": {"max_hp": 255.0}}
+    hurting.observe(s, before, s.cur)
+    assert hurting.turn_back(s) and not hurting.passing(s)  # a quarter of her health
+
+
+def test_who_turned_back_has_not_crossed_it():
+    s = walk(*WARD, look(2000, 235.0), look(1850, 229.0), look(1700, 229.0))
+    assert not s.__dict__.get("_hurting") and not hurting.passing(s)
+    assert not hurting.passing(walk(*WARD))  # nobody knows it yet: a walk ends at the first hits

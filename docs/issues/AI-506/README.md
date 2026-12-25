@@ -27,4 +27,9 @@ without a weapon:
 - With only one weapon she takes a second one-handed one from bodies and chests: up to 20 in weight, and at least 60 percent of
   the damage of hers. The selling rules already keep the best and the weakest of each kind.
 
+## Checked in the game
+
+In all six replays of that fight (`zomb_a1` to `zomb_c2`) the weapon broke in the end, and the fight stopped with the new message.
+She had no other weapon there. Drawing another one was not seen in the game yet.
+
 Tests: `tests/test_duel_chase.py`, `tests/test_play_immunity.py`, `tests/test_play_loot.py`.

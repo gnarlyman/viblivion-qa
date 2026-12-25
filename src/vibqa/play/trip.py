@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import foes, hazards, hurting, levers, reach
+from vibqa.play import companions, foes, hazards, hurting, levers, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -53,7 +53,7 @@ BESIDE = "beside_the_way"  # never leaves this module
 MAP_AGAIN = "map_again"  # for preparation.ride alone
 AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
 ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath",
-        hurting.NAME)
+        hurting.NAME, companions.ATTACKED)
 
 
 def _foes(obs: dict[str, Any], *, let_go: bool = False) -> list[tuple[str, dict[str, Any]]]:
@@ -309,6 +309,8 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
+    if told := companions.heed(session, obs):
+        return told
     if foe := coming(session, obs, walking=True):
         return {"outcome": "hostile_near", "hostile": foe, "hint": MET}
     if hurting.turn_back(session):
@@ -347,7 +349,8 @@ def past(session: Any, obs: dict[str, Any], risk: dict[str, Any]) -> bool:
 
 
 # What ends a leg without saying anything about the way itself.
-CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN)
+CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_on", BESIDE, MAP_AGAIN,
+           companions.ATTACKED)
 
 
 def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:

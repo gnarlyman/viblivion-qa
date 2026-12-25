@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import esm_names, hazards, navgrid, vision, world
+from vibqa.play import esm_names, hazards, navgrid, vision, whereabouts, world
 from vibqa.play import protocol as P
 
 
@@ -788,7 +788,7 @@ def files(tmp_path: Path) -> tuple[Path, Path]:
                     _placed(0x122, 1, (30, 0, 0), link=0x141),
                 ),
                 _cell(0x140, "One Way Room", _placed(0x141, 1, (3, 5, 0))),
-                _cell(0x160, "Unconnected Cell"),
+                _cell(0x160, "Unconnected Cell", _placed(0x161, 4, (9, 0, 0), kind=b"ACRE", flags=0x800)),
             ),
         ),
     )
@@ -859,6 +859,15 @@ def test_search_prefers_nearby_placements_and_only_indexes_valid_records(atlas: 
     assert [hit["ref"] for hit in atlas.search("containers", "100", [0, 0, 0])] == ["00000195"]
     assert atlas.search("", "100", [0, 0, 0]) == []
     assert atlas.search("door", "100", [0, 0, 0], limit=0) == []
+
+
+def test_a_creature_switched_off_is_only_in_the_search_with_the_save(atlas: world.World) -> None:
+    # The Gatekeeper stands before his gate eight times, switched off until the quest wants him (AI-516).
+    here, name = ("160", [0, 0, 0]), "Forest Wolf"
+    assert "00000160" not in [hit["cell"] for hit in atlas.search(name, *here)]
+    on = whereabouts.Place(0x160, (9.0, 1.0, 0.0), 0x409, False)
+    hits = atlas.search(name, *here, where=lambda ref: on if ref == 0x161 else None)
+    assert hits[0]["pos"] == [9.0, 1.0, 0.0] and hits[0]["at_save"] and hits[0]["type"] == "SPAWN"
 
 
 def test_type_search_with_enough_source_items_does_not_scan_other_cells(

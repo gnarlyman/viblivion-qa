@@ -41,6 +41,7 @@ import math
 import os
 from typing import Any
 
+from vibqa.play import companions
 from vibqa.play import protocol as P
 
 NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
@@ -130,6 +131,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     friends = {P.parse_hex_id(a.get("ref")) for a in obs.get("nearby") or ()
                if a.get("ft") in (35, 36) and not a.get("dead") and a.get("hostile") == 0
                and not a.get("hostile_game")}
+    with_her = companions.observe(session, obs)
     for actor in obs.get("nearby") or ():
         ref = P.fmt_id(P.parse_hex_id(actor.get("ref")))
         # The shim tells `los` of whoever runs a combat package, and `act` (from the same shim) of everyone.
@@ -138,6 +140,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
+        if P.parse_hex_id(actor.get("after")) in with_her:
+            actor["at_companion"] = actor["after"]  # hers, however far off (AI-511)
         if isinstance(now, int) and actor.get("pos"):
             paths[ref] = [t for t in paths.get(ref, ()) if 0 <= now - t[0] <= LATELY] + [(now, actor["pos"])]
         spot = actor.get("pos")
@@ -156,7 +160,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
                 no_way = not (coming or pos and spot and _mapped(session, obs, spot))
                 since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track}
         stands_off = _stands_off(session, obs, ref, actor)
-        if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE:
+        if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE or (
+                actor.get("at_companion")):
             continue
         target = P.parse_hex_id(actor.get("after"))
         if target and target != P.PLAYER_REF:

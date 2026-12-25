@@ -736,6 +736,35 @@ KNOWN_LINKS: dict[int, list[list[tuple[float, float, float]]]] = {
     0x22288: [[(1725, 4478, -672), (1733, 4550, -670), (1745, 4638, -679), (1762, 4752, -812),
                (1697, 4735, -848), (1635, 4670, -864)]],
 }
+# The same outdoors, in Tamriel.
+KNOWN_WAYS: list[list[tuple[float, float, float]]] = [
+    # Fort Grief: its gate is the only way into the courtyard, and no path leads through it (AI-510).
+    # onward_try_052 lost 34 decisions at the walls on both sides of the open gate.
+    [(100579, -22809, 240), (100622, -22713, 242), (100663, -22618, 256), (100702, -22526, 258),
+     (100746, -22427, 273), (100782, -22344, 301), (100821, -22255, 333), (100855, -22178, 374),
+     (100944, -22205, 384), (101008, -22276, 369), (101068, -22340, 366), (101136, -22412, 375),
+     (101194, -22471, 360)],
+]
+
+
+def _add_way(grid: NavGrid, way: list[tuple[float, float, float]]) -> None:
+    """Add a way between two nodes to `grid` in place. Not where the nodes at its ends are missing."""
+    ends = []
+    for end in (way[0], way[-1]):
+        gap, i = min(((math.dist(grid.pts[i], end), i) for _, i in grid.near(end[0], end[1], LINK_SNAP)),
+                     default=(math.inf, -1))
+        if gap <= LINK_SNAP:
+            ends.append(i)
+    if len(ends) < 2:
+        return  # another version of the place
+    new = list(range(len(grid.pts), len(grid.pts) + len(way) - 2))
+    grid.pts += [tuple(float(v) for v in p) for p in way[1:-1]]
+    grid.adj += [[] for _ in new]
+    chain = [ends[0], *new, ends[1]]
+    for a, b in zip(chain, chain[1:], strict=False):
+        grid.adj[a].append(b)
+        grid.adj[b].append(a)
+    grid._index()
 
 
 def _add_known_links(grid: NavGrid) -> NavGrid:
@@ -743,23 +772,12 @@ def _add_known_links(grid: NavGrid) -> NavGrid:
         old = grid.interiors.get(cell)
         if old is None:
             continue
-        pts, adj = [tuple(p) for p in old.pts], [list(a) for a in old.adj]
+        new = NavGrid(pts=[tuple(p) for p in old.pts], adj=[list(a) for a in old.adj], z_tol=old.z_tol)
         for way in ways:
-            ends = []
-            for end in (way[0], way[-1]):
-                gap, i = min((math.dist(p, end), i) for i, p in enumerate(old.pts))
-                if gap <= LINK_SNAP:
-                    ends.append(i)
-            if len(ends) < 2:
-                continue  # another version of the cell
-            new = list(range(len(pts), len(pts) + len(way) - 2))
-            pts += [tuple(float(v) for v in p) for p in way[1:-1]]
-            adj += [[] for _ in new]
-            chain = [ends[0], *new, ends[1]]
-            for a, b in zip(chain, chain[1:], strict=False):
-                adj[a].append(b)
-                adj[b].append(a)
-        grid.interiors[cell] = NavGrid(pts=pts, adj=adj, z_tol=old.z_tol)
+            _add_way(new, way)
+        grid.interiors[cell] = new
+    for way in KNOWN_WAYS:
+        _add_way(grid, way)
     return grid
 
 

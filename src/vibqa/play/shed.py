@@ -68,11 +68,22 @@ def choose(session: Any, obs: dict[str, Any], need: float) -> list[tuple[bool, f
     return []
 
 
+def let_go(session: Any, names: list[str]) -> list[str]:
+    """Leave the armor that better armor has replaced, when both together are too much to walk with."""
+    rows = [r for r in spare(session, session.cur) if r[2] in names] if over(session.cur) else []
+    return _drop(session, rows, keep=False)[0]
+
+
 def put_down(session: Any) -> tuple[list[str], int, int]:
     """Drop what `choose` names. Returns the names, steps and frames."""
+    return _drop(session, choose(session, session.cur, over(session.cur)))
+
+
+def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: bool = True,
+          ) -> tuple[list[str], int, int]:
+    """`keep`: she means to come back for it."""
     from vibqa.play import loot, skills
 
-    todo = choose(session, session.cur, over(session.cur))
     if not todo or session.cur.get("mode") != 1:
         return [], 0, 0
     run, down = loot._Search(session), []
@@ -86,8 +97,9 @@ def put_down(session: Any) -> tuple[list[str], int, int]:
         run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
         if loot.belongings_counts(session).get(fid, 0) < before:
             down.append(name)
-            session.__dict__.setdefault("_put_down", []).append(
-                {"form": fid, "name": name, "cell": session.cur.get("cell_id")})
+            if keep:
+                session.__dict__.setdefault("_put_down", []).append(
+                    {"form": fid, "name": name, "cell": session.cur.get("cell_id")})
     run.close()
     return down, run.steps, run.frames
 

@@ -77,6 +77,21 @@ def test_a_second_weapon_is_taken_for_when_the_first_breaks(carried, broken, fou
     assert loot.wanted(s, _row(found, 8, 5, "Weapons"), loot._Pack(s)) == why
 
 
+@pytest.mark.parametrize("room, worn, why", [
+    (33.0, True, "better armor"),  # life_01_048: 40 for 35
+    (24.0, True, None),  # the difference does not fit either
+    (33.0, False, None),  # the steel one only lies in the pack: nothing gets lighter
+    (80.0, False, "better armor"),
+])
+def test_armor_that_takes_the_place_of_what_she_wears_may_be_heavier_than_the_room(room, worn, why):
+    steel = apparel.Piece("Steel Cuirass", 4, 11.25, 35.0, False, True)
+    dwarven = apparel.Piece("Dwarven Cuirass", 4, 12.5, 40.0, False, True)
+    s = _session([dict(id="00000051", ft=20, count=1, equipped=worn)], weight=225.0 - room)
+    s.apparel = apparel.Catalog({"00000051": steel, "00000052": dwarven}, CATALOG.weapons)
+    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 230, "Armor", condition=80), loot._Pack(s)) == why
+    assert loot.wanted(s, _row("Dwarven Cuirass", 40, 0, "Armor", condition=0), loot._Pack(s)) is None
+
+
 def test_a_bare_slot_takes_any_armor():
     s = _session()
     assert loot.wanted(s, _row("Fur Boots", 2, 1, "Armor"), loot._Pack(s)) == "better armor"
@@ -172,6 +187,39 @@ def test_one_action_searches_everything_around(monkeypatch):
     assert [r["left"] for r in out["searched"]] == [["Mythic Dawn Robe"]] * 3
     assert s.cur["mode"] == 1  # every menu was closed again
     assert loot.loot(s)["outcome"] == "nothing_here" and len(log) == 3  # and none is searched twice
+
+
+def test_the_search_goes_back_to_the_whole_list_from_a_tab(monkeypatch):
+    # onward_try_053 took a potion on the Alchemy tab. The key and 46 gold lay on another one (AI-513).
+    potion = ("00000035", _row("Potion of Healing", 0.5, 94, "Potions"))
+    key = ("0018D13E", _row("First Hunter's Run Key", 0, 0, "Keys"))
+    here = {"000000D1": [ROBE, potion, key, GOLD]}
+    s, _ = _world(monkeypatch, here)
+    state = {"tab": None}
+
+    def rows():
+        return [r for r in here["000000D1"] if state["tab"] in (None, r[1]["category"])]
+
+    def menu_of(obs, **kw):
+        tabs = [dict(i=90, label="All items tab")] if state["tab"] else []
+        return {"kind": "container", "showing": "container", "options": [
+            *(dict(r, i=n) for n, (_, r) in enumerate(rows())), *tabs, dict(i=99, label="Exit")]}
+
+    def menu_select(session, i):
+        if i == 90:
+            state["tab"] = None
+        else:
+            row = rows()[i]
+            state["tab"] = row[1]["category"] if row is potion else state["tab"]
+            here["000000D1"].remove(row)
+            s.cur["possessions"]["items"].append(dict(id=row[0], ft=27, count=1))
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    out = loot.loot(s)
+    assert out["took"] == {potion[0]: 1, key[0]: 1, "Gold": 1}  # the stand-in knows no other names
+    assert "Mythic Dawn Robe" in out["searched"][0]["left"] and not state["tab"]
 
 
 def test_owned_and_locked_things_are_never_opened(monkeypatch):
