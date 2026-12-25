@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from test_mods import MOD, add, make_zip, write_index
 from test_mods import cfg as cfg  # noqa: PLC0414  # the fixture
 
+from vibqa.cli import main
 from vibqa.db import Database
 from vibqa.mods import nexus, store, unpack
 from vibqa.mods.pins import load_pins
@@ -32,6 +33,7 @@ class FakeNexus:
     def __init__(self, archive: Path) -> None:
         self.body, self.name = archive.read_bytes(), archive.name
         self.premium, self.status, self.headers = True, 200, {}
+        self.version, self.category = "", "MAIN"
         self.calls: list[str] = []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -48,11 +50,14 @@ class FakeNexus:
             return httpx.Response(self.status, headers=self.headers, json={})
         if req.url.path.endswith("/validate.json"):
             return httpx.Response(200, json={"is_premium": self.premium, "name": "Somebody", "key": KEY})
+        if req.url.path.endswith("/mods/6914.json"):
+            return httpx.Response(200, json={"name": "AliveWaters", "version": "0.6"})
         if req.url.path.endswith("/files.json"):
-            size = len(self.body) // 1024
-            rows = [{"file_id": 7, "file_name": "other.zip", "size_kb": size},
-                    {"file_id": 8, "file_name": self.name, "size_kb": size + 900},
-                    {"file_id": 9, "file_name": self.name.upper(), "size_kb": size}]
+            size = len(self.body)
+            rows = [{"file_id": 7, "file_name": "other.zip", "size_kb": 1, "category_name": "OPTIONAL"},
+                    {"file_id": 8, "file_name": self.name, "size_kb": 900, "category_name": "OLD_VERSION"},
+                    {"file_id": 9, "file_name": self.name.upper(), "size_kb": size // 1024,
+                     "size_in_bytes": size, "version": self.version, "category_name": self.category}]
             return httpx.Response(200, json={"files": rows})
         assert req.url.path == "/v1/games/oblivion/mods/6914/files/9/download_link.json"
         if not self.premium:
@@ -137,6 +142,61 @@ def test_nexus_failures_are_explained(cfg, site, status, headers, text) -> None:
     with pytest.raises(store.ModsMissing, match=text):
         store.scenario_packages(cfg, "s_fish")
     assert store.fetch_for(cfg, ["s_other"]) == []
+
+
+PAGE = "https://www.nexusmods.com/oblivion/mods/6914"
+
+
+def pin_from(cfg, monkeypatch, *args: str) -> int:
+    monkeypatch.setattr("vibqa.cli.load_config", lambda _path=None: cfg)
+    return main(["mods", "add", *args])
+
+
+def test_a_mod_is_pinned_from_its_page(cfg, site, monkeypatch, capsys) -> None:
+    kept = ("--exclude", "thumbs.db", "--obse", "Swim.dll")
+    assert pin_from(cfg, monkeypatch, "water", PAGE, *kept) == 1
+    assert "Connect a Nexus account" in capsys.readouterr().err
+    play_keys.save_key(cfg, nexus.KEY_ENV, KEY)
+    assert pin_from(cfg, monkeypatch, "water", f"{PAGE}?tab=files", *kept) == 0
+    pins = load_pins(cfg.scenarios_dir)
+    pin, by_hand = pins["water"], pins["fish"]
+    assert (pin.title, pin.version, pin.mod_id) == ("AliveWaters", "0.6", 6914)
+    assert (pin.files[0].name, pin.files[0].file_id) == ("FISH.ZIP", 9)
+    assert (pin.files[0].sha256, pin.tree_sha256) == (by_hand.files[0].sha256, by_hand.tree_sha256)
+    assert store.state(store.store_root(cfg), pin) == "ready"
+    assert not list((store.store_root(cfg) / "staging").iterdir())
+    out = capsys.readouterr()
+    assert KEY not in out.out + out.err and "user_id" not in out.out + out.err
+
+    site.version = "0.7"
+    assert pin_from(cfg, monkeypatch, "water", PAGE, *kept) == 1  # needs --replace
+    assert pin_from(cfg, monkeypatch, "water", PAGE, "--replace", "--title", "Water", *kept) == 0
+    pin = load_pins(cfg.scenarios_dir)["water"]
+    assert (pin.title, pin.version) == ("Water", "0.7")
+
+
+def test_choosing_a_file_of_the_page(cfg, site, monkeypatch, capsys) -> None:
+    play_keys.save_key(cfg, nexus.KEY_ENV, KEY)
+    site.category = "OLD_VERSION"
+    assert pin_from(cfg, monkeypatch, "water", PAGE) == 1
+    assert "9  OLD_VERSION" in capsys.readouterr().err  # no main file: it lists them
+    assert pin_from(cfg, monkeypatch, "water", PAGE, "--file-id", "77") == 1
+    assert pin_from(cfg, monkeypatch, "water", PAGE, "--file-id", "9") == 0
+    assert load_pins(cfg.scenarios_dir)["water"].files[0].file_id == 9
+
+
+@pytest.mark.parametrize(("args", "text"), [
+    ((), "Give the address"),
+    (("--file", "a.zip", "--mod-id", "1"), "Give the address"),
+    (("https://example.com/oblivion/mods/6914",), "is not a mod's page"),
+    (("https://www.nexusmods.com.evil.example/oblivion/mods/6914",), "is not a mod's page"),
+    ((PAGE, "--mod-id", "1"), "Give either"),
+    (("--file", "a.zip", "--mod-id", "1", "--title", "A", "--file-id", "9"), "--file-id needs"),
+])
+def test_add_explains_what_is_missing(cfg, site, monkeypatch, capsys, args, text) -> None:
+    site.calls.clear()
+    assert pin_from(cfg, monkeypatch, "water", *args) == 1
+    assert text in capsys.readouterr().err and not site.calls
 
 
 def test_error_texts_have_no_download_link(cfg, site) -> None:

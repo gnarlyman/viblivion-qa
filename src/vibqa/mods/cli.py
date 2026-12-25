@@ -3,16 +3,43 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from vibqa.config import AppConfig
-from vibqa.mods import store
+from vibqa.mods import nexus, store
 from vibqa.mods.nexus import Progress
-from vibqa.mods.pins import ModFile, ModPin, PinError, clean_name, load_pins, make_rule, save_pin
+from vibqa.mods.pins import (
+    ModFile,
+    ModPin,
+    PinError,
+    clean_name,
+    load_pins,
+    make_rule,
+    parse_pin,
+    pin_to_dict,
+    save_pin,
+)
 from vibqa.mods.unpack import UnpackError, list_archive
 from vibqa.sandbox import file_sha256
+
+_MOD_PAGE = re.compile(r"https://(?:www\.)?nexusmods\.com/(?:games/)?([a-z0-9]+)/mods/(\d+)(?:[/?#].*)?")
+
+
+@dataclass(frozen=True, slots=True)
+class _Source:
+    """What `add` pins: archives on this PC, and where they are on Nexus."""
+
+    game: str
+    mod_id: int
+    title: str
+    version: str
+    files: list[tuple[Path, str, int | None]]  # archive, name on Nexus, Nexus file ID
 
 
 def add_mods_parser(sub: Any) -> None:
@@ -25,13 +52,19 @@ def add_mods_parser(sub: Any) -> None:
     get.add_argument("names", nargs="*", help="Mod names (default: all)")
     ver = msub.add_parser("verify", help="Check every byte of the unpacked mods")
     ver.add_argument("names", nargs="*", help="Mod names (default: all that are unpacked)")
-    add = msub.add_parser("add", help="Pin a new mod from its downloaded archives")
+    add = msub.add_parser("add", help="Pin a new mod from its Nexus page, or from archives on this PC")
     add.add_argument("name", help="Short name for scenarios, such as ocov2")
+    add.add_argument("url", nargs="?", help="The mod's page. Downloads its main file")
     add.add_argument(
-        "--file", dest="files", action="append", type=Path, required=True, help="Can be repeated"
+        "--file-id", dest="file_ids", action="append", type=int, default=[],
+        help="Nexus file ID to use instead of the main file. Can be repeated",
     )
-    add.add_argument("--mod-id", type=int, required=True, help="The number in the mod page's address")
-    add.add_argument("--title", required=True)
+    add.add_argument(
+        "--file", dest="files", action="append", type=Path, default=[],
+        help="Archive on this PC, with --mod-id and --title. Can be repeated",
+    )
+    add.add_argument("--mod-id", type=int, help="The number in the mod page's address")
+    add.add_argument("--title", default="")
     add.add_argument("--version", default="")
     add.add_argument("--game", default="oblivion")
     add.add_argument(
@@ -47,7 +80,9 @@ def mods_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     try:
         commands = {"list": _list, "import": _import, "fetch": _fetch, "verify": _verify, "add": _add}
         return commands[args.mods_cmd](cfg, args)
-    except (PinError, UnpackError, store.ModsMissing, store.ModsInvalid, OSError) as exc:
+    except (
+        PinError, UnpackError, nexus.NexusError, store.ModsMissing, store.ModsInvalid, OSError
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -141,50 +176,105 @@ def _add(cfg: AppConfig, args: argparse.Namespace) -> int:
     name = clean_name(args.name)
     if name in load_pins(cfg.scenarios_dir) and not args.replace:
         raise PinError(f"{name} is already pinned. Use --replace to change it.")
-    if args.install and len(args.files) > 1:
-        raise PinError("--install works with one --file. For several, edit scenarios/mods.json afterwards.")
     given = []
     for text in args.install:
         source, sep, target = text.partition("=")
         if not sep:
             raise PinError(f"--install {text!r} must be FROM=TO, such as 'Core/Data=Data'")
         given.append(make_rule(source, target, "--install"))
-    files = []
-    for path in args.files:
-        rules = tuple(given) or (store.propose_install(list_archive(path)),)
-        files.append(ModFile(path.name, path.stat().st_size, file_sha256(path), rules))
-    pin = ModPin(
-        name=name,
-        title=args.title,
-        version=args.version,
-        game=args.game,
-        mod_id=args.mod_id,
-        files=tuple(files),
-        tree_sha256="0" * 64,
-        exclude=tuple(args.exclude),
-        obse=_obse_hashes(cfg, args),
-    )
-    pin, built = store.measure(cfg, pin, args.files)
-    root = store.store_root(cfg)
-    for file, path in zip(pin.files, args.files, strict=True):
-        store.add_archive(root, pin, file, path)
+    with _from_nexus(cfg, args) if args.url else _from_disk(args) as found:
+        if given and len(found.files) > 1:
+            raise PinError("--install works with one file. For several, edit scenarios/mods.json afterwards.")
+        paths = [path for path, _name, _id in found.files]
+        files = tuple(
+            ModFile(
+                name=file_name,
+                size=path.stat().st_size,
+                sha256=file_sha256(path),
+                install=tuple(given) or (store.propose_install(list_archive(path)),),
+                file_id=file_id,
+            )
+            for path, file_name, file_id in found.files
+        )
+        pin = ModPin(
+            name=name,
+            title=args.title or found.title,
+            version=args.version or found.version,
+            game=found.game,
+            mod_id=found.mod_id,
+            files=files,
+            tree_sha256="0" * 64,
+            exclude=tuple(args.exclude),
+            obse=_obse_hashes(cfg, paths, args.obse),
+        )
+        pin, built = store.measure(cfg, pin, paths)
+        parse_pin(name, pin_to_dict(pin))
+        root = store.store_root(cfg)
+        for file, path in zip(pin.files, paths, strict=True):
+            store.add_archive(root, pin, file, path)
     package = store.prepare(cfg, pin)
-    print(f"Pinned {name} in {save_pin(cfg.scenarios_dir, pin)}")
+    print(f"Pinned {pin.title} {pin.version} as {name} in {save_pin(cfg.scenarios_dir, pin)}")
     for file in pin.files:
         for rule in file.install:
             print(f"    {file.name}: {rule.source or '(top level)'} -> {rule.target}")
-    print(f"    {built.files:,} files, {built.size / 1e6:.0f} MB in {package.folder}")
+    print(f"    {built.files:,} files, {built.size / 1e6:.1f} MB in {package.folder}")
     for dropped in built.dropped:
         print(f"    left out, programs are not installed: {dropped}")
     return 0
 
 
-def _obse_hashes(cfg: AppConfig, args: argparse.Namespace) -> dict[str, str]:
+@contextmanager
+def _from_disk(args: argparse.Namespace) -> Iterator[_Source]:
+    if not args.files or args.mod_id is None or not args.title:
+        raise PinError("Give the address of the mod's page, or --file, --mod-id and --title.")
+    if args.file_ids:
+        raise PinError("--file-id needs the address of the mod's page.")
+    yield _Source(args.game, args.mod_id, args.title, args.version, [(p, p.name, None) for p in args.files])
+
+
+@contextmanager
+def _from_nexus(cfg: AppConfig, args: argparse.Namespace) -> Iterator[_Source]:
+    """Download the chosen files of a mod's page. They are deleted when the pin is written or fails."""
+    page = _MOD_PAGE.fullmatch(args.url)
+    if page is None:
+        raise PinError(f"{args.url!r} is not a mod's page, such as https://www.nexusmods.com/oblivion/mods/6914")
+    if args.files or args.mod_id is not None:
+        raise PinError("Give either the address of the mod's page, or --file and --mod-id.")
+    key = nexus.load_key(cfg)
+    if key is None:
+        raise PinError("Connect a Nexus account on the Settings page first.")
+    game, mod_id = page[1], int(page[2])
+    title, version = nexus.mod_page(key, game, mod_id)
+    chosen = _choose(nexus.mod_files(key, game, mod_id), args.file_ids)
+    root = store.store_root(cfg)
+    store.check_store_root(cfg, root)
+    with store.staging(root) as work:
+        store.check_space(root, sum(f.size for f in chosen))
+        files: list[tuple[Path, str, int | None]] = []
+        for f in chosen:
+            path = work / f"{f.file_id}{Path(f.name).suffix.lower()}"
+            nexus.download_file(key, game, mod_id, f.file_id, path, f.size, _percent(f.name))
+            files.append((path, f.name, f.file_id))
+        yield _Source(game, mod_id, title, chosen[0].version or version, files)
+
+
+def _choose(listed: list[nexus.Listed], wanted: list[int]) -> list[nexus.Listed]:
+    """The files with these IDs, or the only main file."""
+    by_id = {f.file_id: f for f in listed}
+    main = [f for f in listed if f.category == "MAIN"]
+    chosen = [by_id[i] for i in wanted if i in by_id] if wanted else main
+    if len(chosen) == (len(wanted) or 1):
+        return chosen
+    rows = [f"    {f.file_id}  {f.category:<12} {f.version:<8} {f.name}" for f in listed]
+    raise PinError("\n".join(["Choose a file with --file-id:", *rows]))
+
+
+def _obse_hashes(cfg: AppConfig, archives: list[Path], names: list[str]) -> dict[str, str]:
     """The SHA-256 of each --obse DLL, read from the archives."""
-    if not args.obse:
+    if not names:
         return {}
-    found = store.hash_members(cfg, args.files, {n.lower() for n in args.obse})
-    absent = [n for n in args.obse if n.lower() not in found]
+    found = store.hash_members(cfg, archives, {n.lower() for n in names})
+    absent = [n for n in names if n.lower() not in found]
     if absent:
         raise PinError(f"Not in the archive: {', '.join(absent)}")
-    return {n: found[n.lower()] for n in args.obse}
+    return {n: found[n.lower()] for n in names}

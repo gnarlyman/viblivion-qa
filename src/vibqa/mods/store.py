@@ -230,6 +230,11 @@ def _by_hand(root: Path, pin: ModPin, file: ModFile) -> str:
     return f"get {file.name!r} from {pin.url} and save it in {inbox}. Then try again."
 
 
+def check_space(root: Path, size: int) -> None:
+    if shutil.disk_usage(root).free < size + KEEP_FREE:
+        raise ModsInvalid(f"There is not enough free space in {root}")
+
+
 def _get_archive(
     cfg: AppConfig, root: Path, pin: ModPin, file: ModFile, part: Path, progress: nexus.Progress | None
 ) -> Path:
@@ -240,8 +245,7 @@ def _get_archive(
         key = nexus.load_key(cfg)
         if key is None:
             raise
-    if shutil.disk_usage(root).free < file.size + KEEP_FREE:
-        raise ModsInvalid(f"{pin.title}: not enough free space in {root}")
+    check_space(root, file.size)
     try:
         nexus.download(key, pin, file, part, progress)
     except nexus.PremiumOnly as exc:
@@ -380,7 +384,7 @@ def build_tree(pin: ModPin, archives: list[Path], out: Path, scratch: Path) -> B
 
 
 @contextmanager
-def _staging(root: Path) -> Iterator[Path]:
+def staging(root: Path) -> Iterator[Path]:
     folder = root / "staging" / f"{os.getpid()}_{secrets.token_hex(4)}"
     folder.mkdir(parents=True)
     try:
@@ -457,7 +461,7 @@ def prepare(cfg: AppConfig, pin: ModPin, progress: nexus.Progress | None = None)
 
 def _build(cfg: AppConfig, root: Path, pin: ModPin, progress: nexus.Progress | None) -> Package:
     total = sum(f.size for f in pin.files)
-    with _staging(root) as work:
+    with staging(root) as work:
         archives: list[Path] = []
         for n, file in enumerate(pin.files):
             before = sum(f.size for f in pin.files[:n])
@@ -481,7 +485,7 @@ def measure(cfg: AppConfig, pin: ModPin, sources: list[Path]) -> tuple[ModPin, B
     """Unpack archives of a new pin once to learn its `tree_sha256`."""
     root = store_root(cfg)
     check_store_root(cfg, root)
-    with _staging(root) as work:
+    with staging(root) as work:
         built = build_tree(pin, sources, work / "package", work)
     return replace(pin, tree_sha256=built.tree_sha256), built
 
@@ -490,7 +494,7 @@ def hash_members(cfg: AppConfig, archives: list[Path], names: set[str]) -> dict[
     """SHA-256 of the archive files with these lowercase names. Two different ones are an error."""
     root, found = store_root(cfg), {}
     check_store_root(cfg, root)
-    with _staging(root) as work:
+    with staging(root) as work:
         for n, archive in enumerate(archives):
             entries = list_archive(archive)
             unpack(archive, entries, work / str(n))

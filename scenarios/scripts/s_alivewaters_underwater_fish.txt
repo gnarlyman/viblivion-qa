@@ -1,6 +1,6 @@
 # s_alivewaters_underwater_fish: Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check.
-# Only this scenario loads mods/alivewaters/Data and the AliveWaters ESPs via sandbox overlay.
-# Load order in sandbox: 01=Koi Addon, 02=Slaughterfish Addon, 03=AliveWaters.esp.
+# Only this scenario loads the pinned mod alivewaters (scenarios/mods.json) and its three plugins.
+# Load order: 01=AliveWaters.esp, 02=Koi Addon, 03=Slaughterfish Addon (H-515).
 # Teleports to shallow midday water in Tamriel cell (1, 9), spawns colorful AliveWaters fish
 # (Pike, Perch, Asagi Koi, Orange Koi, Knight Fish, Scaly Slaughterfish), pulls the camera back
 # slightly with fists lowered and HUD hidden so the fish are unobstructed and clearly visible,

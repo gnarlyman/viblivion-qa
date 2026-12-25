@@ -1,6 +1,61 @@
 {
   "version": 1,
   "mods": {
+    "alivewaters": {
+      "title": "AliveWaters",
+      "version": "0.6",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 6914
+      },
+      "files": [
+        {
+          "name": "AliveWaters-6914.rar",
+          "file_id": 10550,
+          "size": 13885806,
+          "sha256": "4ee8d391270069bebf8dd4accd8fbfa63d3d8f999623d295ae6f40e471e05e5f",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "*readme*"
+      ],
+      "tree_sha256": "a8ab1d303c17a6c62872785e4072dcb16fc0e4aa4d9615af67c52d89bb3bdac0"
+    },
+    "blockhead": {
+      "title": "Blockhead",
+      "version": "11.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 43752
+      },
+      "files": [
+        {
+          "name": "Blockhead-43752-11-1-1640043918.7z",
+          "file_id": 1000029844,
+          "size": 172565,
+          "sha256": "a3687bd0c5f2e39a31cee95127a02479714e7547b966baad165e316f1fb554e9",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "*readme*"
+      ],
+      "obse": {
+        "Blockhead.dll": "f85ff22386c5c1498aeb4d1fc1f41d2e4af88e37f3be5419da97fcadc1301a48"
+      },
+      "tree_sha256": "f988725bac27c4707428cfb9802e698563dd8a0dc3a9834044d57a99fda78157"
+    },
     "ocov2": {
       "title": "Oblivion Character Overhaul",
       "version": "2.03",
@@ -11,7 +66,7 @@
       "files": [
         {
           "name": "Oblivion Character Overhaul v203-44676-2-03.zip",
-          "file_id": null,
+          "file_id": 1000007063,
           "size": 180400201,
           "sha256": "8bdf69ac066127886fc1f294cea11e6c9747f7dd221d42fb5e5d2b409d79fbe5",
           "install": [

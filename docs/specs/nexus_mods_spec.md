@@ -1,6 +1,6 @@
 # Nexus mods for QA scenarios
 
-**Status:** built on 2026-12-24 in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53): pins, the store, what runs record, download from Nexus, and the Settings card. Tested against a stand-in for Nexus only, not yet with a real account. Section 9 lists what is left.
+**Status:** built on 2026-12-24 in [QA #53](https://github.com/gnarlyman/viblivion-qa/pull/53): pins, the store, what runs record, download from Nexus, and the Settings card. Used with a real Premium account since the same day. All mods in `index.json` are pinned. Section 9 lists what is left.
 
 A scenario names the mods it needs. The harness downloads each one once from Nexus Mods, checks it, keeps it in a folder chosen on the Settings page, and puts it in the sandbox of both engines. The game folder is never touched.
 
@@ -63,7 +63,7 @@ Files are pinned and kept, so a free account does this once per file. The tool d
       "files": [
         {
           "name": "Oblivion Character Overhaul v203-44676-2-03.zip",
-          "file_id": null,
+          "file_id": 1000007063,
           "size": 180400201,
           "sha256": "of the archive",
           "install": [{"from": "Data", "to": "Data"}]
@@ -84,7 +84,13 @@ The scenario entry in `index.json` gets `"mods": ["ocov2"]` in place of `"mod_ov
 - **`obse`** lists the OBSE plugin DLLs to keep, by name and SHA-256. Only Retail gets them, with their `.ini`. Any other program in an archive is dropped and reported. A pinned DLL is used before a hand-copied one in `obse_retail\Plugins`.
 - **`tree_sha256`** covers the sorted relative paths, each file's SHA-256 and the date rule in section 4.
 
-`vibqa mods add <name> --file <archive> --mod-id <n> --title <text>` writes the entry and finds the `install` map. If the layout is unclear it lists what it found and asks for `--install FROM=TO`. Not built yet: `vibqa mods add <name> <nexus-url>`, which takes the only `MAIN` file or asks for `--file-id`.
+`vibqa mods add <name> <address of the mod's page>` downloads the mod's `MAIN` file, writes the entry and finds the `install` map. If the page has no single main file, it lists the files and asks for `--file-id`. If the layout is unclear, it lists what it found and asks for `--install FROM=TO`. For an archive that is already on this PC, use `--file <archive> --mod-id <n> --title <text>` instead of the address.
+
+```powershell
+vibqa mods add blockhead https://www.nexusmods.com/oblivion/mods/43752 --obse Blockhead.dll --exclude "*readme*"
+```
+
+Then name the mod in the scenario's `mods`.
 
 ## 3. Storage
 
@@ -149,7 +155,7 @@ A **Mods** card goes under *AI session video*, with the same form style:
 | Command | Purpose |
 |---|---|
 | `vibqa mods list` | Pins, status and the scenarios that use them |
-| `vibqa mods add <name> …` | Pin a new mod. `--replace` changes a pin. |
+| `vibqa mods add <name> <address>` | Pin a new mod from its Nexus page. `--replace` changes a pin. |
 | `vibqa mods fetch [name…]` | Download now, all pins by default |
 | `vibqa mods import <file>` | Take a file downloaded by hand |
 | `vibqa mods verify` | Full hash check |
@@ -190,14 +196,13 @@ Changes need the same request header check as the other settings.
 
 ## 9. What is built
 
-1. **Store without network. Built.** Pins, `import`, unpacking, dates and golden hashes. Fixes H-514 and H-515. OCOv2 is pinned. AliveWaters and Blockhead still use the hand-made folders, because their archives are not on this PC.
+1. **Store without network. Built.** Pins, `import`, unpacking, dates and golden hashes. Fixes H-514 and H-515.
 2. **Download. Built.** Key, Nexus client, `fetch`, and the preparation step in sweeps.
 3. **Settings card and the `mod_fetch` job. Built.**
-4. **Left for later:** `vibqa mods add <name> <nexus-url>`, and `vibqa mods prune` to list and delete packages that no pin uses.
+4. **Pinning from a Nexus page. Built.** AliveWaters 0.6, Blockhead 11.1 and OCOv2 2.03 are pinned this way, with their file IDs. No scenario uses a hand-made mod folder or a hand-copied OBSE plugin any more.
+5. **Left for later:** `vibqa mods prune` to list and delete packages that no pin uses.
 
 ### Done when
-
-The first two still need a run with a real Nexus account.
 
 - With the store deleted, `vibqa sweep --scenarios s_ocov2_races_and_ages` fetches, runs and matches Retail as in H-512 (0.01 to 0.30%).
 - A second sweep makes no request to Nexus and reuses the golden.
@@ -209,7 +214,14 @@ The first two still need a run with a real Nexus account.
 
 ## Not confirmed yet
 
-- Whether files Nexus lists as `ARCHIVED` or `OLD_VERSION` can still be downloaded. Test with the exact OCOv2 2.03 file.
-- The exact archives behind `mods\alivewaters` and `obse_retail\Plugins\Blockhead.dll`. OCOv2's was in `D:\Oblivion Mods\Downloads`: unpacked, it has the same bytes as the old `mods\ocov2` folder, apart from two `Thumbs.db` files.
+- Whether files Nexus lists as `ARCHIVED` can still be downloaded. `OLD_VERSION` files can: Blockhead 8.0 to 11.0 were, on 2026-12-24.
+
+## Where the hand-made files came from
+
+| Files | Compared with Nexus |
+|---|---|
+| `mods\alivewaters\Data` | Same 268 files as `AliveWaters-6914.rar`, without its readme |
+| `mods\ocov2\Data` | Same files as the 2.03 archive, apart from two `Thumbs.db` |
+| `obse_retail\Plugins\Blockhead.dll` | **Not a Nexus release.** See [H-516](../issues/H-516/README.md) |
 
 **API sources:** [v1 specification](https://api.swaggerhub.com/apis/NexusMods/nexus-mods_public_api_params_in_form_data/1.0) (sign-in, limits, status codes), [official client types](https://github.com/Nexus-Mods/node-nexus-api/blob/master/src/types.ts) (file fields), [v2 reference](https://graphql.nexusmods.com/) (v1 stays supported "for the foreseeable future"). Read 2026-12-24.

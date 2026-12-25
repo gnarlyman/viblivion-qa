@@ -24,7 +24,7 @@
     {
       "name": "s_alivewaters_underwater_fish",
       "subsystem": "Water & Weather",
-      "intent": "Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check in Tamriel cell (1, 9) near 8 natural LL0WaterRiver/LL0WaterStream spawners. Uses per-scenario mod_overlays and plugins so no other scenario or the Steam Data directory is affected.",
+      "intent": "Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check in Tamriel cell (1, 9) near 8 natural LL0WaterRiver/LL0WaterStream spawners. Uses per-scenario mods and plugins so no other scenario or the Steam Data directory is affected.",
       "status": "unconfirmed",
       "exit_frame": 3020,
       "shot_frames": [
@@ -57,15 +57,15 @@
       "owner_note": "Created for AliveWaters (6914) isolated underwater fish flicker check",
       "source": "viblivion-qa",
       "disable_end_save": true,
-      "mod_overlays": [
-        "mods/alivewaters/Data"
+      "mods": [
+        "alivewaters"
       ],
       "plugins": [
         "AliveWaters.esp",
         "AliveWaters - Koi Addon.esp",
         "AliveWaters - Slaughterfish Addon.esp"
       ],
-      "source_sha256": "a7bb5d4dbdb6718db005f81a1124c94fa5de14e1702a2bb269b335523fbd9cc9"
+      "source_sha256": "7d95917f434807684647aa8c7ae0eb33d9ee248dd81c49e1ccece2819a37a5eb"
     },
     {
       "name": "s_alt_f4_quit_flash",
@@ -4417,7 +4417,8 @@
         "Oblivion_Character_Overhaul.esp"
       ],
       "mods": [
-        "ocov2"
+        "ocov2",
+        "blockhead"
       ],
       "obse_plugins": [
         "Blockhead.dll"
@@ -4451,7 +4452,8 @@
         "Oblivion_Character_Overhaul.esp"
       ],
       "mods": [
-        "ocov2"
+        "ocov2",
+        "blockhead"
       ],
       "obse_plugins": [
         "Blockhead.dll"
