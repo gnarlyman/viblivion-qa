@@ -1,0 +1,78 @@
+# s_mod_d_ancient_towers: Ancient Towers (16308, AncientTowers.esp) custom player-castle showcase; enters AncientA03ThroneRoom equipping Ancient Fire Claymore (0B023C06) with a forward walk/pan motion burst (+30 frames apart), then travels to the custom AncientA00Arboritum capturing an exploratory walk/pan burst through the ornate multi-level tower interior; ends cleanly in mode=1.
+# shot: at_throneroom_entry @2191
+# shot: at_throneroom_walk_1 @2231
+# shot: at_throneroom_walk_2 @2263
+# shot: at_throneroom_pan @2313
+# shot: at_arboritum_entry @3334
+# shot: at_arboritum_walk_1 @3378
+# shot: at_arboritum_walk_2 @3410
+# shot: at_clean_end_mode1 @3483
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc AncientA03ThroneRoom
+1052 key_down 0x1C
+1056 key_up 0x1C
+1508 key_down 0x29
+1512 key_up 0x29
+1536 text fw 00038EEE 1
+1612 key_down 0x1C
+1616 key_up 0x1C
+1628 text set gamehour to 12
+1724 key_down 0x1C
+1728 key_up 0x1C
+1740 text player.additem 0B023C06 1
+1864 key_down 0x1C
+1868 key_up 0x1C
+1880 text player.equipitem 0B023C06
+2004 key_down 0x1C
+2008 key_up 0x1C
+2020 text player.SetAngle X 0
+2120 key_down 0x1C
+2124 key_up 0x1C
+2136 key_down 0x29
+2140 key_up 0x29
+2201 key_down 0x11
+2276 key_up 0x11
+2289 mouse_move 110 0
+2331 key_down 0x29
+2335 key_up 0x29
+2359 text coc AncientA00Arboritum
+2475 key_down 0x1C
+2479 key_up 0x1C
+2931 key_down 0x29
+2935 key_up 0x29
+2959 text fw 00038EEE 1
+3035 key_down 0x1C
+3039 key_up 0x1C
+3051 text set gamehour to 12
+3147 key_down 0x1C
+3151 key_up 0x1C
+3163 text player.SetAngle X 0
+3263 key_down 0x1C
+3267 key_up 0x1C
+3279 key_down 0x29
+3283 key_up 0x29
+3346 key_down 0x11
+3424 key_up 0x11
+3444 key_down 0x21
+3448 key_up 0x21

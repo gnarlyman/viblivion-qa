@@ -9462,6 +9462,178 @@
         "Display:bFull Screen=1"
       ],
       "source_sha256": "72886da98eebf5f6b93fb62c67d4897c92ac41f296ca01fa26ce012a65b8ec4d"
+    },
+    {
+      "name": "s_mod_d_immersive_weapons",
+      "subsystem": "Combat",
+      "intent": "Immersive Weapons (43879) + SkyBSA (49568) custom weapon equip & melee swing motion showcase on sunlit ChorrolExterior14 cobblestones; equips Quandao Cleaver (0B000EDD) in 1st-person with swing motion burst (+10/+24/+42 frames), switches to 3rd-person equipping Steel Morning Star Warhammer (0B008697) with 3rd-person melee swing motion burst (+12/+28/+46 frames), then showcases Orsimer Scimitar (0B000EEC) and ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3740,
+      "shot_frames": [
+        2951,
+        2969,
+        2983,
+        3313,
+        3329,
+        3347,
+        3596,
+        3660
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Immersive Weapons (43879)",
+      "source": "viblivion-qa",
+      "mods": [
+        "immersive_weapons",
+        "skybsa"
+      ],
+      "plugins": [
+        "Immersive Weapons.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "10a284cec488c10b67dbdaac4c907203bc0570b9d93839fcb3b19688e98158ee"
+    },
+    {
+      "name": "s_mod_d_ruined_tails_tale",
+      "subsystem": "Quests & Scripts",
+      "intent": "Ruined Tail's Tale (3027, RTT.esp) custom companion & interior showcase inside ZZRUINTheTavernOfTheBatteredDragon; brings Argonian Battlemage companion Ruined-Tail (0B00276F) face-to-face inside the custom Battered Dragon tavern alongside RTT tavern patrons, captures a close-up companion portrait and a walk/pan motion burst (+32 frames apart) across the custom tavern interior; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3117,
+      "shot_frames": [
+        2807,
+        2863,
+        2899,
+        2935,
+        2975,
+        3007,
+        3037
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Ruined Tail's Tale (3027)",
+      "source": "viblivion-qa",
+      "mods": [
+        "ruined_tails_tale"
+      ],
+      "plugins": [
+        "RTT.esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "5e9180bfb8ea52c2755b43580917094b86845e4cf0735d0ca6318c1f41d2a9e7"
+    },
+    {
+      "name": "s_mod_d_ancient_towers",
+      "subsystem": "World & Cells",
+      "intent": "Ancient Towers (16308, AncientTowers.esp) custom player-castle showcase; enters AncientA03ThroneRoom equipping Ancient Fire Claymore (0B023C06) with a forward walk/pan motion burst (+30 frames apart), then travels to the custom AncientA00Arboritum capturing an exploratory walk/pan burst through the ornate multi-level tower interior; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3563,
+      "shot_frames": [
+        2191,
+        2231,
+        2263,
+        2313,
+        3334,
+        3378,
+        3410,
+        3483
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Ancient Towers (16308)",
+      "source": "viblivion-qa",
+      "mods": [
+        "ancient_towers"
+      ],
+      "plugins": [
+        "AncientTowers.esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "7785f84b788a62c6f6f09eaff9c42b93e3c9367e9efcf137a30c7c8e735164b9"
+    },
+    {
+      "name": "s_mod_d_tamriel_travellers",
+      "subsystem": "World & Cells",
+      "intent": "Tamriel Travellers 1.39c (4387, TamrielTravellers.esm + TamrielTravellers.esp) traveling merchant & pack horse showcase on sunlit ChorrolExterior14 square with live AI; brings Roaming Trader (0C01D296) and pack horse (0C0135B2) onto the cobblestone plaza and captures a 5-frame live walking/panning motion burst (+32 frames apart); ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3343,
+      "shot_frames": [
+        3098,
+        3136,
+        3170,
+        3204,
+        3240,
+        3263
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Tamriel Travellers 1.39c (4387)",
+      "source": "viblivion-qa",
+      "mods": [
+        "tamriel_travellers_139c"
+      ],
+      "plugins": [
+        "TamrielTravellers.esm",
+        "TamrielTravellers.esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "0867f065b86d226a763dfa2831459b67c3e5cd79c3da87793484d5749dbd7c55"
+    },
+    {
+      "name": "s_mod_d_beards_and_high_imperials",
+      "subsystem": "Menus & UI",
+      "intent": "Beards in Tamriel (47071, Blockhead PerNPC head overrides) + DK High Imperials (33044, DKImperials.esp custom female Head06 race) + Blockhead + SkyBSA on sunlit ChorrolExterior14 cobblestones; captures a strafe-pan motion burst past bearded vanilla NPCs Gaspar Stegine (00034EBF) and Burd (00036264), then opens ShowRaceMenu selecting Female + High Imperial race, confirms Return -> Done -> Yes, equips Mage Robe (00024768), and captures a 3rd-person orbit in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 5209,
+      "shot_frames": [
+        3730,
+        3766,
+        3812,
+        4518,
+        5129
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Beards in Tamriel (47071) + DK High Imperials (33044)",
+      "source": "viblivion-qa",
+      "mods": [
+        "beards_in_tamriel",
+        "dk_high_imperials",
+        "blockhead",
+        "skybsa"
+      ],
+      "plugins": [
+        "DKImperials.esp"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll",
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "5ff0ef327cfeef13a6e54e1eb699f7618cd6528d515e766d23c1eaeaf99e8dd0"
+    },
+    {
+      "name": "s_mod_d_shadowcrest_vineyard",
+      "subsystem": "World & Cells",
+      "intent": "Shadowcrest Vineyard (22810, Shadowcrest_Vineyard.esp) custom manor & wine cellar showcase (fists sheathed); repositions to Shadowcrest Manor Grand Hall entry (1690, -2005, 2812) facing West (SetAngle Z 268) toward the custom fireplace, bookcases, chandelier, and living hall with walk/pan motion burst (+32 frames apart), then tours Shadowcrest Vineyard Wine Cellar (NKCellar) with walk/pan burst across stacked wine barrels, giant casks, and vineyard clutter; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3663,
+      "shot_frames": [
+        2386,
+        2428,
+        2460,
+        2510,
+        3487,
+        3529,
+        3561,
+        3613
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 2 - Shadowcrest Vineyard (22810, backup replacing OMOD-only realistic_leveling 13879)",
+      "source": "viblivion-qa",
+      "mods": [
+        "shadowcrest_vineyard"
+      ],
+      "plugins": [
+        "Shadowcrest_Vineyard.esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "9b80e6880a3e248f4ea120f454322c749912d7f44e8b61ac6ea78838cb977081"
     }
   ]
 }

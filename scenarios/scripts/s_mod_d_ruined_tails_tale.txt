@@ -1,0 +1,78 @@
+# s_mod_d_ruined_tails_tale: Ruined Tail's Tale (3027, RTT.esp) custom companion & interior showcase inside ZZRUINTheTavernOfTheBatteredDragon; brings Argonian Battlemage companion Ruined-Tail (0B00276F) face-to-face inside the custom Battered Dragon tavern alongside RTT tavern patrons, captures a close-up companion portrait and a walk/pan motion burst (+32 frames apart) across the custom tavern interior; ends cleanly in mode=1.
+# shot: rtt_ruined_tail_closeup @2807
+# shot: rtt_tavern_walkback @2863
+# shot: rtt_tavern_pan_1 @2899
+# shot: rtt_tavern_pan_2 @2935
+# shot: rtt_tavern_walk_1 @2975
+# shot: rtt_tavern_walk_2 @3007
+# shot: rtt_clean_end_mode1 @3037
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc ZZRUINTheTavernOfTheBatteredDragon
+1108 key_down 0x1C
+1112 key_up 0x1C
+1564 key_down 0x29
+1568 key_up 0x29
+1592 text fw 00038EEE 1
+1668 key_down 0x1C
+1672 key_up 0x1C
+1684 text set gamehour to 12
+1780 key_down 0x1C
+1784 key_up 0x1C
+1796 text player.SetPos X 260
+1896 key_down 0x1C
+1900 key_up 0x1C
+1912 text player.SetPos Y -60
+2012 key_down 0x1C
+2016 key_up 0x1C
+2028 text player.SetPos Z 2
+2120 key_down 0x1C
+2124 key_up 0x1C
+2136 text player.SetAngle X -2
+2240 key_down 0x1C
+2244 key_up 0x1C
+2256 text player.SetAngle Z 270
+2364 key_down 0x1C
+2368 key_up 0x1C
+2380 text prid 0B00276F
+2456 key_down 0x1C
+2460 key_up 0x1C
+2472 text enable
+2520 key_down 0x1C
+2524 key_up 0x1C
+2536 text moveto player -85 0 0
+2644 key_down 0x1C
+2648 key_up 0x1C
+2660 text SetAngle Z 90
+2736 key_down 0x1C
+2740 key_up 0x1C
+2752 key_down 0x29
+2756 key_up 0x29
+2762 key_down 0x21
+2766 key_up 0x21
+2817 key_down 0x1F
+2855 key_up 0x1F
+2875 mouse_move 90 0
+2911 mouse_move 90 0
+2947 key_down 0x11
+3019 key_up 0x11

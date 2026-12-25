@@ -76,6 +76,29 @@
       ],
       "tree_sha256": "362b497aa7f0cfa26bac25e6d49ced5e0f253718ef46a4406eca5ccd02482923"
     },
+    "ancient_towers": {
+      "title": "Ancient Towers",
+      "version": "1.3.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 16308
+      },
+      "files": [
+        {
+          "name": "AncientTowersV130Full-16308.7z",
+          "file_id": 26776,
+          "size": 105042617,
+          "sha256": "05de9469e2770ea17b36cb22db8f65cbe0a9259fae535f15196850e2e9ae2304",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b4406a1712923fee053d05b5776bfe22b8196b4e39faa3b1a68322fa3547fba2"
+    },
     "assorted_protective_female_armor": {
       "title": "Assorted Protective Female Armors",
       "version": "1.0",
@@ -122,6 +145,29 @@
         }
       ],
       "tree_sha256": "8125bfb373e72e5a475285e03d670a534c07d7e63ea834052abd3e351e21af3c"
+    },
+    "beards_in_tamriel": {
+      "title": "Beards in Tamriel",
+      "version": "1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 47071
+      },
+      "files": [
+        {
+          "name": "Beards-47071-1.7z",
+          "file_id": 1000014356,
+          "size": 4406357,
+          "sha256": "56f4d72229067c57f76522234e3a1becbc9340ef3c21cb1e5b04b4dda785169d",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "7ec4cccb58b1a206cc05b13a262213036ce60c520868081310e74bd9f92b10e6"
     },
     "better_dungeons": {
       "title": "Better dungeons",
@@ -446,6 +492,53 @@
       ],
       "tree_sha256": "21379d2907b9809a9be609603ab05d03a73e2c9f1673a04a11ae90120912034d"
     },
+    "dk_high_imperials": {
+      "title": "DK High Imperials",
+      "version": "1.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 33044
+      },
+      "files": [
+        {
+          "name": "High Imperials-33044.rar",
+          "file_id": 63977,
+          "size": 70868676,
+          "sha256": "91d2814f92a08ccb424a5570856d61846ef03b6ed8ee4e33c8b1dcb0f85adbe8",
+          "install": [
+            {
+              "from": "High Imperials",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Updates main file to 1_2-33044.rar",
+          "file_id": 64683,
+          "size": 36114822,
+          "sha256": "e95fb688ddb2780bbfaf2c4b719f1408d2688f3fdc0985d8b6300d04b09bc0f0",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Grin Fix REQUIRES 1_2 Update-33044.rar",
+          "file_id": 66270,
+          "size": 401695,
+          "sha256": "bb72a2e4e936e07aaeea4c2777c683b0c498caded5fa26dbc53ebf85b7b29f0d",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "d6925820731dc32f02830d9d99eab0575d1b91ae71fab8eba8dcb0a16dfdad78"
+    },
     "drop_lit_torches_obse": {
       "title": "Drop Lit Torches OBSE",
       "version": "V2.4",
@@ -768,6 +861,29 @@
         "thumbs.db"
       ],
       "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
+    },
+    "immersive_weapons": {
+      "title": "Immersive Weapons",
+      "version": "2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 43879
+      },
+      "files": [
+        {
+          "name": "Immersive Weapons 2-43879-2.7z",
+          "file_id": 1000002957,
+          "size": 572204335,
+          "sha256": "5b0e1e449954a951165a0a924127a5febdbf7ac68fce59fe2bc8a0f287baf280",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "bef5fce8152fc9a5875e4d99b2ef3679156997f602bc0cdbdbe1872ea982e7e3"
     },
     "improved_doors_and_flora": {
       "title": "Improved Doors and Flora",
@@ -1267,6 +1383,64 @@
       ],
       "tree_sha256": "15973b8dac518cb465a573def7058a5bdc9ca3db801f71ff0f1ac8b2ab5ffde4"
     },
+    "ruined_tails_tale": {
+      "title": "Ruined Tails Tale",
+      "version": "3.01",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 3027
+      },
+      "files": [
+        {
+          "name": "RTT_3_0-3027.7z",
+          "file_id": 33701,
+          "size": 34487998,
+          "sha256": "43f8879a0496c9c66f362fdf632527107af9b303f8325c1ecc6e2b2c4eddcfa9",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "RTT_3_0_1-3027.7z",
+          "file_id": 40368,
+          "size": 3748635,
+          "sha256": "66662bd3393b3ff40cbe99e5dc6a042efe1346ce52aec945c7ceadeced467891",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "4de1e9d8aef0b578fefe2f9e5d33f41402a8521db44e1d3480c0b8c3753cb56f"
+    },
+    "shadowcrest_vineyard": {
+      "title": "Shadowcrest Vineyard and Shadowcrest Vineyard COBL",
+      "version": "1.02",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 22810
+      },
+      "files": [
+        {
+          "name": "Shadowcrest Vineyard -22810.7z",
+          "file_id": 40359,
+          "size": 21415054,
+          "sha256": "946e318e9fc8a66f8a65334c9ea0f4291fe4e38d47b3c0ce42ea926390f0895f",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "7bec9bb19b9b07213e0b1318cee191b2750664141bd4193d4fcfe277231f99ac"
+    },
     "skybsa": {
       "title": "SkyBSA",
       "version": "1.1.0",
@@ -1338,6 +1512,29 @@
         }
       ],
       "tree_sha256": "b00c0004876bf683cd083bfd25d637110cdeb377f614161533a0539712966008"
+    },
+    "tamriel_travellers_139c": {
+      "title": "Tamriel Travellers 139c",
+      "version": "139c",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 4387
+      },
+      "files": [
+        {
+          "name": "TamrielTravellers139c -  Even more Omod script Fixes-4387.7z",
+          "file_id": 38027,
+          "size": 9324164,
+          "sha256": "affaf04b78d3318d23c57eaad10810a1bf88881f3d45934fdd18d5e34dc4b2bc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "986da8db63da6f307a56e05524ef161bc64505a4ba0114ac0b8671aab1861ab1"
     },
     "toggleable_quantity_prompt_updat": {
       "title": "Toggleable Quantity Prompt - Updated",

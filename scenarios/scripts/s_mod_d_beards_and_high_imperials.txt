@@ -1,0 +1,179 @@
+# s_mod_d_beards_and_high_imperials: Beards in Tamriel (47071, Blockhead PerNPC head overrides) + DK High Imperials (33044, DKImperials.esp custom female Head06 race) + Blockhead + SkyBSA on sunlit ChorrolExterior14 cobblestones; captures a strafe-pan motion burst past bearded vanilla NPCs Gaspar Stegine (00034EBF) and Burd (00036264), then opens ShowRaceMenu selecting Female + High Imperial race, confirms Return -> Done -> Yes, equips Mage Robe (00024768), and captures a 3rd-person orbit in mode=1.
+# shot: bhi_bearded_npcs_front @3730
+# shot: bhi_bearded_npcs_orbit_1 @3766
+# shot: bhi_bearded_npcs_orbit_2 @3812
+# shot: bhi_racemenu_high_imperial_1 @4518
+# shot: bhi_high_imperial_3p_end_mode1 @5129
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc ChorrolExterior14
+1040 key_down 0x1C
+1044 key_up 0x1C
+1496 key_down 0x29
+1500 key_up 0x29
+1524 text fw 00038EEE 1
+1600 key_down 0x1C
+1604 key_up 0x1C
+1616 text set gamehour to 12
+1712 key_down 0x1C
+1716 key_up 0x1C
+1728 text player.SetPos X -70126
+1840 key_down 0x1C
+1844 key_up 0x1C
+1856 text player.SetPos Y 94124
+1964 key_down 0x1C
+1968 key_up 0x1C
+1980 text player.SetPos Z 14474
+2088 key_down 0x1C
+2092 key_up 0x1C
+2104 text player.SetAngle X -3
+2208 key_down 0x1C
+2212 key_up 0x1C
+2224 text player.SetAngle Z 0
+2324 key_down 0x1C
+2328 key_up 0x1C
+2340 text prid 00034EBF
+2416 key_down 0x1C
+2420 key_up 0x1C
+2432 text enable
+2480 key_down 0x1C
+2484 key_up 0x1C
+2496 text moveto player -28 66 0
+2608 key_down 0x1C
+2612 key_up 0x1C
+2624 text SetPos X -70154
+2708 key_down 0x1C
+2712 key_up 0x1C
+2724 text SetPos Y 94190
+2804 key_down 0x1C
+2808 key_up 0x1C
+2820 text SetPos Z 14474
+2900 key_down 0x1C
+2904 key_up 0x1C
+2916 text SetAngle Z 180
+2996 key_down 0x1C
+3000 key_up 0x1C
+3012 text prid 00036264
+3088 key_down 0x1C
+3092 key_up 0x1C
+3104 text enable
+3152 key_down 0x1C
+3156 key_up 0x1C
+3168 text moveto player 28 66 0
+3276 key_down 0x1C
+3280 key_up 0x1C
+3292 text SetPos X -70098
+3376 key_down 0x1C
+3380 key_up 0x1C
+3392 text SetPos Y 94190
+3472 key_down 0x1C
+3476 key_up 0x1C
+3488 text SetPos Z 14474
+3568 key_down 0x1C
+3572 key_up 0x1C
+3584 text SetAngle Z 180
+3664 key_down 0x1C
+3668 key_up 0x1C
+3680 key_down 0x29
+3684 key_up 0x29
+3690 key_down 0x21
+3694 key_up 0x21
+3740 key_down 0x20
+3756 mouse_move -35 0
+3776 key_up 0x20
+3784 key_down 0x1E
+3802 mouse_move 40 0
+3822 key_up 0x1E
+3840 key_down 0x29
+3844 key_up 0x29
+3868 text player.SetAngle X 0
+3968 key_down 0x1C
+3972 key_up 0x1C
+3984 text player.SetAngle Z 0
+4084 key_down 0x1C
+4088 key_up 0x1C
+4100 text ShowRaceMenu
+4172 key_down 0x1C
+4176 key_up 0x1C
+4188 key_down 0x29
+4192 key_up 0x29
+4253 mouse_move -400 400
+4256 mouse_move -400 400
+4259 mouse_move -400 400
+4265 mouse_move 175 -355
+4275 mouse_button 0 down
+4279 mouse_button 0 up
+4301 mouse_move -400 400
+4304 mouse_move -400 400
+4307 mouse_move -400 400
+4313 mouse_move 285 -355
+4323 mouse_button 0 down
+4327 mouse_button 0 up
+4349 mouse_move -400 400
+4352 mouse_move -400 400
+4355 mouse_move -400 400
+4361 mouse_move 285 -309
+4371 mouse_button 0 down
+4375 mouse_button 0 up
+4397 mouse_move -400 400
+4400 mouse_move -400 400
+4403 mouse_move -400 400
+4409 mouse_move 285 -309
+4419 mouse_button 0 down
+4423 mouse_button 0 up
+4445 mouse_move -400 400
+4448 mouse_move -400 400
+4451 mouse_move -400 400
+4457 mouse_move 285 -309
+4467 mouse_button 0 down
+4471 mouse_button 0 up
+4518 mouse_move -400 400
+4521 mouse_move -400 400
+4524 mouse_move -400 400
+4530 mouse_move 255 -77
+4540 mouse_button 0 down
+4544 mouse_button 0 up
+4581 mouse_move -400 400
+4584 mouse_move -400 400
+4587 mouse_move -400 400
+4593 mouse_move 255 -77
+4603 mouse_button 0 down
+4607 mouse_button 0 up
+4649 mouse_move -400 400
+4652 mouse_move -400 400
+4655 mouse_move -400 400
+4661 mouse_move 320 -214
+4671 mouse_button 0 down
+4675 mouse_button 0 up
+4742 key_down 0x29
+4746 key_up 0x29
+4770 text player.additem 00024768 1
+4894 key_down 0x1C
+4898 key_up 0x1C
+4910 text player.equipitem 00024768
+5034 key_down 0x1C
+5038 key_up 0x1C
+5050 key_down 0x29
+5054 key_up 0x29
+5090 key_down 0x13
+5094 key_up 0x13
