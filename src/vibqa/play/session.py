@@ -29,7 +29,7 @@ from typing import Any
 from vibqa import probe_saves
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
+from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code, keep_dump
 from vibqa.play import (
     advancement,
     afoot,
@@ -1805,28 +1805,15 @@ class PlaySession:
         return info
 
     def _keep_crash_dump(self, proc: Any) -> str | None:
-        """Move this process's WER dump into the session folder (G-154). WER keeps only DumpCount
-        dumps in its folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
+        """Keep this process's WER dump for the session (G-154). WER keeps only DumpCount dumps in its
+        folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
         args = proc.args if isinstance(proc.args, (list, tuple)) else [proc.args]
         exe = Path(str(args[0])).name if args else "Oblivion64.exe"
         try:
             found = find_crash_dump(exe, proc.pid)
             if found is None:
                 return None
-            target = self.dir / "crash" / found.name
-            target.parent.mkdir(exist_ok=True)
-            try:
-                found.replace(target)  # same volume: a rename, no copy of the ~1 GB dump
-            except OSError:
-                return str(found)  # still record where it is
-            # H-508: a fault during exit teardown can fault again; WER then writes a second
-            # `<exe>(1).<pid>.dmp`. Keep it with the first instead of leaving it in the folder.
-            for extra in found.parent.glob(f"{exe}(*).{int(proc.pid)}.dmp"):
-                try:
-                    extra.replace(target.parent / extra.name)
-                except OSError:
-                    pass
-            return str(target)
+            return str(keep_dump(found, exe, proc.pid, self.dir / "crash", self.dir.name))
         except OSError:
             return None
 

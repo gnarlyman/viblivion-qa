@@ -145,3 +145,42 @@ def find_crash_dump(
         if now >= deadline:
             return path if size > 0 else None
         time.sleep(min(0.5, max(0.05, stable_s / 2)))
+
+
+def keep_dump(found: Path, exe_name: str, pid: int, home: Path, owner: str) -> Path:
+    """Take process `pid`'s dumps out of the folder WER rotates, and say where the first one is now.
+
+    They go into `home`. Where that is on another drive (the dumps folder went to F: on 2026-12-22, and a
+    rename does not cross drives) they go to `<dumps>/kept/<owner>/`, which WER does not count, and
+    `home/where.txt` names the place. `found` itself comes back when it could not be moved at all."""
+    # H-508: a fault during exit teardown can fault again; WER then writes a second `<exe>(1).<pid>.dmp`.
+    dumps = [found, *(p for p in sorted(found.parent.glob(f"{exe_name}(*).{int(pid)}.dmp")) if p != found)]
+    for folder in (home, found.parent / "kept" / owner):
+        fresh = not folder.exists()
+        moved: list[Path] = []
+        for dump in dumps:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                moved.append(dump.replace(folder / dump.name))
+            except OSError:
+                if dump is found:
+                    break
+        if moved:
+            if folder != home:
+                _note(home, moved)
+            return moved[0]
+        if fresh and folder.is_dir():
+            try:
+                folder.rmdir()  # an empty crash folder reads as "there was no dump" (G-198)
+            except OSError:
+                pass
+    _note(home, dumps)
+    return found
+
+
+def _note(home: Path, dumps: list[Path]) -> None:
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "where.txt").write_text("".join(f"{d}\n" for d in dumps), encoding="utf-8")
+    except OSError:
+        pass

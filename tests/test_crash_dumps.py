@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from vibqa.crash_dumps import (
     DumpWatch,
     crash_dump_path,
     dump_written_since,
     find_crash_dump,
     is_crash_exit_code,
+    keep_dump,
 )
 
 
@@ -72,3 +75,46 @@ def test_dump_written_since(tmp_path: Path) -> None:
     mtime = path.stat().st_mtime
     assert dump_written_since(path, mtime)
     assert not dump_written_since(path, mtime + 60.0)  # older than the run: stale PID reuse
+
+
+@pytest.fixture
+def two_drives(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
+    """The dumps on one drive and the session on another: a rename between them fails (WinError 17)."""
+    dumps, home = tmp_path / "F" / "dumps", tmp_path / "E" / "life_01_008" / "crash"
+    dumps.mkdir(parents=True)
+    rename = Path.replace
+
+    def replace(self: Path, target) -> Path:
+        if tmp_path / "E" in Path(target).parents:
+            raise OSError(17, "The system cannot move the file to a different disk drive")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    return dumps, home
+
+
+def test_a_dump_on_another_drive_is_kept_there_and_the_session_says_where(two_drives) -> None:
+    dumps, home = two_drives
+    first, second = dumps / "Oblivion64.exe.29792.dmp", dumps / "Oblivion64.exe(1).29792.dmp"
+    first.write_bytes(b"MDMP")
+    second.write_bytes(b"MDMP2")
+    (dumps / "Oblivion64.exe.1.dmp").write_bytes(b"other")
+    kept = keep_dump(first, "Oblivion64.exe", 29792, home, "life_01_008")
+    assert kept == dumps / "kept" / "life_01_008" / first.name and kept.read_bytes() == b"MDMP"
+    assert [p.name for p in dumps.glob("*.dmp")] == ["Oblivion64.exe.1.dmp"]  # out of what WER rotates
+    assert (home / "where.txt").read_text(encoding="utf-8").split("\n")[:2] == [
+        str(kept), str(kept.parent / second.name)]
+
+
+def test_a_dump_nobody_can_move_is_still_named(two_drives, monkeypatch) -> None:
+    dumps, home = two_drives
+    dump = dumps / "Oblivion64.exe.5.dmp"
+    dump.write_bytes(b"MDMP")
+
+    def locked(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", locked)
+    assert keep_dump(dump, "Oblivion64.exe", 5, home, "s") == dump and dump.exists()
+    assert (home / "where.txt").read_text(encoding="utf-8").strip() == str(dump)
+    assert not (dumps / "kept" / "s").exists()  # no empty folder that reads as "there was no dump"

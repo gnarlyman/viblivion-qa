@@ -258,3 +258,12 @@ def test_after_a_circle_she_goes_back_to_before_it_began():
         node["turn"] = turn
     assert career.settle(s, result, lost(s)) == "retry"
     assert s["node"] == "a_t5"
+
+
+def test_a_crash_of_the_game_is_in_the_record_even_when_the_session_was_only_stopped():
+    clean = {"stop_reason": "stopped", "game": {"final": {"exit_code": 0, "clean_exit": True}}}
+    assert career.crashes(clean) == {} and career.crashes({"stop_reason": "no_result"}) == {}
+    quit_ = {"stop_reason": "stopped", "game": {"final": {"exit_code": 3221225477, "crash_dump": "F:/d.dmp"}}}
+    assert career.crashes(quit_) == {"crash": [{"code": "0xC0000005", "when": "on quit", "dump": "F:/d.dmp"}]}
+    assert career.crashes({**quit_, "stop_reason": "game_exited"})["crash"][0]["when"] == "in play"
+    assert career.crashes({"stop_reason": "stopped", "game": {"final": {"error": "no process"}}}) == {}

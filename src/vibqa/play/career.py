@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from vibqa.crash_dumps import is_crash_exit_code
 from vibqa.play import checkpoints, circles, quest_log
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
@@ -112,6 +113,17 @@ def upcoming(passed: str, proven: set[str] | None) -> str:
 
 def _enter(state: dict[str, Any], part: str) -> None:
     state.update(part=part, began=state["node"], tries={})
+
+
+def crashes(result: dict[str, Any]) -> dict[str, Any]:
+    """Whether the game itself crashed, in play or while it quit, and where the dump is. Six sessions of
+    2026-12-24 crashed on quitting and their records said no more than "stopped" (G-154)."""
+    out = [{"code": f"0x{int(end['exit_code']) & 0xFFFFFFFF:08X}",
+            "when": "in play" if result.get("stop_reason") == "game_exited" else "on quit",
+            **({"dump": end["crash_dump"]} if end.get("crash_dump") else {})}
+           for end in (result.get("game") or {}).values()
+           if isinstance(end, dict) and is_crash_exit_code(end.get("exit_code"))]
+    return {"crash": out} if out else {}
 
 
 def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] | None = None,
@@ -437,7 +449,7 @@ def run(cfg: Any, args: Any) -> int:
                       lambda nid: about(root, nid))
         state["sessions"][-1].update(
             ended=result.get("stop_reason"), decisions=result.get("model_turns"), wall_s=result.get("wall_s"),
-            what=what, headline=(result.get("outcome") or {}).get("headline"))
+            what=what, headline=(result.get("outcome") or {}).get("headline"), **crashes(result))
         save(home, state)
         print(json.dumps({"career": state["name"], **state["sessions"][-1], "next": state["part"],
                           "node": state["node"]}), flush=True)
