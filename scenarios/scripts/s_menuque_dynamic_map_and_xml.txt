@@ -1,0 +1,110 @@
+# s_menuque_dynamic_map_and_xml: MenuQue v16b + Dynamic Map 2.1.1 (Color Map) + runtime prefab InsertXML & TileImage rotation parity; exercises GetWorldMapData/SetWorldMapData color world map, DynamicMap zoom bar prefab & zoom hotkeys (2/1/3), and runtime InsertXML prefab injection + tile_SetFloat dynamic trait creation & 45-degree TileImage rotation on HUDMainMenu (1004); ends cleanly in mode=1.
+# shot: dynamic_map_world_color_default @2143
+# shot: dynamic_map_world_zoomed_in @2261
+# shot: dynamic_map_world_zoomed_out @2423
+# shot: hud_prefab_insertxml_and_45deg_rotation @4015
+# shot: dynamic_map_clean_end_mode1 @4536
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+860 key_down 0x29
+864 key_up 0x29
+888 text tgm
+915 key_down 0x1C
+919 key_up 0x1C
+931 text tai
+958 key_down 0x1C
+962 key_up 0x1C
+974 text coc WeyeExterior
+1040 key_down 0x1C
+1044 key_up 0x1C
+1506 key_down 0x29
+1510 key_up 0x29
+1534 text fw 00038EEE 1
+1591 key_down 0x1C
+1595 key_up 0x1C
+1607 text set gamehour to 12
+1679 key_down 0x1C
+1683 key_up 0x1C
+1695 text tmm 1
+1728 key_down 0x1C
+1732 key_up 0x1C
+1744 text player.SetAngle X 0
+1819 key_down 0x1C
+1823 key_up 0x1C
+1835 text player.SetAngle Z 65
+1913 key_down 0x1C
+1917 key_up 0x1C
+1929 key_down 0x29
+1933 key_up 0x29
+2013 key_down 0x3E
+2017 key_up 0x3E
+2062 mouse_move -400 400
+2065 mouse_move -400 400
+2068 mouse_move -400 400
+2074 mouse_move 150 -75
+2084 mouse_button 0 down
+2088 mouse_button 0 up
+2163 key_down 0x03
+2167 key_up 0x03
+2207 key_down 0x03
+2211 key_up 0x03
+2281 key_down 0x02
+2285 key_up 0x02
+2325 key_down 0x02
+2329 key_up 0x02
+2369 key_down 0x02
+2373 key_up 0x02
+2443 key_down 0x04
+2447 key_up 0x04
+2482 key_down 0x0F
+2486 key_up 0x0F
+2536 key_down 0x29
+2540 key_up 0x29
+2564 text InsertXML "DynamicMap\tnoDMzoomBtn.xml" 1004
+2714 key_down 0x1C
+2718 key_up 0x1C
+2730 text tile_SetFloat "tno_zoom\visible" 1004 2 1
+2871 key_down 0x1C
+2875 key_up 0x1C
+2887 text tile_SetFloat "tno_zoom\_visibibilty" 1004 2 1
+3043 key_down 0x1C
+3047 key_up 0x1C
+3059 text tile_SetFloat "tno_zoom\x" 1004 60 1
+3185 key_down 0x1C
+3189 key_up 0x1C
+3201 text tile_SetFloat "tno_zoom\y" 1004 60 1
+3327 key_down 0x1C
+3331 key_up 0x1C
+3343 text tile_SetFloat "tno_zoom\depth" 1004 15 1
+3481 key_down 0x1C
+3485 key_up 0x1C
+3497 text tile_SetFloat "tno_zoom\tno_zoom_in\rotation" 1004 45 1
+3680 key_down 0x1C
+3684 key_up 0x1C
+3696 text tile_SetFloat "hudmain_background\hudmain_Magic_Icon\rotation" 1004 45 1
+3930 key_down 0x1C
+3934 key_up 0x1C
+3946 key_down 0x29
+3950 key_up 0x29
+4035 key_down 0x29
+4039 key_up 0x29
+4063 text tile_SetFloat "tno_zoom\visible" 1004 0 1
+4204 key_down 0x1C
+4208 key_up 0x1C
+4220 text tile_SetFloat "hudmain_background\hudmain_Magic_Icon\rotation" 1004 0 1
+4451 key_down 0x1C
+4455 key_up 0x1C
+4467 key_down 0x29
+4471 key_up 0x29

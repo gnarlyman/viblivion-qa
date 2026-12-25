@@ -575,12 +575,20 @@ def stage_retail_obse_overlay(
     overlay_dir = sandbox_dir / "_obse_overlay"
     plugins_dst = overlay_dir / "OBSE" / "Plugins"
     plugins_dst.mkdir(parents=True, exist_ok=True)
+    mod_roots = {Path(d).resolve() for d in mod_dirs if Path(d).is_dir()}
+    staged_mod_roots: set[Path] = set()
     for plugin_name in norm:
         src_dll = resolve_retail_obse_plugin_file(retail_obse_dir, plugin_name, mod_dirs=mod_dirs)
         shutil.copy2(src_dll, plugins_dst / src_dll.name)
         sibling_ini = src_dll.with_suffix(".ini")
         if sibling_ini.is_file():
             shutil.copy2(sibling_ini, plugins_dst / sibling_ini.name)
+        src_parent = src_dll.parent.resolve()
+        if src_parent in mod_roots and src_parent not in staged_mod_roots:
+            staged_mod_roots.add(src_parent)
+            for child in src_parent.iterdir():
+                if child.is_dir():
+                    shutil.copytree(child, plugins_dst / child.name, dirs_exist_ok=True)
     return overlay_dir
 
 

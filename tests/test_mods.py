@@ -210,6 +210,15 @@ def test_a_comment_cannot_replace_the_listed_path(monkeypatch, tmp_path) -> None
         unpack.list_archive(tmp_path / "a.zip")
 
 
+def test_read_only_7z_folders_are_skipped_as_directories(monkeypatch, tmp_path) -> None:
+    listing = (
+        "Path = 00 Core\\Textures\\Orb\nSize = 0\nAttributes = RDA\n\n"
+        "Path = 00 Core\\HUD Status Bars.esp\nSize = 6\nAttributes = A\n"
+    )
+    monkeypatch.setattr(unpack, "_run", lambda *_a: listing)
+    assert unpack.list_archive(tmp_path / "a.7z") == [unpack.Entry("00 Core/HUD Status Bars.esp", 6)]
+
+
 def test_oversized_archives_and_full_drives_are_refused(tmp_path, monkeypatch) -> None:
     archive = make_zip(tmp_path / "a.zip", MOD)
     entries = unpack.list_archive(archive)
@@ -402,6 +411,53 @@ def test_obse_plugin_comes_from_the_mod(pinned, tmp_path) -> None:
     overlay = stage_retail_obse_overlay(tmp_path / "sb", runtime, ["Swim.dll"], mod_dirs=[package.obse])
     assert (overlay / "OBSE" / "Plugins" / "Swim.dll").read_bytes() == b"MZ swim"
     assert (overlay / "OBSE" / "Plugins" / "Swim.ini").read_bytes() == b"[Swim]"
+
+
+def test_obse_plugin_submodules_stage_for_retail_only(cfg, tmp_path, monkeypatch) -> None:
+    archive = make_zip(
+        tmp_path / "downloads" / "mq.zip",
+        {
+            "Data/OBSE/Plugins/OBSE_Kyoma_MenuQue.dll": b"MZ loader",
+            "Data/OBSE/Plugins/MenuQue.dll": b"MZ core",
+            "Data/OBSE/Plugins/MenuQue/Submodule.Game.dll": b"MZ game",
+            "Data/OBSE/Plugins/MenuQue/Submodule.CS.dll": b"MZ cs",
+            "Data/OBSE/Plugins/MenuQue/Settings.ini": b"[General]\n",
+        },
+    )
+    assert (
+        add(
+            cfg,
+            monkeypatch,
+            archive,
+            "--replace",
+            "--obse",
+            "OBSE_Kyoma_MenuQue.dll",
+            "--obse",
+            "MenuQue.dll",
+            "--obse",
+            "MenuQue/Submodule.Game.dll",
+        )
+        == 0
+    )
+    pin = load_pins(cfg.scenarios_dir)["fish"]
+    package = store.prepare(cfg, pin)
+    assert not list(package.data.rglob("*.dll"))
+    assert (package.data / "OBSE" / "Plugins" / "MenuQue" / "Settings.ini").is_file()
+    assert (package.obse / "MenuQue" / "Submodule.Game.dll").read_bytes() == b"MZ game"
+
+    runtime = tmp_path / "obse_retail"
+    runtime.mkdir(parents=True)
+    (runtime / "obse_1_2_416.dll").write_bytes(b"MZ obse")
+    overlay = stage_retail_obse_overlay(
+        tmp_path / "sb",
+        runtime,
+        ["OBSE_Kyoma_MenuQue.dll", "MenuQue.dll"],
+        mod_dirs=[package.obse],
+    )
+    assert (overlay / "OBSE" / "Plugins" / "OBSE_Kyoma_MenuQue.dll").read_bytes() == b"MZ loader"
+    assert (overlay / "OBSE" / "Plugins" / "MenuQue.dll").read_bytes() == b"MZ core"
+    assert (overlay / "OBSE" / "Plugins" / "MenuQue" / "Submodule.Game.dll").read_bytes() == b"MZ game"
+    assert not (overlay / "OBSE" / "Plugins" / "MenuQue" / "Submodule.CS.dll").exists()
 
 
 def test_the_committed_pins_are_valid() -> None:

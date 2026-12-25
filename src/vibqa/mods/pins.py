@@ -123,8 +123,16 @@ def parse_pin(name: str, raw: Any) -> ModPin:
         if f.name != Path(f.name.replace("\\", "/")).name or ":" in f.name or f.name in ("", ".", ".."):
             raise PinError(f"{name}: {f.name!r} must be a bare file name")
     for dll in pin.obse:
-        if not re.fullmatch(r"[^\\/:]+\.dll", dll, re.IGNORECASE):
-            raise PinError(f"{name}: OBSE plugin {dll!r} must be a bare .dll name")
+        parts = dll.split("/")
+        if (
+            "\\" in dll
+            or ":" in dll
+            or len(parts) > 2
+            or any(not p or p in (".", "..") for p in parts)
+            or not parts[-1].lower().endswith(".dll")
+            or len(parts[-1]) <= 4
+        ):
+            raise PinError(f"{name}: OBSE plugin {dll!r} must be a bare .dll name (or Subdir/Name.dll)")
     return pin
 
 
