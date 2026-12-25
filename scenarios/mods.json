@@ -86,6 +86,52 @@
       },
       "tree_sha256": "de86e1a46096ab8570ce04621c363e8d2751d8deb6d6c611ca51b770fdc06f8d"
     },
+    "crowded_cities_12": {
+      "title": "Crowded Cities 12",
+      "version": "1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 6665
+      },
+      "files": [
+        {
+          "name": "Crowded Cities 12-6665.zip",
+          "file_id": 5532,
+          "size": 717370,
+          "sha256": "df158b6a1cfc7653e77fc79cc67f4e7f2e47a48f5028d324d7fba37131e57e69",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "8623a41ec3a1f7185bc0d1955d27a9f2e8e90460ef1fcf45ac0ec74cb76c8704"
+    },
+    "drop_lit_torches_obse": {
+      "title": "Drop Lit Torches OBSE",
+      "version": "V2.4",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 16282
+      },
+      "files": [
+        {
+          "name": "DLT OBSE V2-4-16282.zip",
+          "file_id": 58031,
+          "size": 8720,
+          "sha256": "e9e15394bb6c674bf0bf7454a4b0b5009d61c44f699f4a79810158aa4cf7b3db",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "abee17b266ce116d23dbcd8661c46384bf565ea3cf2cdddf33619ed475c3c387"
+    },
     "dynamic_map": {
       "title": "Dynamic Map",
       "version": "2.1.1",
@@ -174,6 +220,75 @@
       ],
       "tree_sha256": "0dfeac38e754342cc9933de115c52d78583289f5cfb7843b66a4bbfe35caf675"
     },
+    "falling_leaves": {
+      "title": "Falling Leaves",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 44257
+      },
+      "files": [
+        {
+          "name": "Falling Leaves V1_0-44257-1-0.rar",
+          "file_id": 1000003941,
+          "size": 67207,
+          "sha256": "6c2ec0c3885ca27d84e8c3c8686ea7b7b0b76014ebf01b4c3d4c17d361a2e5ba",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "6728446474c054c2436e082ba75cc38de7206eb7abd18f1d7e004da38e7cef7a"
+    },
+    "far_cry_inspired_grass_expanded": {
+      "title": "Far Cry inspired Grass - Expanded",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 49615
+      },
+      "files": [
+        {
+          "name": "Far Cry inspired Grass - Expanded-49615-1-1-1593214108.7z",
+          "file_id": 1000025148,
+          "size": 3150874,
+          "sha256": "4c9a4d4a21660c0ab2bd2646c5582a212140ae2e44cb92568b30b7456b780801",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "73d8d342d166d199ffd205b6c19c874a43fb086cc4f70362b5e4355c7736e7e7"
+    },
+    "harvest_containers": {
+      "title": "Harvest Containers",
+      "version": "v0.99.10",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 3979
+      },
+      "files": [
+        {
+          "name": "Harvest Containers-3979.7z",
+          "file_id": 24459,
+          "size": 9166310,
+          "sha256": "a13a51294d7134dbcf4b2e194e15bef0a40c725db488be7f60d799e07c5f2bc1",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "e7cc308eab173c4cfdb3ed5420a5ed162e7d3856ddffb216081581c9dcf30ae6"
+    },
     "hud_status_bars": {
       "title": "HUD Status Bars",
       "version": "5.3.2",
@@ -204,6 +319,29 @@
         "thumbs.db"
       ],
       "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
+    },
+    "improved_sky_textures": {
+      "title": "Improved Sky Textures",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 7694
+      },
+      "files": [
+        {
+          "name": "Improved Sky Textures-7694-1-1.7z",
+          "file_id": 79394,
+          "size": 27690186,
+          "sha256": "31ca167810bb24849bf53ce769172f913a90dd0b923b84914752c21447715b66",
+          "install": [
+            {
+              "from": "Improved Sky Textures v1.1",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "5a239add1b3bff693c6e0a22eff0a365b7bf589564a07725a72a53888c863a78"
     },
     "link": {
       "title": "LINK",
@@ -260,6 +398,29 @@
       },
       "tree_sha256": "cfe2374ae08096dde4230ece88f9399189e24c714b9803d18070058edc2af423"
     },
+    "mythic_creatures": {
+      "title": "Mythic Creatures",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 29569
+      },
+      "files": [
+        {
+          "name": "Mainfile-29569.7z",
+          "file_id": 54724,
+          "size": 96211030,
+          "sha256": "7cb966d0ffeda819fb49ee25ab6ff4c622340fc1a0c9d7bdd602019c20d76495",
+          "install": [
+            {
+              "from": "Mythic Creatures/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "00b6f1b9b7a629b15a436f00d3208c7b440e9d5aceb3a0403f591671cdfaae35"
+    },
     "ocov2": {
       "title": "Oblivion Character Overhaul",
       "version": "2.03",
@@ -285,6 +446,55 @@
         "thumbs.db"
       ],
       "tree_sha256": "bd974e62f521fc70e20053c4456b188f9f92ffc1b1a26a68c905207804f7316c"
+    },
+    "skybsa": {
+      "title": "SkyBSA",
+      "version": "1.1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 49568
+      },
+      "files": [
+        {
+          "name": "SkyBSA-49568-1-1-0-1566477186.zip",
+          "file_id": 1000022815,
+          "size": 61045,
+          "sha256": "159c9e39ba723d3e05b7739c84af2aa62ac237d31218cbc8b2c80424578302bd",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "obse": {
+        "SkyBSA.dll": "d51dcc953cb5f8c44d7f1500cba4e70915d7a90bd4a3626583469ed356c22ddc"
+      },
+      "tree_sha256": "ca3e4101149090120b70121b2d295a2e0c61728904f37f2d56588fc3286aefa2"
+    },
+    "stylish_jump_animation_replacer": {
+      "title": "Stylish Jump - Animation Replacer",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 20459
+      },
+      "files": [
+        {
+          "name": "Stylish_Jump_1_0-20459.zip",
+          "file_id": 32546,
+          "size": 537272,
+          "sha256": "04ad646c6d018a1a402c8d0daea9a8bdef88007bb17a5b0ad028e7bc98d8694a",
+          "install": [
+            {
+              "from": "Stylish Jump 1.0/Normal",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b00c0004876bf683cd083bfd25d637110cdeb377f614161533a0539712966008"
     }
   }
 }

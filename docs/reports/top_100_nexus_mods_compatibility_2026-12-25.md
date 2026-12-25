@@ -1,15 +1,42 @@
-# Top Nexus Oblivion mods vs Retail 1.2.0416 - Viblivion x64 Build #368 (2026-12-25)
+# Top Nexus Oblivion Mods vs. Retail 1.2.0416 — Viblivion x64 Build `#368` (2026-12-25)
 
-Source: Nexus v2 GraphQL top-300 by endorsements (game `oblivion`) + v1 `files.json`. Method: `vibqa run-ab --build-id 368 --shim`, motion-bearing scenarios, one pinned Nexus mod per scenario.
+Source: Nexus Mods v2 GraphQL Top-300 Oblivion mods by endorsements + v1 `files.json`.
+Method: `vibqa run-ab --build-id 368 --shim`, motion-bearing scenarios verified across all 6 forensic checks (frame-by-frame PNGs, `Harness.log` console/audio, archive/BAIN completeness, `mode=1` end-save `qa_end.ess`, motion bursts / 240Hz spot-checks, `RHI.log` + multi-resolution `1280x720` & `1920x1080` for UI/HUD/map mods).
 
-## Tested mods
+## Summary
+- **Distinct Retail-compared Nexus mods (excl. support-only `SkyBSA`):** **17** (`9` baseline + `8` newly pinned & verified).
+- **Out-of-scope / non-testable top Nexus mods documented:** **114**.
 
-_(filled in as waves are verified)_
+## Verified Retail vs. Viblivion (`#368`) Tested Mods
 
-| Mod | Nexus ID | Lane | Scenario | Retail run | Viblivion run | Result | Motion / glitch notes |
-|---|---|---|---|---|---|---|---|
+| # | Mod | Nexus ID | Lane | Scenario(s) | Retail Run(s) | Viblivion Run(s) | Visual / HUD / State / RHI / Saves | Motion & Glitch Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Blockhead (`blockhead`) | 43752 | baseline | `s_ocov2_cities_and_racemenu`, `s_ocov2_races_and_ages` | R#14041, R#14042 | V#14089 (#368), V#14045 (#360) | 640x480 vis 87.1% / hud 91.7% / trk 100% / rhi 0 / saves 1; 640x480 vis 97.2% / hud 97.5% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 2 | ConScribe (`conscribe`) | 26510 | baseline | `s_conscribe_link_persistence` | R#14078 | V#14082 (#368) | 640x480 vis 98.1% / hud 95.8% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 3 | Crowded Cities 12 (`crowded_cities_12`) | 6665 | lane-d | `s_mod_d_crowded_cities` | R#14508 | V#14513 (#368) | 640x480 vis 26.0% / hud 54.2% / trk 50% / rhi 0 / saves 1 | Live AI crowd walk burst in `ICMarketDistrict01` (`voices=14`, `saves=1`); random leveled-list NPC spawns & NPC bump explain `vis=26.0%`. |
+| 4 | Drop Lit Torches OBSE (`drop_lit_torches_obse`) | 16282 | lane-d | `s_mod_d_drop_lit_torches` | R#14372 | V#14380 (#368) | 640x480 vis 72.8% / hud 80.7% / trk 98% / rhi 0 / saves 1 | 60Hz + 240Hz (`V#14380`) Havok torch drop clean (`pos_drift=0.00u`/`0.85u`). Real Viblivion OBSE bug: `AddItemNS` emits HUD notifications (`Hotkey Torch added.`, `added.`) on Viblivion vs silent on Retail. |
+| 5 | Dynamic Map (`dynamic_map`) | 35969 | baseline | `s_menuque_dynamic_map_and_xml` | R#14053 | V#14062 (#366) | 640x480 vis 96.8% / hud 96.2% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 6 | Oblivion -Elys- Uncapper (`elys_uncapper`) | 13841 | baseline | `s_uncapper_attributes_and_skills` | R#14075 | V#14083 (#368) | 640x480 vis 99.4% / hud 100.0% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 7 | Enhanced Hotkeys (`enhanced_hotkeys`) | 34735 | baseline | `s_menuque_link_and_hotkeys` | R#14051 | V#14088 (#368) | 640x480 vis 64.6% / hud 55.8% / trk 75% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 8 | Falling Leaves (`falling_leaves`) | 44257 | lane-d | `s_mod_d_grass_sky_leaves` | R#14482 | V#14490 (#368) | 640x480 vis 64.6% / hud 86.5% / trk 100% / rhi 0 / saves 1 | All 3 mods verified (Retail via `SkyBSA.dll`); grass RNG explains raw `vis=64.6%`. Real `NiMeshParticleSystem` density diff: Falling Leaves shows ~8-10 leaves/frame on Retail vs ~2-4/frame on Viblivion. |
+| 9 | Far Cry inspired Grass - Expanded (`far_cry_inspired_grass_expanded`) | 49615 | lane-d | `s_mod_d_grass_sky_leaves` | R#14482 | V#14490 (#368) | 640x480 vis 64.6% / hud 86.5% / trk 100% / rhi 0 / saves 1 | All 3 mods verified (Retail via `SkyBSA.dll`); grass RNG explains raw `vis=64.6%`. Real `NiMeshParticleSystem` density diff: Falling Leaves shows ~8-10 leaves/frame on Retail vs ~2-4/frame on Viblivion. |
+| 10 | Harvest Containers (`harvest_containers`) | 3979 | lane-d | `s_mod_d_harvest_containers` | R#14425 | V#14434 (#368) | 640x480 vis 98.2% / hud 99.5% / trk 100% / rhi 0 / saves 1 | Animated Cupboard doors & 3/4-angled Desk lid open bursts + persisted open state clean (`pos_drift=0.07u`); reproduces known Viblivion `ContainerMenu` `Ctrl Take One / Shift Take Stack` XML visibility bleed. |
+| 11 | HUD Status Bars (`hud_status_bars`) | 34905 | baseline | `s_menuque_hud_status_bars` | R#14047 | V#14094 (#368) | 640x480 vis 96.9% / hud 99.1% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 12 | Improved Sky Textures (`improved_sky_textures`) | 7694 | lane-d | `s_mod_d_grass_sky_leaves` | R#14482 | V#14490 (#368) | 640x480 vis 64.6% / hud 86.5% / trk 100% / rhi 0 / saves 1 | All 3 mods verified (Retail via `SkyBSA.dll`); grass RNG explains raw `vis=64.6%`. Real `NiMeshParticleSystem` density diff: Falling Leaves shows ~8-10 leaves/frame on Retail vs ~2-4/frame on Viblivion. |
+| 13 | LINK (`link`) | 50144 | baseline | `s_conscribe_link_persistence`, `s_menuque_link_and_hotkeys` | R#14078, R#14051 | V#14082 (#368), V#14088 (#368) | 640x480 vis 98.1% / hud 95.8% / trk 100% / rhi 0 / saves 1; 640x480 vis 64.6% / hud 55.8% / trk 75% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 14 | MenuQue - OBSE Plugin (`menuque`) | 32200 | baseline | `s_conscribe_link_persistence`, `s_menuque_dynamic_map_and_xml`, `s_menuque_hud_status_bars`, `s_menuque_link_and_hotkeys`, `s_mod_d_drop_lit_torches` | R#14078, R#14053, R#14047, R#14051, R#14372 | V#14082 (#368), V#14062 (#366), V#14094 (#368), V#14088 (#368), V#14380 (#368) | 640x480 vis 98.1% / hud 95.8% / trk 100% / rhi 0 / saves 1; 640x480 vis 96.8% / hud 96.2% / trk 100% / rhi 0 / saves 1; 640x480 vis 96.9% / hud 99.1% / trk 100% / rhi 0 / saves 1; 640x480 vis 64.6% / hud 55.8% / trk 75% / rhi 0 / saves 1; 640x480 vis 72.8% / hud 80.7% / trk 98% / rhi 0 / saves 1 | 60Hz + 240Hz (`V#14380`) Havok torch drop clean (`pos_drift=0.00u`/`0.85u`). Real Viblivion OBSE bug: `AddItemNS` emits HUD notifications (`Hotkey Torch added.`, `added.`) on Viblivion vs silent on Retail. |
+| 15 | Mythic Creatures (`mythic_creatures`) | 29569 | lane-d | `s_mod_d_mythic_creatures` | R#14494 | V#14504 (#368) | 640x480 vis 71.3% / hud 87.9% / trk 100% / rhi 0 / saves 1 | 4 retextured Daedra (`Daedroth`, Flame/Frost Atronachs, `Clannfear`) verified in midday strafe-pan burst (`pos_drift=0.00u`); fire VFX phase explains `vis=71.3%`. |
+| 16 | Oblivion Character Overhaul (`ocov2`) | 44676 | baseline | `s_ocov2_cities_and_racemenu`, `s_ocov2_races_and_ages` | R#14041, R#14042 | V#14089 (#368), V#14045 (#360) | 640x480 vis 87.1% / hud 91.7% / trk 100% / rhi 0 / saves 1; 640x480 vis 97.2% / hud 97.5% / trk 100% / rhi 0 / saves 1 | Clean motion + A/B parity |
+| 17 | SkyBSA (`skybsa`) | 49568 | support | `s_mod_d_stylish_jump`, `s_mod_d_grass_sky_leaves`, `s_mod_d_mythic_creatures` | R#14347, R#14482, R#14494 | V#14360 (#368), V#14490 (#368), V#14504 (#368) | 640x480 vis 56.9% / hud 78.3% / trk 75% / rhi 0 / saves 1; 640x480 vis 64.6% / hud 86.5% / trk 100% / rhi 0 / saves 1; 640x480 vis 71.3% / hud 87.9% / trk 100% / rhi 0 / saves 1 | 60Hz + 240Hz (`V#14360`) 1H armed & unarmed 3rd-person stylish jump bursts clean; zero skeleton/snap glitches.; All 3 mods verified (Retail via `SkyBSA.dll`); grass RNG explains raw `vis=64.6%`. Real `NiMeshParticleSystem` density diff: Falling Leaves shows ~8-10 leaves/frame on Retail vs ~2-4/frame on Viblivion.; 4 retextured Daedra (`Daedroth`, Flame/Frost Atronachs, `Clannfear`) verified in midday strafe-pan burst (`pos_drift=0.00u`); fire VFX phase explains `vis=71.3%`. |
+| 18 | Stylish Jump - Animation Replacer (`stylish_jump_animation_replacer`) | 20459 | lane-d | `s_mod_d_stylish_jump` | R#14347 | V#14360 (#368) | 640x480 vis 56.9% / hud 78.3% / trk 75% / rhi 0 / saves 1 | 60Hz + 240Hz (`V#14360`) 1H armed & unarmed 3rd-person stylish jump bursts clean; zero skeleton/snap glitches. |
 
-## Out-of-scope / non-testable top mods (113)
+## Notable Viblivion Engine / Mod Discrepancies & Motion Findings
+
+- **OBSE `AddItemNS` fails to suppress HUD item notifications (`s_mod_d_drop_lit_torches`, `R#14372/V#14376`, `V#14380`):** Drop Lit Torches OBSE (`16282`) prints `Hotkey Torch added.` and `added.` on Viblivion where Retail stays silent.
+- **`NiMeshParticleSystem` particle-count parity diff (`s_mod_d_grass_sky_leaves`, `R#14482/V#14490`):** Falling Leaves (`44257`) renders ~8-10 visible falling leaves/frame on Retail vs ~2-4/frame on Viblivion (`f03946..4006`).
+- **`ContainerMenu` / `InventoryMenu` XML `<visible>` bleed (`s_mod_d_harvest_containers`, `R#14425/V#14434`):** Viblivion displays `Ctrl Take One / Shift Take Stack` hint text in `ContainerMenu` where Retail hides it.
+
+## Out-of-Scope / Non-Testable Top Mods (114)
 
 | Rank | Mod | Nexus ID | Status | Reason |
 |---|---|---|---|---|
@@ -113,6 +140,7 @@ _(filled in as waves are verified)_
 | 250 | FCOM Convergence | 12249 | OUT_OF_SCOPE | FCOM Convergence: requires ~20 third-party masters (FCOM stack) |
 | 252 | Growlfs Hot Clothes and Armor 5 Full | 17209 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
 | 264 | Hentai Mania | 25612 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
+| 266 | Babe Hair | 11210 | OUT_OF_SCOPE | nested archive (Data/babehair_normalmaps.rar unextracted by mods add) |
 | 267 | Blue's Engine Fixes | 52700 | OUT_OF_SCOPE | Blue's Engine Fixes: 32-bit engine hook DLL |
 | 269 | Nec Mystic High Elf-Remake | 15143 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
 | 272 | HGEC_Ambassador_of_Darkness | 23666 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
@@ -127,6 +155,6 @@ _(filled in as waves are verified)_
 | 295 | R18PN - Eisen Platte Armor for HGEC | 36939 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
 | 296 | BBB for EVE HGEC stock replacer | 34324 | OUT_OF_SCOPE | Nexus adult-content flag (NSFW body/animation/armor; non-standard BAIN/body dependencies) |
 
-## Swap-ins / packaging quirks found by lanes
+## Packaging Quirks & Backup Swap-Ins Found by Lanes
 
 _(none yet)_

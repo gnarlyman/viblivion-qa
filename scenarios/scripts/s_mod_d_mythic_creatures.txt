@@ -1,0 +1,152 @@
+# s_mod_d_mythic_creatures: Mythic Creatures (29569) + SkyBSA (49568) deterministic creature retexture showcase on sunlit ChorrolExterior14 cobblestones (fists sheathed); pins Daedroth (0002B19A), Flame Atronach (0001E5EF), Frost Atronach (0001FF22), and Clannfear (00034EA3) face-forward in a midday semicircle via FF0008FD..FF000900 + SetPos/SetAngle and captures a 5-frame strafe/step inspection motion burst (+30-42 frames apart); ends cleanly in mode=1.
+# shot: mc_4creatures_lineup_front @5542
+# shot: mc_strafe_burst_1 @5584
+# shot: mc_strafe_burst_2 @5624
+# shot: mc_strafe_burst_3 @5676
+# shot: mc_strafe_burst_4 @5716
+# shot: mc_clean_end_mode1 @5737
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text player.placeatme 0002B19A 1 120 0
+1088 key_down 0x1C
+1092 key_up 0x1C
+1104 text player.placeatme 0001E5EF 1 120 0
+1260 key_down 0x1C
+1264 key_up 0x1C
+1276 text player.placeatme 0001FF22 1 120 0
+1432 key_down 0x1C
+1436 key_up 0x1C
+1448 text player.placeatme 00034EA3 1 120 0
+1604 key_down 0x1C
+1608 key_up 0x1C
+1620 text coc ChorrolExterior14
+1728 key_down 0x1C
+1732 key_up 0x1C
+2184 key_down 0x29
+2188 key_up 0x29
+2212 text fw 00038EEE 1
+2288 key_down 0x1C
+2292 key_up 0x1C
+2304 text set gamehour to 12
+2400 key_down 0x1C
+2404 key_up 0x1C
+2416 text player.SetPos X -70126
+2528 key_down 0x1C
+2532 key_up 0x1C
+2544 text player.SetPos Y 93980
+2652 key_down 0x1C
+2656 key_up 0x1C
+2668 text player.SetPos Z 14474
+2776 key_down 0x1C
+2780 key_up 0x1C
+2792 text player.SetAngle X 2
+2892 key_down 0x1C
+2896 key_up 0x1C
+2908 text player.SetAngle Z 0
+3008 key_down 0x1C
+3012 key_up 0x1C
+3024 text prid FF0008FD
+3100 key_down 0x1C
+3104 key_up 0x1C
+3116 text moveto player -150 240 0
+3236 key_down 0x1C
+3240 key_up 0x1C
+3252 text SetPos X -70276
+3336 key_down 0x1C
+3340 key_up 0x1C
+3352 text SetPos Y 94220
+3432 key_down 0x1C
+3436 key_up 0x1C
+3448 text SetPos Z 14474
+3528 key_down 0x1C
+3532 key_up 0x1C
+3544 text SetAngle Z 160
+3624 key_down 0x1C
+3628 key_up 0x1C
+3640 text prid FF0008FE
+3716 key_down 0x1C
+3720 key_up 0x1C
+3732 text moveto player -50 260 0
+3848 key_down 0x1C
+3852 key_up 0x1C
+3864 text SetPos X -70176
+3948 key_down 0x1C
+3952 key_up 0x1C
+3964 text SetPos Y 94240
+4044 key_down 0x1C
+4048 key_up 0x1C
+4060 text SetPos Z 14474
+4140 key_down 0x1C
+4144 key_up 0x1C
+4156 text SetAngle Z 175
+4236 key_down 0x1C
+4240 key_up 0x1C
+4252 text prid FF0008FF
+4328 key_down 0x1C
+4332 key_up 0x1C
+4344 text moveto player 55 260 0
+4456 key_down 0x1C
+4460 key_up 0x1C
+4472 text SetPos X -70071
+4556 key_down 0x1C
+4560 key_up 0x1C
+4572 text SetPos Y 94240
+4652 key_down 0x1C
+4656 key_up 0x1C
+4668 text SetPos Z 14474
+4748 key_down 0x1C
+4752 key_up 0x1C
+4764 text SetAngle Z 185
+4844 key_down 0x1C
+4848 key_up 0x1C
+4860 text prid FF000900
+4936 key_down 0x1C
+4940 key_up 0x1C
+4952 text moveto player 155 235 0
+5068 key_down 0x1C
+5072 key_up 0x1C
+5084 text SetPos X -69971
+5168 key_down 0x1C
+5172 key_up 0x1C
+5184 text SetPos Y 94215
+5264 key_down 0x1C
+5268 key_up 0x1C
+5280 text SetPos Z 14474
+5360 key_down 0x1C
+5364 key_up 0x1C
+5376 text SetAngle Z 200
+5456 key_down 0x1C
+5460 key_up 0x1C
+5472 key_down 0x29
+5476 key_up 0x29
+5502 key_down 0x21
+5507 key_up 0x21
+5552 key_down 0x20
+5572 mouse_move -35 0
+5597 key_up 0x20
+5604 key_down 0x11
+5636 key_up 0x11
+5644 key_down 0x1E
+5664 mouse_move 45 0
+5692 key_up 0x1E
+5700 mouse_move 25 0

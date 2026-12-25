@@ -8339,6 +8339,178 @@
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
       "source_sha256": "f77ffcff9fb3fc46972430b35c41d0e585a53bf005e7974784b418f59126ece6"
+    },
+    {
+      "name": "s_mod_d_stylish_jump",
+      "subsystem": "Animation & Motion",
+      "intent": "Stylish Jump Animation Replacer (20459) + SkyBSA (49568) 3rd-person jump motion burst on flat ChorrolExterior14 cobblestones; captures standing baseline, unarmed stylish JumpLoop/JumpLand burst (+14/+28/+46 frames), and armed 1H Silver Longsword OnehandJumpLoop/OnehandJumpLand burst (+14/+28/+46 frames); ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3079,
+      "shot_frames": [
+        2666,
+        2712,
+        2728,
+        2746,
+        2881,
+        2897,
+        2915,
+        2999
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Stylish Jump Animation Replacer (20459)",
+      "source": "viblivion-qa",
+      "mods": [
+        "stylish_jump_animation_replacer",
+        "skybsa"
+      ],
+      "plugins": [],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "4eac8fa876b844ab8ca2c832453ed51e4f04cd9855097a3a8b7736fc2892ee7a"
+    },
+    {
+      "name": "s_mod_d_drop_lit_torches",
+      "subsystem": "Physics & Traps",
+      "intent": "Drop Lit Torches OBSE (16282) + MenuQue (32200) in dark CrackedWoodCave interior; sheathes 2H Daedric Claymore (00035E78), lights Torch02 via OBSE hotkey '0' (0x0B), then draws claymore via F (0x21) triggering live Havok lit-torch drop onto the cave floor across a motion burst (+16/+34/+56/+84 frames), steps back to frame the burning floor torch, sheathes, and ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2844,
+      "shot_frames": [
+        2493,
+        2534,
+        2552,
+        2574,
+        2602,
+        2689,
+        2764
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Drop Lit Torches OBSE (16282)",
+      "source": "viblivion-qa",
+      "mods": [
+        "drop_lit_torches_obse",
+        "menuque"
+      ],
+      "plugins": [
+        "DropLitTorchOBSE.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "source_sha256": "4b1c5b78ae5fe8ef9eb3b94a45a268b03d0926c49220d4c0cdbc85b2bcd63b51"
+    },
+    {
+      "name": "s_mod_d_harvest_containers",
+      "subsystem": "World & Cells",
+      "intent": "Harvest Containers (3979) animated container door/lid opening motion in WeynonPrioryHouse (fists sheathed); frames Clothes Cupboard (00024E47) closed -> double-doors swinging open burst (+14/+30 frames) -> Tab-closed persisted open doors, then 3/4-angled Desk (00024E80) closed -> lid swinging open burst (+16/+30 frames) -> Tab-closed persisted open lid cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4312,
+      "shot_frames": [
+        2562,
+        2839,
+        2855,
+        2975,
+        3819,
+        4098,
+        4112,
+        4232
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Harvest Containers (3979)",
+      "source": "viblivion-qa",
+      "mods": [
+        "harvest_containers"
+      ],
+      "plugins": [
+        "Harvest[Containers].esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "2b712ff117d19c88a117511326a36d23d8e58861979314d9abcc72c88faea710"
+    },
+    {
+      "name": "s_mod_d_grass_sky_leaves",
+      "subsystem": "World & Cells",
+      "intent": "Far Cry Inspired Grass Expanded (49615) + Improved Sky Textures (7694) + Falling Leaves (44257) + SkyBSA (49568) in WeyeExterior (fists sheathed); captures close-up Far Cry grass meadow (2650,62250), wide Cloudy Improved Sky + grass slope (3233,62523), then Clear sky (cloudsclear.dds) inside the Z~1257 FLQuakingAspenMedium (0B001D66) falling-leaf shower across a 3-frame panning motion burst (+30 frames apart), returning cleanly to ground in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4478,
+      "shot_frames": [
+        2391,
+        3273,
+        3946,
+        3976,
+        4006,
+        4398
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Far Cry Grass (49615) + Improved Sky (7694) + Falling Leaves (44257)",
+      "source": "viblivion-qa",
+      "mods": [
+        "far_cry_inspired_grass_expanded",
+        "improved_sky_textures",
+        "falling_leaves",
+        "skybsa"
+      ],
+      "plugins": [
+        "Falling Leaves.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "b1bb6dd1c2fb6263096c3c28b21f897c309bcccef1c22c24d3b5a5c9874d0ea0"
+    },
+    {
+      "name": "s_mod_d_mythic_creatures",
+      "subsystem": "Combat",
+      "intent": "Mythic Creatures (29569) + SkyBSA (49568) deterministic creature retexture showcase on sunlit ChorrolExterior14 cobblestones (fists sheathed); pins Daedroth (0002B19A), Flame Atronach (0001E5EF), Frost Atronach (0001FF22), and Clannfear (00034EA3) face-forward in a midday semicircle via FF0008FD..FF000900 + SetPos/SetAngle and captures a 5-frame strafe/step inspection motion burst (+30-42 frames apart); ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 5817,
+      "shot_frames": [
+        5542,
+        5584,
+        5624,
+        5676,
+        5716,
+        5737
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Mythic Creatures (29569)",
+      "source": "viblivion-qa",
+      "mods": [
+        "mythic_creatures",
+        "skybsa"
+      ],
+      "plugins": [],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "e6d34a14d1a77a637fa3673847af9c9c4184a5b8e7a1c2f65938361829387fea"
+    },
+    {
+      "name": "s_mod_d_crowded_cities",
+      "subsystem": "World & Cells",
+      "intent": "Crowded Cities 12 (6665, Crowded Cities 15.esp) live busy city street NPC motion in ICMarketDistrict01 with AI enabled; sets Clear midday weather, waits for city crowds to begin strolling, walks down the central Market District avenue capturing a 5-frame NPC motion burst (+35 frames apart) plus a plaza look-around pan; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2256,
+      "shot_frames": [
+        1916,
+        1961,
+        1996,
+        2031,
+        2066,
+        2121,
+        2161
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Shard D Wave 1 - Crowded Cities 12 (6665)",
+      "source": "viblivion-qa",
+      "mods": [
+        "crowded_cities_12"
+      ],
+      "plugins": [
+        "Crowded Cities 15.esp"
+      ],
+      "obse_plugins": [],
+      "source_sha256": "57ccf3473223adca6a843f2e7f7b762c026ddea592527704d92509c2e024cb68"
     }
   ]
 }
