@@ -229,6 +229,27 @@ def mind_short(session: Any) -> bool:
         (level.get("open") or level).get("need") or {})
 
 
+MORTAR = "Novice Mortar & Pestle"
+
+
+def no_mortar(session: Any) -> str:
+    """What comes before any brewing when she has nothing to brew with, or "". onward_try_023 put its mortar
+    into a crate before Kvatch and never went back. In the 21 sessions after that it gathered 22 times for
+    potions that it could not brew, and died without one (AI-479)."""
+    magic, source = getattr(session, "magic", None), (session.cur or {}).get("possessions") or {}
+    if getattr(session, "_packing", False) is True:  # she leaves it behind on purpose, for Kvatch
+        return ""
+    if not getattr(magic, "mortars", None) or source.get("items_complete") is not True or (
+            belongings._mortar_held(source, magic)):
+        return ""
+    boxes = ((getattr(session, "_stash", None) or {}).get("containers") or {}).values()
+    at = next((box.get("place") for box in boxes if box.get("state") == "trusted" and any(
+        "mortar" in str(i.get("name")).casefold() for i in (box.get("items") or {}).values())), None)
+    return ("You have no mortar and pestle, and without one nothing can be brewed. "
+            + (f"Yours is in your storage at {at}. " if at else "")
+            + f"A survey for \"{MORTAR}\" names the nearest merchant who sells one, for a few gold. ")
+
+
 MATE_PILES = 10, 5  # of one kind in the pack, before she looks for what goes with it. The large ones first
 
 
@@ -275,6 +296,33 @@ def mates_note(session: Any) -> str:
     for mate, pile in sorted(mates(session).items(), key=lambda row: (not grows.get(row[0]), row)):
         piles.setdefault(pile, []).append(mate)
     return "; ".join(f"{pile} with {', '.join(names[:4])}" for pile, names in list(piles.items())[:3])
+
+
+def nearest_batch(session: Any) -> str:
+    """The pair in her pack that lacks the least for a batch, or "".
+
+    onward_try_045 had 11 Aloe Vera Leaves and 8 Lady's Mantle Leaves. It was told what else goes with Aloe,
+    by the alphabet: Alocasia Fruit, Ambrosia (AI-484)."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int:
+        return ""
+    counts = belongings._ingredient_counts((session.cur or {}).get("possessions") or {})
+    held: dict[str, int] = {}
+    for fid, n in counts.items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    held = {n: has - min(has, errands.saved(session).get(n, 0)) for n, has in held.items()}
+    stock = batch_size(session)
+    pairs = [p for p in belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=10**6)
+             if stock <= 2 * min(held.get(n, 0) for n in p["ingredients"]) < 2 * stock]
+    if not pairs:
+        return ""
+    best = min(pairs, key=lambda p: (sum(max(0, stock - held[n]) for n in p["ingredients"]),
+                                     "Restore Health" not in p["effects"]))
+    lacks = " and ".join(f"{stock - held[n]} more {n}" for n in best["ingredients"] if held[n] < stock)
+    have = " and ".join(f"{held[n]} {n}" for n in best["ingredients"])
+    return f"Nearest to a batch: {have} ({', '.join(best['effects'])}). It takes {lacks}. "
 
 
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
@@ -894,6 +942,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
         from vibqa.play import market  # it imports this module
 
         how = {**HOW, "hammers": BUY_HAMMERS} if market.rich(session) else HOW
+        if tool := no_mortar(session):
+            how = {**how, "potions": tool.rstrip()}
         card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": how[k]}
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:

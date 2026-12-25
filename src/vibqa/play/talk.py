@@ -238,6 +238,10 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            # Crouched, she reaches into their pockets instead. life_01_038 wanted to talk to Quill-Weave, had
+            # the pickpocket window open and a bounty of 25 gold (AI-481).
+            if (session.cur.get("body") or {}).get("sneaking"):
+                run.step({"type": "press", "key": "sneak"}, "talk_stand", 30)
             run.step({"type": "activate"}, "talk_open")
             if session.cur.get("mode") != 1 or whereabouts.left(session, ref):
                 break

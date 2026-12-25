@@ -132,6 +132,33 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
     assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
     assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]
 
+
+@pytest.mark.parametrize("at, walked_to", [(2800.0, 9000), (4900.0, 4900)])
+def test_a_ground_picked_from_its_edge_is_done_with(monkeypatch, at, walked_to):
+    # AI-483: onward_try_045 was told of the next ground and walked back to the one it had just picked.
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": []},
+                        gather_ground={"near": "Fort Wariel", "pos": [at, 0, 0], "dist": at, "plants": {}})
+    beyond = {"near": "Fort Wariel", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    swept = iter(["none_left", "no_plants", "no_plants"])
+    monkeypatch.setattr(gather, "_sweep", lambda session, only=None, ref=None: {
+        "outcome": next(swept), "steps": 1, "frames": 1, "next_ground": beyond})
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: beyond)
+    walks = []
+
+    def travel(session, pos, door=None):
+        walks.append(pos[0])
+        session.cur = {**session.cur, "pos": pos}
+        return {"outcome": "arrived"}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    first = gather.gather(s)
+    assert first["outcome"] == "none_left" and not walks
+    assert first["next_ground"]["pos"][0] == walked_to  # it says where it will go
+    assert vars(s).get("swept_grounds", []) == ([[at, 0, 0]] if at < 3000 else [])
+    gather.gather(s)
+    assert walks == [walked_to]
+
+
 def test_a_ground_is_kept_when_somebody_speaks_to_her_on_the_way(monkeypatch):
     # life_01_017 was stopped by a refugee, and Dasek Moor was written off as out of reach.
     s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],

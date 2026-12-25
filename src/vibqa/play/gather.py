@@ -48,9 +48,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     by the map. From a room or a walled city she has to leave first, and onward.py does that.
     """
     res = _sweep(session, only)
-    ground = getattr(session, "gather_ground", None)
-    if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
-        ground = res.get("next_ground")
+    ground = _still_ahead(session, res, only) or res.get("next_ground")
     # life_01 and onward_try called it seven times on slopes where every plant was out of reach. life_01 also
     # asked for two mushrooms beside the road to Cloud Top, and the next ground was a map journey to Kvatch.
     # So the first time it says where the next one is, and it goes there when asked again.
@@ -130,6 +128,34 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     again["steps"] += res["steps"]
     again["frames"] += res["frames"]
     return again
+
+
+def _still_ahead(session: Any, res: dict[str, Any], only: str | None) -> dict | None:
+    """The ground she was on her way to, unless this sweep has just picked it.
+
+    onward_try_045 was stopped on the way to one, picked it from its edge and was told of the next, 6,853
+    units off. Asked again it walked to the first, where nothing was left (AI-483)."""
+    ground = getattr(session, "gather_ground", None)
+    if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
+        return None
+    if res["outcome"] != "none_left" or _outside(session, ground):
+        return ground
+    left = round(math.dist(session.cur["pos"][:2], ground["pos"][:2]))
+    if left > MOVE_ON_DIST:
+        res["next_ground"] = {**ground, "dist": left, "hint": _way({**ground, "by_map_from": None}, left)}
+        return ground
+    session.gather_ground = None
+    session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+    res.pop("next_ground", None)
+    if after := _next_ground(session, only):
+        res["next_ground"] = after
+    return None
+
+
+def _way(ground: dict, dist: float) -> str:
+    way = f"the map to {ground['by_map_from']}, then " if ground.get("by_map_from") else ""
+    return (f"Nothing left to pick here. The way to the next ground ({ground.get('near') or 'wilderness'}): "
+            f"{way}{dist} units on foot. Gather again and it goes there.")
 
 
 def _beyond_reach(res: dict[str, Any]) -> bool:
@@ -284,7 +310,4 @@ def _next_ground(session: Any, only: str | None = None) -> dict | None:
     if not away:
         return None
     best = min(away, key=lambda g: g["dist"])
-    way = f"the map to {best['by_map_from']}, then " if best.get("by_map_from") else ""
-    return {**best, "hint": f"Nothing left to pick here. The way to the next ground "
-                            f"({best['near'] or 'wilderness'}): {way}{best['dist']} units on foot. "
-                            "Gather again and it goes there."}
+    return {**best, "hint": _way(best, best["dist"])}

@@ -4,7 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, chores, combat_magic, leveling, loot, preparation, protocol, skills, v3
+from vibqa.play import (
+    belongings,
+    care,
+    chores,
+    combat_magic,
+    leveling,
+    loot,
+    preparation,
+    protocol,
+    skills,
+    v3,
+)
 
 ALOE, MANTLE = "Aloe Vera Leaves", "Lady\'s Mantle Leaves"
 
@@ -28,6 +39,9 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
 
     def rows():
         if state["menu"] == "inventory":
+            if (at := state.get("scrolled")) is not None:  # the tab is open, and the list below the mortar
+                return [["Novice Mortar & Pestle", "Scroll down"], ["Apple", "Scroll up", "Scroll down"],
+                        ["Turnip", "Scroll up"]][at]
             return ["Alchemy tab", "Novice Mortar & Pestle"]
         if state["menu"] == "item_selection":
             shown = [n for n, f in names.items() if counts[f] and n not in state["slots"]]
@@ -42,6 +56,9 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
 
     def menu_select(session, i):
         label = rows()[i]
+        if label.startswith("Scroll"):
+            state["scrolled"] += 1 if label == "Scroll down" else -1
+            return {"outcome": "scrolled", "steps": 1, "frames": 1}
         if state["menu"] == "inventory":
             state["menu"] = "alchemy" if "Mortar" in label else "inventory"
         elif state["menu"] == "item_selection":
@@ -85,6 +102,14 @@ def test_one_action_brews_the_whole_batch(monkeypatch, keeps):
     assert s.cur["mode"] == 1
 
 
+@pytest.mark.parametrize("scrolled", [0, 1, 2])
+def test_the_mortar_is_found_wherever_the_list_was_left(monkeypatch, scrolled):
+    # AI-482: life_01_038 had its mortar above the open part of the list, and was told that it had none.
+    s, state = _world(monkeypatch)
+    state["scrolled"] = scrolled
+    assert chores.brew(s)["brewed"] == 11
+
+
 @pytest.mark.parametrize("cut_off", [ALOE, MANTLE])
 def test_an_ingredient_missing_from_a_long_list_is_added_second(monkeypatch, cut_off):
     # nat_01_z m0: Apple was on the screen, but not among the 160 tiles the shim reports.
@@ -95,7 +120,12 @@ def test_an_ingredient_missing_from_a_long_list_is_added_second(monkeypatch, cut
 
 def test_a_small_stock_is_not_brewed_away(monkeypatch):
     s, state = _world(monkeypatch, mantle=9)
-    assert chores.brew(s)["outcome"] == "no_batch" and state["made"] == 0
+    out = chores.brew(s)
+    assert out["outcome"] == "no_batch" and state["made"] == 0
+    # AI-484: what is missing is said first, not what else would go with the larger pile.
+    assert f"12 {ALOE} and 9 {MANTLE} (Restore Health). It takes 1 more {MANTLE}." in out["hint"]
+    s, _ = _world(monkeypatch, mantle=4)
+    assert "Nearest" not in chores.brew(s)["hint"]
 
 
 def test_another_effect_can_be_asked_for(monkeypatch):
@@ -117,7 +147,8 @@ def test_brewing_beside_an_enemy_names_the_enemy(monkeypatch):
     s, state = _world(monkeypatch)
     monkeypatch.setattr(skills, "menu_select",
                         lambda session, i: {"outcome": "clicked", "steps": 1, "frames": 1})
-    assert chores.brew(s)["outcome"] == "no_mortar"
+    out = chores.brew(s)
+    assert out["outcome"] == "mortar_not_opened" and "is in the pack" in out["hint"]
     s.cur["hud_since"] = ["You cannot create potions when enemies are nearby."]
     out = chores.brew(s)
     assert out["outcome"] == "hostile_near" and "out of your sight" in out["hint"]
@@ -945,3 +976,20 @@ def test_the_leaf_of_an_open_door_in_the_way(change, goal, between):
     door.update(change)
     s = _barred(door, pos=[575.0, 332.0, -137.0])
     assert skills.open_leaf_between(s, s.cur, goal) == (DOOR if between else None)
+
+
+def test_without_a_mortar_every_word_on_brewing_says_so(monkeypatch):
+    # AI-479: onward_try_045 had eleven Aloe Vera and eleven Lady's Mantle, no mortar, and gathered on.
+    s, _ = _world(monkeypatch)
+    source = s.cur["possessions"]
+    assert preparation.no_mortar(s) == ""
+    source["items"] = [i for i in source["items"] if not belongings._mortar_held({"items": [i]}, s.magic)]
+    source["items_complete"] = True
+    out = chores.brew(s)
+    assert out["outcome"] == "no_mortar" and "names the nearest merchant" in out["hint"]
+    assert "storage" not in out["hint"]
+    s._stash = {"containers": {"0003FC35": {"state": "trusted", "place": "Undertow Cavern",
+                                            "items": {"x": {"name": "Novice Mortar & Pestle", "count": 1}}}}}
+    assert "in your storage at Undertow Cavern" in preparation.no_mortar(s)
+    s._packing = True  # it stays there while she is at Kvatch
+    assert preparation.no_mortar(s) == ""

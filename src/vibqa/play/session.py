@@ -77,6 +77,7 @@ from vibqa.play import (
     partner,
     passage,
     poisons,
+    powers,
     preparation,
     quest_log,
     quest_spots,
@@ -1965,6 +1966,7 @@ class PlaySession:
             run_s = time.monotonic() - t0
             self.seq += 1
             self._derive_body(after)
+            powers.steady(self, after)
             self.cur = after
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too

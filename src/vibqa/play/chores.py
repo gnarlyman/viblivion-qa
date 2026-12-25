@@ -108,17 +108,20 @@ class _Brew(loot._Search):
         tab = self.row("inventory", "Alchemy tab")
         if tab is not None:
             self.pick(tab["i"])
-        for _ in range(12):
-            menu = self.menu()
-            if menu.get("kind") == "alchemy":
-                return True
-            if menu.get("kind") != "inventory":
-                return False
-            rows = menu["options"]
-            mortar = next((o for o in rows if "mortar" in str(o.get("label", "")).casefold()), None)
-            row = mortar or next((o for o in rows if o.get("label") == "Scroll down"), None)
-            if row is None or self.pick(row["i"]) not in ("clicked", "scrolled"):
-                return False
+        # The list opens where it was left, on the Alchemy tab already. life_01_038 had its mortar above that,
+        # looked only further down, was told "no mortar" and went from Anvil to Chorrol for one (AI-482).
+        for way in ("Scroll down", "Scroll up"):
+            for _ in range(16):
+                menu = self.menu()
+                if menu.get("kind") == "alchemy":
+                    return True
+                if menu.get("kind") != "inventory":
+                    return False
+                rows = menu["options"]
+                row = next((o for o in rows if "mortar" in str(o.get("label", "")).casefold()),
+                           next((o for o in rows if o.get("label") == way), None))
+                if row is None or self.pick(row["i"]) not in ("clicked", "scrolled"):
+                    break
         return False
 
     def mix(self, names: list[str]) -> bool:
@@ -180,12 +183,15 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         return {"outcome": "hostile_near", "steps": 0, "frames": 0, "hint": why}
     found = recipes(session, query)
     if not found:
+        if tool := preparation.no_mortar(session):
+            return {"outcome": "no_mortar", "steps": 0, "frames": 0, "hint": tool.rstrip()}
         stock, note = preparation.batch_size(session), preparation.mates_note(session)
         return {"outcome": "no_batch", "steps": 0, "frames": 0,
-                "hint": f"You need a mortar and {stock} or more of two ingredients that share an effect you "
-                        "know. " + (f"Your piles wait for a partner: {note}. gather and innkeepers have some."
-                                    if note else "consult alchemy shows what yours do and where plants grow. "
-                                    "gather picks them.")}
+                "hint": f"You need {stock} or more of two ingredients that share an effect you "
+                        "know. " + preparation.nearest_batch(session) + (
+                            f"Your piles wait for a partner: {note}. gather and innkeepers have some."
+                            if note else "consult alchemy shows what yours do and where plants grow. "
+                            "gather picks them.")}
     makes, pair = found[0]
     names = pair["ingredients"]
     run = _Brew(session)
@@ -201,7 +207,8 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         # onward_try_019 brewed beside a scamp, was told that she had no mortar, and took the map to Chorrol
         # to look for one with hers in the pack.
         outcome = "hostile_near" if any(
-            NO_BREWING in str(t).casefold() for t in session.cur.get("hud_since") or ()) else "no_mortar"
+            NO_BREWING in str(t).casefold()
+            for t in session.cur.get("hud_since") or ()) else "mortar_not_opened"
     while outcome == "done" and made < MOST_POTIONS:
         if made - done_before >= makes or not all(_held(session, names)):
             following = [m for m in recipes(session, query)
@@ -236,7 +243,10 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
             **({"before_that": earlier} if earlier else {}),
             **({"hint": foes.hint(session) or "The game allows no brewing while an enemy is after you, and "
                         "one is, out of your sight. Get away from here, then brew."}
-               if outcome == "hostile_near" else {}),
+               if outcome == "hostile_near" else
+               {"hint": "Your mortar is in the pack, but its menu did not open. Nothing was used up: "
+                        "brew again."}
+               if outcome == "mortar_not_opened" else {}),
             "ingredients_left": dict(zip(names, _held(session, names), strict=True))}
 
 

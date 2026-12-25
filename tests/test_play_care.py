@@ -90,6 +90,27 @@ def test_power_at_last_save_is_not_offered_again_and_does_not_hide_other_spells(
     assert hint({})["name"] == "Voice"
 
 
+def test_a_charm_scroll_does_when_no_spell_can():
+    # AI-486: life_01_038 had four scrolls for Soris Arenim, and `charm` was "unavailable" three times.
+    def charm(kind, name, magnitude):
+        effect = dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20, magnitude=magnitude)
+        return dict(kind=kind, name=name, effects=[effect])
+
+    known = {"000150B9": charm("scroll", "Beguile", 30), "00084AEF": charm("scroll", "Alluring Gaze", 12),
+             "00012345": charm("power", "Voice", 50), "0001AAAA": dict(kind="book", name="A Book")}
+    magic = SimpleNamespace(describe=lambda fid: known.get(fid, {}))
+    book = dict(spells=[], spells_complete=True, items_complete=True,
+                items=[dict(id=i, ft=21, count=n)
+                       for i, n in (("0001AAAA", 1), ("00084AEF", 1), ("000150B9", 4))])
+    assert care._known_charm(book, magic) == {"id": "000150B9", "name": "Beguile", "kind": "scroll",
+                                              "range": "target", "magnitude": 30, "seconds": 20, "count": 4}
+    book["spells"] = [dict(id="00012345", selected=False)]
+    assert care._known_charm(book, magic)["name"] == "Voice"  # what costs nothing comes first
+    assert care._known_charm(book, magic, {"recharging_powers": ["00012345"]})["name"] == "Beguile"
+    assert care._known_charm({**book, "items_complete": False}, magic, {"recharging_powers": ["00012345"]})[
+        "recharging_at_last_save"]
+
+
 def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exchange():
     effect = dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20)
     spell = dict(kind="power", name="Calming Words", effects=[effect])
@@ -229,6 +250,53 @@ def test_charm_opens_the_matching_tab_when_the_power_is_scrolled_out_of_view(mon
     result = care.charm(s, ref)
     assert clicked[:2] == ["Target magic tab", "Voice of the Emperor"]
     assert result["outcome"] != "unconfirmed_spell"
+
+
+def test_after_a_charm_scroll_the_old_spell_is_chosen_again(monkeypatch):
+    # AI-486, charm_lab_2: with the scroll chosen the game had no selected spell, the list of spells was
+    # incomplete, and `charm` stopped at "selection_changed". Healing would have missed its spell afterwards.
+    ref, fid, heal = "0000ABCD", "000150B9", "000A97A7"
+    known = {fid: dict(kind="scroll", name="Beguile", effects=[
+                 dict(_effect("Charm", "target"), code="CHRM", area=0, duration=30)]),
+             heal: dict(kind="spell", name="Heal Minor Wounds", effects=[_effect("Restore Health", "self")])}
+    npc = dict(ref=ref, pos=[0, 40, 0], ft=35, dead=0, hostile=0)
+    raw = dict(
+        mode=1, hp=80, mp=40, pos=[0, 0, 0], rot=[0, 0], cell_id="01", nearby_ok=1, nearby=[npc],
+        valid=dict(target=True, player=True, cell=True, im=True), target=dict(form_type=35, ref=ref),
+    )
+    state = dict(chosen=heal, scrolls=4)
+
+    def book():
+        spell = None if state["chosen"] == fid else state["chosen"]
+        return dict(items_complete=True, items=[dict(id=fid, ft=21, count=state["scrolls"], equipped=False)],
+                    spells_complete=spell is not None, spells=[dict(id=heal, selected=spell == heal)],
+                    **({"selected_spell": spell} if spell else {}))
+
+    s = SimpleNamespace(cur=dict(raw, possessions=book()), seq=0, peak_hp=80,
+                        magic=SimpleNamespace(describe=known.get))
+
+    def step(self, key, frames=0):
+        if key == "cast":
+            state.update(scrolls=state["scrolls"] - 1, chosen="00000136")
+        mode = {"magic": 2, "tab": 1}.get(key, s.cur["mode"])
+        s.cur = dict(s.cur, mode=mode, possessions=book())
+
+    def rows(self, kind):
+        return [dict(label=known[k]["name"], stats=dict(magicka_cost=9) if k == heal else {},
+                     equipped=state["chosen"] == k) for k in (heal, fid)] if s.cur["mode"] == 2 else []
+
+    monkeypatch.setattr(care._Recovery, "step", step)
+    monkeypatch.setattr(care._Recovery, "options", rows)
+    monkeypatch.setattr(care._Recovery, "click", lambda self, row: state.update(
+        chosen=next(k for k, v in known.items() if v["name"] == row["label"])))
+    def turn(action, purpose):
+        s.cur = dict(s.cur, rot=[0.88, 0], frames_run=5)
+        return s.cur
+
+    s.step = turn
+    result = care.charm(s, ref)
+    assert (result["outcome"], result.get("scrolls_left")) == ("cast", 3)
+    assert state["chosen"] == heal and s.cur["mode"] == 1
 
 
 def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):

@@ -107,17 +107,24 @@ class Gates:
     def gated(self, speaker: str, stages: dict[int, int] | None = None,
               score: int | None = None) -> dict[str, int]:
         """{topic: the disposition it takes} for what this person can still say, with the quests at these
-        stages. An answer the game never gets to is no reason to win anybody over (AI-456)."""
-        out = {}
+        stages. An answer the game never gets to is no reason to win anybody over (AI-456).
+
+        The answer that moves the quest counts, where there is one. Soris Arenim has three refusals, for 30,
+        50 and less, and sells the staff at 70. life_01_038 asked him five times at 41 and 59, and was told
+        each time that he liked it well enough (AI-485)."""
+        out, stages = {}, stages or {}
         for topic, needs in self.opens.get(speaker.casefold(), {}).items():
-            rows, found = self._said(speaker, topic), []
+            rows, found, onward = self._said(speaker, topic), [], []
             for reply in rows:
-                if reply.needs is not None and reply.fits(stages or {}, 100) is not False:
+                if reply.needs is not None and reply.fits(stages, 100) is not False:
                     found.append(reply.needs)
-                if reply.fits(stages or {}, score):
+                    if reply.moves and not reply.loss and reply.quest in stages and (
+                            reply.to is None or reply.to > stages[reply.quest]):
+                        onward.append(reply.needs)
+                if reply.fits(stages, score):
                     break
             if found or not rows:
-                out[topic] = min(found, default=needs)
+                out[topic] = min(onward or found, default=needs)
         return out
 
     def shows(self, speaker: str, topic: str, stages: dict[int, int] | None, score: int | None,

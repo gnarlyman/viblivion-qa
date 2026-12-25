@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bodies, immunity, poisons
+from vibqa.play import bodies, immunity, poisons, powers
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 
@@ -130,6 +130,9 @@ PRESS_D = 110.0  # beyond this, step in
 # Cast once, into the recoil of a foe with this much full health or more (Clannfear, Churl, the sigil keeper).
 STAR = os.environ.get("VIBQA_DUEL_STAR", "0") == "1"
 STAR_HP = float(os.environ.get("VIBQA_DUEL_STAR_HP", "100"))
+# The day's power that makes her stronger for a minute (an Orc's Berserk), in a fight worth it: powers.py.
+POWERS = os.environ.get("VIBQA_DUEL_POWERS", "1") != "0"
+POWER_WAIT = 110  # frames from the key until it must show among her effects
 # Power attack a foe that stands in reach without attacking or blocking ("idle"), not only an opened one.
 POWER_IDLE = os.environ.get("VIBQA_DUEL_POWER", "idle") == "idle"
 POWER_IDLE_FRAMES = int(os.environ.get("VIBQA_DUEL_POWER_WAIT", "8"))
@@ -1500,6 +1503,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     margin: float | None = None
     star: dict[str, Any] | None = None  # the learned Absorb Fatigue power, while it is unspent
     star_cast: list[dict[str, Any]] = []
+    boost: dict[str, Any] | None = None  # see POWERS
+    boost_t: int | None = None
+    boosts: list[dict[str, Any]] = []
+    boost_tries = 0
     bolt: dict[str, Any] | None = None  # see LAST_HIT: the strongest target damage spell
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     big_heal: dict[str, Any] | None = None  # see strong_heal
@@ -1531,13 +1538,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 far = _bolt_damage(spell.get("effects") or []) if is_spell else 0
                 if LAST_HIT and far > (bolt or {}).get("hit", 0):
                     bolt = {"id": sid, "name": spell["name"], "hit": far}
+            boost = powers.for_a_fight(session, obs) if POWERS else None
         except Exception as exc:
             mend_spell = zap = bolt = None
             mend_why = f"error: {exc!r}"[:120]
         else:
             mend_why = "ok" if mend_spell else "no heal spell"
     if getattr(session, "_practice_fight", False):
-        zap = bolt = None  # each blow of the weapon is wanted (chores.practice_fight)
+        zap = bolt = boost = None  # each blow of the weapon is wanted (chores.practice_fight)
     spells0 = (mend_spell, zap, bolt, star)  # see SILENCE
     silenced_ticks = 0
 
@@ -1649,6 +1657,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["drank_health"] = round(drunk_health)
         if star_cast:
             out["star"] = star_cast
+        if boosts:
+            out["power_used"] = [b["name"] for b in boosts]
         hp_now = obs.get("hp")
         if isinstance(hp_start, (int, float)) and isinstance(hp_now, (int, float)):
             out["exchange"] = {"player_hp": [round(hp_start, 1), round(hp_now, 1)]}
@@ -1665,7 +1675,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                                     "mend": [mend_why, mends, mended, round(mend_cost, 1)],
                                     "silenced": silenced_ticks,
                                     "strikes": booked, "zap": [zaps, zapped, round(zap_cost, 1)],
-                                    "drank": drinks, "star": star_cast,
+                                    "drank": drinks, "star": star_cast, "boost": boosts,
                                     "dealt_lost": [round(dealt_total, 1), round(lost_total, 1)],
                                     "margin": None if margin is None else round(margin, 1)}) + "\n")
             trace.close()
@@ -1964,6 +1974,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             mend_mp = None
         elif mend_mp is not None and frames - mend_t > MEND_GAP:
             mend_mp = None  # it never left the hand
+        if boost and boost_t is not None:
+            if powers.on(obs, boost["id"]):
+                powers.used(session, boost["id"])
+                boosts.append({"name": boost["name"], "frame": frames, "fhp": _hp(e)})
+                boost = boost_t = None
+            elif frames - boost_t > POWER_WAIT:
+                boost_t, boost_tries = None, boost_tries + 1
+                boost = boost if boost_tries < 2 else None
         if zap_mp is not None and mp_now is not None and mp_now < zap_mp - 3.0:
             zapped += 1
             zap_cost = max(5.0, zap_mp - mp_now)
@@ -2357,6 +2375,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 v.act == ACT_ATTACK and not v.ranged
                 and v.d < min(v.reach.theirs + 60.0, MEND_SWING_REACH) for v in views))
         )
+        # It holds her as long as a heal does. A blow meanwhile costs less than a day's power is worth.
+        boost_ready = bool(
+            boost and boost_t is None and not silenced and others_clear and not melee_threats
+            and not cast_threats and not drawing and frames - mend_t > MEND_GAP
+            and all(v.d > v.reach.theirs + 20.0 or v.act in (ACT_RECOIL, ACT_STAGGER) for v in views)
+            and not (opp.hp is not None and opp.hp <= 2 * opp.reach.per_strike and len(views) == 1)
+            and powers.worth_it([(v.hp, v.d) for v in views], margin)
+        )
         big = bool(big_heal and mend_spell and hp_frac_low
                    and mp_now is not None and mp_now >= big_heal["cost"])
         if big and not mend_ready:
@@ -2492,6 +2518,13 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hold("cast", 0, 3)
             bolts += 1
             bolt_t, bolt_mp = frames, mp_now
+            idle_frames = 0
+        elif boost_ready and _select_spell(session, obs, boost["id"], boost["name"], counts, power=True):
+            kind = "power_up"
+            hold("cast", 0, 3)
+            boost_t = mend_t = frames
+            if opp.d < opp.reach.theirs + 120.0:
+                hold("back")
             idle_frames = 0
         elif mend_urgent and _select_spell(session, obs, heal_id, heal_name, counts):
             # Below half health a recoil window buys a heal before it buys a blow (sig_p13: 165 -> 27 HP

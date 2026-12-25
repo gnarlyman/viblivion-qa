@@ -538,3 +538,21 @@ def test_what_they_want_to_see_is_asked_again_once_it_is_in_her_pack(monkeypatch
     s.cur, things[:] = {"mode": 1, "nearby": []}, [7]
     out = talk.ask(s, REF)
     assert [a["topic"] for a in out["asked"]] == ["Gelebourne"] and "needs_item" not in out
+
+
+def test_she_stands_up_to_talk(monkeypatch):
+    # AI-481: crouched, the same key opens their pockets. life_01_038 paid a bounty for it.
+    s, keys = _session(monkeypatch, TOPICS, mode=1), []
+    s.cur["body"] = {"sneaking": 1}
+    step = loot._Search.step
+
+    def seen(run, action, kind, frames=6):
+        keys.append((kind, (action or {}).get("key")))
+        if kind == "talk_stand":
+            run.s.cur["body"] = {"sneaking": 0}
+            return None
+        return step(run, action, kind, frames)
+
+    monkeypatch.setattr(loot._Search, "step", seen)
+    assert talk.ask(s, REF)["outcome"] == "done"
+    assert keys[:2] == [("talk_stand", "sneak"), ("talk_open", None)]

@@ -1,6 +1,6 @@
 # AI-476: The game stands still while she thinks, so nobody comes
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -18,5 +18,7 @@ In the game data 39 of 343 quests count seconds, most of them between 5 and 15, 
 
 Indoors, among people, in a place that the current journal entry of an open quest names: before she is asked what to do, 15 seconds of the
 game pass, in three parts. Once for each entry, and one part more after hours of waiting. Not with an enemy near.
+
+Live: `onward_try_045` waited three times for 5 seconds at Wawnet Inn (decisions 129 to 131), as the quest A Venerable Vintage needs.
 
 `onward.py`. Tests: `tests/test_play_onward.py`.

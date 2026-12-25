@@ -177,6 +177,8 @@ def _to_brew(session: Any) -> str:
     recipes three times, with nothing in the pack that went together."""
     from vibqa.play import market, preparation
 
+    if tool := preparation.no_mortar(session):
+        return tool.rstrip()
     if preparation._batches(session, (session.cur or {}).get("possessions") or {}):
         return "You carry a batch: use brew."
     out = "Nothing you carry makes a batch yet, so leave brew and the recipes alone. "
@@ -485,11 +487,12 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             not paid and 0 < hammers <= chores.KEEP_HAMMERS and (worst or 0) >= chores.WORN_DOWN)
         else None if hammers or paid else "No repair hammers yet.")
     add("alchemy", "Alchemy 25", alchemy, ALCHEMY,
-        "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
+        preparation.no_mortar(session)
+        + "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
         done=alchemy >= ALCHEMY)
     potions = needs["potions"]
     add("potions", "Home-brewed healing potions", (potions["have"] or {}).get("count", 0),
-        readiness.POTIONS, (
+        readiness.POTIONS, preparation.no_mortar(session) + (
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
             "cheaply: ask one (Emfrid at The Grey Mare or Talasma at the Oak and Crosier in Chorrol), and "
             "it buys them. Then brew. " if (food := market.healing_food(session)[1]) else "")

@@ -1,6 +1,6 @@
 # AI-469: The survey does not say who sells a thing, or that it belongs to somebody
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -31,5 +31,7 @@ Compared with a shop seen, Ogier Georick's in `shara_after_058` at level 9:
 - Troll fat, fire salts, imp gall, mort flesh, ectoplasm, boar meat and scales lay there too. By the data each has a chance of 70%.
 
 She stood in his shop at decision 163, before the search in Bruma began at 211.
+
+Live: `shara_after_060` (decision 21).
 
 `shelves.py`, `vision.py`, `errands.py`. Tests: `tests/test_play_shelves.py`.

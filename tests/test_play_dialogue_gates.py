@@ -233,6 +233,27 @@ def test_what_an_accusation_costs_depends_on_the_person_and_the_quest(tmp_path):
     assert gate(None, quest_at=40) is None  # before that no liking helps, and it costs 20
 
 
+def test_the_disposition_that_moves_the_quest_counts_not_the_next_refusal():
+    # AI-485: Soris Arenim refuses at 30 and at 50, and sells the staff at 70.
+    who, staff = "soris arenim", "Mage's Staff"
+
+    def reply(needs, below, **more):
+        at = ((7, 3, 20.0), (7, 4, below))
+        return dialogue_gates.Reply(who=who, at=at, needs=needs, quest=7, **more)
+
+    gates = dialogue_gates.Gates(opens={who: {staff: 30}}, replies={staff.casefold(): (
+        reply(70, 60.0, known=False, moves=True, to=50), reply(50, 50.0), reply(30, 50.0),
+        reply(None, 60.0))})
+    for score in (20, 41, 59, 72):
+        assert gates.gated("Soris Arenim", {7: 20}, score) == {staff: 70}
+    menu = {"kind": "dialogue", "text": ["Soris Arenim"], "options": [{"label": staff}, {"label": "Goodbye"}]}
+    dialogue_gates.annotate(menu, gates, {who: 59}, {7: 20})
+    assert menu["options"][0]["disposition_gate"] == {
+        "needs_disposition": 70, "last_seen_disposition": 59, "met": False}
+    assert gates.gated("Soris Arenim", {}, 41) == {staff: 30}  # she has not begun that quest
+    assert gates.gated("Soris Arenim", {7: 60}, 41) == {}
+
+
 JOURNAL, MS11 = 0x38447, 0x17839
 
 
