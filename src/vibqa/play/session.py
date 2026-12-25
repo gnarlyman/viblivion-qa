@@ -1026,7 +1026,7 @@ class PlaySession:
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
-                dialogue_gates.carried(obs.get("possessions")), self.name_of,
+                dialogue_gates.carried(obs.get("possessions")), self.name_of, sought.past(self),
             )
             sought.note(self, visible.get("menu"))
             sought.annotate(self, visible)

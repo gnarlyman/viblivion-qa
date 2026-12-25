@@ -48,7 +48,8 @@ def _standing(session: Any, who: str) -> dict[str, Any]:
     """What an answer depends on: where her quests are, what this person thinks of her, what she carries."""
     return {"stages": quest_log.stages_now(session),
             "score": (getattr(session, "dispositions_seen", None) or {}).get(who.casefold()),
-            "pack": dialogue_gates.carried((session.cur or {}).get("possessions"))}
+            "pack": dialogue_gates.carried((session.cur or {}).get("possessions")),
+            "past": sought.past(session)}
 
 
 def _to_show(session: Any, menu: dict[str, Any], ref: str | None) -> dict[str, tuple[bool, str]]:

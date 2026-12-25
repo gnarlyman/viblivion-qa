@@ -1,6 +1,6 @@
 # AI-457: No room for loot, because of a mace of 43 and second copies
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -20,5 +20,7 @@ Chainmail Gauntlets as well, `shara_after_054` two or three of nearly every ligh
 - A weapon only for practice may weigh 20 at most. Heavier ones are neither taken nor kept, nor fetched from the storage.
 - One of each piece is enough. The others are for sale, and the sale leaves the last one: it counts, and sets the amount.
 - What weighs 1 or less always fits, as long as she can still walk after it.
+
+Live: `onward_try_040`, decision 22. It sold the Dremora Mace of 43 weight in the Flowing Bowl.
 
 `market.kept`, `market.unused`, `market.sell`, `loot._Pack.fits`, `loot.wanted`, `tracker._practice_arm`. Test: `tests/test_play_market.py`.

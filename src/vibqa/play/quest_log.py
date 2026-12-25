@@ -178,6 +178,15 @@ def stages_now(session: Any) -> dict[int, int]:
     return out
 
 
+def over(session: Any) -> set[int]:
+    """The quests that are finished."""
+    saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
+    titles = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    return set(getattr(saved, "done", None) or ()) | {
+        form for form, _, item in getattr(saved, "entries", None) or ()
+        if form in master and (item in master[form].completes or master[form].title.casefold() in titles)}
+
+
 def catalog(master_path: Path) -> dict[int, Quest]:
     """Index the base master once. Duplicate quest form definitions are omitted."""
     quests = {}

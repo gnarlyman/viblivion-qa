@@ -114,13 +114,15 @@ class Gates:
         return out
 
     def shows(self, speaker: str, topic: str, stages: dict[int, int] | None, score: int | None,
-              pack: dict[int, int] | None) -> tuple[bool, tuple[tuple[int, int], ...]] | None:
+              pack: dict[int, int] | None, past: Any = ()) -> tuple[bool, tuple[tuple[int, int], ...]] | None:
         """(whether she carries it, ((item, how many), ...)) when this person has an answer for whoever
         carries something, and nothing that is said before it gets in the way. What belongs to a quest she
-        has not begun is for her to find out."""
+        has not begun is for her to find out. `past`: quests that are over and things she has handed over."""
         for reply in self._said(speaker, topic) if pack is not None and topic != "Goodbye" else ():
             wanted = reply.lacks({})
-            if wanted and reply.who and all(quest in (stages or {}) for quest, _, _ in reply.at):
+            if wanted and reply.who and all(
+                    quest in (stages or {}) and quest not in past for quest, _, _ in reply.at) and not any(
+                    item in past for item, _ in reply.lacks(pack)):
                 lacks = reply.lacks(pack)
                 held = {**pack, **dict(lacks)}  # as if she had it
                 if reply.fits(stages or {}, score, held) is not False:
@@ -341,12 +343,12 @@ def _for_the_bearer(option: dict, shown: tuple | None, name_of: Any) -> None:
 
 def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None = None,
              stages: dict[int, int] | None = None, pack: dict[int, int] | None = None,
-             name_of: Any = None) -> None:
+             name_of: Any = None, past: Any = ()) -> None:
     """Persuasion: name the topics a higher disposition opens. Dialogue: mark gated and costly choices, and
     those that are for whoever carries a thing.
 
     `seen` remembers the last disposition shown on this speaker's persuasion screen. `stages` is where her
-    quests stand, `pack` what she carries.
+    quests stand, `pack` what she carries, `past` what is over (see `Gates.shows`).
     """
     if not menu or not gates or menu.get("kind") not in ("dialogue", "persuasion"):
         return
@@ -408,7 +410,7 @@ def annotate(menu: dict | None, gates: Gates | None, seen: dict[str, int] | None
         label = option.get("label")
         if not isinstance(label, str):
             continue
-        _for_the_bearer(option, gates.shows(speaker, label, stages, last, pack), name_of)
+        _for_the_bearer(option, gates.shows(speaker, label, stages, last, pack, past), name_of)
         if (needs := gated.get(label)) is not None:
             gate: dict = {"needs_disposition": needs}
             if type(last) is int:

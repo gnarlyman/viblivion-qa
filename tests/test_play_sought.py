@@ -51,6 +51,30 @@ def test_the_goal_names_it_until_it_is_shown():
     assert sought.says(s) == "" and s._stash["sought"] == {}
 
 
+def test_what_was_handed_over_is_not_fetched_again():
+    # AI-462: Erline took the amulet for a moment, and the goal said to look for it all the way to Azura.
+    s = _shara(JOURNAL)
+    _asked(s)
+    assert sought.due(s) == []
+    s.cur["possessions"]["items"].pop()
+    _asked(s)
+    assert sought.due(s) == [] and s._stash["quest_things_had"] == ["00038447"]
+    menu = {"kind": "dialogue", "text": ["Carius Runellius"], "options": [{"i": 0, "label": "Gelebourne"}]}
+    pack = dialogue_gates.carried(s.cur["possessions"])
+    dialogue_gates.annotate(menu, s.dialogue_gates, {}, {MS11: 80}, pack, s.name_of, sought.past(s))
+    assert menu["options"] == [{"i": 0, "label": "Gelebourne"}]
+
+
+def test_a_quest_that_is_over_wants_nothing_more():
+    s = _shara()
+    s.dialogue_gates.replies["gelebourne"] = (dialogue_gates.Reply(
+        "carius runellius", at=((MS11, 3, 80),), items=((JOURNAL, 0, 1.0),)),)
+    _asked(s)
+    assert [r["item"] for r in sought.due(s)] == ["00038447"]
+    s.saved_journal = SimpleNamespace(entries=(), done=frozenset({MS11}))
+    assert sought.due(s) == [] and s._stash["sought"] == {}
+
+
 def test_only_a_quests_own_things_are_remembered():
     s = _shara(quest_only=None)
     s.quest_items = set()  # ten Nirnroot, a coin for a beggar

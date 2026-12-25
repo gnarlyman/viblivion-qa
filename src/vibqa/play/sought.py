@@ -24,15 +24,28 @@ def _rows(session: Any) -> dict[str, dict[str, Any]]:
     return session.__dict__.setdefault("_sought", {})
 
 
+def past(session: Any) -> set[int]:
+    """Quests that are over, and quest things she had and has no more: those can only be handed over. Erline
+    had taken the amulet, and shara_after_057 was sent to look for it (AI-462)."""
+    state = getattr(session, "_stash", None)
+    had = state.setdefault("quest_things_had", []) if isinstance(state, dict) else []
+    pack = dialogue_gates.carried((getattr(session, "cur", None) or {}).get("possessions"))
+    if pack is not None:
+        had += [i for i in getattr(session, "quest_items", None) or ()
+                if i not in had and P.parse_hex_id(i) in pack]
+    return quest_log.over(session) | {P.parse_hex_id(i) for i in had if P.parse_hex_id(i) not in (pack or {})}
+
+
 def _shows(session: Any, who: str, topic: str) -> tuple | None:
     return session.dialogue_gates.shows(
         who, topic, quest_log.stages_now(session),
         (getattr(session, "dispositions_seen", None) or {}).get(who.casefold()),
-        dialogue_gates.carried((session.cur or {}).get("possessions")))
+        dialogue_gates.carried((session.cur or {}).get("possessions")), past(session))
 
 
 def note(session: Any, menu: dict[str, Any] | None) -> None:
     """Remember a quest's thing that the person of this talk has an answer for."""
+    past(session)  # what she carries now
     gates = getattr(session, "dialogue_gates", None)
     if not menu or menu.get("kind") != "dialogue" or not gates or not (
             who := dialogue_gates._speaker(menu, gates)):
