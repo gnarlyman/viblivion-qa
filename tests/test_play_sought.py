@@ -75,6 +75,18 @@ def test_a_quest_that_is_over_wants_nothing_more():
     assert sought.due(s) == [] and s._stash["sought"] == {}
 
 
+def test_an_answer_of_a_quest_that_is_over_is_not_waited_for():
+    # Erline's answer names no stage of its quest. shara_after_058 searched for the amulet five times more,
+    # in a session that began after she had handed it over.
+    s = _shara()
+    s.dialogue_gates.replies["gelebourne"] = (dialogue_gates.Reply(
+        "carius runellius", items=((JOURNAL, 0, 1.0),), quest=MS11),)
+    _asked(s)
+    assert [r["item"] for r in sought.due(s)] == ["00038447"]
+    s.saved_journal = SimpleNamespace(entries=(), done=frozenset({MS11}))
+    assert sought.due(s) == [] and s._stash["sought"] == {}
+
+
 def test_only_a_quests_own_things_are_remembered():
     s = _shara(quest_only=None)
     s.quest_items = set()  # ten Nirnroot, a coin for a beggar

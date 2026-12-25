@@ -50,6 +50,8 @@ def kept(session: Any) -> set[str]:
     # The weakest of each kind stays too: more blows a foe means more practice (chores.ready_weapon).
     keep |= {_best([(sign * w.rating, f) for w, f in light if w.skill == skill])
              for skill, sign in (("Blade", -1), ("Blunt", -1), ("Blunt", 1))}
+    # And one for ghosts and wisps, which feel no plain blade (immunity.py).
+    keep.add(_best([(w.rating, f) for w, f in arms if w.gets_through]))
     # The best piece of each weight for each slot stays. One of them is off at any time: light ones are worn
     # while Strength is trained, and the heavy ones go back on after (chores.ready_armor).
     outfit: dict[tuple[int, bool], tuple[float, str]] = {}

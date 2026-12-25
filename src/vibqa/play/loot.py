@@ -70,6 +70,7 @@ class _Pack:
         self.room = _num(source.get("carry_capacity")) - _num(source.get("carry_weight"))
         self.tools: dict[str, int] = {}
         self.blade = self.blunt = 0.0
+        self.pure = False  # something against ghosts
         self.hammers = 0
         self.armor: dict[int, float] = {}  # heavy pieces by the slots they fill
         self.covered = 0  # slots any armor carried can fill
@@ -83,6 +84,7 @@ class _Pack:
             if fid in (getattr(session, "broken_items", None) or ()) and not item.get("equipped"):
                 continue  # broken: it fills no slot, so another one is welcome
             if catalog and (weapon := catalog.weapons.get(fid)) and not weapon.two_handed:
+                self.pure |= weapon.gets_through
                 if weapon.skill == "Blade":
                     self.blade = max(self.blade, weapon.rating)
                 elif weapon.skill == "Blunt" and weapon.weight <= PRACTICE_WEIGHT:
@@ -134,6 +136,9 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
             if best is not None and weapon.rating > best and (
                     weapon.skill == "Blade" or weapon.weight <= PRACTICE_WEIGHT):
                 return "better weapon"
+            if weapon.gets_through and best is not None and not pack.pure and (
+                    weapon.weight <= PRACTICE_WEIGHT):
+                return "hurts ghosts"
         pieces = catalog.by_name.get(name.casefold(), set())
         piece = next(iter(pieces)) if len(pieces) == 1 else None
         if piece and piece.base and "Ceremonial" in piece.name:

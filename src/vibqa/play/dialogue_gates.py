@@ -52,6 +52,7 @@ class Reply:
     known: bool = True  # whether these are all of its conditions
     loss: int = 0  # of disposition
     moves: bool = False  # sets a stage as well
+    quest: int = 0  # whose answer it is: that of a quest that is over is not given any more
 
     def lacks(self, pack: dict[int, int]) -> tuple[tuple[int, int], ...]:
         """(item, how many) it wants to see and she does not carry."""
@@ -120,7 +121,7 @@ class Gates:
         has not begun is for her to find out. `past`: quests that are over and things she has handed over."""
         for reply in self._said(speaker, topic) if pack is not None and topic != "Goodbye" else ():
             wanted = reply.lacks({})
-            if wanted and reply.who and all(
+            if wanted and reply.who and reply.quest not in past and all(
                     quest in (stages or {}) and quest not in past for quest, _, _ in reply.at) and not any(
                     item in past for item, _ in reply.lacks(pack)):
                 lacks = reply.lacks(pack)
@@ -233,11 +234,13 @@ def catalog(esm_path: Path) -> Gates:
                 gates[(speaker, topic)] = min(gates.get((speaker, topic), 101), needs)
             script = " ".join(E._zstr(v) for t, v in fields if t == b"SCTX")
             loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
+            owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
             replies.setdefault(topic, []).append((speaker if plain else None, Reply(
                 at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
                 needs=needs if plain else None, items=tuple(items) if plain else (),
                 known=plain and known, loss=max(loss, 0),
-                moves=bool(_SET_STAGE.search(script)))))
+                moves=bool(_SET_STAGE.search(script)),
+                quest=struct.unpack_from("<I", owner)[0] if owner else 0)))
             if loss > 0:
                 pass  # no step on the way of a quest
             elif plain and speaker is not None and at and (sets := _SETS.findall(script)):

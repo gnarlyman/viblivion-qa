@@ -18,5 +18,7 @@ before, nor that the quest was over.
 - A quest's thing cannot be sold or dropped. So one that she had and has no more was handed over. It is neither asked for in the goal nor
   marked in a talk.
 - A quest that is over wants nothing more.
+- An answer now knows its quest (`QSTI`). Erline's answer names no stage of the quest, so the rule above did not reach it.
+  `shara_after_058` began after the amulet was handed over, and searched for it five more times (decisions 2, 12, 25, 42 and 76).
 
 `sought.past`, `quest_log.over`, `Gates.shows`. Tests: `tests/test_play_sought.py`.

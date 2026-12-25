@@ -59,6 +59,12 @@ class Weapon:
     weight: float
     enchanted: bool
     reach: float = 1.0  # a longsword's. Shortswords 0.8, daggers 0.6
+    pure: bool = False  # silver, Daedric, bound: the flag "ignores resistance to normal weapons"
+
+    @property
+    def gets_through(self) -> bool:
+        """Hurts a ghost or a wisp (immunity.py). An enchanted one does while it has charge."""
+        return self.pure or self.enchanted
 
     @property
     def rating(self) -> float:
@@ -78,6 +84,7 @@ def _weapon(subs: dict, label: str) -> Weapon | None:
     return Weapon(
         label, _WEAPON_KINDS[kind], kind in (1, 3, 4), damage, round(speed, 2), health,
         round(weight, 2), b"ENAM" in subs, round(struct.unpack_from("<f", raw, 8)[0], 2),
+        bool(raw[12] & 1),
     )
 
 

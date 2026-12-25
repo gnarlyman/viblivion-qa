@@ -776,10 +776,11 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     shrine of the Mythic Dawn, and each pursuer that came alone was fought with an axe instead of her katana.
     106 such fights with nobody else about gave 11 blows each, and she came out 7 health better. 49 with
     another enemy within JOINS, noticed or not, gave 6 and cost 14."""
-    from vibqa.play import preparation
+    from vibqa.play import immunity, preparation
 
     full, foe = (session.cur.get("possessions") or {}).get("max_hp") or 0, spar_foe(session.cur) or {}
-    if foe and foe["base"] in session.__dict__.get("_dear_foes", ()):
+    if foe and (foe["base"] in session.__dict__.get("_dear_foes", ())
+                or immunity.proof(session, foe["base"])):
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
@@ -905,11 +906,14 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     A mace on weak foes when Strength needs more than the major gains left can give, or when a Blade gain
     would end the level too early. The sword for everything else: it hits harder.
 
-    A lone weak foe is fought with the weakest weapon of that skill: see `practice_fight`."""
-    from vibqa.play import preparation
+    A lone weak foe is fought with the weakest weapon of that skill: see `practice_fight`. For a ghost it is
+    silver, whatever the level needs (immunity.py)."""
+    from vibqa.play import immunity, preparation
 
     if not preparation.active(getattr(session, "goal", None)) or session.cur.get("mode") != 1:
         return None
+    if immunity.proof(session, (skills._find(session.cur, ref) or {}).get("base")):
+        return immunity.draw(session)
     level = leveling.plan(leveling.current(session))
     level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
     training = practice_fight(session, ref)  # not in a crowd: nat_01_s fought five with a club, to 29 HP

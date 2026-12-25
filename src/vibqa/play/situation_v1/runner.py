@@ -9,12 +9,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import engagement, journal, loot, onward, preparation
+from vibqa.play import engagement, immunity, journal, loot, onward, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -158,6 +159,12 @@ class SituationController:
             state, model_obs, masked_kinds=masked, was_committed=was_committed,
             turns=getattr(self.session, 'turns', None),
         )
+        # A ghost or a wisp and no silver: the forecast counts blows that would do nothing (AI-464).
+        lost = {ref for o in options if (ref := o.action.get("ref")) and o.action.get("type") == "attack"
+                and immunity.refusal(self.session, ref)}
+        if lost:
+            options = [o for o in options if o.action.get("ref") not in lost]
+            exchange = dataclasses.replace(exchange, recommendation="disengage", p_win_before_reserve=0.0)
         if not state.live_hostiles() and state.player.mode != "menu":
             # AI-364: with no foe listed, getting ready competes with moving on.
             options += [o for o in preparation_options(model_obs) if o.kind not in masked]

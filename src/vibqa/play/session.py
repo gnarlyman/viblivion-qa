@@ -53,6 +53,7 @@ from vibqa.play import (
     danger,
     dialogue_gates,
     engagement,
+    errands,
     falls,
     floorroute,
     foes,
@@ -61,6 +62,7 @@ from vibqa.play import (
     ground,
     hazards,
     hotkeys,
+    immunity,
     journal,
     keeper,
     levers,
@@ -1030,6 +1032,7 @@ class PlaySession:
             )
             sought.note(self, visible.get("menu"))
             sought.annotate(self, visible)
+            immunity.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
@@ -1330,6 +1333,8 @@ class PlaySession:
                 visible["readiness"] = preparation.view(self, obs, stored)
             # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
             visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            if errand := errands.view(self):
+                visible["your_errand"] = errand
         if self.new_game and self._entered_world:
             if not preparation.potions_allowed(self):
                 (visible.get("menu") or {}).pop("drink_now", None)
@@ -1484,6 +1489,7 @@ class PlaySession:
                         self.lairs = foes.load(esm)
                         self.enemies = foes.enemies(esm)
                         self.tempers = foes.tempers(esm)
+                        self.unfeeling = immunity.load(esm)
                         self.levers = levers.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -3676,6 +3682,8 @@ class PlaySession:
         strong = self.__dict__.get("too_strong") or {}
         if any((strong.get(r.get("base")) or {}).get("regenerates") for r in foes):
             return None  # AI-350: remembered from an earlier session's hopeless fight
+        if immunity.hopeless(self, foe.get("base")):
+            return None  # AI-464: nothing she carries hurts it
         if PlaySession._trapped_standoff(self):
             # AI-350: Haiku c88a was refused every move next to a Troll and an Imp it would not
             # attack, and died standing still.
@@ -4131,10 +4139,10 @@ class PlaySession:
                         parsed = _loads_reply(parsed)
                     except json.JSONDecodeError as exc:
                         err = f"malformed JSON: {exc.msg}"
-                served = None
+                served = errand = None
                 if isinstance(parsed, dict) and preparation.active(self.goal):
-                    served = parsed.get("goal")
-                    parsed = {k: v for k, v in parsed.items() if k != "goal"}
+                    served, errand = parsed.get("goal"), parsed.get("errand")
+                    parsed = {k: v for k, v in parsed.items() if k not in ("goal", "errand")}
                 if err is None:
                     try:
                         if self.new_game:
@@ -4193,6 +4201,8 @@ class PlaySession:
                 if preparation.active(self.goal):
                     self._goal_turn = model_turn
                     goal = {"goal": tracker.serve(self, reply["action"], served)}
+                    if set_out := errands.take(self, errand):
+                        goal["errand"] = set_out
                 return reply, {
                     **goal,
                     "why": reply["why"],
@@ -5053,7 +5063,9 @@ class PlaySession:
             return lambda: trip.errand(self, lambda: skills.go_to(self, action["ref"]))
         if typ == "attack":
             if self.new_game:
-                if refusal := reach.refusal(self.cur, action["ref"]) or self._known_too_strong(action["ref"]):
+                if refusal := (reach.refusal(self.cur, action["ref"])
+                               or immunity.refusal(self, action["ref"])
+                               or self._known_too_strong(action["ref"])):
                     return lambda: refusal
                 def fight() -> dict[str, Any]:
                     before = chores.outfit(self)
@@ -5093,6 +5105,17 @@ class PlaySession:
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
                                      for k in ("steps", "frames", "swings")}
                             out = {**out, **real, **total, "practice_over": out.get("why"), "back_on": back}
+                        while out.get("outcome") == "no_effect" and (
+                                foe := immunity.unhurt(self, action["ref"])):
+                            immunity.learn(self, foe["base"])
+                            if not (other := immunity.draw(self)):
+                                out = {**out, "hint": immunity.advice(self, foe)}
+                                break
+                            self._fight_worn, drawn = PlaySession._worn_gear(self.cur), other
+                            real = engage()
+                            total = {k: (out.get(k) or 0) + (real.get(k) or 0)
+                                     for k in ("steps", "frames", "swings")}
+                            out = {**out, **real, **total}
                     finally:
                         self._practice_fight, self._practice_over = False, None
                     if drawn or dressed:

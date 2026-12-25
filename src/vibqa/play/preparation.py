@@ -831,7 +831,8 @@ def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
     gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
     held = [P.fmt_id(P.parse_hex_id(i.get("id"))) for i in (obs.get("possessions") or {}).get("items") or ()]
     found = [gear.weapons[f] for f in held if f in gear.weapons and f not in gone] if gear else []
-    return [f"{w.name} ({w.skill})" for w in found if not w.two_handed]
+    return [f"{w.name} ({w.skill}{', hurts ghosts and wisps too' if w.gets_through else ''})"
+            for w in found if not w.two_handed]
 
 
 BUY_HAMMERS = ("You have the gold: buy them from Sabine Laul in the Chorrol Fighters Guild, when the skills "
@@ -905,6 +906,10 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
         card["fight_now"] = turn
     if arms := _arms(session, obs):
         card["weapons_that_work"] = arms  # nat_01_n called two whole swords broken for 100 decisions
+        if not any("ghosts" in a for a in arms):
+            card["against_ghosts"] = (
+                "Nothing you carry hurts ghosts, wraiths and wisps. Keep out of haunted places until you "
+                "have a silver or enchanted one-handed weapon.")
     if extra := bonuses.view(session):
         card["bonus_gear"] = extra
     # nat_01_g asked Teekeeus four times whether it had joined.

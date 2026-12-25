@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bodies
+from vibqa.play import bodies, immunity
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 
@@ -1752,6 +1752,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if frames >= MAX_FRAMES and (frames - progress_t > STALL_FRAMES or frames >= 4 * MAX_FRAMES):
             return done("timeout")
         hp = obs.get("hp")
+        if swings and immunity.unfelt(obs):
+            return done("no_effect")  # another weapon, or none at all: session `fight`
         stop = getattr(session, "_practice_over", None)
         if stop is not None and (why := stop(obs)):
             return done("practice_over", why=why)  # armor and sword back on, then go on (session `fight`)
