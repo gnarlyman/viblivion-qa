@@ -1,0 +1,84 @@
+# s_mod_f_dmc_stylish_anim: DMC Stylish Animation Replacer 2.1 (Nexus 16459) 3rd-person combat & movement differential parity on sunlit ChorrolExterior14 cobblestones; equips Silver Longsword (0002521F), draws weapon, executes rapid 3-hit sword combo + forward power attack + stylish forward jump motion burst (20-35f spacing), and sheathes cleanly back to mode=1.
+# shot: dmc_drawn_stance @2823
+# shot: dmc_combo_slash1 @2845
+# shot: dmc_combo_slash2 @2881
+# shot: dmc_power_attack_windup @2931
+# shot: dmc_power_attack_swing @2957
+# shot: dmc_stylish_jump_apex @3036
+# shot: dmc_stylish_jump_land @3064
+# shot: dmc_sheathed_end_mode1 @3168
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x21
+804 key_up 0x21
+824 key_down 0x29
+828 key_up 0x29
+850 text tgm
+890 key_down 0x1C
+893 key_up 0x1C
+905 text tai
+945 key_down 0x1C
+948 key_up 0x1C
+960 text coc ChorrolExterior14
+1072 key_down 0x1C
+1075 key_up 0x1C
+1547 key_down 0x29
+1551 key_up 0x29
+1573 text fw 00038EEE 1
+1653 key_down 0x1C
+1656 key_up 0x1C
+1668 text set gamehour to 12
+1768 key_down 0x1C
+1771 key_up 0x1C
+1783 text player.SetPos X -70126
+1899 key_down 0x1C
+1902 key_up 0x1C
+1914 text player.SetPos Y 94300
+2026 key_down 0x1C
+2029 key_up 0x1C
+2041 text player.SetPos Z 14474
+2153 key_down 0x1C
+2156 key_up 0x1C
+2168 text player.SetAngle X 8
+2272 key_down 0x1C
+2275 key_up 0x1C
+2287 text player.SetAngle Z 0
+2391 key_down 0x1C
+2394 key_up 0x1C
+2406 text player.additem 0002521F 1
+2534 key_down 0x1C
+2537 key_up 0x1C
+2549 text player.equipitem 0002521F
+2677 key_down 0x1C
+2680 key_up 0x1C
+2692 key_down 0x29
+2696 key_up 0x29
+2716 mouse_move 60 0
+2722 mouse_move 60 0
+2728 mouse_move 60 0
+2754 key_down 0x21
+2758 key_up 0x21
+2823 mouse_button 0 down
+2831 mouse_button 0 up
+2857 mouse_button 0 down
+2865 mouse_button 0 up
+2899 key_down 0x11
+2901 mouse_button 0 down
+2933 mouse_button 0 up
+2959 key_up 0x11
+3002 key_down 0x11
+3016 key_down 0x12
+3020 key_up 0x12
+3066 key_up 0x11
+3099 key_down 0x21
+3103 key_up 0x21

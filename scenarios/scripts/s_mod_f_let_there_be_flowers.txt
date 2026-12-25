@@ -1,0 +1,77 @@
+# s_mod_f_let_there_be_flowers: Let there be Flowers 1.0 (Nexus 49616, lLet there be Flowers.esp) + SkyBSA.dll + required Grass:iMaxGrassTypesPerTexure=5 INI override; wildflower meadow parity on flat sunlit Colovian Highlands meadow (cow Tamriel -34 3 at -136832, 14848, 6805 — 4/4 CHTerrainMoss01 + TerrainGCgrass02 paint for custom red, blue & poppy wildflowers) during gentle walk & camera sweep motion burst (25-35f apart), fists lowered, ending cleanly in mode=1.
+# shot: flowers_meadow_wide @2949
+# shot: flowers_walk_1 @2987
+# shot: flowers_walk_2 @3019
+# shot: flowers_walk_3 @3051
+# shot: flowers_sweep_right @3091
+# shot: flowers_sweep_left_end @3121
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x21
+804 key_up 0x21
+824 key_down 0x29
+828 key_up 0x29
+850 text tgm
+890 key_down 0x1C
+893 key_up 0x1C
+905 text tai
+945 key_down 0x1C
+948 key_up 0x1C
+960 text coc WeyeExterior
+1052 key_down 0x1C
+1055 key_up 0x1C
+1487 key_down 0x29
+1491 key_up 0x29
+1513 text cow Tamriel -34 3
+1609 key_down 0x1C
+1612 key_up 0x1C
+1624 key_down 0x29
+1628 key_up 0x29
+2008 key_down 0x29
+2012 key_up 0x29
+2034 text fw 00038EEE 1
+2114 key_down 0x1C
+2117 key_up 0x1C
+2129 text set gamehour to 12
+2229 key_down 0x1C
+2232 key_up 0x1C
+2244 text player.SetPos X -136832
+2364 key_down 0x1C
+2367 key_up 0x1C
+2379 text player.SetPos Y 14848
+2491 key_down 0x1C
+2494 key_up 0x1C
+2506 text player.SetPos Z 6805
+2614 key_down 0x1C
+2617 key_up 0x1C
+2629 text player.SetAngle Z 45
+2737 key_down 0x1C
+2740 key_up 0x1C
+2752 text player.SetAngle X 15
+2860 key_down 0x1C
+2863 key_up 0x1C
+2875 key_down 0x29
+2879 key_up 0x29
+2949 key_down 0x11
+3053 key_up 0x11
+3067 mouse_move 95 8
+3073 mouse_move 95 8
+3079 mouse_move 95 8
+3085 mouse_move 95 8
+3091 mouse_move -150 -4
+3097 mouse_move -150 -4
+3103 mouse_move -150 -4
+3109 mouse_move -150 -4
+3115 mouse_move -150 -4

@@ -531,6 +531,29 @@
       ],
       "tree_sha256": "db695aba122906de09fecd33e38a563d8c230e559c3a987835edb1a048884b03"
     },
+    "better_looking_armor": {
+      "title": "Better Looking Armor",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 45071
+      },
+      "files": [
+        {
+          "name": "Better Looking Armor-45071-1-1.zip",
+          "file_id": 1000006677,
+          "size": 61997124,
+          "sha256": "b62b8c09179d013360cf41cb421b8282c16130955a421f0b657f4a4e9ac49125",
+          "install": [
+            {
+              "from": "Better Looking Armor",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "bf309fd6c5bee90cb43731c5d3950304875a9589e6e2de4feb1f1d45e7e6e025"
+    },
     "black_luster_weapons_and_armor_f": {
       "title": "Black Luster Weapons and Armor for Exnems Body",
       "version": "315eFixed",
@@ -869,6 +892,29 @@
       ],
       "tree_sha256": "05e10e189ffa46d61476ddbbd7d4ac4daf5ed9316146311bab9a6a365fee6fff"
     },
+    "combat_stance_reanimation": {
+      "title": "Combat Stance Reanimation",
+      "version": "3.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 43695
+      },
+      "files": [
+        {
+          "name": "Combat Stance Reanimation v3.0-43695-3-0.rar",
+          "file_id": 1000012821,
+          "size": 7204613,
+          "sha256": "17ed6a30d0022af601c37f35014aff857fe3665ff415b666d24ed8e28a401ab7",
+          "install": [
+            {
+              "from": "Core",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "534c9b20dd2f8bca65fb03c19174e1605d8621f700f5865ca32a2511573bba15"
+    },
     "companion_share_and_recruit": {
       "title": "Companion Share and Recruit",
       "version": "3.27",
@@ -1088,6 +1134,29 @@
         }
       ],
       "tree_sha256": "d6925820731dc32f02830d9d99eab0575d1b91ae71fab8eba8dcb0a16dfdad78"
+    },
+    "dmc_stylish_animation_replacer": {
+      "title": "DMC Stylish - Animation Replacer",
+      "version": "2.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 16459
+      },
+      "files": [
+        {
+          "name": "DMC_Stylish_2_1-16459.zip",
+          "file_id": 31305,
+          "size": 1910791,
+          "sha256": "699b91233d1ca44e25602b8442ff5e47f4dee7a6b2332a18f573f835c802dce1",
+          "install": [
+            {
+              "from": "DMC Stylish 2.1/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "a5bdc2c050c9da94977641ee78ed388829978bf85604c61f9a839000e30f8b50"
     },
     "downpour_rain_retexture": {
       "title": "DOWNPOUR - rain retexture",
@@ -1505,6 +1574,29 @@
       ],
       "tree_sha256": "692db399d2918446093e41284e4597b1ee08302b511555ae1921d0b5e5b6cf46"
     },
+    "gecko_s_ayleid_ruins_textures_v2": {
+      "title": "Gecko's Ayleid Ruins Textures V2 - Parallax",
+      "version": "2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 46579
+      },
+      "files": [
+        {
+          "name": "Geckos Ayleid Ruins Textures V2 - Parallax-46579-2.zip",
+          "file_id": 1000012174,
+          "size": 205685992,
+          "sha256": "4ef792bc00bfadc503eaeb2760d58e972c1e3c258260bf8989be116564522288",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "4c647ff32504d9b48786b5ce26e7b6a0136e3c73020f18e33e11ac484232594e"
+    },
     "gecko_s_fort_interior_textures": {
       "title": "Gecko's Fort Interior Textures",
       "version": "1",
@@ -1596,6 +1688,37 @@
         }
       ],
       "tree_sha256": "7752f1a9754f5c22c669d0d4ed33f27a04009629c595195dad35e5ecdb342f65"
+    },
+    "high_res_varla_and_welkynd_textu": {
+      "title": "High-Res Varla and Welkynd Texture Replacer",
+      "version": "2.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 36814
+      },
+      "files": [
+        {
+          "name": "High-Res Varla and Welkynd Texture Replacer-36814-2-0.7z",
+          "file_id": 1000010831,
+          "size": 1666589,
+          "sha256": "915e442b28cad9d3ed64f1d14a840416e966c01cb2cdfe1e12abd452cd74fa7e",
+          "install": [
+            {
+              "from": "00 High-Res Varla & Welkynd Textures",
+              "to": "Data"
+            },
+            {
+              "from": "01 Fixed UV Meshes w. 2x UV Scaling",
+              "to": "Data"
+            },
+            {
+              "from": "02 More Meshes w. New Iron Tex & 2x UV Scaling",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b9dae464e6758099254a512db35752cb7b106916b77c551eef39fa0c00a6357b"
     },
     "hoarfrost_castle": {
       "title": "Hoarfrost Castle",
@@ -2132,6 +2255,29 @@
       ],
       "tree_sha256": "529e1c9a08e5c4adf2b8c6683d0df2952187d86dda2a8f021c23beb774733f5a"
     },
+    "let_there_be_flowers": {
+      "title": "Let there be Flowers",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 49616
+      },
+      "files": [
+        {
+          "name": "Let there be Flowers-49616-1-0-1567346470.7z",
+          "file_id": 1000022895,
+          "size": 116244,
+          "sha256": "71bbc4e4666972e188364ec8b3c878e5894dcff63a0964db5a47c94a90b17edd",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "9fce7896db4d26c0ed6758054eaad48a39f35b3156938c25fea78059a6ecaa1e"
+    },
     "lights_of_oblivion_road_lanterns": {
       "title": "Lights of Oblivion - Road Lanterns",
       "version": "1.6",
@@ -2578,6 +2724,29 @@
       ],
       "tree_sha256": "74b01e969b67d5542d83677c5db41bb62ba3cc5ee9e6cdb232ec7c5199b90c4c"
     },
+    "nightshade_armor": {
+      "title": "Nightshade Armor",
+      "version": "0.95",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 14999
+      },
+      "files": [
+        {
+          "name": "Nightshade Armor-14999.7z",
+          "file_id": 19655,
+          "size": 6399314,
+          "sha256": "1dde02b3663ab586ca65f4f937a3fb60f45005be617288b702e423be31da2175",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "c66de00a301035dda41578eb74767cfc9b27943e728de23978ae3f9d16b0ae3d"
+    },
     "no_psychic_guards_12": {
       "title": "NO PSYCHIC GUARDS 12",
       "version": "1.2",
@@ -2603,6 +2772,75 @@
         "*readme*"
       ],
       "tree_sha256": "8903a8200092347a0c6ed43438fa29a9bad41556d106ca1eb1a1cfc9c306b29e"
+    },
+    "oblivion_caves_retexture": {
+      "title": "Oblivion Caves retexture",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 47407
+      },
+      "files": [
+        {
+          "name": "Oblivion Caves retexture 2K-47407-1-0.rar",
+          "file_id": 1000015545,
+          "size": 78515081,
+          "sha256": "06cbd7c2f95f85fb129a3e39a9e8ddd9add27fb7d161ac50245113040e8022fc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "ec24f1d2cfdc2f66d754edb1add8a19d7858fd122a87a218bf7de45fb5106d37"
+    },
+    "oblivion_character_overhaul_v2_d": {
+      "title": "Oblivion Character Overhaul V2 - DLC Faces",
+      "version": "1.4",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 48557
+      },
+      "files": [
+        {
+          "name": "Oblivion Character Overhaul V2 - DLC Faces-48557-1-4-1686064416.7z",
+          "file_id": 1000034924,
+          "size": 17716,
+          "sha256": "7b9dc150a64fd27e7e1733ef6eef067fd0580bac4fa9a9492b3def2d6815f57f",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "73a0bdf8a3744edea77b70d1cfd727bc652ff111de74b48ba5637c4cc046575c"
+    },
+    "oblivion_realm_hd": {
+      "title": "Oblivion Realm HD",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 43100
+      },
+      "files": [
+        {
+          "name": "Oblivion Realm HD-43100-1-0.7z",
+          "file_id": 93430,
+          "size": 391246931,
+          "sha256": "1668abfe0bf7ada45fb0a79fb74cf94c16cf9967439d6f14f7b4d0931c79dd65",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "4a150589a2bea6d93ad8d3601d44e4e67c2bd12ac84b2f634f862ddbba3229a7"
     },
     "oblivion_stereo_sound_overhaul": {
       "title": "Oblivion Stereo Sound Overhaul",
@@ -2786,6 +3024,29 @@
       ],
       "tree_sha256": "f04a406b7d2a337fb8fb95df21cf263475357df2e3acb1c40bd31434f5fb41ba"
     },
+    "rocks_retexture": {
+      "title": "Rocks retexture",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 45881
+      },
+      "files": [
+        {
+          "name": "Rocks retexture 2k-45881-1-0.rar",
+          "file_id": 1000009119,
+          "size": 308968977,
+          "sha256": "7bb8e28c8a04c97bfc602bab2d82743cda68b471a903f48459e73c0ebbe9452b",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "e012a33ddb170d791399f02fe1fb9997f07c9996b236821187f3d4762e834436"
+    },
     "ruined_ruins": {
       "title": "Ruined Ruins",
       "version": "03",
@@ -2846,6 +3107,32 @@
         }
       ],
       "tree_sha256": "4de1e9d8aef0b578fefe2f9e5d33f41402a8521db44e1d3480c0b8c3753cb56f"
+    },
+    "see_you_sleep": {
+      "title": "See You Sleep",
+      "version": "1.5.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 16005
+      },
+      "files": [
+        {
+          "name": "See You Sleep-16005-1-5-2.zip",
+          "file_id": 76780,
+          "size": 196704,
+          "sha256": "86b1fd5d02e0eadf5d82535ea8aa0f52fa3df2aa3c3b0745819c2178c3bb0db4",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "exclude": [
+        "omod conversion data/*"
+      ],
+      "tree_sha256": "c006cb7e93131fa6acc08520f752089515771b423c6d8190c1ce35106113bdd8"
     },
     "shadowcrest_vineyard": {
       "title": "Shadowcrest Vineyard and Shadowcrest Vineyard COBL",
@@ -3138,6 +3425,29 @@
       ],
       "tree_sha256": "d6f1eec5616aed60c13203ea2ceb5fbdf1f2f946a445d338967b1b3e28830013"
     },
+    "tree_bark_hd_reduced": {
+      "title": "Tree Bark HD Reduced",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 43504
+      },
+      "files": [
+        {
+          "name": "Tree Bark HD Reduced-43504-1-0.7z",
+          "file_id": 1000001155,
+          "size": 80434147,
+          "sha256": "136a33d9df56dd36569b016dffde6fe3b346fa5ab704370c90e602d723d98d2b",
+          "install": [
+            {
+              "from": "Tree Bark HD Reduced v1.0",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "73c891c76496838cce6adbf0ff71fcf14306a971f7e880e182d1fb3ee3e5dc8e"
+    },
     "tyrael_armor": {
       "title": "Tyrael Armor",
       "version": "1.0",
@@ -3184,6 +3494,29 @@
       ],
       "tree_sha256": "be11ececbd99c794307619beb4b812584a3288d45307bf4d486a3ec9019ed84e"
     },
+    "unofficial_oblivion_dlc_patches": {
+      "title": "Unofficial Oblivion DLC Patches - UODP",
+      "version": "27",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 9969
+      },
+      "files": [
+        {
+          "name": "Unofficial Oblivion DLC Patches-9969-27-1778221410.7z",
+          "file_id": 1000044816,
+          "size": 4653614,
+          "sha256": "fc5d4a468ced11692dbe4c0586135b132396ba7b4360b33ea1cc15c8136e7224",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "2b42cdbac6e1216701fa9edb66834b27f8663bf930dcbc437ad92e1dcece69f9"
+    },
     "unofficial_oblivion_patch_uop": {
       "title": "Unofficial Oblivion Patch - UOP",
       "version": "3.5.9a",
@@ -3206,6 +3539,29 @@
         }
       ],
       "tree_sha256": "902670e196bd1344bbc90830350dd977d4515652635f34cebb42ee13a30beda2"
+    },
+    "unofficial_shivering_isles_patch": {
+      "title": "Unofficial Shivering Isles Patch - USIP",
+      "version": "1.6.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 10739
+      },
+      "files": [
+        {
+          "name": "Unofficial Shivering Isles Patch-10739-1-6-2-1778220393.7z",
+          "file_id": 1000044815,
+          "size": 37771174,
+          "sha256": "3f78446148e926ceae78ef4e7cc712b15be76b5ca798247eed2683bc7e2c950a",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "c5eb53df63e24607bc4264cf6d7b987ef20e0ff5979ec96da017371b565f9b87"
     },
     "weapon_expansion_pack_for_oblivi": {
       "title": "Weapon Expansion Pack for Oblivion Nthusiasts",

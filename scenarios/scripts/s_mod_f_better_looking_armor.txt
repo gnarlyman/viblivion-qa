@@ -1,0 +1,166 @@
+# s_mod_f_better_looking_armor: Better Looking Armor 1.1 (Nexus 45071) + SkyBSA.dll loose DDS override parity on sunlit ChorrolExterior14 cobblestones; equips full Daedric Armor (00036357-C) with 3rd-person vanity orbit & walk motion burst, then swaps to full Blades Armor (00023318/29/2391C/21/22/00000C09) with 3rd-person vanity orbit & walk motion burst, ending cleanly in mode=1.
+# shot: bla_daedric_orbit_side @4502
+# shot: bla_daedric_orbit_front @4536
+# shot: bla_daedric_walk_1 @4604
+# shot: bla_daedric_walk_2 @4634
+# shot: bla_blades_orbit_side @6524
+# shot: bla_blades_orbit_front @6558
+# shot: bla_blades_walk_end @6628
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x21
+804 key_up 0x21
+824 key_down 0x29
+828 key_up 0x29
+850 text tgm
+890 key_down 0x1C
+893 key_up 0x1C
+905 text tai
+945 key_down 0x1C
+948 key_up 0x1C
+960 text stopquest Tutorials
+1064 key_down 0x1C
+1067 key_up 0x1C
+1079 text player.setav strength 250
+1207 key_down 0x1C
+1210 key_up 0x1C
+1222 text coc ChorrolExterior14
+1334 key_down 0x1C
+1337 key_up 0x1C
+1809 key_down 0x29
+1813 key_up 0x29
+1835 text fw 00038EEE 1
+1915 key_down 0x1C
+1918 key_up 0x1C
+1930 text set gamehour to 12
+2030 key_down 0x1C
+2033 key_up 0x1C
+2045 text player.SetPos X -70126
+2161 key_down 0x1C
+2164 key_up 0x1C
+2176 text player.SetPos Y 94300
+2288 key_down 0x1C
+2291 key_up 0x1C
+2303 text player.SetPos Z 14474
+2415 key_down 0x1C
+2418 key_up 0x1C
+2430 text player.SetAngle X 5
+2534 key_down 0x1C
+2537 key_up 0x1C
+2549 text player.SetAngle Z 0
+2653 key_down 0x1C
+2656 key_up 0x1C
+2668 text player.additem 0003635B 1
+2796 key_down 0x1C
+2799 key_up 0x1C
+2811 text player.equipitem 0003635B
+2939 key_down 0x1C
+2942 key_up 0x1C
+2954 text player.additem 0003635A 1
+3082 key_down 0x1C
+3085 key_up 0x1C
+3097 text player.equipitem 0003635A
+3225 key_down 0x1C
+3228 key_up 0x1C
+3240 text player.additem 00036358 1
+3368 key_down 0x1C
+3371 key_up 0x1C
+3383 text player.equipitem 00036358
+3511 key_down 0x1C
+3514 key_up 0x1C
+3526 text player.additem 00036359 1
+3654 key_down 0x1C
+3657 key_up 0x1C
+3669 text player.equipitem 00036359
+3797 key_down 0x1C
+3800 key_up 0x1C
+3812 text player.additem 00036357 1
+3940 key_down 0x1C
+3943 key_up 0x1C
+3955 text player.equipitem 00036357
+4083 key_down 0x1C
+4086 key_up 0x1C
+4098 text player.additem 0003635C 1
+4226 key_down 0x1C
+4229 key_up 0x1C
+4241 text player.equipitem 0003635C
+4369 key_down 0x1C
+4372 key_up 0x1C
+4384 key_down 0x29
+4388 key_up 0x29
+4438 key_down 0x13
+4462 mouse_move 150 0
+4468 mouse_move 150 0
+4474 mouse_move 150 0
+4480 mouse_move 150 0
+4486 mouse_move 150 0
+4502 mouse_move 150 0
+4508 mouse_move 150 0
+4514 mouse_move 150 0
+4520 mouse_move 150 0
+4536 key_up 0x13
+4576 key_down 0x11
+4636 key_up 0x11
+4664 key_down 0x29
+4668 key_up 0x29
+4690 text player.additem 00023318 1
+4818 key_down 0x1C
+4821 key_up 0x1C
+4833 text player.equipitem 00023318
+4961 key_down 0x1C
+4964 key_up 0x1C
+4976 text player.additem 00023329 1
+5104 key_down 0x1C
+5107 key_up 0x1C
+5119 text player.equipitem 00023329
+5247 key_down 0x1C
+5250 key_up 0x1C
+5262 text player.additem 0002391C 1
+5390 key_down 0x1C
+5393 key_up 0x1C
+5405 text player.equipitem 0002391C
+5533 key_down 0x1C
+5536 key_up 0x1C
+5548 text player.additem 00023921 1
+5676 key_down 0x1C
+5679 key_up 0x1C
+5691 text player.equipitem 00023921
+5819 key_down 0x1C
+5822 key_up 0x1C
+5834 text player.additem 00000C09 1
+5962 key_down 0x1C
+5965 key_up 0x1C
+5977 text player.equipitem 00000C09
+6105 key_down 0x1C
+6108 key_up 0x1C
+6120 text player.additem 00023922 1
+6248 key_down 0x1C
+6251 key_up 0x1C
+6263 text player.equipitem 00023922
+6391 key_down 0x1C
+6394 key_up 0x1C
+6406 key_down 0x29
+6410 key_up 0x29
+6460 key_down 0x13
+6484 mouse_move 150 0
+6490 mouse_move 150 0
+6496 mouse_move 150 0
+6502 mouse_move 150 0
+6508 mouse_move 150 0
+6524 mouse_move 150 0
+6530 mouse_move 150 0
+6536 mouse_move 150 0
+6542 mouse_move 150 0
+6558 key_up 0x13
+6598 key_down 0x11
+6630 key_up 0x11

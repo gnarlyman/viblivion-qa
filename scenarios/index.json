@@ -10965,6 +10965,432 @@
         "LoadingScreens.esp"
       ],
       "source_sha256": "e276b31154e2aef1d1dc2f019e317af99d05c0291fafc39bf7f1317d52efd395"
+    },
+    {
+      "name": "s_mod_f_better_looking_armor",
+      "subsystem": "Rendering & Debug",
+      "intent": "Better Looking Armor 1.1 (Nexus 45071) + SkyBSA.dll loose DDS override parity on sunlit ChorrolExterior14 cobblestones; equips full Daedric Armor (00036357-C) with 3rd-person vanity orbit & walk motion burst, then swaps to full Blades Armor (00023318/29/2391C/21/22/00000C09) with 3rd-person vanity orbit & walk motion burst, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 6743,
+      "shot_frames": [
+        4502,
+        4536,
+        4604,
+        4634,
+        6524,
+        6558,
+        6628
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Better Looking Armor (45071) + SkyBSA 3rd-person armor orbit & walk",
+      "source": "viblivion-qa",
+      "mods": [
+        "better_looking_armor",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "db97c198e8ffd1e0bbff8d00b723ba4d0968dfbd8306b8d15f891eb9fa4a9977"
+    },
+    {
+      "name": "s_mod_f_combat_stance",
+      "subsystem": "Combat",
+      "intent": "Combat Stance Reanimation v3.0 (Nexus 43695, Core) 3rd-person weapon-drawn stance, lateral strafe, and shield-block turn differential parity on sunlit ChorrolExterior14 cobblestones; equips Steel Longsword (000229BA) + Blades Shield (00023922), captures stance idle, left/right strafe motion bursts (25-30f apart), and turning block stance, ending cleanly sheathed in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3472,
+      "shot_frames": [
+        3071,
+        3097,
+        3125,
+        3176,
+        3204,
+        3265,
+        3293,
+        3392
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Combat Stance Reanimation v3.0 (43695) 3rd-person stance/strafe/block motion",
+      "source": "viblivion-qa",
+      "mods": [
+        "combat_stance_reanimation"
+      ],
+      "source_sha256": "b03ea3882169ae7f35ffe20373edd3fdb8ee7312327307d6b2178306029bfcf4"
+    },
+    {
+      "name": "s_mod_f_dmc_stylish_anim",
+      "subsystem": "Combat",
+      "intent": "DMC Stylish Animation Replacer 2.1 (Nexus 16459) 3rd-person combat & movement differential parity on sunlit ChorrolExterior14 cobblestones; equips Silver Longsword (0002521F), draws weapon, executes rapid 3-hit sword combo + forward power attack + stylish forward jump motion burst (20-35f spacing), and sheathes cleanly back to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3248,
+      "shot_frames": [
+        2823,
+        2845,
+        2881,
+        2931,
+        2957,
+        3036,
+        3064,
+        3168
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: DMC Stylish Animation Replacer (16459) 3rd-person combo & jump motion",
+      "source": "viblivion-qa",
+      "mods": [
+        "dmc_stylish_animation_replacer"
+      ],
+      "source_sha256": "0320aa1aade93ad5dcc60065423c5418c8d2994584c9eb85a26d88670158a7fb"
+    },
+    {
+      "name": "s_mod_f_gecko_ayleid_ruins",
+      "subsystem": "Rendering & Debug",
+      "intent": "Gecko's Ayleid Ruins Textures V2 - Parallax (Nexus 46579) + SkyBSA.dll loose texture/mesh override differential parity inside Vilverin Ayleid ruin; equips Torch (0002CF9F), walks down entry corridor into pillared hall, and runs wall/column/arch camera pan + walk motion burst (25-35f apart), ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2178,
+      "shot_frames": [
+        1853,
+        1908,
+        1943,
+        1985,
+        2015,
+        2098
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Gecko's Ayleid Ruins Textures V2 (46579) + SkyBSA Vilverin torch walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "gecko_s_ayleid_ruins_textures_v2",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "ced3d4a962dda54e850c92bd9cc284cfceda83dc69ff1bfdb6709114e18ad79d"
+    },
+    {
+      "name": "s_mod_f_let_there_be_flowers",
+      "subsystem": "World & Cells",
+      "intent": "Let there be Flowers 1.0 (Nexus 49616, lLet there be Flowers.esp) + SkyBSA.dll + required Grass:iMaxGrassTypesPerTexure=5 INI override; wildflower meadow parity on flat sunlit Colovian Highlands meadow (cow Tamriel -34 3 at -136832, 14848, 6805 \u2014 4/4 CHTerrainMoss01 + TerrainGCgrass02 paint for custom red, blue & poppy wildflowers) during gentle walk & camera sweep motion burst (25-35f apart), fists lowered, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3201,
+      "shot_frames": [
+        2949,
+        2987,
+        3019,
+        3051,
+        3091,
+        3121
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Let there be Flowers (49616) + iMaxGrassTypesPerTexure=5 Colovian wildflower meadow",
+      "source": "viblivion-qa",
+      "mods": [
+        "let_there_be_flowers",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "lLet there be Flowers.esp"
+      ],
+      "ini_overrides": [
+        "Grass:iMaxGrassTypesPerTexure=5"
+      ],
+      "source_sha256": "34c058a72723cfb367ece517b6e7d8fd379d63664fc594aa0c99635f5b5928df"
+    },
+    {
+      "name": "s_mod_f_nightshade_armor",
+      "subsystem": "Combat",
+      "intent": "Nightshade Armor 0.95 (Nexus 14999) 3rd-person custom mesh/texture equip, vanity orbit, stealth crouch-walk, and melee slash differential parity on sunlit ChorrolExterior14 cobblestones; equips all 6 Nightshade pieces (0B003E9F/EA1/EA2/EA3/EA4/4578) + Silver Longsword (0002521F), runs orbit, sneak-walk burst, and sword swing burst, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 5304,
+      "shot_frames": [
+        4788,
+        4822,
+        4916,
+        4944,
+        5080,
+        5120,
+        5224
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Nightshade Armor (14999) 3rd-person orbit, stealth walk & melee motion",
+      "source": "viblivion-qa",
+      "mods": [
+        "nightshade_armor"
+      ],
+      "plugins": [
+        "Nightshade_Armor.esp"
+      ],
+      "source_sha256": "7e02e5a758bf078ac87fa9d8920414e6a99936702d85a6cb55f183c19704170e"
+    },
+    {
+      "name": "s_mod_f_oblivion_caves",
+      "subsystem": "Rendering & Debug",
+      "intent": "Oblivion Caves Retexture 2K 1.0 (Nexus 47407) + SkyBSA.dll loose Oblivion-plane cave mesh & 2K texture override parity inside OblivionRDCavesStart01 (The Hate Tunnels); equips Torch (0002CF9F), walks through volcanic Oblivion cave passage with tight pan/walk motion burst (25-35f apart), ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2204,
+      "shot_frames": [
+        1909,
+        1959,
+        1994,
+        2034,
+        2064,
+        2124
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Oblivion Caves Retexture 2K (47407) + SkyBSA OblivionRDCavesStart01 walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "oblivion_caves_retexture",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "4eb2ed12f376abba727f95e98dd2daf36b421fa1b5b8188843ae3aa83e2e7fa1"
+    },
+    {
+      "name": "s_mod_f_oblivion_realm_hd",
+      "subsystem": "Rendering & Debug",
+      "intent": "Oblivion Realm HD 1.0 (Nexus 43100) + SkyBSA.dll loose Deadlands landscape/ruin/citadel HD texture parity; walks and pans across OblivionRD003Entrance charred lava terrain & towers (motion burst 25-35f apart), then transitions into OblivionRD001Tower02 (Blood Well) citadel interior for torch-lit wall/hall pan, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2961,
+      "shot_frames": [
+        1629,
+        1709,
+        1744,
+        1784,
+        1814,
+        2857,
+        2881
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Oblivion Realm HD (43100) + SkyBSA Oblivion exterior + citadel tower walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "oblivion_realm_hd",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "5960d6bfbb996d2f3978e2fcf321e35f82d3882cc6d53b82812da375010dd5e7"
+    },
+    {
+      "name": "s_mod_f_ocov2_dlc_faces",
+      "subsystem": "Mods & OBSE",
+      "intent": "Oblivion Character Overhaul V2 - DLC Faces 1.4 (Nexus 48557) + OCOv2 + Blockhead.dll close-up portrait & camera-sweep differential parity on sunlit ChorrolExterior14 cobblestones; brings 4 persistent DLC NPCs patched by OCO DLC Faces.esp (DLCVileLair [0A] Rowley Eardwulf 0A003288, Deepscorn Prisoner 0A001410, Dark Minion 0A000E1C, and DLCMehrunesRazor [04] Drothmeri Soldier 04001B34) directly in front of camera with lateral step/pan motion burst, ending in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 8666,
+      "shot_frames": [
+        3782,
+        3806,
+        3838,
+        5402,
+        6966,
+        8530,
+        8554,
+        8586
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: OCOv2 DLC Faces (48557) + OCOv2 + Blockhead 4 DLC NPC portraits & sweep",
+      "source": "viblivion-qa",
+      "mods": [
+        "ocov2",
+        "blockhead",
+        "oblivion_character_overhaul_v2_d"
+      ],
+      "obse_plugins": [
+        "Blockhead.dll"
+      ],
+      "plugins": [
+        "Oblivion_Character_Overhaul.esp",
+        "OCO DLC Faces.esp"
+      ],
+      "source_sha256": "24d34531d8c02c425b27142518516876d31d57d5be044279e72ea032e93672c2"
+    },
+    {
+      "name": "s_mod_f_rocks_retexture",
+      "subsystem": "World & Cells",
+      "intent": "Rocks Retexture 2K 1.0 (Nexus 45881) + SkyBSA.dll loose 2K boulder & rocky outcrop texture parity on sunlit Lake Rumare shore in WeyeExterior (3180, 62530, 390, midday Clear) framing large bare shoreline boulders with zero foliage/wall occlusion; executes close-up approach, strafe, and camera pan motion burst (25-35f apart), fists lowered, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2675,
+      "shot_frames": [
+        2451,
+        2479,
+        2505,
+        2543,
+        2577,
+        2595
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Rocks Retexture 2K (45881) + SkyBSA Weye shoreline bare boulders walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "rocks_retexture",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "c804e1a5c4cd90c75ca2b14eb32cec8ec81db0a8604a8eab2d6ff2de08d19e0b"
+    },
+    {
+      "name": "s_mod_f_see_you_sleep",
+      "subsystem": "Quests & Scripts",
+      "intent": "See You Sleep 1.5.2 (Nexus 16005, P1DseeYouSleep.esp) + OBSE (via MenuQue.dll) 3rd-person animated bed-entry, sleeping, and wake-up motion parity inside WeynonPrioryHouse; positions player on floor beside unowned bed 0002B8FE (-432, -337, -148), invokes P1DbedScript via prid 0002B8FE -> activate player 1 so player plays 3rd-person lie-down & under-covers sleep animation (motion burst 35-45f apart), automatically opens SleepMenu after P1DsleepWaitIn=100, clicks Sleep (1 hour), and captures full stand-up animation back to mode=1 for clean end-save.",
+      "status": "confirmed",
+      "exit_frame": 3768,
+      "shot_frames": [
+        2602,
+        2958,
+        3043,
+        3113,
+        3233,
+        3448,
+        3688
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: See You Sleep (16005) + OBSE 3rd-person bed lie-down & wake-up motion",
+      "source": "viblivion-qa",
+      "mods": [
+        "see_you_sleep",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "P1DseeYouSleep.esp"
+      ],
+      "source_sha256": "ee12e7039b0614cbc32e799bfe82c3cf4ba7b9694dd01aba08e66fe076e51cac"
+    },
+    {
+      "name": "s_mod_f_tree_bark_hd",
+      "subsystem": "World & Cells",
+      "intent": "Tree Bark HD Reduced 1.0 (Nexus 43504) + SkyBSA.dll loose HD tree bark texture parity inside OldBridgeExterior (18575, 29420, 510, midday Clear) directly facing giant 1.33x Willow Oak TreeWillowOakFreeSU (18575, 29167, 457); walks up to close-up HD tree trunk and pans smoothly across bark & surrounding forest trunks (25-35f apart), fists lowered, ending in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2710,
+      "shot_frames": [
+        2475,
+        2515,
+        2550,
+        2582,
+        2606,
+        2630
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Tree Bark HD Reduced (43504) + SkyBSA Great Forest oak trunk walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "tree_bark_hd_reduced",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "d0fc9b7e9ec7073c815972fe5a41ad203e7e877eb4798a19b69dde53d064e89e"
+    },
+    {
+      "name": "s_mod_f_uodp_dlc_patches",
+      "subsystem": "World & Cells",
+      "intent": "Unofficial Oblivion DLC Patches v27 (Nexus 9969, all 9 DLC unofficial patches + required UOP 3.5.9a master) + SkyBSA.dll differential parity; visits BattlehornCastleGreatHall (walk & pan motion burst 25-35f apart) and FrostcragSpire01 (Main Level walk & pan burst), ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2608,
+      "shot_frames": [
+        1629,
+        1679,
+        1714,
+        1753,
+        2412,
+        2457,
+        2489,
+        2528
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Unofficial Oblivion DLC Patches v27 (9969) Battlehorn + Frostcrag walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "unofficial_oblivion_patch_uop",
+        "unofficial_oblivion_dlc_patches",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Unofficial Oblivion Patch.esp",
+        "DLCBattlehornCastle - Unofficial Patch.esp",
+        "DLCFrostcrag - Unofficial Patch.esp",
+        "DLCHorseArmor - Unofficial Patch.esp",
+        "DLCMehrunesRazor - Unofficial Patch.esp",
+        "DLCOrrery - Unofficial Patch.esp",
+        "DLCSpellTomes - Unofficial Patch.esp",
+        "DLCThievesDen - Unofficial Patch.esp",
+        "DLCVileLair - Unofficial Patch.esp",
+        "Knights - Unofficial Patch.esp"
+      ],
+      "source_sha256": "bee5213db70d158fc97ab8f30bd7740459a94afd7a0e39540e5eb0091e78052b"
+    },
+    {
+      "name": "s_mod_f_usip_shivering_isles",
+      "subsystem": "World & Cells",
+      "intent": "Unofficial Shivering Isles Patch 1.6.2 (Nexus 10739, paired with required master UOP 3.5.9a) + SkyBSA.dll Shivering Isles world/mesh/quest differential parity; visits SEPassWall (Fringe) with walk & pan motion burst, then SENSBliss01 (New Sheoth Bliss) with midday Clear walk & architecture sweep (25-35f apart), ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3141,
+      "shot_frames": [
+        1869,
+        1924,
+        1959,
+        1998,
+        2937,
+        2987,
+        3022,
+        3061
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: Unofficial Shivering Isles Patch 1.6.2 (10739) Passwall + Bliss walk & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "unofficial_oblivion_patch_uop",
+        "unofficial_shivering_isles_patch",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "plugins": [
+        "Unofficial Oblivion Patch.esp",
+        "Unofficial Shivering Isles Patch.esp"
+      ],
+      "source_sha256": "fd863040c343d68fa009cedc35ab8e92720da8a09d6a99616b292fbc8de7a95a"
+    },
+    {
+      "name": "s_mod_f_varla_welkynd_hd",
+      "subsystem": "Rendering & Debug",
+      "intent": "High-Res Varla and Welkynd Texture Replacer 2.0 (Nexus 36814, BAIN 00+01 2xUV+02 2xUV) + SkyBSA.dll differential parity inside Vilverin Welkynd stone chamber (-7780, -3842, -1050); frames 6 clustered glowing Welkynd Stones (0006BFB0-4/0006C002) plus a placed Varla Stone (00000194) on flat Ayleid stone floor with close-up strafe/pan motion burst (25-35f apart), ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3066,
+      "shot_frames": [
+        2860,
+        2884,
+        2918,
+        2948,
+        2986
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Lane F Shard F: High-Res Varla & Welkynd 2.0 (36814) + SkyBSA Vilverin stone chamber & pan",
+      "source": "viblivion-qa",
+      "mods": [
+        "high_res_varla_and_welkynd_textu",
+        "skybsa"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "2fe5ae901742e9d903ffe7787117cbc1f3ab9d9589f9ba37579d59295cc843a1"
     }
   ]
 }
