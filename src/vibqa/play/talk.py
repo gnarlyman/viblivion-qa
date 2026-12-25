@@ -315,8 +315,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     shown = _to_show(session, menu, ref) if labels else {}
     sought.note(session, menu if labels else None)
     lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
+    # Rosentia's ring took life_01_035 five decisions to put on (AI-459).
+    worn = [] if skills._hostiles(session.cur, skills.HOSTILE_NEAR) else run.dress()
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
+               **({"put_on": worn} if worn else {}),
                **({"services": offers} if offers else {}), **trade,
                **({"no_business_now": shut} if shut else {}),
                **({"held_back": held, "hint": "They would tell more if they liked you better. You are still "
@@ -371,5 +374,17 @@ def leads(session: Any) -> list[dict[str, Any]]:
     saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
     known = {master[f].title.casefold() for f, _, _ in getattr(saved, "entries", None) or () if f in master}
     known |= {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    updates = getattr(session, "quest_updates", None)  # begun since the last save
+    known |= {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
     rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known]
     return sorted(rows, key=lambda c: c["area"].casefold() != here)
+
+
+def not_given(session: Any, query: Any) -> str | None:
+    """She looks for a quest by its title that nobody gave her yet. life_01_035 crossed the province to the
+    Desolate Mine, went in, and turned back to ask Burz gro-Khash for the contract (AI-461)."""
+    term = " ".join(str(query or "").casefold().split())
+    card = next((c for c in opportunities._job_reference()[0] if c["title"].casefold() == term), None)
+    if not card or card not in leads(session):
+        return None
+    return f"Nobody has given you the quest {card['title']} yet. It begins in {card['area']}: {card['start']}"

@@ -72,6 +72,8 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
     foot = {"on_foot": True} if action.get("on_foot") else {}
+    if action["type"] in ("travel", "survey") and talk.not_given(session, action.get("query")):
+        return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
         session.__dict__.setdefault("_led_by", set()).add(action.get("ref"))
     if action["type"] == "travel" and "query" in action:

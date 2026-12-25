@@ -10,6 +10,7 @@ from vibqa.play import (
     dialogue_gates,
     loot,
     market,
+    onward,
     opportunities,
     preparation,
     protocol,
@@ -104,6 +105,18 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
     memory._answers["00000003", "Reynald Jemane"] = curiosity._Answer("Drunk.", False, 1)
     for topic in ("Rumors", "Reynald Jemane"):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
+
+
+def test_a_ring_for_a_reward_goes_on_after_the_talk(monkeypatch):
+    # AI-459: life_01_035 opened the inventory, its tab, the list and the ring, and closed it: five decisions.
+    s, put_on = _session(monkeypatch, TOPICS, mode=1), []
+    monkeypatch.setattr(loot.bonuses, "to_put_on", lambda session: ["Ring of Eidolon's Edge"])
+    monkeypatch.setattr(loot._Search, "wear", lambda run, names: put_on.append(run.s.cur["mode"]) or names)
+    assert talk.ask(s, REF)["put_on"] == ["Ring of Eidolon's Edge"] and put_on == [1]
+
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, near: s.clicked)  # someone attacks during the talk
+    assert "put_on" not in talk.ask(s, REF)
 
 
 def test_a_talk_that_began_on_the_way_is_gone_on_with(monkeypatch):
@@ -218,6 +231,20 @@ def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
     assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
     text = tracker._quests(s)
     assert "In your log: A Rat Problem (Mountain lions" in text and "when you feel ready" in text
+
+
+def test_a_quest_nobody_gave_her_is_asked_for_first():
+    # AI-461: life_01_035 searched for The Desolate Mine, went there, and came back for the contract.
+    s = SimpleNamespace(quest_catalog=_journal(), completed_quests=[], cur={}, saved_journal=None,
+                        quest_updates=SimpleNamespace(pending=set(), live={}), _onward=None, survey=[])
+    assert "Burz gro-Khash" in talk.not_given(s, "The Desolate  Mine")
+    go = {"type": "travel", "query": "The Desolate Mine"}
+    assert onward.asked(s, go, {})["type"] == "survey" and s._onward is None
+    assert talk.not_given(s, "Desolate Mine") is None and talk.not_given(s, None) is None  # the place itself
+    s.quest_updates.pending.add("the desolate mine")
+    assert talk.not_given(s, "The Desolate Mine") is None
+    onward.asked(s, go, {})
+    assert s._onward["to"] == {"query": "The Desolate Mine"}
 
 
 def test_a_chest_in_the_wild_is_worth_opening_for_gold_until_there_is_enough(monkeypatch):

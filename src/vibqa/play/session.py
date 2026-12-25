@@ -5021,6 +5021,8 @@ class PlaySession:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                 elif routine := vision.routine(self, action["query"]):
                     result["routine"] = routine
+                if note := talk.not_given(self, action["query"]):
+                    result["hint"] = note
                 return result
 
             return search

@@ -352,6 +352,13 @@ class _Search:
         self.close()
         return put_on
 
+    def dress(self, gear: list[str] = ()) -> list[str]:
+        """`wear` what was found, a ring or an amulet for an empty place, and better armor from the pack."""
+        from vibqa.play import chores  # it imports this module
+
+        names = [*gear, *bonuses.to_put_on(self.s), *chores.better_carried(self.s)]
+        return self.wear(names) if names else []
+
     def show(self, name: str, tab: str, worn: bool = False) -> dict[str, Any] | None:
         """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
         one in the best condition, or the `worn` one.
@@ -786,10 +793,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not found and not skipped and not opened and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
-    from vibqa.play import chores  # it imports this module
-
-    worn = run.wear(gear + bonuses.to_put_on(session) + chores.better_carried(session)
-                    ) if outcome == "done" else []
+    worn = run.dress(gear) if outcome == "done" else []
     if risky:
         # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
         # three tries were used up. What comes up on the way says little about the way.

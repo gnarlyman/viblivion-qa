@@ -1,6 +1,6 @@
 # AI-456: Nobody told her what the guard wants to see
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -23,6 +23,8 @@ with the journal once more in between, and left without it. In the end she put t
 - For an answer that takes a thing, the topic says which one: "It is not in your pack: get it, then ask this." With the thing in the pack
   the topic counts as new, and `ask` asks it again. What belongs to a quest she has not begun is not given away.
 - A quest's thing on the list of what is near says "not in your pack" while that is so.
+
+Live: `shara_after_057`, decisions 9 to 28. Told what was missing, she fetched the journal, and Carius accepted it.
 
 `dialogue_gates.Gates.gated`, `Gates.shows`, `talk.ask`, `talk.opened`, `protocol.nearby_of`. Tests: `tests/test_play_dialogue_gates.py`,
 `tests/test_play_talk.py`, `tests/test_play_attackers.py`.

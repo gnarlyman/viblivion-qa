@@ -515,6 +515,19 @@ def test_safe_learned_heal_conserves_a_potion_by_using_magic_first(monkeypatch):
     assert s.log.count("heal_cast") == 1 and "heal_inventory" not in s.log
 
 
+@pytest.mark.parametrize("hp, dead, heals", [(100, 0, False), (50, 0, True), (100, 1, True)])
+def test_a_friend_in_a_fight_comes_before_her_own_wounds(monkeypatch, hp, dead, heals):
+    # AI-460: she healed at 233 of 236 while goblins were at the brothers she had come to protect.
+    s = _session(monkeypatch, hp=hp)
+    _learned_heal(s, max_hp=120)
+    s.cur["nearby"] = [dict(ref="0xFF0018D5", ft=36, dead=dead, hostile=0, hostile_game=1, hp=60.0,
+                            pos=[600.0, 0.0, 0.0], after="0x00028BE4", away=care.reach.FRIEND)]
+    monkeypatch.setattr(care, "KILL_WAIT", False)
+    result = {"outcome": "killed", "steps": 1, "frames": 20}
+    care._after_kill(s, result)
+    assert ("care" in result) is heals
+
+
 @pytest.mark.parametrize("goal", ["prepare_kvatch", "kvatch_sigil"])
 def test_kvatch_recovery_saves_potions_when_the_wait_after_a_kill_is_blocked(monkeypatch, goal):
     # nat_01_k t1451. The wolf was dead and the player had 80 MP, but healing at 54.596/120

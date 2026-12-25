@@ -1,6 +1,6 @@
 # AI-458: What people want to see is forgotten, and the search does not find it
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -24,6 +24,8 @@ log back to Carius without the journal (decisions 15 and 35).
 - A loose thing that still lies there can be taken, also when she has looked at it before.
 - The driver was told more clearly that walking a known way on foot is for when the road itself matters. `life_01_036` walked across the
   province to a place it knew.
+
+Live: `shara_after_057`, decisions 10 to 28. The search led to the journal in Raynil's room. She took it back to Carius at once.
 
 `sought.note`, `sought.says`, `sought.annotate`, `sought.step`, `world._Record.later`, `loot.loot`. Tests: `tests/test_play_sought.py`,
 `tests/test_play_world.py`, `tests/test_play_loot.py`.

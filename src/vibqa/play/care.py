@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, skills, v3
+from vibqa.play import combat_magic, danger, engagement, foes, reach, skills, v3
 from vibqa.play import protocol as P
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
@@ -1391,8 +1391,19 @@ def _finish_recovery(session: Any, result: dict) -> None:
         prior = recovered
 
 
+HELP_FIRST = 0.5  # with this share of her health a friend in a fight comes before her own wounds
+
+
+def friend_needs_her(session: Any) -> bool:
+    """Somebody near is attacked, and she is well enough to help. At Odiil Farm onward_try_039 healed twice,
+    at 233 and 228 of 236, ten seconds in all, while goblins were at Rallus and Antus. Both died (AI-460)."""
+    hp = session.cur.get("hp")
+    return _number(hp) and hp >= HELP_FIRST * target_hp(session.cur, session.peak_hp) and any(
+        a.get("away") == reach.FRIEND and not a.get("dead") for a in session.cur.get("nearby") or ())
+
+
 def _after_kill(session: Any, result: dict[str, Any]) -> None:
-    if result["outcome"] != "killed" or risk(session.cur):
+    if result["outcome"] != "killed" or risk(session.cur) or friend_needs_her(session):
         return
     if KILL_WAIT and getattr(session, "new_game", False):
         waited = restore_after_kill(session)
@@ -1558,6 +1569,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     if (
         result["outcome"] == "killed"
         and not risk(session.cur)
+        and not friend_needs_her(session)
         and session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5
     ):
         recovery = heal(session, fought=True)
