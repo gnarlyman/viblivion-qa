@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -120,19 +122,71 @@ def _parse_shot_frames(shots_entry: dict[str, object]) -> tuple[int, list[int]]:
     return exit_frame, sorted(set(frames))
 
 
-def import_confirmed_scenarios(source_repo: Path, scenarios_dir: Path) -> list[dict[str, object]]:
-    """Import confirmed scenarios from an external harness repo into scenarios/index.json and scripts/."""
-    status_file = source_repo / "data" / "scenarios_status.json"
-    shots_file = source_repo / "data" / "scenarios" / "s_shots.json"
-    src_scripts_dir = source_repo / "data" / "scenarios"
+@dataclass(frozen=True, slots=True)
+class ImportResult:
+    added: list[str]
+    replaced: list[str]
+    kept: list[str]  # differ here and were left alone
 
-    statuses = json.loads(status_file.read_text(encoding="utf-8"))
+
+def import_confirmed_scenarios(
+    source_repo: Path, scenarios_dir: Path, *, replace: Iterable[str] = ()
+) -> ImportResult:
+    """Add the confirmed scenarios of an external harness repo that are missing here.
+
+    A scenario that exists here is changed only if `replace` names it. The import used to overwrite all
+    of them, and twice put old versions over 36 improved ones (H-510).
+    """
+    incoming = _confirmed_scenarios(source_repo)
+    wanted = set(replace)
+    unknown = sorted(wanted - incoming.keys())
+    if unknown:
+        raise ValueError(f"Not a confirmed scenario in {source_repo}: {', '.join(unknown)}")
+
+    index_path, scripts_dir = scenarios_dir / "index.json", scenarios_dir / "scripts"
+    index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.is_file() else {"scenarios": []}
+    rows = {str(row["name"]): n for n, row in enumerate(index["scenarios"])}
+    result = ImportResult([], [], [])
+    for name, (text, entry) in incoming.items():
+        script = scripts_dir / f"{name}.txt"
+        row = index["scenarios"][rows[name]] if name in rows else None
+        if row is None and not script.exists():
+            index["scenarios"].append(entry)
+            result.added.append(name)
+        elif row is not None and _same_scenario(script, text, row, entry):
+            continue
+        elif name not in wanted:
+            result.kept.append(name)
+            continue
+        else:
+            if row is None:
+                index["scenarios"].append(entry)
+            else:
+                index["scenarios"][rows[name]] = {**row, **entry}
+            result.replaced.append(name)
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        script.write_bytes(text.encode("utf-8"))
+    if result.added or result.replaced:
+        temp = index_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        temp.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        temp.replace(index_path)
+    return result
+
+
+def _same_scenario(script: Path, text: str, row: dict[str, Any], entry: dict[str, Any]) -> bool:
+    if not script.is_file() or script.read_bytes().replace(b"\r\n", b"\n") != text.encode("utf-8"):
+        return False
+    return all(row.get(key) == entry[key] for key in ("exit_frame", "shot_frames"))
+
+
+def _confirmed_scenarios(source_repo: Path) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Name -> (script, index entry) for the confirmed scenarios of an external harness repo."""
+    src_scripts_dir = source_repo / "data" / "scenarios"
+    shots_file = src_scripts_dir / "s_shots.json"
+    statuses = json.loads((source_repo / "data" / "scenarios_status.json").read_text(encoding="utf-8"))
     shots_map = json.loads(shots_file.read_text(encoding="utf-8")) if shots_file.is_file() else {}
 
-    dst_scripts_dir = scenarios_dir / "scripts"
-    dst_scripts_dir.mkdir(parents=True, exist_ok=True)
-
-    entries: list[dict[str, object]] = []
+    out: dict[str, tuple[str, dict[str, Any]]] = {}
     for name in sorted(statuses):
         meta = statuses[name]
         if not isinstance(meta, dict) or meta.get("status") != "confirmed":
@@ -140,57 +194,23 @@ def import_confirmed_scenarios(source_repo: Path, scenarios_dir: Path) -> list[d
         src_script = src_scripts_dir / f"{name}.txt"
         if not src_script.is_file():
             raise FileNotFoundError(f"Confirmed scenario script missing: {src_script}")
-
-        raw_text = src_script.read_bytes().decode("latin-1")
-        normalized_text = raw_text.replace("\r\n", "\n").rstrip("\n") + "\n"
-        dst_script = dst_scripts_dir / f"{name}.txt"
-        dst_script.write_bytes(normalized_text.encode("utf-8"))
-
-        sha256 = hashlib.sha256(normalized_text.encode("utf-8")).hexdigest()
-        intent = _parse_intent(normalized_text, name)
+        text = src_script.read_bytes().decode("latin-1").replace("\r\n", "\n").rstrip("\n") + "\n"
+        intent = _parse_intent(text, name)
         shots_entry = shots_map.get(name, {})
         exit_frame, shot_frames = _parse_shot_frames(shots_entry if isinstance(shots_entry, dict) else {})
-
-        # Standard weye.ess prologue enters gameplay around boot frame 750.
-        world_anchor_frame = 750 if "400 mouse_move -400 400" in normalized_text else 0
-
-        entries.append(
-            {
-                "name": name,
-                "subsystem": classify_subsystem(name, intent),
-                "intent": intent,
-                "status": "confirmed",
-                "exit_frame": exit_frame,
-                "shot_frames": shot_frames,
-                "world_anchor_frame": world_anchor_frame,
-                "owner_note": str(meta.get("note", "")),
-                "source_sha256": sha256,
-            }
-        )
-
-    index_path = scenarios_dir / "index.json"
-    imported_names = {str(e["name"]) for e in entries}
-    if index_path.is_file():
-        existing_data = json.loads(index_path.read_text(encoding="utf-8"))
-        for old_entry in existing_data.get("scenarios", []):
-            if not isinstance(old_entry, dict):
-                continue
-            if old_entry.get("source") != "viblivion-qa":
-                continue
-            old_name = str(old_entry.get("name", ""))
-            if not old_name or old_name in imported_names:
-                continue
-            old_script = dst_scripts_dir / f"{old_name}.txt"
-            if not old_script.is_file():
-                continue
-            preserved = dict(old_entry)
-            preserved["source_sha256"] = hashlib.sha256(old_script.read_bytes()).hexdigest()
-            entries.append(preserved)
-            imported_names.add(old_name)
-
-    entries.sort(key=lambda e: str(e["name"]))
-    index_path.write_text(json.dumps({"scenarios": entries}, indent=2) + "\n", encoding="utf-8")
-    return entries
+        out[name] = text, {
+            "name": name,
+            "subsystem": classify_subsystem(name, intent),
+            "intent": intent,
+            "status": "confirmed",
+            "exit_frame": exit_frame,
+            "shot_frames": shot_frames,
+            # Standard weye.ess prologue enters gameplay around boot frame 750.
+            "world_anchor_frame": 750 if "400 mouse_move -400 400" in text else 0,
+            "owner_note": str(meta.get("note", "")),
+            "source_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        }
+    return out
 
 
 def append_scenario(scenarios_dir: Path, entry: dict, *, original: bytes) -> None:

@@ -864,51 +864,6 @@ def test_shim_script_extraction_all_scenarios() -> None:
     assert any("text GetDisposition player" in ln for ln in tp_lines)
 
 
-def test_import_confirmed_scenarios_preserves_native_viblivion_qa(tmp_path) -> None:
-    import hashlib
-    import json
-
-    from vibqa.scenarios import import_confirmed_scenarios
-
-    host_repo = tmp_path / "host"
-    (host_repo / "data" / "scenarios").mkdir(parents=True)
-    (host_repo / "data" / "scenarios_status.json").write_text(
-        json.dumps({"s_host_one": {"status": "confirmed", "note": "from host"}}),
-        encoding="utf-8",
-    )
-    (host_repo / "data" / "scenarios" / "s_host_one.txt").write_bytes(
-        b"400 mouse_move -400 400\n800 key_down 0x11\n"
-    )
-
-    scenarios_dir = tmp_path / "scenarios"
-    (scenarios_dir / "scripts").mkdir(parents=True)
-    native_bytes = b"# native test\n800 key_down 0x11\n820 key_up 0x11\n"
-    (scenarios_dir / "scripts" / "s_broadphase_transition_crash.txt").write_bytes(native_bytes)
-    native_entry = {
-        "name": "s_broadphase_transition_crash",
-        "subsystem": "Physics & Traps",
-        "intent": "native test",
-        "status": "confirmed",
-        "exit_frame": 900,
-        "shot_frames": [800],
-        "world_anchor_frame": 750,
-        "owner_note": "native",
-        "source": "viblivion-qa",
-        "source_sha256": "stale_hash",
-    }
-    (scenarios_dir / "index.json").write_text(
-        json.dumps({"scenarios": [native_entry]}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    entries = import_confirmed_scenarios(host_repo, scenarios_dir)
-    by_name = {e["name"]: e for e in entries}
-    assert sorted(by_name) == ["s_broadphase_transition_crash", "s_host_one"]
-    assert by_name["s_broadphase_transition_crash"]["source"] == "viblivion-qa"
-    expected_sha = hashlib.sha256(native_bytes).hexdigest()
-    assert by_name["s_broadphase_transition_crash"]["source_sha256"] == expected_sha
-
-
 def test_resolve_retail_thread_mode(tmp_path: Path) -> None:
     cfg = AppConfig(
         repo_root=DEFAULT_REPO_ROOT,
