@@ -1,32 +1,23 @@
 /** Live video of one AI session: H.264 over a WebSocket into a <video> element (Media Source Extensions,
  * which also work on plain-http LAN addresses, unlike WebCodecs).
  *
- * The player stays close to the newest frame. What counts is the reserve: how much was left to play when the next
- * frame came, at the worst moment of the last seconds. The game stops now and then, and a phone gets its data in
- * bursts, so a full buffer right after a burst says nothing. Only a reserve that stayed too large is played off, a
- * little faster, or skipped in one jump. After a stall the player keeps more. Many phones' decoders also hold some
- * pictures back: what is still there when the video stalls is their share, and it cannot be played off. The player
- * keeps no connection while the tab is hidden, and the server stops encoding when nobody watches.
- *
- * Sound is optional and comes as plain samples, scheduled a moment ahead with Web Audio: decoding it inside the
- * <video> element would make the picture wait for it. */
+ * The player stays close to the newest frame: just far enough behind to play through the short stops of the game
+ * and an uneven connection. It plays a little faster or slower to stay there, and jumps when it is far behind. It keeps no connection while the tab is hidden, and the server stops encoding when nobody
+ * watches. Sound is optional and comes as plain samples, scheduled a moment ahead with Web Audio: decoding it
+ * inside the <video> element would make the picture wait for it. */
 
 import { showToast } from "../api.js";
 import { whenGone } from "./ai_shared.js";
 
-const RESERVE_S = 0.03; // wanted at the worst moment, on top of what the decoder holds
-const MOST_S = 0.6; // and at most, after stalls
-const STALL_S = 0.1; // more after a stall: as long as it was, up to this
-const SEEN_S = 0.1; // shorter ones hardly show: the game itself stops that long
-const LOOK_S = 8; // the worst moment of this long
-const JUMP_S = 0.5; // too much by this: jump, once, rather than run visibly fast
-const FAR_S = 1.5; // and by this: do not wait for LOOK_S
-const START_S = 2; // in the first moments a jump goes unnoticed
+const TARGET_S = 0.08; // wanted distance to the newest frame, at least
+const MARGIN_S = 0.02; // and this much more than the longest wait for a frame
+const MOST_S = 0.4;
+const JUMP_S = 0.25; // this much further behind: jump, once, rather than run visibly fast
+const START_JUMP_S = 0.06; // and in the first moments, when a jump goes unnoticed
+const START_MS = 2000;
 const RETRY_MS = 1000;
 const SOUND_RATE = 48000;
 const LEAD_S = 0.05; // how far ahead sound is scheduled, at least
-const MOST_LEAD_S = 1;
-const REPORT_MS = 10000;
 const SOUND_KEY = "vibqa.video.sound";
 const Source = window.MediaSource || window.ManagedMediaSource;
 
@@ -37,18 +28,16 @@ class Speaker {
     this.goal = LEAD_S;
   }
 
-  /** Interleaved stereo that came `late` seconds later than the fastest did. Returns how far ahead it was
-   * scheduled, in seconds. */
-  play(samples, late) {
+  /** Interleaved stereo. Returns how far ahead it was scheduled, in seconds. */
+  play(samples) {
     const { context } = this;
     if (context.state !== "running") return 0; // the browser waits for a click: do not pile up old sound
     const count = samples.length / 2;
     const buffer = context.createBuffer(2, count, SOUND_RATE);
     let lead = this.next - context.currentTime;
-    const wanted = Math.max(0.01, this.goal - late); // in a burst the oldest sound is due first
-    if (lead > wanted + 0.3) return lead; // far behind the picture: skip
+    if (lead > this.goal + 0.3) return lead; // far behind the picture: skip
     const restart = lead < 0.003; // the game was held, or the network was late
-    if (restart) { lead = wanted; this.next = context.currentTime + lead; }
+    if (restart) { lead = this.goal; this.next = context.currentTime + lead; }
     for (let c = 0; c < 2; c++) {
       const out = buffer.getChannelData(c);
       for (let i = 0; i < count; i++) out[i] = samples[i * 2 + c] / 32768;
@@ -56,7 +45,7 @@ class Speaker {
     }
     const node = context.createBufferSource();
     node.buffer = buffer;
-    node.playbackRate.value = lead > wanted + 0.15 ? 1.03 : lead > wanted + 0.04 ? 1.01 : 1;
+    node.playbackRate.value = lead > this.goal + 0.15 ? 1.03 : lead > this.goal + 0.04 ? 1.01 : 1;
     node.connect(context.destination);
     node.start(this.next);
     this.next += buffer.duration / node.playbackRate.value;
@@ -75,8 +64,6 @@ export class LivePlayer {
     this.captured = new Map(); // media time -> capture time, for the latency readout
     video.muted = true;
     video.disableRemotePlayback = true;
-    this.onStall = ({ type }) => this.stalled(type === "waiting");
-    for (const type of ["waiting", "playing"]) video.addEventListener(type, this.onStall);
     this.onVisibility = () => {
       if (!this.wanted) return;
       if (!document.hidden) this.connect();
@@ -123,7 +110,6 @@ export class LivePlayer {
   destroy() {
     this.stop();
     document.removeEventListener("visibilitychange", this.onVisibility);
-    for (const type of ["waiting", "playing"]) this.video.removeEventListener(type, this.onStall);
   }
 
   connect() {
@@ -158,13 +144,9 @@ export class LivePlayer {
     socket?.close();
     this.buffer = null;
     this.queue = [];
-    this.soonest = { F: Infinity, S: Infinity };
-    this.late = 0;
-    this.lows = [];
-    this.held ??= Infinity; // seconds the decoder holds, once known: not learned anew after each connection
-    this.reserve ||= RESERVE_S;
-    this.settled = this.waits = 0;
-    this.count = { stalls: 0, jumps: 0, since: performance.now() };
+    this.soonest = Infinity;
+    this.late = this.wait = 0;
+    this.arrived = null;
     this.captured.clear();
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
   }
@@ -193,15 +175,12 @@ export class LivePlayer {
     }
     if (kind === "S") {
       if (this.sound && this.speaker) {
-        const late = this.lateness("S", new DataView(data).getFloat64(1, true));
-        this.late = Math.max(late, this.late * 0.9995); // forgets half of it in 25 s
-        this.speaker.goal = Math.min(MOST_LEAD_S, Math.max(LEAD_S, this.late + 0.02 + this.holds));
-        const lead = this.speaker.play(new Int16Array(data.slice(9)), late);
+        const lead = this.speaker.play(new Int16Array(data.slice(9)));
         this.video.dataset.soundLeadMs = Math.round(lead * 1000);
       }
       return;
     }
-    this.measure();
+    this.measure(new DataView(data).getFloat64(2, true));
     if (document.hidden) return; // only listening; the picture starts afresh when the page is shown
     if (this.queue.length > 90) { this.socket?.close(); return; } // the tab cannot keep up: start afresh
     this.newest = { captured: new DataView(data).getFloat64(2, true) };
@@ -209,71 +188,27 @@ export class LivePlayer {
     this.pump();
   }
 
-  /** Seconds this came later than the fastest did. The clocks of both machines may differ: only the change counts. */
-  lateness(kind, made) {
-    const age = Date.now() - made;
-    this.soonest[kind] = Math.min(this.soonest[kind] + 0.05, age);
-    return (age - this.soonest[kind]) / 1000;
-  }
-
-  /** Seconds the decoder keeps for itself, as far as known. */
-  get holds() { return this.held < MOST_S ? this.held : 0; }
-
-  left() {
-    const { buffered } = this.buffer;
-    return buffered.length ? Math.max(0, buffered.end(buffered.length - 1) - this.video.currentTime) : 0;
-  }
-
-  /** A frame has come: how much was left to play? */
-  measure() {
-    const { buffer, queue } = this;
-    if (!this.shown || !buffer || buffer.updating || queue.length || !buffer.buffered.length) return;
-    const left = this.left();
-    const second = Math.floor(performance.now() / 1000);
-    const { lows } = this;
-    if (lows.at(-1)?.second === second) lows.at(-1).left = Math.min(lows.at(-1).left, left);
-    else lows.push({ second, left });
-    while (lows[0].second < second - LOOK_S) lows.shift();
-    const least = RESERVE_S + this.holds;
-    this.reserve = least + Math.max(0, this.reserve - least) * 0.9992; // forgets half of a stall in 30 s
-  }
-
-  /** The least that was left in the last `seconds`, once there are that many. */
-  low(seconds) {
-    const { lows } = this;
-    return lows.length <= seconds ? 0 : Math.min(...lows.slice(-seconds - 1).map((l) => l.left));
-  }
-
-  /** Nothing left to play, or going on after that. */
-  stalled(waits) {
+  /** The longest wait for a frame lately decides how far behind the newest one to stay. */
+  measure(captured) {
+    const age = Date.now() - captured; // the clocks of both machines may differ: only the change counts
+    this.soonest = Math.min(this.soonest + 0.05, age);
+    this.late = Math.max(age - this.soonest, this.late * 0.997); // forgets half of it in 8 s
     const now = performance.now();
-    if (waits) {
-      // Right after the start or a jump it waits for itself.
-      this.waits = this.shown && this.buffer && !document.hidden && now > this.settled ? now : 0;
-      if (this.waits) this.held = Math.min(this.held, this.left());
-      return;
-    }
-    if (!this.waits) return;
-    const seconds = (now - this.waits) / 1000;
-    this.waits = 0;
-    if (seconds < SEEN_S) return;
-    this.count.stalls += 1;
-    this.reserve = Math.min(MOST_S, this.reserve + Math.min(STALL_S, seconds));
+    const wait = now - (this.arrived ?? now);
+    this.arrived = now;
+    this.wait = Math.max(wait < MOST_S * 1000 ? wait : 0, this.wait * 0.997);
+    if (this.speaker) this.speaker.goal = Math.min(MOST_S, Math.max(LEAD_S, this.late / 1000 + 0.02));
   }
 
-  jump(to) {
-    this.video.currentTime = to;
-    this.lows = [];
-    this.count.jumps += 1;
-    this.settled = performance.now() + 250;
-  }
+  get target() { return Math.min(MOST_S, Math.max(TARGET_S, this.wait / 1000 + MARGIN_S)); }
 
   open() {
     const source = new Source();
     this.captured.clear();
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = URL.createObjectURL(source);
-    this.shown = 0;
+    this.shown = false;
+    this.opened = performance.now();
     source.addEventListener("sourceopen", () => {
       if (!this.socket || source.readyState !== "open") return;
       this.buffer = source.addSourceBuffer(this.mime);
@@ -303,58 +238,31 @@ export class LivePlayer {
   follow() {
     const { video, buffer } = this;
     if (!buffer || !buffer.buffered.length) return;
-    // Frames the server had to leave out for this viewer make a hole: go on behind it.
-    const start = buffer.buffered.start(buffer.buffered.length - 1);
+    const start = buffer.buffered.start(0);
     const end = buffer.buffered.end(buffer.buffered.length - 1);
     if (this.newest) {
       this.captured.set(Math.round(end * 1000), this.newest.captured);
       if (this.captured.size > 240) this.captured.delete(this.captured.keys().next().value);
     }
-    const { reserve } = this;
-    const starting = this.shown && performance.now() - this.shown < START_S * 1000;
-    const spare = this.low(LOOK_S) - reserve;
-    const soon = this.low(1) - reserve;
-    if (video.currentTime < start) this.jump(start);
-    else if (soon > (starting ? 0.05 : FAR_S)) this.jump(video.currentTime + soon);
-    else if (spare > JUMP_S) this.jump(video.currentTime + spare);
-    else {
-      const fast = spare > (video.playbackRate > 1 ? 0.01 : 0.05);
-      const rate = fast ? 1.03 : 1;
-      if (video.playbackRate !== rate) video.playbackRate = rate;
-    }
-    video.dataset.reserveMs = Math.round(reserve * 1000);
-    video.dataset.heldMs = Math.round(this.holds * 1000);
-    this.report();
+    const { target } = this;
+    const behind = end - video.currentTime;
+    const jump = performance.now() - this.opened < START_MS ? START_JUMP_S : JUMP_S;
+    if (video.currentTime < start || behind > target + jump) video.currentTime = Math.max(start, end - target + TARGET_S / 2);
+    else video.playbackRate = behind > target + 0.05 ? 1.03 : behind < target - 0.03 ? 0.97 : 1;
+    video.dataset.targetMs = Math.round(target * 1000);
     if (video.paused) video.play().catch(() => {});
     if (!buffer.updating && end - start > 20) buffer.remove(start, end - 8);
-  }
-
-  /** An uneven stream is written to the server's log: phones cannot be looked into. */
-  report() {
-    const { count, video, socket } = this;
-    const now = performance.now();
-    if (now - count.since < REPORT_MS) return;
-    if ((count.stalls || count.jumps) && socket?.readyState === WebSocket.OPEN) {
-      const { totalVideoFrames: shown, droppedVideoFrames: dropped } = video.getVideoPlaybackQuality();
-      socket.send(JSON.stringify({ report: {
-        seconds: Math.round((now - count.since) / 1000), stalls: count.stalls, jumps: count.jumps, shown, dropped,
-        held_ms: Math.round(this.holds * 1000),
-        reserve_ms: Math.round(this.reserve * 1000), latency_ms: +video.dataset.latencyMs || 0,
-        phone: +matchMedia("(pointer: coarse)").matches,
-      } }));
-    }
-    this.count = { stalls: 0, jumps: 0, since: now };
   }
 
   watchFrames() {
     const { video, url } = { video: this.video, url: this.url };
     if (!video.requestVideoFrameCallback) {
-      video.addEventListener("playing", () => { this.shown = performance.now(); if (this.wanted) this.onState("live"); }, { once: true });
+      video.addEventListener("playing", () => { if (this.wanted) this.onState("live"); }, { once: true });
       return;
     }
     const seen = (now, frame) => {
       if (this.url !== url) return;
-      if (!this.shown) { this.shown = performance.now(); this.onState("live"); }
+      if (!this.shown) { this.shown = true; this.onState("live"); }
       // The frame shown at media time t was captured when the stream reached its end, one duration later.
       for (const [end, captured] of this.captured) {
         if (end > frame.mediaTime * 1000 + 1) { video.dataset.latencyMs = Math.round(Date.now() - captured); break; }
