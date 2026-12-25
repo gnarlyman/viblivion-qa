@@ -277,6 +277,7 @@ LURE_FRAMES = 30 * P.SHIM_FPS
 RETREAT_FIRST = os.environ.get("VIBQA_DUEL_RETREAT_FIRST") == "1"
 KITE = RETREAT_FIRST and os.environ.get("VIBQA_DUEL_KITE", "1") != "0"
 KITE_OTHERS_R = 2500.0
+BESIDE_US = 300.0  # and this near it cannot be left for a decision
 ON_US_D = 600.0  # a foe this near counts among those of the fight
 KITE_CLEAR = 1500.0
 KITE_WALK = 5000.0  # trail walked back at most (c29: the door was 2800 back, up two ramps)
@@ -1737,8 +1738,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
-        gone = e.get("away")  # it lost its way to us, or turned on someone else (reach.py)
-        if gone and gone != out_of_play.FRIEND:
+        # It lost its way to us, or turned on someone else (reach.py). With another one on her she fights on:
+        # in 7 of 27 such ends she was asked what to do with a foe at her throat.
+        gone = e.get("away")
+        if gone and gone != out_of_play.FRIEND and not hostiles(obs, BESIDE_US):
+            for r in (prev or {}).get("alive", ()):
+                if (body := _raw(obs, r)) is not None and body.get("dead") == 1:
+                    note_death(r, body)
+                    kills.append(r)
             return done("unreachable", hint=out_of_play.HINTS[gone])
         # Behind a shut door no blow lands either way (shara_kv_set2 t2345: 24 s of swinging at one).
         shut = _shut_door(session, obs, e)

@@ -1,6 +1,6 @@
 # AI-472: Poisons are never used
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -20,8 +20,12 @@ The harness knew potions to drink and nothing about poisons. They were left on b
 - A bottle has to cost the enemy at least 10 health, and the enemy must have at least half of what it costs left.
 - Such poisons are picked up and not sold. The others are goods as before.
 - Practice fights use none.
+- Such an enemy is shown with the bottles she has for it, what they cost it, and that they go on the weapon by themselves.
 
 From the game data: Turpentine costs a Painted Troll 20 to 250 health by the level at which one gets it, and nobody else anything. Hers
 costs 50 a bottle, 300 together. When she died the two trolls had 69 and 161 left.
+
+Live: `onward_try_043`, decision 23. The same two trolls together. All six bottles went on the katana, each hit took 50 health on top of the
+blow, and both trolls died. She had 88 of 236 health left.
 
 `poisons.py`, `duel.py`, `combat_magic.py`, `loot.py`, `market.py`. Tests: `tests/test_play_poisons.py`.

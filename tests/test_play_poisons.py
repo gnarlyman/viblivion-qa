@@ -88,6 +88,17 @@ def test_the_best_bottle_for_this_enemy_and_none_wasted():
     assert poisons.ready(fists, fists.cur, TROLL, 235.0) is None
 
 
+def test_the_enemy_is_shown_with_what_the_bottles_do_to_it():
+    s = game(TURPENTINE)
+    s.cur["pos"] = [0.0, 0.0, 0.0]
+    s.cur["nearby"] = [dict(ref="0x0001D21B", base="0x0001C5A0", ft=36, hp=235.0, hostile=1, pos=[0, 0, 0]),
+                       dict(ref="0x0001D21C", base="0x00000A01", ft=36, hp=60.0, hostile=1, pos=[0, 0, 0])]
+    rows = [dict(ref="0001D21B", hostile=True), dict(ref="0001D21C", hostile=True), dict(ref="00000009")]
+    poisons.annotate(s, {"nearby": rows})
+    assert rows[0]["poison"].startswith("You carry 2 Turpentine. Each costs it 150 health.")
+    assert not any("poison" in r for r in rows[1:])
+
+
 @pytest.mark.parametrize("asks, said", [(["Yes", "No"], "Yes"), (["Ok"], "Ok")])
 def test_the_question_is_answered_and_one_is_enough_until_the_next_hit(monkeypatch, asks, said):
     s, clicked = game(TURPENTINE), []

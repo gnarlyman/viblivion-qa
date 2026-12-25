@@ -1,6 +1,6 @@
 # AI-470: She does not find the body that has the thing on it
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -25,5 +25,8 @@ It is called Bosmer Thief.
 
 Asked again at the recorded moment, "Painted Thief", "thief's body", "Dead Thief", "Thief's corpse" and "Brush of Truepaint" all put the
 Bosmer Thief first.
+
+Live: `onward_try_043`, decisions 3 and 4. A survey for the brush answered "Has it on them, by the game data: Bosmer Thief", and she went to
+the body at once. It lay where the data said.
 
 `vision.py`, `shelves.py`. Tests: `tests/test_play_shelves.py`.

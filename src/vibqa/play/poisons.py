@@ -122,8 +122,14 @@ def _in_hand(session: Any, obs: dict[str, Any]) -> str | None:
 
 def ready(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tuple[str, str, float] | None:
     """(ID, name, harm) of the best bottle for this enemy, while the weapon has none on it."""
-    if hp is None or not (weapon := _in_hand(session, obs)) or (
+    if not (weapon := _in_hand(session, obs)) or (
             session.__dict__.get("_poison_on") or {}).get("weapon") == weapon:
+        return None
+    return _best(session, obs, base, hp)
+
+
+def _best(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tuple[str, str, float] | None:
+    if hp is None:
         return None
     rows = []
     for item in (obs.get("possessions") or {}).get("items") or ():
@@ -136,6 +142,22 @@ def ready(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tup
         return None
     points, fid, name = max(rows)
     return fid, name, points
+
+
+def annotate(session: Any, visible: dict[str, Any]) -> None:
+    """Say with the enemy what the bottles do to it. onward_try_043 looked three times for the Turpentine in
+    its pack, and closed it again, before the fight that used all six."""
+    obs = getattr(session, "cur", None) or {}
+    raw = {r["ref"]: r for r in P.nearby_raw(obs)}
+    for row in visible.get("nearby") or ():
+        live = raw.get(row.get("ref")) or {}
+        if row.get("dead") or not live or not (row.get("hostile") or live.get("hostile") == 1):
+            continue
+        if best := _best(session, obs, live.get("base"), live.get("hp")):
+            fid, name, points = best
+            n = sum(i.get("count") or 0 for i in obs["possessions"]["items"] if _id(i.get("id")) == fid)
+            row["poison"] = (f"You carry {n} {name}. Each costs it {points:.0f} health. In a fight they go "
+                             "on your weapon by themselves, a new one after every hit.")
 
 
 def smear(session: Any, vial: tuple[str, str, float]) -> tuple[str | None, int, int]:

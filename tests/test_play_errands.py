@@ -28,6 +28,19 @@ def test_it_is_kept_until_it_is_done():
     assert errands.take(s, "done") is None
 
 
+def test_the_journal_tells_which_of_the_things_it_names_she_carries():
+    names = {"01": "Lesser Soul Gem", "02": "Lettuce", "03": "Yarn", "04": "Letter"}
+    items = [dict(id="00000001", count=1), dict(id="00000002", count=2)]
+    s = SimpleNamespace(goods_names=set(names.values()), name_of=lambda ref, base: names[base[-2:]],
+                        cur={"possessions": dict(items=items, items_complete=True)})
+    text = "Ferul has told me I'll need a lesser soul gem, a head of lettuce, and some yarn as an offering."
+    assert errands.in_the_pack(s, text) == {
+        "you_carry": {"Lesser Soul Gem": 1, "Lettuce": 2}, "not_in_your_pack": ["Yarn"]}
+    assert errands.in_the_pack(s, "I should speak to Ferul.") is None
+    s.cur["possessions"]["items_complete"] = False
+    assert errands.in_the_pack(s, text) is None
+
+
 def test_an_old_one_is_questioned_and_a_long_one_is_cut():
     s = SimpleNamespace(_stash={})
     errands.take(s, "word " * 200)

@@ -79,25 +79,30 @@ def things(session: Any) -> dict[str, int]:
 
     One word counts only with a capital, as the game writes it: "a letter" is no Letter."""
     text = (_state(session).get("errand") or {}).get("text") or ""
-    index = _index(session) if text else {}
     out = {seek["name"]: 1} if (seek := _state(session).get("seek")) else {}
-    if not index:
-        return out
+    for name, number, start, end in _named(session, text):
+        before = [m.end() for m in _CLAUSE.finditer(text, 0, start)]
+        after = _CLAUSE.search(text, end)
+        if not _SELL.search(text[before[-1] if before else 0:after.start() if after else len(text)]):
+            out[name] = min(MOST_OF_IT, int(number) if number.isdecimal() and int(number)
+                            else _COUNTS.get(number, 1))
+    return out
+
+
+def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, str, int, int]]:
+    """Each thing the text names: its name, the word before it, and where. `small`: one word counts without a
+    capital too."""
+    index, out = _index(session) if text else {}, []
     words, at = list(_WORD.finditer(text)), 0
-    most = max(len(k.split()) for k in index)
+    most = max((len(k.split()) for k in index), default=0)
     while at < len(words):
         for size in range(min(most, len(words) - at), 0, -1):
             start, end = words[at].start(), words[at + size - 1].end()
             said = _plain(text[start:end])
             name = index.get(said) or (index.get(said[:-1]) if said.endswith("s") else None)
-            if name is None or size == 1 and not text[start].isupper():
+            if name is None or size == 1 and not (small or text[start].isupper()):
                 continue
-            before = [m.end() for m in _CLAUSE.finditer(text, 0, start)]
-            after = _CLAUSE.search(text, end)
-            if not _SELL.search(text[before[-1] if before else 0:after.start() if after else len(text)]):
-                number = words[at - 1].group().casefold() if at else ""
-                out[name] = min(MOST_OF_IT, int(number) if number.isdecimal() and int(number)
-                                else _COUNTS.get(number, 1))
+            out.append((name, words[at - 1].group().casefold() if at else "", start, end))
             at += size - 1
             break
         at += 1
@@ -117,6 +122,19 @@ def _held(session: Any) -> dict[str, int]:
         if name and type(count) is int:
             out[name] = out.get(name, 0) + count
     return out
+
+
+def in_the_pack(session: Any, text: str) -> dict[str, Any] | None:
+    """Which of the things a journal entry names she carries. shara_after_059 read that Sheogorath wants a
+    lesser soul gem, a head of lettuce and some yarn, and asked for her pack three times (AI-474). In all
+    2,338 texts of the journal the words without a capital that count here are 23, and they are things."""
+    names = list(dict.fromkeys(name for name, *_ in _named(session, text, small=True)))
+    pack = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    if not names or not pack.get("items_complete"):
+        return None
+    held = _held(session)
+    return {"you_carry": {n: held[n] for n in names if held.get(n)},
+            "not_in_your_pack": [n for n in names if not held.get(n)]}
 
 
 def short(session: Any) -> dict[str, int]:

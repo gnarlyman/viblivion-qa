@@ -1038,6 +1038,7 @@ class PlaySession:
             sought.note(self, visible.get("menu"))
             sought.annotate(self, visible)
             immunity.annotate(self, visible)
+            poisons.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
@@ -4867,6 +4868,9 @@ class PlaySession:
                             f"{checkpoints.DIALOGUE_CLEARANCE} units from where dialogue ended and it is "
                             "safe to save. Waiting here cannot refresh it."
                         )
+                    if len(result.get("quests") or ()) <= 3:
+                        for row in result.get("quests") or ():
+                            row.update(errands.in_the_pack(self, str(row.get("entry") or "")) or {})
                     if result.get("outcome") == "read" and any(
                         row.get("title") == "Tutorial" for row in result.get("quests") or []
                     ):
