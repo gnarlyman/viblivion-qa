@@ -1,8 +1,8 @@
 # Native OBSE Extensions & Clean-Room Mod Compatibility Plan
 
-> **Companion Audit & Core Fix Tracker:** [`docs/reports/obse_audit_and_fixes_2026-12-24.md`](reports/obse_audit_and_fixes_2026-12-24.md) (covering core xOBSE v22.15 fixes in `gnarlyman/viblivion` PRs `#46`, `#48`, `#49`, `#65`, `#66`, and `#68`–`#71`, plus clean-room Native Extensions Waves 1–3 in `#72`, `#73`, and `#74`).
-> **Integration Merge Conflicts & Upstream Sequence:** [`docs/reports/integration_merge_conflicts_and_upstream_plan.md`](reports/integration_merge_conflicts_and_upstream_plan.md) (`gnarlyman/viblivion:integration/obse-native-mods` at `83c5166c`, Build `#366`).
-> **Clean-Room Factual Specifications:** [`docs/specs/obse_blockhead_spec.md`](specs/obse_blockhead_spec.md) (Wave 2 Blockhead v11.1) and [`docs/specs/obse_menuque_spec.md`](specs/obse_menuque_spec.md) (Wave 3 MenuQue v16b).
+> **Companion Audit & Core Fix Tracker:** [`docs/reports/obse_audit_and_fixes_2026-12-24.md`](reports/obse_audit_and_fixes_2026-12-24.md) (covering core xOBSE v22.15 fixes in `gnarlyman/viblivion` PRs `#46`, `#48`, `#49`, `#65`, `#66`, and `#68`–`#71`, plus clean-room Native Extensions Waves 1–4 in `#72`, `#73`, `#74`, `#76`, and `#77`).
+> **Integration Merge Conflicts & Upstream Sequence:** [`docs/reports/integration_merge_conflicts_and_upstream_plan.md`](reports/integration_merge_conflicts_and_upstream_plan.md) (`gnarlyman/viblivion:integration/obse-native-mods` at `e84740fb`, Build `#368`).
+> **Clean-Room Factual Specifications:** [`docs/specs/obse_blockhead_spec.md`](specs/obse_blockhead_spec.md) (Wave 2 Blockhead v11.1), [`docs/specs/obse_menuque_spec.md`](specs/obse_menuque_spec.md) (Wave 3 MenuQue v16b), [`docs/specs/obse_conscribe_spec.md`](specs/obse_conscribe_spec.md) (Wave 4A ConScribe v10.0), and [`docs/specs/obse_elys_uncapper_spec.md`](specs/obse_elys_uncapper_spec.md) (Wave 4B Elys Uncapper v0.96).
 
 ---
 
@@ -42,7 +42,7 @@ Even though extensions are compiled into `Oblivion64.exe`, `PluginManager` (`src
    Compiled `.esp` startup scripts check `GetPluginVersion "Blockhead" >= 11` (OCOv2) or `IsPluginInstalled "MenuQue"` (HUD Status Bars, Dynamic Map, Link, MOO). Registering each built-in `OBSEExtension` in `g_pluginManager` makes those checks succeed out of the box.
    - *Legacy `FileExists` Note:* A small number of older mods check `FileExists "Data\OBSE\Plugins\<PluginName>.dll"` (`Cmd_FileExists_Execute` in `src/OBSE/Commands_Inventory.cpp`). Having `Cmd_FileExists_Execute` also return `1` when `<PluginName>` matches an active built-in extension in `g_pluginManager` guarantees compatibility even when no dummy `.dll` file sits on disk.
 2. **Sparse Hex Opcode Routing (`SetOpcodeBase`):**
-   Core xOBSE opcodes start at `0x1400`. Classic OBSE plugins were assigned non-contiguous hex ranges (`0x2000` Pluggy, `0x2560` ConScribe, `0x25D0` MenuQue, `0x27F0` Blockhead) baked directly into compiled `.esp` `SCDA` bytecode. `PluginManager::SetOpcodeBase` maps each built-in extension's commands to its exact historical opcode numbers.
+   Core xOBSE opcodes start at `0x1400`. Classic OBSE plugins were assigned non-contiguous hex ranges (`0x2000` Pluggy, `0x25A0` ConScribe v10.0, `0x25D0` MenuQue, `0x27F0` Blockhead) baked directly into compiled `.esp` `SCDA` bytecode. `PluginManager::SetOpcodeBase` maps each built-in extension's commands to its exact historical opcode numbers.
 3. **`.obse` Co-Save Chunk Isolation (`LookupHandleFromBaseOpcode`):**
    `.obse` co-save files store per-plugin data in chunks keyed by `opcodeBase` (`0x27F0`, `0x25D0`, etc.). Routing through `OBSESerializationInterface` isolates each extension's persisted data from core `STVS`/`ARVS` records and preserves save compatibility.
 4. **Codebase Modularity & INI Kill-Switches:**
@@ -87,7 +87,9 @@ Whenever an original OBSE plugin has an incompatible open-source license (e.g., 
 | **Enhanced Camera / WalkBlessed** | None (INI only) | First-person visible body; diagonal movement animation smoothing. | Pure native `[Camera]` / `[Controls]` engine features in `viblivion` (no OBSE script layer required). | First-person immersion & third-person movement feel. |
 | **EngineBugFixes / CobbFixes / OSR / FastExit** | None (Patches) | Crash fixes, high-FPS physics/timers, borderless window, clean exit. | Already native in `viblivion` (`FpsUnlock`, 64-bit heap, Vulkan RHI, engine bugfix PRs). | Core stability at >60 FPS and heavy load orders. |
 | **NorthernUI** | Custom UI / XInput | Gamepad support + optional Skyrim-style XML skin (`xxn*` traits). | Controller UI is already native (`GamepadUI`); evaluate `xxn*` XML traits only if skin support is desired later. | Full controller/Steam Deck/Switch play. |
-| **ConScribe / Pluggy** | `0x2560` / `0x2000` (GPL-3.0 / Closed) | Scripted text/INI/string/array external file opcodes. | Low-priority shim implementing only opcodes used by active mods, sandboxed strictly inside `Saves/` or `Data/Pluggy/`. | Legacy 2008–2011 scripted mods. |
+| **ConScribe** | `0x25A0` (GPL-3.0, v10.0) | `"ConScribe"` (`0x0A0181FD` / `167870973`), 7 opcodes (`0x25A0`–`0x25A6`: `Scribe`, `RegisterLog`, `UnregisterLog`, `GetRegisteredLogNames`, `ReadFromLog`, `GetLogLineCount`, `DeleteLinesFromLog`), `ConScribe.ini`, `Data\ConScribe Logs\*`, v3 `CSMN`/`CSRL`/`CSDI`/`CSEC` co-save. | **Implemented (Wave 4A, `#76`):** Two-room clean-room spec (`docs/specs/obse_conscribe_spec.md`) -> native `src/OBSE/Ext_ConScribe.{h,cpp}` + console capture & live-disk `FileExists`. | **LINK** in-game settings persistence & Export/Import backup (`LINK.log`), **MOO**, scripted config/diagnostic mods. |
+| **Oblivion -Elys- Uncapper** | None (Closed freeware, v0.96) | `"OBSE_Elys_Uncapper"` (`version = 94` / `0x5E`), 200 ceiling for player skill use & `LevelUpMenu` attribute gains, plus `100..200` weapon/unarmed damage (`D`) and spell magicka cost (`M`) scaling. | **Implemented (Wave 4B, `#77`):** Two-room clean-room spec (`docs/specs/obse_elys_uncapper_spec.md`) -> native `src/OBSE/Ext_Uncapper.{h,cpp}` + 5 narrow `#ifdef VIBLIVION_OBSE` gameplay formula hooks. | High-level progression, **OOO / MOO / Maskar / Francesco's**, leveling & combat overhauls. |
+| **Pluggy** | `0x2000` (Closed) | Scripted string/array/INI/HUD external opcodes. | Optional future shim implementing only safe sandboxed opcodes used by remaining legacy mods. | Legacy 2008–2010 pre-OBSE-v17 scripted mods. |
 
 ---
 
@@ -143,3 +145,15 @@ Split into two focused PRs so **OCOv2** lands fast and cleanly:
 4. **Verification:**
    - Standalone `@repro` script tests for `0x25D0`+ commands and dynamic `InsertXML` widget creation.
    - Visual `@screenshot` inspection with **HUD Status Bars**, **Dynamic Map**, and **Link** loaded, plus a full headless `vibqa sweep --shim --weather-sync` pass verifying zero vanilla UI regressions.
+
+---
+
+### Wave 4 — Clean-Room Native ConScribe v10.0 (`0x25A0`) & Oblivion -Elys- Uncapper v0.96
+1. **Wave 4A — Native ConScribe v10.0 (`gnarlyman/viblivion#76`):**
+   - **Room 1 Spec (`docs/specs/obse_conscribe_spec.md`):** Extracted full v10.0 public contract (`PluginInfo` `infoVersion = 2`, `"ConScribe"`, `version = 0x0A0181FD` / `167870973`, `SetOpcodeBase(0x25A0)` opcodes `0x25A0`–`0x25A6`, all 7 `ConScribe.ini` keys & first-run auto-creation, `Per-Mod\` / `Per-Script\` / `Static Log.log` / `Log of <time>.log` routing & backup rotation, v3 `CSMN`/`CSRL`/`CSDI`/`CSEC` co-save schema, and `LINK.esp` consumer contract).
+   - **Room 2 Implementation (`src/OBSE/Ext_ConScribe.{h,cpp}`):** Clean-room 64-bit extension (`[Extensions] bBuiltinConScribe=1` default) + console output capture hooks in `Interface.cpp` / `MenuConsole.cpp` + live-disk `Cmd_FileExists_Execute` probing for runtime-created/deleted files.
+   - **Verification:** Differential parity against Retail + 32-bit `ConScribe.dll` v10.0 (`s_conscribe_link_persistence`, `V#14082` vs `R#14078`: `visual_pct = 98.08%`, `worst_pct = 97.93%`) and standalone `@repro` (`V#14086`: `15/15 PASS`).
+2. **Wave 4B — Native Oblivion -Elys- Uncapper v0.96 (`gnarlyman/viblivion#77`):**
+   - **Room 1 Spec (`docs/specs/obse_elys_uncapper_spec.md`):** Extracted complete v0.96 contract (`PluginInfo` `infoVersion = 1`, `"OBSE_Elys_Uncapper"`, `version = 94` / `0x5E`, zero plugin INI reads, and all 28 runtime cap/formula adjustments across `LevelUpMenu`, `PlayerCharacter::LevelUpAttribute`, `PlayerCharacter::UseSkill`, `CombatFormulas::CalcWeaponDamage`, `CombatFormulas::CalcHandToHandDamage`, and `MagicFormulas::AdjustMagicSpellCost`).
+   - **Room 2 Implementation (`src/OBSE/Ext_Uncapper.{h,cpp}`):** Clean-room 64-bit extension (`[Extensions] bBuiltinUncapper=1` default) + narrow `#ifdef VIBLIVION_OBSE` hooks at all 5 gameplay sites.
+   - **Verification:** Differential parity against Retail + 32-bit `OBSE_Elys_Uncapper.dll` v0.96 (`s_uncapper_attributes_and_skills`, `V#14083` vs `R#14075`: `visual_pct = 99.36%`, `hud_pct = 99.99%`), standalone `@repro` (`V#14095`: `13/13 PASS`), and unlocked Tier-0 FPS check (`V#14092`: `1,601.4` avg FPS, `2,499.4` median FPS, `p99 = 1.36 ms`).

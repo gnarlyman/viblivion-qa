@@ -1,0 +1,131 @@
+# s_conscribe_link_persistence: ConScribe v10.0 + MenuQue v16b + LINK 2.0.2 differential parity; verifies zero missing-ConScribe fatal popup on load (IsPluginInstalled Conscribe == 1 & ReadFromLog LINKmods), opens Pause -> Options -> Mods -> LINK (pre-expanded), toggles LINK Mods menu style (Standard -> Technical) and Backup buttons (Disabled -> Enabled), saves per-mod Data\ConScribe Logs\Per-Mod\LINK - LINK.log on Return (UnregisterLog/RegisterLog/Scribe), opens Technical Mods menu with Export button, clicks Export to write Data\ConScribe Logs\Per-Mod\LINK.log and reveal Import, clicks Import to re-apply LINK.log via RunBatchScript, and returns cleanly to mode=1.
+# shot: weye_loaded_no_conscribe_error_popup @860
+# shot: link_config_technical_and_backup_enabled @2110
+# shot: link_technical_mods_menu_export_only @2310
+# shot: link_export_messagebox_and_import_revealed @2430
+# shot: link_import_messagebox_and_buttons_ready @2610
+# shot: conscribe_link_clean_end_mode1 @2930
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+900 key_down 0x29
+904 key_up 0x29
+928 text tgm
+949 key_down 0x1C
+953 key_up 0x1C
+965 text tai
+986 key_down 0x1C
+990 key_up 0x1C
+1002 text fw 00038EEE 1
+1053 key_down 0x1C
+1057 key_up 0x1C
+1069 text set gamehour to 12
+1135 key_down 0x1C
+1139 key_up 0x1C
+1151 text prid 00185FE1
+1202 key_down 0x1C
+1206 key_up 0x1C
+1218 text disable
+1251 key_down 0x1C
+1255 key_up 0x1C
+1267 text player.SetAngle X 0
+1336 key_down 0x1C
+1340 key_up 0x1C
+1352 text player.SetAngle Z 0
+1421 key_down 0x1C
+1425 key_up 0x1C
+1437 key_down 0x29
+1441 key_up 0x29
+1620 key_down 0x01
+1624 key_up 0x01
+1685 mouse_move -400 400
+1688 mouse_move -400 400
+1691 mouse_move -400 400
+1697 mouse_move 320 -196
+1707 mouse_button 0 down
+1711 mouse_button 0 up
+1805 mouse_move -400 400
+1808 mouse_move -400 400
+1811 mouse_move -400 400
+1817 mouse_move 320 -163
+1827 mouse_button 0 down
+1831 mouse_button 0 up
+1905 mouse_move -400 400
+1908 mouse_move -400 400
+1911 mouse_move -400 400
+1917 mouse_move 260 -365
+1927 mouse_button 0 down
+1931 mouse_button 0 up
+2000 mouse_move -400 400
+2003 mouse_move -400 400
+2006 mouse_move -400 400
+2012 mouse_move 260 -347
+2022 mouse_button 0 down
+2026 mouse_button 0 up
+2060 mouse_move -400 400
+2063 mouse_move -400 400
+2066 mouse_move -400 400
+2072 mouse_move 260 -329
+2082 mouse_button 0 down
+2086 mouse_button 0 up
+2135 mouse_move -400 400
+2138 mouse_move -400 400
+2141 mouse_move -400 400
+2147 mouse_move 440 -90
+2157 mouse_button 0 down
+2161 mouse_button 0 up
+2225 mouse_move -400 400
+2228 mouse_move -400 400
+2231 mouse_move -400 400
+2237 mouse_move 320 -163
+2247 mouse_button 0 down
+2251 mouse_button 0 up
+2335 mouse_move -400 400
+2338 mouse_move -400 400
+2341 mouse_move -400 400
+2347 mouse_move 200 -90
+2357 mouse_button 0 down
+2361 mouse_button 0 up
+2450 mouse_move -400 400
+2453 mouse_move -400 400
+2456 mouse_move -400 400
+2462 mouse_move 320 -225
+2472 mouse_button 0 down
+2476 mouse_button 0 up
+2515 mouse_move -400 400
+2518 mouse_move -400 400
+2521 mouse_move -400 400
+2527 mouse_move 265 -90
+2537 mouse_button 0 down
+2541 mouse_button 0 up
+2630 mouse_move -400 400
+2633 mouse_move -400 400
+2636 mouse_move -400 400
+2642 mouse_move 320 -225
+2652 mouse_button 0 down
+2656 mouse_button 0 up
+2700 mouse_move -400 400
+2703 mouse_move -400 400
+2706 mouse_move -400 400
+2712 mouse_move 440 -90
+2722 mouse_button 0 down
+2726 mouse_button 0 up
+2775 mouse_move -400 400
+2778 mouse_move -400 400
+2781 mouse_move -400 400
+2787 mouse_move 320 -323
+2797 mouse_button 0 down
+2801 mouse_button 0 up
+2855 key_down 0x01
+2859 key_up 0x01

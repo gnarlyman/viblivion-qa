@@ -1222,6 +1222,38 @@
       "source_sha256": "9d41ecfb336c7abc8c05c4bab0d0dc158b23a3f7e1b9d40f9cca05ad53ac629a"
     },
     {
+      "name": "s_conscribe_link_persistence",
+      "subsystem": "Quests & Scripts",
+      "intent": "ConScribe v10.0 + MenuQue v16b + LINK 2.0.2 differential parity; verifies zero missing-ConScribe fatal popup on load (IsPluginInstalled Conscribe == 1 & ReadFromLog LINKmods), opens Pause -> Options -> Mods -> LINK (pre-expanded), toggles LINK Mods menu style (Standard -> Technical) and Backup buttons (Disabled -> Enabled), saves per-mod Data\\ConScribe Logs\\Per-Mod\\LINK - LINK.log on Return (UnregisterLog/RegisterLog/Scribe), opens Technical Mods menu with Export button, clicks Export to write Data\\ConScribe Logs\\Per-Mod\\LINK.log and reveal Import, clicks Import to re-apply LINK.log via RunBatchScript, and returns cleanly to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2990,
+      "shot_frames": [
+        860,
+        2110,
+        2310,
+        2430,
+        2610,
+        2930
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 4A clean-room ConScribe v10.0 Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "link",
+        "conscribe",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "ConScribe.dll",
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "LINK.esp"
+      ],
+      "source_sha256": "a5d2e34138f064c1a1a408e3fa14292cb4a9aeee1d8d5d200c869a5be0a4dc73"
+    },
+    {
       "name": "s_console_click_disable_barrel",
       "subsystem": "Console & Scripting",
       "intent": "Console object click & modify test: move near Imperial City Market District barrel (000472BA), face it, open console, click the barrel at screen center to select it, run Disable on the clicked reference, verify visual removal and GetDisabled.",
@@ -7814,6 +7846,32 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "2ecd7906f509cf546823240044fdc47d27aef07c99455e4965f2cdd8a5c7d74f"
+    },
+    {
+      "name": "s_uncapper_attributes_and_skills",
+      "subsystem": "Combat & Gameplay",
+      "intent": "Oblivion -Elys- Uncapper v0.96 differential parity; sets attributes & skills >= 100 (Strength 150, Blade 150 + AdvSkill 10 -> 160, Destruction 150, Alteration 200, Endurance 198, Personality 200, Intelligence 120, Willpower 100, Agility 140, Speed 110, Luck 100, Athletics 199), verifies uncapped Daedric Claymore (00035E78, damage 51) in InventoryMenu, uncapped Beast of Burden (000A9803, cost 1) & Flame Tempest (000A97E9, cost 63) in MagicMenu, live player skill use advancing Athletics 199->200 (capped at 200) on top of StatsMenu Skills tab, and LevelUpMenu token placement + permanent award up to 200 (Strength 150->155, Willpower 100->102, Endurance 198->200 clamped, Personality 200 ineligible) verified in StatsMenu Attributes tab, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4670,
+      "shot_frames": [
+        3520,
+        3620,
+        3930,
+        4330,
+        4510,
+        4610
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 4B clean-room Elys Uncapper v0.96 Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "elys_uncapper"
+      ],
+      "obse_plugins": [
+        "OBSE_Elys_Uncapper.dll"
+      ],
+      "source_sha256": "88f9f6e2cb6d0d537e881a44afaf7bcd5deac17032c1b533904aa57c0ee2f48d"
     },
     {
       "name": "s_unlocked_fps_240hz_simulation_parity",

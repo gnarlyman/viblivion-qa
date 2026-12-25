@@ -281,3 +281,43 @@ def test_scenario_obse_plugins_isolation_and_fingerprint(tmp_path: Path) -> None
     )
     assert resolve_scenario_obse_plugins(sc_dir, "s_ocov2_test") == ["Blockhead.dll"]
     assert resolve_scenario_obse_plugins(sc_dir, "s_unknown") == []
+
+
+def test_writable_overlay_dirs_are_not_single_source_junctions(tmp_path: Path) -> None:
+    """Runtime-writable Data/OBSE/Plugins and Data/ConScribe Logs must not be junctions to mod packages."""
+    game_data = tmp_path / "GameData"
+    game_data.mkdir()
+    (game_data / "Oblivion.esm").write_text("master", encoding="utf-8")
+
+    mod_data = tmp_path / "MenuQueMod" / "Data"
+    (mod_data / "OBSE" / "Plugins" / "MenuQue").mkdir(parents=True)
+    (mod_data / "OBSE" / "Plugins" / "MenuQue" / "Settings.ini").write_text("ok=1", encoding="utf-8")
+    (mod_data / "ConScribe Logs" / "Per-Mod").mkdir(parents=True)
+
+    sb = tmp_path / "vib_sandbox"
+    stage_sandbox_data(sb / "Data", game_data, mod_overlays=[mod_data])
+
+    # Runtime writes to Data/OBSE/Plugins/ConScribe.ini and Data/ConScribe Logs must stay in sb
+    (sb / "Data" / "OBSE" / "Plugins" / "ConScribe.ini").write_text("[General]\n", encoding="utf-8")
+    (sb / "Data" / "ConScribe Logs" / "Static Log.log").write_text("hello\n", encoding="utf-8")
+
+    assert not (mod_data / "OBSE" / "Plugins" / "ConScribe.ini").exists()
+    assert not (mod_data / "ConScribe Logs" / "Static Log.log").exists()
+    assert (sb / "Data" / "OBSE" / "Plugins" / "MenuQue" / "Settings.ini").is_file()
+
+    safe_remove_sandbox(sb)
+    assert not sb.exists()
+    assert (mod_data / "OBSE" / "Plugins" / "MenuQue" / "Settings.ini").is_file()
+
+    # Modless scenarios must also isolate runtime Data/OBSE and Data/ConScribe Logs writes from game_data
+    sb_modless = tmp_path / "vib_sandbox_modless"
+    stage_sandbox_data(sb_modless / "Data", game_data)
+    (sb_modless / "Data" / "OBSE" / "Plugins").mkdir(parents=True, exist_ok=True)
+    (sb_modless / "Data" / "ConScribe Logs").mkdir(parents=True, exist_ok=True)
+    (sb_modless / "Data" / "OBSE" / "Plugins" / "ConScribe.ini").write_text("[General]\n", encoding="utf-8")
+    (sb_modless / "Data" / "ConScribe Logs" / "Static Log.log").write_text("hello\n", encoding="utf-8")
+    assert not (game_data / "OBSE").exists()
+    assert not (game_data / "ConScribe Logs").exists()
+    safe_remove_sandbox(sb_modless)
+    assert not sb_modless.exists()
+    assert (game_data / "Oblivion.esm").is_file()
