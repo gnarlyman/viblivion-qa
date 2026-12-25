@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, quest_spots, shelves, skills, whereabouts
+from vibqa.play import floorroute, hazards, quest_spots, quest_things, shelves, skills, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.world import is_road_sign, service_info
 
@@ -1090,8 +1090,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := quest_spots.rows(session, term)):
-        hits = spots  # AI-391: she named a quest that waits for her to come somewhere
+    if not living and term and (spots := quest_spots.rows(session, term) or quest_things.rows(session, term)):
+        hits = spots  # AI-391, AI-495: she named a quest that waits for her to come somewhere, or for a thing
     elif not living and term == "trade goods":
         hits = trade_goods(session)
     elif not living and term in ("supplies healing", "supplies magicka", "supplies repair"):

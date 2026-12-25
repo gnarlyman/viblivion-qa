@@ -273,9 +273,35 @@ def test_strike_ledger_rules_out_a_losing_class_after_exploring():
     assert r.worth("lunge_follow")
     assert r.power_on_recoil()  # priors favour a power attack into a recoil
     for _ in range(4):
-        r.book("power_recoil", 6.0, 6.0)
+        r.book("power_recoil", 3.0, 6.0)
         r.book("tap_recoil", 4.0, 0.5)
     assert not r.power_on_recoil()
+
+
+def test_a_tap_that_costs_nothing_does_not_rule_out_the_power_attack():
+    # AI-497. onward_try_049 on zombies: 118 taps at 6.2 for 1.1, and not one power attack.
+    r = duel.Reach()
+    r.ledger["tap_recoil"] = [46, 314.6, 11.6]
+    assert r.power_on_recoil()  # untried: try it
+    r.ledger["power_recoil"] = [2, 40.0, 6.0]
+    assert r.power_on_recoil()
+    # The bandits: 15.5 for 0.8 against 1.9 for nothing at all.
+    r.ledger = {"tap_recoil": [31, 58.9, 0.0], "power_recoil": [14, 217.0, 11.2]}
+    assert r.power_on_recoil()
+    # Ruma Camoran: 10.0 for 3.0 against 5.6 for nothing.
+    r.ledger = {"tap_recoil": [15, 84.0, 0.0], "power_recoil": [15, 150.0, 45.0]}
+    assert not r.power_on_recoil()
+
+
+def test_a_long_weapon_reaches_farther():
+    gear = SimpleNamespace(weapons={"000229B8": SimpleNamespace(reach=1.3), "00000002": SimpleNamespace(
+        reach=0.6), "00000003": SimpleNamespace(reach=0.0)})
+    s = SimpleNamespace(apparel=gear)
+
+    def arm(form):
+        return duel.arm_reach(s, {"possessions": {"items": [{"id": f"0x{form}", "equipped": True}]}})
+
+    assert (arm("000229B8"), arm("00000002"), arm("00000003"), arm("00000004")) == (1.3, 0.6, 1.0, 1.0)
 
 
 def test_a_seeded_ledger_starts_from_the_campaign_and_still_learns():

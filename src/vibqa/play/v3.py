@@ -640,7 +640,7 @@ def body_of(obs: dict[str, Any]) -> dict[str, Any] | None:
         return None
     out: dict[str, Any] = {
         "swimming": b.get("swimming") == 1 or b.get("in_water") == 1,
-        "underwater": b.get("underwater") == 1,
+        "underwater": b.get("underwater") == 1 or b.get("submerged") == 1,
         "weapon_out": b.get("weapon_out") == 1,
     }
     if type(b.get("sneaking")) is int and b["sneaking"] in (0, 1):
@@ -650,6 +650,8 @@ def body_of(obs: dict[str, Any]) -> dict[str, Any] | None:
     if out["underwater"] and isinstance(b.get("breath"), (int, float)) and b["breath"] >= 0:
         bmax = float(b.get("breath_max") or BREATH_MAX_S)
         out["breath_pct"] = int(round(100.0 * max(0.0, min(1.0, float(b["breath"]) / bmax))))
+        if b.get("underwater") == 0:
+            out["water_breathing"] = True  # her air does not go down
     return out
 
 

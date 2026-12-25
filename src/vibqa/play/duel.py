@@ -65,6 +65,9 @@ LAST_FLOOR = 0.15  # below this share of health even a nearly dead foe is not wo
 # Power attacks issued within 125 land 20 of 22 times, farther about half (rh3/rh4/k4 traces); half of a power
 # attack is still twice a tap. pn A/B, two batches: Clannfear 89 vs 120.5 lost at 165 vs 125.
 POWER_NEAR = float(os.environ.get("VIBQA_DUEL_POWER_NEAR", "165"))
+# ... or this much short of where her blows are known to land. A claymore struck the minotaurs at 200 to 250,
+# and 11 of its 14 taps were taken for 165 (clay_lab_2). From 150 to 225 all of 62 power attacks landed.
+POWER_SHORT = 20.0
 # Per foe kind, keep the damage each class of strike dealt against the health lost while it was committed,
 # and use only the classes that pay. Priors per strike from the jittered lab traces (ab34/ab35, about 900
 # strikes): dealt, lost.
@@ -97,7 +100,11 @@ SEED_CAP = 8.0
 SEED_MIN_N = 5
 EXPLORE = 2  # strikes of a class tried against a new kind before its ledger can rule the class out
 STRIKE_MIN = 1.3  # a class must deal this much per health it costs
-POWER_EDGE = 0.7  # a power attack is faster damage: take it over a tap while its exchange is this close
+# What a turn of blows costs besides the strike itself. Over 4,477 recorded strikes she lost 5.2 health for
+# each, 2.2 of it while striking, so a blow that does the work of four saves three such turns. Without it a
+# tap that cost nothing yet ruled every power attack out: 661 of 1,032 taps, with a power attack two to
+# thirteen times as good against 21 of 22 kinds of enemy (AI-497).
+TURN_COST = 3.0
 STRIKE_FRAMES = 96  # a strike's account stays open this long: wind-up, swing, follow-through, the reply
 PUNISH_SMART = os.environ.get("VIBQA_DUEL_PUNISH_SMART", "0") == "1"  # taps on a blocker or in a crowd
 DODGE_FRAMES = 48  # a sidestep against a cast runs this long: the wind-up plus the bolt's flight
@@ -740,7 +747,7 @@ def arm_reach(session: Any, obs: dict[str, Any]) -> float:
     for item in ((obs.get("possessions") or {}).get("items") or ()) if gear is not None else ():
         if item.get("equipped") is True and (
                 held := gear.weapons.get(P.fmt_id(P.parse_hex_id(item.get("id"))) or "")):
-            return min(1.0, held.reach)
+            return min(1.3, held.reach) or 1.0  # a claymore's
     return 1.0
 
 
@@ -968,11 +975,12 @@ class Reach:
         """Sidestep its casts only while that works: a Scamp's bolt hit 94% of sidesteps, a Caitiff's 42%."""
         return not LEDGER or self.dodges < 3 or self.dodge_hits < 0.7 * self.dodges
 
-    def exchange(self, cls: str) -> float:
-        """Damage dealt per health lost for this strike class against this kind, the lab prior blended in."""
+    def exchange(self, cls: str, turn: float = 0.0) -> float:
+        """Damage dealt per health lost for this strike class against this kind, the lab prior blended in.
+        `turn`: health that goes with each strike besides."""
         pd, pl = STRIKE_PRIOR[cls]
-        _, dealt, lost = self.ledger.get(cls, (0, 0.0, 0.0))
-        return (PRIOR_WEIGHT * pd + dealt) / (PRIOR_WEIGHT * pl + lost)
+        n, dealt, lost = self.ledger.get(cls, (0, 0.0, 0.0))
+        return (PRIOR_WEIGHT * pd + dealt) / (PRIOR_WEIGHT * pl + lost + turn * (PRIOR_WEIGHT + n))
 
     def worth(self, cls: str) -> bool:
         """Whether a strike of this class is worth what this kind takes back for it."""
@@ -988,11 +996,10 @@ class Reach:
         return sum(float(v[1]) for v in self.ledger.values()) / n if n else 0.0
 
     def power_on_recoil(self) -> bool:
-        """A power attack outlasts some kinds' recoil (Caitiff: 8.1 dealt for 4.0 lost, against 3.5 for 1.2
-        with a tap); others pay for it (Clannfear 12.2 for 1.8)."""
-        if not LEDGER:
+        """Whether a power attack into a recoil does more than a tap for all that this turn costs."""
+        if not LEDGER or self.ledger.get("power_recoil", (0,))[0] < EXPLORE:
             return True
-        return self.exchange("power_recoil") >= POWER_EDGE * self.exchange("tap_recoil")
+        return self.exchange("power_recoil", TURN_COST) >= self.exchange("tap_recoil", TURN_COST)
 
     def book(self, cls: str, dealt: float, lost: float) -> None:
         row = self.ledger.setdefault(cls, [0, 0.0, 0.0])
@@ -1553,7 +1560,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
 
     def reach_of(e: dict[str, Any]) -> Reach:
         base = str(e.get("base") or "")
-        if arm < 1.0:
+        if arm != 1.0:
             # Its own distances: with a dagger all ten misses of nat_01_zk came at 120 to 144, and all eight
             # hits within 115. It swung from where a longsword lands, after each stagger (the user saw it).
             base = f"{base}@{arm:g}"
@@ -2546,7 +2553,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             fat = obs.get("fatigue")
             bow = opp.bow_up
             power = (opp.act in (ACT_RECOIL, ACT_STAGGER) or bow) and isinstance(fat, (int, float))
-            power = power and fat >= _power_floor(session, fat) and opp.d <= POWER_NEAR
+            power = power and fat >= _power_floor(session, fat) and (
+                opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
             power = power and (bow or opp.reach.power_on_recoil())

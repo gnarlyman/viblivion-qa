@@ -298,7 +298,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
     step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
     86 characters every time (AI-478)."""
-    from vibqa.play import errands, quest_spots, sought
+    from vibqa.play import errands, quest_spots, quest_things, sought
 
     title, text = quest["title"], quest.get("text") or quest["entry"]
     pack = errands.in_the_pack(session, text)
@@ -307,23 +307,24 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
-    spot = quest_spots.how(session, title)
-    return f"{title} ({' '.join(filter(None, parts))})" + (f" {spot}" if spot else "")
+    ahead = quest_spots.how(session, title) or quest_things.how(session, title)
+    return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import sought, talk
+    from vibqa.play import quest_things, sought, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
-    mine.sort(key=lambda q: sought.too_dear(session, q["title"]))
+    barred = {q["title"]: why for q in mine if (why := quest_things.theft(session, q["title"]))}
+    mine.sort(key=lambda q: q["title"] in barred or sought.too_dear(session, q["title"]))
     text = sought.says(session)
     if mine:
         text += ("In your log: " + "; ".join(_told(session, q) for q in mine[:IN_FULL])
                  + ". This is all the journal says about them. " + (
                      "Also in it, consult journal by title for those: " + ", ".join(
                          q["title"] + (f" ({more.rstrip('. ')})" if (
-                             more := sought.terms(session, q["title"]) or (
+                             more := barred.get(q["title"]) or sought.terms(session, q["title"]) or (
                                  _halls(session) if q["title"] == GUILD else "")) else "")
                          for q in mine[IN_FULL:])
                      + ". " if mine[IN_FULL:] else "")

@@ -23,6 +23,7 @@ from vibqa.play import (
     protocol,
     readiness,
     skills,
+    staffs,
 )
 
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
@@ -922,6 +923,8 @@ def ready_weapon(session: Any, ref: str) -> str | None:
 
     if not preparation.active(getattr(session, "goal", None)) or session.cur.get("mode") != 1:
         return None
+    if any(held for _, _, held in staffs.carried(session)):
+        return None  # she has it in hand to shoot with (ranged.py)
     if immunity.proof(session, (skills._find(session.cur, ref) or {}).get("base")):
         return immunity.draw(session)
     level = leveling.plan(leveling.current(session))

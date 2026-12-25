@@ -709,7 +709,8 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
         ft = e.get("ft")
         if ft == 24 and parse_hex_id(e.get("base")) == PRISON_MARKER:
             continue
-        pos, mid = [float(v) for v in e["pos"]], e.get("mid")
+        pos = point = [float(v) for v in e["pos"]]
+        mid = e.get("mid")
         if mid and e.get("dead"):
             pos = [float(v) for v in mid]  # a body lies where it is drawn (AI-370)
         # So does a door whose reference point is outside of what is drawn: a ladder in Kvatch hangs on the
@@ -723,6 +724,7 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "base": fmt_id(parse_hex_id(e.get("base"))),
                 "type": FORM_TYPES.get(int(ft)) if isinstance(ft, int) else None,
                 "pos": pos,
+                "point": point,
                 "mid": [float(v) for v in mid] if mid else None,
                 "rad": e.get("rad"),
                 "apart": apart,

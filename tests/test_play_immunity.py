@@ -151,6 +151,37 @@ def test_without_another_weapon_the_fight_ends(monkeypatch):
     assert immunity.refusal(s, REF)  # and is not begun again
 
 
+def test_the_blow_without_effect_went_into_the_ghost_beside_him(monkeypatch):
+    # AI-489: shara_after_060 (303) fought an Undead Blade, who feels steel, with a ghost beside her.
+    ghost = "FF002A8C"
+    s = _shara(monkeypatch, KATANA, WITS, base="00000001", dist=100.0)
+    s.cur["nearby"].append(dict(s.cur["nearby"][0], ref=ghost, base=WISP, pos=[0.0, 180.0, 0.0]))
+    assert immunity.unhurt(s, REF)["ref"] == ghost
+    s.cur["nearby"][1]["pos"] = [0.0, 900.0, 0.0]
+    assert immunity.unhurt(s, REF)["ref"] == REF
+    # And what could not be drawn is still in the pack.
+    monkeypatch.setattr(loot._Search, "wear", lambda self, names, blunt=False: [])
+    out, _ = _attack(monkeypatch, s, {"Akaviri Katana": "no_effect"})
+    assert "your Witsplinter does" in out["hint"] and "Attack again" in out["hint"]
+
+
+def test_the_inventory_opens_when_the_blow_is_over(monkeypatch):
+    s = SimpleNamespace(cur={"mode": 1, "body": {"act": 2}}, seq=0, apparel=apparel.Catalog({}, ARMS))
+    did = []
+
+    def step(turn, kind):
+        did.append(kind)
+        s.cur = {"mode": 1, "body": {"act": -1 if len(did) > 4 else 3}, "frames_run": 6}
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(loot._Search, "show", lambda self, name, tab, worn=False: None)
+    monkeypatch.setattr(loot._Search, "close", lambda self: None)
+    search = loot._Search(s)
+    search.wear([ARMS[WITS].name], blunt=True)
+    assert did == ["blow_over"] * 5 + ["loot_wear"]
+
+
 def test_the_duel_stops_at_the_first_blow_without_effect():
     foe = dict(ref=REF, ft=36, base=WISP, hp_base=110.0, hp=110.0, pos=[80.0, 0.0, 0.0], dead=0, hostile=1,
                act=duel.ACT_NONE, strat=0, los=1)

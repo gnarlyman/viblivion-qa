@@ -1,0 +1,110 @@
+"""AI-487: a lock is tried when the picks she carries are likely to open it."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import locks, preparation, skills
+
+DOOR, CHEST = {"form_type": 24}, {"form_type": 23}
+PICK = {"type": "menu_select", "option": 0}
+
+
+def _menu(level="Hard", skill=27, picks=88):
+    return {"kind": "lockpick", "options": [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Close"}],
+            "lock": {"difficulty": level, "skill_shown": skill, "picks_left": picks}}
+
+
+def _session(faced=DOOR, picks=88, security=27, **extra):
+    return SimpleNamespace(_faced=faced, saved_stats={"skills": {"Security": security}}, **extra, cur={
+        "mode": 1, "possessions": {"items": [{"id": "0x0000000A", "count": picks}]}})
+
+
+@pytest.mark.parametrize("level,skill,p", [
+    ("Very Easy", 27, 0.491), ("Easy", 27, 0.242), ("Average", 27, 0.110), ("Hard", 27, 0.040),
+    ("Very Hard", 27, 0.002), ("Hard", 7, 0.0092), ("Very Easy", 100, 0.71)])
+def test_the_odds_are_the_games(level, skill, p):
+    assert locks.chance(level, skill) == pytest.approx(p, abs=0.002)
+    assert locks.chance("Needs a key", skill) is None is locks.chance(level, None)
+
+
+def test_a_door_on_her_way_is_worth_all_the_picks_and_a_chest_a_few():
+    # Shara at the door to the last cursed Blade: Hard, Security 27, 88 picks. She was told to leave.
+    assert locks.refusal(_session(), _menu()) is None
+    assert locks.opens("Hard", 27, 88) > 0.95
+    said = locks.refusal(_session(CHEST), _menu())["hint"]
+    assert said.startswith("Hard lock at your Security 27: one try in 25 opens it, each other one breaks")
+    assert "not worth it" in said and "key" in said
+    # AI-314: at Security 7 with five picks no Hard lock ever opened.
+    assert "one try in 109" in locks.refusal(_session(), _menu(skill=7, picks=5))["hint"]
+    assert locks.refusal(_session(CHEST), _menu("Easy", picks=5)) is None
+    assert locks.refusal(_session(CHEST), _menu("Very Easy", 7, 1))  # her last one is for a door
+    assert locks.refusal(_session(), _menu("Very Easy", 27, 2)) is None
+
+
+def test_the_crosshair_tells_the_odds():
+    door = {"ref": "000B1301", "type": "DOOR", "lock_prompt": "Hard"}
+    assert locks.note(_session(), door) == (
+        "Hard lock at your Security 27: one try in 25 opens it, each other one breaks a pick. You carry 88, "
+        "enough for a chance of 97 in 100. Auto Attempt goes on until it opens.")
+    few = locks.note(_session(picks=3), door)
+    assert few.endswith("You carry 3. Not worth it: find the key, or leave it.")
+    assert locks.note(_session(), {**door, "type": "CONT"}).endswith("find the key, or leave it.")
+    for nothing in ({**door, "lock_prompt": "Easy"}, {**door, "lock_prompt": "Needs a key"}, None,
+                    {**door, "type": "ACTI"}):
+        assert locks.note(_session(), nothing) is None
+
+
+def test_one_choice_goes_on_until_it_opens(monkeypatch):
+    s, state = _session(), {"n": 0}
+
+    def click(session, option):
+        state["n"] += 1
+        if state["n"] < 12:
+            session.cur["possessions"]["items"][0]["count"] -= 1
+        else:
+            session.cur["mode"] = 1
+        return {"outcome": "clicked", "steps": 1, "frames": 30}
+
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = locks.pick(s, 0, lambda: {} if state["n"] >= 12 else _menu(picks=locks.picks_carried(s)))
+    assert (out["outcome"], out["tries"], out["opened"], out["picks_broken"], out["frames"]) == (
+        "clicked", 12, True, 11, 360)
+
+
+def test_it_stops_when_the_picks_no_longer_do(monkeypatch):
+    s = _session(picks=20)
+
+    def click(session, option):
+        session.cur["possessions"]["items"][0]["count"] -= 1
+        return {"outcome": "clicked", "steps": 1, "frames": 30}
+
+    monkeypatch.setattr(skills, "menu_select", click)
+    out = locks.pick(s, 0, lambda: _menu(picks=locks.picks_carried(s)))
+    assert out["opened"] is False and out["tries"] == 3 and "still shut" in out["hint"]  # 17 are too few
+
+
+def test_the_end_of_a_level_keeps_her_from_a_chest_but_not_from_a_door(monkeypatch):
+    monkeypatch.setattr(preparation.leveling, "plan", lambda saved: {
+        "hold": True, "need": ["Strength"], "majors_left": 1})
+    for faced, refused in ((DOOR, False), (CHEST, True)):
+        s = _session(faced, _shown_menu=_menu("Very Easy"))
+        assert bool(preparation._ends_the_level(s, PICK)) is refused
+
+
+def test_the_note_at_a_locked_door_says_who_has_its_key():
+    # Shara stood 600 from the bones of the man whose key opens the way to the last cursed Blade.
+    key, warden, ring = "00035DAB", "00035DAA", "00099999"
+    names = {warden: "Warden Kastav", ring: "All Keys", "00000005": "Beggar"}
+    every = {f"{i:08X}": f"{0x500 + i:08X}" for i in range(40)}  # doors and their keys
+    s = SimpleNamespace(
+        names_index=SimpleNamespace(names=names, lock_keys={**every, "000B1301": key}),
+        holders={warden: frozenset({key, "0000000F"}), ring: frozenset({key, *every.values()}),
+                 "00000005": frozenset({"0000000F"})},
+        name_of=lambda ref, base: names.get(base))
+    far = {"ref": "0x00035DB7", "base": f"0x{warden}", "dead": 0, "dist": 900.0}
+    assert locks.whereabouts(s, {"nearby": [far]}, key) == "By the game data Warden Kastav has it."
+    assert locks.whereabouts(s, {"nearby": [{**far, "dead": 1}]}, key) == (
+        "Warden Kastav had it and lies dead near here: loot 00035DB7.")
+    assert locks.whereabouts(s, {}, "00000501") is None  # only in the developers' box
+    assert locks.whereabouts(SimpleNamespace(), {}, key) is None

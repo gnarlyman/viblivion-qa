@@ -1,0 +1,137 @@
+"""What a lock costs in lockpicks, and whether it is worth them (AI-487).
+
+Shara stood at the door to the last of Sancre Tor's cursed Blades, with Security 27 and 88 lockpicks. The lock
+was Hard, the rule asked for Security 50, and she was told to leave. The game opens such a lock at one try in
+25: with 88 picks she gets through almost for sure."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vibqa.play import leveling, skills
+from vibqa.play import protocol as P
+
+PICK = "0000000A"
+TUMBLERS = {"very easy": 1, "easy": 2, "average": 3, "hard": 4, "very hard": 5}
+WORTH = 10.0  # tries on average that the inside of a chest is worth
+LIKELY = 0.5  # the chance to get through with what she carries, below which it is only a waste of picks
+MOST_TRIES = 40  # in one go. The lock is judged anew after each, with the picks and the skill she has then
+DOOR = 24
+
+
+def chance(level: Any, skill: Any) -> float | None:
+    """The chance of one Auto Attempt (LockPickMenu::AutoAttempt), or None for "Needs a key"."""
+    n = TUMBLERS.get(str(level or "").casefold())
+    if n is None or type(skill) is not int:
+        return None
+    return max(0.0, ((45.0 + 0.3 * min(100, skill)) / 100.0) ** n - 0.04)
+
+
+def opens(level: Any, skill: Any, picks: int) -> float:
+    """The chance that one of so many tries opens it."""
+    return 1.0 - (1.0 - (chance(level, skill) or 0.0)) ** max(0, picks)
+
+
+def worth_it(level: Any, skill: Any, picks: Any, *, door: bool) -> bool:
+    """Whether to try. A door is on her way: it may take them all. A chest is one of many: it may take a few
+    and leaves her the last pick."""
+    p = chance(level, skill)
+    if not p or type(picks) is not int:
+        return False
+    return opens(level, skill, picks) >= LIKELY if door else (
+        1.0 / p <= WORTH and opens(level, skill, picks - 1) >= LIKELY)
+
+
+def says(level: Any, skill: Any, picks: int) -> str:
+    p = chance(level, skill) or 0.0
+    each = f"one try in {round(1.0 / p)}" if p >= 0.005 else "hardly any try"
+    return (f"{level} lock at your Security {skill}: {each} opens it, each other one breaks a pick. "
+            f"You carry {picks}")
+
+
+def picks_carried(session: Any) -> int:
+    items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
+    return sum(i.get("count") or 0 for i in items if P.fmt_id(P.parse_hex_id(i.get("id"))) == PICK)
+
+
+def security(session: Any) -> int | None:
+    return (leveling.current(session).get("skills") or {}).get("Security")
+
+
+def is_door(session: Any) -> bool:
+    """Whether the open lock is a door's: what was under the crosshair before the menu came."""
+    return (getattr(session, "_faced", None) or {}).get("form_type") == DOOR
+
+
+def auto(menu: dict[str, Any], option: Any) -> bool:
+    return menu.get("kind") == "lockpick" and any(
+        o.get("i") == option and o.get("label") == "Auto Attempt" for o in menu.get("options") or ())
+
+
+RING = 20  # whoever is listed with more keys than this is the developers' box "All Keys"
+
+
+def carriers(session: Any, key: str) -> list[str]:
+    """Base IDs of those the game data gives this key to."""
+    names = getattr(getattr(session, "names_index", None), "names", None) or {}
+    holders = getattr(session, "holders", None) or {}
+    keys = set((getattr(getattr(session, "names_index", None), "lock_keys", None) or {}).values())
+    return [base for base, items in holders.items()
+            if key in items and base in names and len(items & keys) <= RING]
+
+
+def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
+    """Who has the key to a door. Shara stood 600 from the bones of Warden Kastav, whose key opens the way to
+    the last cursed Blade, and "would not spend more time on his remains" (shara_after_064)."""
+    known = {P.parse_hex_id(b): session.name_of(None, b) for b in carriers(session, key)}
+    for e in sorted(obs.get("nearby") or (), key=lambda e: e.get("dist") or 0.0):
+        if e.get("dead") == 1 and (name := known.get(P.parse_hex_id(e.get("base")))):
+            return f"{name} had it and lies dead near here: loot {P.fmt_id(P.parse_hex_id(e.get('ref')))}."
+    names = sorted({name for name in known.values() if name})
+    return f"By the game data {' or '.join(names)} has it." if 0 < len(names) <= 2 else None
+
+
+def refusal(session: Any, menu: dict[str, Any]) -> dict[str, Any] | None:
+    """AI-314: at Security 7 DeepSeek sent Auto Attempt at Hard locks five times. Every try broke a pick, none
+    opened, and it ran out of them. The level, the skill and the picks are read from the game's menu."""
+    lock, door = menu.get("lock") or {}, is_door(session)
+    level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
+    if chance(level, skill) is None or type(picks) is not int or worth_it(level, skill, picks, door=door):
+        return None
+    return {"outcome": "refused", "steps": 0, "frames": 0, "hint": (
+        f"{says(level, skill, picks)}. {'That will hardly do' if door else 'That is not worth it'}. Close "
+        "the lock and leave it. Look for its key instead: the owner, or a chest or body nearby, may have "
+        "it. Come back with more picks or more Security: every try at a Very Easy or Easy lock trains it.")}
+
+
+def note(session: Any, target: dict[str, Any] | None) -> str | None:
+    """Said at the crosshair, before the lock opens, for one that is not simply opened."""
+    if not target or target.get("type") not in ("CONT", "DOOR"):
+        return None
+    level, skill, picks = target.get("lock_prompt"), security(session), picks_carried(session)
+    p, door = chance(level, skill), target["type"] == "DOOR"
+    if p is None or p >= 0.2 and picks > 3:
+        return None
+    if not worth_it(level, skill, picks, door=door):
+        return f"{says(level, skill, picks)}. Not worth it: find the key, or leave it."
+    odds = round(100 * opens(level, skill, picks))
+    return (f"{says(level, skill, picks)}, enough for a chance of {odds} in 100. Auto Attempt goes on until "
+            "it opens.") if door else None
+
+
+def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
+    """Auto Attempt again and again until the lock opens or is no longer worth it, as one decision.
+    `menu_now`: reads the menu that is open."""
+    out: dict[str, Any] = {"outcome": "no_change", "steps": 0, "frames": 0}
+    had, tries = picks_carried(session), 0
+    while tries < MOST_TRIES:
+        click = skills.menu_select(session, option)
+        out = {**click, "steps": out["steps"] + click["steps"], "frames": out["frames"] + click["frames"]}
+        tries += 1
+        menu = menu_now()
+        if click["outcome"] != "clicked" or not auto(menu, option) or refusal(session, menu):
+            break
+    still = menu_now().get("kind") == "lockpick"
+    return {**out, "tries": tries, "opened": not still, "picks_broken": max(0, had - picks_carried(session)),
+            **({"hint": "It is still shut. Close it and look for the key, or come back later."} if still
+               else {})}

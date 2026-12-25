@@ -1536,40 +1536,6 @@ def test_live_gold_reads_the_watched_count_then_the_possessions():
     assert play.PlaySession._live_gold({"possessions": {"items": [], "items_complete": True}}) == 0
     assert play.PlaySession._live_gold({}) is None
 
-def test_auto_attempt_is_refused_above_the_characters_security():
-    # AI-314: at Security 7-8 every Auto Attempt on a Hard lock broke a pick and none opened.
-    from vibqa.play import session as play
-
-    def menu(level, skill, picks):
-        options = [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Close"}]
-        return {"kind": "lockpick", "options": options,
-                "lock": {"difficulty": level, "skill_shown": skill, "picks_left": picks}}
-
-    pick = {"type": "menu_select", "option": 0}
-    s = SimpleNamespace(_shown_menu=menu("Hard", 7, 5))
-    refused = play.PlaySession._lock_beyond_skill(s, pick)
-    assert refused["outcome"] == "refused" and "Security 50" in refused["hint"]
-    s._shown_menu = menu("Easy", 7, 5)
-    assert play.PlaySession._lock_beyond_skill(s, pick) is None
-    s._shown_menu = menu("Hard", 55, 5)
-    assert play.PlaySession._lock_beyond_skill(s, pick) is None
-    s._shown_menu = menu("Easy", 7, 1)  # the last pick waits for a Very Easy lock
-    assert "last lockpick" in play.PlaySession._lock_beyond_skill(s, pick)["hint"]
-    s._shown_menu = menu("Very Easy", 7, 1)
-    assert play.PlaySession._lock_beyond_skill(s, pick) is None
-    s._shown_menu = menu("Hard", 7, 5)
-    assert play.PlaySession._lock_beyond_skill(s, {"type": "menu_select", "option": 1}) is None  # Close
-
-
-def test_a_lock_beyond_security_is_noted_on_the_target():
-    from vibqa.play import session as play
-
-    s = SimpleNamespace(saved_stats={"skills": {"Security": 8}})
-    door = {"ref": "00094F86", "type": "DOOR", "name": "Wooden Door", "lock_prompt": "Hard"}
-    assert "Security 50" in play.PlaySession._lock_level_note(s, door)
-    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Easy"}) is None
-    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Needs a key"}) is None
-
 def test_a_door_is_aimed_at_its_middle_not_its_base():
     # AI-316: from 48 units the old aim at a door's base +15 pitched Haiku's view 80 degrees to the floor.
     from vibqa.play import skills

@@ -11,6 +11,8 @@ import re
 
 from vibqa.play import protocol as P
 
+UNDERFOOT = 80  # units: what goes off at that distance is trodden on
+
 
 def classify(source: str, restorative_spells: dict[str, str] | None = None) -> dict:
     """Recognize damage and restorative activations. Ignore comments and disarm-only assignments."""
@@ -37,6 +39,9 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None) -> d
                 risk["player_trigger"] = True
     elif re.search(r"\bbegin\s+ontrigger\s+player\b", code) and "getparentref" in code and "activate" in code:
         return {"trigger": True}
+    elif (step := re.search(r"\bgetdistance\s+player\s*<\s*(\d+)\b", code)) and (
+            "getparentref" in code and "activate" in code and int(step[1]) <= UNDERFOOT):
+        return {"plate": float(step[1])}  # AI-491: it fires what it is linked to when she treads on it
     if risk:
         distances = re.findall(r"\bgetdistance\s+player\s*<=?\s*(\d+)\b", code)
         if len(distances) == 1:
@@ -53,7 +58,7 @@ def catalog(placements, parents, forms, scripts) -> dict[str, dict]:
             continue
         name, kind, script = spec
         risk = scripts.get(script)
-        if not risk or risk.get("trigger"):
+        if not risk or risk.get("trigger") or risk.get("plate"):
             continue
         out[P.fmt_id(ref)] = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
     for ref, parent in parents.items():

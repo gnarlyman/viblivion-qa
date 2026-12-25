@@ -23,6 +23,7 @@ from vibqa.play import (
     ground,
     hazards,
     passage,
+    plates,
     trip,
 )
 from vibqa.play import protocol as P
@@ -391,18 +392,19 @@ def _mouse_lines(dx: int, dy: int, start: int = 0) -> tuple[list[str], int]:
 HOLD_RUN = os.environ.get("VIBQA_PLAY_HOLD_RUN", "1").strip() != "0"
 
 
-def walk_step(seq: int, bearing: float, dpitch: float = 0.0) -> P.TurnFile:
+def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True, frames: int = 0
+              ) -> P.TurnFile:
     """Re-aim by `bearing` degrees (and `dpitch`, used when swimming) over the first frames; hold forward
     unless the ref is far off-axis."""
     dx, dy = P.look_counts(bearing, dpitch)
     lines, n = _mouse_lines(dx, dy)
-    frames = max(STEP_FRAMES, n + 1)
+    frames = max(frames or STEP_FRAMES, n + 1)
     if abs(bearing) <= WALK_MAX_BEARING:
         fwd = P.KEY_DIK["forward"]
         lines += [f"0 key_down 0x{fwd:02X}", f"{frames - 1} key_up 0x{fwd:02X}"]
-        if HOLD_RUN:  # the Run key held with forward (it would invert Always Run, which the saves leave off)
-            run = P.KEY_DIK["run"]
-            lines += [f"0 key_down 0x{run:02X}", f"{frames - 1} key_up 0x{run:02X}"]
+        if HOLD_RUN and run:  # the Run key too (it would invert Always Run, which the saves leave off)
+            key = P.KEY_DIK["run"]
+            lines += [f"0 key_down 0x{key:02X}", f"{frames - 1} key_up 0x{key:02X}"]
     return P.TurnFile(seq=seq, frames=frames, stop_on_target=False, lines=lines)
 
 
@@ -424,6 +426,7 @@ def unstuck_step(seq: int, rung: int) -> P.TurnFile:
     )
 
 
+FLAT_DOOR, LIES = 200.0, 30.0  # its radius at most; how far its middle is above its hinge at most
 GLANCE = 150.0  # radius of what is seen whole from beside it. The middle of an altar or a gate says little
 
 
@@ -433,7 +436,12 @@ def drawn_at(ent: dict[str, Any]) -> list[float] | None:
     shara_kv_p2 stood beside the Sigil Keeper it had killed and aimed at the body's reference position for 80
     steps. The body lay 11 degrees to the left, and was sliding down a ramp."""
     mid, rad = ent.get("mid"), ent.get("rad")
-    return mid if mid and isinstance(rad, (int, float)) and (rad <= GLANCE or ent.get("apart")) else None
+    if not mid or not isinstance(rad, (int, float)):
+        return None
+    # A door as high as its own hinge lies in the floor or the ceiling. In the flooded shaft of the Test of
+    # Courage the middle of one is 103 beside the hinge, and she looked for it above that (AI-494).
+    flat = ent.get("type") == "DOOR" and rad <= FLAT_DOOR and abs(mid[2] - ent["pos"][2]) < LIES
+    return mid if rad <= GLANCE or ent.get("apart") or flat else None
 
 
 def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> float:
@@ -523,6 +531,90 @@ def _comb(session: Any, ref: str, obs: dict[str, Any]) -> tuple[dict[str, Any], 
             if _target_ref(obs) == ref or obs.get("mode", 1) != 1 or trip.met(session, obs):
                 return obs, steps, frames
     return obs, steps, frames
+
+
+STREWN_PITCHES = (64.0, 52.0, 76.0, 38.0)  # rings on the floor around her, about 55 to 90 units away
+STREWN_SPIN = 3.0  # degrees a frame: 5 units of floor, and an arm is 10 wide
+STREWN_RING = 0.6  # of the radius of the remains: where to stand next, once their two centres gave nothing
+STREWN_CLOSE = 40.0
+STREWN_LOOKS = 40  # looks of one ring at most: every change of what is under the crosshair ends one
+
+
+def strewn(row: dict[str, Any] | None) -> bool:
+    """Whether this body lies in pieces: what is drawn of it is far wider than anybody is long."""
+    return bool(row and row.get("dead") and row.get("mid") and isinstance(row.get("rad"), (int, float))
+                and row["rad"] > GLANCE)
+
+
+def rummage(session: Any, ref: str) -> dict[str, Any]:
+    """Look for a piece of a body that came apart, over the floor it is strewn on.
+
+    Warden Kastav has the key to his prison. His bones lay over four metres, an arm to the left of a boulder
+    and one behind it, and shara_after_061 aimed at the middle of them nine times: at the boulder (AI-488)."""
+    steps = frames = 0
+    row = _find(session.cur, ref)
+
+    def done(outcome: str, **extra: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames, **extra}
+
+    def look(turn: P.TurnFile, kind: str) -> str | None:
+        """One step of it, and what ends the search, if anything does."""
+        nonlocal steps, frames
+        obs = session.step(turn, kind)
+        steps, frames = steps + 1, frames + int(obs.get("frames_run", 0))
+        if _target_ref(obs) == ref:
+            return "arrived"
+        if obs.get("mode", 1) != 1:
+            return "menu_opened"
+        return "hostile_near" if trip.met(session, obs) else None
+
+    def tilt(pitch: float, kind: str) -> str | None:
+        return look(P.compile_action(
+            {"type": "look", "yaw_deg": 0.0, "stop_on_target": True,
+             "pitch_deg": pitch - (P.pitch_deg_of(session.cur) or 0.0)}, session.seq), kind)
+
+    def spin(yaw: float) -> str | None:
+        n = max(1, math.ceil(yaw / STREWN_SPIN))
+        parts = P._spread(P.look_counts(yaw, 0.0)[0], n)
+        moves = [f"{i} mouse_move {part} 0" for i, part in enumerate(parts)]
+        return look(P.TurnFile(session.seq, n + 1, True, moves), "rummage")
+
+    if not strewn(row):
+        return done("arrived_no_target")
+    mid, out = row["mid"], row["rad"] * STREWN_RING
+    ring = [[mid[0] + out * x, mid[1] + out * y, mid[2]] for x, y in ((1, 0), (0, 1), (-1, 0), (0, -1))]
+    for spot in (row["point"], mid, *ring):
+        walk = travel(session, list(spot))
+        steps, frames = steps + walk.get("steps", 0), frames + walk.get("frames", 0)
+        if _target_ref(session.cur) == ref:
+            return done("arrived")
+        if walk.get("outcome") in ("hostile_near", "hp_drop", "hazard_near", "menu_opened", "fell",
+                                   "cell_changed", "low_breath"):
+            return done(walk["outcome"], **{k: walk[k] for k in ("hazard", "hostile", "hint") if walk.get(k)})
+        if walk.get("outcome") != "arrived":
+            continue
+        for _ in range(8):  # `travel` stops 110 units off, and from there the floor is out of reach
+            at = session.cur["pos"]
+            if _dist_xy(at, spot) <= STREWN_CLOSE:
+                break
+            if end := look(walk_step(session.seq, P.bearing_deg(
+                    at, P.yaw_deg_of(session.cur) or 0.0, spot)), "walk"):
+                return done(end)
+            if _dist_xy(session.cur["pos"], at) < 5.0:
+                break
+        for pitch in STREWN_PITCHES:
+            if end := tilt(pitch, "rummage"):
+                return done(end)
+            left = 360.0
+            for _ in range(STREWN_LOOKS):
+                before = P.yaw_deg_of(session.cur) or 0.0
+                if end := spin(min(left, 90.0)):
+                    return done(end)
+                left -= max(STREWN_SPIN, abs(P.wrap180((P.yaw_deg_of(session.cur) or 0.0) - before)))
+                if left <= 0.0:
+                    break
+    tilt(0.0, "level")
+    return done("arrived_no_target")
 
 
 def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, done: Any, *,
@@ -918,12 +1010,21 @@ class _Bounce:
         if abs(bearing) < BOUNCE_TURN:
             return 0
         self.turns.append((step, list(pos)))
-        near = [t for t in self.turns if step - t[0] <= BOUNCE_STEPS and _dist_xy(t[1], pos) <= BOUNCE_AREA]
+        # In height too: life_01_040 sank down a flooded shaft, where every step turns, and lost the point at
+        # its foot, 500 below her. She swam on against the wall above the tunnel (AI-494).
+        near = [t for t in self.turns if step - t[0] <= BOUNCE_STEPS and math.dist(t[1], pos) <= BOUNCE_AREA]
         if len(near) < BOUNCES:
             return 0
         self.turns.clear()
         self.times += 1
         return self.times
+
+
+STEEP = 0.5  # rise over run. One in ten of the mapped legs outdoors is steeper
+
+
+def _climb(a: list[float], b: list[float]) -> float:
+    return abs(float(b[2]) - float(a[2])) / max(1.0, _dist_xy(a, b))
 
 
 def waypoint_passed(
@@ -949,6 +1050,11 @@ def waypoint_passed(
             length = _dist_xy(start, path[1])
             radius = min(WAYPOINT_ARRIVE, max(40.0, length / 2))
             return distance <= radius or _dist_xy(pos, path[1]) < min(distance, length)
+    elif (len(path) > 1 and abs(path[1][2] - pos[2]) > TRAVEL_Z_TOL
+          and _climb(pos, path[1]) > max(STEEP, 1.2 * _climb(start, path[1]))):
+        # Nearer the next point, and it would be a steeper climb from here than the mapped one: beside the
+        # stair in Henantier's arena, under its top. She went that way three times (element_lab_1).
+        return distance <= WAYPOINT_ARRIVE / 2
     return distance <= WAYPOINT_ARRIVE or (
         len(path) > 1 and _dist_xy(pos, path[1]) < _dist_xy(start, path[1])
     )
@@ -1242,17 +1348,51 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
           escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
     def leg() -> dict[str, Any]:
-        return _go_to(session, ref, open_gates=open_gates, following=following, escape_from=escape_from)
+        return _over_plates(
+            session, (_find(session.cur, ref) or {}).get("pos"),
+            lambda: _go_to(session, ref, open_gates=open_gates, following=following, escape_from=escape_from))
 
     result = leg() if following or escape_from is not None else trip.run(
         session, leg, lambda: (_find(session.cur, ref) or {}).get("pos"), lambda at: _travel(session, at),
         goal=ref)
+    if result.get("outcome") == "arrived_no_target" and (shut := _sealed(session, ref)):
+        return {**result, "outcome": "out_of_reach", "hint": shut}
     if result.get("outcome") == "arrived" and not following and (
         put := sheathe_if_peaceful(session, ref=ref)
     ):
         result = {**result, "steps": result["steps"] + put["steps"],
                   "frames": result["frames"] + put["frames"], "weapon_put_away": put["sheathed"]}
     return result
+
+
+def _over_plates(session: Any, goal: list[float] | None, walk: Any) -> dict[str, Any]:
+    """This walk, after the trap floors on its way are crossed over their safe plates (AI-491)."""
+    led = plates.lead(session, goal)
+    if led and led["outcome"] != "clear":
+        return led
+    out = walk()
+    return {**out, "steps": out.get("steps", 0) + led["steps"], "frames": out.get("frames", 0) + led["frames"]
+            } if led else out
+
+
+UNDER_THE_FLOOR = 150.0  # its middle, and as far from any path
+SEALED = ("This door is set {} units below the floor, and no way leads down to it: the game has shut the way "
+          "back. The way out is through this place. Go on with what it asks for.")
+
+
+def _sealed(session: Any, ref: str) -> str | None:
+    """She stands right above a door that nobody can get to: under the floor, with no path at its height and
+    no water to dive in. life_01_042 aimed five times at the portal back from the Test of Patience."""
+    obs, ent = session.cur, _find(session.cur, ref)
+    grid = nav_for(session, obs)
+    if not ent or ent["type"] != "DOOR" or ent["dist"] > PICK_DIST or not P.is_interior(obs) or not hasattr(
+            grid, "near") or (obs.get("body") or {}).get("swimming"):
+        return None
+    deep = obs["pos"][2] - (ent["mid"][2] if ent.get("mid") else ent["pos"][2] + DOOR_AIM_RISE)
+    level = session.world.water(obs["cell_id"]) if hasattr(getattr(session, "world", None), "water") else None
+    around = [abs(grid.pts[i][2] - ent["pos"][2]) for _, i in grid.near(ent["pos"][0], ent["pos"][1], 400.0)]
+    shut = deep >= UNDER_THE_FLOOR and around and min(around) >= UNDER_THE_FLOOR
+    return SEALED.format(round(deep)) if shut and (level is None or level < ent["pos"][2]) else None
 
 
 def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
@@ -1340,8 +1480,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if failure.get("who") else
             "Change position or interact with the obstacle before trying the same target.",
         }
+    looked_up = False
     walled = False  # the straight walk outdoors met a wall: from here on the paths lead there
     diving = False
+    sink, sinks = 0.0, list(SINKS)  # how far off the depth of the path she swims
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
     avoid: list[list[float]] = []
@@ -1492,7 +1634,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
     confirms = 0
     bounce = _Bounce()
-    tried_offset = looked_round = held_off = False
+    tried_offset = looked_round = held_off = laned = False
     offset_path = False
     turned: set[tuple] = set()  # waypoints she has come at from another side
     gate_tries: dict[str, int] = {}
@@ -1667,10 +1809,17 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 ent["type"] in ("CONT", "ACTI") and ent["pos"][2] < obs["pos"][2]):
             # No chest was ever opened from more than 25 above it. life_01_011 aimed at a sack 179 below her.
             landing = ent["pos"]
+        # Under the open sky too a thing can stand at the top of a stair. The Element of Resolve is 390 above
+        # the floor, and life_01_047 "arrived" beneath it three times.
+        out_of_height = (
+            not start_interior and not way and ent["type"] not in ("NPC_", "CREA", "DOOR")
+            and not swimming(obs) and abs(obs["pos"][2] + EYE_HEIGHT - ent["pos"][2]) > PICK_DIST)
+        if out_of_height:
+            landing = ent["pos"]
         # Outdoors the game's data says where one stands before a load door, and a roof or a terrace may lie
         # over it. All but 7 of 3,904 arrivals were within 150 of that height.
         other_floor = (
-            (start_interior or ent["type"] == "DOOR" and approach and not way)
+            (start_interior or out_of_height or ent["type"] == "DOOR" and approach and not way)
             and getattr(session, "new_game", False)
             and landing is not None and abs(obs["pos"][2] - landing[2]) > PICK_DIST
         )
@@ -1685,6 +1834,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
             held_off = False
+            if _submerged(obs):
+                obs, sunk, spent = _to_depth(session, (landing or ent["pos"])[2])
+                steps, frames = steps + sunk, frames + spent
+                if why := interrupted(obs):
+                    return done(why)
             result = _aim(session, ref, obs, steps, frames, done, hidden=looked_round)
             if (
                 # life_01_015 stood in the foot of a staircase, where every look ends at the stairs. A
@@ -1726,7 +1880,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             grid is not None
             and obs.get("pos")
             and (start_interior or (
-                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or walled)
+                (door_anchor or d > OUTDOOR_ROUTE_MIN or on_path or walled or other_floor)
                 and _can_walk_path(obs)
             ))
         )
@@ -1747,10 +1901,14 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             ):
                 seg_from = wps.pop(0)
                 rung = _fresh_ladder(rung, obs["pos"], climbed)
+                sink, sinks = 0.0, list(SINKS)
             if wps:
                 aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
         elif steep_route(session, obs, approach or aim) is not None:
             return done("no_safe_route", hint=UNSAFE_DESCENT)
+        if other_floor and out_of_height and d <= ARRIVE_DIST and not wps and not looked_up:
+            looked_up, planned_for = True, None  # where she set out no path may have been near
+            continue
         if other_floor and d <= ARRIVE_DIST and not wps:
             # A shelf can sit above the reach measured from the feet. Only
             # look for a live pick when no mapped landing or stair route remains.
@@ -1775,7 +1933,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             dz = round(landing[2] - obs["pos"][2])
             return done("wrong_floor", approach_dz=dz, **(
                 (floorroute.for_target(session, obs, ent) or {}) if start_interior else
-                {"hint": BALCONY_HINT.format(abs(dz), "above" if dz > 0 else "below")}))
+                {"hint": (BALCONY_HINT if ent["type"] == "DOOR" else HEIGHT_HINT).format(
+                    abs(dz), "above" if dz > 0 else "below")}))
         if not wps:
             rung = _fresh_ladder(rung, obs["pos"], climbed, LADDER_RESET_OPEN)
         aim = gates.steer(obs["pos"], aim, steps, hist)
@@ -1797,6 +1956,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             continue
         if blocked and not diving and _path_below(obs, wps):
             diving = True  # AI-381: the wall she is at has an opening under water
+            hist.clear()
+            blocked = False
+        if blocked and start_interior and sinks and _submerged(obs):
+            sink = sinks.pop(0)  # ... or just below its edge
             hist.clear()
             blocked = False
         if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following:
@@ -1850,6 +2013,15 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             if routed and start_interior and wps and (
                     around := _another_side(grid, obs["pos"], wps, goal, avoid, turned)):
                 wps, seg_from, planned_for, offset_path = around, list(obs["pos"]), list(goal), True
+                replans += 1
+                hist.clear()
+                continue
+            if (
+                routed and start_interior and approach and ent["type"] == "DOOR" and not wps and not laned
+                and not door_anchor and not approach_cleared and (lane := _lane(session, ref, approach))
+            ):
+                laned = offset_path = True
+                wps, seg_from, planned_for = lane, list(obs["pos"]), list(goal)
                 replans += 1
                 hist.clear()
                 continue
@@ -1908,7 +2080,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             # Under water the way is open at the depth of the path. onward_try_005 swam back through a flooded
             # well at the height of its ladder, 75 above the path, met the arch over the opening and drowned.
             deep = bool(start_interior and (diving or _submerged(obs)) and (wps or aim is not ent["pos"]))
-            pitch = swim_pitch(obs, aim, distance, SWIM_EYE) if deep else swim_pitch(obs, ent["pos"], d)
+            pitch = (swim_pitch(obs, aim, distance, SWIM_EYE + sink) if deep
+                     else swim_pitch(obs, ent["pos"], d))
             tf = walk_step(session.seq, b, pitch)
             if following and frames + tf.frames > FOLLOW_FRAMES:
                 return done("timeout")
@@ -1928,7 +2101,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
 SWIM_EYE = 20.0  # camera above the reference position while swimming, approximate
 DIVE = 60.0  # a path this far below a swimmer runs under water
+# The arch in the well at Cheydinhal ends just above where one comes in, 440 deep, and the path from there
+# back to the ladder rises to 418. onward_try_046 met the edge at 420 four times, out of breath (AI-492).
+SINKS = (-45.0, -90.0, 45.0)
 RISE = 5.0  # units in a step of `surface`: less is a ceiling
+STRAIGHT_DOWN, DEPTH_STEPS = 85.0, 12  # degrees; steps at most
 CEILING_STEPS = 4
 MARKER_ARRIVE = 300.0  # xy units: a marker stands on a creature that moves; close enough to see it in nearby
 MARKER_MAX_FRAMES = 120 * P.SHIM_FPS  # hard cap; a walk that keeps gaining ground is not cut short
@@ -1955,10 +2132,14 @@ BALCONY_HINT = (
     "This door opens {} units {} you, and no mapped path leads there (a balcony, a roof or a terrace). Use "
     "another door of the same place."
 )
+HEIGHT_HINT = (
+    "It is {} units {} you, and no mapped path leads there from here. Look for a stair, a slope or a lever."
+)
 LOCKED_ROUTE_HINT = (
     "A locked door blocks this route, so walking there again will fail the same way. An inn room "
-    "opens only after you rent it from the innkeeper (Rent in their dialogue). Otherwise use its key, "
-    "or pick another destination."
+    "opens only after you rent it from the innkeeper (Rent in their dialogue). Otherwise use its key. "
+    "In a ruin or a cave, go to that door and activate it: lockpicks open most locks if you carry enough. "
+    "Or pick another destination."
 )
 FELL_HINT = (
     "You walked off a drop and fell (AI-287). This way goes over a cliff and the next drop may kill "
@@ -2065,7 +2246,8 @@ def swim_pitch(obs: dict[str, Any], pos: list[float], dist: float, aim_dz: float
 
 
 def _submerged(obs: dict[str, Any]) -> bool:
-    return _body(obs).get("underwater") == 1
+    """Under water, whether or not she needs air there."""
+    return _body(obs).get("underwater") == 1 or _body(obs).get("submerged") == 1
 
 
 def _path_below(obs: dict[str, Any], wps: list[list[float]]) -> bool:
@@ -2149,6 +2331,24 @@ def door_approach(session: Any, ref: str | None) -> list[float] | None:
         return None
     p = (getattr(idx, "door_approach", None) or {}).get(ref)
     return list(p[:3]) if p else None
+
+
+LANE = (290.0, 150.0)  # units out from where one arrives through a door
+
+
+def _lane(session: Any, ref: str, approach: list[float]) -> list[list[float]]:
+    """The way in to a door from straight before it, for one without a path. Whoever comes in through it
+    looks away from it, into the open.
+
+    The lower door to the Catacombs of Sancre Tor lies round a bend of its tunnel. shara_after_060 swam in
+    the pool before it for 50 decisions, and walked at the rock beside it whenever she got to the shore
+    (AI-490)."""
+    idx = getattr(session, "names_index", None)
+    row = (getattr(idx, "door_approach", None) or {}).get(ref) or ()
+    if len(row) < 4 or not approach:
+        return []
+    x, y, z = approach[:3]
+    return [[x + d * math.sin(row[3]), y + d * math.cos(row[3]), z] for d in LANE]
 
 
 def is_load_door(session: Any, ref: str) -> bool:
@@ -2732,7 +2932,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None,
     tried en route. Positions describe this space or its first door. No compass is needed.
     """
     def leg() -> dict[str, Any]:
-        return _travel(session, pos, door=door, escape_from=escape_from)
+        return _over_plates(session, pos,
+                            lambda: _travel(session, pos, door=door, escape_from=escape_from))
 
     if escape_from is not None or len(pos) != 3 or not all(isinstance(v, (float, int)) for v in pos):
         return leg()
@@ -3005,6 +3206,24 @@ def _nearest_way_out(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None
             "dist": round(door["dist"])}
 
 
+def _to_depth(session: Any, z: float) -> tuple[dict[str, Any], int, int]:
+    """Under water she can be right over a door, or right under it, and out of its reach. courage_lab_1 came
+    down a shaft to 216 above one and looked for it in vain (AI-494). Straight down or up, as far as she
+    gets."""
+    obs, steps, frames = session.cur, 0, 0
+    while steps < DEPTH_STEPS and _submerged(obs) and obs.get("mode") == 1:
+        dz = z - obs["pos"][2]
+        if abs(dz) <= TRAVEL_Z_TOL / 2:
+            break
+        want = math.copysign(STRAIGHT_DOWN, -dz)
+        obs = session.step(walk_step(session.seq, 0.0, want - (P.pitch_deg_of(obs) or 0.0)), "walk")
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+        if steps > 1 and abs(z - obs["pos"][2]) > abs(dz) - STUCK_MIN_PROGRESS:
+            break  # not after the first one, which turns the view
+    return obs, steps, frames
+
+
 def surface(session: Any) -> dict[str, Any]:
     """Swim up, then undo the climb angle so swimming backward won't undo the ascent."""
     obs = session.cur
@@ -3013,10 +3232,9 @@ def surface(session: Any) -> dict[str, Any]:
     jump = P.KEY_DIK["jump"]
     top, held = (obs.get("pos") or [0, 0, -math.inf])[2], 0
     while True:
-        under = _body(obs).get("underwater")
-        if obs.get("mode") != 1 or under not in (0, 1):
+        if obs.get("mode") != 1 or _body(obs).get("underwater") not in (0, 1):
             return {"outcome": "interrupted", "steps": steps, "frames": frames}
-        if not under:
+        if not _submerged(obs):
             if not steps:
                 return {"outcome": "not_underwater", "steps": 0, "frames": 0}
             pitch = P.pitch_deg_of(obs)
@@ -3027,7 +3245,7 @@ def surface(session: Any) -> dict[str, Any]:
                 obs = session.step(turn, "surface")
                 steps += 1
                 frames += int(obs.get("frames_run", 0))
-            clear = obs.get("mode") == 1 and _body(obs).get("underwater") == 0
+            clear = obs.get("mode") == 1 and _body(obs).get("underwater") == 0 and not _submerged(obs)
             return {"outcome": "surfaced" if clear else "interrupted", "steps": steps, "frames": frames}
         height = (obs.get("pos") or [0, 0, math.inf])[2]
         held = 0 if not steps or height > top + RISE else held + 1

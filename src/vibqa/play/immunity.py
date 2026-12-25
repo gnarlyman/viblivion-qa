@@ -120,6 +120,9 @@ def _name(session: Any, row: dict[str, Any]) -> str:
 
 
 def advice(session: Any, row: dict[str, Any]) -> str:
+    if best := next(iter(arms(session)), None):
+        return (f"Your blade does nothing to {_name(session, row)}. {ONLY}: your {best[2]} does. It could "
+                "not be drawn just now. Attack again, and it will be.")
     return (f"Your weapons do nothing to {_name(session, row)}. {ONLY}, and you carry none. "
             "Do not fight it: walk away, far off or through a door it gives up. Before you come back, find "
             "or buy a silver or enchanted one-handed weapon.")
@@ -145,8 +148,10 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
 
 
 def unhurt(session: Any, ref: str) -> dict[str, Any] | None:
-    """Whom the blow without effect was for: the one she attacked if it is in reach, or else the nearest."""
+    """Whom the blow without effect was for: one in reach that the game's data says feels none, or the one she
+    attacked, or else the nearest. shara_after_060 fought an Undead Blade, and the blow went into a ghost."""
     want = _id(ref)
     rows = [r for r in P.nearby_raw(getattr(session, "cur", None) or {})
             if r["type"] in ("CREA", "NPC_") and not r["dead"] and (r["hostile"] or r["ref"] == want)]
-    return min(rows, key=lambda r: (r["ref"] != want or r["dist"] > NEAR, r["dist"]), default=None)
+    return min(rows, default=None, key=lambda r: (
+        r["dist"] > NEAR, not proof(session, r["base"]), r["ref"] != want, r["dist"]))

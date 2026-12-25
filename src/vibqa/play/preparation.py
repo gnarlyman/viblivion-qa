@@ -1052,7 +1052,7 @@ def refusal(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
 def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
     """Optional work that could make the last major gains while this level still misses something. Defense,
     flight, healing and sleep are never refused."""
-    from vibqa.play import chores
+    from vibqa.play import chores, locks
 
     level = leveling.plan(leveling.current(session))
     row = level.get("open") or level
@@ -1076,9 +1076,7 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
                              "use practice instead.")
     if typ == "menu_select":
         menu = getattr(session, "_shown_menu", None) or {}
-        if menu.get("kind") == "lockpick" and any(
-                o.get("i") == action.get("option") and o.get("label") == "Auto Attempt"
-                for o in menu.get("options") or ()):
+        if locks.auto(menu, action.get("option")) and not locks.is_door(session):  # a door is on her way
             return _no(why + "Picking locks trains Security, a major skill. Close this menu.")
     return None
 

@@ -28,6 +28,14 @@ _ONCE = re.compile(r"(\w+)\s*==\s*([01])")
 _FLAG = re.compile(r"set\s+(\w+)\s+to\s+(-?\d+)\s*$")
 
 
+def holds(asks: tuple[tuple[str, int], ...], ahead: int, stage: int | None) -> bool:
+    """Whether these conditions are met at this stage, and the stage they lead to is still ahead."""
+    if stage is None or stage >= ahead:
+        return False
+    return all({"==": stage == n, ">=": stage >= n, "<=": stage <= n, "<": stage < n, ">": stage > n,
+                "!=": stage != n}[op] for op, n in asks)
+
+
 class Spot(NamedTuple):
     ref: str
     pos: tuple[float, float, float]
@@ -38,10 +46,7 @@ class Spot(NamedTuple):
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
-        if stage is None or stage >= self.stage:
-            return False
-        return all({"==": stage == n, ">=": stage >= n, "<=": stage <= n, "<": stage < n, ">": stage > n,
-                    "!=": stage != n}[op] for op, n in self.asks)
+        return holds(self.asks, self.stage, stage)
 
 
 def load(master: Path) -> dict[int, tuple[Spot, ...]]:
@@ -181,21 +186,25 @@ def _been(session: Any) -> dict[str, int]:
     return home.setdefault("quest_spots_seen", {})
 
 
+def open_stages(session: Any) -> list[tuple[int, str, int]]:
+    """(quest, its title, where it stands) for those that have begun and are not over."""
+    master = getattr(session, "quest_catalog", None)
+    done = {str(t).casefold() for t in getattr(session, "completed_quests", None) or ()}
+    over = getattr(getattr(session, "saved_journal", None), "done", ())
+    return [(form, quest.title, stage) for form, quest in (master if isinstance(master, dict) else {}).items()
+            if form not in over and quest.title.casefold() not in done
+            and (stage := stage_of(session, form)) is not None]
+
+
 def waiting(session: Any) -> list[tuple[str, Spot]]:
     """(title, spot) of the quests in the log that go on when she comes to a spot: the next one of each."""
     known = getattr(session, "quest_spots", None)
-    master = getattr(session, "quest_catalog", None)
-    if not isinstance(known, dict) or not isinstance(master, dict):
+    if not isinstance(known, dict):
         return []
-    done = {str(t).casefold() for t in getattr(session, "completed_quests", None) or ()}
-    over = getattr(getattr(session, "saved_journal", None), "done", ())
     been, out = _been(session), []
-    for form, spots in known.items():
-        quest, stage = master.get(form), stage_of(session, form)
-        if quest is None or stage is None or form in over or quest.title.casefold() in done:
-            continue
-        ahead = [s for s in spots if s.waits(stage) and been.get(s.ref) != s.stage]
-        out += [(quest.title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]
+    for form, title, stage in open_stages(session):
+        ahead = [s for s in known.get(form, ()) if s.waits(stage) and been.get(s.ref) != s.stage]
+        out += [(title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]
     return out
 
 

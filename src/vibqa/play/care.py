@@ -1528,6 +1528,29 @@ def _duel_mode(session: Any) -> bool:
 
 
 def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
+    """From a distance while there is a staff with a shot left in it (ranged.py), and then with the blade."""
+    if style not in ("tactical", "guarded", "backpedal", "auto", "duel") or not _duel_mode(session):
+        return _strike(session, ref, style)
+    from vibqa.play import duel, ranged
+
+    shot = ranged.fight(session, ref)
+    if shot is None:
+        return _strike(session, ref, style)
+    left = duel.hostiles(session.cur, ranged.ALL) if shot["outcome"] in ranged.TO_BLADE else []
+    if not left:
+        if shot["outcome"] == "killed":
+            _after_kill(session, shot)
+        return shot
+    if (duel._raw(session.cur, ref) or {}).get("dead") == 1 or duel._raw(session.cur, ref) is None:
+        ref = min(left, key=lambda e: math.dist(e["pos"], session.cur["pos"]))["ref"]
+    result = _strike(session, ref, style)
+    result["before_that"] = {k: shot[k] for k in ("outcome", "with", "shots", "shots_left", "dealt", "kills")}
+    for key in ("steps", "frames"):
+        result[key] = result.get(key, 0) + shot[key]
+    return result
+
+
+def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
     # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
     # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
     # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.

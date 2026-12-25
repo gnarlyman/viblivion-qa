@@ -47,15 +47,14 @@ PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Stee
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
-LOCK_TRIES = 8  # lockpicks spent on one lock at most
-# Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
-# here.
-LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
+LOCK_TRIES = 20  # lockpicks spent on one chest at most: `can_pick` says after each whether to go on
 # Frames walked in a row for places out of reach before a search ends: the rest is on another floor or locked
 # away. Four of them cost about 600. Four behind one locked door cost 70, and life_01_006 stopped there, next
 # to the room with the guild's steel armor.
 LOST_WALK = gather.LOST_WALK
 OPEN_WAITS = 12
+BLOW = (2, 3, 4, 5)  # body actions: a blow, drawing it back, and the two of the bow
+BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
 _SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
@@ -361,6 +360,8 @@ class _Search:
             w.skill == "Blunt" for w in catalog.weapons_by_name.get(n.casefold(), ()))]
         if not names or self.s.cur.get("mode") != 1:
             return put_on
+        if any(n.casefold() in catalog.weapons_by_name for n in names):
+            self.finish_blow()
         self.step({"type": "press", "key": "inventory"}, "loot_wear")
         for name in names:
             weapon = name.casefold() in catalog.weapons_by_name
@@ -372,6 +373,14 @@ class _Search:
                     put_on.append(name)
         self.close()
         return put_on
+
+    def finish_blow(self) -> None:
+        """The game: "You cannot change weapons while attacking." shara_after_060 opened her inventory three
+        times in the middle of a blow, and went on at a ghost with the katana it does not feel (AI-489)."""
+        for _ in range(BLOW_WAITS):
+            if (self.s.cur.get("body") or {}).get("act") not in BLOW or self.s.cur.get("mode") != 1:
+                return
+            self.step(None, "blow_over")
 
     def dress(self, gear: list[str] = ()) -> list[str]:
         """`wear` what was found, a ring or an amulet for an empty place, and better armor from the pack."""
@@ -424,19 +433,18 @@ class _Search:
 
 
 def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None) -> bool:
-    """Whether to try this lock: within the skill, with picks to spare, and not into the last major gains of a
-    level, for Security is a major skill."""
-    from vibqa.play import leveling
+    """Whether to try this chest's lock: worth its picks, and not into the last major gains of a level, for
+    Security is a major skill."""
+    from vibqa.play import leveling, locks
 
-    need = LOCK_SKILL.get(str(level or "").casefold())
-    if need is None or not getattr(session, "new_game", False):
+    if not getattr(session, "new_game", False):
         return False  # the user, 2026-12-23: she may pick any lock that is no crime to open, on any quest
     if type(skill) is not int:
-        skill = (leveling.current(session).get("skills") or {}).get("Security")
+        skill = locks.security(session)
     if type(picks) is not int:
-        picks = belongings_counts(session).get("0000000A", 0)
+        picks = locks.picks_carried(session)
     now = leveling.plan(leveling.current(session))
-    return type(skill) is int and skill >= need and picks > 1 and not (now.get("open") or now).get("hold")
+    return locks.worth_it(level, skill, picks, door=False) and not (now.get("open") or now).get("hold")
 
 
 def _equipped(session: Any, name: str) -> bool:
@@ -608,9 +616,10 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     skip = session.__dict__.setdefault("_opened_bodies", set()) | _stores(session) | {
         r for r, hour in seen.items() if now - hour < REFILL_HOURS} | {
         r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
-    rows = [r for r in P.nearby_raw(session.cur if obs is None else obs) if r["dist"] <= REACH]
-    if ref:
+    rows = P.nearby_raw(session.cur if obs is None else obs)
+    if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
+    rows = [r for r in rows if r["dist"] <= REACH]
     pack = _Pack(session)
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
@@ -741,6 +750,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             walk = _walk_to(session, row["ref"], risky)
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
+        if walk.get("outcome") == "arrived_no_target" and ref and skills.strewn(
+                skills._find(session.cur, ref)):
+            walk = skills.rummage(session, ref)
+            run.steps += walk["steps"]
+            run.frames += walk["frames"]
         if (session.cur.get("crime_warning") is False and skills._target_ref(session.cur) == row["ref"]
                 and someone_elses(session, row["ref"])):
             run.step(None, "loot_look", SIGN_LATE)

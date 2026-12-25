@@ -647,7 +647,7 @@ class Progress:
         if source_session is not None and walks and action.get("type") == "go_to" and action.get("ref"):
             # Parents' failed walks; live ones are counted by the walker into the same dict.
             outcome = ((rec.get("result") or {}).get("go_to") or {}).get("outcome")
-            if outcome in ("stuck", "arrived_no_target", "locked_door"):
+            if outcome in ("stuck", "arrived_no_target", "locked_door", "out_of_reach"):
                 self.failed_targets[action["ref"]] = self.failed_targets.get(action["ref"], 0) + 1
         if source_session is not None and action.get("type") == "attack" and action.get("ref"):
             self._remember_fight(rec, str(action["ref"]))

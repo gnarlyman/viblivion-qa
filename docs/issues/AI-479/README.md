@@ -1,6 +1,6 @@
 # AI-479: Nothing says that the mortar is missing
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -17,5 +17,7 @@ and gathered on.
 
 `preparation.no_mortar` says it in all of these places, with the way to one: where hers is stored, and that a survey for "Novice Mortar &
 Pestle" names the nearest merchant who sells one. While she packs for Kvatch, where she leaves it behind on purpose, nothing is said.
+
+Live: `onward_try_049` had one again and brewed 33 potions of Restore Health at one stop (decision 29).
 
 `preparation.py`, `tracker.py`, `chores.py`. Tests: `tests/test_play_chores.py`.

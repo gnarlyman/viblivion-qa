@@ -23,11 +23,11 @@ from tempfile import NamedTemporaryFile
 from typing import Any, NamedTuple
 
 from vibqa.compare.ess_diff import SKILL_NAMES
-from vibqa.play import advancement, commerce, hazards, magic
+from vibqa.play import advancement, commerce, hazards, magic, plates
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 24
+_VERSION = 26
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -63,6 +63,7 @@ class _Cell(NamedTuple):
     name: str
     world: int | None
     grid: tuple[int, int] | None
+    water: float | None = None  # the height of its surface
 
 
 class _Placement(NamedTuple):
@@ -224,6 +225,11 @@ class World:
         self._loose: dict[str, list[_Record]] = defaultdict(list)
         self.hazards = {ref: info for ref, info in (risks or {}).items() if "effect" in info}
         self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
+        self.plates: dict[str, list[plates.Plate]] = defaultdict(list)
+        for info in (risks or {}).values():
+            if "plate" in info:
+                self.plates[info["cell"]].append(
+                    plates.Plate(tuple(info["pos"]), info["plate"], info["trap"]))
         self._cells = cells
         self._worlds = worlds
         self._by_ref = {r.ref: r for r in records if r.kind == "DOOR"}
@@ -515,6 +521,11 @@ class World:
     def place(self, cell_id: str) -> str:
         cell = parse_hex_id(cell_id)
         return self._cell_name(cell) if cell is not None and cell in self._cells else ""
+
+    def water(self, cell_id: Any) -> float | None:
+        """The height of the water in this cell. Outdoors it is 0 where the data names none."""
+        cell = self._cells.get(parse_hex_id(cell_id) or 0)
+        return None if cell is None else 0.0 if cell.water is None and cell.world is not None else cell.water
 
     def known_place(self, name: str) -> bool:
         """Exact atlas name, independent of discovery or travel permission."""
@@ -1523,7 +1534,9 @@ def _index(
             scripted[ref] = (label[:64], kind.decode("ascii"), struct.unpack("<I", script)[0])
         if kind == b"CELL":
             grid = subs.get(b"XCLC", b"")
-            cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None)
+            level = subs.get(b"XCLW", b"")
+            cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None,
+                               struct.unpack("<f", level)[0] if len(level) == 4 else None)
         elif kind == b"WRLD":
             worlds[ref] = name
         else:
@@ -1599,7 +1612,8 @@ def _index(
         if info.name:
             # An interior has no global origin. Report an actual doorway when one is recorded.
             records.append(_Record(cell, cell, "CELL", info.name, door_positions.get(cell)))
-    risks = hazards.catalog(placements, parents, scripted, scripts)
+    risks = {**hazards.catalog(placements, parents, scripted, scripts),
+             **plates.catalog(placements, parents, scripted, scripts)}
     schedules: dict[str, list] = defaultdict(list)
     for record in records:
         if record.kind != "NPC_":
