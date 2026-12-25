@@ -110,6 +110,10 @@ def is_road_sign(name: str) -> bool:
     return " ".join(str(name or "").casefold().split()) in CITY_SIGNS
 
 
+_WHERE = re.compile(r"\b(?:in|inside|at|near|from|beside|behind)\b")
+_OWNER = re.compile(r"[^\W\d_]+['’]s\b")
+
+
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", text.casefold()))
 
@@ -1164,7 +1168,9 @@ class World:
         same = re.compile(r"\b" + " ?".join(map(re.escape, letters)))
         if other := next((m[0] for name in self._by_name if (m := same.search(name)) and m[0] != term), None):
             return other
-        said = set(term.split())
+        # Not whose house it is in: "Bed in Henantier's House" led onward_try_050 to Henantier, and it looked
+        # for the bed for 25 decisions (AI-500).
+        said = set(_words(_WHERE.split(_OWNER.sub(" ", query.casefold()), maxsplit=1)[0]).split())
         return next((name for name, rows in self._by_name.items() if set(name.split()) < said
                      and any(r.kind == "NPC_" for r in rows)), None)
 

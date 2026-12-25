@@ -39,6 +39,7 @@ The journals retain their original frame names. The WebUI resolves those URLs an
 | ├ ~30 `*_tests_20261216*` dirs | 0 | empty pytest leftovers | pytest |
 | └ `db\vibqa.sqlite` | 0.56 GB | runs 13,854 · artifacts 401k · events 692k · no `running` rows | harness |
 | `F:\ViblivionQA\dumps\` | 152 GB | the real dump folder (see above) | WER |
+| `F:\ViblivionQA\dumps\kept\<session or vib_run_id>\` | ~1 GB each | dumps taken out of the rotation, at most five of the same crash in the same build ([H-517](issues/H-517/README.md)). `vibqa crashes` lists them | play sessions, `run-viblivion`, `sweep` |
 | `D:\StaticAudit\` | 177 GB | static-audit instance: `sandboxes\` 161 GB (31 kept sandboxes, each with a full **copy** of the game BSAs, about 5 GB), `mods\` 15.8 GB, `vibqa\` | Gemini static-audit session |
 | `D:\ViblivionQA\dumps` | — | junction to `F:\ViblivionQA\dumps` | |
 | `C:\Users\mschon\repos\viblivion-qa\` | 110 GB | repo. `var\` 108.6 GB, of which `var\agent-chat\` 91.5 GB (suite fixtures 39.7, diagnostic-archive 34.2, gate-volume 17.2) | AI play tooling |

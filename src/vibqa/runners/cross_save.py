@@ -13,6 +13,7 @@ from typing import Any
 
 from vibqa.compare.ess_diff import compare_ess_files
 from vibqa.config import AppConfig
+from vibqa.crash_dumps import report_crashes
 from vibqa.db import Database
 from vibqa.runners.common import kill_process_tree
 from vibqa.runners.retail_oracle import (
@@ -259,6 +260,7 @@ def _run_subprocess_bounded(
     t0 = time.monotonic()
     timed_out = False
     cancelled = False
+    report_crashes()
     with stdout_log.open("wb") as out_fh:
         proc = subprocess.Popen(
             cmd,

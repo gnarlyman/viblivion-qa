@@ -29,7 +29,13 @@ from typing import Any
 from vibqa import probe_saves
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code, keep_dump
+from vibqa.crash_dumps import (
+    crash_place,
+    find_crash_dump,
+    is_crash_exit_code,
+    keep_dump,
+    report_crashes,
+)
 from vibqa.play import (
     advancement,
     afoot,
@@ -1764,6 +1770,7 @@ class PlaySession:
             }
         )
         out = (self.dir / "vib_stdout.log").open("ab")
+        report_crashes()
         try:
             self.proc = self._popen(
                 [str(self.sandbox / self.exe.name)],
@@ -1801,6 +1808,8 @@ class PlaySession:
             info["clean_exit"] = False
             if dump := self._keep_crash_dump(self.proc):
                 info["crash_dump"] = dump
+                if place := crash_place(Path(dump)):
+                    info["crash_at"] = place["at"]
         self.proc = None
         return info
 

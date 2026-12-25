@@ -1,30 +1,64 @@
-# H-517: crash dumps of play sessions were left in the rotating folder
+# H-517: crash dumps were lost in three ways
 
-**Harness / QA Runner / Crash dumps** · fixed in `src/vibqa/crash_dumps.py`, `src/vibqa/play/session.py` and
-`src/vibqa/play/career.py`
+**Harness / QA Runner / Crash dumps** · fixed in `src/vibqa/crash_dumps.py`, used by `play/session.py`,
+`runners/viblivion_runner.py`, `runners/cross_save.py` and `runners/micro_fuzz.py`. New command: `vibqa crashes`
 
-## What happened
+On 2026-12-24 the database had 210 crashed Viblivion runs. 5 still had their dump, 154 had lost it to Windows' rotation
+and 51 never had one.
+
+## 1. No dump at all when the game was started from Git Bash
+
+- A process hands its error mode on to what it starts. Git Bash hands on `0x3`, which includes "no crash reports"
+  (`SEM_NOGPFAULTERRORBOX`). PowerShell hands on `0x8001`, which does not.
+- A game started from Git Bash dies of an access violation without a dump and without a line in the event log.
+- Found by the crash test below: `crash_lab_1` ended with `0xC0000005` and left nothing.
+- **Fix:** `report_crashes()` clears that flag before every start of the game, so it no longer matters who starts it.
+
+## 2. Dumps of play sessions stayed in the rotating folder
 
 - Since the storage cleanup of 2026-12-22 the dumps folder is on `F:`. `E:\ViblivionQA\dumps` is a junction to it.
 - A play session moves its dump into `<session>\crash\` on `E:` with a rename. Windows refuses that across drives
-  (`WinError 17`).
-- The code caught the error, kept the old path in `result.json` and left an empty `crash` folder behind.
+  (`WinError 17`). The code caught the error and left an empty `crash` folder behind.
 - Windows keeps only 100 dumps there and deletes the oldest. The folder was full.
-- [G-198](../G-198/README.md) was written up as "no dump", because its `crash` folder was empty.
-- Six more sessions of 2026-12-24 crashed while quitting ([G-154](../G-154/README.md)). Their career record only said
-  "stopped", so nobody noticed.
+- [G-198](../G-198/README.md) was written up as "no dump" for that reason. Six more sessions of 2026-12-24 crashed while
+  quitting ([G-154](../G-154/README.md)), and their career record only said "stopped".
+- **Fix:** `keep_dump` moves the dump and its numbered second copies into the session, or to
+  `<dumps>\kept\<session>\` where that is on another drive. Windows does not count that folder.
+  `<session>\crash\where.txt` names the place.
+- No dump of these seven sessions was lost. They are in `F:\ViblivionQA\dumps\kept\<session>\` now.
 
-No dump was lost. All seven sessions' dumps were still there and are now in `F:\ViblivionQA\dumps\kept\<session>\`.
+## 3. Dumps of `run-viblivion` and sweeps were only linked
 
-## Fix
+- **Fix:** they are kept in the same way, under `<dumps>\kept\vib_run_<id>\`, with
+  `artifacts\vib_run_<id>\crash\where.txt` as the pointer.
+- A dump is about 1 GB. Of a crash at the same place in the same build, five are kept. Further ones stay in the rotating
+  folder and are still linked.
 
-- `keep_dump` moves the dump and its numbered second copies into the session. Where that is on another drive, they go to
-  `<dumps>\kept\<session>\`, which Windows does not count. `<session>\crash\where.txt` names the place.
-- If nothing can be moved, `where.txt` still names the dump. An empty `crash` folder is not left behind.
-- A career's record has a `crash` entry with the code, whether it was in play or on quit, and the dump.
-- Tests: `tests/test_crash_dumps.py`, `tests/test_play_crash_dump.py`, `tests/test_play_career.py`.
+## Finding a crash
 
-## Still open
+`vibqa crashes` lists the newest first: when, which run or session, build, place (`Oblivion64.exe+0x6b1bc`), the issue
+whose page names that place, in play or on quit, and the dump. `--limit N` shows more, `--json` prints all.
 
-- `run-viblivion` and sweeps only link the dump in the rotating folder. Their dumps go when 100 newer ones have come.
-- `HKCU\...\Windows Error Reporting\Disabled` is 1 on this host. Dumps are written all the same.
+- The place is read from the dump's head and also written to the result (`crash_at`), so it survives the dump.
+- A career's record has a `crash` entry with the code, the place, in play or on quit, and the dump.
+- For the call stack: `tools/symbolize_dmp.py <dump> <pdb>`.
+
+## Crash test (2026-12-24, build 359)
+
+A thread was started at address 0 inside the running game, which is a real access violation. All three were started from
+Git Bash.
+
+| Test | Before or after | Dump | `where.txt` | In `vibqa crashes` |
+|---|---|---|---|---|
+| Play session `crash_lab_1` | before the fix of 1 | none | none | `[none]` |
+| Play session `crash_lab_2` | after | `kept\crash_lab_2\Oblivion64.exe.12292.dmp` | yes | `0x0`, in play, kept |
+| `run-viblivion s_look_around --shim` (own scratch root) | after | `kept\vib_run_1\Oblivion64.exe.13712.dmp` | yes | `0x0`, kept |
+
+Sweeps start their games through the same function as `run-viblivion`. No sweep was crashed on purpose.
+
+Tests: `tests/test_crash_dumps.py`, `tests/test_crashes.py`, `tests/test_play_crash_dump.py`, `tests/test_play_career.py`.
+
+## Limits
+
+- Servers, workers and sessions that were already running use the old code until they are started again.
+- Retail (`Oblivion.exe`) has no dump folder configured on this host.

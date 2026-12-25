@@ -1319,6 +1319,8 @@ def test_a_name_is_found_as_the_game_spells_it():
     assert atlas.spelled("Captain Burd") == "burd"
     assert atlas.spelled("rune stone") is None and atlas.spelled("steffan") is None  # found as they are
     assert atlas.spelled("rusty iron sword") is None and atlas.spelled("Baurus") is None  # a thing, nobody
+    # AI-500: the bed is asked for, not whose house it is in.
+    assert atlas.spelled("Bed in Burd's House") is None and atlas.spelled("Bed near Captain Burd") is None
 
 
 def test_a_person_is_found_by_part_of_their_name():

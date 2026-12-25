@@ -42,9 +42,12 @@ from vibqa.config import AppConfig
 from vibqa.crash_dumps import (
     DumpWatch,
     crash_dump_path,
+    crash_place,
     dump_written_since,
     find_crash_dump,
     is_crash_exit_code,
+    keep_dump,
+    report_crashes,
 )
 from vibqa.db import Database
 from vibqa.mods.inputs import mod_inputs
@@ -2293,6 +2296,7 @@ def run_viblivion_scenario(
         t0 = time.monotonic()
         meter = LiveFps()
 
+        report_crashes()
         with stdout_log.open("wb") as out_fh:
             proc = subprocess.Popen(
                 [str(exe_dst)],
@@ -2375,7 +2379,7 @@ def run_viblivion_scenario(
         wall_s = round(time.monotonic() - t0, 2)
         # G-33: if the user enabled WER LocalDumps for the game, link the crash dump to this run.
         # H-80: also on a timeout, if this PID's dump exists (WER was still writing when we gave up).
-        crash_dump = ""
+        crash_dump, crash = "", {}
         if is_crash_exit_code(exit_code) or dump_written_since(dump_watch.path, run_started_epoch):
             dump = find_crash_dump(
                 exe_dst.name,
@@ -2383,7 +2387,9 @@ def run_viblivion_scenario(
                 wait_s=DUMP_GRACE_S if int(guard_heap) else 10.0,
                 stable_s=3.0 if int(guard_heap) else 0.5,
             )
-            crash_dump = str(dump) if dump else ""
+            if dump:  # H-517: WER's folder keeps the newest 100, and 154 runs had lost theirs to that
+                dump = keep_dump(dump, exe_dst.name, proc.pid, art_out_dir / "crash", f"vib_run_{run_id}")
+                crash_dump, crash = str(dump), crash_place(dump)
 
         after_snap = snapshot_host_dirs(watch_roots)
         host_changed = diff_host_snapshots(before_snap, after_snap)
@@ -2614,6 +2620,7 @@ def run_viblivion_scenario(
             "diagnostic": diag_note,
             "stopped_early": stopped_early,
             "crash_dump": crash_dump,
+            **({"crash_at": crash["at"]} if crash else {}),
         }
         if probe is not None:
             snapshot = archive_snapshot(probe,sandbox_saves,art_out_dir)

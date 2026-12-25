@@ -120,6 +120,7 @@ def crashes(result: dict[str, Any]) -> dict[str, Any]:
     2026-12-24 crashed on quitting and their records said no more than "stopped" (G-154)."""
     out = [{"code": f"0x{int(end['exit_code']) & 0xFFFFFFFF:08X}",
             "when": "in play" if result.get("stop_reason") == "game_exited" else "on quit",
+            **({"at": end["crash_at"]} if end.get("crash_at") else {}),
             **({"dump": end["crash_dump"]} if end.get("crash_dump") else {})}
            for end in (result.get("game") or {}).values()
            if isinstance(end, dict) and is_crash_exit_code(end.get("exit_code"))]

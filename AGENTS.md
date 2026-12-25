@@ -76,6 +76,7 @@ The primary Codex agent is the orchestrator. Use high reasoning for planning, in
 - **One run is not a verdict (`H-31`):**
   - **Treat a single run as noisy.** Solo `--shim` runs of the same build vary from run to run: a mean of `4.4 pp` headline difference between two identical passes, and up to `47 pp` on `s_lockpick_sneak`.
   - **Before reporting a small delta or a build-vs-build regression,** rerun the affected scenarios and confirm the difference reproduces.
+- **Crashes:** `vibqa crashes` lists every crash of the game with its place, its issue and its dump ([H-517](docs/issues/H-517/README.md)). Check it after a batch, and log a place that has no issue yet.
 - **Always finish what you start:** never kill a sweep or run without cleaning up `status='running'` rows (see §4). An interrupted sweep marks its batch `interrupted`, and a killed one shows as `stalled` on the Queue page.
 
 ## 4. Database, Sandbox & Cross-Repo Hygiene
