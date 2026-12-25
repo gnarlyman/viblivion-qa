@@ -1,6 +1,6 @@
 # AI-474: The journal names things and does not say whether she has them
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -20,5 +20,8 @@ all of them mean the thing: Lettuce, Yarn, Skooma, Nightshade. The exception is 
 What the current entry of an open quest asks her to bring now counts like an errand, also when she wrote none down: it is bought, picked up
 and kept, in the number the text gives. A merchant is searched for it only when the game data say they may have it. Tried on the same 2,338
 texts, this finds nearly only true requests with the right numbers: 20 bear pelts, 6 cloves of garlic, 12 slaughterfish scales.
+
+Live: `shara_after_060`, decision 20. The entry on Sheogorath came with "you carry: Lesser Soul Gem" and "not in your pack: Lettuce, Yarn".
+She asked nothing more about the pack and looked for lettuce.
 
 `errands.py`, `market.py`, `quest_log.py`, `session.py`. Tests: `tests/test_play_errands.py`.

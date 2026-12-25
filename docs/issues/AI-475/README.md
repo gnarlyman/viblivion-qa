@@ -1,6 +1,6 @@
 # AI-475: Nobody remembers what a quest costs
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -20,5 +20,8 @@ The game's own script of an answer says how much gold it takes: 57 answers of 92
 - The choice in the menu shows the price and what she carries.
 - The price stays with the quest until it was paid. The goal and the journal show it, and a quest she cannot pay for goes to the end of the
   list.
+
+Live: `onward_try_044`, decision 11. The choice said "5,000 gold. You carry 1,782, too little". She declined, and the manor went to the end
+of the quest list.
 
 `dialogue_gates.py`, `sought.py`, `tracker.py`, `session.py`. Tests: `tests/test_play_dialogue_gates.py`, `tests/test_play_sought.py`.

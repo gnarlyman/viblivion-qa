@@ -327,6 +327,28 @@ def test_a_far_ground_is_reached_by_the_map_and_then_the_nearest_is_chosen(monke
     assert out["took_the_map_to"] == "Anvil Main Gate"
 
 
+def test_the_ground_the_map_took_her_to_is_not_taken_for_one_already_picked(monkeypatch):
+    # AI-477: the map took shara_after_060 to Water's Edge. The lettuce grew 1,000 units from there, and what
+    # lies that near is left out as just picked. The next one was 274,347 units away.
+    water, far = ({"near": near, "cell": "00000002", "pos": [x, 0, 0], "dist": dist, "plants": {"Lettuce": 4}}
+                  for near, x, dist in (
+                      ("Near Water's Edge", 131000, 1000), ("Near Applewatch", 405000, 274000)))
+    lettuce = {"ref": "00000C01", "base": "0000F001", "ft": FLOR, "pos": [131000.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "nearby": [], "cell_id": "00000002",
+                                    "hp": 100, "possessions": {"items": []}}, gather_ground=water,
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Lettuce")}, ingredients={}),
+                        world=SimpleNamespace(same_space=lambda a, b: True))
+    monkeypatch.setattr(gather, "_next_ground", lambda session, only=None: far)
+    monkeypatch.setattr(gather.preparation, "by_map", lambda session, hit: session.cur["pos"][0] == 0)
+    monkeypatch.setattr(gather.world_map, "travel", lambda session, name, to, saves: session.cur.update(
+        pos=[130000, 0, 0], nearby=[lettuce]) or {"outcome": "travelled", "place": "Water's Edge"})
+    monkeypatch.setattr(skills, "travel", lambda session, pos: {"outcome": "stuck"})
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "timeout"})
+    out = gather.gather(s, "Lettuce")
+    assert out["took_the_map_to"] == "Water's Edge" and out["walked_to_ground"]["near"] == "Near Water's Edge"
+    assert [row["plant"] for row in out["visited"]] == ["Lettuce"]
+
+
 def test_plants_beyond_a_door_are_told_as_such(monkeypatch):
     ground = {"near": "Near Fort Wariel", "cell": "00000002", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
     s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0, 0, 0], "nearby": [], "cell_id": "00000001"},

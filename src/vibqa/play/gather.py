@@ -68,8 +68,14 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     if went := _by_map(session, ground):
         res["steps"] += went.get("steps", 0)
         res["frames"] += went.get("frames", 0)
-        if went["outcome"] == "travelled":  # from here another may be nearer
-            res["took_the_map_to"], ground = went["place"], _next_ground(session, only) or ground
+        if went["outcome"] == "travelled":
+            # From here another may be nearer. `_next_ground` leaves out what lies around her, for that is
+            # mostly the ground she has just picked. Here it is the one she came for: the map took
+            # shara_after_060 to the lettuce at Water's Edge, and she was sent on to Applewatch, 274,347
+            # units off. Four of seven such trips ended like that (AI-477).
+            res["took_the_map_to"], at = went["place"], session.cur["pos"][:2]
+            ground = min(filter(None, (ground, _next_ground(session, only))),
+                         key=lambda g: math.dist(at, g["pos"][:2]))
         elif int(session.cur.get("mode", 1) or 0) != 1:
             return {**res, "outcome": "menu_opened"}
     if _outside(session, ground):
@@ -100,7 +106,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         "near": ground.get("near"), "outcome": walk.get("outcome"), "left": round(left),
     }
     # life_01 was spoken to on the way to Dasek Moor, and the ground was written off as out of reach.
-    if left > start - GROUND_PROGRESS and walk.get("outcome") not in trip.CAME_UP:
+    if left > max(GROUND_REACHED, start - GROUND_PROGRESS) and walk.get("outcome") not in trip.CAME_UP:
         session.gather_ground = None
         session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
         res["outcome"] = "ground_unreachable"
