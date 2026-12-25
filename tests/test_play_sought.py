@@ -1,0 +1,91 @@
+"""What somebody wants to see is fetched before she goes back to them (AI-458)."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import dialogue_gates, loot, onward, sought
+from vibqa.play import protocol as P
+
+JOURNAL, REF, MS11 = 0x38447, "00038448", 0x17839
+
+
+def _shara(*pack, stage=80, near=(), **more):
+    """She has asked Carius about Gelebourne, and he answers otherwise to whoever carries the journal."""
+    said = (dialogue_gates.Reply("carius runellius", at=((MS11, 3, 85),)),
+            dialogue_gates.Reply("carius runellius", items=((JOURNAL, 0, 1.0),), known=False),
+            dialogue_gates.Reply("carius runellius"))
+    return SimpleNamespace(
+        dialogue_gates=dialogue_gates.Gates(replies={"gelebourne": said}), _stash={}, _onward_told={},
+        quest_items={P.fmt_id(JOURNAL)}, saved_journal=None, world=None, new_game=True,
+        name_of=lambda ref, base: "Gelebourne's Journal", stage=stage,
+        cur={"mode": 1, "pos": [0, 0, 0], "rot": [0, 0, 0], "cell_id": "000302F4", "nearby": list(near),
+             "possessions": {"items_complete": True, "items": [
+                 dict(id=f"0x{i:08X}", count=1) for i in (0xF, *pack)]}}, **more)
+
+
+@pytest.fixture(autouse=True)
+def _stages(monkeypatch):
+    monkeypatch.setattr(sought.quest_log, "stages_now", lambda session: {MS11: session.stage})
+
+
+def _asked(s, label="Gelebourne"):
+    sought.note(s, {"kind": "dialogue", "text": ["Carius Runellius"], "options": [{"i": 0, "label": label}]})
+
+
+def _book(dist=700.0, ref=REF, base=JOURNAL):
+    return dict(ft=21, ref=ref, base=P.fmt_id(base), pos=[0, dist, 100])
+
+
+def test_the_goal_names_it_until_it_is_shown():
+    s = _shara()
+    assert sought.says(s) == ""
+    _asked(s, "Rumors")
+    assert sought.due(s) == []
+    _asked(s)
+    assert s._stash["sought"] == {"00038447": {"who": "Carius Runellius", "topic": "Gelebourne"}}
+    assert "Carius Runellius wants to see Gelebourne's Journal, and you do not carry it" in sought.says(s)
+    s.cur["possessions"]["items"].append(dict(id=f"0x{JOURNAL:08X}", count=1))
+    assert sought.says(s) == "You carry Gelebourne's Journal: ask Carius Runellius about Gelebourne. "
+    s.stage = 85  # he has read it, and is on his way
+    assert sought.says(s) == "" and s._stash["sought"] == {}
+
+
+def test_only_a_quests_own_things_are_remembered():
+    s = _shara(quest_only=None)
+    s.quest_items = set()  # ten Nirnroot, a coin for a beggar
+    _asked(s)
+    assert sought.due(s) == []
+
+
+def test_it_is_taken_when_it_lies_in_reach_and_is_nobodys(monkeypatch):
+    # shara_after_056 stood 736 units from it three times, and went back to Carius.
+    s = _shara(near=[_book()])
+    seen = {"mode": "game"}
+    assert sought.step(s, seen) is None  # nobody has asked for it
+    _asked(s)
+    assert sought.step(s, {**seen, "stalled": True}) is None and sought.step(s, {"mode": "menu"}) is None
+    out = onward.step(SimpleNamespace(**{**s.__dict__, "_onward": None}), seen)
+    assert out == {"action": {"type": "loot", "ref": REF},
+                   "why": "Carius Runellius wants to see Gelebourne's Journal"}
+    s._sought_tried = {REF}
+    assert sought.step(s, seen) is None  # once: after that it is hers to find a way
+    s._sought_tried = set()
+    monkeypatch.setattr(loot, "someone_elses", lambda session, ref: True)
+    assert sought.step(s, seen) is None
+    far = _shara(near=[_book(5000.0)])
+    _asked(far)
+    assert sought.step(far, seen) is None
+    has = _shara(JOURNAL, near=[_book()])
+    _asked(has)
+    assert sought.step(has, seen) is None
+
+
+def test_the_list_of_what_is_near_says_who_waits_for_it():
+    s = _shara(near=[_book()])
+    view = {"nearby": [{"ref": REF, "quest_item": "not in your pack"}, {"ref": "00000007"}]}
+    sought.annotate(s, view)
+    assert view["nearby"][0]["quest_item"] == "not in your pack"
+    _asked(s)
+    sought.annotate(s, view)
+    assert view["nearby"][0]["quest_item"] == "not in your pack, and Carius Runellius wants to see it"

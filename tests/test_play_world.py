@@ -456,6 +456,24 @@ def test_skill_book_locations_use_exact_loose_books_on_directed_routes(tmp_path,
     assert cached.skill_book_locations({"Block", "Sneak"}, "100", position, {"00001001"}, set(), 5) == hits
 
 
+def test_what_a_quest_will_bring_is_found_and_said_to_come_later(tmp_path):
+    # Gelebourne's Journal comes to its room during the quest. The search knew only a copy in a test cell.
+    master = tmp_path / "Later.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"BOOK", _rec(b"BOOK", 1, _full("Gelebourne's Journal"), flags=0x400),
+                 _rec(b"BOOK", 2, _full("Bravil: Daughter of the Niben")))
+        + _group(0, b"CELL",
+                 _cell(0x100, "Olav's Tap and Tack", _placed(0x1001, 1, (736, 0, 0), flags=0x800),
+                       _placed(0x1002, 2, (5, 0, 0), flags=0x800)),
+                 _cell(0x200, "TestDead", _placed(0x2001, 1, (0, 0, 0)))))
+    atlas = world.load(master, tmp_path)
+    hits = atlas.search("Gelebourne's Journal", "100", [0, 0, 0], 5)
+    assert [h["ref"] for h in hits] == ["00001001", "00002001"]
+    assert "quest" in hits[0]["there"] and "there" not in hits[1]
+    assert not atlas.search("Daughter of the Niben", "100", [0, 0, 0], 5)
+
+
 @pytest.fixture
 def region_atlas():
     cells = {i: world._Cell(f"Room {i}", None, None) for i in range(1, 13)}

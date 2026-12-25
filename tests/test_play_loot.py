@@ -271,6 +271,17 @@ def test_naming_a_searched_place_does_not_search_it_again():
     assert loot.loot(s, "00000B01")["outcome"] == "already_searched"
 
 
+def test_what_was_only_looked_at_and_still_lies_there_can_be_taken(monkeypatch):
+    # AI-458: a search marks what it looks at. The journal was read, left, and asked for afterwards.
+    s = _session()
+    s._stash = {"hours": 10.0, "containers": {}, "searched": {"00000B01": 9.0}}
+    s.cur["nearby"] = [dict(ft=21, ref="00000B01", base="000000B1", pos=[0.0, 100.0, 0.0])]
+    walks = []
+    monkeypatch.setattr(loot, "_walk_to", lambda session, ref, risky: walks.append(ref) or {
+        "outcome": "blocked", "steps": 1, "frames": 1})
+    assert loot.loot(s, "00000B01")["outcome"] != "already_searched" and walks == ["00000B01"]
+
+
 def test_a_message_box_is_not_closed_with_tab():
     # nat_01_b pressed Tab 39 times at the lock tutorial.
     s = _session()

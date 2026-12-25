@@ -33,6 +33,7 @@ from vibqa.play import (
     leveling,
     loot,
     skills,
+    sought,
     talk,
     trip,
     vision,
@@ -136,7 +137,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
-               or _goodbye(session, seen) or _take_along(seen)
+               or _goodbye(session, seen) or _take_along(seen) or sought.step(session, seen)
                or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out

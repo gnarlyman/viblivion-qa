@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, whereabouts
+from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, sought, whereabouts
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -313,6 +313,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     heard = set() if asked else _heard(session, ref)
     told = [label for label in labels if label.casefold() in heard and not is_service(label)]
     shown = _to_show(session, menu, ref) if labels else {}
+    sought.note(session, menu if labels else None)
     lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),

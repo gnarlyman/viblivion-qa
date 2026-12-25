@@ -1383,6 +1383,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "possible_detour",
                 "possible_crossing",
                 "floor_change_dz",
+                "there",
                 "note",
             )
             if k in hit

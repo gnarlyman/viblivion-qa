@@ -275,12 +275,12 @@ def _storage(stash: dict[str, Any] | None) -> str:
 
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import quest_spots, talk
+    from vibqa.play import quest_spots, sought, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
-    text = ""
+    text = sought.says(session)
     if mine:
-        text = ("In your log: " + "; ".join(
+        text += ("In your log: " + "; ".join(
             f"{q['title']} ({q.get('risk') or q['entry']})"
             + (f" {spot}" if (spot := quest_spots.how(session, q["title"])) else "") for q in mine[:4])
             + ". Do one only when you feel ready for it: weigh what it risks against your health, gear and "

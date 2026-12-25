@@ -110,8 +110,8 @@ def catalog(esm: Path) -> dict[str, dict]:
     return result
 
 
-_QUEST_ITEM = 0x400
-_GOODS = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO", b"SLGM"}
+QUEST_ITEM = 0x400
+GOODS = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO", b"SLGM"}
 _ON_TAKING = re.compile(r"^\s*begin\s+onadd\b", re.IGNORECASE | re.MULTILINE)
 _SETS_STAGE = re.compile(r"^[^;\n]*\bsetstage\b", re.IGNORECASE | re.MULTILINE)
 
@@ -121,7 +121,7 @@ def quest_items(esm: Path) -> set[str]:
     nat_01_zzzb spent twenty decisions on putting them in a chest."""
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            return {f"{fid:08X}" for _, fid, _ in E.group_records(_GOODS, buf, 0, len(buf), _QUEST_ITEM)}
+            return {f"{fid:08X}" for _, fid, _ in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)}
 
 
 def quest_names(esm: Path) -> set[str]:
@@ -133,7 +133,7 @@ def quest_names(esm: Path) -> set[str]:
     wanted = {int(fid, 16) for fid in quest_items(esm)}
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(_GOODS | {b"SCPT"}, buf, 0, len(buf)):
+            for kind, fid, data in E.group_records(GOODS | {b"SCPT"}, buf, 0, len(buf)):
                 subs = dict(E._subrecords(data))
                 if kind == b"SCPT":
                     text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")

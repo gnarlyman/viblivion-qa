@@ -672,7 +672,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         unreached(session)[place] = _hours(session)
 
     hour = searched(session).get(ref) if ref else None
-    if hour is not None and _hours(session) - hour < REFILL_HOURS:
+    if hour is not None and _hours(session) - hour < REFILL_HOURS and not any(
+            r["type"] in NAMED for r in places(session, ref)):  # what still lies there was not taken
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}

@@ -81,6 +81,7 @@ from vibqa.play import (
     readiness,
     seats,
     skills,
+    sought,
     stash,
     store,
     supply_lists,
@@ -1027,6 +1028,8 @@ class PlaySession:
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
                 dialogue_gates.carried(obs.get("possessions")), self.name_of,
             )
+            sought.note(self, visible.get("menu"))
+            sought.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
