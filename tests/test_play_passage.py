@@ -199,11 +199,49 @@ def test_do_not_join_stairs_mid_flight_when_a_floor_approach_is_available():
     assert list(pts[2]) in path
     assert not skills.waypoint_passed([105, 20, 0], [list(p) for p in pts[2:]], interior=True)
     assert not skills.waypoint_passed([120, 23, 0], [list(p) for p in pts[3:]], interior=True)
-    assert skills.waypoint_passed([120, 23, 0], [list(p) for p in pts[3:]], interior=False)
+    assert not skills.waypoint_passed([120, 23, 0], [list(p) for p in pts[3:]], interior=False)
     assert skills.waypoint_passed([245, 90, 0], [list(p) for p in pts[2:]], interior=True)
     # A sparse route can still join a high link if no level alternative connects.
     grid.adj = [[1], [0], [], [4], [3, 5], [4]]
     assert list(pts[3]) in grid.route([0, 0, 0], [-100, 90, 230], off_factor=6)
+
+
+FOOT, TOP = [884, 2715, 2900], [873, 2071, 3272]  # the stair in Henantier's arena, under the open sky
+
+
+@pytest.mark.parametrize("pos, passed", [
+    ([609, 2458, 2912], False),  # nearer the top than its foot is, and 360 below it (element_lab_1)
+    ([700, 2560, 2900], False), ([860, 2660, 2900], True),
+    ([873, 2400, 3080], True)])  # on the stair
+def test_outdoors_too_a_stair_is_entered_at_its_foot(pos, passed):
+    assert skills.waypoint_passed(pos, [FOOT, TOP], interior=False) is passed
+
+
+def test_a_slope_is_still_joined_on_the_way():
+    # A hill climbs all along: nearer the next point she is higher too.
+    assert skills.waypoint_passed([300, 200, 130], [[0, 0, 0], [1000, 0, 400]], interior=False)
+
+
+def _arena(z, route, monkeypatch):
+    s = Hall()
+    s.cur.update(cflags=0, nearby=[dict(ref=EXIT, ft=18, pos=[0, 200, z])], target=None, pos=[1, 180, 0])
+    s.nav = object()
+    monkeypatch.setattr(skills, "nav_for", lambda *_: object())
+    monkeypatch.setattr(skills, "_route", route)
+    monkeypatch.setattr(skills, "_aim", lambda *a, **k: a[5]("arrived_no_target"))
+    return s
+
+
+def test_what_stands_high_above_her_is_not_reached_from_below(monkeypatch):
+    # life_01_047 "arrived" three times beneath the Element of Resolve, 390 above the floor.
+    plans = []
+    s = _arena(390, lambda *a, **k: plans.append(a[1]) or [], monkeypatch)
+    result = skills.go_to(s, EXIT)
+    assert result["outcome"] == "wrong_floor" and result["approach_dz"] == 390
+    assert "390 units above you" in result["hint"] and "door" not in result["hint"]
+    assert plans  # the paths were asked first
+    # On a pedestal within her reach it is only looked at.
+    assert skills.go_to(_arena(200, lambda *a, **k: [], monkeypatch), EXIT)["outcome"] == "arrived_no_target"
 
 
 def test_short_indoor_links_keep_the_walker_on_the_landing():

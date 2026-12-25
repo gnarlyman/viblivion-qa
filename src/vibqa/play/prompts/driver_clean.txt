@@ -564,7 +564,8 @@ Actions and their fields
   and survey again outside. Local gates and doors into shops do not leave town.
 - travel with query goes to a person, a building or a place by name, through doors and over the map to
   another town. If several fit, you get the survey and choose. fast_travel leaves the building or cave first.
-  Add on_foot true when the road itself matters: a quest says to follow a road, or somebody waits along it.
+  Add on_foot true only when the road itself matters: a quest says to follow a road, or somebody waits along it.
+  Leave it out otherwise, also when you want to train on the way: the map takes you to a known place at once.
 - travel with option approaches index i in the current survey. Results refresh after movement
   or combat in this area. Read the new indices. If absent, survey again before travel.
 - evade with option walks the pathgrid route to cover_candidates[option]. Use it for

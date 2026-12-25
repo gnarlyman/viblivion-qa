@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bodies
+from vibqa.play import bodies, immunity, poisons, powers
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 
@@ -65,6 +65,9 @@ LAST_FLOOR = 0.15  # below this share of health even a nearly dead foe is not wo
 # Power attacks issued within 125 land 20 of 22 times, farther about half (rh3/rh4/k4 traces); half of a power
 # attack is still twice a tap. pn A/B, two batches: Clannfear 89 vs 120.5 lost at 165 vs 125.
 POWER_NEAR = float(os.environ.get("VIBQA_DUEL_POWER_NEAR", "165"))
+# ... or this much short of where her blows are known to land. A claymore struck the minotaurs at 200 to 250,
+# and 11 of its 14 taps were taken for 165 (clay_lab_2). From 150 to 225 all of 62 power attacks landed.
+POWER_SHORT = 20.0
 # Per foe kind, keep the damage each class of strike dealt against the health lost while it was committed,
 # and use only the classes that pay. Priors per strike from the jittered lab traces (ab34/ab35, about 900
 # strikes): dealt, lost.
@@ -97,7 +100,11 @@ SEED_CAP = 8.0
 SEED_MIN_N = 5
 EXPLORE = 2  # strikes of a class tried against a new kind before its ledger can rule the class out
 STRIKE_MIN = 1.3  # a class must deal this much per health it costs
-POWER_EDGE = 0.7  # a power attack is faster damage: take it over a tap while its exchange is this close
+# What a turn of blows costs besides the strike itself. Over 4,477 recorded strikes she lost 5.2 health for
+# each, 2.2 of it while striking, so a blow that does the work of four saves three such turns. Without it a
+# tap that cost nothing yet ruled every power attack out: 661 of 1,032 taps, with a power attack two to
+# thirteen times as good against 21 of 22 kinds of enemy (AI-497).
+TURN_COST = 3.0
 STRIKE_FRAMES = 96  # a strike's account stays open this long: wind-up, swing, follow-through, the reply
 PUNISH_SMART = os.environ.get("VIBQA_DUEL_PUNISH_SMART", "0") == "1"  # taps on a blocker or in a crowd
 DODGE_FRAMES = 48  # a sidestep against a cast runs this long: the wind-up plus the bolt's flight
@@ -130,6 +137,9 @@ PRESS_D = 110.0  # beyond this, step in
 # Cast once, into the recoil of a foe with this much full health or more (Clannfear, Churl, the sigil keeper).
 STAR = os.environ.get("VIBQA_DUEL_STAR", "0") == "1"
 STAR_HP = float(os.environ.get("VIBQA_DUEL_STAR_HP", "100"))
+# The day's power that makes her stronger for a minute (an Orc's Berserk), in a fight worth it: powers.py.
+POWERS = os.environ.get("VIBQA_DUEL_POWERS", "1") != "0"
+POWER_WAIT = 110  # frames from the key until it must show among her effects
 # Power attack a foe that stands in reach without attacking or blocking ("idle"), not only an opened one.
 POWER_IDLE = os.environ.get("VIBQA_DUEL_POWER", "idle") == "idle"
 POWER_IDLE_FRAMES = int(os.environ.get("VIBQA_DUEL_POWER_WAIT", "8"))
@@ -277,6 +287,7 @@ LURE_FRAMES = 30 * P.SHIM_FPS
 RETREAT_FIRST = os.environ.get("VIBQA_DUEL_RETREAT_FIRST") == "1"
 KITE = RETREAT_FIRST and os.environ.get("VIBQA_DUEL_KITE", "1") != "0"
 KITE_OTHERS_R = 2500.0
+BESIDE_US = 300.0  # and this near it cannot be left for a decision
 ON_US_D = 600.0  # a foe this near counts among those of the fight
 KITE_CLEAR = 1500.0
 KITE_WALK = 5000.0  # trail walked back at most (c29: the door was 2800 back, up two ramps)
@@ -499,6 +510,9 @@ HEAL_PER = 7.0  # Heal Minor Wounds: +5 to +10 a cast
 # Drink carried restore potions mid-fight: the inventory pauses the game (the steel knight carries Restore
 # Magicka x3, about 39 over 13 s each, and Restore Fatigue x4).
 DRINK = os.environ.get("VIBQA_DUEL_DRINK", "1") == "1"
+POISON = True  # what is in the pack goes on the blade, see poisons.py
+POISON_GAP = 30  # frames between two tries
+POISON_NEAR = 1200.0  # units: it is coming, and nothing is wasted on one that never does
 DRINK_GAP = 900  # frames: one potion's effect runs about 13 s
 DRINK_FATIGUE = 0.35  # of the highest fatigue seen
 # DRINK_HEALTH (AI-364): healing potions as a last resort. They are brewed from scarce plants, so magic does
@@ -733,7 +747,7 @@ def arm_reach(session: Any, obs: dict[str, Any]) -> float:
     for item in ((obs.get("possessions") or {}).get("items") or ()) if gear is not None else ():
         if item.get("equipped") is True and (
                 held := gear.weapons.get(P.fmt_id(P.parse_hex_id(item.get("id"))) or "")):
-            return min(1.0, held.reach)
+            return min(1.3, held.reach) or 1.0  # a claymore's
     return 1.0
 
 
@@ -961,11 +975,12 @@ class Reach:
         """Sidestep its casts only while that works: a Scamp's bolt hit 94% of sidesteps, a Caitiff's 42%."""
         return not LEDGER or self.dodges < 3 or self.dodge_hits < 0.7 * self.dodges
 
-    def exchange(self, cls: str) -> float:
-        """Damage dealt per health lost for this strike class against this kind, the lab prior blended in."""
+    def exchange(self, cls: str, turn: float = 0.0) -> float:
+        """Damage dealt per health lost for this strike class against this kind, the lab prior blended in.
+        `turn`: health that goes with each strike besides."""
         pd, pl = STRIKE_PRIOR[cls]
-        _, dealt, lost = self.ledger.get(cls, (0, 0.0, 0.0))
-        return (PRIOR_WEIGHT * pd + dealt) / (PRIOR_WEIGHT * pl + lost)
+        n, dealt, lost = self.ledger.get(cls, (0, 0.0, 0.0))
+        return (PRIOR_WEIGHT * pd + dealt) / (PRIOR_WEIGHT * pl + lost + turn * (PRIOR_WEIGHT + n))
 
     def worth(self, cls: str) -> bool:
         """Whether a strike of this class is worth what this kind takes back for it."""
@@ -981,11 +996,10 @@ class Reach:
         return sum(float(v[1]) for v in self.ledger.values()) / n if n else 0.0
 
     def power_on_recoil(self) -> bool:
-        """A power attack outlasts some kinds' recoil (Caitiff: 8.1 dealt for 4.0 lost, against 3.5 for 1.2
-        with a tap); others pay for it (Clannfear 12.2 for 1.8)."""
-        if not LEDGER:
+        """Whether a power attack into a recoil does more than a tap for all that this turn costs."""
+        if not LEDGER or self.ledger.get("power_recoil", (0,))[0] < EXPLORE:
             return True
-        return self.exchange("power_recoil") >= POWER_EDGE * self.exchange("tap_recoil")
+        return self.exchange("power_recoil", TURN_COST) >= self.exchange("tap_recoil", TURN_COST)
 
     def book(self, cls: str, dealt: float, lost: float) -> None:
         row = self.ledger.setdefault(cls, [0, 0.0, 0.0])
@@ -1485,6 +1499,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     potions = _potions(session, obs) if DRINK else {}
     drink_t: dict[str, int] = {}
     drinks: list[str] = []
+    smeared: list[str] = []  # poisons put on the weapon
+    smear_fails, smear_t = 0, -10**9
+    poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
     from vibqa.play import combat_magic
 
     health_potions = len(combat_magic.healing_potions(session, obs)) if DRINK_HEALTH else 0
@@ -1493,6 +1510,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     margin: float | None = None
     star: dict[str, Any] | None = None  # the learned Absorb Fatigue power, while it is unspent
     star_cast: list[dict[str, Any]] = []
+    boost: dict[str, Any] | None = None  # see POWERS
+    boost_t: int | None = None
+    boosts: list[dict[str, Any]] = []
+    boost_tries = 0
     bolt: dict[str, Any] | None = None  # see LAST_HIT: the strongest target damage spell
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     big_heal: dict[str, Any] | None = None  # see strong_heal
@@ -1524,13 +1545,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 far = _bolt_damage(spell.get("effects") or []) if is_spell else 0
                 if LAST_HIT and far > (bolt or {}).get("hit", 0):
                     bolt = {"id": sid, "name": spell["name"], "hit": far}
+            boost = powers.for_a_fight(session, obs) if POWERS else None
         except Exception as exc:
             mend_spell = zap = bolt = None
             mend_why = f"error: {exc!r}"[:120]
         else:
             mend_why = "ok" if mend_spell else "no heal spell"
     if getattr(session, "_practice_fight", False):
-        zap = bolt = None  # each blow of the weapon is wanted (chores.practice_fight)
+        zap = bolt = boost = None  # each blow of the weapon is wanted (chores.practice_fight)
     spells0 = (mend_spell, zap, bolt, star)  # see SILENCE
     silenced_ticks = 0
 
@@ -1538,7 +1560,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
 
     def reach_of(e: dict[str, Any]) -> Reach:
         base = str(e.get("base") or "")
-        if arm < 1.0:
+        if arm != 1.0:
             # Its own distances: with a dagger all ten misses of nat_01_zk came at 120 to 144, and all eight
             # hits within 115. It swung from where a longsword lands, after each stagger (the user saw it).
             base = f"{base}@{arm:g}"
@@ -1567,6 +1589,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     and _body_act(obs) == ACT_FOLLOW)
         if strike is not None and strike["ref"] == r:
             strike["dealt"] += max(0.0, strike["fhp"] or 0.0)
+            poisons.spent(session)
         elif not released:
             return  # e.g. a summon expiring while chased
         remaining = max(0.0, foe_hp_seen.pop(r, 0.0))
@@ -1635,10 +1658,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["bolts"] = bolts
         if drinks:
             out["drank"] = drinks
+        if smeared:
+            out["poisoned_with"] = {n: smeared.count(n) for n in dict.fromkeys(smeared)}
         if drunk_health:
             out["drank_health"] = round(drunk_health)
         if star_cast:
             out["star"] = star_cast
+        if boosts:
+            out["power_used"] = [b["name"] for b in boosts]
         hp_now = obs.get("hp")
         if isinstance(hp_start, (int, float)) and isinstance(hp_now, (int, float)):
             out["exchange"] = {"player_hp": [round(hp_start, 1), round(hp_now, 1)]}
@@ -1655,7 +1682,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                                     "mend": [mend_why, mends, mended, round(mend_cost, 1)],
                                     "silenced": silenced_ticks,
                                     "strikes": booked, "zap": [zaps, zapped, round(zap_cost, 1)],
-                                    "drank": drinks, "star": star_cast,
+                                    "drank": drinks, "star": star_cast, "boost": boosts,
                                     "dealt_lost": [round(dealt_total, 1), round(lost_total, 1)],
                                     "margin": None if margin is None else round(margin, 1)}) + "\n")
             trace.close()
@@ -1728,8 +1755,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
-        gone = e.get("away")  # it lost its way to us, or turned on someone else (reach.py)
-        if gone and gone != out_of_play.FRIEND:
+        # It lost its way to us, or turned on someone else (reach.py). With another one on her she fights on:
+        # in 7 of 27 such ends she was asked what to do with a foe at her throat.
+        gone = e.get("away")
+        if gone and gone != out_of_play.FRIEND and not hostiles(obs, BESIDE_US):
+            for r in (prev or {}).get("alive", ()):
+                if (body := _raw(obs, r)) is not None and body.get("dead") == 1:
+                    note_death(r, body)
+                    kills.append(r)
             return done("unreachable", hint=out_of_play.HINTS[gone])
         # Behind a shut door no blow lands either way (shara_kv_set2 t2345: 24 s of swinging at one).
         shut = _shut_door(session, obs, e)
@@ -1752,6 +1785,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if frames >= MAX_FRAMES and (frames - progress_t > STALL_FRAMES or frames >= 4 * MAX_FRAMES):
             return done("timeout")
         hp = obs.get("hp")
+        if swings and immunity.unfelt(obs):
+            return done("no_effect")  # another weapon, or none at all: session `fight`
         stop = getattr(session, "_practice_over", None)
         if stop is not None and (why := stop(obs)):
             return done("practice_over", why=why)  # armor and sword back on, then go on (session `fight`)
@@ -1914,7 +1949,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if d_then is not None and v is not None:
                     if now_hp is not None and now_hp < swing_hp - 0.5:
                         v.reach.landed(d_then)
-                        landed_dmg.setdefault(id(v.reach), []).append(swing_hp - now_hp)
+                        poison_due = poisons.spent(session)
+                        landed_dmg.setdefault(id(v.reach), []).append(
+                            max(1.0, swing_hp - now_hp - poison_due))
                     elif prev["aim"] < AIM_OK:
                         v.reach.missed(d_then)
                 swing_hp = None
@@ -1925,7 +1962,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             sv = by_ref.get(strike["ref"])
             now_f = sv.hp if sv is not None else None  # a missing view alone does not prove death
             if isinstance(now_f, (int, float)) and isinstance(strike["fhp"], (int, float)):
-                strike["dealt"] += max(0.0, strike["fhp"] - now_f)
+                fell = max(0.0, strike["fhp"] - now_f)
+                by_poison = min(poison_due, fell)
+                poison_due -= by_poison
+                strike["dealt"] += fell - by_poison
                 strike["fhp"] = now_f
             if frames - strike["t"] > STRIKE_FRAMES or sv is None:
                 book_strike()
@@ -1941,6 +1981,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             mend_mp = None
         elif mend_mp is not None and frames - mend_t > MEND_GAP:
             mend_mp = None  # it never left the hand
+        if boost and boost_t is not None:
+            if powers.on(obs, boost["id"]):
+                powers.used(session, boost["id"])
+                boosts.append({"name": boost["name"], "frame": frames, "fhp": _hp(e)})
+                boost = boost_t = None
+            elif frames - boost_t > POWER_WAIT:
+                boost_t, boost_tries = None, boost_tries + 1
+                boost = boost if boost_tries < 2 else None
         if zap_mp is not None and mp_now is not None and mp_now < zap_mp - 3.0:
             zapped += 1
             zap_cost = max(5.0, zap_mp - mp_now)
@@ -2334,6 +2382,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 v.act == ACT_ATTACK and not v.ranged
                 and v.d < min(v.reach.theirs + 60.0, MEND_SWING_REACH) for v in views))
         )
+        # It holds her as long as a heal does. A blow meanwhile costs less than a day's power is worth.
+        boost_ready = bool(
+            boost and boost_t is None and not silenced and others_clear and not melee_threats
+            and not cast_threats and not drawing and frames - mend_t > MEND_GAP
+            and all(v.d > v.reach.theirs + 20.0 or v.act in (ACT_RECOIL, ACT_STAGGER) for v in views)
+            and not (opp.hp is not None and opp.hp <= 2 * opp.reach.per_strike and len(views) == 1)
+            and powers.worth_it([(v.hp, v.d) for v in views], margin)
+        )
         big = bool(big_heal and mend_spell and hp_frac_low
                    and mp_now is not None and mp_now >= big_heal["cost"])
         if big and not mend_ready:
@@ -2358,6 +2414,21 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if not race_window:
                 race_struck += 1  # windows taken from the heal, not ticks (Codex, group 16 audit)
             race_window = True
+        if (POISON and smear_fails < 2 and frames - smear_t > POISON_GAP and opp.d < POISON_NEAR
+                and not getattr(session, "_practice_fight", False)
+                and (vial := poisons.ready(session, obs, opp.e.get("base"), opp.hp))):
+            smear_t = frames
+            name, d_steps, d_frames = poisons.smear(session, vial)
+            counts["steps"] = counts.get("steps", 0) + d_steps
+            counts["frames"] = counts.get("frames", 0) + d_frames
+            if name:
+                smeared.append(name)
+                smear_fails = 0
+            else:
+                smear_fails += 1
+            obs = session.cur
+            if _dead_now(obs):
+                return done("hp_low", dead=True)
         if DRINK and potions:
             # A potion is drunk with the game paused: no window is needed. Magicka for heals once the
             # heals run dry; fatigue before the block, the blow and power attacks fade with it.
@@ -2455,6 +2526,13 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             bolts += 1
             bolt_t, bolt_mp = frames, mp_now
             idle_frames = 0
+        elif boost_ready and _select_spell(session, obs, boost["id"], boost["name"], counts, power=True):
+            kind = "power_up"
+            hold("cast", 0, 3)
+            boost_t = mend_t = frames
+            if opp.d < opp.reach.theirs + 120.0:
+                hold("back")
+            idle_frames = 0
         elif mend_urgent and _select_spell(session, obs, heal_id, heal_name, counts):
             # Below half health a recoil window buys a heal before it buys a blow (sig_p13: 165 -> 27 HP
             # against one Caitiff without a single heal attempt; every window went to the sword).
@@ -2475,7 +2553,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             fat = obs.get("fatigue")
             bow = opp.bow_up
             power = (opp.act in (ACT_RECOIL, ACT_STAGGER) or bow) and isinstance(fat, (int, float))
-            power = power and fat >= _power_floor(session, fat) and opp.d <= POWER_NEAR
+            power = power and fat >= _power_floor(session, fat) and (
+                opp.d <= max(POWER_NEAR, opp.reach.ours - POWER_SHORT))
             # A blocker is out of its recoil and behind its shield before a power attack lands: tap it.
             power = power and (BLOCKER_POWER or not (opp.reach.blocker and opp.act == ACT_RECOIL))
             power = power and (bow or opp.reach.power_on_recoil())
@@ -3202,7 +3281,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     sig_p4 (t152-t154) and sig_p5 (t155-t157): a Caitiff saw us by the Rending Halls door while a second
     one, 950-1300 away, was still unalerted. Both duels drew the second one in and both runs died to the
     pair. Through the door the first follows alone and the second never hears the fight."""
-    from vibqa.play import engagement
+    from vibqa.play import engagement, skills
 
     if not PULL:
         return None
@@ -3247,7 +3326,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     doors = sorted(
         (r for r in rows if r.get("type") == "DOOR" and r["dist"] < reach
          and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
-         and _same_floor(session, obs, r, escape=True)),
+         and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
     if not doors:
@@ -3257,15 +3336,15 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
 
 
 def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
-    """The nearest load door within ESCAPE_DOOR that we can walk to on this floor."""
-    from vibqa.play import engagement
+    """The nearest load door within ESCAPE_DOOR that opens for us and that we can walk to on this floor."""
+    from vibqa.play import engagement, skills
 
     if engagement.enabled(session):
         return engagement.exit_door(session, obs)
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
          and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
-         and _same_floor(session, obs, r, escape=True)),
+         and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
     return doors[0]["ref"] if doors else None
@@ -3614,6 +3693,9 @@ def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None 
         "escape": door, "steps": int(res.get("steps", 0)), "frames": int(res.get("frames", 0))}
     if res.get("outcome") != "arrived" or str(session.cur.get("cell_id")) != start_cell:
         return {**out, "outcome": f"escape_{res.get('outcome')}"}
+    if skills.shut_to_her(session, session.cur, door):  # the prompt shows it only from here
+        session.__dict__.setdefault("keyed_doors", set()).add(door)
+        return {**out, "outcome": "escape_locked"}
     if ref and not chased and (eng := _engagement(session)) is not None:
         steps, elapsed, ready = eng.wait_out_summon(session, ref)
         out["steps"] += steps

@@ -28,11 +28,14 @@ from typing import Any
 from vibqa.play import (
     belongings,
     dialogue_gates,
+    errands,
     free_gear,
     gather,
     leveling,
     loot,
+    quest_log,
     skills,
+    sought,
     talk,
     trip,
     vision,
@@ -46,6 +49,7 @@ STEPS = 24  # steps for one request
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
 CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
+MEETING = 3  # waits of five seconds among the people of a place that the journal names (see `_linger`)
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
 NOTICES = belongings.NOTICES
@@ -71,6 +75,8 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
     foot = {"on_foot": True} if action.get("on_foot") else {}
+    if action["type"] in ("travel", "survey") and talk.not_given(session, action.get("query")):
+        return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
         session.__dict__.setdefault("_led_by", set()).add(action.get("ref"))
     if action["type"] == "travel" and "query" in action:
@@ -84,6 +90,9 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     elif action["type"] == "travel":
         hit = session.survey[action["option"]]
         to = {"query": session.survey_query, **{k: hit.get(k) for k in KEPT}}
+        if hit.get("_good"):  # a merchant, for a thing she looked for
+            to["query"] = hit["name"]
+            errands.seek(session, hit["_good"])
         door, beyond = _door(session, hit), bool(hit.get("getting_there"))
     elif action["type"] == "go_to" and action.get("ref"):
         row = next((r for r in P.nearby_raw(obs) if r["ref"] == action["ref"]), {})
@@ -136,7 +145,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_arm(session, seen) or _rest(session, seen) or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen)
                or _only_answer(session, seen) or _win_over(seen) or _trusted(session, seen)
-               or _goodbye(session, seen) or _take_along(seen)
+               or _goodbye(session, seen) or _take_along(seen) or sought.step(session, seen)
                or _wait(seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
@@ -144,7 +153,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     out = _goes_on(session, session.cur, plan, seen) if plan else None
     if out is None or plan["steps"] >= STEPS:
         session._onward = None
-        return _locked(session, seen)
+        return _locked(session, seen) or _linger(session, seen)
     plan["steps"] += 1
     session._onward_told.setdefault("went_on", []).append(out["why"])
     return out
@@ -158,6 +167,32 @@ def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         return None
     session._onward_told.setdefault("went_on", []).append(why)
     return {"action": {"type": "wait", "ms": 500}, "why": why}
+
+
+def _linger(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The game stands still while she thinks, and 39 quests count seconds, most of them 5 to 15. Two women
+    were to walk into The Flowing Bowl ten seconds after her. life_01_037 had asked four people there and
+    waited 28 hours before those ten seconds were over (AI-476)."""
+    from vibqa.play import curiosity
+
+    obs, world = getattr(session, "cur", None), getattr(session, "world", None)
+    if (seen.get("mode") != "game" or any(seen.get(k) for k in ("stalled", "busy", "pursuit")) or not world
+            or not P.is_interior(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR)):
+        return None
+    if not (name := " ".join(world.place(obs["cell_id"]).casefold().split())):
+        return None
+    waited = ((seen.get("last") or {}).get("result") or {}).get("outcome") == "waited"
+    done = session.__dict__.setdefault("_lingered", {})
+    for title, text in quest_log.current(session).items():
+        if not re.search(rf"\b{re.escape(name)}\b", text.casefold()):
+            continue
+        times = done.get(key := (title, text, name), 0)
+        if (times < MEETING or waited) and curiosity.unasked(session, ()):
+            done[key] = times + 1
+            why = f"{title} names this place: somebody may come"
+            session._onward_told.setdefault("went_on", []).append(why)
+            return {"action": {"type": "wait", "ms": 5000}, "why": why}
+    return None
 
 
 def _notice(seen: dict[str, Any]) -> str | None:

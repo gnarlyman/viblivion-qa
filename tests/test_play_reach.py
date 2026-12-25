@@ -35,6 +35,23 @@ def test_the_scamp_on_the_ledge_is_let_go_after_two_seconds_and_counts_again_wit
     assert skills._hostiles(again, 1500.0)  # the two seconds start over
 
 
+@pytest.mark.parametrize("way, door, counts", [
+    ([[400.0, 400.0, 0.0], [0.0, 800.0, 0.0]], None, True),  # around a pillar
+    ([[2000.0, 400.0, 0.0], [0.0, 800.0, 0.0]], None, False),  # through half the cave
+    ([[400.0, 400.0, 0.0], [0.0, 800.0, 0.0]], [390.0, 410.0, 50.0], False),  # a shut gate is in the way
+    ([], None, False)])
+def test_our_map_of_paths_knows_a_way_whatever_the_flag_says(way, door, counts):
+    # shara_after_059: a goblin shaman on the same floor, 779 units off, given up as out of reach.
+    grid = SimpleNamespace(anchored_route=lambda start, goal: way)
+    s = SimpleNamespace(nav=grid)
+    for frame in (1000, 1000 + reach.SETTLE):
+        obs = _obs(frame, pos=(0.0, 800.0, 0.0))
+        if door:
+            obs["nearby"].append(dict(ref="0x99", ft=24, open_state=3, pos=door, mid=door))
+        reach.observe(s, obs)
+    assert bool(skills._hostiles(obs, 1500.0)) is counts
+
+
 @pytest.mark.parametrize("change,counts", [
     (dict(can=1, after="0x000ABCDE"), False),  # it fights a guard
     (dict(can=1, after="0x000ABCDE", pos=(0.0, 200.0, 0.0)), True),  # but right beside us

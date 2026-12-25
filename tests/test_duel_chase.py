@@ -1707,6 +1707,27 @@ def test_a_foe_below_a_drop_out_of_sight_is_reported_unreachable(monkeypatch, st
     assert bool(result.get("unreachable_below")) is bool(strat)
 
 
+def test_with_another_one_on_her_she_fights_on_when_the_first_is_out_of_reach():
+    # shara_after_059: the fight with the goblin shaman ended with its zombie 99 units away.
+    far, dead = dict(pos=[900.0, 0.0, 0.0], hostile=0, hostile_game=1, away="no_way", hp=99.0), [0]
+    s = _session(_grid(), **far)
+    zombie = dict(ref="FF002913", ft=36, base="0002D802", hp_base=175.0, hp=30.0, pos=[100.0, 0.0, 0.0],
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=0, los=1)
+    s.cur["nearby"].append(zombie)
+    kinds = []
+
+    def advance(turn, kind):
+        kinds.append(kind)
+        s.cur = _obs(**far)
+        dead[0] = int(len(kinds) >= 5)
+        s.cur["nearby"].append(dict(zombie, dead=dead[0], hp=0.0 if dead[0] else 30.0))
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    assert len(kinds) >= 5 and result["outcome"] == "unreachable" and result["also_killed"] == ["FF002913"]
+
+
 # AI-360 sig_c47 seq 9142: up the lower floor to the Runed Portal 000C529F, which set us down 1268 higher
 # on the Blood Feast ring by its other half 000C6C2F; a short way along the ring, Scamp 209B came for us.
 PORTAL_LOW, PORTAL_HIGH = [-433.0, -365.0, 3007.0], [-359.0, -359.0, 4275.0]

@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, whereabouts
+from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, sought, whereabouts
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -44,17 +44,43 @@ def _heard(session: Any, ref: str | None) -> set[str]:
     return {topic.casefold() for speaker, topic in answers if speaker == ref}
 
 
+def _standing(session: Any, who: str) -> dict[str, Any]:
+    """What an answer depends on: where her quests are, what this person thinks of her, what she carries."""
+    return {"stages": quest_log.stages_now(session),
+            "score": (getattr(session, "dispositions_seen", None) or {}).get(who.casefold()),
+            "pack": dialogue_gates.carried((session.cur or {}).get("possessions")),
+            "past": sought.past(session)}
+
+
+def _to_show(session: Any, menu: dict[str, Any], ref: str | None) -> dict[str, tuple[bool, str]]:
+    """{topic: (whether she carries it, what)} for the answers this person has for whoever carries a thing."""
+    gates = getattr(session, "dialogue_gates", None)
+    if not gates or not (who := dialogue_gates._speaker(menu, gates)):
+        return {}
+    now, out = _standing(session, who), {}
+    for row in menu.get("options") or ():
+        label = " ".join(str(row.get("label") or "").split())
+        if (found := gates.shows(who, label, **now)) and (
+                what := dialogue_gates.things(found[1], session.name_of)):
+            out[label.casefold()] = found[0], what
+    return out
+
+
 def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
     """Topics this person held back and would talk about now. Shara won Arnora's trust for "Jorundr", said
-    goodbye with that unasked, and had to speak to her again (AI-432). Asked once more, it counts as heard."""
+    goodbye with that unasked, and had to speak to her again (AI-432). Asked once more, it counts as heard.
+    So does what they tell only to whoever carries a thing, once she does (AI-456)."""
     gates, answers = getattr(session, "dialogue_gates", None), getattr(_memory(session), "_answers", None)
     if not gates or not answers:
         return set()
     who = (dialogue_gates._speaker(menu, gates) or "").casefold()
-    now = (getattr(session, "dispositions_seen", None) or {}).get(who, 0)
+    now = _standing(session, who)
+    carries = {topic for topic, (held, _) in _to_show(session, menu, ref).items() if held}
     # A persuasion that changed anything sets the count of every answer back.
-    return {t.casefold() for t, needs in gates.opens.get(who, {}).items()
-            if now >= needs and (ref, t) in answers and answers[ref, t].count == 0}
+    return {t.casefold() for t, needs in gates.gated(who, now["stages"], now["score"]).items()
+            if (now["score"] or 0) >= needs and (ref, t) in answers and answers[ref, t].count == 0} | {
+        t.casefold() for speaker, t in answers
+        if speaker == ref and t.casefold() in carries and answers[ref, t].count < dialogue_gates.SAME}
 
 
 def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str]) -> list[dict[str, Any]]:
@@ -139,7 +165,7 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
         out = market.visit(session, at["Barter"])
     else:
         return {}
-    keep = ("repairs", "sold", "gold_gained", "bought", "put_on", "better_than_yours", "your_gold",
+    keep = ("repairs", "sold", "gold_gained", "bought", "errand", "put_on", "better_than_yours", "your_gold",
             "not_mended")
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 
@@ -151,8 +177,9 @@ def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
     if not gates or not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
         return []
     who = (dialogue_gates._speaker(menu, gates) or "").casefold()
-    needs = {topic.casefold(): n for topic, n in gates.opens.get(who, {}).items()}
-    now = (getattr(session, "dispositions_seen", None) or {}).get(who, -1)
+    at = _standing(session, who)
+    needs = {topic.casefold(): n for topic, n in gates.gated(who, at["stages"], at["score"]).items()}
+    now = -1 if at["score"] is None else at["score"]
     held = [{"topic": row["topic"], "needs_disposition": needs[row["topic"].casefold()]} for row in asked
             if now < needs.get(row["topic"].casefold(), -1) and not row.get("quest_news")]
     # Once persuasion has done what it can, only gold is left.
@@ -211,6 +238,10 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            # Crouched, she reaches into their pockets instead. life_01_038 wanted to talk to Quill-Weave, had
+            # the pickpocket window open and a bounty of 25 gold (AI-481).
+            if (session.cur.get("body") or {}).get("sneaking"):
+                run.step({"type": "press", "key": "sneak"}, "talk_stand", 30)
             run.step({"type": "activate"}, "talk_open")
             if session.cur.get("mode") != 1 or whereabouts.left(session, ref):
                 break
@@ -286,14 +317,23 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     # shara_after_048 had to be let in to the prisoner again, and "Visit a prisoner" was not even mentioned.
     heard = set() if asked else _heard(session, ref)
     told = [label for label in labels if label.casefold() in heard and not is_service(label)]
+    shown = _to_show(session, menu, ref) if labels else {}
+    sought.note(session, menu if labels else None)
+    lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
+    # Rosentia's ring took life_01_035 five decisions to put on (AI-459).
+    worn = [] if skills._hostiles(session.cur, skills.HOSTILE_NEAR) else run.dress()
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
+               **({"put_on": worn} if worn else {}),
                **({"services": offers} if offers else {}), **trade,
                **({"no_business_now": shut} if shut else {}),
                **({"held_back": held, "hint": "They would tell more if they liked you better. You are still "
                    "talking to them: choose Persuasion, its rounds are free."} if held else {}),
-               **({"told_before": told, "hint": "Nothing new. To ask for one of these again, activate them "
-                   "and choose it."} if told else {}),
+               **({"told_before": told} if told else {}), **({"needs_item": lacks} if lacks else {}),
+               **({"hint": "They have another answer for whoever carries this. It is not in your pack: get "
+                   "it, then ask again."} if lacks and not held else
+                  {"hint": "Nothing new. To ask for one of these again, activate them and choose it."}
+                  if told else {}),
                **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
                    "stay in the log until you are ready. Answer with menu_select, then ask again."}
                   if outcome == "choice" else {}))
@@ -315,6 +355,8 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
     saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
     cards = {c["title"].casefold(): c for c in opportunities._job_reference()[0]}
     done = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    now = quest_log.current(session)
+    live = getattr(getattr(session, "quest_updates", None), "live", None) or {}
     out, seen = [], set()
     for form, stage, item in getattr(saved, "entries", None) or ():
         quest = master.get(form)
@@ -325,8 +367,9 @@ def open_quests(session: Any) -> list[dict[str, Any]]:
         if key in NOT_YET or key in done or item in quest.completes or form in saved.done:
             continue
         recorded = [(s, i) for f, s, i in saved.entries if f == form]
-        text = quest_log.further_on(quest, recorded) or quest_log._entry_text(quest, stage, item) or ""
-        out.append({"title": quest.title, "entry": text[:160], **(
+        text = quest_log.further_on(quest, recorded, live.get(key)) or now.get(
+            quest.title) or quest_log._entry_text(quest, stage, item) or ""
+        out.append({"title": quest.title, "entry": text[:160], "text": text, **(
             {"risk": cards[key]["risk"]} if key in cards else {})})
     return out
 
@@ -339,5 +382,17 @@ def leads(session: Any) -> list[dict[str, Any]]:
     saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
     known = {master[f].title.casefold() for f, _, _ in getattr(saved, "entries", None) or () if f in master}
     known |= {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    updates = getattr(session, "quest_updates", None)  # begun since the last save
+    known |= {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
     rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known]
     return sorted(rows, key=lambda c: c["area"].casefold() != here)
+
+
+def not_given(session: Any, query: Any) -> str | None:
+    """She looks for a quest by its title that nobody gave her yet. life_01_035 crossed the province to the
+    Desolate Mine, went in, and turned back to ask Burz gro-Khash for the contract (AI-461)."""
+    term = " ".join(str(query or "").casefold().split())
+    card = next((c for c in opportunities._job_reference()[0] if c["title"].casefold() == term), None)
+    if not card or card not in leads(session):
+        return None
+    return f"Nobody has given you the quest {card['title']} yet. It begins in {card['area']}: {card['start']}"

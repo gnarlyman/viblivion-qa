@@ -10,7 +10,9 @@ test (CombatController::CanReachTarget: a straight way, a drop it dares, or a pa
 
 The game renews `can_reach` only now and then: rt_door_b1 was bitten by a Clannfear that "could not reach" her
 all the while. So an enemy that comes closer by its own steps has a way, whatever the flag says, and so has
-one that stood beside us a moment ago.
+one that stood beside us a moment ago. So has one to whom our own map of paths leads without a long way round:
+of 27 such 17 were beside her within 20 seconds (AI-473). A goblin shaman was given up as out of reach, with
+its zombie at her throat, and then every step she took away from it was stopped because it came after her.
 
 The other way round, too: a way may be so long that nobody takes it. shara_kv_set2 held her shield up for
 45 seconds towards an enemy 611 units above, out of sight, with `can_reach` at yes. The user: "the enemy is
@@ -52,6 +54,8 @@ CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
 # switches it off.
 STAND_OFF = 480 if os.environ.get("VIBQA_STAND_OFF", "1") != "0" else math.inf
 NEARER = 40.0  # units nearer than ever before: the two are getting together
+DETOUR = 2.0  # times the straight distance: a longer way on our map is no way for a fight
+IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
 
 
@@ -66,6 +70,22 @@ def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
     11 of the 48 that did came."""
     pos, spot = obs.get("pos"), actor.get("pos")
     return bool(pos and spot) and abs(spot[2] - pos[2]) > STOREY and math.dist(pos[:3], spot[:3]) > CLOSE
+
+
+def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
+    """Whether our map of paths leads there without a long way round or a shut door in it."""
+    from vibqa.play import engagement, skills
+
+    pos, grid = obs["pos"], skills.nav_for(session, obs)
+    route = grid.anchored_route(list(pos), list(spot)) if hasattr(grid, "anchored_route") else None
+    if not route:
+        return False
+    legs = list(zip([pos, *route[:-1]], route, strict=True))
+    if sum(math.dist(a[:3], b[:3]) for a, b in legs) > DETOUR * math.dist(pos[:3], spot[:3]):
+        return False
+    shut = [row.get("mid") or row["pos"] for row in obs.get("nearby") or ()
+            if row.get("ft") == 24 and row.get("open_state") == 3 and row.get("pos")]
+    return not any(engagement._segment_distance(door, a, b) < IN_THE_DOOR for door in shut for a, b in legs)
 
 
 def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
@@ -133,7 +153,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             if now - began["at"] >= SETTLE:
                 coming = (_nearer(began["pos"], spot, pos) >= COMING
                           or _nearer(track[0][1], spot, pos) >= SETS_OUT)
-                since[ref] = {"at": now, "pos": spot, "no_way": not coming, "track": track}
+                no_way = not (coming or pos and spot and _mapped(session, obs, spot))
+                since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track}
         stands_off = _stands_off(session, obs, ref, actor)
         if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE:
             continue

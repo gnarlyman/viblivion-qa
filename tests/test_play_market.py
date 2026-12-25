@@ -37,15 +37,42 @@ def _session(monkeypatch):
 def test_what_will_never_be_used(monkeypatch):
     # The better mace stays to train Strength. The amulet is enchanted, and the steel boots are worn.
     # A club stays as well: the weakest weapon gives the most practice.
-    # So do the fur boots: light pieces are worn while Blunt is trained.
-    goods = {"Iron Arrow", "Shirt", "Rat Meat"}
-    assert set(market.unused(_session(monkeypatch))) == goods
+    # So do the fur boots: light pieces are worn while Blunt is trained. One club is enough for that.
+    goods = {"Iron Arrow", "Shirt", "Rat Meat", "Club"}
+    out = market.unused(_session(monkeypatch))
+    assert set(out) == goods and out["Club"]["count"] == 1 and "enough" in out["Club"]["why"]
+
+
+def test_a_heavy_mace_is_no_practice_weapon_and_a_ring_always_fits(monkeypatch):
+    # life_01_035 and onward_try_038 each carried one of 43, and left everything they found where it was.
+    s = _session(monkeypatch)
+    mace = apparel.Weapon("Dremora Mace", "Blunt", False, 12, 0.9, 200, 43, False)
+    s.apparel = apparel.Catalog(GEAR.by_id, {**GEAR.weapons, "0000000A": mace})
+    s.name_of = lambda ref, base: {**NAMES, "0000000A": "Dremora Mace"}.get(base)
+    s.commerce["0000000A"] = dict(base_value=40, weight=43.0, enchanted=False, scripted=False)
+    pack = s.cur["possessions"]
+    pack["items"].append(dict(id="0x0000000A", ft=33, count=1, equipped=False))
+    assert "0000000A" not in market.kept(s) and market.unused(s)["Dremora Mace"]["count"] == 1
+    pack["items"] = [i for i in pack["items"] if i["id"] not in ("00000004", "00000005")]
+    pack.update(carry_weight=100.0, carry_capacity=260.0)
+    row = {"category": "Weapons", "label": "Dremora Mace", "stats": dict(weight=43, value=40, condition=100)}
+    s.magic, held = None, loot._Pack(s)
+    assert held.blunt == 0 and loot.wanted(s, row, held) is None
+    club = {**row, "label": "Club", "stats": dict(weight=8, value=3, condition=100)}
+    assert loot.wanted(s, club, held) == "better weapon"
+    pack["carry_weight"] = 253.25
+    ring = {"category": "Clothing", "label": "Gold Ring", "stats": dict(weight=0.1, value=60)}
+    assert loot.wanted(s, club, loot._Pack(s)) is None and loot.wanted(s, ring, loot._Pack(s)) == "valuable"
+    pack["carry_weight"] = 259.5
+    assert loot.wanted(s, ring, loot._Pack(s)) is None
 
 
 def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
     s = _session(monkeypatch)
     shop = {"screen": "list", "item": None, "gold": 34}
     buys = {"Fur Boots": 4, "Club": 2, "Iron Arrow": 20}
+    slider = []
+    monkeypatch.setattr(skills, "set_quantity", lambda session, n: slider.append(n) or {"outcome": "set"})
 
     def rows():
         return [NAMES[i["id"]] for i in s.cur["possessions"]["items"] if i["id"] != "0000000F"]
@@ -58,7 +85,8 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
                     "barter": {"your_gold": shop["gold"], "merchant_gold": 500},
                     "text": ["Sell All", "Apparel", "500", "Seed-Neeus", "34"]}
         if shop["screen"] == "quantity":
-            return {"kind": "quantity", "options": [dict(i=0, label="Ok"), dict(i=1, label="Cancel")]}
+            return {"kind": "quantity", "text": ["41" if shop["item"] == "Iron Arrow" else "2"],
+                    "options": [dict(i=0, label="Ok"), dict(i=1, label="Cancel")]}
         return {"kind": "message", "text": [f"Sell {shop['item']} for 9 gold?"],
                 "options": [dict(i=0, label="Yes"), dict(i=1, label="No")]}
 
@@ -67,24 +95,27 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
             return {"outcome": "clicked", "steps": 1, "frames": 1}
         if shop["screen"] == "list":
             shop["item"] = rows()[i]
-            assert shop["item"] in ("Iron Arrow", "Shirt", "Rat Meat")
+            assert shop["item"] in ("Iron Arrow", "Shirt", "Rat Meat", "Club")
             if shop["item"] in buys:
-                shop["screen"] = "quantity" if shop["item"] == "Iron Arrow" else "ask"
+                shop["screen"] = "quantity"
         elif shop["screen"] == "quantity":
             shop["screen"] = "ask"
         else:
             assert i == 0
             shop["gold"] += buys[shop["item"]]
             s.cur["possessions"]["items"] = [
-                r for r in s.cur["possessions"]["items"] if NAMES[r["id"]] != shop["item"]]
+                {**r, "count": 1} if shop["item"] == NAMES[r["id"]] == "Club" else r
+                for r in s.cur["possessions"]["items"]
+                if NAMES[r["id"]] != shop["item"] or shop["item"] == "Club"]
             shop["screen"] = "list"
         return {"outcome": "clicked", "steps": 1, "frames": 1}
 
     monkeypatch.setattr(loot, "_menu", menu_of)
     monkeypatch.setattr(skills, "menu_select", menu_select)
     out = market.sell(s)
-    assert out["outcome"] == "done" and out["sold"] == {"Iron Arrow": 41}
-    assert out["gold_gained"] == 20 and set(out["not_bought_here"]) == {"Shirt", "Rat Meat"}
+    assert out["outcome"] == "done" and out["sold"] == {"Iron Arrow": 41, "Club": 1}
+    assert slider == [1]  # one of the two clubs, and all of the arrows
+    assert out["gold_gained"] == 22 and set(out["not_bought_here"]) == {"Shirt", "Rat Meat"}
     assert set(market.refusals(s)["Seed-Neeus"]) == {"Shirt", "Rat Meat"}
 
 
@@ -93,7 +124,7 @@ def test_the_pile_names_who_buys_it_and_who_would_not(monkeypatch):
     s.commerce["00000001"] = dict(base_value=2, weight=0.1, enchanted=False, scripted=False)  # 82 gold
     heap = market.pile(s)
     assert heap["buyer"] == "weapon merchant" and "refused_by" not in heap
-    market.refusals(s)["Seed-Neeus"] = ["Iron Arrow"]
+    market.refusals(s)["Seed-Neeus"] = ["Iron Arrow", "Club"]
     assert market.pile(s)["refused_by"] == ["Seed-Neeus"]
 
 
@@ -371,7 +402,7 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     s = _session(monkeypatch)
     before = set(market.unused(s)), {n for _, n in market.spare(s)}
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
-    assert before[0] - set(market.unused(s)) == {"Shirt"}
+    assert before[0] - set(market.unused(s)) == {"Shirt", "Club"}
     assert not {n for _, n in market.spare(s)} & {NAMES[f] for f in s.quest_items if f in NAMES}
 
 
@@ -406,3 +437,4 @@ def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):
         rec(b"BOOK", 5, 0x400, "Note"), rec(b"BOOK", 6, 0, "Note"),
     ))
     assert commerce.quest_names(esm) == {"list of candidates", "commentaries 3"}
+    assert commerce.goods_names(esm) == {"List of Candidates", "Commentaries 3", "A Dull Book"}

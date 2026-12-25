@@ -1,6 +1,6 @@
 # AI-453: Kvatch is a town and not a shield, and some roads have to be walked
 
-**Status: FIXED on 2026-12-24 in code and tests. Live evidence is still to come.**
+**Status: FIXED on 2026-12-24, seen live.**
 
 ## Seen
 
@@ -22,5 +22,8 @@ ambush waits. She asked to travel to "Kvatch", and
   recorded searches this changes only towns: mostly where she had to choose among four doors that lead to the same street.
 - `travel` takes `on_foot`: the map stays closed for the whole trip, through all doors. The instructions say when: a quest says to follow a
   road, or somebody waits along it.
+
+Live: `onward_try_039`, decisions 4 to 12. She walked from Kvatch to the Brina Cross Inn and back on foot. "Kvatch" meant its gate, and in
+front of it Caminalda attacked her, as the quest wants.
 
 `onward._found`, `onward.asked`, `v3.validate_reply_v3`. Tests: `tests/test_play_onward.py`.

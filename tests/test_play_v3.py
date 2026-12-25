@@ -1229,3 +1229,22 @@ def test_travel_takes_an_option_or_a_name():
         check({"query": "Rasheda"}, menu_kind="dialogue")
     with pytest.raises(P.ActionError):
         check({"query": "Rasheda"}, clean=False)
+
+
+def test_with_water_breathing_her_depth_says_that_she_is_under_water() -> None:
+    # life_01_040: at the floor of a flooded tunnel, 550 deep, with full air, she was steered like a swimmer
+    # on the surface, and `surface` answered "not_underwater" (AI-494).
+    from vibqa.play import world
+
+    cells = {0x704CF: world._Cell("Courage", None, None, 7552.0), 1: world._Cell("Bay", 60, (0, 0)),
+             2: world._Cell("Inn", None, None)}
+    index = world.World(cells, {}, [])
+    assert [index.water(c) for c in ("0x000704CF", "00000001", "00000002", None)] == [7552.0, 0.0, None, None]
+    s = SimpleNamespace(breath_max=34.0, world=index)
+    for z, swimming, under in ((7000.0, 1, True), (7453.0, 1, False), (7000.0, 0, False)):
+        obs = {"mode": 1, "cell_id": "0x000704CF", "pos": [0.0, 0.0, z],
+               "body": {"swimming": swimming, "in_water": swimming, "breath": 34.0}}
+        S.PlaySession._derive_body(s, obs)  # type: ignore[arg-type]
+        assert skills._submerged(obs) is under and obs["body"]["underwater"] == 0
+        view = V3.body_of(obs) or {}
+        assert view["underwater"] is under and ("water_breathing" in view) is under

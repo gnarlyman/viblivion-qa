@@ -1,6 +1,6 @@
 # AI-381: under water she lost the way, and drowned
 
-**Status: FIXED on 2026-12-24, live check open.**
+**Status: FIXED on 2026-12-24, seen live with AI-492.**
 
 ## 1. The cave she gave up
 
@@ -40,3 +40,5 @@ A lake is as before: there she stays at the surface.
   way leads out of the water, and the planner takes the nearest point on the street.
 - **Left open:** 2 of 2,704 sessions, about six decisions each. A rule would be: whoever swims goes ashore at a path point near the
   height of the water, and plans from there.
+
+**Live check, 2026-12-24:** the part about the well failed. `onward_try_046` met the edge of the arch four times. [AI-492](../AI-492/README.md) goes on from there, and `onward_try_047` came through.

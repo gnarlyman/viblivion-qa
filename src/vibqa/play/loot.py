@@ -12,7 +12,19 @@ import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import belongings, bonuses, books, care, gather, keeper, preparation, skills, v3
+from vibqa.play import (
+    belongings,
+    bonuses,
+    books,
+    care,
+    errands,
+    gather,
+    keeper,
+    poisons,
+    preparation,
+    skills,
+    v3,
+)
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -30,19 +42,19 @@ MOST_READ = 5  # books opened at the end of one search
 WATCHED = 2000.0  # someone alive this near sees her take a thing off an altar
 ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
-KEEP_FREE = 20.0  # carry weight never used up by loot
+KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
+PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Steel Mace is 19, a Club 8
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
 OWNED_LIMIT = 2  # owned containers met in a row before the rest are left: this is someone's home or shop
 TRY_AGAIN_HOURS = 24  # a place that could not be opened is left alone this long, unless it is named
-LOCK_TRIES = 8  # lockpicks spent on one lock at most
-# Security needed before Auto Attempt is worth a pick, as in PlaySession.LOCK_SKILL. "Needs a key" is not
-# here.
-LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
+LOCK_TRIES = 20  # lockpicks spent on one chest at most: `can_pick` says after each whether to go on
 # Frames walked in a row for places out of reach before a search ends: the rest is on another floor or locked
 # away. Four of them cost about 600. Four behind one locked door cost 70, and life_01_006 stopped there, next
 # to the room with the guild's steel armor.
 LOST_WALK = gather.LOST_WALK
 OPEN_WAITS = 12
+BLOW = (2, 3, 4, 5)  # body actions: a blow, drawing it back, and the two of the bow
+BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
 _SUPPLY = re.compile(r"^(gold$|lockpick|repair hammer)|\bkey$", re.IGNORECASE)
@@ -69,6 +81,7 @@ class _Pack:
         self.room = _num(source.get("carry_capacity")) - _num(source.get("carry_weight"))
         self.tools: dict[str, int] = {}
         self.blade = self.blunt = 0.0
+        self.pure = False  # something against ghosts
         self.hammers = 0
         self.armor: dict[int, float] = {}  # heavy pieces by the slots they fill
         self.covered = 0  # slots any armor carried can fill
@@ -82,14 +95,19 @@ class _Pack:
             if fid in (getattr(session, "broken_items", None) or ()) and not item.get("equipped"):
                 continue  # broken: it fills no slot, so another one is welcome
             if catalog and (weapon := catalog.weapons.get(fid)) and not weapon.two_handed:
+                self.pure |= weapon.gets_through
                 if weapon.skill == "Blade":
                     self.blade = max(self.blade, weapon.rating)
-                elif weapon.skill == "Blunt":
+                elif weapon.skill == "Blunt" and weapon.weight <= PRACTICE_WEIGHT:
                     self.blunt = max(self.blunt, weapon.rating)
             if catalog and (piece := catalog.by_id.get(fid)) and piece.base:
                 self.covered |= piece.mask
                 if piece.heavy:
                     self.armor[piece.mask] = max(piece.base, self.armor.get(piece.mask, 0.0))
+
+    def fits(self, weight: float) -> bool:
+        """A ring or a book always does. With seven free, life_01_035 left everything (AI-457)."""
+        return weight <= self.room - KEEP_FREE or weight <= belongings.A_THING <= self.room - weight
 
 
 def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
@@ -106,7 +124,9 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
         return "quest"
-    if weight > pack.room - KEEP_FREE:
+    if name in errands.short(session):
+        return "errand"
+    if not pack.fits(weight):
         return None
     if body and row.get("category") == "Books":
         return "papers"
@@ -118,6 +138,8 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
             return "ingredient" if name in preparation.useful_ingredients(session) else None
         if row.get("category") == "Potions":
             effects = magic.lookup(name, potion=True)
+            if poisons.worth(session, name):
+                return "poison"
             return "potion" if effects and not any(e.get("detrimental") for e in effects) else None
     if tool := _apparatus(name):
         return "alchemy tool" if tool[1] > pack.tools.get(tool[0], -1) else None
@@ -126,8 +148,12 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         weapons = catalog.weapons_by_name.get(name.casefold(), set())
         if weapon := next((w for w in weapons if not w.two_handed), None):
             best = {"Blade": pack.blade, "Blunt": pack.blunt}.get(weapon.skill)
-            if best is not None and weapon.rating > best:
+            if best is not None and weapon.rating > best and (
+                    weapon.skill == "Blade" or weapon.weight <= PRACTICE_WEIGHT):
                 return "better weapon"
+            if weapon.gets_through and best is not None and not pack.pure and (
+                    weapon.weight <= PRACTICE_WEIGHT):
+                return "hurts ghosts"
         pieces = catalog.by_name.get(name.casefold(), set())
         piece = next(iter(pieces)) if len(pieces) == 1 else None
         if piece and piece.base and "Ceremonial" in piece.name:
@@ -334,6 +360,8 @@ class _Search:
             w.skill == "Blunt" for w in catalog.weapons_by_name.get(n.casefold(), ()))]
         if not names or self.s.cur.get("mode") != 1:
             return put_on
+        if any(n.casefold() in catalog.weapons_by_name for n in names):
+            self.finish_blow()
         self.step({"type": "press", "key": "inventory"}, "loot_wear")
         for name in names:
             weapon = name.casefold() in catalog.weapons_by_name
@@ -345,6 +373,21 @@ class _Search:
                     put_on.append(name)
         self.close()
         return put_on
+
+    def finish_blow(self) -> None:
+        """The game: "You cannot change weapons while attacking." shara_after_060 opened her inventory three
+        times in the middle of a blow, and went on at a ghost with the katana it does not feel (AI-489)."""
+        for _ in range(BLOW_WAITS):
+            if (self.s.cur.get("body") or {}).get("act") not in BLOW or self.s.cur.get("mode") != 1:
+                return
+            self.step(None, "blow_over")
+
+    def dress(self, gear: list[str] = ()) -> list[str]:
+        """`wear` what was found, a ring or an amulet for an empty place, and better armor from the pack."""
+        from vibqa.play import chores  # it imports this module
+
+        names = [*gear, *bonuses.to_put_on(self.s), *chores.better_carried(self.s)]
+        return self.wear(names) if names else []
 
     def show(self, name: str, tab: str, worn: bool = False) -> dict[str, Any] | None:
         """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
@@ -390,19 +433,18 @@ class _Search:
 
 
 def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None) -> bool:
-    """Whether to try this lock: within the skill, with picks to spare, and not into the last major gains of a
-    level, for Security is a major skill."""
-    from vibqa.play import leveling
+    """Whether to try this chest's lock: worth its picks, and not into the last major gains of a level, for
+    Security is a major skill."""
+    from vibqa.play import leveling, locks
 
-    need = LOCK_SKILL.get(str(level or "").casefold())
-    if need is None or not getattr(session, "new_game", False):
+    if not getattr(session, "new_game", False):
         return False  # the user, 2026-12-23: she may pick any lock that is no crime to open, on any quest
     if type(skill) is not int:
-        skill = (leveling.current(session).get("skills") or {}).get("Security")
+        skill = locks.security(session)
     if type(picks) is not int:
-        picks = belongings_counts(session).get("0000000A", 0)
+        picks = locks.picks_carried(session)
     now = leveling.plan(leveling.current(session))
-    return type(skill) is int and skill >= need and picks > 1 and not (now.get("open") or now).get("hold")
+    return locks.worth_it(level, skill, picks, door=False) and not (now.get("open") or now).get("hold")
 
 
 def _equipped(session: Any, name: str) -> bool:
@@ -435,7 +477,7 @@ def _keeps(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """Whether to take a free book along after a look into it: for its quest, or for its price."""
     book = (getattr(session, "books", None) or {}).get(row["base"])
     return bool(book) and (book.quest or (
-        book.value >= WORTH and book.value >= WORTH * book.weight and book.weight <= pack.room - KEEP_FREE))
+        book.value >= WORTH and book.value >= WORTH * book.weight and pack.fits(book.weight)))
 
 
 def _only_look(session: Any, row: dict[str, Any], obs: dict[str, Any], asked: bool) -> books.Book | None:
@@ -467,7 +509,8 @@ def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
         return False
     name = session.name_of(row["ref"], row["base"])
     category = "Potions" if row["type"] == "ALCH" else "loose"
-    return bool(name and wanted(session, {"label": name, "category": category}, pack))
+    stats = {"weight": (getattr(session, "weights", None) or {}).get(row["base"], 0.0)}
+    return bool(name and wanted(session, {"label": name, "category": category, "stats": stats}, pack))
 
 
 def _hours(session: Any) -> float:
@@ -534,16 +577,15 @@ def can_hold(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
         return True
     if GOLD in index[row["base"]] and _pays(session):
         return True
-    prices = getattr(session, "commerce", None) or {}
+    weights = getattr(session, "weights", None) or {}
     for fid in index[row["base"]]:
         name = session.name_of(None, fid)
         if not name or name == "Gold" or name == "Lockpick":
             continue
         magic = session.magic
         potion = bool(magic) and (magic.describe(fid) or {}).get("kind") == "potion"
-        weight = (prices.get(fid) or {}).get("weight") or 0.0
         if wanted(session, {"label": name, "category": "Potions" if potion else "loose",
-                            "stats": {"weight": weight}}, pack):
+                            "stats": {"weight": weights.get(fid, 0.0)}}, pack):
             return True
     return False
 
@@ -574,9 +616,10 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     skip = session.__dict__.setdefault("_opened_bodies", set()) | _stores(session) | {
         r for r, hour in seen.items() if now - hour < REFILL_HOURS} | {
         r for r, hour in failed.items() if now - hour < TRY_AGAIN_HOURS}
-    rows = [r for r in P.nearby_raw(session.cur if obs is None else obs) if r["dist"] <= REACH]
-    if ref:
+    rows = P.nearby_raw(session.cur if obs is None else obs)
+    if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
+    rows = [r for r in rows if r["dist"] <= REACH]
     pack = _Pack(session)
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).
@@ -666,7 +709,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         unreached(session)[place] = _hours(session)
 
     hour = searched(session).get(ref) if ref else None
-    if hour is not None and _hours(session) - hour < REFILL_HOURS:
+    if hour is not None and _hours(session) - hour < REFILL_HOURS and not any(
+            r["type"] in NAMED for r in places(session, ref)):  # what still lies there was not taken
         return {"outcome": "already_searched", "steps": 0, "frames": 0, "took": {}, "searched": [],
                 "hint": "You searched this one and took what was useful. It refills after three days. Go "
                         "through a door you have not used yet, or leave for another place."}
@@ -706,6 +750,11 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             walk = _walk_to(session, row["ref"], risky)
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
+        if walk.get("outcome") == "arrived_no_target" and ref and skills.strewn(
+                skills._find(session.cur, ref)):
+            walk = skills.rummage(session, ref)
+            run.steps += walk["steps"]
+            run.frames += walk["frames"]
         if (session.cur.get("crime_warning") is False and skills._target_ref(session.cur) == row["ref"]
                 and someone_elses(session, row["ref"])):
             run.step(None, "loot_look", SIGN_LATE)
@@ -779,10 +828,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     if not found and not skipped and not opened and outcome == "done":
         outcome = "nothing_here"
         hint = {"hint": "Nothing here can hold what you need, or you have searched it. Go somewhere else."}
-    from vibqa.play import chores  # it imports this module
-
-    worn = run.wear(gear + bonuses.to_put_on(session) + chores.better_carried(session)
-                    ) if outcome == "done" else []
+    worn = run.dress(gear) if outcome == "done" else []
     if risky:
         # Shara was stopped by a fire bowl, a talk and an enemy. Then the dagger lay 34 units away, and her
         # three tries were used up. What comes up on the way says little about the way.

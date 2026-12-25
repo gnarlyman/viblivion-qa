@@ -15,7 +15,7 @@ class Flooded(World):
     """Water up to `level`, a roof, and walls that only reach from one height to another."""
 
     def __init__(self, *, level, roof=math.inf, arches=(), z=0.0, **kw):
-        self.level, self.roof = level, roof
+        self.level, self.roof, self.floor = level, roof, -500.0
         self.arches = [(at(*a), at(*b), low, high) for a, b, low, high in arches]
         super().__init__(**kw)
         self.pos[2] = z
@@ -36,7 +36,7 @@ class Flooded(World):
     def move(self, dx, dy):
         flat = math.cos(self.pitch)
         super().move(dx * flat, dy * flat)
-        self.pos[2] = max(-500.0, min(self.level, self.roof, self.pos[2] - math.sin(self.pitch) * SPEED))
+        self.pos[2] = max(self.floor, min(self.level, self.roof, self.pos[2] - math.sin(self.pitch) * SPEED))
 
 
 def _ladder(x, y, z, low):
@@ -54,8 +54,9 @@ def _well(**kw):
     return s
 
 
-def test_under_water_the_way_is_at_the_depth_of_the_path() -> None:
-    s = _well(arches=[((-400, 600), (400, 600), -400, 0)])
+@pytest.mark.parametrize("edge", [-400, -429, -470])
+def test_under_water_the_way_is_at_the_depth_of_the_path_or_just_below_it(edge) -> None:
+    s = _well(arches=[((-400, 600), (400, 600), edge, 0)])
     result = skills.go_to(s, "0002E550")
     assert s.pos[1] - at(0, 0)[1] > 620 and result["outcome"] in ("arrived", "arrived_no_target"), result
     assert s.body["breath"] > 15
@@ -79,3 +80,24 @@ def test_surfacing_ends_at_a_ceiling_and_names_the_way_out() -> None:
     # In a lake with open air above her she comes up from any depth.
     s = Flooded(level=0, z=-400)
     assert skills.surface(s)["outcome"] == "surfaced"
+
+
+@pytest.mark.parametrize("floor,steps", [(-500, 2), (-230, 1)])
+def test_a_door_below_a_swimmer_is_looked_for_from_its_own_height(floor, steps) -> None:
+    # courage_lab_1 stopped 216 above a door in a shaft and looked for it from there (AI-494).
+    s = Flooded(level=0, z=-200)
+    s.floor = floor
+    obs, n, frames = skills._to_depth(s, -330.0)
+    assert obs["pos"][2] == pytest.approx(max(floor, -330), abs=46) and n >= steps and frames
+    assert skills._to_depth(s, obs["pos"][2])[1:] == (0, 0)
+    s = Flooded(level=0, z=0)  # her head is in the air
+    assert skills._to_depth(s, -330.0)[1:] == (0, 0)
+
+
+def test_a_door_in_the_floor_is_looked_for_at_its_middle() -> None:
+    # The door at the foot of the shaft of the Test of Courage, and upright doors of the same size (AI-494).
+    flat = dict(type="DOOR", pos=[4005.9, 2287.7, 2738.6], mid=[4005.2, 2390.8, 2739.0], rad=163.8)
+    assert skills.drawn_at(flat) == flat["mid"]
+    assert skills.drawn_at({**flat, "mid": [4005.2, 2390.8, 2839.0]}) is None
+    assert skills.drawn_at({**flat, "rad": 400.0}) is None
+    assert skills.drawn_at({**flat, "type": "ACTI"}) is None

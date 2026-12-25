@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, skills, v3
+from vibqa.play import combat_magic, danger, engagement, foes, reach, skills, v3
 from vibqa.play import protocol as P
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
@@ -269,6 +269,8 @@ def annotate_charm(view: dict, book: dict, catalog: Any, saved: dict | None = No
             option["check"] = "Daily power spent at last save. Try another approach or return later."
             return
         option["check"] = "Temporary disposition boost. Availability unknown. Speak promptly if used."
+        if option["kind"] == "scroll":
+            option["check"] = "Uses up one scroll for a temporary disposition boost. Speak promptly if used."
         if repeat and target.get("ref"):
             option["action"] = {"type": "charm", "ref": target["ref"]}
 
@@ -286,24 +288,42 @@ def _known_charm(book: dict, catalog: Any, saved: dict | None = None) -> dict | 
             or not spell.get("name") or len(effects) != 1
         ):
             continue
-        effect = effects[0]
-        if (
-            effect.get("code") == "CHRM" and effect.get("range") in ("target", "touch")
-            and effect.get("area") == 0 and effect.get("hostile") is False
-            and effect.get("detrimental") is False
-            and all(_number(effect.get(key)) and effect[key] > 0 for key in ("duration", "magnitude"))
-        ):
-            option = {
-                "id": fid, "name": spell["name"], "kind": spell["kind"], "range": effect["range"],
-                "magnitude": effect["magnitude"], "seconds": effect["duration"],
-            }
+        if _charms(effects[0]):
+            option = _charm_option(fid, spell)
             if type(row.get("selected")) is bool and row["selected"] == (book.get("selected_spell") == fid):
                 option["selected"] = row["selected"]
             if spell["kind"] == "power" and fid in (saved or {}).get("recharging_powers", ()):
                 spent = dict(option, recharging_at_last_save=True)
                 continue
             return option
-    return spent
+    return _charm_scroll(book, catalog) or spent
+
+
+def _charms(effect: dict) -> bool:
+    return (effect.get("code") == "CHRM" and effect.get("range") in ("target", "touch")
+            and effect.get("area") == 0 and effect.get("hostile") is False
+            and effect.get("detrimental") is False
+            and all(_number(effect.get(key)) and effect[key] > 0 for key in ("duration", "magnitude")))
+
+
+def _charm_option(fid: str, spell: dict) -> dict:
+    effect = spell["effects"][0]
+    return {"id": fid, "name": spell["name"], "kind": spell["kind"], "range": effect["range"],
+            "magnitude": effect["magnitude"], "seconds": effect["duration"]}
+
+
+def _charm_scroll(book: dict, catalog: Any) -> dict | None:
+    """The strongest charm among her scrolls. Kud-Ei gave life_01_038 four of them for Soris Arenim. It tried
+    `charm` three times, heard "unavailable", and paid him instead (AI-486)."""
+    found = []
+    for row in book.get("items") or () if book.get("items_complete") is True else ():
+        if row.get("ft") != P.BOOK_FORM or not (fid := P.fmt_id(P.parse_hex_id(row.get("id")))):
+            continue
+        spell = catalog.describe(fid) or {}
+        effects = spell.get("effects") or []
+        if spell.get("kind") == "scroll" and spell.get("name") and len(effects) == 1 and _charms(effects[0]):
+            found.append({**_charm_option(fid, spell), "count": row.get("count")})
+    return max(found, key=lambda o: (o["magnitude"], o["id"]), default=None)
 
 
 def _remedy(row: dict[str, Any], potion: bool) -> bool:
@@ -963,6 +983,37 @@ def wait_hour(session: Any) -> dict[str, Any]:
     return out
 
 
+def _magic_row(worker: Any, name: str, reach: str) -> dict:
+    """The row of a spell, power or scroll in the open magic menu, or {}. The tab of its range shows a list
+    that has scrolled past it from the top."""
+    for look in range(2):
+        options = worker.options("magic") or []
+        rows = [r for r in options if r["label"] == name]
+        tabs = [r for r in options if r["label"] == f"{reach.capitalize()} magic tab"]
+        if rows or look or len(tabs) != 1:
+            break
+        worker.click(tabs[0])
+    return rows[0] if len(rows) == 1 else {}
+
+
+def _choose_again(worker: Any, fid: str) -> None:
+    """Select the spell she had before a scroll took its place."""
+    session = worker.s
+    spell = session.magic.describe(fid) or {}
+    effects = spell.get("effects") or []
+    if not spell.get("name") or not effects:
+        return
+    if session.cur.get("mode") == 1:
+        worker.step("magic")
+    if not worker.options("magic"):
+        return
+    row = _magic_row(worker, spell["name"], effects[0].get("range") or "self")
+    if row and not row.get("equipped"):
+        worker.click(row)
+    if session.cur.get("mode") == 2:
+        worker.step("tab")
+
+
 def charm(session: Any, ref: str) -> dict:
     """Attempt one temporary Charm. Never talk or assume that the effect landed."""
     start = session.cur
@@ -984,32 +1035,31 @@ def charm(session: Any, ref: str) -> dict:
         return dict(outcome="unavailable", steps=0, frames=0)
     worker = _Recovery(session, "charm")
 
-    def finish(outcome):
-        return dict(spell=offer["name"], outcome=outcome, steps=worker.steps, frames=worker.frames)
+    before = P.fmt_id(P.parse_hex_id((start.get("possessions") or {}).get("selected_spell")))
+    scroll = offer["kind"] == "scroll"
+    chosen = False
+
+    def finish(outcome, **more):
+        # A chosen scroll takes the place of the spell. Healing and fighting count on the spell being there.
+        if chosen and scroll and before and not risk(session.cur):
+            _choose_again(worker, before)
+        return dict(spell=offer["name"], outcome=outcome, **more, steps=worker.steps, frames=worker.frames)
 
     worker.step("magic")
-    options = worker.options("magic")
-    if not options:
+    if not worker.options("magic"):
         return finish("interrupted")
-    matches = [r for r in options if r["label"] == offer["name"]]
-    if not matches:
-        # AI-251 v16i: the full list was scrolled past the powers at its top, so the
-        # charm row was never visible and every attempt ended before the cast.
-        tab = f"{offer['range'].capitalize()} magic tab"
-        tabs = [r for r in options if r["label"] == tab]
-        if len(tabs) == 1:
-            worker.click(tabs[0])
-            options = worker.options("magic")
-            matches = [r for r in options if r["label"] == offer["name"]]
-    row = matches[0] if len(matches) == 1 else {}
+    # AI-251 v16i: the full list was scrolled past the powers at its top, so the
+    # charm row was never visible and every attempt ended before the cast.
+    row = _magic_row(worker, offer["name"], offer["range"])
     cost = (row.get("stats") or {}).get("magicka_cost")
-    if cost is None and row and offer["kind"] in ("power", "lesser_power"):
+    if cost is None and row and offer["kind"] in ("power", "lesser_power", "scroll"):
         cost = 0
     if not _number(cost) or cost < 0 or cost > start["mp"]:
         worker.step("tab")
         return finish("low_magicka" if _number(cost) and cost > start["mp"] else "unconfirmed_spell")
     if not row.get("equipped"):
         worker.click(row)
+        chosen = True
     if not worker.options("magic"):
         return finish("interrupted")
     worker.step("tab")
@@ -1053,12 +1103,22 @@ def charm(session: Any, ref: str) -> dict:
         or abs(skills.aim_pitch_deg(now, updated, updated["dist"])) > 12
     ):
         return finish("unconfirmed_aim")
-    current = _known_charm(now.get("possessions") or {}, session.magic, saved)
-    if not current or current["id"] != offer["id"] or not current.get("selected") or now["mp"] < cost:
+    book = now.get("possessions") or {}
+    if scroll:
+        # With a scroll in the hand the game has no selected spell, and the list of spells is incomplete.
+        current = _charm_scroll(book, session.magic) if book.get("selected_spell") is None else None
+    else:
+        current = _known_charm(book, session.magic, saved)
+        current = current if current and current.get("selected") else None
+    if not current or current["id"] != offer["id"] or now["mp"] < cost:
         return finish("selection_changed")
     worker.step("cast")
     if not risk(session.cur) and session.cur.get("cell_id") == start["cell_id"]:
         worker.step("settle", P.SHIM_FPS)
+    if scroll:
+        left = next((row.get("count") for row in (session.cur.get("possessions") or {}).get("items") or ()
+                     if P.fmt_id(P.parse_hex_id(row.get("id"))) == offer["id"]), 0)
+        return finish("cast_unconfirmed" if left == offer["count"] else "cast", scrolls_left=left)
     return finish("cast_unconfirmed")
 
 
@@ -1391,8 +1451,19 @@ def _finish_recovery(session: Any, result: dict) -> None:
         prior = recovered
 
 
+HELP_FIRST = 0.5  # with this share of her health a friend in a fight comes before her own wounds
+
+
+def friend_needs_her(session: Any) -> bool:
+    """Somebody near is attacked, and she is well enough to help. At Odiil Farm onward_try_039 healed twice,
+    at 233 and 228 of 236, ten seconds in all, while goblins were at Rallus and Antus. Both died (AI-460)."""
+    hp = session.cur.get("hp")
+    return _number(hp) and hp >= HELP_FIRST * target_hp(session.cur, session.peak_hp) and any(
+        a.get("away") == reach.FRIEND and not a.get("dead") for a in session.cur.get("nearby") or ())
+
+
 def _after_kill(session: Any, result: dict[str, Any]) -> None:
-    if result["outcome"] != "killed" or risk(session.cur):
+    if result["outcome"] != "killed" or risk(session.cur) or friend_needs_her(session):
         return
     if KILL_WAIT and getattr(session, "new_game", False):
         waited = restore_after_kill(session)
@@ -1457,6 +1528,29 @@ def _duel_mode(session: Any) -> bool:
 
 
 def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
+    """From a distance while there is a staff with a shot left in it (ranged.py), and then with the blade."""
+    if style not in ("tactical", "guarded", "backpedal", "auto", "duel") or not _duel_mode(session):
+        return _strike(session, ref, style)
+    from vibqa.play import duel, ranged
+
+    shot = ranged.fight(session, ref)
+    if shot is None:
+        return _strike(session, ref, style)
+    left = duel.hostiles(session.cur, ranged.ALL) if shot["outcome"] in ranged.TO_BLADE else []
+    if not left:
+        if shot["outcome"] == "killed":
+            _after_kill(session, shot)
+        return shot
+    if (duel._raw(session.cur, ref) or {}).get("dead") == 1 or duel._raw(session.cur, ref) is None:
+        ref = min(left, key=lambda e: math.dist(e["pos"], session.cur["pos"]))["ref"]
+    result = _strike(session, ref, style)
+    result["before_that"] = {k: shot[k] for k in ("outcome", "with", "shots", "shots_left", "dealt", "kills")}
+    for key in ("steps", "frames"):
+        result[key] = result.get(key, 0) + shot[key]
+    return result
+
+
+def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
     # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
     # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
     # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.
@@ -1558,6 +1652,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     if (
         result["outcome"] == "killed"
         and not risk(session.cur)
+        and not friend_needs_her(session)
         and session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5
     ):
         recovery = heal(session, fought=True)

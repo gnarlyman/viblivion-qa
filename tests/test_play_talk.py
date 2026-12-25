@@ -7,8 +7,10 @@ import pytest
 from vibqa.play import (
     belongings,
     curiosity,
+    dialogue_gates,
     loot,
     market,
+    onward,
     opportunities,
     preparation,
     protocol,
@@ -103,6 +105,18 @@ def test_ask_walks_up_asks_everything_new_and_leaves(monkeypatch):
     memory._answers["00000003", "Reynald Jemane"] = curiosity._Answer("Drunk.", False, 1)
     for topic in ("Rumors", "Reynald Jemane"):
         assert talk.topics(s, {"options": [dict(i=0, label=topic)]}, "00000002", set())
+
+
+def test_a_ring_for_a_reward_goes_on_after_the_talk(monkeypatch):
+    # AI-459: life_01_035 opened the inventory, its tab, the list and the ring, and closed it: five decisions.
+    s, put_on = _session(monkeypatch, TOPICS, mode=1), []
+    monkeypatch.setattr(loot.bonuses, "to_put_on", lambda session: ["Ring of Eidolon's Edge"])
+    monkeypatch.setattr(loot._Search, "wear", lambda run, names: put_on.append(run.s.cur["mode"]) or names)
+    assert talk.ask(s, REF)["put_on"] == ["Ring of Eidolon's Edge"] and put_on == [1]
+
+    s = _session(monkeypatch, TOPICS, mode=1)
+    monkeypatch.setattr(skills, "_hostiles", lambda obs, near: s.clicked)  # someone attacks during the talk
+    assert "put_on" not in talk.ask(s, REF)
 
 
 def test_a_talk_that_began_on_the_way_is_gone_on_with(monkeypatch):
@@ -216,7 +230,48 @@ def test_open_quests_leave_out_the_finished_and_what_leads_to_kvatch():
     assert mine[0]["entry"] == "See Arvena." and "Mountain lions" in mine[0]["risk"]
     assert "A Rat Problem" not in {c["title"] for c in talk.leads(s)}
     text = tracker._quests(s)
-    assert "In your log: A Rat Problem (Mountain lions" in text and "when you feel ready" in text
+    assert "In your log: A Rat Problem (See Arvena. Risk: Mountain lions" in text
+    assert "when you feel ready" in text and "Also in it" not in text
+
+
+def test_the_goal_has_what_the_journal_says_and_what_is_missing(monkeypatch):
+    # AI-478: Shara read "Blood of the Daedra" nine times, and asked for her pack for each thing she needed.
+    entry = "I'll need a lesser soul gem, a head of lettuce, and some yarn as an offering at the statue."
+    guild, long = "I must acquire recommendations from all of the local Guild Hall leaders.", "And on. " * 40
+    quest = quest_log.Quest
+    log = {1: quest("Sheogorath", ((10, entry),)), 2: quest(tracker.GUILD, ((50, guild),)),
+           3: quest("Anvil Recommendation", ((100, "Done."),), frozenset({0})),
+           4: quest("Azura", ((10, long),)), 5: quest("Hircine", ((10, "A bow."),)),
+           6: quest("Manor", ((10, "Ask him."),))}
+    items = [{"id": "0x00023D69", "count": 1, "name": "Lesser Soul Gem"}]
+    saved = quest_log.SavedJournal(tuple((form, log[form].entries[0][0], 0) for form in log), 4)
+    s = SimpleNamespace(
+        quest_catalog=log, completed_quests=[], world=None, saved_journal=saved, cur={"possessions": {
+            "items_complete": True, "items": items}}, goods_names={"Lesser Soul Gem", "Lettuce", "Yarn"},
+        name_of=lambda ref, base: "Lesser Soul Gem", _stash={"prices": {
+            "Manor": {"who": "Velwyn Benirus", "gold": 5000, "quest": 6, "to": 30}}})
+    monkeypatch.setattr(tracker.quest_log, "stages_now", lambda session: {})
+    text = tracker._quests(s)
+    assert (f"Sheogorath ({entry} You carry Lesser Soul Gem. Not in your pack: Lettuce, Yarn. A survey for "
+            "it by name says where to get it.)") in text
+    assert f"{guild} You have those of Anvil. Still to get: Bravil, Bruma," in text
+    assert long.strip() in text  # whole
+    assert ("Also in it, consult journal by title for those: Manor (Velwyn Benirus wants 5,000 gold for it, "
+            "and you carry 0. Leave it until you have that much).") in text
+
+
+def test_a_quest_nobody_gave_her_is_asked_for_first():
+    # AI-461: life_01_035 searched for The Desolate Mine, went there, and came back for the contract.
+    s = SimpleNamespace(quest_catalog=_journal(), completed_quests=[], cur={}, saved_journal=None,
+                        quest_updates=SimpleNamespace(pending=set(), live={}), _onward=None, survey=[])
+    assert "Burz gro-Khash" in talk.not_given(s, "The Desolate  Mine")
+    go = {"type": "travel", "query": "The Desolate Mine"}
+    assert onward.asked(s, go, {})["type"] == "survey" and s._onward is None
+    assert talk.not_given(s, "Desolate Mine") is None and talk.not_given(s, None) is None  # the place itself
+    s.quest_updates.pending.add("the desolate mine")
+    assert talk.not_given(s, "The Desolate Mine") is None
+    onward.asked(s, go, {})
+    assert s._onward["to"] == {"query": "The Desolate Mine"}
 
 
 def test_a_chest_in_the_wild_is_worth_opening_for_gold_until_there_is_enough(monkeypatch):
@@ -454,7 +509,7 @@ def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, he
     # Olav tells of Raynil Dralas from 70 on. shara_after_048 went to him seven times.
     topics = {"Raynil Dralas": ("Not to you.", None, "list"), "Persuasion": ("", None, "list")}
     s = _session(monkeypatch, topics, mode=1)
-    s.dialogue_gates = SimpleNamespace(opens={"sabine laul": {"Raynil Dralas": 70}}, costs={})
+    s.dialogue_gates = dialogue_gates.Gates({"sabine laul": {"Raynil Dralas": 70}})
     s.dispositions_seen = {"sabine laul": now}
     s.progress.curiosity.contacts[REF] = {"person": "Sabine Laul", **(
         {"previous_persuasion": last} if last else {})}
@@ -466,3 +521,38 @@ def test_someone_who_holds_back_is_not_left_yet(monkeypatch, now, last, gold, he
         assert "Goodbye" not in s.clicked and s.cur["mode"] == 2
     else:
         assert "held_back" not in out and s.clicked[-1] == "Goodbye"
+
+
+def test_what_they_want_to_see_is_asked_again_once_it_is_in_her_pack(monkeypatch):
+    # Carius had told shara_after_055 of Gelebourne, and answers otherwise to whoever carries the journal.
+    s = _session(monkeypatch, {"Gelebourne": ("What proof have you?", None, "list")}, mode=1)
+    s.dialogue_gates = dialogue_gates.Gates(replies={"gelebourne": (
+        dialogue_gates.Reply("sabine laul", items=((7, 3, 1.0),)), dialogue_gates.Reply("sabine laul"))})
+    s.name_of = lambda ref, base: "Sabine Laul" if ref else "Gelebourne's Journal"
+    s.progress.curiosity._answers[REF, "Gelebourne"] = curiosity._Answer("A vampire as well.", False, 1)
+    things = []
+    monkeypatch.setattr(talk.dialogue_gates, "carried", lambda source: {i: 1 for i in things})
+    out = talk.ask(s, REF)
+    assert out["asked"] == [] and out["needs_item"] == {"Gelebourne": "Gelebourne's Journal"}
+    assert "not in your pack" in out["hint"]
+    s.cur, things[:] = {"mode": 1, "nearby": []}, [7]
+    out = talk.ask(s, REF)
+    assert [a["topic"] for a in out["asked"]] == ["Gelebourne"] and "needs_item" not in out
+
+
+def test_she_stands_up_to_talk(monkeypatch):
+    # AI-481: crouched, the same key opens their pockets. life_01_038 paid a bounty for it.
+    s, keys = _session(monkeypatch, TOPICS, mode=1), []
+    s.cur["body"] = {"sneaking": 1}
+    step = loot._Search.step
+
+    def seen(run, action, kind, frames=6):
+        keys.append((kind, (action or {}).get("key")))
+        if kind == "talk_stand":
+            run.s.cur["body"] = {"sneaking": 0}
+            return None
+        return step(run, action, kind, frames)
+
+    monkeypatch.setattr(loot._Search, "step", seen)
+    assert talk.ask(s, REF)["outcome"] == "done"
+    assert keys[:2] == [("talk_stand", "sneak"), ("talk_open", None)]

@@ -110,8 +110,8 @@ def catalog(esm: Path) -> dict[str, dict]:
     return result
 
 
-_QUEST_ITEM = 0x400
-_GOODS = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO", b"SLGM"}
+QUEST_ITEM = 0x400
+GOODS = {b"ARMO", b"CLOT", b"WEAP", b"MISC", b"BOOK", b"INGR", b"APPA", b"ALCH", b"KEYM", b"AMMO", b"SLGM"}
 _ON_TAKING = re.compile(r"^\s*begin\s+onadd\b", re.IGNORECASE | re.MULTILINE)
 _SETS_STAGE = re.compile(r"^[^;\n]*\bsetstage\b", re.IGNORECASE | re.MULTILINE)
 
@@ -121,7 +121,36 @@ def quest_items(esm: Path) -> set[str]:
     nat_01_zzzb spent twenty decisions on putting them in a chest."""
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            return {f"{fid:08X}" for _, fid, _ in E.group_records(_GOODS, buf, 0, len(buf), _QUEST_ITEM)}
+            return {f"{fid:08X}" for _, fid, _ in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)}
+
+
+def goods_names(esm: Path) -> set[str]:
+    """The names of everything that can be carried, but gold, and keys and papers of one word: Guard, Warrior
+    and Shield are scrolls and books, and in a sentence they are something else."""
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            names = {(E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")).strip(), kind)
+                     for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)) if fid != 0xF}
+    return {n for n, kind in names if n and not n.startswith(("aaa", "Test"))
+            and (" " in n or kind not in (b"BOOK", b"KEYM"))}
+
+
+# Where the weight stands in DATA. A potion and an ingredient have nothing else there.
+_WEIGHT_AT = {b"ARMO": 10, b"CLOT": 4, b"WEAP": 24, b"MISC": 4, b"BOOK": 6, b"INGR": 0, b"APPA": 5,
+              b"ALCH": 0, b"KEYM": 4, b"AMMO": 12, b"SLGM": 4}
+
+
+def weights(esm: Path) -> dict[str, float]:
+    """What each thing weighs. Loose food counted as weightless, so life_01_037 picked up two watermelons and
+    two pumpkins, 20 in all, with 17 to spare, and could not walk any more (AI-471)."""
+    out = {}
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)):
+                raw = dict(E._subrecords(data)).get(b"DATA", b"")
+                if len(raw) >= _WEIGHT_AT[kind] + 4:
+                    out[f"{fid:08X}"] = round(struct.unpack_from("<f", raw, _WEIGHT_AT[kind])[0], 2)
+    return out
 
 
 def quest_names(esm: Path) -> set[str]:
@@ -133,7 +162,7 @@ def quest_names(esm: Path) -> set[str]:
     wanted = {int(fid, 16) for fid in quest_items(esm)}
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records(_GOODS | {b"SCPT"}, buf, 0, len(buf)):
+            for kind, fid, data in E.group_records(GOODS | {b"SCPT"}, buf, 0, len(buf)):
                 subs = dict(E._subrecords(data))
                 if kind == b"SCPT":
                     text = bytes(subs.get(b"SCTX", b"")).decode("latin-1")

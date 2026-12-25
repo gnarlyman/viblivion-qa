@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import floorroute, hazards, quest_spots, skills, whereabouts
+from vibqa.play import floorroute, hazards, quest_spots, quest_things, shelves, skills, whereabouts
 from vibqa.play import protocol as P
 from vibqa.play.world import is_road_sign, service_info
 
@@ -953,12 +953,15 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     hits = _survey(session, query) or next(
         (hits for other in _rephrased(query) if (hits := _survey(session, other))), None) or (
         _by_word(session, query))
+    hits = shelves.on_somebody(session, query, hits)
     hits = [{**hit, **_sells_again(session, hit["ref"])} if hit.get("static") and hit.get("ref") else hit
             for hit in hits]
     # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
     # two strangers' doors: the beds had been sorted after they were numbered.
     return [{**hit, "i": i} for i, hit in enumerate(_beds(session, hits))]
 
+
+CLOSE_BY = 15000.0  # units, about twice as far as the game keeps loaded
 
 _NO_NAME = frozenset(
     "path the a an of and or in inside at near from to into deeper here with for main great room rooms place "
@@ -971,21 +974,39 @@ _KINDS = frozenset(
     "lock locks locked skill cure disease spell unowned owned".split())
 
 
+_DEAD_ONES = frozenset(("dead", "corpse", "body", "remains"))
+
+
 def _by_word(session: Any, query: str) -> list[dict[str, Any]]:
     """What is here and has one of these words in its name, those with more of them first. shara_after_015
-    asked for "paint stains" and "Chanel's room", beside the Paint Stained Carpet and Chanel's Quarters."""
-    asked = re.findall(r"[^\W\d_][\w'’]+", query.casefold())
-    words = [w for w in asked if w not in _NO_NAME and len(w) > 2]
-    if len(asked) < 2 or not words or not _KINDS.isdisjoint(asked):
+    asked for "paint stains" and "Chanel's room", beside the Paint Stained Carpet and Chanel's Quarters.
+    onward_try_041 asked for the "Painted Thief" nine times. While the Bosmer Thief's body was near, it stood
+    in the list behind six Painted Trolls. Once it was out of the loaded area, only trolls did (AI-470)."""
+    asked = [w[:-2] if w.endswith(("'s", "’s")) and w[:-2] else w for w in re.findall(
+        r"[^\W\d_][\w'’]+", query.casefold())]
+    dead = not _DEAD_ONES.isdisjoint(asked)
+    asked = [w for w in asked if w != "dead"]
+    words = [w for w in asked if w not in _NO_NAME | _DEAD_ONES and len(w) > 2]
+    if len(asked) + dead < 2 or not words or not _KINDS.isdisjoint(asked):
         return []
-    found: dict[str, tuple[int, dict[str, Any]]] = {}
+    found: dict[Any, tuple[int, int, dict[str, Any]]] = {}
     for word in dict.fromkeys(words):
-        for hit in _survey(session, word) or word.endswith("s") and _survey(session, word[:-1]) or ():
-            if hit.get("static") or not (ref := hit.get("ref")):
-                continue  # one word is too little to go to another place for
-            count, _ = found.get(ref, (0, hit))
-            found[ref] = (count + 1, hit)
-    return [hit for _, hit in sorted(found.values(), key=lambda row: -row[0])][:_LIMIT]
+        hits = _survey(session, word) or word.endswith("s") and _survey(session, word[:-1]) or ()
+        here = [hit for hit in hits if hit.get("ref") and not hit.get("static") or _close_by(hit)]
+        if dead:
+            here = [hit for hit in here if hit.get("dead") is not False]
+        for hit in here:
+            key = hit.get("ref") or (hit["name"], *hit["pos"])  # who is not loaded has no reference to aim at
+            count, fits, _ = found.get(key, (0, len(here), hit))
+            found[key] = (count + 1, min(fits, len(here)), hit)
+    # The word that fits fewer things says more about what she means.
+    return [hit for *_, hit in sorted(found.values(), key=lambda row: (-row[0], row[1]))][:_LIMIT]
+
+
+def _close_by(hit: dict[str, Any]) -> bool:
+    """Not loaded, but in this place. One word is too little to go to another one for."""
+    return bool(hit.get("name") and hit.get("pos") and hit.get("can_approach")
+                and not hit.get("getting_there") and hit.get("leg_dist", math.inf) <= CLOSE_BY)
 
 
 BED_RIGHTS = {
@@ -1069,8 +1090,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := quest_spots.rows(session, term)):
-        hits = spots  # AI-391: she named a quest that waits for her to come somewhere
+    if not living and term and (spots := quest_spots.rows(session, term) or quest_things.rows(session, term)):
+        hits = spots  # AI-391, AI-495: she named a quest that waits for her to come somewhere, or for a thing
     elif not living and term == "trade goods":
         hits = trade_goods(session)
     elif not living and term in ("supplies healing", "supplies magicka", "supplies repair"):
@@ -1213,6 +1234,8 @@ def _survey(session: Any, query: str) -> list[dict[str, Any]]:
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (hit.get("signpost") is True, not (
         hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term)))
+    if not living:
+        hits = shelves.rows(session, term, hits, _LIMIT)
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
@@ -1347,7 +1370,9 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "seen",
                 "hostile",
                 "possible_services",
+                "sells",
                 "sells_again",
+                "has",
                 "sleep",
                 "last_dialogue",
                 "healing_seen",
@@ -1383,6 +1408,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "possible_detour",
                 "possible_crossing",
                 "floor_change_dz",
+                "there",
                 "note",
             )
             if k in hit

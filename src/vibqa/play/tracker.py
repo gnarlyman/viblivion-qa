@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, belongings, keeper, leveling, partner, readiness
+from vibqa.play import afoot, belongings, keeper, leveling, partner, quest_log, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -125,6 +125,8 @@ def _free(session: Any, kind: str) -> str:
 def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     """The weapon to practice with, when it is not at hand. nat_01_t stored both of its maces with a gain
     still to make, and two rusty daggers that land four times as many blows on a foe as its longsword."""
+    from vibqa.play import loot
+
     gear, skill = getattr(session, "apparel", None), level.get("weapon") or "Blade"
     if gear is None:
         return ""
@@ -137,7 +139,7 @@ def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     held = [w for i in items if (w := arm(P.fmt_id(P.parse_hex_id(i.get("id")))))]
     boxes = ((getattr(session, "_stash", None) or {}).get("containers") or {}).items()
     stored = [(w.rating, w.name, ref, box.get("place")) for ref, box in boxes if box.get("state") == "trusted"
-              for fid in box.get("items") or {} if (w := arm(fid))]
+              for fid in box.get("items") or {} if (w := arm(fid)) and w.weight <= loot.PRACTICE_WEIGHT]
     best = min(stored, default=None)
     where = f"{best[1]} is in your storage {best[2]} ({best[3]})" if best else ""
     if not held:
@@ -175,6 +177,8 @@ def _to_brew(session: Any) -> str:
     recipes three times, with nothing in the pack that went together."""
     from vibqa.play import market, preparation
 
+    if tool := preparation.no_mortar(session):
+        return tool.rstrip()
     if preparation._batches(session, (session.cur or {}).get("possessions") or {}):
         return "You carry a batch: use brew."
     out = "Nothing you carry makes a batch yet, so leave brew and the recipes alone. "
@@ -271,18 +275,61 @@ def _storage(stash: dict[str, Any] | None) -> str:
     return f"Go to your storage {ref} ({box['place']}), aim at it"
 
 
+IN_FULL = 4  # quests in the goal with everything about them
+GUILD = "Join the Mages Guild"
+HALLS = {"Anvil": "Anvil Recommendation", "Bravil": "Bravil Recommendation", "Bruma": "Bruma Recommendation",
+         "Cheydinhal": "Cheydinhal Recommendation", "Chorrol": "Fingers of the Mountain",
+         "Leyawiin": "Leyawiin Recommendation", "Skingrad": "Skingrad Recommendation"}
+
+
+def _halls(session: Any) -> str:
+    """Which recommendations she has. The journal only says that she needs all of them."""
+    master = getattr(session, "quest_catalog", None) or {}
+    done = {master[form].title for form in quest_log.over(session) if form in master}
+    have = [town for town, title in HALLS.items() if title in done]
+    left = [town for town in HALLS if town not in have]
+    return ((f"You have those of {', '.join(have)}. " if have else "")
+            + (f"Still to get: {', '.join(left)}." if left else ""))
+
+
+def _told(session: Any, quest: dict[str, Any]) -> str:
+    """One quest: what the journal says, what she lacks for it, what it costs and what it risks.
+
+    The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
+    step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
+    86 characters every time (AI-478)."""
+    from vibqa.play import errands, quest_spots, quest_things, sought
+
+    title, text = quest["title"], quest.get("text") or quest["entry"]
+    pack = errands.in_the_pack(session, text)
+    lacks = pack["not_in_your_pack"] if pack else ()
+    parts = [text, _halls(session) if title == GUILD else "", sought.terms(session, title),
+             f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
+             f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
+             else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
+    ahead = quest_spots.how(session, title) or quest_things.how(session, title)
+    return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
+
+
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import quest_spots, talk
+    from vibqa.play import quest_things, sought, talk
 
     mine, new = talk.open_quests(session), talk.leads(session)
-    text = ""
+    barred = {q["title"]: why for q in mine if (why := quest_things.theft(session, q["title"]))}
+    mine.sort(key=lambda q: q["title"] in barred or sought.too_dear(session, q["title"]))
+    text = sought.says(session)
     if mine:
-        text = ("In your log: " + "; ".join(
-            f"{q['title']} ({q.get('risk') or q['entry']})"
-            + (f" {spot}" if (spot := quest_spots.how(session, q["title"])) else "") for q in mine[:4])
-            + ". Do one only when you feel ready for it: weigh what it risks against your health, gear and "
-            "magicka. consult journal with its title gives the next step. The rest can wait in the log. ")
+        text += ("In your log: " + "; ".join(_told(session, q) for q in mine[:IN_FULL])
+                 + ". This is all the journal says about them. " + (
+                     "Also in it, consult journal by title for those: " + ", ".join(
+                         q["title"] + (f" ({more.rstrip('. ')})" if (
+                             more := barred.get(q["title"]) or sought.terms(session, q["title"]) or (
+                                 _halls(session) if q["title"] == GUILD else "")) else "")
+                         for q in mine[IN_FULL:])
+                     + ". " if mine[IN_FULL:] else "")
+                 + "Do one only when you feel ready for it: weigh what it risks against your health, gear "
+                 "and magicka. The rest can wait in the log. ")
     if new:
         text += "Known to start: " + "; ".join(
             f"{c['title']} in {c['area']} ({c['start'].split('. ')[0].rstrip('.')}. "
@@ -441,11 +488,12 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             not paid and 0 < hammers <= chores.KEEP_HAMMERS and (worst or 0) >= chores.WORN_DOWN)
         else None if hammers or paid else "No repair hammers yet.")
     add("alchemy", "Alchemy 25", alchemy, ALCHEMY,
-        "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
+        preparation.no_mortar(session)
+        + "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
         done=alchemy >= ALCHEMY)
     potions = needs["potions"]
     add("potions", "Home-brewed healing potions", (potions["have"] or {}).get("count", 0),
-        readiness.POTIONS, (
+        readiness.POTIONS, preparation.no_mortar(session) + (
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
             "cheaply: ask one (Emfrid at The Grey Mare or Talasma at the Oak and Crosier in Chorrol), and "
             "it buys them. Then brew. " if (food := market.healing_food(session)[1]) else "")

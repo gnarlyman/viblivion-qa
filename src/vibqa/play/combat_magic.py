@@ -333,11 +333,12 @@ def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] |
     return drunk, steps, frames
 
 
-def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None) -> tuple[str | None, int, int]:
+def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
+          answer: str | None = None) -> tuple[str | None, int, int]:
     """Drink one carried potion whose only effect is the beneficial self effect `effect` (for example
     "Restore Magicka"), through the inventory (the game is paused while it is open). Returns the
     potion's name (None when none was drunk), steps and frames. `fits` and `stock` choose another kind of
-    row and its count (see drink_health)."""
+    row and its count (see drink_health). `answer`: what to say to the question that comes up (poisons)."""
     from vibqa.play.care import annotate, self_restoration
 
     steps = frames = 0
@@ -402,6 +403,13 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None) -> 
         out = skills.menu_select(session, row["i"])
         steps += out["steps"]
         frames += out["frames"]
+        asks = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
+        if answer and asks.get("kind") == "message" and asks["options"]:
+            # With something on the blade already, or nothing in hand, there is only an "Ok".
+            said = next((r for r in asks["options"] if r["label"] == answer), asks["options"][0])
+            out = skills.menu_select(session, said["i"])
+            steps += out["steps"]
+            frames += out["frames"]
     if menu():
         tap("tab")
     return (row["label"] if row is not None and stock() == before - 1 else None), steps, frames

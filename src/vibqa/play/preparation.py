@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import afoot, belongings, bonuses, foes, keeper, leveling, readiness, trip, world_map
+from vibqa.play import afoot, belongings, bonuses, errands, foes, keeper, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -229,6 +229,27 @@ def mind_short(session: Any) -> bool:
         (level.get("open") or level).get("need") or {})
 
 
+MORTAR = "Novice Mortar & Pestle"
+
+
+def no_mortar(session: Any) -> str:
+    """What comes before any brewing when she has nothing to brew with, or "". onward_try_023 put its mortar
+    into a crate before Kvatch and never went back. In the 21 sessions after that it gathered 22 times for
+    potions that it could not brew, and died without one (AI-479)."""
+    magic, source = getattr(session, "magic", None), (session.cur or {}).get("possessions") or {}
+    if getattr(session, "_packing", False) is True:  # she leaves it behind on purpose, for Kvatch
+        return ""
+    if not getattr(magic, "mortars", None) or source.get("items_complete") is not True or (
+            belongings._mortar_held(source, magic)):
+        return ""
+    boxes = ((getattr(session, "_stash", None) or {}).get("containers") or {}).values()
+    at = next((box.get("place") for box in boxes if box.get("state") == "trusted" and any(
+        "mortar" in str(i.get("name")).casefold() for i in (box.get("items") or {}).values())), None)
+    return ("You have no mortar and pestle, and without one nothing can be brewed. "
+            + (f"Yours is in your storage at {at}. " if at else "")
+            + f"A survey for \"{MORTAR}\" names the nearest merchant who sells one, for a few gold. ")
+
+
 MATE_PILES = 10, 5  # of one kind in the pack, before she looks for what goes with it. The large ones first
 
 
@@ -277,6 +298,33 @@ def mates_note(session: Any) -> str:
     return "; ".join(f"{pile} with {', '.join(names[:4])}" for pile, names in list(piles.items())[:3])
 
 
+def nearest_batch(session: Any) -> str:
+    """The pair in her pack that lacks the least for a batch, or "".
+
+    onward_try_045 had 11 Aloe Vera Leaves and 8 Lady's Mantle Leaves. It was told what else goes with Aloe,
+    by the alphabet: Alocasia Fruit, Ambrosia (AI-484)."""
+    ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
+    if not ingredients or type(rank) is not int:
+        return ""
+    counts = belongings._ingredient_counts((session.cur or {}).get("possessions") or {})
+    held: dict[str, int] = {}
+    for fid, n in counts.items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    held = {n: has - min(has, errands.saved(session).get(n, 0)) for n, has in held.items()}
+    stock = batch_size(session)
+    pairs = [p for p in belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=10**6)
+             if stock <= 2 * min(held.get(n, 0) for n in p["ingredients"]) < 2 * stock]
+    if not pairs:
+        return ""
+    best = min(pairs, key=lambda p: (sum(max(0, stock - held[n]) for n in p["ingredients"]),
+                                     "Restore Health" not in p["effects"]))
+    lacks = " and ".join(f"{stock - held[n]} more {n}" for n in best["ingredients"] if held[n] < stock)
+    have = " and ".join(f"{held[n]} {n}" for n in best["ingredients"])
+    return f"Nearest to a batch: {have} ({', '.join(best['effects'])}). It takes {lacks}. "
+
+
 def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
     """Carried pairs with a full batch of both, as (potions it makes, pair)."""
     magic = getattr(session, "magic", None)
@@ -289,6 +337,8 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     for fid, n in counts.items():
         if fid in ingredients:
             held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    keep = errands.saved(session)
+    held = {n: has - min(has, keep.get(n, 0)) for n, has in held.items()}
     stock = batch_size(session)
     pairs = belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=10**6)
     made = [(min(held.get(n, 0) for n in p["ingredients"]), p) for p in pairs]
@@ -333,9 +383,13 @@ def brews_for_mind(session: Any) -> bool:
     return "Intelligence" in ((level.get("open") or level).get("raise") or ())
 
 
+TOO_HEAVY = 2.0  # an ingredient above this is not worth what the one potion brings: the game has seven
+
+
 def useful_ingredients(session: Any) -> set[str]:
     """Ingredient names worth carrying: they brew something good with another known one now, or they heal
-    from Alchemy 25. Rat meat and the like do neither."""
+    from Alchemy 25. Rat meat and the like do neither. Ten pumpkins weigh as much as a suit of armor."""
+    weights = getattr(session, "weights", None) or {}
     ingredients = getattr(getattr(session, "magic", None), "ingredients", None) or {}
     rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Alchemy")
     slots = min(4, 1 + rank // 25) if type(rank) is int else 1
@@ -348,8 +402,9 @@ def useful_ingredients(session: Any) -> set[str]:
             n for p in pairs if "Restore Health" in p["effects"] for n in p["ingredients"]}
         found |= {row[0] for row in ingredients.values()
                   if any(e.get("effect") == "Restore Health" for e in row[1][:2])}
-        cache[key] = found
-    return cache[key]
+        cache[key] = found - {row[0] for fid, row in ingredients.items() if weights.get(fid, 0.0) > TOO_HEAVY}
+    named = errands.things(session)
+    return cache[key] | {row[0] for row in ingredients.values() if row[0] in named} if named else cache[key]
 
 
 def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -831,7 +886,8 @@ def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
     gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
     held = [P.fmt_id(P.parse_hex_id(i.get("id"))) for i in (obs.get("possessions") or {}).get("items") or ()]
     found = [gear.weapons[f] for f in held if f in gear.weapons and f not in gone] if gear else []
-    return [f"{w.name} ({w.skill})" for w in found if not w.two_handed]
+    return [f"{w.name} ({w.skill}{', hurts ghosts and wisps too' if w.gets_through else ''})"
+            for w in found if not w.two_handed]
 
 
 BUY_HAMMERS = ("You have the gold: buy them from Sabine Laul in the Chorrol Fighters Guild, when the skills "
@@ -886,6 +942,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
         from vibqa.play import market  # it imports this module
 
         how = {**HOW, "hammers": BUY_HAMMERS} if market.rich(session) else HOW
+        if tool := no_mortar(session):
+            how = {**how, "potions": tool.rstrip()}
         card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": how[k]}
                            for k in order[:SHOWN]]
         if len(order) > SHOWN:
@@ -905,6 +963,10 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
         card["fight_now"] = turn
     if arms := _arms(session, obs):
         card["weapons_that_work"] = arms  # nat_01_n called two whole swords broken for 100 decisions
+        if not any("ghosts" in a for a in arms):
+            card["against_ghosts"] = (
+                "Nothing you carry hurts ghosts, wraiths and wisps. Keep out of haunted places until you "
+                "have a silver or enchanted one-handed weapon.")
     if extra := bonuses.view(session):
         card["bonus_gear"] = extra
     # nat_01_g asked Teekeeus four times whether it had joined.
@@ -990,7 +1052,7 @@ def refusal(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
 def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | None:
     """Optional work that could make the last major gains while this level still misses something. Defense,
     flight, healing and sleep are never refused."""
-    from vibqa.play import chores
+    from vibqa.play import chores, locks
 
     level = leveling.plan(leveling.current(session))
     row = level.get("open") or level
@@ -1014,9 +1076,7 @@ def _ends_the_level(session: Any, action: dict[str, Any]) -> dict[str, Any] | No
                              "use practice instead.")
     if typ == "menu_select":
         menu = getattr(session, "_shown_menu", None) or {}
-        if menu.get("kind") == "lockpick" and any(
-                o.get("i") == action.get("option") and o.get("label") == "Auto Attempt"
-                for o in menu.get("options") or ()):
+        if locks.auto(menu, action.get("option")) and not locks.is_door(session):  # a door is on her way
             return _no(why + "Picking locks trains Security, a major skill. Close this menu.")
     return None
 

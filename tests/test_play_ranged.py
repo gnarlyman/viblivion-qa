@@ -1,0 +1,128 @@
+"""AI-496: when a staff is taken in hand, and where she runs between two shots."""
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import care, duel, ranged, staffs
+
+STAFF = staffs.Staff("000914B5", "Staff of Lightning", 40, "shock", 0, 24)
+MINOTAUR = "0008C81A"
+
+
+def _foe(ref, d, hp, **more):
+    return {"ref": f"0x{ref}", "base": "0x00000111", "ft": 36, "pos": [d, 0.0, 0.0], "hostile": 1, "dead": 0,
+            "hp": hp, **more}
+
+
+def _session(*foes, held=False, **more):
+    items = [{"id": "0x000914B5", "count": 1, "equipped": held}]
+    cur = {"mode": 1, "pos": [0.0, 0.0, 0.0], "yaw": 0.0, "nearby": list(foes),
+           "possessions": {"items": items}}
+    return SimpleNamespace(staffs={STAFF.form: STAFF}, _stash={}, cur=cur, apparel=None, **more)
+
+
+def test_a_carried_staff_is_for_a_hard_fight(monkeypatch):
+    # staff_lab_3: both stood more than 1,500 away at first, and the staff stayed in the pack.
+    two = _foe(MINOTAUR, 1525.0, 200.0), _foe("0008C81B", 1814.0, 200.0)
+    assert ranged.choose(_session(*two), MINOTAUR) == (STAFF, 24, False)
+    assert ranged.choose(_session(_foe(MINOTAUR, 400.0, 30.0)), MINOTAUR) is None  # a rat
+    assert ranged.choose(_session(_foe(MINOTAUR, 400.0, 30.0), held=True), MINOTAUR) == (STAFF, 24, True)
+    assert ranged.choose(_session(*two, _practice_fight=True), MINOTAUR) is None
+    assert ranged.choose(_session(*two), "00000999") is None  # not here
+    empty = _session(*two)
+    staffs.fired(empty, STAFF, 24)
+    assert ranged.choose(empty, MINOTAUR) is None
+    monkeypatch.setattr(ranged, "ON", False)
+    assert ranged.choose(_session(*two), MINOTAUR) is None
+
+
+def _after(x, y, speed=298.0, reach=245.0):
+    return {"x": x, "y": y, "reach": reach, "speed": speed, "comes": 1.0}
+
+
+OPEN = SimpleNamespace(cost=lambda *_: 0.0, off=lambda *_: 0.0)
+
+
+def test_she_runs_from_the_one_that_comes():
+    way, worth = ranged.steer([0.0, 0.0, 0.0], 330.0, [_after(0.0, 400.0)], OPEN)
+    assert math.cos(way) < -0.9 and worth > 0.0  # it stands to the north
+
+
+def test_she_does_not_run_from_one_into_the_other():
+    foes = [_after(-400.0, 0.0), _after(400.0, 0.0)]
+    way, _ = ranged.steer([0.0, 0.0, 0.0], 330.0, foes, OPEN)
+    assert abs(math.sin(way)) < 0.4
+
+
+def test_she_does_not_run_where_the_ground_ends():
+    # South is a wall: along it, not into it.
+    wall = SimpleNamespace(off=lambda *_: 0.0, cost=lambda x, y, z, here: 800.0 if y < -60.0 else 0.0)
+    way, _ = ranged.steer([0.0, 0.0, 0.0], 330.0, [_after(0.0, 500.0)], wall)
+    assert math.cos(way) > -0.3 and abs(math.sin(way)) > 0.7
+
+
+def test_a_place_where_she_got_no_farther_is_remembered_for_a_while():
+    ground = ranged._Ground(None)
+    ground.jam(100.0, 0.0, 0)
+    assert ground.cost(100.0, 20.0, 0.0, 0.0) == 300.0 and ground.cost(300.0, 0.0, 0.0, 0.0) == 0.0
+    ground.jam(900.0, 0.0, ranged.FORGET + 1)
+    assert ground.cost(100.0, 20.0, 0.0, 0.0) == 0.0
+
+
+@pytest.mark.parametrize("who, free", [
+    ({"hostile": 0}, False), ({"hostile": 1}, True), ({"dead": 1, "hostile": 0}, True),
+    ({"pos": [500.0, 300.0, 0.0], "hostile": 0}, True), ({"pos": [-300.0, 0.0, 0.0], "hostile": 0}, True)])
+def test_nobody_innocent_stands_in_the_line(who, free):
+    e = {**_foe("00000222", 500.0, 50.0), **who}
+    assert ranged._clear({"nearby": [e]}, [0.0, 0.0, 0.0], [900.0, 0.0, 0.0], set()) is free
+
+
+def _shot(outcome):
+    return {"outcome": outcome, "with": STAFF.name, "shots": 5, "shots_left": 0, "dealt": 120.0, "kills": [],
+            "steps": 7, "frames": 70, "swings": 5}
+
+
+def _attack(monkeypatch, shot, *foes):
+    struck = []
+    monkeypatch.setattr(care, "_duel_mode", lambda _: True)
+    monkeypatch.setattr(ranged, "fight", lambda *_: shot)
+    monkeypatch.setattr(care, "_after_kill", lambda *_: struck.append("after"))
+    monkeypatch.setattr(care, "_strike", lambda s, ref, style: (
+        struck.append(ref), {"outcome": "killed", "steps": 1, "frames": 10})[1])
+    return care.attack(_session(*foes), MINOTAUR, "tactical"), struck
+
+
+def test_an_empty_staff_hands_over_to_the_blade(monkeypatch):
+    result, struck = _attack(monkeypatch, _shot("empty"), _foe(MINOTAUR, 300.0, 80.0))
+    assert struck == [MINOTAUR] and result["frames"] == 80
+    assert result["before_that"] == {"outcome": "empty", "with": STAFF.name, "shots": 5, "shots_left": 0,
+                                     "dealt": 120.0, "kills": []}
+    # With that one dead, the nearest of the rest.
+    dead, near = _foe(MINOTAUR, 300.0, 0.0, dead=1), _foe("0008C81B", 500.0, 80.0)
+    _, struck = _attack(monkeypatch, _shot("empty"), dead, _foe("0008C81C", 900.0, 80.0), near)
+    assert struck == ["0x0008C81B"]
+
+
+def test_a_fight_won_or_lost_with_the_staff_is_over(monkeypatch):
+    won, struck = _attack(monkeypatch, _shot("killed"))
+    assert won["outcome"] == "killed" and struck == ["after"]
+    lost, struck = _attack(monkeypatch, _shot("hp_low"), _foe(MINOTAUR, 100.0, 80.0))
+    assert lost["outcome"] == "hp_low" and struck == []
+    gone, struck = _attack(monkeypatch, _shot("lost_sight"))
+    assert gone["outcome"] == "lost_sight" and struck == []
+
+
+def test_without_a_staff_it_is_the_blade(monkeypatch):
+    result, struck = _attack(monkeypatch, None, _foe(MINOTAUR, 300.0, 80.0))
+    assert struck == [MINOTAUR] and "before_that" not in result
+
+
+def test_a_staff_with_a_shot_left_stays_in_her_hand(monkeypatch):
+    from vibqa.play import chores, preparation
+
+    monkeypatch.setattr(preparation, "active", lambda _: True)
+    s = _session(_foe(MINOTAUR, 300.0, 80.0), held=True, goal="own_life")
+    assert chores.ready_weapon(s, MINOTAUR) is None
+    assert duel.hostiles(s.cur, 400.0)

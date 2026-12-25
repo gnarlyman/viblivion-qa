@@ -53,6 +53,7 @@ from vibqa.play import (
     danger,
     dialogue_gates,
     engagement,
+    errands,
     falls,
     floorroute,
     foes,
@@ -61,9 +62,11 @@ from vibqa.play import (
     ground,
     hazards,
     hotkeys,
+    immunity,
     journal,
     keeper,
     levers,
+    locks,
     loot,
     magic,
     market,
@@ -74,13 +77,19 @@ from vibqa.play import (
     outcome,
     partner,
     passage,
+    poisons,
+    powers,
     preparation,
     quest_log,
     quest_spots,
+    quest_things,
     reach,
     readiness,
     seats,
+    shelves,
     skills,
+    sought,
+    staffs,
     stash,
     store,
     supply_lists,
@@ -161,6 +170,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
+HEAD_UNDER = 120.0  # units below the surface: a swimmer's feet are about 100 below it
 ROUTINE_SAVE = 8  # decisions in a career without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
@@ -616,6 +626,9 @@ class PlaySession:
         self.commerce = None
         self.quest_items: set[str] = set()
         self.quest_names: set[str] = set()
+        self.goods_names: set[str] = set()
+        self.weights: dict[str, float] = {}
+        self.shelves = None
         self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
@@ -958,7 +971,8 @@ class PlaySession:
             if visible["mode"] == "game" and (entry := quest_log.standing(
                     self.quest_catalog, self.saved_journal, self.quest_updates.newest, self.quest_updates)
                     or self.last_read_quest):
-                visible["last_read_quest"] = entry
+                ahead = quest_things.how(self, entry.get("name") or "")
+                visible["last_read_quest"] = {**entry, "next": ahead} if ahead else entry
             if self.completed_quests and visible["mode"] == "game":
                 visible["recently_completed"] = self.completed_quests[-3:]
             if (visible.get("menu") or {}).get("kind") == "sleep_wait":
@@ -1025,7 +1039,12 @@ class PlaySession:
             dialogue_gates.annotate(
                 visible.get("menu"), getattr(self, "dialogue_gates", None),
                 getattr(self, "dispositions_seen", None), quest_log.stages_now(self),
+                dialogue_gates.carried(obs.get("possessions")), self.name_of, sought.past(self),
             )
+            sought.note(self, visible.get("menu"))
+            sought.annotate(self, visible)
+            immunity.annotate(self, visible)
+            poisons.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
@@ -1057,6 +1076,7 @@ class PlaySession:
                     visible, obs.get("possessions") or {},
                     (self.saved_stats or {}).get("skills") or {},
                 )
+                staffs.annotate(self, visible)
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
                 if shield := combat_magic.protection(self, obs):
@@ -1077,11 +1097,14 @@ class PlaySession:
                     # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
                     self.__dict__.setdefault("keyed_doors", set()).add(block)
                     if key := skills.lock_hint(self, obs, block):
+                        if not key.get("carried") and (has := locks.whereabouts(self, obs, key["id"])):
+                            key["where"] = has
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
-                if note := PlaySession._lock_level_note(self, visible.get("target")):
+                    self.__dict__.get("keyed_doors", set()).discard(target["ref"])  # it is open by now
+                if note := locks.note(self, visible.get("target")):
                     visible["target"] = {**visible["target"], "lock_note": note}
                 if block and (note := vision.shop_shut(self, block)):
                     visible["target"] = {**visible["target"], "lock_note": note}
@@ -1326,6 +1349,8 @@ class PlaySession:
                 visible["readiness"] = preparation.view(self, obs, stored)
             # In menus too: a plan made over the map without these facts was wrong (nat_01_h).
             visible["your_goals"] = tracker.view(self, obs, getattr(self, "_goal_stash", None))
+            if errand := errands.view(self):
+                visible["your_errand"] = errand
         if self.new_game and self._entered_world:
             if not preparation.potions_allowed(self):
                 (visible.get("menu") or {}).pop("drink_now", None)
@@ -1344,7 +1369,7 @@ class PlaySession:
                 if row.get("label") == "Repair Hammer":
                     row.pop("buy_warning", None)  # she may buy them: the goal says how many
             if (visible.get("menu") or {}).get("kind") in ("lockpick", "sleep_wait") and not onward.at_bed(
-                    visible["menu"]):
+                    visible["menu"]) and not (P.is_interior(obs) and not loot._indoors_in_town(self)):
                 visible["menu"]["if_it_is_a_shop"] = (
                     "Shut for the night. Close this and use wait_hour {\"until\": 9}, one action.")
             if (visible.get("menu") or {}).get("barter") and (goods := market.unused(self)):
@@ -1463,8 +1488,13 @@ class PlaySession:
                         self.commerce = commerce.catalog(esm)
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
+                        self.goods_names = commerce.goods_names(esm)
+                        self.weights = commerce.weights(esm)
+                        self.shelves = shelves.load(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
+                        self.quest_things = quest_things.load(esm)
+                        self.staffs = staffs.load(esm)
                         self.partners = partner.load(esm)
                         self.books = books.load(esm)
                         self.outlaws = keeper.outlaws(esm)
@@ -1480,6 +1510,8 @@ class PlaySession:
                         self.lairs = foes.load(esm)
                         self.enemies = foes.enemies(esm)
                         self.tempers = foes.tempers(esm)
+                        self.unfeeling = immunity.load(esm)
+                        self.poisons = poisons.load(esm)
                         self.levers = levers.load(esm)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -1944,7 +1976,10 @@ class PlaySession:
             run_s = time.monotonic() - t0
             self.seq += 1
             self._derive_body(after)
+            powers.steady(self, after)
             self.cur = after
+            if after.get("mode") == 1:
+                self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
@@ -2157,6 +2192,12 @@ class PlaySession:
         b["underwater_flag"] = b.get("underwater")
         b["underwater"] = 1 if self.breath_max > 0 and br < self.breath_max - 0.05 else 0
         b["breath_max"] = round(self.breath_max, 2)
+        # With Water Breathing the air stays full. life_01_040 swam at the floor of a flooded tunnel as if she
+        # were on the surface (AI-494). A swimmer with her head in the air is 100 below the water's level.
+        look = getattr(getattr(self, "world", None), "water", None)
+        level = look(obs.get("cell_id")) if look and b.get("swimming") == 1 else None
+        if level is not None and obs.get("pos"):
+            b["submerged"] = int(obs["pos"][2] < level - HEAD_UNDER)
 
     def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
         """One harness turn of an authored skill (skills.go_to); recorded with actor `skill`."""
@@ -3672,6 +3713,8 @@ class PlaySession:
         strong = self.__dict__.get("too_strong") or {}
         if any((strong.get(r.get("base")) or {}).get("regenerates") for r in foes):
             return None  # AI-350: remembered from an earlier session's hopeless fight
+        if immunity.hopeless(self, foe.get("base")):
+            return None  # AI-464: nothing she carries hurts it
         if PlaySession._trapped_standoff(self):
             # AI-350: Haiku c88a was refused every move next to a Troll and an Imp it would not
             # attack, and died standing still.
@@ -3860,55 +3903,6 @@ class PlaySession:
                     f"crafting, then brew the whole batch at once. You carry {listed}. Exit the menu "
                     "and gather more: consult alchemy for where these plants grow.",
         }
-
-    # Security needed before Auto Attempt is worth a lockpick, by the game's lock levels and skill tiers
-    # (Apprentice 25, Journeyman 50, Expert 75). Very Hard locks need a Master's touch.
-    LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
-
-    def _lock_beyond_skill(self, action: dict[str, Any]) -> dict | None:
-        """AI-314: at Security 7-8 DeepSeek v15dl and v15do (`20261219_123331_ce4d`, `20261219_133106_c321`)
-        sent Auto Attempt at Hard locks five times: every try broke a lockpick, none opened, and it ran out
-        of picks. Very Easy and Easy locks opened at Security 6. Auto Attempt succeeds by skill, so a lock
-        above the character's tier only costs picks. The lock's level, Security and picks left are read
-        from the game's lockpick menu."""
-        menu = getattr(self, "_shown_menu", None) or {}
-        if menu.get("kind") != "lockpick":
-            return None
-        choice = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
-        if choice.get("label") != "Auto Attempt":
-            return None
-        lock = menu.get("lock") or {}
-        level = str(lock.get("difficulty") or "").casefold()
-        skill, picks = lock.get("skill_shown"), lock.get("picks_left")
-        need = PlaySession.LOCK_SKILL.get(level)
-        if type(skill) is not int or need is None:
-            return None
-        if skill < need:
-            why = (f"This {lock['difficulty']} lock needs about Security {need} for Auto Attempt and "
-                   f"yours is {skill}: each try breaks a lockpick and almost never opens it.")
-        elif type(picks) is int and picks <= 1 and level != "very easy":
-            why = "This is your last lockpick: keep it for a Very Easy lock or one that blocks your way."
-        else:
-            return None
-        return {
-            "outcome": "refused", "steps": 0, "frames": 0,
-            "hint": why + " Close the lock and leave it. Look for its key instead (the owner or a nearby "
-                    "chest or body may carry it), open other containers, or come back once your Security is "
-                    "higher: it rises by opening Very Easy and Easy locks, and a Security trainer can teach "
-                    "it once you have gold to spare.",
-        }
-
-    def _lock_level_note(self, target: dict[str, Any] | None) -> str | None:
-        """AI-314: say before the lock opens that it is beyond the character, by the lock level the game
-        prints under the crosshair and Security from the last save."""
-        if not target or target.get("type") not in ("CONT", "DOOR"):
-            return None
-        need = PlaySession.LOCK_SKILL.get(str(target.get("lock_prompt") or "").casefold())
-        skill = ((getattr(self, "saved_stats", None) or {}).get("skills") or {}).get("Security")
-        if need is None or type(skill) is not int or skill >= need:
-            return None
-        return (f"{target['lock_prompt']} lock: Auto Attempt needs about Security {need}, yours is {skill} "
-                "(last save). Trying only breaks lockpicks; find the key or leave it.")
 
     def _lesson_below_reserve(self, action: dict[str, Any]) -> dict | None:
         """Refuse buying a lesson that would leave less than the gold reserve (AI-261). Lessons are
@@ -4127,10 +4121,10 @@ class PlaySession:
                         parsed = _loads_reply(parsed)
                     except json.JSONDecodeError as exc:
                         err = f"malformed JSON: {exc.msg}"
-                served = None
+                served = errand = None
                 if isinstance(parsed, dict) and preparation.active(self.goal):
-                    served = parsed.get("goal")
-                    parsed = {k: v for k, v in parsed.items() if k != "goal"}
+                    served, errand = parsed.get("goal"), parsed.get("errand")
+                    parsed = {k: v for k, v in parsed.items() if k not in ("goal", "errand")}
                 if err is None:
                     try:
                         if self.new_game:
@@ -4189,6 +4183,8 @@ class PlaySession:
                 if preparation.active(self.goal):
                     self._goal_turn = model_turn
                     goal = {"goal": tracker.serve(self, reply["action"], served)}
+                    if set_out := errands.take(self, errand):
+                        goal["errand"] = set_out
                 return reply, {
                     **goal,
                     "why": reply["why"],
@@ -4668,8 +4664,10 @@ class PlaySession:
             return lambda: market.visit(self, action["option"])
         if typ == "menu_select" and preparation.asks_smith(self, action):
             return lambda: self._chore(chores.visit_smith(self, action["option"]))
-        if typ == "menu_select" and (refusal := PlaySession._lock_beyond_skill(self, action)):
-            return lambda: refusal
+        if typ == "menu_select" and locks.auto(self._shown_menu or {}, action.get("option")):
+            refusal = locks.refusal(self, self._shown_menu)
+            return lambda: refusal or locks.pick(self, action["option"], lambda: V3.menu_of(
+                self.cur, width=self.opt.width, height=self.opt.height, clean=True) or {})
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._unrepairable_pick(action)):
@@ -4823,8 +4821,9 @@ class PlaySession:
                     # The one she asks about is the one she works on.
                     if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
                         self.quest_updates.newest = result["quests"][0]["title"]
-                        if spot := quest_spots.how(self, result["quests"][0]["title"]):
-                            result["quests"][0]["next"] = spot
+                        title = result["quests"][0]["title"]
+                        if ahead := quest_spots.how(self, title) or quest_things.how(self, title):
+                            result["quests"][0]["next"] = ahead
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
                         and not str(action.get("query", "")).casefold().startswith("history ")
@@ -4843,6 +4842,11 @@ class PlaySession:
                             f"{checkpoints.DIALOGUE_CLEARANCE} units from where dialogue ended and it is "
                             "safe to save. Waiting here cannot refresh it."
                         )
+                    if len(result.get("quests") or ()) <= 3:
+                        for row in result.get("quests") or ():
+                            row.update(errands.in_the_pack(self, str(row.get("entry") or "")) or {})
+                            if price := sought.terms(self, str(row.get("title") or "")):
+                                row["price"] = price
                     if result.get("outcome") == "read" and any(
                         row.get("title") == "Tutorial" for row in result.get("quests") or []
                     ):
@@ -4979,6 +4983,8 @@ class PlaySession:
                     result["cure_note"] = note
                 if note := vision.shut_note(self.survey):
                     result["shops"] = note
+                if note := shelves.note(self, action["query"]):
+                    result["where_to_get_it"] = note
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):
@@ -5017,6 +5023,8 @@ class PlaySession:
                         result["hint"] = vision.empty_survey_hint(action["query"])
                 elif routine := vision.routine(self, action["query"]):
                     result["routine"] = routine
+                if note := talk.not_given(self, action["query"]):
+                    result["hint"] = note
                 return result
 
             return search
@@ -5047,7 +5055,9 @@ class PlaySession:
             return lambda: trip.errand(self, lambda: skills.go_to(self, action["ref"]))
         if typ == "attack":
             if self.new_game:
-                if refusal := reach.refusal(self.cur, action["ref"]) or self._known_too_strong(action["ref"]):
+                if refusal := (reach.refusal(self.cur, action["ref"])
+                               or immunity.refusal(self, action["ref"])
+                               or self._known_too_strong(action["ref"])):
                     return lambda: refusal
                 def fight() -> dict[str, Any]:
                     before = chores.outfit(self)
@@ -5087,6 +5097,17 @@ class PlaySession:
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
                                      for k in ("steps", "frames", "swings")}
                             out = {**out, **real, **total, "practice_over": out.get("why"), "back_on": back}
+                        while out.get("outcome") == "no_effect" and (
+                                foe := immunity.unhurt(self, action["ref"])):
+                            immunity.learn(self, foe["base"])
+                            if not (other := immunity.draw(self)):
+                                out = {**out, "hint": immunity.advice(self, foe)}
+                                break
+                            self._fight_worn, drawn = PlaySession._worn_gear(self.cur), other
+                            real = engage()
+                            total = {k: (out.get(k) or 0) + (real.get(k) or 0)
+                                     for k in ("steps", "frames", "swings")}
+                            out = {**out, **real, **total}
                     finally:
                         self._practice_fight, self._practice_over = False, None
                     if drawn or dressed:

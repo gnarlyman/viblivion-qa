@@ -4,6 +4,7 @@ import math
 from types import SimpleNamespace
 
 import pytest
+from walk_world import World, at, network
 
 from vibqa.play import navgrid, skills
 from vibqa.play import protocol as P
@@ -135,3 +136,16 @@ def test_tent_door_with_its_point_above_the_centre_pole_is_found_by_looking_arou
     session.step = step
     result = skills.go_to(session, door)
     assert result["outcome"] == "arrived" and kinds.count("ring") == 4
+
+
+@pytest.mark.parametrize("facing", [True, False])
+def test_a_door_round_a_bend_is_come_at_from_straight_before_it(facing):
+    # AI-490, the lower door to the Catacombs of Sancre Tor: no path leads there, and the rock beside its
+    # tunnel stopped shara_after_060 every time. Whoever comes in through it looks into the tunnel.
+    ref = "000341FD"
+    s = World(walls=[((-55, -60), (400, -60))], refs=[dict(ref=ref, ft=24, pos=at(164, -335))],
+              grid=network([(0, 900, 300), (0, 1200, 300)]))
+    s.names_index.load_doors = {ref}
+    s.names_index.door_approach = {ref: [*at(100, -274), *([math.radians(-45)] if facing else [])]}
+    result = skills.go_to(s, ref)
+    assert result["outcome"] == "arrived" and (result["unstuck"] == 0) is facing, result

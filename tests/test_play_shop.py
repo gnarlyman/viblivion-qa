@@ -246,6 +246,9 @@ def test_running_to_and_fro_past_a_point_is_noticed():
     assert 2 in seen
     other = skills._Bounce()  # turning round at places far apart is a walk, not a bounce
     assert not any(other.seen(n, [n * 200.0, 0.0, 0.0], 170.0) for n in range(20))
+    # life_01_040 sank down a flooded shaft, turning with every step, and lost the point at its foot (AI-494).
+    shaft = skills._Bounce()
+    assert not any(shaft.seen(n, [30.0 * (n % 2), 0.0, -130.0 * n], 170.0) for n in range(20))
 
 
 def test_repair_in_a_talk_goes_to_the_whole_job_only_when_something_is_worth_it(monkeypatch):

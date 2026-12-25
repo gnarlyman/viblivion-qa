@@ -178,6 +178,36 @@ def stages_now(session: Any) -> dict[int, int]:
     return out
 
 
+def current(session: Any) -> dict[str, str]:
+    """Title to what the journal says now, for each quest that is still open. One that moved on without a word
+    we have read is left out."""
+    master, saved = getattr(session, "quest_catalog", None) or {}, getattr(session, "saved_journal", None)
+    updates = getattr(session, "quest_updates", None)
+    live, moved = getattr(updates, "live", None) or {}, getattr(updates, "pending", None) or ()
+    latest: dict[int, tuple[int, int]] = {}
+    for form, stage, item in getattr(saved, "entries", None) or ():
+        latest.setdefault(form, (stage, item))
+    out, closed = {}, over(session)
+    for form, quest in master.items() if live or latest else ():
+        title = quest.title.casefold()
+        if form in closed:
+            continue
+        if text := live.get(title):
+            out[quest.title] = _uncut(quest, text)
+        elif form in latest and title not in moved and (text := _entry_text(quest, *latest[form])):
+            out[quest.title] = text
+    return out
+
+
+def over(session: Any) -> set[int]:
+    """The quests that are finished."""
+    saved, master = getattr(session, "saved_journal", None), getattr(session, "quest_catalog", None) or {}
+    titles = {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
+    return set(getattr(saved, "done", None) or ()) | {
+        form for form, _, item in getattr(saved, "entries", None) or ()
+        if form in master and (item in master[form].completes or master[form].title.casefold() in titles)}
+
+
 def catalog(master_path: Path) -> dict[int, Quest]:
     """Index the base master once. Duplicate quest form definitions are omitted."""
     quests = {}

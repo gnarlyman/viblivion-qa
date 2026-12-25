@@ -100,6 +100,12 @@ Preparing a character:
     findings still missing: do its next step, and `consult` journal only for another quest.
     `consult` topics: journal, jobs, opportunities, attributes, alchemy, supplies, trade,
     curiosity, guide. `survey` finds beds, containers, plants, people and places.
+12. `errand` in your reply is your own memory: `note` lasts one turn, and you see only a few past decisions.
+    When you learn what something takes, or set out for something that needs several steps, write it once:
+    what for, what to get or whom to see, where, and at what hour. "Orla in Cheydinhal wants a silver bowl,
+    home after 18 h: buy one at a general store, then back to her." It comes back as `your_errand` every
+    turn, after talks, fights and a reload too. Carry on with it when an interruption is over. Send a new one
+    when the next step changes, "done" when it is finished or given up, and leave it out while it holds.
 """
 
 # Keys already synthesized into `situation` whose raw Classic prose/dicts are redundant.

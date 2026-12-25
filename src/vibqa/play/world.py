@@ -23,11 +23,11 @@ from tempfile import NamedTemporaryFile
 from typing import Any, NamedTuple
 
 from vibqa.compare.ess_diff import SKILL_NAMES
-from vibqa.play import advancement, hazards, magic
+from vibqa.play import advancement, commerce, hazards, magic, plates
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 23
+_VERSION = 26
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -63,6 +63,7 @@ class _Cell(NamedTuple):
     name: str
     world: int | None
     grid: tuple[int, int] | None
+    water: float | None = None  # the height of its surface
 
 
 class _Placement(NamedTuple):
@@ -85,6 +86,7 @@ class _Record(NamedTuple):
     approach: tuple[float, float, float, float] | None = None
     mapped_lock: bool = False
     loose_base: str | None = None
+    later: bool = False  # a quest's thing that is switched off until the quest gets there
 
 
 class _Arrival(NamedTuple):
@@ -223,6 +225,11 @@ class World:
         self._loose: dict[str, list[_Record]] = defaultdict(list)
         self.hazards = {ref: info for ref, info in (risks or {}).items() if "effect" in info}
         self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
+        self.plates: dict[str, list[plates.Plate]] = defaultdict(list)
+        for info in (risks or {}).values():
+            if "plate" in info:
+                self.plates[info["cell"]].append(
+                    plates.Plate(tuple(info["pos"]), info["plate"], info["trap"]))
         self._cells = cells
         self._worlds = worlds
         self._by_ref = {r.ref: r for r in records if r.kind == "DOOR"}
@@ -515,6 +522,11 @@ class World:
         cell = parse_hex_id(cell_id)
         return self._cell_name(cell) if cell is not None and cell in self._cells else ""
 
+    def water(self, cell_id: Any) -> float | None:
+        """The height of the water in this cell. Outdoors it is 0 where the data names none."""
+        cell = self._cells.get(parse_hex_id(cell_id) or 0)
+        return None if cell is None else 0.0 if cell.water is None and cell.world is not None else cell.water
+
     def known_place(self, name: str) -> bool:
         """Exact atlas name, independent of discovery or travel permission."""
         key = _words(name)
@@ -710,6 +722,8 @@ class World:
         }
         if cell.name:
             hit["cell_name"] = cell.name
+        if record.later:
+            hit["there"] = "only once its quest has got that far"
         if cell.world is not None:
             hit["worldspace"] = fmt_id(cell.world)
         dest = self._by_ref.get(record.link) if record.link is not None else None
@@ -887,6 +901,16 @@ class World:
         }
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
+
+    def provider_rows(self, about: dict[str, dict], cell_id: str, position: list[float],
+                      limit: int) -> list[dict[str, Any]]:
+        """These merchants, by reference, with what `about` says of each, the shortest way first."""
+        source = parse_hex_id(cell_id)
+        origin = self._space(source) if source is not None and source in self._cells else None
+        details = {r.ref: {**about[ref], "_provider_ref": ref}
+                   for r in self._providers if (ref := fmt_id(r.ref)) in about}
+        return self._rank_matches([r for r in self._providers if r.ref in details], source, origin, position,
+                                  limit, details=details)
 
     def seats(self, cell_id: str) -> list[dict[str, Any]]:
         """Chairs, stools and benches in the cell. Beds and altars are furniture to the game as well."""
@@ -1439,6 +1463,7 @@ def _index(
     owners = {}
     editor_names, given = {}, set()
     locks = set()
+    fetched, later = set(), set()
     catalog = magic.catalog(esm_path)
     restorative_spells = catalog.restorative_spells
     skills = advancement.training(esm_path)
@@ -1460,7 +1485,13 @@ def _index(
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
         if flags & _DISABLED and kind == b"REFR" and not (b"XMRK" in subs and b"XESP" in subs):
-            continue
+            # Gelebourne's Journal comes to its room when Bradon's wife has spoken. Left out here, the search
+            # knew only the copy in a test cell, "no route", and shara_after_056 gave it up twice (AI-458).
+            if len(base := subs.get(b"NAME", b"")) != 4 or struct.unpack("<I", base)[0] not in fetched:
+                continue
+            later.add(ref)
+        if flags & commerce.QUEST_ITEM and kind in commerce.GOODS:
+            fetched.add(ref)
         if kind == b"STAT":
             if label := _mesh_label(subs.get(b"MODL", b"")):
                 meshes[ref] = label
@@ -1485,7 +1516,7 @@ def _index(
         if kind in _PLACED_TYPES:
             assert cell is not None
             if placed := _placement(kind, cell, subs):
-                if flags & _DISABLED:
+                if flags & _DISABLED and ref not in later:
                     placed = placed._replace(kind="MAP_STOP" if kind == b"REFR" else _ABSENT)
                 placements[ref] = placed
                 if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
@@ -1503,7 +1534,9 @@ def _index(
             scripted[ref] = (label[:64], kind.decode("ascii"), struct.unpack("<I", script)[0])
         if kind == b"CELL":
             grid = subs.get(b"XCLC", b"")
-            cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None)
+            level = subs.get(b"XCLW", b"")
+            cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None,
+                               struct.unpack("<f", level)[0] if len(level) == 4 else None)
         elif kind == b"WRLD":
             worlds[ref] = name
         else:
@@ -1567,18 +1600,20 @@ def _index(
             hours, shuts = _selling_hours(day), any(plan.sells and plan.locks for plan in day)
             providers[fmt_id(ref)] = {**services[placed.base],
                                       **({"hours" if shuts else "maybe_hours": hours} if hours else {})}
-        if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
+        if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books and ref not in later:
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(
             ref, cell, kind_name, name, placed.pos, link, approach, kind_name == "CONT" and ref in locks,
-            fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents else None,
+            fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents.keys() | later
+            else None, ref in later,
         ))
 
     for cell, info in cells.items():
         if info.name:
             # An interior has no global origin. Report an actual doorway when one is recorded.
             records.append(_Record(cell, cell, "CELL", info.name, door_positions.get(cell)))
-    risks = hazards.catalog(placements, parents, scripted, scripts)
+    risks = {**hazards.catalog(placements, parents, scripted, scripts),
+             **plates.catalog(placements, parents, scripted, scripts)}
     schedules: dict[str, list] = defaultdict(list)
     for record in records:
         if record.kind != "NPC_":

@@ -48,9 +48,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     by the map. From a room or a walled city she has to leave first, and onward.py does that.
     """
     res = _sweep(session, only)
-    ground = getattr(session, "gather_ground", None)
-    if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
-        ground = res.get("next_ground")
+    ground = _still_ahead(session, res, only) or res.get("next_ground")
     # life_01 and onward_try called it seven times on slopes where every plant was out of reach. life_01 also
     # asked for two mushrooms beside the road to Cloud Top, and the next ground was a map journey to Kvatch.
     # So the first time it says where the next one is, and it goes there when asked again.
@@ -68,8 +66,14 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     if went := _by_map(session, ground):
         res["steps"] += went.get("steps", 0)
         res["frames"] += went.get("frames", 0)
-        if went["outcome"] == "travelled":  # from here another may be nearer
-            res["took_the_map_to"], ground = went["place"], _next_ground(session, only) or ground
+        if went["outcome"] == "travelled":
+            # From here another may be nearer. `_next_ground` leaves out what lies around her, for that is
+            # mostly the ground she has just picked. Here it is the one she came for: the map took
+            # shara_after_060 to the lettuce at Water's Edge, and she was sent on to Applewatch, 274,347
+            # units off. Four of seven such trips ended like that (AI-477).
+            res["took_the_map_to"], at = went["place"], session.cur["pos"][:2]
+            ground = min(filter(None, (ground, _next_ground(session, only))),
+                         key=lambda g: math.dist(at, g["pos"][:2]))
         elif int(session.cur.get("mode", 1) or 0) != 1:
             return {**res, "outcome": "menu_opened"}
     if _outside(session, ground):
@@ -100,7 +104,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         "near": ground.get("near"), "outcome": walk.get("outcome"), "left": round(left),
     }
     # life_01 was spoken to on the way to Dasek Moor, and the ground was written off as out of reach.
-    if left > start - GROUND_PROGRESS and walk.get("outcome") not in trip.CAME_UP:
+    if left > max(GROUND_REACHED, start - GROUND_PROGRESS) and walk.get("outcome") not in trip.CAME_UP:
         session.gather_ground = None
         session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
         res["outcome"] = "ground_unreachable"
@@ -124,6 +128,34 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     again["steps"] += res["steps"]
     again["frames"] += res["frames"]
     return again
+
+
+def _still_ahead(session: Any, res: dict[str, Any], only: str | None) -> dict | None:
+    """The ground she was on her way to, unless this sweep has just picked it.
+
+    onward_try_045 was stopped on the way to one, picked it from its edge and was told of the next, 6,853
+    units off. Asked again it walked to the first, where nothing was left (AI-483)."""
+    ground = getattr(session, "gather_ground", None)
+    if not ground or only and not belongings._named(only.strip().casefold(), list(ground["plants"])):
+        return None
+    if res["outcome"] != "none_left" or _outside(session, ground):
+        return ground
+    left = round(math.dist(session.cur["pos"][:2], ground["pos"][:2]))
+    if left > MOVE_ON_DIST:
+        res["next_ground"] = {**ground, "dist": left, "hint": _way({**ground, "by_map_from": None}, left)}
+        return ground
+    session.gather_ground = None
+    session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+    res.pop("next_ground", None)
+    if after := _next_ground(session, only):
+        res["next_ground"] = after
+    return None
+
+
+def _way(ground: dict, dist: float) -> str:
+    way = f"the map to {ground['by_map_from']}, then " if ground.get("by_map_from") else ""
+    return (f"Nothing left to pick here. The way to the next ground ({ground.get('near') or 'wilderness'}): "
+            f"{way}{dist} units on foot. Gather again and it goes there.")
 
 
 def _beyond_reach(res: dict[str, Any]) -> bool:
@@ -161,7 +193,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
     names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
     picked: set[str] = session.__dict__.setdefault("gathered_plants", set())
     wanted = only.strip().casefold() if only else None
-    enough = preparation.glut(session) if not only else set()
+    weights = getattr(session, "weights", None) or {}
+    enough = preparation.glut(session) | {
+        k for k in names if weights.get(k, 0.0) > preparation.TOO_HEAVY} if not only else set()
     start_hp = obs.get("hp")
     before = belongings._ingredient_counts(obs.get("possessions") or {})
     visited, harvested, steps, frames, lost, outcome = [], 0, 0, 0, 0, "done"
@@ -182,7 +216,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             if one and _key(row["ref"]) != one:
                 continue
             kind, name = harvests[row["base"]]
-            if kind in enough:
+            if kind in enough or belongings.full(obs, weights.get(kind, 0.0)):
                 continue
             if wanted and not belongings._named(wanted, [name, (names.get(kind) or ("",))[0]]):
                 continue
@@ -276,7 +310,4 @@ def _next_ground(session: Any, only: str | None = None) -> dict | None:
     if not away:
         return None
     best = min(away, key=lambda g: g["dist"])
-    way = f"the map to {best['by_map_from']}, then " if best.get("by_map_from") else ""
-    return {**best, "hint": f"Nothing left to pick here. The way to the next ground "
-                            f"({best['near'] or 'wilderness'}): {way}{best['dist']} units on foot. "
-                            "Gather again and it goes there."}
+    return {**best, "hint": _way(best, best["dist"])}
