@@ -729,7 +729,7 @@ def _fallback(session: Any, obs: dict) -> dict | None:
         if door.get("destination_ref") != entrance or not door.get("approach"):
             continue
         ref, front = door["ref"], list(door["approach"][:3])
-        if ref not in live or abs(front[2] - pos[2]) >= LEVEL or skills.locked_target(obs) == ref:
+        if ref not in live or abs(front[2] - pos[2]) >= LEVEL or skills.shut_to_her(session, obs, ref):
             continue
         key = skills.lock_key(session, obs, ref)
         if key and not key["carried"]:

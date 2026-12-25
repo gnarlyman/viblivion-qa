@@ -121,6 +121,18 @@ def opened_book(rec: dict) -> str | None:
     return None
 
 
+CLEAR_FRAMES = 120  # two seconds on the move without a wound: this escape works
+
+
+def _unhurt(rec: dict[str, Any]) -> int | None:
+    """Frames of this action when it cost no health, else None."""
+    before, after = rec.get("before") or {}, rec.get("after") or {}
+    hp, frames = [o.get("hp") for o in (before, after)], [o.get("world_frame") for o in (before, after)]
+    if any(not isinstance(v, (int, float)) for v in hp + frames):
+        return 0
+    return None if hp[1] < hp[0] else max(0, frames[1] - frames[0])
+
+
 class Progress:
     """Observe short cycles at the same objective, allowing real dialogue and combat to progress."""
 
@@ -765,6 +777,10 @@ class Progress:
             return
         if action["type"] not in Progress.FLIGHT_TYPES:
             return  # lookups and menus (a potion drunk) neither help nor hurt the escape
+        if attempt["outcome"] == "refused":
+            return  # not tried, so it tells nothing
+        if (unhurt := attempt.get("unhurt")) is None or unhurt >= CLEAR_FRAMES:
+            self._clear = unhurt is not None
         self._flight.append((attempt["outcome"], attempt["hp"]))
         if trapped := self.trapped():
             failed, n, first, last = trapped
@@ -779,8 +795,11 @@ class Progress:
 
         AI-317: Haiku v17cs (`20261219_150623_f3eb` t149-t196) read this alert eleven times and kept
         sending evade, retreat and heal while imps and a troll hit it from 135 HP to death; it never
-        attacked. The session now refuses further flight while this holds and a hostile is near."""
-        if len(self._flight) < 6:
+        attacked. The session now refuses further flight while this holds and a hostile is near.
+
+        It is over once a run costs nothing. life_01_036 had four goblins 354 to 1,006 behind it after two
+        walks without a scratch, and was told that running does not work (AI-468)."""
+        if len(self._flight) < 6 or getattr(self, "_clear", False):
             return None
         failed = sum(1 for outcome, _ in self._flight if outcome in Progress.FLIGHT_FAILED)
         first, last = self._flight[0][1], self._flight[-1][1]
@@ -818,6 +837,7 @@ class Progress:
             "outcome": result.get("outcome") or view["stop_reason"],
             "target": view.get("target"),
             "blocked_by": result.get("blocked_by"),
+            "unhurt": _unhurt(rec),
             "text": (view.get("heard") or menu.get("text") or view.get("hud") or [])[-1:],
             "menu": menu.get("kind"),
         }

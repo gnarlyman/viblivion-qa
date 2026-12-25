@@ -74,6 +74,27 @@ def test_failed_escapes_with_falling_hp_raise_a_trapped_alert_across_doors():
     assert not (calm.alert or "").startswith("Trapped")
 
 
+def test_running_works_once_it_costs_nothing():
+    """AI-468: two walks without a scratch had left four goblins behind, and the third was refused."""
+    def flee(i, outcome, was, hp, frames):
+        row = record(i, hp=hp, last={"result": {"outcome": outcome, "frames": frames}})
+        row.update(action={"type": "travel", "option": 0}, before={"hp": was, "world_frame": 1000 * i},
+                   after={"hp": hp, "world_frame": 1000 * i + frames})
+        return row
+
+    p = Progress()
+    for i, hp in enumerate((123, 118, 113, 108, 103, 98)):
+        p.observe(flee(i, "hp_drop", hp + 5, hp, 200))
+    assert p.trapped() and p.alert.startswith("Trapped")
+    p.observe(flee(6, "refused", 98, 98, 0))  # not tried: no news
+    p.observe(flee(7, "hostile_near", 98, 98, 20))  # stopped at once: no proof either
+    assert p.trapped()
+    p.observe(flee(8, "arrived", 98, 98, 227))
+    assert not p.trapped() and not p.alert
+    p.observe(flee(9, "hp_drop", 98, 90, 200))  # they have caught up
+    assert p.trapped()
+
+
 def test_empty_repair_list_is_remembered_until_the_player_is_hurt():
     p = Progress()
     row = record(0, hp=126, menu={"kind": "item_selection", "options": [], "nothing_to_repair": "x"})

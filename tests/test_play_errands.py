@@ -57,3 +57,105 @@ def test_the_reply_carries_it_beside_the_action(tmp_path, monkeypatch, said, kep
 
 def test_the_prompt_tells_her():
     assert "`errand`" in PREPARATION_PROMPT and "`your_errand`" in PREPARATION_PROMPT
+
+
+GOODS = {"Glow Dust", "Lady's Mantle Leaves", "Letter", "Ale", "Silver Bowl", "Bowl", "Ebony Shield",
+         "Repair Hammer", "Mannimarco, King of Worms", "Apple"}
+
+
+def shopper(text=None, held=None):
+    ids = {n: f"{i + 0x100:08X}" for i, n in enumerate(sorted(GOODS))}
+    s = SimpleNamespace(_stash={}, goods_names=GOODS, ids=ids, name_of=lambda ref, base: next(
+        (n for n, f in ids.items() if f == base), None), cur={"possessions": {"items": [
+            {"id": ids[n], "count": c} for n, c in (held or {}).items()]}})
+    errands.take(s, text)
+    return s
+
+
+@pytest.mark.parametrize("text, found", [
+    (DUST, {"Glow Dust": 1}),
+    ("Bring five Lady's Mantle leaves home.", {"Lady's Mantle Leaves": 5}),
+    ("Bring 12 Glow Dust, then rest.", {"Glow Dust": 12}),
+    ("Read a letter, drink an ale, find a silver bowl.", {"Silver Bowl": 1}),  # the longest name counts
+    ("Take the Letter to Ale.", {"Letter": 1}),
+    ("Sell the Ebony Shield and buy Repair Hammers.", {"Repair Hammer": 1}),
+    ("Do not sell the Ebony Shield.", {"Ebony Shield": 1}),
+    ("Fetch Mannimarco, King of Worms for her.", {"Mannimarco, King of Worms": 1}),
+    ("Report to the Count.", {}), (None, {}),
+])
+def test_the_things_an_errand_is_about(text, found):
+    assert errands.things(shopper(text)) == found
+
+
+def test_what_is_carried_is_no_longer_short_and_brewing_errands_spare_nothing():
+    assert errands.short(shopper(DUST)) == {"Glow Dust": 1}
+    assert errands.short(shopper(DUST, {"Glow Dust": 3})) == {}
+    assert errands.short(shopper("Bring 5 Glow Dust.", {"Glow Dust": 3})) == {"Glow Dust": 2}
+    assert errands.saved(shopper(DUST)) == {"Glow Dust": 1}
+    assert errands.saved(shopper("Pick ten Lady's Mantle Leaves, then brew.")) == {}
+
+
+def test_the_shop_is_searched_once_for_it(monkeypatch):
+    from vibqa.play import loot, market
+
+    s, calls = shopper(DUST), []
+    monkeypatch.setattr(market, "unused", lambda session: {})
+    monkeypatch.setattr(market.readiness, "report", lambda session, obs: {"needs": {"gear": {}}})
+    monkeypatch.setattr(market, "healing_food", lambda session: (set(), 0))
+    monkeypatch.setattr(market, "mind_food", lambda session: (set(), 0))
+    monkeypatch.setattr(loot, "_menu", lambda session: {
+        "kind": "container", "text": ["Ogier"], "barter": {"your_gold": 900}, "options": []})
+    monkeypatch.setattr(market.skills, "menu_select", lambda session, i: dict(
+        outcome="clicked", steps=1, frames=1))
+    answers = iter([dict(outcome="not_for_sale"), dict(outcome="dear", price=700),
+                    dict(outcome="bought", count=1, your_gold=870)])
+    monkeypatch.setattr(market, "buy", lambda session, item, n, **k: calls.append((item, n)) or {
+        "steps": 2, "frames": 2, **next(answers)})
+    assert any(market.business(s, "Ogier"))
+    assert market.visit(s, 7)["errand"] == {"Glow Dust": "not on their shelves"}
+    assert not any(market.business(s, "Ogier")) and any(market.business(s, "Falanu"))
+    errands.take(s, "Glow Dust for Azura: ask Ogier again.")  # a new errand looks again
+    assert "700 gold" in market.visit(s, 7)["errand"]["Glow Dust"]
+    errands.take(s, "Glow Dust, whatever it costs.")
+    out = market.visit(s, 7)
+    assert out["bought"] == {"Glow Dust": 1} and out["your_gold"] == 870 and calls == [("Glow Dust", 1)] * 3
+
+
+def test_a_dear_thing_is_left_to_the_driver(monkeypatch):
+    from vibqa.play import loot, market
+
+    s = shopper(DUST)
+    shelf = {"barter": {"your_gold": 100}, "options": [
+        {"i": 3, "label": "Glow Dust", "stats": {"value": 71}}]}
+    monkeypatch.setattr(loot, "_menu", lambda session: shelf)
+    monkeypatch.setattr(market, "_pages", lambda run, tab: iter([shelf]))
+    monkeypatch.setattr(market, "_purchase", lambda run, label, count: pytest.fail("bought"))
+    out = market.buy(s, "Glow Dust", stay=True, share=market.FAIR)
+    assert out["outcome"] == "dear" and out["price"] == 71
+
+
+def test_it_is_taken_from_a_body_and_neither_brewed_nor_sold(monkeypatch):
+    from vibqa.play import loot, market
+
+    s = shopper(DUST, {"Glow Dust": 1, "Apple": 9})
+    row = {"label": "Glow Dust", "category": "Ingredients", "stats": {"weight": 0.1, "value": 1}}
+    s.magic, s.quest_names, s.apparel = None, set(), None
+    pack = SimpleNamespace(room=50, fits=lambda weight: True, hammers=0)
+    assert loot.wanted(s, row, pack) is None  # she has it
+    s.cur["possessions"]["items"].pop(0)
+    assert loot.wanted(s, row, pack) == "errand"
+    both = {"effect": "Restore Fatigue", "code": "REFA", "hostile": False, "detrimental": False}
+    s.magic = SimpleNamespace(ingredients={s.ids[n]: (n, [both], n) for n in ("Glow Dust", "Apple")})
+    s.saved_stats = {"skills": {"Alchemy": 10}}
+    monkeypatch.setattr(preparation.belongings, "_mortar_held", lambda source, catalog: True)
+    monkeypatch.setattr(preparation, "mind_short", lambda session: 1)
+    monkeypatch.setattr(preparation, "batch_size", lambda session: 5)
+    for held, makes in ((1, []), (8, [7])):
+        s.cur["possessions"]["items"] = [
+            {"id": s.ids["Glow Dust"], "ft": 25, "count": held}, {"id": s.ids["Apple"], "ft": 25, "count": 9}]
+        assert [m for m, _ in preparation._batches(s, s.cur["possessions"])] == makes
+    s.apparel, s.commerce, s.broken_items = SimpleNamespace(weapons={}, by_id={}), {}, set()
+    s.cur["possessions"]["items_complete"] = True
+    monkeypatch.setattr(market, "kept", lambda session: set())
+    monkeypatch.setattr(preparation, "useful_ingredients", lambda session: set())
+    assert set(market.unused(s)) == {"Apple"}

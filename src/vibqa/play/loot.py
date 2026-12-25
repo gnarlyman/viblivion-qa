@@ -12,7 +12,7 @@ import dataclasses
 import re
 from typing import Any
 
-from vibqa.play import belongings, bonuses, books, care, gather, keeper, preparation, skills, v3
+from vibqa.play import belongings, bonuses, books, care, errands, gather, keeper, preparation, skills, v3
 from vibqa.play import protocol as P
 
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -113,6 +113,8 @@ def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False
         return "supply"
     if name.casefold() in (getattr(session, "quest_names", None) or ()):
         return "quest"
+    if name in errands.short(session):
+        return "errand"
     if not pack.fits(weight):
         return None
     if body and row.get("category") == "Books":

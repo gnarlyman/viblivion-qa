@@ -619,6 +619,7 @@ class PlaySession:
         self.commerce = None
         self.quest_items: set[str] = set()
         self.quest_names: set[str] = set()
+        self.goods_names: set[str] = set()
         self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
@@ -1088,6 +1089,7 @@ class PlaySession:
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
+                    self.__dict__.get("keyed_doors", set()).discard(target["ref"])  # it is open by now
                 if note := PlaySession._lock_level_note(self, visible.get("target")):
                     visible["target"] = {**visible["target"], "lock_note": note}
                 if block and (note := vision.shop_shut(self, block)):
@@ -1472,6 +1474,7 @@ class PlaySession:
                         self.commerce = commerce.catalog(esm)
                         self.quest_items = commerce.quest_items(esm)
                         self.quest_names = commerce.quest_names(esm)
+                        self.goods_names = commerce.goods_names(esm)
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
                         self.partners = partner.load(esm)

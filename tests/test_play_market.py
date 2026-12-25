@@ -437,3 +437,4 @@ def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):
         rec(b"BOOK", 5, 0x400, "Note"), rec(b"BOOK", 6, 0, "Note"),
     ))
     assert commerce.quest_names(esm) == {"list of candidates", "commentaries 3"}
+    assert commerce.goods_names(esm) == {"List of Candidates", "Commentaries 3", "A Dull Book"}

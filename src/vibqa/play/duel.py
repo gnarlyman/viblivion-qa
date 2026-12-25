@@ -3204,7 +3204,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     sig_p4 (t152-t154) and sig_p5 (t155-t157): a Caitiff saw us by the Rending Halls door while a second
     one, 950-1300 away, was still unalerted. Both duels drew the second one in and both runs died to the
     pair. Through the door the first follows alone and the second never hears the fight."""
-    from vibqa.play import engagement
+    from vibqa.play import engagement, skills
 
     if not PULL:
         return None
@@ -3249,7 +3249,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     doors = sorted(
         (r for r in rows if r.get("type") == "DOOR" and r["dist"] < reach
          and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
-         and _same_floor(session, obs, r, escape=True)),
+         and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
     if not doors:
@@ -3259,15 +3259,15 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
 
 
 def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
-    """The nearest load door within ESCAPE_DOOR that we can walk to on this floor."""
-    from vibqa.play import engagement
+    """The nearest load door within ESCAPE_DOOR that opens for us and that we can walk to on this floor."""
+    from vibqa.play import engagement, skills
 
     if engagement.enabled(session):
         return engagement.exit_door(session, obs)
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
          and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
-         and _same_floor(session, obs, r, escape=True)),
+         and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
     return doors[0]["ref"] if doors else None
@@ -3616,6 +3616,9 @@ def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None 
         "escape": door, "steps": int(res.get("steps", 0)), "frames": int(res.get("frames", 0))}
     if res.get("outcome") != "arrived" or str(session.cur.get("cell_id")) != start_cell:
         return {**out, "outcome": f"escape_{res.get('outcome')}"}
+    if skills.shut_to_her(session, session.cur, door):  # the prompt shows it only from here
+        session.__dict__.setdefault("keyed_doors", set()).add(door)
+        return {**out, "outcome": "escape_locked"}
     if ref and not chased and (eng := _engagement(session)) is not None:
         steps, elapsed, ready = eng.wait_out_summon(session, ref)
         out["steps"] += steps

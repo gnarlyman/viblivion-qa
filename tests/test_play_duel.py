@@ -372,6 +372,26 @@ def test_escape_door_is_the_nearest_load_door_in_reach():
     assert duel.escape_door(_Sess(), obs) is None
 
 
+def test_a_locked_door_is_no_way_out_of_a_fight(monkeypatch):
+    """AI-467: four goblins at Odiil Farm, and each fight ended at the farmhouse in the lockpick menu."""
+    from vibqa.play import skills
+
+    obs, sess = _obs(1, first_at=150.0), _Sess()
+    sess.keyed_doors = {"0001D11A"}
+    assert duel.escape_door(sess, obs) is None
+    monkeypatch.setattr(skills, "lock_key", lambda session, now, ref: {"carried": True})
+    assert duel.escape_door(sess, obs) == "0001D11A"
+    # The first time only the prompt at the door tells.
+    monkeypatch.setattr(skills, "lock_key", lambda session, now, ref: None)
+    monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
+    sess = _Sess()
+    sess.cur = {"cell_id": "0x0001D0C8", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [], "hud": ["Easy"],
+                "target": {"ref": "0x0001D11A", "form_type": 24}}
+    sess.step = lambda *a: pytest.fail("the lock was tried")
+    assert duel.escape(sess, "0001D11A")["outcome"] == "escape_locked"
+    assert sess.keyed_doors == {"0001D11A"}
+
+
 def test_an_escape_door_is_close_and_level_with_us(monkeypatch):
     # sig_p47 t3114: the escape door stood 250 up a ramp on our pathgrid part; the walk under fire wandered
     # to 793 away and lost 58 HP before timing out. Doors up a ramp or across the hall are not escapes.

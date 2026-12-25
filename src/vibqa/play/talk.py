@@ -165,7 +165,7 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
         out = market.visit(session, at["Barter"])
     else:
         return {}
-    keep = ("repairs", "sold", "gold_gained", "bought", "put_on", "better_than_yours", "your_gold",
+    keep = ("repairs", "sold", "gold_gained", "bought", "errand", "put_on", "better_than_yours", "your_gold",
             "not_mended")
     return {"steps": out["steps"], "frames": out["frames"], **{k: out[k] for k in keep if out.get(k)}}
 

@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import afoot, belongings, bonuses, foes, keeper, leveling, readiness, trip, world_map
+from vibqa.play import afoot, belongings, bonuses, errands, foes, keeper, leveling, readiness, trip, world_map
 from vibqa.play import protocol as P
 
 SHOWN = 3  # gaps named each turn
@@ -289,6 +289,8 @@ def _batches(session: Any, source: dict[str, Any]) -> list[tuple[int, dict[str, 
     for fid, n in counts.items():
         if fid in ingredients:
             held[ingredients[fid][0]] = held.get(ingredients[fid][0], 0) + n
+    keep = errands.saved(session)
+    held = {n: has - min(has, keep.get(n, 0)) for n, has in held.items()}
     stock = batch_size(session)
     pairs = belongings.carried_pairs(ingredients, counts, min(4, 1 + rank // 25), limit=10**6)
     made = [(min(held.get(n, 0) for n in p["ingredients"]), p) for p in pairs]
@@ -349,7 +351,8 @@ def useful_ingredients(session: Any) -> set[str]:
         found |= {row[0] for row in ingredients.values()
                   if any(e.get("effect") == "Restore Health" for e in row[1][:2])}
         cache[key] = found
-    return cache[key]
+    named = errands.things(session)
+    return cache[key] | {row[0] for row in ingredients.values() if row[0] in named} if named else cache[key]
 
 
 def brew_targets(session: Any, source: dict[str, Any]) -> list[dict[str, Any]]:

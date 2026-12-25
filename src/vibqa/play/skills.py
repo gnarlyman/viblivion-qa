@@ -2365,6 +2365,16 @@ def locked_target(obs: dict[str, Any]) -> str | None:
     return None
 
 
+def shut_to_her(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """A door she has seen locked and carries no key for. It is no way out of a fight.
+
+    life_01_036 stood at the farm with four goblins. The nearest door was the locked farmhouse, and each of
+    four fights ended with a walk to it and the lockpick menu, after two blows in all (AI-467)."""
+    if (lock_key(session, obs, ref) or {}).get("carried"):
+        return False
+    return ref in (getattr(session, "__dict__", {}).get("keyed_doors") or ()) or locked_target(obs) == ref
+
+
 def gate_to_open(session: Any, obs: dict[str, Any], tries: dict[str, int]) -> str | None:
     """The nearest swing door or gate within GATE_REACH not yet tried GATE_TRIES times, or None."""
     for r in P.nearby_raw(obs):

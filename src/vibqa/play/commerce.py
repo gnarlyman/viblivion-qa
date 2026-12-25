@@ -124,6 +124,17 @@ def quest_items(esm: Path) -> set[str]:
             return {f"{fid:08X}" for _, fid, _ in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)}
 
 
+def goods_names(esm: Path) -> set[str]:
+    """The names of everything that can be carried, but gold, and keys and papers of one word: Guard, Warrior
+    and Shield are scrolls and books, and in a sentence they are something else."""
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            names = {(E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")).strip(), kind)
+                     for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)) if fid != 0xF}
+    return {n for n, kind in names if n and not n.startswith(("aaa", "Test"))
+            and (" " in n or kind not in (b"BOOK", b"KEYM"))}
+
+
 def quest_names(esm: Path) -> set[str]:
     """What a quest is after, by name: quest items, and things whose taking sets a quest stage. Names that
     ordinary things have too are left out. onward_try_008 left the book it had come for on the body."""
