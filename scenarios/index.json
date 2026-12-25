@@ -1222,6 +1222,38 @@
       "source_sha256": "9d41ecfb336c7abc8c05c4bab0d0dc158b23a3f7e1b9d40f9cca05ad53ac629a"
     },
     {
+      "name": "s_conscribe_link_persistence",
+      "subsystem": "Quests & Scripts",
+      "intent": "ConScribe v10.0 + MenuQue v16b + LINK 2.0.2 differential parity; verifies zero missing-ConScribe fatal popup on load (IsPluginInstalled Conscribe == 1 & ReadFromLog LINKmods), opens Pause -> Options -> Mods -> LINK (pre-expanded), toggles LINK Mods menu style (Standard -> Technical) and Backup buttons (Disabled -> Enabled), saves per-mod Data\\ConScribe Logs\\Per-Mod\\LINK - LINK.log on Return (UnregisterLog/RegisterLog/Scribe), opens Technical Mods menu with Export button, clicks Export to write Data\\ConScribe Logs\\Per-Mod\\LINK.log and reveal Import, clicks Import to re-apply LINK.log via RunBatchScript, and returns cleanly to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2990,
+      "shot_frames": [
+        860,
+        2110,
+        2310,
+        2430,
+        2610,
+        2930
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 4A clean-room ConScribe v10.0 Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "link",
+        "conscribe",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "ConScribe.dll",
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "LINK.esp"
+      ],
+      "source_sha256": "a5d2e34138f064c1a1a408e3fa14292cb4a9aeee1d8d5d200c869a5be0a4dc73"
+    },
+    {
       "name": "s_console_click_disable_barrel",
       "subsystem": "Console & Scripting",
       "intent": "Console object click & modify test: move near Imperial City Market District barrel (000472BA), face it, open console, click the barrel at screen center to select it, run Disable on the clicked reference, verify visual removal and GetDisabled.",
@@ -3946,6 +3978,94 @@
         "General:sHarnessConsole=0.1:WindowMode 1"
       ],
       "source_sha256": "e9bfaa87bf16d99999ae465c23bbfe80c62fddc244a8da38408a15c04fef0f90"
+    },
+    {
+      "name": "s_menuque_dynamic_map_and_xml",
+      "subsystem": "Menus & UI",
+      "intent": "MenuQue v16b + Dynamic Map 2.1.1 (Color Map) + runtime prefab InsertXML & TileImage rotation parity; exercises GetWorldMapData/SetWorldMapData color world map, DynamicMap zoom bar prefab & zoom hotkeys (2/1/3), and runtime InsertXML prefab injection + tile_SetFloat dynamic trait creation & 45-degree TileImage rotation on HUDMainMenu (1004); ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4596,
+      "shot_frames": [
+        2143,
+        2261,
+        2423,
+        4015,
+        4536
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 3 clean-room MenuQue v16b Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "dynamic_map",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "Dynamic Map.esp"
+      ],
+      "source_sha256": "86a9ca52793fdf803d83f832846e0813af503a104eca5cfbe89071e2a907abb5"
+    },
+    {
+      "name": "s_menuque_hud_status_bars",
+      "subsystem": "Menus & UI",
+      "intent": "MenuQue v16b + HUD Status Bars 5.3.2 differential parity in Weye; exercises extra fonts (HSB_Kingthings_Petrock / HSB_Sans_Serif via GetFontLoaded & Font 7..31), prefab & bare-trait InsertXML on HUDMainMenu (1004), Spell Effectiveness blue bar, Weapon Health green->red bar (<50%), Weapon Charge purple bar, and Encumbrance orange->red bar + Enc X/Y text; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3126,
+      "shot_frames": [
+        1539,
+        2127,
+        2681,
+        3066
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 3 clean-room MenuQue v16b Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "hud_status_bars",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "HUD Status Bars.esp"
+      ],
+      "source_sha256": "a2466380191371cf80bf4487ea218776e23f7b31ed47bcbe997399729fe424d9"
+    },
+    {
+      "name": "s_menuque_link_and_hotkeys",
+      "subsystem": "Menus & UI",
+      "intent": "MenuQue v16b + LINK 2.0.2 + Enhanced Hotkeys 2.3.1 differential parity; dismisses LINK's optional ConScribe notice, exercises SetMenuEventHandler OnOpen/OnClick on OptionsMenu (1015) + tile_FadeFloat revealing Mods button, ShowGenericMenu (closingID 100) + InsertXMLTemplate mod & config rows from LINK.bsa, and Enhanced Hotkeys 8x5 40-slot QuickKeysMenu (1046) with extra font EnhancedHotkeys_12 and lowercase texture paths; ends cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2908,
+      "shot_frames": [
+        1955,
+        2076,
+        2278,
+        2729,
+        2848
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 3 clean-room MenuQue v16b Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "link",
+        "enhanced_hotkeys",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "LINK.esp",
+        "Enhanced Hotkeys.esp"
+      ],
+      "source_sha256": "362210b32acfdf18fb09a5f83e41e82b0970e7166e93cacbd151b34a2e775e72"
     },
     {
       "name": "s_menus_tabs",
@@ -7726,6 +7846,32 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "2ecd7906f509cf546823240044fdc47d27aef07c99455e4965f2cdd8a5c7d74f"
+    },
+    {
+      "name": "s_uncapper_attributes_and_skills",
+      "subsystem": "Combat & Gameplay",
+      "intent": "Oblivion -Elys- Uncapper v0.96 differential parity; sets attributes & skills >= 100 (Strength 150, Blade 150 + AdvSkill 10 -> 160, Destruction 150, Alteration 200, Endurance 198, Personality 200, Intelligence 120, Willpower 100, Agility 140, Speed 110, Luck 100, Athletics 199), verifies uncapped Daedric Claymore (00035E78, damage 51) in InventoryMenu, uncapped Beast of Burden (000A9803, cost 1) & Flame Tempest (000A97E9, cost 63) in MagicMenu, live player skill use advancing Athletics 199->200 (capped at 200) on top of StatsMenu Skills tab, and LevelUpMenu token placement + permanent award up to 200 (Strength 150->155, Willpower 100->102, Endurance 198->200 clamped, Personality 200 ineligible) verified in StatsMenu Attributes tab, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4670,
+      "shot_frames": [
+        3520,
+        3620,
+        3930,
+        4330,
+        4510,
+        4610
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Created for Wave 4B clean-room Elys Uncapper v0.96 Retail vs Viblivion differential parity",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "mods": [
+        "elys_uncapper"
+      ],
+      "obse_plugins": [
+        "OBSE_Elys_Uncapper.dll"
+      ],
+      "source_sha256": "88f9f6e2cb6d0d537e881a44afaf7bcd5deac17032c1b533904aa57c0ee2f48d"
     },
     {
       "name": "s_unlocked_fps_240hz_simulation_parity",

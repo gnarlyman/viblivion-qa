@@ -575,12 +575,20 @@ def stage_retail_obse_overlay(
     overlay_dir = sandbox_dir / "_obse_overlay"
     plugins_dst = overlay_dir / "OBSE" / "Plugins"
     plugins_dst.mkdir(parents=True, exist_ok=True)
+    mod_roots = {Path(d).resolve() for d in mod_dirs if Path(d).is_dir()}
+    staged_mod_roots: set[Path] = set()
     for plugin_name in norm:
         src_dll = resolve_retail_obse_plugin_file(retail_obse_dir, plugin_name, mod_dirs=mod_dirs)
         shutil.copy2(src_dll, plugins_dst / src_dll.name)
         sibling_ini = src_dll.with_suffix(".ini")
         if sibling_ini.is_file():
             shutil.copy2(sibling_ini, plugins_dst / sibling_ini.name)
+        src_parent = src_dll.parent.resolve()
+        if src_parent in mod_roots and src_parent not in staged_mod_roots:
+            staged_mod_roots.add(src_parent)
+            for child in src_parent.iterdir():
+                if child.is_dir():
+                    shutil.copytree(child, plugins_dst / child.name, dirs_exist_ok=True)
     return overlay_dir
 
 
@@ -727,6 +735,9 @@ def _link_file(src: Path, dst: Path) -> None:
     shutil.copy2(src, dst)
 
 
+_WRITABLE_OVERLAY_DIRS = frozenset({"conscribe logs", "obse", "plugins"})
+
+
 def _merge_overlay_dir(dst_dir: Path, sources: list[Path]) -> None:
     """Merge multiple Data-like source directories into dst_dir (later sources win)."""
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -749,9 +760,9 @@ def _merge_overlay_dir(dst_dir: Path, sources: list[Path]) -> None:
                 dir_sources.pop(key, None)
                 file_sources[key] = (entry.name, entry)
 
-    for _, (name, sub_sources) in sorted(dir_sources.items()):
+    for key, (name, sub_sources) in sorted(dir_sources.items()):
         target = dst_dir / name
-        if len(sub_sources) == 1:
+        if len(sub_sources) == 1 and key not in _WRITABLE_OVERLAY_DIRS:
             create_junction(target, sub_sources[0])
         else:
             _merge_overlay_dir(target, sub_sources)
@@ -766,12 +777,11 @@ def stage_sandbox_data(
     mod_overlays: list[Path] | None = None,
     plugin_order: list[str] | None = None,
 ) -> None:
-    """Stage sandbox Data directory: bare junction if no overlays, merged overlay tree otherwise."""
-    if not mod_overlays:
-        create_junction(sandbox_data, game_data)
-        return
-    _merge_overlay_dir(sandbox_data, [game_data, *mod_overlays])
-    _date_mod_plugins(sandbox_data, mod_overlays, plugin_order or [])
+    """Stage sandbox Data directory as a merged overlay tree so runtime writes stay inside sandbox_data."""
+    overlays = list(mod_overlays or ())
+    _merge_overlay_dir(sandbox_data, [game_data, *overlays])
+    if overlays:
+        _date_mod_plugins(sandbox_data, overlays, plugin_order or [])
 
 
 def _date_mod_plugins(sandbox_data: Path, mod_overlays: list[Path], plugin_order: list[str]) -> None:

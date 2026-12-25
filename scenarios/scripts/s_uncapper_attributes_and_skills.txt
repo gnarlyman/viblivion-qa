@@ -1,0 +1,170 @@
+# s_uncapper_attributes_and_skills: Oblivion -Elys- Uncapper v0.96 differential parity; sets attributes & skills >= 100 (Strength 150, Blade 150 + AdvSkill 10 -> 160, Destruction 150, Alteration 200, Endurance 198, Personality 200, Intelligence 120, Willpower 100, Agility 140, Speed 110, Luck 100, Athletics 199), verifies uncapped Daedric Claymore (00035E78, damage 51) in InventoryMenu, uncapped Beast of Burden (000A9803, cost 1) & Flame Tempest (000A97E9, cost 63) in MagicMenu, live player skill use advancing Athletics 199->200 (capped at 200) on top of StatsMenu Skills tab, and LevelUpMenu token placement + permanent award up to 200 (Strength 150->155, Willpower 100->102, Endurance 198->200 clamped, Personality 200 ineligible) verified in StatsMenu Attributes tab, ending cleanly in mode=1.
+# shot: uncapper_inventory_daedric_claymore_51_dmg @3520
+# shot: uncapper_magic_spell_costs_1_and_63 @3620
+# shot: uncapper_stats_skills_athletics_200_blade_160 @3930
+# shot: uncapper_levelup_menu_endurance_200_clamp @4330
+# shot: uncapper_stats_attributes_tab_awarded_200 @4510
+# shot: uncapper_clean_end_mode1 @4610
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+838 text tgm
+859 key_down 0x1C
+863 key_up 0x1C
+873 text tai
+894 key_down 0x1C
+898 key_up 0x1C
+908 text fw 00038EEE 1
+959 key_down 0x1C
+963 key_up 0x1C
+973 text set gamehour to 12
+1039 key_down 0x1C
+1043 key_up 0x1C
+1053 text prid 00185FE1
+1104 key_down 0x1C
+1108 key_up 0x1C
+1118 text disable
+1151 key_down 0x1C
+1155 key_up 0x1C
+1165 text player.SetAngle X 0
+1234 key_down 0x1C
+1238 key_up 0x1C
+1248 text player.SetAngle Z 0
+1317 key_down 0x1C
+1321 key_up 0x1C
+1331 text player.setav strength 150
+1418 key_down 0x1C
+1422 key_up 0x1C
+1432 text player.setav intelligence 120
+1531 key_down 0x1C
+1535 key_up 0x1C
+1545 text player.setav willpower 100
+1635 key_down 0x1C
+1639 key_up 0x1C
+1649 text player.setav agility 140
+1733 key_down 0x1C
+1737 key_up 0x1C
+1747 text player.setav speed 110
+1825 key_down 0x1C
+1829 key_up 0x1C
+1839 text player.setav endurance 198
+1929 key_down 0x1C
+1933 key_up 0x1C
+1943 text player.setav personality 200
+2039 key_down 0x1C
+2043 key_up 0x1C
+2053 text player.setav luck 100
+2128 key_down 0x1C
+2132 key_up 0x1C
+2142 text player.setav blade 150
+2220 key_down 0x1C
+2224 key_up 0x1C
+2234 text player.setav destruction 150
+2330 key_down 0x1C
+2334 key_up 0x1C
+2344 text player.setav alteration 200
+2437 key_down 0x1C
+2441 key_up 0x1C
+2451 text player.setav athletics 199
+2541 key_down 0x1C
+2545 key_up 0x1C
+2555 text AdvSkill Armorer 10
+2624 key_down 0x1C
+2628 key_up 0x1C
+2638 text AdvSkill Blade 10
+2701 key_down 0x1C
+2705 key_up 0x1C
+2715 text player.additem 00035E78 1
+2802 key_down 0x1C
+2806 key_up 0x1C
+2816 text player.equipitem 00035E78
+2903 key_down 0x1C
+2907 key_up 0x1C
+2917 text player.addspell 000A97E9
+3001 key_down 0x1C
+3005 key_up 0x1C
+3015 text player.addspell 000A9803
+3099 key_down 0x1C
+3103 key_up 0x1C
+3113 text setgs fSkillUseMajorMult 0.0001
+3218 key_down 0x1C
+3222 key_up 0x1C
+3232 text setgs fSkillUseMinorMult 0.0001
+3337 key_down 0x1C
+3341 key_up 0x1C
+3351 key_down 0x29
+3355 key_up 0x29
+3470 key_down 0x3C
+3474 key_up 0x3C
+3555 key_down 0x3D
+3559 key_up 0x3D
+3650 key_down 0x0F
+3654 key_up 0x0F
+3690 key_down 0x11
+3730 key_up 0x11
+3755 key_down 0x11
+3795 key_up 0x11
+3845 key_down 0x3B
+3849 key_up 0x3B
+3880 mouse_move -400 400
+3883 mouse_move -400 400
+3886 mouse_move -400 400
+3892 mouse_move 215 -75
+3902 mouse_button 0 down
+3906 mouse_button 0 up
+3960 key_down 0x0F
+3964 key_up 0x0F
+4000 key_down 0x29
+4004 key_up 0x29
+4028 text AdvLevel
+4066 key_down 0x1C
+4070 key_up 0x1C
+4086 key_down 0x29
+4090 key_up 0x29
+4150 mouse_move -400 400
+4153 mouse_move -400 400
+4156 mouse_move -400 400
+4162 mouse_move 197 -305
+4172 mouse_button 0 down
+4176 mouse_button 0 up
+4205 mouse_move -400 400
+4208 mouse_move -400 400
+4211 mouse_move -400 400
+4217 mouse_move 197 -237
+4227 mouse_button 0 down
+4231 mouse_button 0 up
+4260 mouse_move -400 400
+4263 mouse_move -400 400
+4266 mouse_move -400 400
+4272 mouse_move 197 -135
+4282 mouse_button 0 down
+4286 mouse_button 0 up
+4360 mouse_move -400 400
+4363 mouse_move -400 400
+4366 mouse_move -400 400
+4372 mouse_move 510 -61
+4382 mouse_button 0 down
+4386 mouse_button 0 up
+4440 key_down 0x3B
+4444 key_up 0x3B
+4465 mouse_move -400 400
+4468 mouse_move -400 400
+4471 mouse_move -400 400
+4477 mouse_move 150 -75
+4485 mouse_button 0 down
+4489 mouse_button 0 up
+4545 key_down 0x0F
+4549 key_up 0x0F

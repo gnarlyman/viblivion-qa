@@ -92,7 +92,7 @@ def list_archive(archive: Path) -> list[Entry]:
             raise UnpackError(f"The archive contains a link: {info['Path']!r}")
         if info.get("Encrypted", "").strip() == "+":
             raise UnpackError("The archive is password protected")
-        if info.get("Folder", "").strip() == "+" or attributes.startswith("D"):
+        if info.get("Folder", "").strip() == "+" or "D" in (attributes.split()[:1] or [""])[0]:
             _check_path(info["Path"].rstrip("\\/"))
             continue
         path = _check_path(info["Path"])
