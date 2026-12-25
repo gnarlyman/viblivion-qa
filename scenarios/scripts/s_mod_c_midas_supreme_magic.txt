@@ -1,0 +1,232 @@
+# s_mod_c_midas_supreme_magic: Midas Magic - Spells of Aurum 0995 (MidasSpells.esp, index 0B) + Supreme Magicka 1.15c Lite (SupremeMagickaLite.esp, 0C; requires xOBSE 22.1+, so Retail loads OBSE via MenuQue.dll): outdoors at WeyeExterior the player casts Midas Meteor Storm (0B01E88D), Ring of Fire (0B00EF98), Greater Chain Fireball (0B057E62), Lightning Storm (0B032033), Wings of an Angel (0B058D25) and Supreme Magicka Holy Fire (0C00F070), Frost Ring (0C00F071), Sphere of Shock (0C00F075), Burning Spiral (0C00F076) with player.cast; after every cast the player walks / the camera pans so particles, shaders, projectiles and lights are compared over motion frames; ends mode=1.
+# shot: midas_meteor_storm @2084
+# shot: midas_ring_of_fire @2363
+# shot: midas_chain_fireball @2642
+# shot: midas_lightning_storm @2921
+# shot: midas_wings_of_an_angel @3200
+# shot: supreme_holy_fire @3479
+# shot: supreme_frost_ring @3758
+# shot: supreme_sphere_of_shock @4037
+# shot: supreme_burning_spiral @4316
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text tai
+900 key_down 0x1C
+904 key_up 0x1C
+916 text coc WeyeExterior
+979 key_down 0x1C
+983 key_up 0x1C
+1415 key_down 0x29
+1419 key_up 0x29
+1461 text fw 00038EEE 1
+1515 key_down 0x1C
+1519 key_up 0x1C
+1531 text set gamehour to 12
+1600 key_down 0x1C
+1604 key_up 0x1C
+1616 key_down 0x29
+1620 key_up 0x29
+1846 key_down 0x29
+1850 key_up 0x29
+1882 text player.cast 0B01E88D player
+1978 key_down 0x1C
+1982 key_up 0x1C
+1994 key_down 0x29
+1998 key_up 0x29
+2049 key_down 0x11
+2049 mouse_move 5 0
+2055 mouse_move 5 0
+2061 mouse_move 5 0
+2067 mouse_move 5 0
+2073 mouse_move 5 0
+2079 mouse_move 5 0
+2085 mouse_move 5 0
+2091 mouse_move 5 0
+2097 mouse_move 5 0
+2103 mouse_move 5 0
+2109 mouse_move 5 0
+2115 mouse_move 5 0
+2119 key_up 0x11
+2125 key_down 0x29
+2129 key_up 0x29
+2161 text player.cast 0B00EF98 player
+2257 key_down 0x1C
+2261 key_up 0x1C
+2273 key_down 0x29
+2277 key_up 0x29
+2328 key_down 0x11
+2328 mouse_move 5 0
+2334 mouse_move 5 0
+2340 mouse_move 5 0
+2346 mouse_move 5 0
+2352 mouse_move 5 0
+2358 mouse_move 5 0
+2364 mouse_move 5 0
+2370 mouse_move 5 0
+2376 mouse_move 5 0
+2382 mouse_move 5 0
+2388 mouse_move 5 0
+2394 mouse_move 5 0
+2398 key_up 0x11
+2404 key_down 0x29
+2408 key_up 0x29
+2440 text player.cast 0B057E62 player
+2536 key_down 0x1C
+2540 key_up 0x1C
+2552 key_down 0x29
+2556 key_up 0x29
+2607 key_down 0x11
+2607 mouse_move 5 0
+2613 mouse_move 5 0
+2619 mouse_move 5 0
+2625 mouse_move 5 0
+2631 mouse_move 5 0
+2637 mouse_move 5 0
+2643 mouse_move 5 0
+2649 mouse_move 5 0
+2655 mouse_move 5 0
+2661 mouse_move 5 0
+2667 mouse_move 5 0
+2673 mouse_move 5 0
+2677 key_up 0x11
+2683 key_down 0x29
+2687 key_up 0x29
+2719 text player.cast 0B032033 player
+2815 key_down 0x1C
+2819 key_up 0x1C
+2831 key_down 0x29
+2835 key_up 0x29
+2886 key_down 0x11
+2886 mouse_move 5 0
+2892 mouse_move 5 0
+2898 mouse_move 5 0
+2904 mouse_move 5 0
+2910 mouse_move 5 0
+2916 mouse_move 5 0
+2922 mouse_move 5 0
+2928 mouse_move 5 0
+2934 mouse_move 5 0
+2940 mouse_move 5 0
+2946 mouse_move 5 0
+2952 mouse_move 5 0
+2956 key_up 0x11
+2962 key_down 0x29
+2966 key_up 0x29
+2998 text player.cast 0B058D25 player
+3094 key_down 0x1C
+3098 key_up 0x1C
+3110 key_down 0x29
+3114 key_up 0x29
+3165 key_down 0x11
+3165 mouse_move 5 0
+3171 mouse_move 5 0
+3177 mouse_move 5 0
+3183 mouse_move 5 0
+3189 mouse_move 5 0
+3195 mouse_move 5 0
+3201 mouse_move 5 0
+3207 mouse_move 5 0
+3213 mouse_move 5 0
+3219 mouse_move 5 0
+3225 mouse_move 5 0
+3231 mouse_move 5 0
+3235 key_up 0x11
+3241 key_down 0x29
+3245 key_up 0x29
+3277 text player.cast 0C00F070 player
+3373 key_down 0x1C
+3377 key_up 0x1C
+3389 key_down 0x29
+3393 key_up 0x29
+3444 key_down 0x11
+3444 mouse_move 5 0
+3450 mouse_move 5 0
+3456 mouse_move 5 0
+3462 mouse_move 5 0
+3468 mouse_move 5 0
+3474 mouse_move 5 0
+3480 mouse_move 5 0
+3486 mouse_move 5 0
+3492 mouse_move 5 0
+3498 mouse_move 5 0
+3504 mouse_move 5 0
+3510 mouse_move 5 0
+3514 key_up 0x11
+3520 key_down 0x29
+3524 key_up 0x29
+3556 text player.cast 0C00F071 player
+3652 key_down 0x1C
+3656 key_up 0x1C
+3668 key_down 0x29
+3672 key_up 0x29
+3723 key_down 0x11
+3723 mouse_move 5 0
+3729 mouse_move 5 0
+3735 mouse_move 5 0
+3741 mouse_move 5 0
+3747 mouse_move 5 0
+3753 mouse_move 5 0
+3759 mouse_move 5 0
+3765 mouse_move 5 0
+3771 mouse_move 5 0
+3777 mouse_move 5 0
+3783 mouse_move 5 0
+3789 mouse_move 5 0
+3793 key_up 0x11
+3799 key_down 0x29
+3803 key_up 0x29
+3835 text player.cast 0C00F075 player
+3931 key_down 0x1C
+3935 key_up 0x1C
+3947 key_down 0x29
+3951 key_up 0x29
+4002 key_down 0x11
+4002 mouse_move 5 0
+4008 mouse_move 5 0
+4014 mouse_move 5 0
+4020 mouse_move 5 0
+4026 mouse_move 5 0
+4032 mouse_move 5 0
+4038 mouse_move 5 0
+4044 mouse_move 5 0
+4050 mouse_move 5 0
+4056 mouse_move 5 0
+4062 mouse_move 5 0
+4068 mouse_move 5 0
+4072 key_up 0x11
+4078 key_down 0x29
+4082 key_up 0x29
+4114 text player.cast 0C00F076 player
+4210 key_down 0x1C
+4214 key_up 0x1C
+4226 key_down 0x29
+4230 key_up 0x29
+4281 key_down 0x11
+4281 mouse_move 5 0
+4287 mouse_move 5 0
+4293 mouse_move 5 0
+4299 mouse_move 5 0
+4305 mouse_move 5 0
+4311 mouse_move 5 0
+4317 mouse_move 5 0
+4323 mouse_move 5 0
+4329 mouse_move 5 0
+4335 mouse_move 5 0
+4341 mouse_move 5 0
+4347 mouse_move 5 0
+4351 key_up 0x11

@@ -50,6 +50,29 @@
       ],
       "tree_sha256": "a8ab1d303c17a6c62872785e4072dcb16fc0e4aa4d9615af67c52d89bb3bdac0"
     },
+    "all_5_attribute_modifiers": {
+      "title": "All +5 Attribute Modifiers",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 2691
+      },
+      "files": [
+        {
+          "name": "AllPlusFiveAttributeModifiers.zip-2691.zip",
+          "file_id": 9450,
+          "size": 1157,
+          "sha256": "71fd36e861c94afc8edb1ec2498d08ccc788b8ead51361b18bf109c57029a4f9",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "f95d4b97c5207ae6209d8d630f30318aa99ac265221d34fcdb17ae9b1752337b"
+    },
     "alluring_potion_bottles_v3": {
       "title": "Alluring Potion Bottles v3",
       "version": "3",
@@ -76,6 +99,29 @@
       ],
       "tree_sha256": "362b497aa7f0cfa26bac25e6d49ced5e0f253718ef46a4406eca5ccd02482923"
     },
+    "alternative_start_arrive_by_ship": {
+      "title": "Alternative Start  Arrive by Ship",
+      "version": "1.66",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 11495
+      },
+      "files": [
+        {
+          "name": "Alternative Start V1-66-11495.zip",
+          "file_id": 28233,
+          "size": 40364,
+          "sha256": "1ae828dfaa5d3cec74b1e4d2d9776ae27cadc480d3ac9395f4e5965ff377eaf3",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "f47e03e83de1ad3d17a63c9e2e01346526af84af14614c0f7348d7ae9b86e22c"
+    },
     "ancient_towers": {
       "title": "Ancient Towers",
       "version": "1.3.0",
@@ -98,6 +144,65 @@
         }
       ],
       "tree_sha256": "b4406a1712923fee053d05b5776bfe22b8196b4e39faa3b1a68322fa3547fba2"
+    },
+    "animated_window_lighting_system": {
+      "title": "Animated Window Lighting System and Chimneys - AWLS",
+      "version": "5.6.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 19628
+      },
+      "files": [
+        {
+          "name": "AWLS Animated Window Lighting System-19628-5-6-3-1729268893.7z",
+          "file_id": 1000039676,
+          "size": 175690094,
+          "sha256": "1c21449554b569886824d19322bf0b57ee272118a44c97fbdd75473a616c6b47",
+          "install": [
+            {
+              "from": "000 Core",
+              "to": "Data"
+            },
+            {
+              "from": "001 MediumESP No Smoking",
+              "to": "Data"
+            },
+            {
+              "from": "150 Bruma Orange",
+              "to": "Data"
+            },
+            {
+              "from": "200 Cathedral Orange",
+              "to": "Data"
+            },
+            {
+              "from": "250 Cheydinhal Orange",
+              "to": "Data"
+            },
+            {
+              "from": "300 Chorrol Orange",
+              "to": "Data"
+            },
+            {
+              "from": "350 Farmhouse Orange",
+              "to": "Data"
+            },
+            {
+              "from": "400 ICTemple Yellow Bright",
+              "to": "Data"
+            },
+            {
+              "from": "450 ImperialCity Orange",
+              "to": "Data"
+            },
+            {
+              "from": "550 Priory Orange",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "c5b3a8a9a63395a592fb0200a54e587f306a1b9c0bde33889930522a02b74a76"
     },
     "assorted_protective_female_armor": {
       "title": "Assorted Protective Female Armors",
@@ -169,6 +274,52 @@
       ],
       "tree_sha256": "7ec4cccb58b1a206cc05b13a262213036ce60c520868081310e74bd9f92b10e6"
     },
+    "beautiful_people": {
+      "title": "Beautiful People",
+      "version": "2.7",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5175
+      },
+      "files": [
+        {
+          "name": "Beautiful People v2dot7-5175.7z",
+          "file_id": 11621,
+          "size": 36934057,
+          "sha256": "613b362e10f685ec1eac11c7af7c50b7b38e5978c7f9dc106e438884333b4f10",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "eed6cb1cbe1feec263b80b9c8eacb4924c0a27a4506e8b49c9bc720ead9f7740"
+    },
+    "better_blood": {
+      "title": "Better Blood",
+      "version": "1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 24448
+      },
+      "files": [
+        {
+          "name": "Better Blood v11-24448.7z",
+          "file_id": 50374,
+          "size": 1668258,
+          "sha256": "d199a4dfd7abbb7533f7a0c8a719f4600e3e1c37058aad6e0940b82272d573d3",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "743d3eea466f597b73533aef4be2529d5af70a4c5224b2c049b438f984ae1218"
+    },
     "better_dungeons": {
       "title": "Better dungeons",
       "version": "12",
@@ -206,6 +357,29 @@
         "*readme*"
       ],
       "tree_sha256": "db695aba122906de09fecd33e38a563d8c230e559c3a987835edb1a048884b03"
+    },
+    "black_luster_weapons_and_armor_f": {
+      "title": "Black Luster Weapons and Armor for Exnems Body",
+      "version": "315eFixed",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 10544
+      },
+      "files": [
+        {
+          "name": "BlackLuster Weapons and Armor 315e Fixed-10544.7z",
+          "file_id": 23337,
+          "size": 38066005,
+          "sha256": "fe868040adc5f3a0f35f85d64e3a1a27c41e1f8bb3ea84767caae1201571e684",
+          "install": [
+            {
+              "from": "BlackLuster Weapons and Armor 315e Fixed/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "31df4dd216a69d2f14a69bf45dc2a95b49d35544245f05005220c7f641aa90de"
     },
     "blockhead": {
       "title": "Blockhead",
@@ -282,6 +456,29 @@
       ],
       "tree_sha256": "43f050b39e6839ee5cbf17b678d304c6091bbffbb5417be64bf6ab18c0d714ce"
     },
+    "capes_and_cloaks": {
+      "title": "Capes and Cloaks",
+      "version": "v1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 4539
+      },
+      "files": [
+        {
+          "name": "Capes and Cloaks-4539.zip",
+          "file_id": 3788,
+          "size": 18429643,
+          "sha256": "02805e02fb1e190eb2903afd7d35dc4e56fc4b80f660a125dd89b7ce5b2fda50",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "9fb66080b56b4997c0dc4673e18766894bac0f0b12fee612a843c16c9bdca16d"
+    },
     "cheydinhal_retexture": {
       "title": "Cheydinhal retexture",
       "version": "1.0",
@@ -307,6 +504,91 @@
         "*readme*"
       ],
       "tree_sha256": "3ffa51476758c42459824b7113486ee76a8642ff81e7e5a377abe898a64feb02"
+    },
+    "chocolate_elves": {
+      "title": "Chocolate Elves",
+      "version": "1.4",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 18247
+      },
+      "files": [
+        {
+          "name": "Chocolate Elves v14 7zip-18247.7z",
+          "file_id": 30751,
+          "size": 41542054,
+          "sha256": "26c08a309cdf3dd328b6a5c815f215d571f01b12aed9d417163d6ec7605f6136",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            },
+            {
+              "from": "CEOptions/Chocolate HGEC",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "fb59436293091c245f384b3a53e19421a20166d6da1135369773587f19e99e96"
+    },
+    "clothing_and_armor_replacer_for": {
+      "title": "Clothing and Armor Replacer for Exnems  Complete",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 11824
+      },
+      "files": [
+        {
+          "name": "Complete Pack-11824.7z",
+          "file_id": 12027,
+          "size": 16093917,
+          "sha256": "448a3be600ca926ce10a6f91d8a03bc637598adae96d7957ba3545c6f4e4643f",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Fixed Plugin-11824.7z",
+          "file_id": 12055,
+          "size": 4033,
+          "sha256": "e97b76d95f6cac1df18c2077080804af7a98a1c077c845a595ffb17653ec71b4",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "36455d201f9f6a7d3e9dfb88fffffd00968cb964f1d7df10ba5124739e323619"
+    },
+    "cm_partners_mod_basic": {
+      "title": "CM Partners Mod Basic",
+      "version": "2.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 7819
+      },
+      "files": [
+        {
+          "name": "CM Partners Mod v2-7819.zip",
+          "file_id": 38607,
+          "size": 2210064,
+          "sha256": "b7d4896b44287f820a29e02652cdeb2564c590eae159bdf0ce572d686c3c34ef",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "443c53a933c1df80017f6e2f578c8a14353cd93202b504938052c760e2092c8e"
     },
     "cobl": {
       "title": "Cobl",
@@ -364,6 +646,29 @@
         "*readme*"
       ],
       "tree_sha256": "05e10e189ffa46d61476ddbbd7d4ac4daf5ed9316146311bab9a6a365fee6fff"
+    },
+    "companion_share_and_recruit": {
+      "title": "Companion Share and Recruit",
+      "version": "3.27",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 3066
+      },
+      "files": [
+        {
+          "name": "CSR-3-27-3066.zip",
+          "file_id": 56757,
+          "size": 280743,
+          "sha256": "0056e8d585e062f7ddeb8f9bbc09c371557662a83986eff1d56cb888c24ed0c3",
+          "install": [
+            {
+              "from": "CompanionShareRecruit",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "f9c25b1aa64a99727c5059199d959d5407c3e5c2c730692e2ea331551139ab0e"
     },
     "conscribe": {
       "title": "ConScribe",
@@ -539,6 +844,64 @@
       ],
       "tree_sha256": "d6925820731dc32f02830d9d99eab0575d1b91ae71fab8eba8dcb0a16dfdad78"
     },
+    "downpour_rain_retexture": {
+      "title": "DOWNPOUR - rain retexture",
+      "version": "02",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 45520
+      },
+      "files": [
+        {
+          "name": "DOWNPOUR-45520-02.7z",
+          "file_id": 1000007926,
+          "size": 62912,
+          "sha256": "ad05d6505203be3c2d6784c4f70bf55d59ab62fff00f36d00999406fb23a7442",
+          "install": [
+            {
+              "from": "00 Large",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "71ba837fdf9984770d11c4a7d4a226a1b0befdaff3d869a1785f09cadf922b43"
+    },
+    "dread_knight_armor_and_weapons": {
+      "title": "Dread Knight Armor and Weapons",
+      "version": "1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 24850
+      },
+      "files": [
+        {
+          "name": "Dread Knight Armor v1_1-24850.7z",
+          "file_id": 43832,
+          "size": 25948774,
+          "sha256": "c5a579b684fa0c94a39fac5bd723e548775f0362b58439e2a10861ad34cbf6cf",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Dread Knight Weapons Addon_v1_1-24850.7z",
+          "file_id": 47147,
+          "size": 9910228,
+          "sha256": "4890f6cf48939954b6fbb2c3e88a086b8b5561d5fbb94109d34b91f38a137bc6",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "3c6c493f21d119754beb53f7a8c3e233de71676fd0b06564af7f12a3b8e9b4f5"
+    },
     "drop_lit_torches_obse": {
       "title": "Drop Lit Torches OBSE",
       "version": "V2.4",
@@ -616,6 +979,29 @@
       ],
       "tree_sha256": "3cddd48700347f3c8e9e9f34816a485151fd3d2f8efb71d33cf3899db3e88cc7"
     },
+    "elves_of_lineage_ii": {
+      "title": "Elves of Lineage II",
+      "version": "0.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 12424
+      },
+      "files": [
+        {
+          "name": "Elves of Lineage II V.1.0-12424.rar",
+          "file_id": 13928,
+          "size": 40879427,
+          "sha256": "24d22bf88a578f1b8ca703ec428f8775c28d630191ed5359d9b6004c3374bfda",
+          "install": [
+            {
+              "from": "elves of lineage II/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "2e3c15c8548fc2b934889f8472496c15d87d3cbdaf7b3bbc485547d4eecce7e0"
+    },
     "elys_uncapper": {
       "title": "Oblivion -Elys- Uncapper",
       "version": "0.96",
@@ -645,6 +1031,37 @@
       },
       "tree_sha256": "2a2261f5c257a8ea8b4888dee5036596b1443c463047e5fca661876dbb0c3bf1"
     },
+    "enhanced_economy": {
+      "title": "Enhanced Economy",
+      "version": "5.4.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 25078
+      },
+      "files": [
+        {
+          "name": "Enhanced Economy 5_4_3-25078.7z",
+          "file_id": 84856,
+          "size": 362116,
+          "sha256": "3fad2a776984e711f80ce410ad0f4205e3b5f0cef0047768e8abc4165af2ba16",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            },
+            {
+              "from": "03 Realism settings",
+              "to": "Data"
+            },
+            {
+              "from": "11 Thievery",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "0c14620ce3940ef047cca91884d5378d55c49a5723d3a599e8de4290bc020165"
+    },
     "enhanced_hotkeys": {
       "title": "Enhanced Hotkeys",
       "version": "2.3.1",
@@ -672,6 +1089,41 @@
         "*readme*"
       ],
       "tree_sha256": "0dfeac38e754342cc9933de115c52d78583289f5cfb7843b66a4bbfe35caf675"
+    },
+    "enhanced_vegetation": {
+      "title": "Enhanced Vegetation",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 23783
+      },
+      "files": [
+        {
+          "name": "Enhanced Vegetation - Plugins v1dot1-23783.7z",
+          "file_id": 40743,
+          "size": 16785,
+          "sha256": "e9977d0497327f53ac954bc5ace8176ca1391d677498e845e1df8c0b6d96d7f6",
+          "install": [
+            {
+              "from": "timescale 10",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Enhanced Vegetation - Normal Res Textures v1dot1-23783.7z",
+          "file_id": 40744,
+          "size": 3325584,
+          "sha256": "e8265432e8e64445fd816e37d87307c757a1108597a8580e886a584cb821664b",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b6ccaa7ba29eb8a0eff8c17c4a8bd685428493d3024ec7c1bb5a7069266e3064"
     },
     "eve_hgec_eyecandy_variants_expan": {
       "title": "EVE HGEC Eyecandy Variants Expansion",
@@ -785,6 +1237,52 @@
       ],
       "tree_sha256": "692db399d2918446093e41284e4597b1ee08302b511555ae1921d0b5e5b6cf46"
     },
+    "gecko_s_fort_interior_textures": {
+      "title": "Gecko's Fort Interior Textures",
+      "version": "1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 45996
+      },
+      "files": [
+        {
+          "name": "Gecko's Fort Interior Textures (2K Version)-45996-1.zip",
+          "file_id": 1000009808,
+          "size": 190029868,
+          "sha256": "c162abe4b120c56159d2a73a42ea32846f01878548f37e8706b67b9446ffa9cc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "beb606ad6d1ff2e11683a49b5ddc9e82770328714056acdac70375172e7863bc"
+    },
+    "glenvar_castle": {
+      "title": "Glenvar Castle",
+      "version": "V.02.10",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 8235
+      },
+      "files": [
+        {
+          "name": "GlenvarCastle_V02_10-8235.7z",
+          "file_id": 19068,
+          "size": 23425721,
+          "sha256": "ca34c29e01991a41bcc0c4724a0fa2133f2c03775445940c9b2c675c15703074",
+          "install": [
+            {
+              "from": "Oblivion/Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "c25c8d3975b3e1d69c27e64ca7cf3f2b68c64236676efaafa8c3669f96166e8d"
+    },
     "harvest_containers": {
       "title": "Harvest Containers",
       "version": "v0.99.10",
@@ -862,6 +1360,29 @@
       ],
       "tree_sha256": "2f280e292c4ba6e68a34cbd1814479ac6eff56d98703737f50b45a66c3271eb7"
     },
+    "ift_improved_facial_textures": {
+      "title": "IFT Improved Facial Textures",
+      "version": "2.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5643
+      },
+      "files": [
+        {
+          "name": "IFT Improved Facial Textures-5643.zip",
+          "file_id": 4122,
+          "size": 4762653,
+          "sha256": "71918f58f6ead6e61ae2ce0c4550756a77b6cc1091d6453a800a2b728962b05b",
+          "install": [
+            {
+              "from": "IFTv21",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "540bcc12382365944a0936adf2e113fa2785086956b40fe2143d6d677d71494d"
+    },
     "immersive_weapons": {
       "title": "Immersive Weapons",
       "version": "2",
@@ -884,6 +1405,64 @@
         }
       ],
       "tree_sha256": "bef5fce8152fc9a5875e4d99b2ef3679156997f602bc0cdbdbe1872ea982e7e3"
+    },
+    "improved_amulets_and_rings": {
+      "title": "Improved Amulets and Rings",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 17147
+      },
+      "files": [
+        {
+          "name": "ImprovedAmuletsAndRings-17147.7z",
+          "file_id": 24866,
+          "size": 5206299,
+          "sha256": "26179b91722dc4f2ebfb157a0be7accd9c345e4fbced881ad33588e5de8e401f",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "411799af58c24e50a26cb73f9d5b991925f4594cf581e52962a1f1d64ce5ac2f"
+    },
+    "improved_chorrol": {
+      "title": "Improved Chorrol",
+      "version": "1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 9500
+      },
+      "files": [
+        {
+          "name": "Improved Chorrol-9500.7z",
+          "file_id": 7843,
+          "size": 39111960,
+          "sha256": "c615c5670c1a5d688b28261471961e7470b87018c7bd9df3891b024fbb1a8aa8",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "ChorrolUpdate-9500.7z",
+          "file_id": 15531,
+          "size": 10094567,
+          "sha256": "6e67c3a6e58c2b3019566b8a8d5bd1b3354f05de399454aa2babd3f7237232de",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "5667204aacb7c3259153aa1e4cb6b82a49c402ab6e5830603adfb433d721cd65"
     },
     "improved_doors_and_flora": {
       "title": "Improved Doors and Flora",
@@ -1006,6 +1585,52 @@
       ],
       "tree_sha256": "5a239add1b3bff693c6e0a22eff0a365b7bf589564a07725a72a53888c863a78"
     },
+    "improved_trees_and_flora": {
+      "title": "Improved Trees and Flora",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 8500
+      },
+      "files": [
+        {
+          "name": "Improved Trees and Flora-8500.7z",
+          "file_id": 6993,
+          "size": 19786400,
+          "sha256": "4942f7c1eca2871f4ab34ca175489429d0cb1e0b7f81beeab145ee9866c3a026",
+          "install": [
+            {
+              "from": "data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "8a0f736256a00158783c61b0f8f826e4ce05486d58ebdccf772fa2cca0ec6365"
+    },
+    "improved_trees_and_flora_2": {
+      "title": "Improved Trees and Flora 2",
+      "version": "1.2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 11891
+      },
+      "files": [
+        {
+          "name": "Improved Trees and Flora 2-11891.7z",
+          "file_id": 12150,
+          "size": 20862801,
+          "sha256": "f6cd0b99e05f8b2b26562358e7e8e779f6440754b76c5e3d20facdaaa0de82fe",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "41e6612edb2f5c97f80bc7b7716309d5968f08dff9c7e5eeb287717e1d5c76fe"
+    },
     "keychain": {
       "title": "Keychain",
       "version": "5.00",
@@ -1105,6 +1730,29 @@
       ],
       "tree_sha256": "f9c2c641b6bd61f045d9ef373b4570517afa299a7baf13a04cf1a0751b529aa6"
     },
+    "lost_paladins_of_the_divines": {
+      "title": "Lost Paladins of the Divines",
+      "version": "1.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 10505
+      },
+      "files": [
+        {
+          "name": "Lost Paladins of the Divines 1_0 OMOD-Ready-10505.7z",
+          "file_id": 9393,
+          "size": 36309434,
+          "sha256": "14126faf569231e3405928abeb548939cee712ec80b829b31ee3f1d73bc4428d",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b90ddfd9e480e0d5cf9b6d374c6e8da4d1d31bb8a59a2aee71356d63be4c0af9"
+    },
     "lowpoly_grass": {
       "title": "LowPoly Grass",
       "version": "1.5",
@@ -1187,6 +1835,29 @@
       },
       "tree_sha256": "cfe2374ae08096dde4230ece88f9399189e24c714b9803d18070058edc2af423"
     },
+    "midas_magic_spells_of_aurum": {
+      "title": "Midas Magic  Spells of Aurum",
+      "version": "995",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 9562
+      },
+      "files": [
+        {
+          "name": "MIDAS MAGIC SPELLS OF AURUM 0995-9562.zip",
+          "file_id": 55987,
+          "size": 70949272,
+          "sha256": "891237910494095b895f9349de3752b295436b6edb9967519dedc846cd254165",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "2afd9cbfc7f7c10e12774d8ef46aaaf60c159f8a2cca59d655b4820a1322d224"
+    },
     "mikes_clothes_replacer_v11": {
       "title": "Mikes Clothes Replacer v11",
       "version": "1.1",
@@ -1210,6 +1881,29 @@
       ],
       "tree_sha256": "b634a26b182e277d3ced4855bc0a66b42476f88bc5d1cb760d3471a8927f421f"
     },
+    "minimap_reboot": {
+      "title": "MiniMap - Reboot",
+      "version": "1.2.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 26220
+      },
+      "files": [
+        {
+          "name": "MiniMap v1x2x0-26220-1-2-0.zip",
+          "file_id": 1000005417,
+          "size": 414008,
+          "sha256": "3030300641ab6ecd11994b7f8897ff257c862e7f0d7f6a12cae833603e1fde65",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "d76f0b2028c0c211226e3bc0244c4e0c2bbe36c3c808711ce27a0dbe229e2578"
+    },
     "mythic_creatures": {
       "title": "Mythic Creatures",
       "version": "1.0",
@@ -1232,6 +1926,29 @@
         }
       ],
       "tree_sha256": "00b6f1b9b7a629b15a436f00d3208c7b440e9d5aceb3a0403f591671cdfaae35"
+    },
+    "myths_and_legends_weapons_2": {
+      "title": "Myths and Legends Weapons 2",
+      "version": "2",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5902
+      },
+      "files": [
+        {
+          "name": "Myths_and_Legends_Weapons_2-5902.zip",
+          "file_id": null,
+          "size": 21310726,
+          "sha256": "ade0ab853525aeb9e8ae95b9594c0e79fc6a961a40bbc0978f10bf30014b3ba7",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "07a5d888cd3116f28dd8075cab1b75f3f01d82c8695713c8867cc57706483e02"
     },
     "natural_environments": {
       "title": "Natural Environments",
@@ -1357,6 +2074,52 @@
       ],
       "tree_sha256": "bd974e62f521fc70e20053c4456b188f9f92ffc1b1a26a68c905207804f7316c"
     },
+    "real_lava": {
+      "title": "Real Lava",
+      "version": "1.3",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 6854
+      },
+      "files": [
+        {
+          "name": "Real Lava 1_3-6854.zip",
+          "file_id": 15812,
+          "size": 7254206,
+          "sha256": "a6dae7e54da5bcdec8838dc1d40b1cf74d5fd004761c8136a0950301dbf00768",
+          "install": [
+            {
+              "from": "Real Lava 1.3",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "fbec0d8f20032b2fcb5e768ea3e9577fb8cc09233920bdf2a75520891f8f4ec5"
+    },
+    "realistic_ragdolls_and_force_v3": {
+      "title": "Realistic Ragdolls and Force v3",
+      "version": "3.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 5011
+      },
+      "files": [
+        {
+          "name": "Realistic Ragdolls and Force v3-5011.zip",
+          "file_id": 4173,
+          "size": 276392,
+          "sha256": "f4d6880e3fb00cf977d574e8f0a39403dce6c3bb62810c79337ad8d029910db8",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "06db3d298aab66017937ec249de4ffd23dec8d2908002ddcaf979a40c3d54c42"
+    },
     "ruined_ruins": {
       "title": "Ruined Ruins",
       "version": "03",
@@ -1467,6 +2230,29 @@
       },
       "tree_sha256": "ca3e4101149090120b70121b2d295a2e0c61728904f37f2d56588fc3286aefa2"
     },
+    "sounds_of_cyrodiil": {
+      "title": "Sounds of Cyrodiil",
+      "version": "1.1",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 39804
+      },
+      "files": [
+        {
+          "name": "SoC Full Version -39804-1-1.7z",
+          "file_id": 83388,
+          "size": 118948824,
+          "sha256": "a24717c7f04caa6b781c0fdbef90260fd57daedb2cfbcf68340c2ba96494abf0",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "eb0bdcc13376c4f49b37c8f59e56c4525562352973d2d293156259ee5dbccb90"
+    },
     "spell_delete_and_item_remove": {
       "title": "Spell Delete And Item Remove",
       "version": "4.0",
@@ -1489,6 +2275,29 @@
         }
       ],
       "tree_sha256": "492fc63fb1a731c02777cc5e37d3446d27effca4cf89cdb07a8fbf024692e785"
+    },
+    "streamline": {
+      "title": "Streamline",
+      "version": "3.0",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 10400
+      },
+      "files": [
+        {
+          "name": "Streamline v1-10400.zip",
+          "file_id": 9518,
+          "size": 94833,
+          "sha256": "bfb04f749247f0e1567928b383a878a0aeefa66a4a5700686a4d5f5b9674ac20",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "da3d20d25a1caa80c69bc62013f4514e36ba944285038adc2460187fc892475f"
     },
     "stylish_jump_animation_replacer": {
       "title": "Stylish Jump - Animation Replacer",
@@ -1513,6 +2322,52 @@
       ],
       "tree_sha256": "b00c0004876bf683cd083bfd25d637110cdeb377f614161533a0539712966008"
     },
+    "supreme_magicka_update": {
+      "title": "Supreme Magicka Update",
+      "version": "1.15c",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 12466
+      },
+      "files": [
+        {
+          "name": "Supreme Magicka-12466-1-15c-1678813771.zip",
+          "file_id": 1000033993,
+          "size": 1131648,
+          "sha256": "5991300888675ca1be296eed266468ec7c495d6db3e12040fb7e1fa13fb3498e",
+          "install": [
+            {
+              "from": "00 Core",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "3fd96b9ec7ee136ede697b3d68fd68bd8752306b4631eb247486ad0755c844d2"
+    },
+    "symphony_of_violence_combat_soun": {
+      "title": "Symphony of Violence - Combat Sound Enhancement",
+      "version": "0.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 13987
+      },
+      "files": [
+        {
+          "name": "Symphony of Violence 0_5-13987.rar",
+          "file_id": 17269,
+          "size": 2537869,
+          "sha256": "cbca4202feeb28bfb7d5afc3475c5a36ebf1d9f9a7c539c027971d2b24f4559a",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "b326867060548e394436d759064db45b88ceced125081312db4cf250aa07a3f9"
+    },
     "tamriel_travellers_139c": {
       "title": "Tamriel Travellers 139c",
       "version": "139c",
@@ -1535,6 +2390,64 @@
         }
       ],
       "tree_sha256": "986da8db63da6f307a56e05524ef161bc64505a4ba0114ac0b8671aab1861ab1"
+    },
+    "tears_of_the_fiend": {
+      "title": "Tears Of The Fiend",
+      "version": "1.22",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 11598
+      },
+      "files": [
+        {
+          "name": "TOTF_1_1-11598.7z",
+          "file_id": 11844,
+          "size": 41128857,
+          "sha256": "c8b2b1455c602ba693e62b9084e75d935aa5dd5979878ff8acdb52fe802dffa0",
+          "install": [
+            {
+              "from": "Data",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "211c8465725296892bbf02942280b4f56256458abe8aabef5ecdd4aa335bad2f"
+    },
+    "thieves_arsenal": {
+      "title": "Thieves Arsenal",
+      "version": "1.5",
+      "nexus": {
+        "game": "oblivion",
+        "mod_id": 9655
+      },
+      "files": [
+        {
+          "name": "TA_Odd_Jobs_Complete_v1_5-9655.zip",
+          "file_id": 18550,
+          "size": 29620036,
+          "sha256": "1a18daa566566e6aecd896b84e80dfc6e9b24b49e551f4475b6f1c05e69bb114",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        },
+        {
+          "name": "Patch_1_5-9655.zip",
+          "file_id": 18551,
+          "size": 609724,
+          "sha256": "7c3bebc82285485f0bdfd8ba3810da7c5b326f138b4718afd2cf0c29c4538bfc",
+          "install": [
+            {
+              "from": "",
+              "to": "Data"
+            }
+          ]
+        }
+      ],
+      "tree_sha256": "401b8daf0b9c23630e9895d2998f91b0e3c187bc35e42e66de1ec969cbfbe7bb"
     },
     "toggleable_quantity_prompt_updat": {
       "title": "Toggleable Quantity Prompt - Updated",

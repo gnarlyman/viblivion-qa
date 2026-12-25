@@ -1,0 +1,159 @@
+# s_mod_c_glenvar_castle: Glenvar Castle V.02.10 (GlenvarCastle.esp, index 0B; 115 new cells, 157 scripts, 71 NPCs): the player coc's into the Great Hall (aaGlenvarKeepHall01), Dining Hall (aaGlenvarDining01), Armoury (aaGlenvarArmoury01) and Training Halls (aaGlenvarTraining01) and walks / pans through each so the castle architecture, lighting, containers, NPCs and cell scripts are compared in motion; ends mode=1.
+# shot: great_hall_idle @1677
+# shot: great_hall_walk @1737
+# shot: dining_hall_idle @2584
+# shot: dining_hall_walk @2644
+# shot: armoury_idle @3494
+# shot: armoury_walk @3554
+# shot: training_halls_idle @4407
+# shot: training_halls_walk @4467
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text tai
+900 key_down 0x1C
+904 key_up 0x1C
+916 text coc aaGlenvarKeepHall01
+1000 key_down 0x1C
+1004 key_up 0x1C
+1436 key_down 0x29
+1440 key_up 0x29
+1482 text set gamehour to 12
+1551 key_down 0x1C
+1555 key_up 0x1C
+1567 key_down 0x29
+1571 key_up 0x29
+1677 key_down 0x11
+1677 mouse_move 6 0
+1683 mouse_move 6 0
+1689 mouse_move 6 0
+1695 mouse_move 6 0
+1701 mouse_move 6 0
+1707 mouse_move 6 0
+1713 mouse_move 6 0
+1719 mouse_move 6 0
+1725 mouse_move 6 0
+1731 mouse_move 6 0
+1737 mouse_move 6 0
+1743 mouse_move 6 0
+1749 mouse_move 6 0
+1755 mouse_move 6 0
+1761 mouse_move 6 0
+1767 mouse_move 6 0
+1773 mouse_move 6 0
+1779 mouse_move 6 0
+1785 mouse_move 6 0
+1787 key_up 0x11
+1793 key_down 0x29
+1797 key_up 0x29
+1829 text coc aaGlenvarDining01
+1907 key_down 0x1C
+1911 key_up 0x1C
+2343 key_down 0x29
+2347 key_up 0x29
+2389 text set gamehour to 12
+2458 key_down 0x1C
+2462 key_up 0x1C
+2474 key_down 0x29
+2478 key_up 0x29
+2584 key_down 0x11
+2584 mouse_move 6 0
+2590 mouse_move 6 0
+2596 mouse_move 6 0
+2602 mouse_move 6 0
+2608 mouse_move 6 0
+2614 mouse_move 6 0
+2620 mouse_move 6 0
+2626 mouse_move 6 0
+2632 mouse_move 6 0
+2638 mouse_move 6 0
+2644 mouse_move 6 0
+2650 mouse_move 6 0
+2656 mouse_move 6 0
+2662 mouse_move 6 0
+2668 mouse_move 6 0
+2674 mouse_move 6 0
+2680 mouse_move 6 0
+2686 mouse_move 6 0
+2692 mouse_move 6 0
+2694 key_up 0x11
+2700 key_down 0x29
+2704 key_up 0x29
+2736 text coc aaGlenvarArmoury01
+2817 key_down 0x1C
+2821 key_up 0x1C
+3253 key_down 0x29
+3257 key_up 0x29
+3299 text set gamehour to 12
+3368 key_down 0x1C
+3372 key_up 0x1C
+3384 key_down 0x29
+3388 key_up 0x29
+3494 key_down 0x11
+3494 mouse_move 6 0
+3500 mouse_move 6 0
+3506 mouse_move 6 0
+3512 mouse_move 6 0
+3518 mouse_move 6 0
+3524 mouse_move 6 0
+3530 mouse_move 6 0
+3536 mouse_move 6 0
+3542 mouse_move 6 0
+3548 mouse_move 6 0
+3554 mouse_move 6 0
+3560 mouse_move 6 0
+3566 mouse_move 6 0
+3572 mouse_move 6 0
+3578 mouse_move 6 0
+3584 mouse_move 6 0
+3590 mouse_move 6 0
+3596 mouse_move 6 0
+3602 mouse_move 6 0
+3604 key_up 0x11
+3610 key_down 0x29
+3614 key_up 0x29
+3646 text coc aaGlenvarTraining01
+3730 key_down 0x1C
+3734 key_up 0x1C
+4166 key_down 0x29
+4170 key_up 0x29
+4212 text set gamehour to 12
+4281 key_down 0x1C
+4285 key_up 0x1C
+4297 key_down 0x29
+4301 key_up 0x29
+4407 key_down 0x11
+4407 mouse_move 6 0
+4413 mouse_move 6 0
+4419 mouse_move 6 0
+4425 mouse_move 6 0
+4431 mouse_move 6 0
+4437 mouse_move 6 0
+4443 mouse_move 6 0
+4449 mouse_move 6 0
+4455 mouse_move 6 0
+4461 mouse_move 6 0
+4467 mouse_move 6 0
+4473 mouse_move 6 0
+4479 mouse_move 6 0
+4485 mouse_move 6 0
+4491 mouse_move 6 0
+4497 mouse_move 6 0
+4503 mouse_move 6 0
+4509 mouse_move 6 0
+4515 mouse_move 6 0
+4517 key_up 0x11

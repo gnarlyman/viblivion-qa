@@ -1,0 +1,114 @@
+# s_mod_c_thieves_myths_weapons: Thieves Arsenal 1.5 (Thieves Arsenal.esp 0B) + Myths and Legends Weapons 2 (mythsandlegends.esp 0C) + SkyBSA: in WeyeExterior (first-person then 3rd-person) equips Thieves Arsenal Blackjack (0B000CFE) and swings, equips Iron Bow (00025231) + Water Arrow (0B000CFC) and draws/fires, then equips Myths & Legends Sword of the Apocalypse (0C004DD8) and Valermos-Undying Blade (0C004DEC), swinging and walking/panning in 3rd person; ends mode=1 with end-save.
+# shot: blackjack_idle @2222
+# shot: blackjack_swing @2236
+# shot: water_arrow_draw @2951
+# shot: apocalypse_sword_swing @3489
+# shot: valermos_3p_walk_a @3827
+# shot: valermos_3p_walk_b @3867
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text player.setav strength 500
+1052 key_down 0x1C
+1056 key_up 0x1C
+1068 text coc WeyeExterior
+1152 key_down 0x1C
+1156 key_up 0x1C
+1648 key_down 0x29
+1652 key_up 0x29
+1694 text fw 00038EEE 1
+1766 key_down 0x1C
+1770 key_up 0x1C
+1782 text set gamehour to 12
+1874 key_down 0x1C
+1878 key_up 0x1C
+1890 text player.additem 0B000CFE 1
+2010 key_down 0x1C
+2014 key_up 0x1C
+2026 text player.equipitem 0B000CFE
+2146 key_down 0x1C
+2150 key_up 0x1C
+2162 key_down 0x29
+2166 key_up 0x29
+2222 mouse_button 0 down
+2226 mouse_button 0 up
+2272 key_down 0x29
+2276 key_up 0x29
+2308 text player.additem 00025231 1
+2428 key_down 0x1C
+2432 key_up 0x1C
+2444 text player.additem 0B000CFC 10
+2568 key_down 0x1C
+2572 key_up 0x1C
+2584 text player.equipitem 00025231
+2704 key_down 0x1C
+2708 key_up 0x1C
+2720 text player.equipitem 0B000CFC
+2840 key_down 0x1C
+2844 key_up 0x1C
+2856 key_down 0x29
+2860 key_up 0x29
+2916 mouse_button 0 down
+2961 mouse_button 0 up
+2971 key_down 0x29
+2975 key_up 0x29
+3007 text player.additem 0C004DD8 1
+3127 key_down 0x1C
+3131 key_up 0x1C
+3143 text player.additem 0C004DEC 1
+3263 key_down 0x1C
+3267 key_up 0x1C
+3279 text player.equipitem 0C004DD8
+3399 key_down 0x1C
+3403 key_up 0x1C
+3415 key_down 0x29
+3419 key_up 0x29
+3475 mouse_button 0 down
+3479 mouse_button 0 up
+3525 key_down 0x29
+3529 key_up 0x29
+3561 text player.equipitem 0C004DEC
+3681 key_down 0x1C
+3685 key_up 0x1C
+3697 key_down 0x29
+3701 key_up 0x29
+3752 key_down 0x13
+3756 key_up 0x13
+3787 key_down 0x11
+3787 mouse_move 6 0
+3793 mouse_move 6 0
+3799 mouse_move 6 0
+3805 mouse_move 6 0
+3811 mouse_move 6 0
+3817 mouse_move 6 0
+3823 mouse_move 6 0
+3829 mouse_move 6 0
+3835 mouse_move 6 0
+3841 mouse_move 6 0
+3847 mouse_move 6 0
+3853 mouse_move 6 0
+3859 mouse_move 6 0
+3865 mouse_move 6 0
+3871 mouse_move 6 0
+3877 mouse_move 6 0
+3883 mouse_move 6 0
+3887 key_up 0x11

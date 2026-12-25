@@ -1,0 +1,92 @@
+# s_mod_c_minimap_720p: MiniMap - Reboot 1.2.0 (MiniMap.esp 0B + MenuQue + ConScribe + SkyBSA) at 1280x720: uses native 1280x720 Main Menu prologue, walks and pans outdoors in WeyeExterior and indoors in ICMarketDistrictTheMerchantsInn to verify corner MiniMap HUD widget rendering, XML scaling/anchoring, and exterior->interior map transition at 1280x720; ends mode=1.
+# shot: minimap_weye_idle @1984
+# shot: minimap_weye_walk_a @2029
+# shot: minimap_weye_walk_b @2074
+# shot: minimap_interior @3126
+# shot: minimap_interior_walk @3176
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 337 -152
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 303 -196
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc WeyeExterior
+1016 key_down 0x1C
+1020 key_up 0x1C
+1532 key_down 0x29
+1536 key_up 0x29
+1578 text fw 00038EEE 1
+1650 key_down 0x1C
+1654 key_up 0x1C
+1666 text set gamehour to 12
+1758 key_down 0x1C
+1762 key_up 0x1C
+1774 key_down 0x29
+1778 key_up 0x29
+1984 key_down 0x11
+1984 mouse_move 6 0
+1990 mouse_move 6 0
+1996 mouse_move 6 0
+2002 mouse_move 6 0
+2008 mouse_move 6 0
+2014 mouse_move 6 0
+2020 mouse_move 6 0
+2026 mouse_move 6 0
+2032 mouse_move 6 0
+2038 mouse_move 6 0
+2044 mouse_move 6 0
+2050 mouse_move 6 0
+2056 mouse_move 6 0
+2062 mouse_move 6 0
+2068 mouse_move 6 0
+2074 mouse_move 6 0
+2080 mouse_move 6 0
+2086 mouse_move 6 0
+2092 mouse_move 6 0
+2098 mouse_move 6 0
+2104 key_up 0x11
+2110 key_down 0x29
+2114 key_up 0x29
+2146 text coc ICMarketDistrictTheMerchantsInn
+2306 key_down 0x1C
+2310 key_up 0x1C
+2802 key_down 0x29
+2806 key_up 0x29
+2848 text set gamehour to 12
+2940 key_down 0x1C
+2944 key_up 0x1C
+2956 key_down 0x29
+2960 key_up 0x29
+3126 key_down 0x11
+3126 mouse_move -5 0
+3132 mouse_move -5 0
+3138 mouse_move -5 0
+3144 mouse_move -5 0
+3150 mouse_move -5 0
+3156 mouse_move -5 0
+3162 mouse_move -5 0
+3168 mouse_move -5 0
+3174 mouse_move -5 0
+3180 mouse_move -5 0
+3186 mouse_move -5 0
+3192 mouse_move -5 0
+3198 mouse_move -5 0
+3204 mouse_move -5 0
+3210 mouse_move -5 0
+3216 mouse_move -5 0
+3222 mouse_move -5 0
+3226 key_up 0x11

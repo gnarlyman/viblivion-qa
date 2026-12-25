@@ -9634,6 +9634,638 @@
       ],
       "obse_plugins": [],
       "source_sha256": "9b80e6880a3e248f4ea120f454322c749912d7f44e8b61ac6ea78838cb977081"
+    },
+    {
+      "name": "s_mod_c_alternative_start",
+      "subsystem": "Mods & OBSE",
+      "intent": "Alternative Start - Arrive by Ship 1.66 (Alternative Start by Robert Evrae.esp, index 0B): enters aaaPlayerStartCell ship cabin, dismisses Orrery popup, activates aaaImmigrationForms (0B002C7F) with activate player 1, completes the full aaaCharGen messagebox chain (Personal Details -> Social Status -> Warrior -> Combat Experience -> Financial -> Point of Entry -> Diseases -> None) back to mode=1, then walks and pans around the cabin; ends mode=1 with end-save.",
+      "status": "confirmed",
+      "exit_frame": 2996,
+      "shot_frames": [
+        1890,
+        1944,
+        2308,
+        2370,
+        2452,
+        2534,
+        2616,
+        2698,
+        2840,
+        2875
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "alternative_start_arrive_by_ship"
+      ],
+      "plugins": [
+        "Alternative Start by Robert Evrae.esp"
+      ],
+      "source_sha256": "a6c3a1744472b0855d9d156558ab59029f36ea8b0f3b82cc9f47e129751adce2"
+    },
+    {
+      "name": "s_mod_c_armor_trio",
+      "subsystem": "Mods & OBSE",
+      "intent": "BlackLuster Weapons and Armor for Exnems Body 315e (BlackLuster.esp, 0B) + Lost Paladins of the Divines 1.0 (Lost Paladins of the Divines.esp, 0C) + Dread Knight Armor and Weapons 1.1 (Dread Knight Armor.esp, 0D): outdoors at WeyeExterior in third person (high strength so never over-encumbered) the player equips the BlackLuster set, then Heaven's Fury plate, then Dread Knight enchanted armor with Longsword 0D007C4B drawn, walking, panning and swinging over motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 7433,
+      "shot_frames": [
+        2842,
+        2907,
+        4896,
+        4956,
+        7052,
+        7151,
+        7277
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "black_luster_weapons_and_armor_f",
+        "lost_paladins_of_the_divines",
+        "dread_knight_armor_and_weapons"
+      ],
+      "plugins": [
+        "BlackLuster.esp",
+        "Lost Paladins of the Divines.esp",
+        "Dread Knight Armor.esp"
+      ],
+      "source_sha256": "5d3d9e4de1141ed9efcc1025dbf47a600f511fd3c0cc2edd111a0b02a1d6d8a9"
+    },
+    {
+      "name": "s_mod_c_awls_window_lighting",
+      "subsystem": "Mods & OBSE",
+      "intent": "Animated Window Lighting System and Chimneys - AWLS 5.6.3 (WindowLightingSystem.esp 0B + Orange window textures + SkyBSA): at night (gamehour 22, Clear weather) walks/pans within ICMarketDistrict01, ChorrolExterior14 (glowing orange church/house windows), and WeyeExterior (glowing orange Wawnet Inn farmhouse windows + chimneys) with zero cell-boundary crossing drift; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4712,
+      "shot_frames": [
+        2068,
+        2108,
+        3292,
+        3327,
+        3362,
+        4526,
+        4571
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "animated_window_lighting_system",
+        "skybsa"
+      ],
+      "plugins": [
+        "WindowLightingSystem.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "90775f9333d73f23653017ba1b25c40599399fa1cfa0bf25c822913ee84997d5"
+    },
+    {
+      "name": "s_mod_c_beautiful_people",
+      "subsystem": "Mods & OBSE",
+      "intent": "Beautiful People 2.7 (Beautiful People.esp, index 0B; 2205 files: replaced head/hair/eye meshes and textures for all playable races, 353 hairs, 734 eyes, 18 RACE edits): in Weye, first person (R), the player is placed at a fixed spot and six vanilla NPCs (Alves Uvenim DE F, Carahil HE F, Jensine Nord F, Borba Orc F, Skrivva Khajiit F, Baurus Redguard M) are moved 54 units in front of the camera one after another; for each, the camera sweeps horizontally across the face (mouse pan) and the player steps back and forward so BP head/hair/eye geometry and textures are compared on consecutive motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 6746,
+      "shot_frames": [
+        2307,
+        3134,
+        3961,
+        4788,
+        5615,
+        6442
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "beautiful_people",
+        "skybsa"
+      ],
+      "plugins": [
+        "Beautiful People.esp"
+      ],
+      "source_sha256": "9eaa5e3b1493ba5ae3a002c20268ba9fcdc77c9614cbcaf921713c9ddbf2f17c",
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ]
+    },
+    {
+      "name": "s_mod_c_capes_and_cloaks",
+      "subsystem": "Mods & OBSE",
+      "intent": "Capes and Cloaks 1.2 (CapesandCloaks.esp, load index 0B): outdoors at WeyeExterior in third person, gives and equips Red Cape (0B000CEE), Large Blue Cloak (0B0020A3), Very Large Black Cloak (0B00209D) and Thin Green Cape (0B0020B3); each is shown idle, then walked forward / strafed with the camera panned around the player so the cape/cloak mesh, texture and skinning are captured over consecutive motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3708,
+      "shot_frames": [
+        2086,
+        2161,
+        2292,
+        2702,
+        3122,
+        3527,
+        3567
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "capes_and_cloaks"
+      ],
+      "plugins": [
+        "CapesandCloaks.esp"
+      ],
+      "source_sha256": "454bcf7aed64d186c620e783446fce3fe895c55244546d2a09a9d67efd8cff88"
+    },
+    {
+      "name": "s_mod_c_chorrol_rain_amulets",
+      "subsystem": "Mods & OBSE",
+      "intent": "Improved Chorrol 1.2 + DOWNPOUR Rain Retexture + Improved Amulets and Rings 1.1 + SkyBSA: in ChorrolExterior14 under forced Rain weather (fw 00038EF2 1, midday) drops/equips vanilla gold/jeweled amulets & rings (000CBD53, 0000CCC8) on screen and walks/pans through Chorrol town streets under falling rain streaks over consecutive motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3426,
+      "shot_frames": [
+        2862,
+        3084,
+        3129,
+        3174,
+        3214,
+        3285
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "improved_chorrol",
+        "downpour_rain_retexture",
+        "improved_amulets_and_rings",
+        "skybsa"
+      ],
+      "plugins": [],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "508e27569bb1730d921f8a37fe64f18a09cffb16a5e4ca43885cfc8cd6b879f6"
+    },
+    {
+      "name": "s_mod_c_cm_partners",
+      "subsystem": "Mods & OBSE",
+      "intent": "CM Partners Mod Basic 2.0 (CM Partners.esm 0B, CM Partners.esp 0C, CM Partners NPC.esp 0D): the partner NPCs are placed by the mod in Imperial City inns; in The All-Saints Inn (Beau 0D002A54), The Tiber Septim Hotel (Beth 0D000CE9), Luther Broad Boarding House (Bree 0D000CE7) and The Foaming Flask (Randi 0D000CE8) the NPC is moved 90 units in front of the player, then the camera sweeps across the NPC and the player steps back and forward so the partner FaceGen, hair, outfit and idle pose are compared over consecutive motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 6388,
+      "shot_frames": [
+        2135,
+        2212,
+        3484,
+        3561,
+        4857,
+        4934,
+        6194,
+        6271
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "cm_partners_mod_basic"
+      ],
+      "plugins": [
+        "CM Partners.esm",
+        "CM Partners.esp",
+        "CM Partners NPC.esp"
+      ],
+      "source_sha256": "5169061989ccc320b8ff5c061b3f67976d2f23072465ad5ee705116e94337af1"
+    },
+    {
+      "name": "s_mod_c_combat_ragdolls_symphony",
+      "subsystem": "Mods & OBSE",
+      "intent": "Symphony of Violence 0.5 (Symphony of Violence.esp 0B; combat hit/bow audio) + Realistic Ragdolls and Force v3 (RealisticForceHigh.esp 0C; fDeathForceForceMin/Max): at WeyeExterior (first-person) spawns two non-essential Skingrad Guards (0002937E) 110 units ahead, draws & fires Iron Bow (00025231 + Iron Arrows 00017829), then selects the guard in console at screen center and kills it to capture Havok ragdoll collapse over closely-spaced motion frames (25f apart) while panning; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4300,
+      "shot_frames": [
+        2874,
+        3218,
+        3242,
+        3794,
+        4138,
+        4162
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "symphony_of_violence_combat_soun",
+        "realistic_ragdolls_and_force_v3"
+      ],
+      "plugins": [
+        "Symphony of Violence.esp",
+        "RealisticForceHigh.esp"
+      ],
+      "source_sha256": "e8c2f4df8357e4161e4f7ff27328cf11e59b6b13728cd29c70e0fb6f79169c15"
+    },
+    {
+      "name": "s_mod_c_economy_attrs_csr",
+      "subsystem": "Mods & OBSE",
+      "intent": "All +5 Attribute Modifiers 1.0 (All+5AttributeModifiers.esp 0C) + Enhanced Economy 5.4.3 (Enhanced Economy.esp 0D) + Companion Share and Recruit 3.27 (Toaster Says Share v3.esm 01 + Faction Recruitment.esp 0E; OBSE via MenuQue): stops CSR initial key-bind wizard (stopquest 0100687A) so modal never blocks gameplay, prints getgs iLevelUp01Mult/05Mult/09Mult (all 5) & Enhanced Economy initialization in console, walks in WeyeExterior, then cocs to aaaTESTINGLAND, spawns CSR companion (0100D6B5) and casts Call Companions (0102A183) with walk+pan; ends mode=1 with end-save.",
+      "status": "confirmed",
+      "exit_frame": 3862,
+      "shot_frames": [
+        2220,
+        2360,
+        2405,
+        3656,
+        3696,
+        3736
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "all_5_attribute_modifiers",
+        "enhanced_economy",
+        "companion_share_and_recruit",
+        "menuque"
+      ],
+      "plugins": [
+        "Toaster Says Share v3.esm",
+        "All+5AttributeModifiers.esp",
+        "Enhanced Economy.esp",
+        "Toaster Says Share Faction Recruitment.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "source_sha256": "bf9b6720a50977379bb5a7f2502b6ec21c705866057fa86305f740fdc65341aa"
+    },
+    {
+      "name": "s_mod_c_fort_blood_tears",
+      "subsystem": "Mods & OBSE",
+      "intent": "Gecko's Fort Interior Textures 2K + Better Blood 1.2 (SkycaptainsBloodTime.esp 0B) + Tears of the Fiend 1.22 (TotF.esp 0C) + SkyBSA: walks/pans through FortHomestead01 (2K fort stonework), visits Tears of the Fiend custom cells Armindale Throne Room (ZZLEGACYArmindaleThroneRoom) and Ehothorn Estate (ZZLEGACYEhoThornEstate), then at WeyeExterior strikes a spawned guard (0002937E) with Iron Longsword (000229BA) to verify Better Blood decals in motion; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 5554,
+      "shot_frames": [
+        1768,
+        1828,
+        2814,
+        2869,
+        3880,
+        5454
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "gecko_s_fort_interior_textures",
+        "better_blood",
+        "tears_of_the_fiend",
+        "skybsa"
+      ],
+      "plugins": [
+        "SkycaptainsBloodTime.esp",
+        "TotF.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "21b32aa12ebf0158abd04804001f3bca782f314b427433db8d122d7f23d47995"
+    },
+    {
+      "name": "s_mod_c_glenvar_castle",
+      "subsystem": "Mods & OBSE",
+      "intent": "Glenvar Castle V.02.10 (GlenvarCastle.esp, index 0B; 115 new cells, 157 scripts, 71 NPCs): the player coc's into the Great Hall (aaGlenvarKeepHall01), Dining Hall (aaGlenvarDining01), Armoury (aaGlenvarArmoury01) and Training Halls (aaGlenvarTraining01) and walks / pans through each so the castle architecture, lighting, containers, NPCs and cell scripts are compared in motion; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4623,
+      "shot_frames": [
+        1677,
+        1737,
+        2584,
+        2644,
+        3494,
+        3554,
+        4407,
+        4467
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "glenvar_castle"
+      ],
+      "plugins": [
+        "GlenvarCastle.esp"
+      ],
+      "source_sha256": "c4927fdbf564fea2ba0c1a829fb283f1ed9e017c539be97c01fda366ececc116"
+    },
+    {
+      "name": "s_mod_c_ift_exnem_clothing",
+      "subsystem": "Mods & OBSE",
+      "intent": "IFT Improved Facial Textures 2.1 + Clothing and Armor Replacer for Exnems Complete 1.0 (StockClothingArmor-forExnems.esp 0B) + SkyBSA: first-person close-ups of 4 vanilla NPCs (Valen Dreth, Arriana Valga, Athragar, Baurus) in Weye with horizontal sweep + step, then switches cleanly to 3rd person on flat midday ChorrolExterior14 cobblestones to orbit female NPCs Carahil and Jensine wearing Exnem-replaced stock outfits; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 8716,
+      "shot_frames": [
+        2650,
+        3636,
+        4622,
+        5608,
+        7444,
+        7479,
+        8347,
+        8382
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "ift_improved_facial_textures",
+        "clothing_and_armor_replacer_for",
+        "skybsa"
+      ],
+      "plugins": [
+        "StockClothingArmor-forExnems.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "9c3f85e741cb9b58e2d03f9e3a7b65364626daf79546fa3fcf160d1b7b022fef"
+    },
+    {
+      "name": "s_mod_c_midas_supreme_magic",
+      "subsystem": "Mods & OBSE",
+      "intent": "Midas Magic - Spells of Aurum 0995 (MidasSpells.esp, index 0B) + Supreme Magicka 1.15c Lite (SupremeMagickaLite.esp, 0C; requires xOBSE 22.1+, so Retail loads OBSE via MenuQue.dll): outdoors at WeyeExterior the player casts Midas Meteor Storm (0B01E88D), Ring of Fire (0B00EF98), Greater Chain Fireball (0B057E62), Lightning Storm (0B032033), Wings of an Angel (0B058D25) and Supreme Magicka Holy Fire (0C00F070), Frost Ring (0C00F071), Sphere of Shock (0C00F075), Burning Spiral (0C00F076) with player.cast; after every cast the player walks / the camera pans so particles, shaders, projectiles and lights are compared over motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4457,
+      "shot_frames": [
+        2084,
+        2363,
+        2642,
+        2921,
+        3200,
+        3479,
+        3758,
+        4037,
+        4316
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "midas_magic_spells_of_aurum",
+        "supreme_magicka_update",
+        "menuque"
+      ],
+      "plugins": [
+        "MidasSpells.esp",
+        "SupremeMagickaLite.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "source_sha256": "ed3149ae20d617d08ce2ac70b7ce653e790bf81e713a2dd15b9e1cd40630d5ed"
+    },
+    {
+      "name": "s_mod_c_minimap_1080p",
+      "subsystem": "Mods & OBSE",
+      "intent": "MiniMap - Reboot 1.2.0 (MiniMap.esp 0B + MenuQue + ConScribe + SkyBSA) at 1920x1080: uses native 1920x1080 Main Menu prologue, walks and pans outdoors in WeyeExterior and indoors in ICMarketDistrictTheMerchantsInn to verify corner MiniMap HUD widget rendering, XML scaling/anchoring, and exterior->interior map transition at 1920x1080; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3332,
+      "shot_frames": [
+        1984,
+        2029,
+        2074,
+        3126,
+        3176
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "minimap_reboot",
+        "menuque",
+        "conscribe",
+        "skybsa"
+      ],
+      "plugins": [
+        "MiniMap.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll",
+        "ConScribe.dll",
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "969eeb835c5cdebbc30773cc89e861339e7851b941ad57687c837974d4f67cec",
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ]
+    },
+    {
+      "name": "s_mod_c_minimap_720p",
+      "subsystem": "Mods & OBSE",
+      "intent": "MiniMap - Reboot 1.2.0 (MiniMap.esp 0B + MenuQue + ConScribe + SkyBSA) at 1280x720: uses native 1280x720 Main Menu prologue, walks and pans outdoors in WeyeExterior and indoors in ICMarketDistrictTheMerchantsInn to verify corner MiniMap HUD widget rendering, XML scaling/anchoring, and exterior->interior map transition at 1280x720; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3332,
+      "shot_frames": [
+        1984,
+        2029,
+        2074,
+        3126,
+        3176
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "minimap_reboot",
+        "menuque",
+        "conscribe",
+        "skybsa"
+      ],
+      "plugins": [
+        "MiniMap.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll",
+        "ConScribe.dll",
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "6fe9ceba7396934bd44cf4a66cd1e1129b55447c0c012d21973fd8e657c65b34",
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720"
+      ]
+    },
+    {
+      "name": "s_mod_c_races_hair_eyes",
+      "subsystem": "Mods & OBSE",
+      "intent": "Chocolate Elves 1.4 (Chocolate Elves.esp 0B + Chocolate HGEC textures) + Elves of Lineage II 0.5 (Elves Of Lineage II.esp 0C) + SkyBSA: opens ShowRaceMenu in WeyeExterior, toggles Sex -> Female, showcases Chocolate Elf (full face+body textures, zero missing purple), Lineage II Dark Elf and Lineage II Elf races, clicks Done -> Return -> Done -> Yes cleanly back to mode=1 and walks/pans in 3rd person; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2697,
+      "shot_frames": [
+        1928,
+        2099,
+        2166,
+        2233,
+        2526,
+        2566
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "chocolate_elves",
+        "elves_of_lineage_ii",
+        "skybsa"
+      ],
+      "plugins": [
+        "Chocolate Elves.esp",
+        "Elves Of Lineage II.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "abdd4c7ef140d311a164c1403268854658995f84e393ca544fe733c2ba6989ec"
+    },
+    {
+      "name": "s_mod_c_real_lava",
+      "subsystem": "Mods & OBSE",
+      "intent": "Real Lava 1.3 (Real Lava 1.3.esp 0B + SkyBSA; replaces OblivionLavaTest01 00039D98 with custom glowing lava textures): at OblivionRD003Entrance (open Oblivion realm surrounded by lava sea, loadfail=0), walks forward toward the lava shore and sweeps the camera across the glowing animated lava ocean over consecutive motion frames; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2390,
+      "shot_frames": [
+        1988,
+        2058,
+        2128,
+        2178,
+        2254,
+        2290
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "real_lava",
+        "skybsa"
+      ],
+      "plugins": [
+        "Real Lava 1.3.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "564bddcfd2feab06bd22e5dc2e97686297aa2044326f6ad94151b2cb96aaaad6"
+    },
+    {
+      "name": "s_mod_c_sounds_of_cyrodiil",
+      "subsystem": "Mods & OBSE",
+      "intent": "Sounds of Cyrodiil 1.1 Full (Sounds of Cyrodiil.esp index 0B, 1516 edited cells, 121 sounds, 249 sound activators, 212 scripts): the player walks through ICMarketDistrict01 and WeyeExterior so the mod ambient-sound markers/activators and their scripts load and run in each cell (audio is not visible; screenshots, script errors, audio track and state diffs are compared); camera pans while moving; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3142,
+      "shot_frames": [
+        1814,
+        1874,
+        1934,
+        2896,
+        2966
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "sounds_of_cyrodiil"
+      ],
+      "plugins": [
+        "Sounds of Cyrodiil.esp"
+      ],
+      "source_sha256": "a385529356494c0dfb16299c78d5fb8578fff11aeae4a1ee5b69b4f4b2d9c750"
+    },
+    {
+      "name": "s_mod_c_streamline",
+      "subsystem": "Mods & OBSE",
+      "intent": "Streamline 3.0 (Streamline 2.0.esp, index 0B; quests STRMinit/STRMh/STRMmenupurge/STRM1/STRM2/STRMAngel/STRMpurge, Streamline Angel Eyes spell 0B0397C7): in Weye the player lets the Streamline hook/init quests run for ~600 frames, casts the Streamline Angel Eyes spell (player.cast 0B0397C7 player), then walks, strafes and pans so any Streamline operating-mode message boxes, menu changes and quest-driven HUD/script behaviour are compared with Retail; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2209,
+      "shot_frames": [
+        1599,
+        1749,
+        2013,
+        2058
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "streamline"
+      ],
+      "plugins": [
+        "Streamline 2.0.esp"
+      ],
+      "source_sha256": "4e41b308e049be8646c30db989471859df89828a91d2930c81443d90407b8937"
+    },
+    {
+      "name": "s_mod_c_thieves_myths_weapons",
+      "subsystem": "Mods & OBSE",
+      "intent": "Thieves Arsenal 1.5 (Thieves Arsenal.esp 0B) + Myths and Legends Weapons 2 (mythsandlegends.esp 0C) + SkyBSA: in WeyeExterior (first-person then 3rd-person) equips Thieves Arsenal Blackjack (0B000CFE) and swings, equips Iron Bow (00025231) + Water Arrow (0B000CFC) and draws/fires, then equips Myths & Legends Sword of the Apocalypse (0C004DD8) and Valermos-Undying Blade (0C004DEC), swinging and walking/panning in 3rd person; ends mode=1 with end-save.",
+      "status": "confirmed",
+      "exit_frame": 3993,
+      "shot_frames": [
+        2222,
+        2236,
+        2951,
+        3489,
+        3827,
+        3867
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "thieves_arsenal",
+        "myths_and_legends_weapons_2",
+        "skybsa"
+      ],
+      "plugins": [
+        "Thieves Arsenal.esp",
+        "mythsandlegends.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "f18c5130be1ec6635ef1edcf41e50f519bba5e266c82b49aff5751b696298109"
+    },
+    {
+      "name": "s_mod_c_vegetation_trio",
+      "subsystem": "Mods & OBSE",
+      "intent": "Improved Trees and Flora 1.0 + Improved Trees and Flora 2 1.2 (loose bark/leaf/plant textures and flora meshes) + Enhanced Vegetation 1.1 (Enhanced Vegetation [150%].esp, index 0B, normal-res billboard textures): the player walks and pans across forested hills at WeyeExterior, Wilderness02 and ChorrolExterior14 at noon with fixed clear weather so tree bark/leaf textures, shrubs, flora meshes and distant tree billboards are compared in motion; ends mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4221,
+      "shot_frames": [
+        1796,
+        1896,
+        2878,
+        2938,
+        2998,
+        4055
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "lane-c mod parity scenario",
+      "source": "viblivion-qa",
+      "mods": [
+        "improved_trees_and_flora",
+        "improved_trees_and_flora_2",
+        "enhanced_vegetation",
+        "skybsa"
+      ],
+      "plugins": [
+        "Enhanced Vegetation [150%].esp"
+      ],
+      "source_sha256": "88ce3942f0c69a27c4b6f0990b52d84a1bf906455237d9da3f01dfdc935dcff3",
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ]
     }
   ]
 }
