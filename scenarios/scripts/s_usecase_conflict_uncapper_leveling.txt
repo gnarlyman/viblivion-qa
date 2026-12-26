@@ -1,0 +1,158 @@
+# s_usecase_conflict_uncapper_leveling: Native Elys Uncapper (bBuiltinUncapper=1, skill/attr caps 200) vs All +5 Attribute Modifiers (2691) use-case parity: sets Blade=99, Destruction=99, Strength=98, Willpower=100, Endurance=197, advances Blade 99->101 and Destruction 99->101 across the 100 boundary via live IncrementPlayerSkillUse + AdvSkill, verifies uncapped skills >=101 in StatsMenu Skills tab, triggers AdvLevel and verifies LevelUpMenu grants All +5 modifiers above 100 (Strength 98+5=103, Willpower 100+5=105, Endurance 197+3=200 clamped) matching Retail OBSE_Elys_Uncapper.dll 1:1, then verifies committed attributes in StatsMenu Attributes tab and ends cleanly in mode=1.
+# shot: uncap_stats_skills_101 @2950
+# shot: uncap_levelup_all5_tokens @3380
+# shot: uncap_stats_attrs_committed @3570
+# shot: uncap_clean_end_mode1 @3710
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+838 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+906 key_down 0x1C
+910 key_up 0x1C
+922 text fw 00038EEE 1
+984 key_down 0x1C
+988 key_up 0x1C
+1000 text set gamehour to 12
+1080 key_down 0x1C
+1084 key_up 0x1C
+1096 text player.setav strength 98
+1190 key_down 0x1C
+1194 key_up 0x1C
+1206 text player.setav willpower 100
+1304 key_down 0x1C
+1308 key_up 0x1C
+1320 text player.setav endurance 197
+1418 key_down 0x1C
+1422 key_up 0x1C
+1434 text player.setav blade 99
+1524 key_down 0x1C
+1528 key_up 0x1C
+1540 text player.setav destruction 99
+1644 key_down 0x1C
+1648 key_up 0x1C
+1660 text player.setav armorer 99
+1754 key_down 0x1C
+1758 key_up 0x1C
+1770 text setgs fSkillUseMajorMult 0.0001
+1880 key_down 0x1C
+1884 key_up 0x1C
+1896 text setgs fSkillUseMinorMult 0.0001
+2006 key_down 0x1C
+2010 key_up 0x1C
+2022 text IncrementPlayerSkillUse Blade 0 500
+2156 key_down 0x1C
+2160 key_up 0x1C
+2172 text IncrementPlayerSkillUse Blade 0 500
+2306 key_down 0x1C
+2310 key_up 0x1C
+2322 text IncrementPlayerSkillUse Destruction 0 100
+2476 key_down 0x1C
+2480 key_up 0x1C
+2492 text IncrementPlayerSkillUse Destruction 0 100
+2646 key_down 0x1C
+2650 key_up 0x1C
+2662 text AdvSkill Armorer 2
+2740 key_down 0x1C
+2744 key_up 0x1C
+2756 key_down 0x29
+2760 key_up 0x29
+# Dismiss Master perk MessageMenu popups cleanly (Armorer text-only Ok at 320,-194; Blade/Destruction icon Ok at 392,-144)
+2780 mouse_move -400 400
+2783 mouse_move -400 400
+2786 mouse_move -400 400
+2792 mouse_move 320 -194
+2800 mouse_button 0 down
+2804 mouse_button 0 up
+2812 mouse_move -400 400
+2815 mouse_move -400 400
+2818 mouse_move -400 400
+2824 mouse_move 392 -144
+2830 mouse_button 0 down
+2834 mouse_button 0 up
+2854 mouse_button 0 down
+2858 mouse_button 0 up
+2866 mouse_move -400 400
+2869 mouse_move -400 400
+2872 mouse_move -400 400
+2878 mouse_move 320 -194
+2882 mouse_button 0 down
+2886 mouse_button 0 up
+# Open StatsMenu (F1) -> Skills tab (215, -75) to verify Blade=101, Destruction=101, Armorer=101
+2895 key_down 0x3B
+2899 key_up 0x3B
+2915 mouse_move -400 400
+2918 mouse_move -400 400
+2921 mouse_move -400 400
+2927 mouse_move 215 -75
+2935 mouse_button 0 down
+2939 mouse_button 0 up
+# Close StatsMenu (Tab) -> AdvLevel -> LevelUpMenu
+2990 key_down 0x0F
+2994 key_up 0x0F
+3030 key_down 0x29
+3034 key_up 0x29
+3058 text AdvLevel
+3096 key_down 0x1C
+3100 key_up 0x1C
+3116 key_down 0x29
+3120 key_up 0x29
+# Select Strength (+5 -> 103), Willpower (+5 -> 105), Endurance (+3 clamped -> 200)
+3180 mouse_move -400 400
+3183 mouse_move -400 400
+3186 mouse_move -400 400
+3192 mouse_move 197 -305
+3202 mouse_button 0 down
+3206 mouse_button 0 up
+3235 mouse_move -400 400
+3238 mouse_move -400 400
+3241 mouse_move -400 400
+3247 mouse_move 197 -237
+3257 mouse_button 0 down
+3261 mouse_button 0 up
+3290 mouse_move -400 400
+3293 mouse_move -400 400
+3296 mouse_move -400 400
+3302 mouse_move 197 -135
+3312 mouse_button 0 down
+3316 mouse_button 0 up
+# Click Exit/Done on LevelUpMenu
+3420 mouse_move -400 400
+3423 mouse_move -400 400
+3426 mouse_move -400 400
+3432 mouse_move 510 -61
+3442 mouse_button 0 down
+3446 mouse_button 0 up
+# Open StatsMenu (F1) -> Attributes tab (150, -75) to verify Strength=103, Willpower=105, Endurance=200
+3500 key_down 0x3B
+3504 key_up 0x3B
+3525 mouse_move -400 400
+3528 mouse_move -400 400
+3531 mouse_move -400 400
+3537 mouse_move 150 -75
+3545 mouse_button 0 down
+3549 mouse_button 0 up
+# Close StatsMenu (Tab) -> clean mode=1 walk/pan
+3605 key_down 0x0F
+3609 key_up 0x0F
+3640 key_down 0x11
+3640 mouse_move 8 0
+3648 mouse_move 8 0
+3656 mouse_move 8 0
+3664 mouse_move 8 0
+3672 key_up 0x11
