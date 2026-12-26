@@ -1,0 +1,69 @@
+@repro PR #144 head-track clear churn, disposition separation, and death-retry reloads
+; Exercises ExtraDataList::SetHeadTrackTargetExtra(nullptr) empty 0x4F churn
+; around live NPC Tertullian Verus (0001D20A), verifies disposition separation
+; across two saves on alternating reloads, and verifies a living checkpoint reload.
+; Always uses console save/load commands (never F5/F9) so Repro does not abort.
+@fps 60
+@view first
+fw 00038EEE 1
+set gamehour to 12
+coc ICMarketDistrictThreeBrothersTradeGoods
+@wait 1s
+player.moveto 0001D20A -43 -9 0
+@wait 1.5s
+; Head-track set/clear churn across repeated console save/load cycles (AI live)
+prid 0001D20A
+Look player
+@wait 0.5s
+save pr144_r_ht_base
+@wait 0.3s
+StopLook
+@wait 0.5s
+load pr144_r_ht_base
+@wait 0.5s
+prid 0001D20A
+Look player
+@wait 0.5s
+StopLook
+@wait 0.5s
+save pr144_r_ht_cleared
+@wait 0.3s
+load pr144_r_ht_base
+@wait 0.5s
+load pr144_r_ht_cleared
+@wait 0.5s
+load pr144_r_ht_base
+@wait 0.5s
+@expect 0001D20A.GetDead == 0
+; Disposition separation across two saves (assumes starting disposition < 100)
+@let d0 = 0001D20A.GetDisposition player
+@print $d0
+save pr144_r_disp_low
+@wait 0.3s
+0001D20A.ModDisposition player 25
+@wait 0.3s
+@let d1 = 0001D20A.GetDisposition player
+@print $d1
+@expect $d1 - $d0 > 0
+save pr144_r_disp_high
+@wait 0.3s
+load pr144_r_disp_low
+@wait 0.5s
+@let dl1 = 0001D20A.GetDisposition player
+@expect $dl1 - $d0 == 0 +- 0.5
+load pr144_r_disp_high
+@wait 0.5s
+@let dh1 = 0001D20A.GetDisposition player
+@expect $dh1 - $d1 == 0 +- 0.5
+load pr144_r_disp_low
+@wait 0.5s
+@let dl2 = 0001D20A.GetDisposition player
+@expect $dl2 - $d0 == 0 +- 0.5
+; Living checkpoint reload verification
+save pr144_r_alive
+@wait 0.3s
+load pr144_r_alive
+@wait 0.5s
+@expect player.GetDead == 0
+@expect 0001D20A.GetDead == 0
+@screenshot pr144_ht_disp_final

@@ -1,0 +1,59 @@
+# PR #144 save corruption fixes: missing-quicksave F9 HUD notification (sFileNotFound without modal lockout), 3 consecutive staged overwrites to pr144_slot with iSaveGameBackupCount=2 (.pending/.rollback -> .bak/.bak.bak), and F5 quicksave -> +999 gold mutation -> F9 quickload rollback verification.
+# shot: quickload_missing_file_hud @805
+# shot: weye_loaded @1458
+# shot: after_overwrite_3 @2202
+# shot: after_f5_quicksave @2420
+# shot: pre_quickload_gold_console @2586
+# shot: after_f9_quickload_world @2942
+# shot: post_quickload_gold_console @3044
+# shot: end @3082
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+790 key_down 0x43
+794 key_up 0x43
+860 key_down 0x29
+864 key_up 0x29
+872 paste tgm\ntai\nfw 00038EEE 1\nset gamehour to 12\nSetNumericINISetting "iSaveGameBackupCount:General" 2\ncoc WeyeExterior
+1220 key_down 0x29
+1224 key_up 0x29
+1458 key_down 0x29
+1462 key_up 0x29
+1470 paste player.additem 0000000F 137\nsave pr144_slot
+1578 key_down 0x29
+1582 key_up 0x29
+1706 key_down 0x29
+1710 key_up 0x29
+1718 paste player.additem 0000000F 251\nsave pr144_slot
+1826 key_down 0x29
+1830 key_up 0x29
+1954 key_down 0x29
+1958 key_up 0x29
+1966 paste player.additem 0000000F 409\nsave pr144_slot
+2074 key_down 0x29
+2078 key_up 0x29
+2232 key_down 0x3F
+2236 key_up 0x3F
+2420 key_down 0x29
+2424 key_up 0x29
+2432 paste player.additem 0000000F 999\nplayer.GetItemCount 0000000F
+2586 key_down 0x29
+2590 key_up 0x29
+2614 key_down 0x43
+2618 key_up 0x43
+2942 key_down 0x29
+2946 key_up 0x29
+2954 paste player.GetItemCount 0000000F
+3044 key_down 0x29
+3048 key_up 0x29

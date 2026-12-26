@@ -1,0 +1,62 @@
+# s_pr144_runtime_id_reuse_combat_checkpoints (PR #144): runtime FFxxxxxx form ID reuse across divergent cross-cell saves.
+# Saves pr144_base in WeyeExterior with 6 Silver Spoons (00023C1B). Branch A (Tamriel -7,19: pr144_ckpt_a + F5) drops 3 spoons (FF+0..2) then spawns Bandit 00069AD1 (FF+3). Branch B (WeyeExterior: pr144_ckpt_b) reloads pr144_base, spawns Bandit 00069AD5 + Wolf 0006E912 (FF+0..1) then drops 2 spoons (FF+2..3).
+# Alternates cross-cell load pr144_ckpt_a (3 spoons) -> load pr144_ckpt_b (4 spoons) -> F9 (3 spoons), ending in mode=1.
+# shot: base_6_spoons_console @1466
+# shot: branch_a_3_spoons_console @2208
+# shot: branch_a_world @2252
+# shot: branch_b_4_spoons_console @3148
+# shot: reload_a_3_spoons_console @3668
+# shot: reload_b_4_spoons_console @4188
+# shot: after_f9_3_spoons_console @4706
+# shot: end_runtime_id_reuse_mode1 @4770
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ntai\ntdetect\nfw 00038EEE 1\nset gamehour to 12\ncoc WeyeExterior
+1276 key_down 0x29
+1280 key_up 0x29
+1288 paste player.additem 00023C1B 6\nplayer.GetItemCount 00023C1B\nsave pr144_base
+1476 paste cow Tamriel -7 19
+1796 key_down 0x29
+1800 key_up 0x29
+1808 paste tai\ntdetect\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nplayer.placeatme 00069AD1 1 200 0\nsave pr144_ckpt_a
+2218 key_down 0x29
+2222 key_up 0x29
+2262 key_down 0x3F
+2266 key_up 0x3F
+2326 key_down 0x29
+2330 key_up 0x29
+2338 paste load pr144_base
+2714 key_down 0x29
+2718 key_up 0x29
+2726 paste tai\ntdetect\nplayer.placeatme 00069AD5 1 180 0\nplayer.placeatme 0006E912 1 240 0\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nsave pr144_ckpt_b
+3158 paste load pr144_ckpt_a
+3538 key_down 0x29
+3542 key_up 0x29
+3550 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+3678 paste load pr144_ckpt_b
+4058 key_down 0x29
+4062 key_up 0x29
+4070 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+4198 key_down 0x29
+4202 key_up 0x29
+4232 key_down 0x43
+4236 key_up 0x43
+4576 key_down 0x29
+4580 key_up 0x29
+4588 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+4716 key_down 0x29
+4720 key_up 0x29

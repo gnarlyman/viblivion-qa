@@ -1,0 +1,94 @@
+# s_pr144_disposition_and_headtrack_reload (PR #144): ExtraDataList::SetHeadTrackTargetExtra(nullptr) empty 0x4F churn and disposition restoration across repeated F5/F9 reloads.
+# Enters ICMarketDistrictThreeBrothersTradeGoods beside live merchant Tertullian Verus (0001D20A), runs 4 F5/F9 quickload cycles around Look player / StopLook head-tracking transitions.
+# Verifies disposition state rollback across F5/F9 checkpoints (+25 disposition mutation rolled back to baseline, then saved and verified across reload), ending cleanly in mode=1.
+# shot: headtrack_engaged @1508
+# shot: after_4_headtrack_f5_f9_cycles @3679
+# shot: disp_low_console @3849
+# shot: disp_high_console @4167
+# shot: disp_restored_after_f9_console @4665
+# shot: final_world_mode1 @4729
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\nfw 00038EEE 1\nset gamehour to 12\ncoc ICMarketDistrictThreeBrothersTradeGoods
+1270 key_down 0x29
+1274 key_up 0x29
+1282 paste prid 0001D20A\nLook player\nplayer.moveto 0001D20A -43 -9 0
+1518 key_down 0x3F
+1522 key_up 0x3F
+1567 key_down 0x29
+1571 key_up 0x29
+1579 paste prid 0001D20A\nStopLook
+1649 key_down 0x29
+1653 key_up 0x29
+1683 key_down 0x43
+1687 key_up 0x43
+1987 key_down 0x29
+1991 key_up 0x29
+1999 paste prid 0001D20A\nLook player
+2075 key_down 0x29
+2079 key_up 0x29
+2119 key_down 0x3F
+2123 key_up 0x3F
+2168 key_down 0x29
+2172 key_up 0x29
+2180 paste prid 0001D20A\nStopLook
+2250 key_down 0x29
+2254 key_up 0x29
+2284 key_down 0x43
+2288 key_up 0x43
+2588 key_down 0x29
+2592 key_up 0x29
+2600 paste prid 0001D20A\nLook player
+2676 key_down 0x29
+2680 key_up 0x29
+2720 key_down 0x3F
+2724 key_up 0x3F
+2769 key_down 0x29
+2773 key_up 0x29
+2781 paste prid 0001D20A\nStopLook
+2851 key_down 0x29
+2855 key_up 0x29
+2885 key_down 0x43
+2889 key_up 0x43
+3189 key_down 0x29
+3193 key_up 0x29
+3201 paste prid 0001D20A\nLook player
+3277 key_down 0x29
+3281 key_up 0x29
+3321 key_down 0x3F
+3325 key_up 0x3F
+3375 key_down 0x43
+3379 key_up 0x43
+3689 key_down 0x29
+3693 key_up 0x29
+3701 paste prid 0001D20A\nGetDisposition player\nsave pr144_disp_low
+3859 key_down 0x29
+3863 key_up 0x29
+3893 key_down 0x3F
+3897 key_up 0x3F
+3947 key_down 0x29
+3951 key_up 0x29
+3959 paste prid 0001D20A\nModDisposition player 25\nGetDisposition player\nsave pr144_disp_high
+4177 key_down 0x29
+4181 key_up 0x29
+4211 key_down 0x43
+4215 key_up 0x43
+4515 key_down 0x29
+4519 key_up 0x29
+4527 paste prid 0001D20A\nGetDisposition player\nplayer.GetDead
+4675 key_down 0x29
+4679 key_up 0x29
