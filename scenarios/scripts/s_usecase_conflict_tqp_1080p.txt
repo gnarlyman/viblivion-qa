@@ -1,0 +1,200 @@
+# s_usecase_conflict_tqp_1080p: Toggleable Quantity Prompt 3.2.0 (12859) vs Viblivion native MenuShortcuts at 1920x1080: opens WeynonPrioryHouse cupboard (00024E47) holding 20 Iron Arrows (00017829) and 10 Repair Hammers (0000000C); tests iDefaultAction=0 plain click (QuantityMenu opens), Ctrl+Click (take 1 -> 19), Shift+Click (take stack 19 -> 0); then sets aveTQP.iDefaultAction=1 (Single default, hold Ctrl to open QuantityMenu) and tests plain click (auto-take 1 -> 9) and Ctrl+Click (MUST open QuantityMenu without native MenuShortcuts stealing it); then tests InventoryMenu Shift+Ctrl+Click drop-1 on Iron Arrows, ending cleanly in mode=1.
+# shot: tqp_container_open @2450
+# shot: tqp_plain_click_qty_prompt @2580
+# shot: tqp_ctrl_click_take_one @2770
+# shot: tqp_shift_click_take_stack @2900
+# shot: tqp_default_single_plain_click @3220
+# shot: tqp_default_single_ctrl_prompt @3350
+# shot: tqp_inv_open_before_drop @3880
+# shot: tqp_inv_after_shift_ctrl_drop @4010
+# shot: tqp_clean_end_mode1 @4220
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 505 -228
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 455 -309
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text tai
+908 key_down 0x1C
+912 key_up 0x1C
+924 text coc WeynonPrioryHouse
+1024 key_down 0x1C
+1028 key_up 0x1C
+1500 key_down 0x29
+1504 key_up 0x29
+1528 text fw 00038EEE 1
+1600 key_down 0x1C
+1604 key_up 0x1C
+1616 text set gamehour to 12
+1708 key_down 0x1C
+1712 key_up 0x1C
+1724 text prid 00024E47
+1800 key_down 0x1C
+1804 key_up 0x1C
+1816 text unlock
+1864 key_down 0x1C
+1868 key_up 0x1C
+1880 text removeallitems
+1956 key_down 0x1C
+1960 key_up 0x1C
+1972 text additem 00017829 20
+2076 key_down 0x1C
+2080 key_up 0x1C
+2092 text additem 0000000C 10
+2196 key_down 0x1C
+2200 key_up 0x1C
+2212 text activate player 1
+2304 key_down 0x1C
+2308 key_up 0x1C
+2320 key_down 0x29
+2324 key_up 0x29
+# Plain click row 1 (Iron Arrow x20) in ContainerMenu -> QuantityMenu must open
+2470 mouse_move -400 400
+2473 mouse_move -400 400
+2476 mouse_move -400 400
+2479 mouse_move -400 400
+2482 mouse_move -400 400
+2485 mouse_move -400 400
+2493 mouse_move 330 -858
+2509 mouse_button 0 down
+2513 mouse_button 0 up
+# Click Cancel on QuantityMenu (1162, -444)
+2600 mouse_move -400 400
+2603 mouse_move -400 400
+2606 mouse_move -400 400
+2609 mouse_move -400 400
+2612 mouse_move -400 400
+2615 mouse_move -400 400
+2623 mouse_move 1162 -444
+2639 mouse_button 0 down
+2643 mouse_button 0 up
+# Ctrl+Click row 1 (Iron Arrow x20) -> take 1 (leaves 19)
+2680 mouse_move -400 400
+2683 mouse_move -400 400
+2686 mouse_move -400 400
+2689 mouse_move -400 400
+2692 mouse_move -400 400
+2695 mouse_move -400 400
+2703 mouse_move 330 -858
+2713 key_down 0x1D
+2721 mouse_button 0 down
+2725 mouse_button 0 up
+2733 key_up 0x1D
+# Shift+Click row 1 (Iron Arrow x19) -> take entire stack (Repair Hammer x10 moves to row 1)
+2810 mouse_move -400 400
+2813 mouse_move -400 400
+2816 mouse_move -400 400
+2819 mouse_move -400 400
+2822 mouse_move -400 400
+2825 mouse_move -400 400
+2833 mouse_move 330 -858
+2843 key_down 0x2A
+2851 mouse_button 0 down
+2855 mouse_button 0 up
+2863 key_up 0x2A
+# Console: enable TQP iDefaultAction=1 (Single default, hold Ctrl to SHOW QuantityMenu)
+2920 key_down 0x29
+2924 key_up 0x29
+2948 text set aveTQP.iDefaultAction to 1
+3088 key_down 0x1C
+3092 key_up 0x1C
+3104 key_down 0x29
+3108 key_up 0x29
+# Plain click row 1 (Repair Hammer x10) with iDefaultAction=1 -> TQP auto-takes 1 (leaves 9)
+3140 mouse_move -400 400
+3143 mouse_move -400 400
+3146 mouse_move -400 400
+3149 mouse_move -400 400
+3152 mouse_move -400 400
+3155 mouse_move -400 400
+3163 mouse_move 330 -858
+3179 mouse_button 0 down
+3183 mouse_button 0 up
+# Ctrl+Click row 1 (Repair Hammer x9) with iDefaultAction=1 -> TQP MUST open QuantityMenu!
+3260 mouse_move -400 400
+3263 mouse_move -400 400
+3266 mouse_move -400 400
+3269 mouse_move -400 400
+3272 mouse_move -400 400
+3275 mouse_move -400 400
+3283 mouse_move 330 -858
+3293 key_down 0x1D
+3301 mouse_button 0 down
+3305 mouse_button 0 up
+3313 key_up 0x1D
+# Click Cancel (1162, -444) then click ContainerMenu Exit (821, -146)
+3370 mouse_move -400 400
+3373 mouse_move -400 400
+3376 mouse_move -400 400
+3379 mouse_move -400 400
+3382 mouse_move -400 400
+3385 mouse_move -400 400
+3393 mouse_move 1162 -444
+3409 mouse_button 0 down
+3413 mouse_button 0 up
+3440 mouse_move -400 400
+3443 mouse_move -400 400
+3446 mouse_move -400 400
+3449 mouse_move -400 400
+3452 mouse_move -400 400
+3455 mouse_move -400 400
+3463 mouse_move 821 -146
+3479 mouse_button 0 down
+3483 mouse_button 0 up
+# Console: reset aveTQP.iDefaultAction to 0
+3530 key_down 0x29
+3534 key_up 0x29
+3558 text set aveTQP.iDefaultAction to 0
+3698 key_down 0x1C
+3702 key_up 0x1C
+3714 key_down 0x29
+3718 key_up 0x29
+# Open Inventory (F2) -> Weapons tab (285, -180) -> Shift+Ctrl+Click Iron Arrow (20) -> drop 1 (leaves 19)
+3750 key_down 0x3C
+3754 key_up 0x3C
+3790 mouse_move -400 400
+3793 mouse_move -400 400
+3796 mouse_move -400 400
+3799 mouse_move -400 400
+3802 mouse_move -400 400
+3805 mouse_move -400 400
+3813 mouse_move 285 -180
+3829 mouse_button 0 down
+3833 mouse_button 0 up
+3900 mouse_move -400 400
+3903 mouse_move -400 400
+3906 mouse_move -400 400
+3909 mouse_move -400 400
+3912 mouse_move -400 400
+3915 mouse_move -400 400
+3923 mouse_move 330 -787
+3933 key_down 0x2A
+3937 key_down 0x1D
+3945 mouse_button 0 down
+3949 mouse_button 0 up
+3957 key_up 0x1D
+3961 key_up 0x2A
+# Close Inventory (F2) cleanly back to mode=1
+4040 key_down 0x3C
+4044 key_up 0x3C
+# Small walk/pan burst in mode=1
+4100 key_down 0x11
+4100 mouse_move 10 0
+4106 mouse_move 10 0
+4112 mouse_move 10 0
+4118 mouse_move 10 0
+4124 mouse_move 10 0
+4130 key_up 0x11

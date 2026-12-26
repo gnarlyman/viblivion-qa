@@ -11678,6 +11678,246 @@
       "obse_plugins": [
         "MenuQue.dll"
       ]
+    },
+    {
+      "name": "s_usecase_conflict_tqp_720p",
+      "subsystem": "Menus & UI",
+      "intent": "Toggleable Quantity Prompt 3.2.0 (12859) vs Viblivion native MenuShortcuts at 1280x720: tests ContainerMenu plain click (QuantityMenu), Ctrl+Click (take 1), Shift+Click (take stack), TQP iDefaultAction=1 plain click & Ctrl+Click (must open QuantityMenu without native MenuShortcuts stealing it), and InventoryMenu Shift+Ctrl+Click drop-1.",
+      "status": "confirmed",
+      "exit_frame": 4280,
+      "shot_frames": [
+        2450,
+        2580,
+        2770,
+        2900,
+        3220,
+        3350,
+        3880,
+        4010,
+        4220
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: TQP 12859 vs native MenuShortcuts (720p)",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "toggleable_quantity_prompt_updat",
+        "menuque"
+      ],
+      "plugins": [
+        "Toggleable Quantity Prompt.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720"
+      ],
+      "source_sha256": "285cca13acbed5a72c65b0c4350004e517569b0262d4474d321cc4ae5b465a25"
+    },
+    {
+      "name": "s_usecase_conflict_boh_stacked_720p",
+      "subsystem": "Menus & UI",
+      "intent": "Bag of Holding 1.5.0 (4065) + DarkUId DarN 1.6 (11280) + SkyBSA (49568) stacked-menu & QoL overlay conflict use case at 1280x720: opens InventoryMenu, clicks Bag of Holding to stack ContainerMenu over InventoryMenu, deposits & withdraws Silver Longsword, verifies zero bottom-right shortcut overlay collision.",
+      "status": "confirmed",
+      "exit_frame": 3240,
+      "shot_frames": [
+        2000,
+        2120,
+        2260,
+        2400,
+        2660,
+        2800,
+        2940,
+        3180
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: Bag of Holding + DarkUId DarN stacked menu (720p)",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "bag_of_holding",
+        "darkuid_darn",
+        "skybsa"
+      ],
+      "plugins": [
+        "Bag of Holding.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "source_sha256": "e2f7de008a60799afccb427b1894dde99c9453c6bf844898ce58768c44b2f0d5"
+    },
+    {
+      "name": "s_usecase_conflict_uncapper_leveling",
+      "subsystem": "Combat & Gameplay",
+      "intent": "Native Elys Uncapper (bBuiltinUncapper=1, caps 200) vs All +5 Attribute Modifiers (2691): advances Blade & Destruction across 99->101 via IncrementPlayerSkillUse, verifies StatsMenu Skills >=101, triggers AdvLevel and verifies LevelUpMenu grants All +5 modifiers above 100 (Strength 98->103, Willpower 100->105, Endurance 197->200 clamped) matching Retail OBSE_Elys_Uncapper.dll.",
+      "status": "confirmed",
+      "exit_frame": 3850,
+      "shot_frames": [
+        2950,
+        3380,
+        3570,
+        3710
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: Elys Uncapper vs All +5 Attribute Modifiers",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "elys_uncapper",
+        "all_5_attribute_modifiers"
+      ],
+      "plugins": [
+        "All+5AttributeModifiers.esp"
+      ],
+      "obse_plugins": [
+        "OBSE_Elys_Uncapper.dll"
+      ],
+      "source_sha256": "40efe0335d2ba4fba4af8d89d44344dc9e7e4a22add93523a98e1c8074d2196f"
+    },
+    {
+      "name": "s_usecase_conflict_240hz_timers",
+      "subsystem": "Quests & Scripts",
+      "intent": "Native FpsUnlock (240Hz vs 60Hz) vs GameMode frame-counter mods: See You Sleep (16005) P1DchairScript sTimer=sTimer-1 (P1DsleepWaitIn=100) alongside real-time fQuestDelayTime/GetSecondsPassed mods Streamline (10400), Basic Primary Needs (37088), Enhanced Hotkeys (34735) + MenuQue.",
+      "status": "confirmed",
+      "exit_frame": 4480,
+      "shot_frames": [
+        3070,
+        3420,
+        3570,
+        3830,
+        4070,
+        4320
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: 240Hz FpsUnlock vs GameMode frame-counter timers",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "see_you_sleep",
+        "streamline",
+        "basic_primary_needs",
+        "enhanced_hotkeys",
+        "menuque"
+      ],
+      "plugins": [
+        "P1DseeYouSleep.esp",
+        "Streamline 2.0.esp",
+        "Basic Primary Needs.esp",
+        "Enhanced Hotkeys.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "source_sha256": "1e41b1b0472fec00bd9f8d801e59560c12c4823886c82996a749f95d2d53d87c"
+    },
+    {
+      "name": "s_usecase_conflict_tqp_1080p",
+      "subsystem": "Menus & UI",
+      "intent": "Toggleable Quantity Prompt 3.2.0 (12859) vs Viblivion native MenuShortcuts at 1920x1080: tests ContainerMenu plain click (QuantityMenu), Ctrl+Click (take 1), Shift+Click (take stack), TQP iDefaultAction=1 plain click & Ctrl+Click (must open QuantityMenu without native MenuShortcuts stealing it), and InventoryMenu Shift+Ctrl+Click drop-1.",
+      "status": "confirmed",
+      "exit_frame": 4280,
+      "shot_frames": [
+        2450,
+        2580,
+        2770,
+        2900,
+        3220,
+        3350,
+        3880,
+        4010,
+        4220
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: TQP 12859 vs native MenuShortcuts (1080p)",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "toggleable_quantity_prompt_updat",
+        "menuque"
+      ],
+      "plugins": [
+        "Toggleable Quantity Prompt.esp"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ],
+      "source_sha256": "00aad57fb1efa45ff7e5504f3bb5baa5c439161fe0fbfe63aeb5d4362d8e69ba"
+    },
+    {
+      "name": "s_usecase_conflict_boh_stacked_1080p",
+      "subsystem": "Menus & UI",
+      "intent": "Bag of Holding 1.5.0 (4065) + DarkUId DarN 1.6 (11280) + SkyBSA (49568) stacked-menu & QoL overlay conflict use case at 1920x1080: opens InventoryMenu, clicks Bag of Holding to stack ContainerMenu over InventoryMenu, deposits & withdraws Silver Longsword, verifies zero bottom-right shortcut overlay collision.",
+      "status": "confirmed",
+      "exit_frame": 3240,
+      "shot_frames": [
+        2000,
+        2120,
+        2260,
+        2400,
+        2660,
+        2800,
+        2940,
+        3180
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "conflict-fixer use-case conflict test: Bag of Holding + DarkUId DarN stacked menu (1080p)",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "bag_of_holding",
+        "darkuid_darn",
+        "skybsa"
+      ],
+      "plugins": [
+        "Bag of Holding.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ],
+      "source_sha256": "a2a89c41bc3f96de5ce8927fa39cc1a85aa1c76b5f63a9e7f21067e7982b62cb"
     }
   ]
 }
