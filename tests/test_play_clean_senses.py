@@ -113,9 +113,11 @@ def test_clean_menus_report_their_visible_text_and_choices(menu_id: int, kind: s
 
 def test_tutorial_controls_match_the_rendered_message() -> None:
     # NG_model_01 frame 20. Preserve the unexpanded raw observation and unknown bindings.
-    raw = "&sUActnForward;, &sUActnBack;, &sUActnSldleft;, &sUActnSldright;, &sUActnRun;, &sUActnOther;"
+    raw = ("&sUActnForward;, &sUActnBack;, &sUActnSldleft;, &sUActnSldright;, &sUActnRun;, &sUActnUse;, "
+           "&sUActnOther;")
     obs = {"mode": 2, "top_menu": 1011, "menu_tiles": [{"i": 1, "v": 1, "s": raw}]}
-    assert _observe(obs)["menu"]["text"] == ["push W, push S, push A, push D, push L-Shift, &sUActnOther;"]
+    assert _observe(obs)["menu"]["text"] == [
+        "push W, push S, push A, push D, push L-Shift, click the left mouse button, &sUActnOther;"]
     assert _observe(obs, clean=False)["menu"]["text"] == [raw]
 
 

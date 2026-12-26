@@ -108,13 +108,45 @@ def leave(session: Any, ref: str, level: Any) -> str:
     return " ".join(text.split())
 
 
+def _shut(session: Any) -> dict[str, list[Any]]:
+    """Chests left locked: how hard the lock is, and the picks, the Security and the key she had then. Kept
+    with the storage state, so it outlives a session."""
+    state = getattr(session, "_stash", None)
+    return state.setdefault("locked", {}) if isinstance(state, dict) else (
+        session.__dict__.setdefault("_locked_chests", {}))
+
+
+def _has_key(session: Any, ref: str) -> bool:
+    return bool((skills.lock_key(session, session.cur, ref) or {}).get("carried"))
+
+
+def left_shut(session: Any, ref: str, level: Any) -> None:
+    _shut(session)[ref] = [str(level or ""), *_means(session), _has_key(session, ref)]
+
+
+def worth_another_look(session: Any) -> list[str]:
+    """Chests whose lock was too much for her then and no longer is. start_01_001 came to a Very Easy one
+    without a single pick, found six on the skeleton beside it, and passed the chest by from then on: what
+    she had not opened was left alone for a day (AI-759). A key found since counts as well."""
+    from vibqa.play import loot
+
+    if not (shut := _shut(session)):
+        return []
+    picks, skill = _means(session)
+    again = [ref for ref, (level, had, knew, key) in shut.items()
+             if (picks > had or skill > knew) and loot.can_pick(session, level, skill, picks)
+             or not key and _has_key(session, ref)]
+    for ref in again:
+        del shut[ref]
+    return again
+
+
 def still_shut(session: Any, ref: str | None) -> str | None:
     """Why going there again would change nothing: she has no more picks or skill than last time, and no key.
     rt_life_07 walked up to Falcar's drawers six times within ten seconds (AI-589)."""
     picks, skill, text = (getattr(session, "_left_locked", None) or {}).get(ref) or (0, 0, None)
     now, then = _means(session), (picks, skill)
-    if text is None or now[0] > then[0] or now[1] > then[1] or (
-            skills.lock_key(session, session.cur, ref) or {}).get("carried"):
+    if text is None or now[0] > then[0] or now[1] > then[1] or _has_key(session, ref):
         return None
     return text
 

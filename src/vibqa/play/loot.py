@@ -25,6 +25,7 @@ from vibqa.play import (
     hazards,
     keeper,
     kit,
+    locks,
     poisons,
     preparation,
     quest_things,
@@ -456,7 +457,9 @@ class _Search:
             return put_on
         if any(n.casefold() in catalog.weapons_by_name for n in names):
             self.finish_blow()
-        self.step({"type": "press", "key": "inventory"}, "loot_wear")
+        if not self.open_pack():
+            self.close()
+            return put_on
         for name in names:
             weapon = name.casefold() in catalog.weapons_by_name
             row = self.show(name, "Weapons tab" if weapon else "Armor and clothing tab")
@@ -471,6 +474,14 @@ class _Search:
         if not self.close() and self.read_message():
             self.close()
         return put_on
+
+    def open_pack(self) -> bool:
+        """Open the inventory. A lesson can come up over it, the first time in a new game. start_03_001 took
+        that for an inventory without her new cuirass and greaves, and went on in sack cloth (AI-763)."""
+        self.step({"type": "press", "key": "inventory"}, "loot_wear")
+        if _menu(self.s).get("kind") != "inventory":
+            self.read_message()
+        return _menu(self.s).get("kind") == "inventory"
 
     def read_message(self) -> bool:
         """Close what the game says about a thing she puts on: "The Bands glow red briefly as they lock around
@@ -531,7 +542,9 @@ class _Search:
         off = []
         if not names or self.s.cur.get("mode") != 1:
             return off
-        self.step({"type": "press", "key": "inventory"}, "loot_wear")
+        if not self.open_pack():
+            self.close()
+            return off
         for name in names:
             row = self.show(name, "Armor and clothing tab", worn=True)
             if row is not None:
@@ -553,7 +566,7 @@ def _not_listed(session: Any, name: str) -> bool:
 def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None, needed: bool = False) -> bool:
     """Whether to try this chest's lock: worth its picks, and not into the last major gains of a level, for
     Security is a major skill. All that does not count when a quest waits for what is inside."""
-    from vibqa.play import leveling, locks
+    from vibqa.play import leveling
 
     if not getattr(session, "new_game", False):
         return False  # the user, 2026-12-23: she may pick any lock that is no crime to open, on any quest
@@ -694,6 +707,14 @@ def _doors_opened(session: Any) -> None:
         searched(session).pop(_indoors_in_town(session) or "", None)
 
 
+def _picks_found(session: Any) -> None:
+    """A lock she can try by now is no reason to leave the chest alone any longer."""
+    for ref in locks.worth_another_look(session):
+        unreached(session).pop(ref, None)
+        session.__dict__.get("_wayside_tried", set()).discard(ref)
+        searched(session).pop(_indoors_in_town(session) or "", None)
+
+
 def finished(session: Any) -> bool:
     """This room is a town's, and a search in the last three days left nothing in it."""
     _doors_opened(session)
@@ -758,6 +779,7 @@ def someone_elses(session: Any, ref: str) -> bool:
 
 def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Bodies, containers and loose supplies in reach that can hold something needed, nearest first."""
+    _picks_found(session)
     now, seen = _hours(session), searched(session)
     failed = unreached(session)
     skip = session.__dict__.setdefault("_opened_bodies", set()) | _stores(session) | {
@@ -849,7 +871,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     stopped: dict[str, Any] = {}  # what ended the walk: a trap, an enemy
     owned = lost = 0
     everything = False
-    level = None  # of the lock
+    level = None
     run.needed = bool(ref and quest_things.kept_in(session, ref))
     hp0 = session.cur.get("hp")
     outcome = "done"
@@ -911,7 +933,7 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                 and someone_elses(session, row["ref"])):
             run.step(None, "loot_look", SIGN_LATE)
         obs = session.cur
-        why = stolen = None
+        why = stolen = level = None  # `level` of the lock
         if walk.get("outcome") == "hazard_near" and not ref:
             skipped["trap near"] = skipped.get("trap near", 0) + 1  # leave that one, search the others
             not_opened(row["ref"])
@@ -962,6 +984,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         lost = lost + run.frames - before if why == "out of reach" else 0
         if why:
             not_opened(row["ref"])
+            if why == "locked":
+                locks.left_shut(session, row["ref"], level)
             if why == "out of reach" and walk.get("blocked_by"):
                 _behind(session).setdefault(walk["blocked_by"], []).append(row["ref"])
             skipped[why] = skipped.get(why, 0) + 1
@@ -994,8 +1018,6 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     had = _Pack(session).worn
     worn = run.dress(gear) if outcome == "done" else []
     if ref and outcome == "done" and skipped.get("locked"):
-        from vibqa.play import locks
-
         outcome, hint = "locked", {"hint": locks.leave(session, ref, level)}
     dropped = shed.let_go(session, [had[m].name for m, p in _Pack(session).worn.items()
                                     if m in had and had[m].name != p.name]) if worn else []

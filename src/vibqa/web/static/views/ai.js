@@ -10,7 +10,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, chipHtml, count, getIfChanged, lastBodies, liveWords, money, pace, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, chipHtml, count, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -77,13 +77,12 @@ function liveTiles(grid) {
     setText(el.querySelector(".ai-card-note"), note);
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
     setText(el.querySelector(".ai-location"), `${sessionName(s)}${place}`);
-    const isRt = s.soak;
     const [text, tone] = s.incidents_count > 0
       ? [`${s.incidents_count} issue${s.incidents_count === 1 ? "" : "s"}`, "warn"]
       : view.state === "live"
         ? liveWords(view)
         : s.state === "playing"
-          ? [isRt ? "60 Hz Live" : "Playing", "live"]
+          ? [playingWords(s), "live"]
           : [plain(s.state), "dim"];
     setHtml(el.querySelector(".ai-chip:not(.ai-rec-chip)"), chipHtml(text, tone));
     el.querySelector(".ai-rec-chip").classList.toggle("hidden", !s.recording && !view.recording);
@@ -151,7 +150,8 @@ function finishedTable(rows, words = "") {
     const result = resultWords(s);
     const isRt = s.soak;
     const why = [isRt && "60 Hz rt-play", s.goal && `Goal: ${s.goal}`, s.verdict, s.stop_reason && `stopped: ${s.stop_reason}`, s.build_id != null && `build ${s.build_id}`].filter(Boolean).join(", ");
-    const tagHtml = isRt ? ' <span class="ai-rt-tag">60 Hz</span>' : "";
+    const mode = isRt ? "60 Hz" : s.decision_mode === "rt-play" ? "rt-play" : "";
+    const tagHtml = mode ? ` <span class="ai-rt-tag">${mode}</span>` : "";
     return `<tr>
       <th scope="row"><a href="${esc(sessionHref(s.session_id))}">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : "<i></i>"}<span>${esc(sessionName(s))}${tagHtml}</span></a></th>
       <td><b${result.tone ? ` class="tone-text-${result.tone}"` : ""} title="${esc(why)}">${esc(result.text)}</b></td>

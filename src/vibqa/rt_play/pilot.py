@@ -172,6 +172,8 @@ SKIP = frozenset({  # read elsewhere in the brief, or of no use for one choice
 })
 MOST_WORDS = 300  # letters of one line of the brief
 SAID = 240  # letters of what somebody said to her
+MOST_SPOKEN = 12  # lines that people said around her since the last plan
+JUST_NOW_MS, JUST_NOW = 20_000, 3  # and what of it a single choice gets to read
 WHO = 400  # letters of her goal, until the planner has said who she is
 
 ASKS = {
@@ -278,6 +280,7 @@ class RtPilot(SituationController):
         self._stuck: dict[str, tuple[Any, int, Any, Any]] = {}  # walks: (journal, times, cell, place)
         self.since_plan: list[str] = []
         self._news_from = 0  # how much of that the planner has been told
+        self._listened = 0  # up to when the planner knows what people said around her
         self._words = ""  # what the person said whom she has just talked to
         self._doing: tuple[str, str, Step | None] | None = None  # what, the kind of action, the step
         self._ends: list[str] = []  # how that and what followed from it ended
@@ -337,6 +340,8 @@ class RtPilot(SituationController):
         text = brief(seen, str(s.goal["goal_text"]), self.plan, s._recent(), self._who and (
             f"{alignment.of(s).name}. {self._who}"),
                      planned=self.minds.planner is not None)
+        if spoken := s.overheard.since(s._t_ms() - JUST_NOW_MS, seen.get("heard") or (), JUST_NOW):
+            text += "\nSAID AROUND HER JUST NOW: " + " / ".join(spoken)
         asks = ASKS if self.plan and self.plan.open else {}
         began = time.monotonic()
         about = [ledger.CHOICE]
@@ -1068,6 +1073,9 @@ class RtPilot(SituationController):
             "why_you_are_asked": why,
             "plan_so_far": [x.told() for x in self.plan.steps] if self.plan else [],
             "since_that_plan": self.since_plan[-16:],
+            **({"said_around_her_since_then": spoken} if (spoken := s.overheard.since(
+                self._listened, (*(seen.get("heard") or ()), *(seen.get("recent_speech_and_notices") or ())),
+                MOST_SPOKEN)) else {}),
             **({"looked_up": read} if (read := self._still_true()) else {}),
         }
         if storage := stash.brief(s):
@@ -1075,7 +1083,7 @@ class RtPilot(SituationController):
         if guide := quest_guide.brief(s, json.dumps(about["plan_so_far"]) + (
                 self.plan.strategy if self.plan else "")):
             about["guide"] = guide
-        self._news_from = len(self.since_plan)
+        self._news_from, self._listened = len(self.since_plan), s._t_ms()
         goal = str(s.goal["goal_text"])
         strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
         self._were_open = self.plan.open if self.plan else []

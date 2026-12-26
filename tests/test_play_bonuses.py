@@ -51,6 +51,7 @@ def test_what_the_inventory_does_not_show_is_not_looked_for_after_every_flower(m
     run = loot._Search(s)
     monkeypatch.setattr(run, "show", lambda *a, **k: None)
     monkeypatch.setattr(run, "close", lambda: True)
+    monkeypatch.setattr(loot, "_menu", lambda session: {"kind": "inventory"})
     for _ in range(3):
         assert run.dress() == []
     assert opened == ["loot_wear"]

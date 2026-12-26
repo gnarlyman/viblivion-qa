@@ -149,6 +149,29 @@ def test_what_the_game_says_about_a_thing_she_puts_on_is_closed(monkeypatch):
     assert s.cur["mode"] == 1 and menu["kind"] == "inventory"
 
 
+def test_a_lesson_over_the_inventory_does_not_keep_her_in_sack_cloth(monkeypatch):
+    """start_03_001 opened her inventory for the cuirass from the first chest, and the lesson on the magic tab
+    came up over it. The cuirass counted as not listed, and stayed in the pack (AI-763)."""
+    s = _session([dict(id="000661C1", ft=20, count=1, equipped=False)])
+    s.name_of, menu = lambda ref, base: "Rusty Iron Cuirass", {"kind": "generic"}
+    s.opt = SimpleNamespace(width=640, height=480)
+
+    def menu_select(session, i):
+        if menu["kind"] == "generic":
+            s.cur["top_menu"], menu["kind"] = 1, "inventory"
+        else:
+            s.cur["possessions"]["items"][0]["equipped"] = True
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    opened, closed = {"mode": 2, "top_menu": 1011}, {"mode": 1, "top_menu": 0}
+    s.step = lambda turn, kind: s.cur.update(opened if kind == "loot_wear" else closed) or {"frames_run": 1}
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {**menu, "options": [
+        dict(i=0, label="Continue" if menu["kind"] == "generic" else "Rusty Iron Cuirass")]})
+    assert loot._Search(s).wear(["Rusty Iron Cuirass"]) == ["Rusty Iron Cuirass"]
+    assert s.cur["mode"] == 1 and not s.__dict__.get("_not_listed")
+
+
 def test_a_heavy_find_is_left_when_the_pack_is_nearly_full_but_supplies_are_not():
     s = _session(weight=200.0)
     assert loot.wanted(s, _row("Steel Longsword", 24, 45, "Weapons"), loot._Pack(s)) is None
@@ -412,6 +435,17 @@ def test_a_place_that_was_not_opened_is_not_searched(monkeypatch):
     assert loot.places(s) == [] and loot.places(s, "000000D1")  # let alone for now, unless it is named
     monkeypatch.setattr(skills, "locked_target", lambda obs: None)
     assert loot.loot(s, "000000D1")["took"] == {"Gold": 1} and "000000D1" in loot.searched(s)
+
+
+def test_a_chest_she_had_no_picks_for_is_opened_once_she_found_some(monkeypatch):
+    # start_01_001: a Very Easy chest without a pick, then six on the skeleton beside it (AI-759).
+    s, tries = _world(monkeypatch, {"000000D1": [GOLD]}, locked=("000000D1",), kinds={"000000D1": "CONT"})
+    s.new_game, s.saved_stats, s.cur["hud"] = True, {"skills": {"Security": 5}}, ["Very Easy"]
+    s.__dict__["_wayside_tried"] = {"000000D1"}
+    monkeypatch.setattr("vibqa.play.leveling.plan", lambda now: {})
+    assert loot.loot(s)["skipped"] == {"locked": 1} and loot.places(s) == []
+    s.cur["possessions"]["items"].append(dict(id="0000000A", ft=27, count=6))
+    assert [r["ref"] for r in loot.places(s)] == ["000000D1"] and not s.__dict__["_wayside_tried"]
 
 
 @pytest.mark.parametrize("frames,took", [(17, {"Gold": 1}), (160, {})])

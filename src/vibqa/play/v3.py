@@ -734,7 +734,24 @@ _CONTROL_LABELS = {
     "&sUActnSldleft;": "push A",
     "&sUActnSldright;": "push D",
     "&sUActnRun;": "push L-Shift",
+    "&sUActnActivate;": "push Space",
+    "&sUActnRdyitem;": "push F",
+    "&sUActnUse;": "click the left mouse button",
+    "&sUActnBlock;": "hold the right mouse button",
+    "&sUActnCast;": "push C",
+    "&sUActnCrouch;": "push L-Ctrl",
+    "&sUActnMenumode;": "push Tab",
 }
+
+
+def keys_named(text: str) -> str:
+    """The game's text with its keys in words. These are all the tokens Oblivion.esm has."""
+    if "&sUActn" in text:
+        for token, label in _CONTROL_LABELS.items():
+            text = text.replace(token, label)
+    return text
+
+
 DETAIL_MAX = 300
 # Click targets that are not choices (the dialogue's full-screen "continue" layout; the session clicks it).
 NOT_OPTIONS = {"dialog_text_layout", "map_background"}
@@ -1450,9 +1467,8 @@ def menu_of(
         if inside:
             continue
         s = str(t["s"]).strip()
-        if clean and "&sUActn" in s:
-            for token, label in _CONTROL_LABELS.items():
-                s = s.replace(token, label)
+        if clean:
+            s = keys_named(s)
         if s and s not in out["text"]:
             out["text"].append(s)
     if clean and top == 1012:

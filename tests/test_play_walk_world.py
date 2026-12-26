@@ -401,3 +401,37 @@ def test_under_a_roof_a_door_high_above_is_not_walked_at(monkeypatch, up):
     out = skills.go_to(world, CHEST)
     refused = out["outcome"] == "wrong_floor" and world.pos == at(0, 0)
     assert refused == (up > skills.floorroute.LAND_DZ), out
+
+
+class RealTime(World):
+    """The game runs on between two steps, and a key let go on the last frame stays down until then."""
+
+    GAP = 9
+    carry: tuple[str, ...] = ()
+
+    def runs_on(self):
+        if self.carry:
+            super().step(P.TurnFile(self.seq, self.GAP, False, lines=list(self.carry)), "gap")
+        self.carry = ()
+
+    def step(self, tf, kind):
+        self.runs_on()
+        ups = [line.split()[2] for line in tf.lines if line.startswith(f"{tf.frames - 1} key_up")]
+        self.carry = tuple(f"0 key_down {key}" for key in ups)
+        return super().step(tf, kind)
+
+
+@pytest.mark.parametrize("spot", [(0, 400), (227, 40), (-90, -310), (30, 20)])
+def test_she_stands_where_she_was_sent(spot):
+    """start_03_001 arrived under the window of the prison cell and ran 50 units past it, twice. The guards
+    waited for her in a small box there."""
+    world = RealTime()
+    out = skills._travel(world, at(*spot), within=11.0)
+    world.runs_on()
+    assert out["outcome"] == "arrived" and math.dist(world.pos, at(*spot)) <= 14, (out, world.pos)
+    assert out["frames"] < 400
+
+
+def test_an_exact_spot_that_cannot_be_reached_is_given_up():
+    out = skills._travel(RealTime(walls=[((-3000, 150), (3000, 150))]), at(0, 200), within=11.0)
+    assert out["outcome"] == "stuck"

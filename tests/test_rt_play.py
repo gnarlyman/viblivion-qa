@@ -595,9 +595,9 @@ def test_webui_provider_token_vault_and_rt_launch(tmp_path, monkeypatch):
     argv_new, _ = spawned[-1]
     assert "--start-mode" in argv_new and argv_new[argv_new.index("--start-mode") + 1] == "new"
 
-    # 7. A goal with a character goes on from a save, and rt-play cannot create one
+    # 7. A goal with a character goes on from a save. A new character is made by the planner
     ready, before = {"build_id": 1, "decision_provider": "heuristic-soak"}, len(spawned)
-    for goal, told in (("own_life", "Choose a save"), ("new_game", "cannot create"), ("nope", "Unknown")):
+    for goal, told in (("own_life", "Choose a save"), ("new_game", "Choose a planner"), ("nope", "Unknown")):
         refused = client.post("/api/ai/rt-sessions", headers=HEADERS, json={**ready, "goal": goal})
         assert refused.status_code == 422 and told in refused.text
     assert len(spawned) == before

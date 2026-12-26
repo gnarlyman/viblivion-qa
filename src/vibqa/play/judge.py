@@ -10,8 +10,10 @@ from typing import Any
 from vibqa.play.protocol import at_load_menu
 
 GOALS_DIR = Path(__file__).resolve().parent / "goals"
-OWN = ("model", "onward")  # decided by the player: by the model, or the next step of what it asked for
-PAUSES = ("confirm", "hold")  # the harness standing still, to look again or to let the model think
+# Decided by the player: by a model, or the next step of what it asked for. rt-play says it in more words.
+OWN = ("model", "onward", "decision", "obvious", "reflex")
+# The harness standing still: to look again, to let the model think, or while a save is written.
+PAUSES = ("confirm", "hold", "think", "checkpoint")
 
 
 def load_goal(goal_id: str) -> dict[str, Any]:
@@ -173,7 +175,8 @@ def _physical_activate(t: dict[str, Any]) -> bool:
         return False
     text = t["compiled"]
     delivered = t["result"]["delivered"]
-    lines = text.splitlines()
+    # In a real-time run the game goes on after the key ("hold 0"), and mostly without a picture ("shot 0").
+    lines = [line for line in text.splitlines() if line not in ("hold 0", "shot 0")]
     return bool(
         len(lines) == 6
         and re.fullmatch(r"frames \d+", lines[1])
@@ -332,8 +335,12 @@ def judge_exit_transition(
                     r"(?im)\b(?:key_down|mouse_button|mouse_move)\b", str(t.get("compiled", ""))
                 )
             )
+            # start_01_002 clicked "Finished", and the save that was due came before the next cell. It ended
+            # the proof, and she went on outside with a tutorial that was over (AI-761).
+            is_save = t.get("actor") == "harness" and t.get("phase") == "checkpoint" and (
+                action == {"type": "press", "key": "quicksave"})
             if not (
-                (is_click or is_wait)
+                (is_click or is_wait or is_save)
                 and _physical_sample(t)
                 and t.get("seq") == last_seq
                 and before.get("frame") == last_frame

@@ -108,6 +108,23 @@ def test_the_next_step_of_a_request_and_the_pause_after_it_count_too() -> None:
     assert result["verdict"] == "passed" and result["checks"]["outside_valid_samples"] == 10
 
 
+@pytest.mark.parametrize("source", ["decision", "obvious", "onward"])
+def test_an_exit_in_rt_play_counts_too(source) -> None:
+    """There the game runs on while a model thinks, and the choice is made by the decision model. A save that
+    was due came between the door and the world outside (AI-761)."""
+    records = history()
+    records[0]["decision"]["source"] = source
+    for record in records:
+        record["compiled"] = record["compiled"].replace("on_target 0\n", "on_target 0\nhold 0\nshot 0\n")
+    records[1]["phase"] = "checkpoint"
+    records[1]["action"] = {"type": "press", "key": "quicksave"}
+    records[1]["compiled"] = records[1]["compiled"].replace("end\n", "0 key_down 0x3F\n3 key_up 0x3F\nend\n")
+    records[2]["phase"], records[3]["phase"] = "checkpoint", "think"
+    assert judge(records)["verdict"] == "passed"
+    records[1]["action"] = {"type": "press", "key": "activate"}
+    assert judge(records)["verdict"] == "unverified"
+
+
 def test_single_sample_and_broken_confirmation_are_unverified() -> None:
     records = history()
     result = judge(records[:1])

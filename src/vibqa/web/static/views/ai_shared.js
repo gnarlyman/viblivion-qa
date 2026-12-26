@@ -117,6 +117,8 @@ export const money = (usd) => (usd ? `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixe
 export const pace = (c) => (c?.per_minute == null ? "" : `${c.per_minute < 10 ? c.per_minute : Math.round(c.per_minute)} a minute`);
 
 export const sessionHref = (sid) => `#ai?s=${encodeURIComponent(sid)}`;
+/** Which way of playing it is: with a character, `rt-play` looks like the other modes. */
+export const playingWords = (s) => (s.soak ? "60 Hz Live" : s.decision_mode === "rt-play" ? "Playing in rt-play" : "Playing");
 export const sessionName = (s) => s.label || s.session_id;
 
 // ---- vitals ----

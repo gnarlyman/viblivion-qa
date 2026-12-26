@@ -303,16 +303,23 @@ class PlannerMind:
              turn: int) -> Decision:
         request = DecisionRequest(goal_text=goal, rules_text=PLANNER, recent=recent, note=strategy,
                                   observation=seen, turn=turn)
-        if self._driver is not None:
-            return self._driver.decide(request)
+        return self._driver.decide(request) if self._driver is not None else self._written(
+            PLANNER, PLAN_SCHEMA, request)
+
+    def once(self, rules: str, schema: dict[str, Any], request: DecisionRequest) -> Decision:
+        """One question that is not about the plan."""
+        return drivers.once(self._driver, rules, schema, request) if self._driver is not None else (
+            self._written(rules, schema, request))
+
+    def _written(self, rules: str, schema: dict[str, Any], request: DecisionRequest) -> Decision:
         prompt = drivers.user_prompt(request)
         began = time.monotonic()
         try:
             if self._write is None:
                 raise RuntimeError(f"{self.provider} cannot plan")
             raw, usage = self._write(
-                self.provider, self.model, f"{PLANNER}\nReply with one JSON object of this shape: "
-                f"{json.dumps(PLAN_SCHEMA, separators=(',', ':'))}\n\n{prompt}", effort=self.effort,
+                self.provider, self.model, f"{rules}\nReply with one JSON object of this shape: "
+                f"{json.dumps(schema, separators=(',', ':'))}\n\n{prompt}", effort=self.effort,
                 max_tokens=PLAN_TOKENS)
             reply = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
         except Exception as exc:  # noqa: BLE001 - she plays on without a plan

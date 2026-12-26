@@ -355,7 +355,8 @@ export async function renderStart(root, from) {
         : !builds.length ? "No ready Viblivion builds found."
         : !el.build_id.value ? "Select a build to continue."
         : (s1 && !s1.ready) ? `Decision provider: ${s1.reason}`
-        : (hasPlanner && s2 && !s2.ready) ? `Planner provider: ${s2.reason}` : "";
+        : (hasPlanner && s2 && !s2.ready) ? `Planner provider: ${s2.reason}`
+        : (!hasPlanner && el.goal.value === "new_game" && !usingSave()) ? "Choose a planner: it decides who the new character is." : "";
       form.querySelector(".ai-limit-help").textContent =
         isSoak() ? "Explores without a break to find crashes and freezes. A watchdog records each one."
           : "The game never waits for a model. The run ends when the goal is met or the time is up.";
@@ -467,9 +468,8 @@ export async function renderStart(root, from) {
   }
 
   function goalChanged() {
-    // rt-play cannot create a character, and only rt-play has the soak.
-    for (const o of el.goal.options) o.hidden = o.disabled = isRt() ? o.value === "new_game" : o.value === SOAK;
-    if (el.goal.selectedOptions[0]?.disabled) el.goal.value = isRt() ? RT_GOAL : "new_game";
+    for (const o of el.goal.options) o.hidden = o.disabled = !isRt() && o.value === SOAK; // only rt-play has it
+    if (el.goal.selectedOptions[0]?.disabled) el.goal.value = "new_game";
     const g = selectedGoal();
     form.querySelector(".ai-launch-goal").textContent = g.text;
     const rtFlexible = isRt() && isSoak();
@@ -493,7 +493,10 @@ export async function renderStart(root, from) {
     driverChanged();
   });
   el.alignment.addEventListener("change", () => { chosenAlignment = el.alignment.value; });
-  el.goal.addEventListener("change", goalChanged);
+  el.goal.addEventListener("change", () => {
+    if (selectedGoal()?.mode === "new") el.start.value = "new"; // picked by hand: a new character, not a checkpoint
+    return goalChanged();
+  });
   el.start.addEventListener("change", search);
   el.build_id.addEventListener("change", search);
   el.model.addEventListener("input", update);

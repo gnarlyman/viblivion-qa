@@ -31,6 +31,7 @@ from vibqa.play import (
     belongings,
     breath,
     companions,
+    creation,
     dialogue_gates,
     errands,
     floorroute,
@@ -167,13 +168,16 @@ def decide(session: Any, seen: dict[str, Any], note: str) -> tuple[dict[str, Any
 def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if (last := seen.get("last") or {}).get("action") == "ask":
         talk.spoken(session, ((last.get("result") or {}).get("speaker") or {}).get("ref"))
+    if made := creation.step(session, seen):
+        return made
     if notice := _notice(seen):
         lacks = told.note(session, notice)  # a door that says what it wants
         session._onward_told.setdefault("just_read", []).append(f"{notice} {lacks}" if lacks else notice)
         if session._onward:
             session._onward["read"] = notice
         return {"action": {"type": "menu_select", "option": 0}, "why": f"A notice: {notice}"}
-    if out := (_scene(session, seen) or _air(session, seen) or _make_peace(session, seen)
+    if out := (_scene(session, seen) or creation.first_room(session, seen) or _air(session, seen)
+               or _make_peace(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)

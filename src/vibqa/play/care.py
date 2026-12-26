@@ -1620,12 +1620,17 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
 KILL_WAIT = os.environ.get("VIBQA_KILL_WAIT", "1") == "1"
 
 
+LESSON = 1011  # the menu with a lesson of the tutorial, or a notice of its own kind: a text and "Continue"
+
+
 def _close_message(session: Any) -> int:
-    """Dismiss a lone message box (the game's "You cannot wait with enemies nearby"). Returns steps."""
+    """Dismiss a lone message box (the game's "You cannot wait with enemies nearby"), or a lesson of the
+    tutorial. Returns steps."""
     if session.cur.get("mode") != 2:
         return 0
     view = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True)
-    if not view or view["kind"] != "message" or len(view["options"]) != 1:
+    lesson = view and session.cur.get("top_menu") == LESSON
+    if not view or view["kind"] != "message" and not lesson or len(view["options"]) != 1:
         return 0
     return skills.menu_select(session, view["options"][0]["i"])["steps"]
 

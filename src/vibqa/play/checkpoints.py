@@ -32,7 +32,7 @@ from pathlib import Path
 from struct import error as struct_error
 from typing import Any
 
-from vibqa.play import advancement, journal, protocol, v3
+from vibqa.play import advancement, creation, journal, protocol, v3
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.progress import Progress
 from vibqa.play.skills import DIALOGUE_MAX_LINES
@@ -266,6 +266,7 @@ def commit(
         "goal": session.opt.goal,
         "archetype": session.opt.archetype,
         "alignment": session.opt.alignment,
+        **({"character_sheet": who} if (who := creation.sheet(session)) else {}),
         "build": {k: session.build.get(k) for k in ("id", "label", "git_sha")},
         "senses": session.opt.senses,
         "pov": "first" if session.opt.senses >= 3 else "save",

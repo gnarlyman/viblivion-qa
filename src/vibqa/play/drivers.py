@@ -8,6 +8,7 @@ goal's private identities or the judge. Its reply is validated by the session, n
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
 import shutil
@@ -620,6 +621,22 @@ def _image_result(stream: str, image_data: str) -> str:
         if isinstance(doc, dict) and doc.get("type") == "result":
             return line.replace(image_data, "[image omitted]")
     return ""
+
+
+def once(driver: Any, rules: str, schema: dict[str, Any], request: DecisionRequest) -> Decision:
+    """One question of another kind to the model that plays, such as who a new character is."""
+    if ask := getattr(driver, "once", None):  # the planner of rt-play
+        return ask(rules, schema, request)
+    if driver.name in CHAT_DRIVERS:
+        other = copy.copy(driver)
+        other.rules = f"{rules}\nReturn just one object matching this JSON Schema.\n" + json.dumps(
+            schema, separators=(",", ":"))
+        return other.decide(request)
+    if driver.workdir:
+        driver.workdir.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="once_", dir=driver.workdir))
+    return type(driver)(driver.model, rules, timeout_s=driver.timeout_s, workdir=folder, exe=driver.exe,
+                        effort=driver.effort, schema=schema).decide(request)
 
 
 class ClaudeCliDriver:
