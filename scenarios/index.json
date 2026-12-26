@@ -10470,13 +10470,13 @@
       "subsystem": "Combat",
       "intent": "Floating Weapons Fix (46674, Enemy Weapons dont drop.esp, iDeathDropWeaponChance=0): 1st-person view with player weapon untouched; deterministic Cheydinhal Guard (0004F003) on flat sunlit Imperial City Bridge draws bright Glass Claymore (00035E61) in combat, is killed while weapon is drawn, visually proving zero dropped/floating weapon on the cobblestones and opening the corpse ContainerMenu via Activate player to show Glass Claymore kept inside the corpse inventory.",
       "status": "confirmed",
-      "exit_frame": 4114,
+      "exit_frame": 3590,
       "shot_frames": [
-        2940,
-        3094,
-        3786,
-        4000,
-        4064
+        2670,
+        2874,
+        3268,
+        3474,
+        3540
       ],
       "world_anchor_frame": 750,
       "owner_note": "Lane E Shard E Nexus mod parity scenario",
@@ -10487,7 +10487,7 @@
       "plugins": [
         "Enemy Weapons dont drop.esp"
       ],
-      "source_sha256": "83e4d213e91793f6b0a8dfaf25515bb3f446201c760048dd7f2c345e67cfd854",
+      "source_sha256": "ff615e7a427eddc4810d43e4206e69a1b78746a8115b5f4820201866250f9710",
       "save_checkpoints": [
         "end"
       ]
