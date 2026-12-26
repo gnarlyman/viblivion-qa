@@ -4,7 +4,7 @@
 import { emptyState, esc } from "../api.js";
 
 import { PANELS, panelParts, titled, turnExtras } from "./ai_panels.js";
-import { ACTIVE_URL, ago, askAgain, chipHtml, count, getIfChanged, lastBodies, liveWords, pace, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
+import { ACTIVE_URL, ago, askAgain, chipHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
 import { clock, liveView, prepareVideo } from "./ai_video.js";
 import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
@@ -153,10 +153,10 @@ function nowWords(d, past, view) {
       : isRt && Number.isFinite(now.latency_ms)
         ? ["Zero-pause:", `${Math.round(now.latency_ms)} ms async decision (${s.driver || "rt-play"}).`]
         : null;
-    return { state: isRt ? "60 Hz Live" : "Playing", tone: "live", turn: `${unit} ${now.turn}${of}`, title: actionWords(now.action, now.target).now || "Playing", why: sentence(now.why),
+    return { state: playingWords(s), tone: "live", turn: `${unit} ${now.turn}${of}`, title: actionWords(now.action, now.target).now || "Playing", why: sentence(now.why),
       extra: note ? [note.label, note.label === "Expects" ? sentenceEnd(note.text) : sentence(note.text)] : rtExtra };
   }
-  if (!last) return { state: s.state === "paused" ? "Paused" : (isRt ? "60 Hz Live" : "Playing"), tone: "live", turn: "", title: isRt ? "Streaming 60 Hz world state" : "Taking the first turn", why: "" };
+  if (!last) return { state: s.state === "paused" ? "Paused" : playingWords(s), tone: "live", turn: "", title: isRt ? "Streaming 60 Hz world state" : "Taking the first turn", why: "" };
   const result = outcomeWords(last.outcome, last.action, last.target);
   return { state: isRt ? "60 Hz Live" : "Last finished turn", tone: "live", turn: `${unit} ${last.model_turn}${of}`,
     title: actionWords(last.action, last.target).now, why: sentence(last.why), extra: result.text ? ["Result:", sentence(result.text), result.tone] : null };

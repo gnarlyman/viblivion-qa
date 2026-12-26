@@ -432,6 +432,22 @@ def walk_step(seq: int, bearing: float, dpitch: float = 0.0, *, run: bool = True
     return P.TurnFile(seq=seq, frames=frames, stop_on_target=False, lines=lines)
 
 
+CLOSE = 90.0  # units from an exact spot. A running step covers 60, and the key stays down until the next one
+CLOSE_PACE, CLOSE_FRAMES, CLOSE_TRIES = 2.0, 14, 12  # units a frame at a walk, until she has seen her own
+
+
+def close_step(seq: int, bearing: float, dist: float, pace: float = CLOSE_PACE) -> P.TurnFile:
+    """Turn to the spot, walk as far as it is, and let go of the key. In real time an ordinary step goes on
+    until the next one is there: start_03_001 arrived under the window, and ran 50 units past it."""
+    dx, dy = P.look_counts(bearing, 0.0)
+    lines, n = _mouse_lines(dx, dy)
+    n = n if lines else 0
+    walk = max(2, min(CLOSE_FRAMES, round(dist / pace)))
+    fwd = P.KEY_DIK["forward"]
+    lines += [f"{n} key_down 0x{fwd:02X}", f"{n + walk} key_up 0x{fwd:02X}"]
+    return P.TurnFile(seq=seq, frames=n + walk + 3, stop_on_target=False, lines=lines)
+
+
 def _before_the_blade(session: Any, hold: int, ref: str | None) -> tuple[dict[str, Any], int]:
     """Stand still until it has swung past."""
     since = session.cur.get("world_frame")
@@ -3142,7 +3158,8 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             escape_from: set[str] | None = None, within: float = ARRIVE_DIST) -> dict[str, Any]:
     from vibqa.play import navguide  # navguide imports this module
 
-    frames = steps = rung = replans = 0
+    frames = steps = rung = replans = close = 0
+    pace = CLOSE_PACE
     trip.because(session, "on the way", door)
     # AI-352: a caster can attack well outside HOSTILE_NEAR. Offer a decision once, then
     # allow deliberate repositioning even while the same attacker is still alive.
@@ -3340,6 +3357,19 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             return done("no_safe_route", hint=ACROSS_SHAFT)
         aim = gates.steer(list(p), aim, steps, history)
         b = P.bearing_deg(list(p), P.yaw_deg_of(obs) or 0.0, aim)
+        if within < ARRIVE_DIST and not wps and d <= CLOSE and not swimming(obs):
+            close += 1
+            if close > CLOSE_TRIES:
+                return done("stuck")
+            tf = close_step(session.seq, b, d, pace)
+            obs = session.step(tf, "walk")
+            walked = tf.frames - 3 - (len(tf.lines) - 2)  # the rest is the turn and the letting go
+            if (moved := _dist_xy(p, obs.get("pos") or p)) > 4:
+                pace = max(1.0, min(8.0, moved / max(1, walked)))
+            steps += 1
+            frames += int(obs.get("frames_run", 0))
+            history.clear()
+            continue
         if again := bounce.seen(steps, list(p), b):
             if again > 2 or not wps:
                 return done("stuck")

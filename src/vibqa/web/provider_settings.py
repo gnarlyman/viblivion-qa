@@ -281,8 +281,9 @@ def register_provider_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None
             goal = _goals().get(body.goal)
             if goal is None:
                 raise HTTPException(422, "Unknown goal.")
-            if goal["mode"] == "new":
-                raise HTTPException(422, "rt-play cannot create a character. Choose another goal and a save.")
+            made = goal["mode"] != "new" or body.from_node.strip()
+            if not made and body.planner_provider in ("off", "same"):
+                raise HTTPException(422, "Choose a planner: it decides who the new character is.")
             if goal["mode"] == "save" and not body.from_node.strip():
                 raise HTTPException(422, "Choose a save to continue from.")
 

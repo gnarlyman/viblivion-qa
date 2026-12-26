@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from vibqa.play import care, career
+from vibqa.play import care, career, smalltalk
 from vibqa.play import protocol as P
 from vibqa.play.cli import add_play_parser
 from vibqa.play.drivers import PLAYED_BY_MODEL, Decision
@@ -206,6 +206,7 @@ class _Session:
         self.cur = {"mode": 1, "hp": 100.0, "possessions": {"max_hp": 100.0}, "pos": [0, 0, 0], "nearby": []}
         self.held, self.rows, self.costs = [], [], []
         self.on_think = lambda: None
+        self.overheard = smalltalk.Overheard()
 
     def flows(self):
         return True
@@ -790,6 +791,27 @@ def test_the_planner_hears_what_happened_while_it_wrote_and_what_people_said(fly
     p._wake_planner({}, 9)
     assert p.planning.done.wait(5)
     assert "I don't dare move." in json.dumps(planner.told[-1]["since_that_plan"])
+
+
+def test_what_was_said_around_her_reaches_both_models_once(flying):
+    # "Wait here with the Emperor." came during a step that needed no model (AI-760).
+    plan = {"strategy": "On.", "steps": [_go("Skingrad")]}
+    mind = _Mind()
+    s, p = flying(mind, planner := _Planner(plan, plan))
+    old, new = "Better not close this one.", "Wait here with the Emperor."
+    s._t_ms = lambda: 100_000
+    s.overheard.lines.extend([(5_000, old), (95_000, new)])
+    p._wake_planner({"heard": ["Halt!"]}, 1)
+    assert p.planning.done.wait(5) and planner.told[0]["said_around_her_since_then"] == [old, new]
+    p._take_plan(2)
+    _, alone = flying(mind)
+    alone.session.overheard, alone.session._t_ms = s.overheard, s._t_ms
+    alone.consult({"nearby": [DOOR]}, 3, "", nearby_refs={DOOR["ref"]})
+    assert new in mind.asked[0][0] and old not in mind.asked[0][0]  # what is long past is for the plan
+    s._t_ms = lambda: 200_000
+    p._wish, p._plan_after, p.plan.turn = "a step failed", 0.0, -99
+    p._wake_planner({}, 9)
+    assert p.planning.done.wait(5) and "said_around_her_since_then" not in planner.told[-1]
 
 
 def test_a_locked_drawer_is_told_and_not_tried_again(flying, monkeypatch):
@@ -1559,8 +1581,12 @@ def test_a_character_goal_starts_a_play_session_with_what_she_remembers(tmp_path
     assert (tmp_path / "_lives" / "shara_after" / "fight_memory.json").is_file()
     told = json.loads((tmp_path / "rt_x" / "career.json").read_text(encoding="utf-8"))
     assert told["losses"] == [{"at": "Kvatch"}] and not told["again"]
-    assert lives.start(cfg, _rt_args(goal="new_game"), None) == 1
     assert lives.start(cfg, _rt_args(from_node="nobody"), None) == 1 and len(began) == 1
+    new = _rt_args(goal="new_game", from_node="", alignment="chaotic_good")
+    assert lives.start(cfg, new, lambda prefix: f"{prefix}_new") == 0  # a character that makes herself
+    argv, _ = began[1]
+    assert argv[argv.index("--goal") + 1] == "new_game" and "--from-node" not in argv
+    assert "--alignment=chaotic_good" in argv and not any(a.startswith("--archetype") for a in argv)
 
 
 def test_a_career_can_go_on_with_it(tmp_path):
@@ -1569,9 +1595,9 @@ def test_a_career_can_go_on_with_it(tmp_path):
     knight = {"who": "Orc.", "parts": {"story": "Fight."}}
     argv = career.command(state, knight, "a_002", tmp_path / "c.json")
     assert argv[argv.index("--decision-mode") + 1] == "rt-play" and argv.count("--decision-mode") == 1
-    assert argv[argv.index("--model") + 1] == "m"
+    assert argv[argv.index("--planner-model") + 1] == "m"
     new = career.command({**state, "part": "new_game"}, knight, "a_002", tmp_path / "c.json")
-    assert new[new.index("--decision-mode") + 1] == "classic"
+    assert new[new.index("--decision-mode") + 1] == "rt-play"  # from the title screen on (AI-758)
 
 
 def test_the_note_about_too_much_weight_names_the_action():

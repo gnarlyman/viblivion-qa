@@ -141,3 +141,33 @@ def test_the_note_at_a_locked_door_says_who_has_its_key():
         "Warden Kastav had it and lies dead near here: loot 00035DB7.")
     assert locks.whereabouts(s, {}, "00000501") is None  # only in the developers' box
     assert locks.whereabouts(SimpleNamespace(), {}, key) is None
+
+
+def _chest(security=5, picks=0):
+    s = _session(CHEST, picks, security, new_game=True, _stash={}, name_of=lambda *ids: None)
+    s.names_index = SimpleNamespace(lock_keys={"00159857": "00011111"}, reciprocal_lock_keys={})
+    return s
+
+
+@pytest.mark.parametrize("level,then,picks,security,again", [
+    ("very easy", 0, 6, 5, True),  # start_01_001: six picks on the skeleton beside the chest
+    ("very easy", 0, 1, 5, False), ("average", 6, 16, 5, False), ("average", 6, 16, 40, True),
+    ("very easy", 6, 6, 5, False), ("needs a key", 0, 60, 90, False), (None, 0, 60, 90, False)])
+def test_a_chest_left_locked_counts_again(monkeypatch, level, then, picks, security, again):
+    monkeypatch.setattr("vibqa.play.leveling.plan", lambda now: {})
+    s = _chest(picks=then)
+    locks.left_shut(s, "00159857", level)
+    assert locks.worth_another_look(s) == []  # nothing has changed yet
+    s.cur["possessions"]["items"][0]["count"] = picks
+    s.saved_stats["skills"]["Security"] = security
+    assert locks.worth_another_look(s) == (["00159857"] if again else [])
+    assert locks.worth_another_look(s) == []  # and once is enough
+
+
+def test_a_key_found_since_counts_too_and_one_that_did_not_open_it_does_not():
+    s = _chest()
+    locks.left_shut(s, "00159857", "needs a key")
+    s.cur["possessions"]["items"].append({"id": "0x00011111", "count": 1})
+    assert locks.worth_another_look(s) == ["00159857"]
+    locks.left_shut(s, "00159857", "needs a key")
+    assert locks.worth_another_look(s) == []

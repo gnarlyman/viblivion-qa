@@ -242,13 +242,15 @@ def test_in_rt_play_the_model_that_was_asked_for_makes_the_plans(tmp_path):
     knight = json.loads((career.CHARACTERS / "knight.json").read_text(encoding="utf-8"))
     player = {"--driver": "codex-cli", "--model": "m", "--reasoning-effort": "low",
               "--decision-mode": "rt-play"}
-    begin = career.command({**career.fresh("a", "knight", 7), "player": player}, knight, "a_001",
-                           tmp_path / "c")
-    assert begin[begin.index("--driver") + 1] == "codex-cli" and "--planner-provider" not in begin
-    on = career.command({**life(), "player": player}, knight, "a_002", tmp_path / "c")
-    assert on[on.index("--decision-mode") + 1] == "rt-play" and "--driver" not in on
-    assert [on[on.index(f"--planner-{k}") + 1] for k in ("provider", "model", "effort")] == [
-        "codex-cli", "m", "low"]
+    begin = career.fresh("a", "knight", 7)  # from the title screen on (AI-758)
+    for state in ({**begin, "player": player}, {**life(), "player": player}):
+        argv = career.command(state, knight, "a_002", tmp_path / "c")
+        assert argv[argv.index("--decision-mode") + 1] == "rt-play" and "--driver" not in argv
+        assert [argv[argv.index(f"--planner-{k}") + 1] for k in ("provider", "model", "effort")] == [
+            "codex-cli", "m", "low"]
+    v1 = career.command({**begin, "player": {**player, "--decision-mode": "situation-v1"}}, knight, "a_001",
+                        tmp_path / "c")
+    assert v1[v1.index("--decision-mode") + 1] == "classic" and v1[v1.index("--driver") + 1] == "codex-cli"
 
 
 @pytest.mark.parametrize("path", sorted(career.CHARACTERS.glob("*.json")), ids=lambda path: path.stem)
@@ -308,3 +310,11 @@ def test_after_a_quest_lost_to_the_clock_she_starts_from_the_save_with_the_most_
 def test_whether_she_lived_when_the_game_was_lost(reason, hp, alive):
     result = {**ended(reason), "outcome": {"ended": {"hp": hp, "place": "World Breaker"}}}
     assert career.describe(life(), result, {}, lambda ref, base: None).get("alive", False) is alive
+
+
+def test_the_tutorial_does_not_begin_again_outside():
+    # start_01_002 went on outside without the proof of her exit. The next session would have looked for the
+    # sewers' gate from there (AI-761).
+    cells = {"a_t1": "000272F2", "a_t2": "00005E3D", "a_t3": "0000A1B2"}
+    assert career.outside(["a_t3", "a_t2", "a_t1"], lambda nid: {"cell": cells[nid]})
+    assert not career.outside(["a_t1"], lambda nid: {"cell": cells[nid]})

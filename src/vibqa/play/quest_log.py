@@ -145,7 +145,7 @@ def _read_quest(record: bytes) -> Quest | None:
             if seen_text:
                 entries[item] = None, None
             else:
-                text = " ".join(esm_names._zstr(raw).split())
+                text = v3.keys_named(" ".join(esm_names._zstr(raw).split()))
                 entries[item] = entries[item][0], text or None
                 seen_text = True
         elif tag == b"CTDA" and target is not None and len(raw) >= 20 and (

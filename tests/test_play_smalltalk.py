@@ -29,3 +29,18 @@ def test_only_what_nobody_says_for_a_quest_is_small_talk(tmp_path):
     heard = ["Poor Olfand, he is.", "[SNORT]", "Great!", "Where is J'skar today?"]
     assert smalltalk.meant(heard, small) == {"Where is J'skar today?"}
     assert smalltalk.meant(heard, None) == set(heard)  # the lines are not known: all of it counts
+    assert smalltalk.load_told(esm) == {"where is j'skar today?", "how do you do?", "go away! you'll ruin "
+                                        "everything!"}
+
+
+def test_what_people_say_aloud_is_kept_for_the_next_question():
+    # start_01_001: this came during a step that needed no model, and no model ever read it (AI-760).
+    guard = "Wait here with the Emperor. Guard him with your life."
+    heard = smalltalk.Overheard(frozenset({guard.casefold(), "get him!", "over here!"}), frozenset())
+    heard.hear(1_000, [guard, "Your Blade skill increased.", "Get him!", None])  # one line, no notice
+    heard.hear(3_000, [guard])  # the subtitle still stands there
+    assert heard.lines[0] == (1_000, guard) and len(heard.lines) == 1
+    assert heard.since(500) == [guard] and heard.since(500, [guard]) == [] == heard.since(1_001)
+    heard.hear(1_000 + smalltalk.AGAIN_MS, [guard])
+    assert len(heard.lines) == 2 and heard.since(0, most=1) == [guard]
+    assert not smalltalk.Overheard().lines  # the game's lines are not known: nothing to tell apart

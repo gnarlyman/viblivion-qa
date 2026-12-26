@@ -129,10 +129,6 @@ def command(args: argparse.Namespace, sid: str, archetype: str, context: Path | 
 
 def start(cfg: AppConfig, args: argparse.Namespace, new_id: Any) -> int:
     """One process per game, because the fight settings are read when the program starts."""
-    if args.goal == "new_game":
-        print("error: rt-play cannot create a character. Start from a save with --from-node, or play the "
-              "new game with `vibqa play career`", file=sys.stderr)
-        return 1
     if args.seed_save:
         print(f"error: --seed-save is for {SOAK} only. Use --from-node", file=sys.stderr)
         return 1

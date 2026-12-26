@@ -35,7 +35,7 @@ from vibqa.procinfo import own_process_identity, probe_process
 PREPARE = "prepare_kvatch"
 PARTS = ("new_game", "deliver_amulet", PREPARE, "kvatch_sigil", "find_heir", "weynon_priory")
 LIFE = "own_life"  # after the story parts there are guides for. It never runs out
-CLASSIC = ("new_game",)  # the situation model has nothing to say about character creation
+CLASSIC = ("new_game",)  # except in rt-play: the situation model has nothing to say about the tutorial
 PLANNER = {"--driver": "--planner-provider", "--model": "--planner-model",
            "--reasoning-effort": "--planner-effort"}
 LOST = ("dead", "load_menu", "stalled", "give_up", "loop_guard")
@@ -114,6 +114,13 @@ def upcoming(passed: str, proven: set[str] | None) -> str:
     return next((part for part in PARTS if part not in have), LIFE)
 
 
+def outside(nodes: Iterable[str], about: Callable[[str], dict[str, Any]]) -> bool:
+    """Whether one of these saves lies where the tutorial ends. There is no way back into it, so a session
+    that ended there without the proof of it must not begin it again (AI-761)."""
+    goal = load_goal(PARTS[0])["private"]["exit_transition"]["exit_cell"]
+    return any(about(nid).get("cell") == goal for nid in nodes)
+
+
 def _enter(state: dict[str, Any], part: str) -> None:
     state.update(part=part, began=state["node"], tries={})
 
@@ -139,7 +146,7 @@ def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] |
     reason, new = result.get("stop_reason"), _saves(result)
     if new:
         state["node"], state["failures"] = new[0]["node_id"], 0
-    if result.get("verdict") == "passed" or reason == "complete":
+    if result.get("verdict") == "passed" or reason in ("complete", "exited"):
         part = state["part"]
         after = state["resume"] if part == PREPARE and state["resume"] else ""
         if not after:
@@ -366,10 +373,11 @@ def command(state: dict[str, Any], character: dict[str, Any], sid: str, context:
             extra: Iterable[str] = ()) -> list[str]:
     part, player = state["part"], dict(state.get("player") or {})
     mode = player.pop("--decision-mode", None) or "situation-v1"
-    if mode == "rt-play" and part not in CLASSIC:  # there the model that was asked for makes the plans
+    if mode == "rt-play":  # there the model that was asked for makes the plans
         player = {PLANNER.get(option, option): value for option, value in player.items()}
     argv = ["play", "start", "--build-id", str(state["build_id"]), "--goal", part, "--senses", "3",
-            "--decision-mode", "classic" if part in CLASSIC else mode, "--recoveries", "0",
+            "--decision-mode", "classic" if part in CLASSIC and mode != "rt-play" else mode,
+            "--recoveries", "0",
             "--limit-mode", "combined", "--max-turns", "900", "--wall-limit-s", "28800",
             "--max-active-ms", "20000000", "--skip-idle-check", "--driver-images", "--real-time",
             "--archetype", words(character, part), "--career", str(context), "--session-id", sid,
@@ -466,6 +474,9 @@ def run(cfg: Any, args: Any) -> int:
                                      ("--decision-mode", args.decision_mode)) if v})
     played = 0
     while args.sessions is None or played < args.sessions:
+        if state["part"] == PARTS[0] and state["node"] and outside(
+                checkpoints.lineage(root, state["node"]), lambda nid: about(root, nid)):
+            _enter(state, upcoming(PARTS[0], proven(state["node"])))
         sid = f"{state['name']}_{len(state['sessions']) + 1:03d}"
         context = home / "context" / f"{sid}.json"
         context.parent.mkdir(parents=True, exist_ok=True)

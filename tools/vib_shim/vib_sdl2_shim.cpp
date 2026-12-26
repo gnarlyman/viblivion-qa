@@ -1610,7 +1610,9 @@ static bool g_rtNewGame = false;
 static bool g_rtEnteredWorld = false;
 static int  g_rtLastMenu = 0;
 static LONG64 g_rtLastTickFrame = -1;
-static LONG64 g_rtIntroSkipFrame = -1;
+static const LONG64 MOVIE_FRAMES = 10;       // about a third of a second
+static volatile LONG64 g_tickPresent = -1;   // how many frames had been shown at the last HarnessTick
+static volatile LONG64 g_skipPresent = -1;   // and when a movie was last asked to end
 static void RtStreamUpdateBeat();
 static void RtStreamOnHarnessTick();
 
@@ -6396,6 +6398,7 @@ static void TurnGate() {
         if (g_turnState == TS_CAPTURE && (g_frame != g_turnLastTick + 1 || !menu))
             g_turnState = TS_SETTLE;
         g_turnLastTick = g_frame;
+        g_tickPresent = vkcap::g_presentSeq;
         if (g_turnSeq == 0 && !menu)
             return;
         if (menu)
@@ -7056,6 +7059,7 @@ static void RtStreamOnHarnessTick() {
     TurnSample t;
     SampleTurn(&t);
     g_rtLastTickFrame = g_frame;
+    g_tickPresent = vkcap::g_presentSeq;
     if (t.imOk && t.im.hasIm)
         g_rtLastMenu = t.im.top;
 
@@ -8114,26 +8118,26 @@ const Uint8* Shim_SDL_GetKeyboardState(int* numkeys) {
         AdvanceInputScript();
     if (numkeys)
         *numkeys = SDL_NUM_SCANCODES_VAL;
-    // After the title confirmation the movie polls controls and presents without
-    // HarnessTick. Offer Activate for a single poll, never during normal input or
-    // character creation. Leave the actual key state released for the next poll.
-    if ((g_turnNewGame && !g_turnEnteredWorld && g_introSkipSeq < 0 &&
-         GetCurrentThreadId() == g_mainTid && g_turnStartMenu == 1001 && !g_turnStartCell &&
-         g_turnLastTick >= 0 && g_frame - g_turnLastTick >= 10) ||
-        (g_rtStream && g_rtNewGame && !g_rtEnteredWorld && g_rtIntroSkipFrame < 0 &&
-         GetCurrentThreadId() == g_mainTid && g_rtLastMenu == 1001 &&
-         g_rtLastTickFrame >= 0 && g_frame - g_rtLastTickFrame >= 10)) {
-        static Uint8 skip[SDL_NUM_SCANCODES_VAL];
-        memcpy(skip, g_keyState, sizeof(skip));
-        skip[g_dikToScancode[0x39]] = 1;
-        if (g_rtStream) {
-            g_rtIntroSkipFrame = g_frame;
-            ShimLog("RTSTREAM opening skip requested via Activate f=%lld", (long long)g_frame);
-        } else {
-            g_introSkipSeq = g_turnSeq;
-            ShimLog("TURN opening skip requested via Activate f=%lld seq=%lld", g_frame, g_turnSeq);
+    // A movie polls the controls and presents without HarnessTick, so frames shown since the last tick mean
+    // that one plays. g_frame does not count them: since H-280 it stands still outside the main loop, and
+    // the opening movie ran for two minutes (H-519). Offer Activate for a single poll, as a player taps it.
+    // The logos before the title play on a thread of their own, so any thread may ask here.
+    if ((g_turnNewGame && !g_turnEnteredWorld) || (g_rtStream && g_rtNewGame && !g_rtEnteredWorld)) {
+        const LONG64 shown = vkcap::g_presentSeq, ticked = g_tickPresent, asked = g_skipPresent;
+        const bool logos = ticked < 0 && shown >= MOVIE_FRAMES;
+        const bool opening = ticked >= 0 && shown - ticked >= MOVIE_FRAMES &&
+            (g_rtStream ? g_rtLastMenu == 1001 : g_turnStartMenu == 1001 && !g_turnStartCell);
+        if ((logos || opening) && (asked < 0 || shown - asked >= MOVIE_FRAMES) &&
+            InterlockedCompareExchange64(&g_skipPresent, shown, asked) == asked) {
+            static thread_local Uint8 skip[SDL_NUM_SCANCODES_VAL];
+            memcpy(skip, g_keyState, sizeof(skip));
+            skip[g_dikToScancode[0x39]] = 1;
+            if (opening && !g_rtStream)
+                g_introSkipSeq = g_turnSeq;
+            ShimLog("%s %s skip requested via Activate f=%lld present=%lld", g_rtStream ? "RTSTREAM" : "TURN",
+                    opening ? "opening" : "startup", (long long)g_frame, (long long)shown);
+            return skip;
         }
-        return skip;
     }
     return g_keyState;
 }

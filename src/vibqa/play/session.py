@@ -60,6 +60,7 @@ from vibqa.play import (
     commerce,
     companions,
     contents,
+    creation,
     crossings,
     curiosity,
     danger,
@@ -196,6 +197,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
     )
 )
 GOALS_S = 10.0  # during one long action the goals on the web page are at most this old
+SPOKEN_LATELY_MS, SPOKEN_LATELY = 60_000, 6  # what people said around her: how far back, how many lines
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
@@ -644,6 +646,7 @@ class PlaySession:
         self.initial_stats: dict | None = None
         self.prior_stats: dict[str, Any] = {}
         self._scene_lines: list[str] = []
+        self.overheard = smalltalk.Overheard()
         self.last_read_quest: dict[str, str] | None = None
         self.completed_quests: list[str] = []
         self._saved_completions = 0
@@ -822,6 +825,7 @@ class PlaySession:
             self.goal["goal_text"] = goal_with_archetype(
                 self.goal.get("goal_text", ""), options.archetype
             )
+            creation.settle(self)
         if self.node is not None and options.start_seed is not None:
             raise ValueError("--from-node starts from the node's own pose: no --start-seed pre-roll")
         if self.node is not None:
@@ -1179,6 +1183,8 @@ class PlaySession:
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]
+                previous[:0] = self.overheard.since(
+                    self._t_ms() - SPOKEN_LATELY_MS, (*self.heard, *previous), SPOKEN_LATELY)
                 if previous:
                     visible["recent_speech_and_notices"] = previous
                 if last and (last.get("result") or {}).get("outcome") == "repeated_line":
@@ -1573,6 +1579,7 @@ class PlaySession:
                         self.hearsay = hearsay.load(esm)
                         self.quest_sides = alignment.load(esm)
                         self.small_talk = smalltalk.load(esm)
+                        self.overheard = smalltalk.Overheard(smalltalk.load_told(esm), self.small_talk)
                         self.door_asks, self.door_seals = told.load(esm), told.load_seals(esm)
                         self.staffs = staffs.load(esm)
                         self.partners = partner.load(esm)
@@ -2158,6 +2165,7 @@ class PlaySession:
                             and not self._progress_event
                         ):
                             self._progress_event = "skill_notice"
+                    self.overheard.hear(self._t_ms(), after.get("hud_since") or ())
                     for line in after.get("hud_since") or []:
                         if isinstance(line, str) and line.strip() and line.strip() not in self.heard:
                             self.heard.append(line.strip())
@@ -4458,9 +4466,16 @@ class PlaySession:
         checks = self._judge().get("checks") or {}
         if checks.get("complete_turn") is not None:
             return "complete"
-        if checks.get("exit_turn") is not None:
+        if checks.get("exit_turn") is not None or self._outside():
             return "exited"
         return None
+
+    def _outside(self) -> bool:
+        """She stands where the goal ends, whether or not the judge could follow how she got there. The game
+        goes on in rt-play, and a step taken before the new cell is there breaks that proof (AI-761)."""
+        way = (self.goal.get("private") or {}).get("exit_transition") if self.new_game else None
+        return bool(way) and (self.cur or {}).get("mode") == 1 and P.fmt_id(
+            P.parse_hex_id(self.cur.get("cell_id"))) == way["exit_cell"]
 
     @staticmethod
     def _menu_transition(mode: int | None, action: str, after: dict) -> bool:
@@ -4765,6 +4780,8 @@ class PlaySession:
                     # explains why play resumed without revealing private judge data.
                     last = {**(last or {}), "resume_play": P.RESUME_PLAY}
                     continue
+                if node := self._save_on_goal():  # or the next part begins in the sewers again
+                    rec["checkpoint"] = {k: node.get(k) for k in ("node_id", "trigger", "error")}
             if reached == "complete" and self.new_game and self.opt.checkpoints and not (node or {}).get(
                     "node_id") and self._goal_unsaved < self.GOAL_TURNS:
                 self._goal_unsaved += 1  # an enemy at her heels, or water: she plays on until it can be saved
@@ -4988,6 +5005,8 @@ class PlaySession:
             return lambda: hotkeys.bind(self, int(action["option"]), int(action["slot"]))
         if typ == "follow":
             return lambda: skills.follow(self, action["ref"])
+        if typ == "stand":  # from the harness only: on one spot of the floor
+            return lambda: skills._travel(self, list(action["at"]), within=creation.UNDER / 2)
         if typ == "yield":
             return lambda: truce.offer(self, action["ref"])
         if typ == "inspect":
