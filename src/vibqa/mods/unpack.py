@@ -1,4 +1,7 @@
-"""Unpacking a downloaded archive with 7-Zip. Archives are untrusted: their list is checked first."""
+"""Unpacking downloaded archives (7-Zip for `.zip`/`.7z`/`.rar`, native reader for `.omod`).
+
+Archives are untrusted: their file list is validated before anything is unpacked.
+"""
 
 from __future__ import annotations
 
@@ -6,10 +9,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ARCHIVE_SUFFIXES = (".zip", ".7z", ".rar")
+ARCHIVE_SUFFIXES = (".zip", ".7z", ".rar", ".omod")
 MAX_FILES = 200_000
 MAX_UNPACKED = 60 * 1024**3
 KEEP_FREE = 10 * 1024**3
@@ -69,10 +73,7 @@ def _check_path(text: str) -> str:
     return path
 
 
-def list_archive(archive: Path) -> list[Entry]:
-    """The files in the archive. Raises for unsafe paths, links, passwords and oversized content."""
-    if archive.suffix.lower() not in ARCHIVE_SUFFIXES:
-        raise UnpackError(f"{archive.name}: only {', '.join(ARCHIVE_SUFFIXES)} archives are supported")
+def _list_7zip(archive: Path) -> list[Entry]:
     entries: list[Entry] = []
     seen: set[str] = set()
     for block in re.split(r"\r?\n\r?\n", _run("l", "-slt", "-ba", "-sccUTF-8", "--", str(archive))):
@@ -109,15 +110,11 @@ def list_archive(archive: Path) -> list[Entry]:
     return entries
 
 
-def unpack(archive: Path, entries: list[Entry], dest: Path) -> None:
-    """Unpack into `dest`, a new folder, and check that exactly the listed files arrived."""
-    dest.mkdir(parents=True)
-    need, free = sum(e.size for e in entries), shutil.disk_usage(dest).free
-    if free < need + KEEP_FREE:
-        raise UnpackError(
-            f"Not enough free space: needs {need / 1e9:.1f} GB plus 10 GB, has {free / 1e9:.1f} GB"
-        )
-    _run("x", "-y", "-bd", "-bb0", "-sccUTF-8", f"-o{dest}", "--", str(archive))
+def _is_single_omod_wrapper(entries: list[Entry]) -> bool:
+    return len(entries) == 1 and entries[0].path.lower().endswith(".omod")
+
+
+def _verify_unpacked(dest: Path, entries: list[Entry]) -> None:
     wanted = {e.path.lower(): e.size for e in entries}
     for folder, dirs, files in os.walk(dest):
         for name in dirs + files:
@@ -131,3 +128,56 @@ def unpack(archive: Path, entries: list[Entry], dest: Path) -> None:
                 raise UnpackError(f"{rel!r} does not match the archive's list")
     if wanted:
         raise UnpackError(f"{len(wanted)} files were not unpacked, such as {next(iter(wanted))!r}")
+
+
+def _unpack_7zip(archive: Path, entries: list[Entry], dest: Path) -> None:
+    dest.mkdir(parents=True)
+    need, free = sum(e.size for e in entries), shutil.disk_usage(dest).free
+    if free < need + KEEP_FREE:
+        raise UnpackError(
+            f"Not enough free space: needs {need / 1e9:.1f} GB plus 10 GB, has {free / 1e9:.1f} GB"
+        )
+    _run("x", "-y", "-bd", "-bb0", "-sccUTF-8", f"-o{dest}", "--", str(archive))
+    _verify_unpacked(dest, entries)
+
+
+def list_archive(archive: Path) -> list[Entry]:
+    """The files in the archive. Raises for unsafe paths, links, passwords and oversized content."""
+    suffix = archive.suffix.lower()
+    if suffix not in ARCHIVE_SUFFIXES:
+        raise UnpackError(f"{archive.name}: only {', '.join(ARCHIVE_SUFFIXES)} archives are supported")
+    if suffix == ".omod":
+        from vibqa.mods.omod import list_omod
+
+        return list_omod(archive)
+    entries = _list_7zip(archive)
+    if _is_single_omod_wrapper(entries):
+        from vibqa.mods.omod import list_omod
+
+        with tempfile.TemporaryDirectory(prefix="vibqa_omod_") as tmp:
+            inner_root = Path(tmp) / "outer"
+            _unpack_7zip(archive, entries, inner_root)
+            return list_omod(inner_root / entries[0].path)
+    return entries
+
+
+def unpack(archive: Path, entries: list[Entry], dest: Path) -> None:
+    """Unpack into `dest`, a new folder, and check that exactly the listed files arrived."""
+    suffix = archive.suffix.lower()
+    if suffix not in ARCHIVE_SUFFIXES:
+        raise UnpackError(f"{archive.name}: only {', '.join(ARCHIVE_SUFFIXES)} archives are supported")
+    if suffix == ".omod":
+        from vibqa.mods.omod import unpack_omod
+
+        unpack_omod(archive, entries, dest)
+        return
+    outer = _list_7zip(archive)
+    if _is_single_omod_wrapper(outer):
+        from vibqa.mods.omod import unpack_omod
+
+        with tempfile.TemporaryDirectory(prefix="vibqa_omod_") as tmp:
+            inner_root = Path(tmp) / "outer"
+            _unpack_7zip(archive, outer, inner_root)
+            unpack_omod(inner_root / outer[0].path, entries, dest)
+        return
+    _unpack_7zip(archive, entries, dest)

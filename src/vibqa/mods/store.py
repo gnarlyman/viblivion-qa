@@ -25,7 +25,7 @@ from pathlib import Path
 from vibqa.config import AppConfig
 from vibqa.mods import nexus
 from vibqa.mods.pins import InstallRule, ModFile, ModPin, PinError, load_pins, make_rule
-from vibqa.mods.unpack import KEEP_FREE, Entry, UnpackError, list_archive, unpack
+from vibqa.mods.unpack import KEEP_FREE, Entry, UnpackError, _check_path, list_archive, unpack
 from vibqa.sandbox import MOD_FILE_DATE, file_sha256
 
 STORE_ENV = "VIBQA_MODS_DIR"
@@ -283,16 +283,31 @@ def propose_install(entries: list[Entry]) -> InstallRule:
         prefix += f"{folders.pop()}/"
 
 
-def _target(path: str, rules: tuple[InstallRule, ...]) -> str | None:
-    """Where an archive file goes. The deepest matching folder decides."""
-    best: InstallRule | None = None
-    for rule in rules:
-        inside = not rule.source or path.lower().startswith(rule.source.lower() + "/")
-        if inside and (best is None or len(rule.source) > len(best.source)):
-            best = rule
+def _target_with_rule(path: str, rules: tuple[InstallRule, ...]) -> tuple[int, str] | None:
+    """Where an archive file goes and which rule matched. Deepest match wins (later rule on ties)."""
+    best: tuple[int, InstallRule] | None = None
+    low_path = path.lower()
+    for idx, rule in enumerate(rules):
+        low_src = rule.source.lower()
+        exact = bool(low_src) and low_path == low_src
+        inside = not low_src or low_path.startswith(low_src + "/")
+        if (exact or inside) and (best is None or len(rule.source) >= len(best[1].source)):
+            best = (idx, rule)
     if best is None:
         return None
-    return f"{best.target}/{path[len(best.source) + 1 :] if best.source else path}"
+    idx, rule = best
+    if rule.source and low_path == rule.source.lower():
+        last_target = rule.target.rsplit("/", 1)[-1]
+        if "." in last_target and rule.target.lower() != "data":
+            return idx, rule.target
+        return idx, f"{rule.target}/{path.rsplit('/', 1)[-1]}"
+    return idx, f"{rule.target}/{path[len(rule.source) + 1 :] if rule.source else path}"
+
+
+def _target(path: str, rules: tuple[InstallRule, ...]) -> str | None:
+    """Where an archive file goes. The deepest matching folder or exact file rule decides."""
+    matched = _target_with_rule(path, rules)
+    return matched[1] if matched is not None else None
 
 
 def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
@@ -303,24 +318,59 @@ def _excluded(path: str, patterns: tuple[str, ...]) -> bool:
     )
 
 
+def _rule_targets_omod(entry_path: str, rules: tuple[InstallRule, ...]) -> bool:
+    """True when an install rule explicitly selects or descends into this `.omod` entry."""
+    low = entry_path.lower()
+    if not low.endswith(".omod"):
+        return False
+    return any(
+        (src := rule.source.lower()) == low or src.startswith(low + "/")
+        for rule in rules
+    )
+
+
+def _expand_targeted_omods(
+    entries: list[Entry], file: ModFile, scratch: Path
+) -> list[tuple[str, Path]]:
+    """Return `(virtual_path, disk_path)` pairs, expanding any `.omod` explicitly targeted by `install`."""
+    from vibqa.mods.omod import list_omod, unpack_omod
+
+    expanded: list[tuple[str, Path]] = []
+    omod_idx = 0
+    for entry in entries:
+        disk_path = scratch / entry.path
+        if _rule_targets_omod(entry.path, file.install):
+            sub_entries = list_omod(disk_path)
+            sub_dest = scratch.parent / f"{scratch.name}_omod{omod_idx}"
+            omod_idx += 1
+            unpack_omod(disk_path, sub_entries, sub_dest)
+            for sub in sub_entries:
+                expanded.append((f"{entry.path}/{sub.path}", sub_dest / sub.path))
+        else:
+            expanded.append((entry.path, disk_path))
+    return expanded
+
+
 def _place(pin: ModPin, file: ModFile, archive: Path, scratch: Path, out: Path) -> list[str]:
     """Unpack one archive and move its files into the package. Returns the programs left out."""
     entries = list_archive(archive)
     unpack(archive, entries, scratch)
     obse = {name.lower(): (name, sha) for name, sha in pin.obse.items()}
     dropped: list[str] = []
-    moves: list[tuple[Path, Path]] = []
-    for entry in entries:
-        source, target = scratch / entry.path, _target(entry.path, file.install)
-        if target is None or _excluded(entry.path, pin.exclude):
+    moves_by_dest: dict[str, tuple[int, Path, Path]] = {}
+    for entry_path, source in _expand_targeted_omods(entries, file, scratch):
+        matched = _target_with_rule(entry_path, file.install)
+        if matched is None or _excluded(entry_path, pin.exclude):
             continue
-        base = entry.path.rsplit("/", 1)[-1].lower()
+        rule_idx, target = matched
+        _check_path(target)
+        base = entry_path.rsplit("/", 1)[-1].lower()
         rel_obse = target[18:].lower() if target.lower().startswith("data/obse/plugins/") else ""
         obse_key = rel_obse if rel_obse in obse else (base if base in obse else "")
         if obse_key:
             name, sha = obse[obse_key]
             if file_sha256(source) != sha:
-                raise ModsInvalid(f"{pin.name}: {entry.path} is not the pinned {name}")
+                raise ModsInvalid(f"{pin.name}: {entry_path} is not the pinned {name}")
             dest_dll = out / "obse" / name
             dest_dll.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest_dll)
@@ -328,10 +378,13 @@ def _place(pin: ModPin, file: ModFile, archive: Path, scratch: Path, out: Path) 
             if settings.is_file():
                 shutil.copyfile(settings, dest_dll.with_suffix(".ini"))
         elif base.endswith(PROGRAM_SUFFIXES):
-            dropped.append(entry.path)
+            dropped.append(entry_path)
         else:
-            moves.append((source, out / target))
-    for source, dest in moves:
+            dest_key = target.lower()
+            prev = moves_by_dest.get(dest_key)
+            if prev is None or rule_idx >= prev[0]:
+                moves_by_dest[dest_key] = (rule_idx, source, out / target)
+    for _rule_idx, source, dest in moves_by_dest.values():
         dest.parent.mkdir(parents=True, exist_ok=True)
         os.replace(source, dest)
     return dropped
@@ -495,26 +548,39 @@ def measure(cfg: AppConfig, pin: ModPin, sources: list[Path]) -> tuple[ModPin, B
 
 def hash_members(cfg: AppConfig, archives: list[Path], names: set[str]) -> dict[str, str]:
     """SHA-256 of the archive files with these lowercase names. Two different ones are an error."""
+    from vibqa.mods.omod import list_omod, unpack_omod
+
+    def _scan(root_dir: Path, entry_list: list[Entry]) -> None:
+        for entry in entry_list:
+            low_path = entry.path.lower()
+            base = low_path.rsplit("/", 1)[-1]
+            candidates = {base}
+            marker = "obse/plugins/"
+            idx = low_path.find(marker)
+            if idx != -1:
+                candidates.add(low_path[idx + len(marker) :])
+            matched = candidates & names
+            if matched:
+                sha = file_sha256(root_dir / entry.path)
+                for key in matched:
+                    if found.setdefault(key, sha) != sha:
+                        raise ModsInvalid(f"The archive has two different files named {key}")
+
     root, found = store_root(cfg), {}
     check_store_root(cfg, root)
     with staging(root) as work:
         for n, archive in enumerate(archives):
             entries = list_archive(archive)
-            unpack(archive, entries, work / str(n))
-            for entry in entries:
-                low_path = entry.path.lower()
-                base = low_path.rsplit("/", 1)[-1]
-                candidates = {base}
-                marker = "obse/plugins/"
-                idx = low_path.find(marker)
-                if idx != -1:
-                    candidates.add(low_path[idx + len(marker) :])
-                matched = candidates & names
-                if matched:
-                    sha = file_sha256(work / str(n) / entry.path)
-                    for key in matched:
-                        if found.setdefault(key, sha) != sha:
-                            raise ModsInvalid(f"The archive has two different files named {key}")
+            dest = work / str(n)
+            unpack(archive, entries, dest)
+            _scan(dest, entries)
+            if names - set(found):
+                for m, entry in enumerate(entries):
+                    if entry.path.lower().endswith(".omod"):
+                        sub_entries = list_omod(dest / entry.path)
+                        sub_dest = work / f"{n}_omod{m}"
+                        unpack_omod(dest / entry.path, sub_entries, sub_dest)
+                        _scan(sub_dest, sub_entries)
     return found
 
 

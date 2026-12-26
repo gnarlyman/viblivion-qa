@@ -50,12 +50,14 @@ from vibqa.sandbox import (
     stage_sandbox_data,
     write_instance_ini,
     write_instance_plugins,
+    write_obse_ini_overrides,
 )
 from vibqa.scenarios import (
     get_current_scenario,
     load_scenario_index,
     resolve_save_checkpoints,
     resolve_scenario_mod_config,
+    resolve_scenario_obse_ini_overrides,
     resolve_scenario_obse_plugins,
 )
 from vibqa.script_paste import expand_paste
@@ -601,6 +603,7 @@ def run_retail_capture(
             shutil.copy2(cfg.standins_dir / dll, sandbox_dir / dll)
         raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
         raw_obse_plugins = resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
+        obse_ini_overrides = resolve_scenario_obse_ini_overrides(cfg.scenarios_dir, scenario_name)
         extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
         mod_overlays = normalize_scenario_mod_overlays(
             raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
@@ -645,6 +648,7 @@ def run_retail_capture(
             mod_overlays=staged_overlays,
             plugin_order=extra_plugins,
         )
+        write_obse_ini_overrides(sandbox_dir / "Data", obse_ini_overrides)
 
         shot_frames = [int(f) for f in scenario["shot_frames"]]
         shots_csv = ",".join(str(f) for f in shot_frames)

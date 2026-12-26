@@ -329,6 +329,15 @@ def resolve_scenario_mods(scenarios_dir: Path, name: str) -> list[str]:
     return [str(x).strip() for x in raw if str(x).strip()] if isinstance(raw, list) else []
 
 
+def resolve_scenario_obse_ini_overrides(scenarios_dir: Path, name: str) -> list[tuple[str, str, str]]:
+    """Read a scenario's `obse_ini_overrides` (written to sandbox `Data/OBSE/obse.ini`) from index.json."""
+    from vibqa.sandbox import normalize_ini_overrides
+
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    raw = entry.get("obse_ini_overrides") if isinstance(entry, dict) else None
+    return normalize_ini_overrides(raw) if raw else []
+
+
 def resolve_scenario_obse_plugins(
     scenarios_dir: Path,
     name: str,
