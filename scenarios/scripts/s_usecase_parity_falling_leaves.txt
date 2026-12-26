@@ -1,0 +1,85 @@
+# s_usecase_parity_falling_leaves: Isolated Falling Leaves (44257) NiMeshParticleSystem steady-state leaf-density probe on ChorrolExterior14 cobblestones + Clear sky (ZERO procedural grass); spawns 6 FLQuakingAspenMedium (0B001D66) emitters, rises +800u into the emission cylinder looking up at pure clear sky (X -25), waits 12.5s (750 unpaused frames) for full 11.5s lifespan + 2.875s alpha fade-in equilibrium, captures a 6-shot burst (+30f apart), and returns cleanly to cobblestones in mode=1.
+# shot: fl_steady_burst_1 @3430
+# shot: fl_steady_burst_2 @3460
+# shot: fl_steady_burst_3 @3490
+# shot: fl_steady_burst_4 @3520
+# shot: fl_steady_burst_5 @3550
+# shot: fl_steady_burst_6 @3580
+# shot: fl_clean_end_mode1 @4020
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x21
+804 key_up 0x21
+824 key_down 0x29
+828 key_up 0x29
+850 text tgm
+890 key_down 0x1C
+893 key_up 0x1C
+905 text tai
+945 key_down 0x1C
+948 key_up 0x1C
+960 text coc ChorrolExterior14
+1072 key_down 0x1C
+1075 key_up 0x1C
+1547 key_down 0x29
+1551 key_up 0x29
+1573 text fw 00038EEE 1
+1653 key_down 0x1C
+1656 key_up 0x1C
+1668 text set gamehour to 12
+1768 key_down 0x1C
+1771 key_up 0x1C
+1783 text player.SetPos X -70126
+1899 key_down 0x1C
+1902 key_up 0x1C
+1914 text player.SetPos Y 94300
+2026 key_down 0x1C
+2029 key_up 0x1C
+2041 text player.SetPos Z 14474
+2153 key_down 0x1C
+2156 key_up 0x1C
+2168 text player.SetAngle Z 0
+2272 key_down 0x1C
+2275 key_up 0x1C
+2287 text player.SetAngle X 0
+2395 key_down 0x1C
+2398 key_up 0x1C
+2410 text player.placeatme 0B001D66 6 240 0
+2566 key_down 0x1C
+2569 key_up 0x1C
+2581 text tcl
+2617 key_down 0x1C
+2620 key_up 0x1C
+2632 text player.SetPos Z 15274
+2744 key_down 0x1C
+2747 key_up 0x1C
+2759 text player.SetAngle X -25
+2867 key_down 0x1C
+2870 key_up 0x1C
+2882 key_down 0x29
+2886 key_up 0x29
+3610 key_down 0x29
+3614 key_up 0x29
+3636 text player.SetPos Z 14474
+3748 key_down 0x1C
+3751 key_up 0x1C
+3763 text player.SetAngle X 0
+3867 key_down 0x1C
+3870 key_up 0x1C
+3882 text tcl
+3918 key_down 0x1C
+3921 key_up 0x1C
+3933 key_down 0x29
+3937 key_up 0x29

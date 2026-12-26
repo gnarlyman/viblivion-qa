@@ -1,29 +1,6 @@
 {
   "version": 1,
   "mods": {
-    "a_to_take_all": {
-      "title": "A To Take All",
-      "version": "1",
-      "nexus": {
-        "game": "oblivion",
-        "mod_id": 27638
-      },
-      "files": [
-        {
-          "name": "A Takes All-27638.zip",
-          "file_id": 53784,
-          "size": 591,
-          "sha256": "8f69dd82ee5627fdc5d2be25187f744121f2ac763c9d5d2e75e0f61c9d67a0a5",
-          "install": [
-            {
-              "from": "",
-              "to": "Data"
-            }
-          ]
-        }
-      ],
-      "tree_sha256": "1fdaad1678cfa5a322d708a982331baf60d5daac1d99206e3661a3e3d315a49a"
-    },
     "adonnays_elven_weaponry": {
       "title": "Adonnays Elven Weaponry",
       "version": "3.75",
