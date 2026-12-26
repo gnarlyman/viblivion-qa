@@ -1537,6 +1537,13 @@ def _make_minimal_vib_env(tmp_path: Path) -> tuple[AppConfig, Database, int, Pat
     return cfg, db, v_build, vib_exe
 
 
+def _unmodded_confirmed(cfg: AppConfig, db: Database) -> list[dict]:
+    from vibqa.scenarios import load_scenario_index
+
+    mod_names = {str(s["name"]) for s in load_scenario_index(cfg.scenarios_dir) if s.get("mods")}
+    return [s for s in db.list_scenarios(status="confirmed") if str(s["name"]) not in mod_names]
+
+
 def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -2229,7 +2236,7 @@ def test_sweep_longest_first_and_compare_off_the_viblivion_slot(tmp_path: Path, 
     import vibqa.cli as cli_mod
 
     cfg, db, v_build, _ = _make_minimal_vib_env(tmp_path)
-    confirmed = db.list_scenarios(status="confirmed")[:3]
+    confirmed = _unmodded_confirmed(cfg, db)[:3]
     assert len(confirmed) == 3
     names = [str(s["name"]) for s in confirmed]
     exit_frames = {str(s["name"]): int(s.get("exit_frame") or 1800) for s in confirmed}
@@ -2445,7 +2452,7 @@ def test_compare_builds_cli_validation_and_no_run_classification(
         err_out = json.loads(capsys.readouterr().out)
         assert "error" in err_out
 
-    confirmed = db.list_scenarios(status="confirmed")
+    confirmed = _unmodded_confirmed(cfg, db)
     assert len(confirmed) >= 8
     (
         sc_ident,
@@ -2758,7 +2765,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
 
     cfg, db, build_a, _ = _make_minimal_vib_env(tmp_path)
     build_b = db.create_build(engine_kind="viblivion", label="v-b")
-    confirmed = db.list_scenarios(status="confirmed")
+    confirmed = _unmodded_confirmed(cfg, db)
     sc1, sc2 = str(confirmed[0]["name"]), str(confirmed[1]["name"])
 
     # Pre-seed an ok run for (build_a, sc1) so only 3 jobs run initially, then 4 on --rerun

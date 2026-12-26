@@ -9223,7 +9223,7 @@
       "name": "s_mod_b_creature_diversity",
       "subsystem": "Mods & OBSE",
       "intent": "Creature Diversity 1.14b (Creature Diversity.esp + 247MB BSA) in ChorrolExterior14 flat plaza: spawns Dread Orc Zombie, Albino Wolf, Elder Boar, Goblin Warlord, Green Ogre, Brown Troll, Fox and Argonian Skeleton in a radius-240 ring around the player (AI off), then pans 360 and walks through the ring.",
-      "status": "unconfirmed",
+      "status": "confirmed",
       "exit_frame": 4948,
       "shot_frames": [
         4478,
