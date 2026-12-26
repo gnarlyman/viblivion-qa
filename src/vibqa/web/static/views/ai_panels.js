@@ -4,8 +4,8 @@
 import { esc } from "../api.js";
 
 import { clock, size } from "./ai_video.js";
-import { PURPOSES, ago, count, duration, money, pace, sessionHref, vitalsHtml } from "./ai_shared.js";
-import { VERDICTS, capital, didWords, plain, resultWords, stopWords } from "./ai_words.js";
+import { PURPOSES, ago, count, duration, money, pace, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
+import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
 export const PANELS = ["Goals", "Character", "Gear", "Tactics", "Incidents", "Guide", "Run"];
 
@@ -156,24 +156,41 @@ function bearing(deg) {
   return `${Math.round(a)}° to the ${deg > 0 ? "right" : "left"}`;
 }
 
+/** Somebody a plugin brings has no name here: the model then calls them by their kind. */
+const actorName = (h) => (h.name && h.name !== h.type ? h.name : h.type === "NPC_" ? "Someone" : "A creature");
+
+function unaware(h) {
+  const where = [Number.isFinite(h.dist) ? `${Math.round(h.dist)} units away` : "", bearing(h.bearing_deg)];
+  return row(actorName(h), Number.isFinite(h.health_pct) ? `${esc(h.health_pct)}%` : "", {
+    sub: esc(capital([...where, h.asleep ? "asleep" : "has not noticed the character"].filter(Boolean).join(", "))) });
+}
+
 function hostile(h) {
   const where = [Number.isFinite(h.dist) ? `${Math.round(h.dist)} units away` : "", bearing(h.bearing_deg),
     Number.isFinite(h.dz) && Math.abs(h.dz) > 60 ? `${Math.round(Math.abs(h.dz))} ${h.dz > 0 ? "above" : "below"}` : ""];
   const doing = [h.intent && (INTENTS[h.intent] || plain(h.intent).toLowerCase()), h.closing_ups ? `closing at ${Math.round(h.closing_ups)} units a second` : "",
     h.threat ? `about ${h.threat.expected_dps} damage a second` : ""];
-  return row(h.name || "Unknown", Number.isFinite(h.hp) ? `${esc(Math.round(h.hp))} health` : "", { sub: esc(capital([...where, ...doing].filter(Boolean).join(", "))) });
+  return row(actorName(h), Number.isFinite(h.hp) ? `${esc(Math.round(h.hp))} health` : "", { sub: esc(capital([...where, ...doing].filter(Boolean).join(", "))) });
 }
 
-function surroundings(o) {
+/** The places she came through. The open country has only the number of its cell. */
+function wayHere(areas) {
+  const names = areas.map((x) => (/^[0-9A-F]{8}$/i.test(x) ? "open country" : x));
+  return names.filter((x, i) => x !== names[i - 1]).join(" → ");
+}
+
+function surroundings(o, d) {
   const body = Object.entries(o.body || {}).filter(([, v]) => v === true).map(([k]) => plain(k).toLowerCase());
-  const icons = Object.entries(o.body || {}).filter(([, v]) => typeof v !== "boolean" && v != null && v !== "").map(([k, v]) => `${plain(k)}: ${v}`);
+  const breath = o.body?.breath_pct;
+  const hand = (d.equipment?.weapons || []).map((w) => w.name).join(", ");
+  const about = [hand ? `In hand: ${hand}` : "", Number.isFinite(breath) ? `Breath: ${breath}%` : ""].filter(Boolean);
   const t = o.target;
   return [
-    o.place || o.cell ? row("Place", esc(o.place || o.cell), { sub: `${o.interior ? "Inside" : "Outside"}${o.cell ? `, cell <span class="mono">${esc(o.cell)}</span>` : ""}${o.pos ? `, position ${esc(o.pos.map((x) => Math.round(x)).join(", "))}` : ""}` }) : "",
-    t ? row("Under the crosshair", esc(t.name || "–"), { sub: `${t.dead === true ? "Dead" : t.dead === false ? "Alive" : ""}${t.leads_to ? `Leads to ${esc(t.leads_to)}` : ""} <span class="mono">${esc(t.ref || "")}</span>` }) : "",
-    body.length || icons.length ? row("Body", esc(body.join(", ")), { sub: esc(icons.join(", ")) }) : "",
+    o.place || o.cell ? row("Place", esc(o.place || placeWords(d.session.location) || o.cell), { sub: `${o.interior ? "Inside" : "Outside"}${o.cell ? `, cell <span class="mono">${esc(o.cell)}</span>` : ""}${o.pos ? `, position ${esc(o.pos.map((x) => Math.round(x)).join(", "))}` : ""}` }) : "",
+    t ? row("Under the crosshair", esc(t.name || (["NPC_", "CREA"].includes(t.type) ? actorName(t) : "Nothing with a name")), { sub: `${t.dead === true ? "Dead" : t.dead === false ? "Alive" : ""}${t.leads_to ? `Leads to ${esc(t.leads_to)}` : ""} <span class="mono">${esc(t.ref || "")}</span>` }) : "",
+    body.length || about.length ? row("Body", esc(body.join(", ")), { sub: esc(about.join(", ")) }) : "",
     o.mode ? row("Screen", esc(o.menu ? `${plain(o.menu.kind)} menu` : plain(o.mode)), { sub: (o.menu?.options || []).map((x) => esc(`${x.i}. ${x.label}${x.equipped ? " (worn)" : ""}`)).join("<br>") }) : "",
-    o.recent_areas?.length ? row("Way here", "", { sub: esc(o.recent_areas.join(" → ")) }) : "",
+    o.recent_areas?.length ? row("Way here", "", { sub: esc(wayHere(o.recent_areas)) }) : "",
     o.compass?.length ? row("Compass", "", { sub: esc(o.compass.map((m) => `marker ${m.marker} ${bearing(m.bearing_deg)}${m.through_door ? ", through a door" : ""}`).join("; ")) }) : "",
     o.hud?.length ? row("Game messages", "", { sub: o.hud.map(esc).join("<br>") }) : "",
     o.heard?.length ? row("Heard", "", { sub: o.heard.map(esc).join("<br>") }) : "",
@@ -181,10 +198,16 @@ function surroundings(o) {
   ];
 }
 
+/** "readiness.wait_hour_before_advancing" as words. */
+function cardWords(id) {
+  const parts = String(id).split(".");
+  return parts.length > 1 ? `${plain(parts[0])}: ${plain(parts.at(-1)).toLowerCase()}` : plain(id);
+}
+
 function tacticsPanel(d) {
   const sit = d.situation, rt = d.rt, o = d.observation || {};
   const b = sit?.belief || {}, ex = sit?.forecast?.exchange || {}, geom = b.combat_geometry || {};
-  const foes = b.hostiles || [];
+  const foes = b.hostiles || [], waiting = sit?.unaware || [], more = (geom.live_hostiles || 0) - foes.length;
   const parts = [];
   if (rt) {
     const tel = rt.telemetry || {};
@@ -229,21 +252,24 @@ function tacticsPanel(d) {
       Number.isFinite(ex.expected_hp_loss_3s) ? row("Health lost in 3 s", `about ${esc(Math.round(ex.expected_hp_loss_3s))}`) : "",
       Number.isFinite(ex.survival_margin) ? row("Survival margin", esc(ex.survival_margin)) : "",
     ]) : ""]);
-    parts.push(["foes", section("Enemies", [
+    parts.push(["foes", section("Enemies nearby", [
       ...foes.map(hostile),
+      more > 0 ? row(`And ${more} more`) : "",
       foes.length ? row("In reach", esc(geom.in_reach_now ?? 0), { sub: `${esc(geom.in_reach_2s ?? 0)} within 2 seconds, spread over ${esc(Math.round(geom.surround_spread_deg ?? 0))}°` }) : "",
-    ], { note: foes.length ? "" : "None nearby." })]);
-    parts.push(["spots", section("Places to fight from", (b.tactical_spots || []).map((p) => row(p.label, esc(p.id),
+      ...waiting.slice(0, 6).map(unaware),
+      waiting.length > 6 ? row(`And ${waiting.length - 6} more who have not noticed the character`) : "",
+    ], { note: foes.length || waiting.length ? "" : "None nearby." })]);
+    parts.push(["spots", section("Places to fight from", (foes.length ? b.tactical_spots || [] : []).map((p) => row(p.label, esc(p.id),
       { sub: esc(`${p.los_broken ? "Out of sight of enemies" : "In sight of enemies"}, ${p.funnel_cap} can attack at once, score ${p.score}`) })))]);
   }
-  parts.push(["around", section("Surroundings", surroundings(o))]);
-  if (sit) {
+  parts.push(["around", section("Surroundings", surroundings(o, d))]);
+  if (sit?.mode) {
     const reflex = sit.reflex;
     const cards = sit.forecast?.cards || [];
     parts.push(["model", section("Situation model", [
       b.revision != null ? row("Revision", esc(b.revision)) : "",
       reflex ? row("Last quick reaction", reflex.continue_reflex ? "Continued" : "Ended", { sub: esc(plain(reflex.reason)) }) : "",
-      cards.length ? row("Active advice cards", "", { sub: cards.map((c) => `<span class="mono">${esc(c)}</span>`).join("<br>") }) : "",
+      cards.length ? row("Active advice cards", "", { sub: cards.map(cardWords).map(esc).join("<br>") }) : "",
     ])]);
     parts.push(["problems", section("Problems found", (sit.anomalies || []).map((a) => row(plain(a.kind), "", { sub: esc(a.detail) })),
       { note: !sit.anomaly_count ? "None." : sit.anomaly_count > (sit.anomalies || []).length ? `${esc(sit.anomaly_count)} in all. The newest:` : "" })]);
@@ -454,8 +480,6 @@ function runPanel(d, previous, view, ask) {
         : '<div class="aip-actions"><button type="button" class="btn btn-block btn-danger-ghost" data-do="ask">Stop run…</button></div>'],
   ];
 }
-
-export const titled = (key) => key.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** How hard the decision model is worked, and with what. */
 function callsPart(c) {

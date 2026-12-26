@@ -727,3 +727,41 @@ def test_the_rarer_word_of_a_search_counts_for_more() -> None:
     assert [d.name for d in ai_web.matching(names, "lab backpedal")] == [
         "boar_backpedal", "troll_backpedal", "lab_a", "lab_b", "lab_c", "lab_d"]
     assert ai_web.matching([], "lab") == []
+
+
+def test_the_situation_is_that_of_the_last_step_not_of_the_last_decision(tmp_path: Path) -> None:
+    """A whole fight is one decision: the page said "None nearby" in the middle of it (AI-775)."""
+    foe = {"ref": "0xFF000DC0", "base": "0x0003DB27", "ft": 35, "pos": [0, 90, 0], "hostile": 1, "dead": 0,
+           "hp": 12}
+    step = {"world_frame": 600, "cell_id": "0x00003156", "mode": 1, "pos": [0, 0, 0], "rot": [0, 0], "hp": 90,
+            "nearby": [foe], "body": {"weapon_out": 1}}
+    for sid in ("fight", "classic"):
+        d = _session(tmp_path, sid)
+        _lines(d / "events.jsonl", {"model_turn": 1, "model_obs": {
+            "mode": "game", "cell": "00003156", "pos": [9, 9, 9], "body": {"weapon_out": False},
+            "nearby": [{"ref": "FF000DC0", "name": "Plugin Marauder"}]}})
+        _lines(d / "turns.jsonl", {"turn": 1, "after": step})
+    _lines(tmp_path / "ai_sessions/fight/situation/beliefs.jsonl", {"revision": 7, "hostiles": []})
+    client = _client(tmp_path)
+    body = client.get("/api/ai/sessions/fight").json()
+    belief = body["situation"]["belief"]
+    assert [(h["name"], h["dist"], h["hp"]) for h in belief["hostiles"]] == [("Plugin Marauder", 90.0, 12.0)]
+    exchange = body["situation"]["forecast"]["exchange"]
+    assert belief["revision"] == 7 and exchange["focus_order"] == ["FF000DC0"]
+    assert body["observation"]["pos"] == [0, 0, 0] and body["observation"]["body"]["weapon_out"] is True
+    # A session without the model gets the same view, and one with nothing but odd records keeps its page.
+    assert client.get("/api/ai/sessions/classic").json()["situation"]["belief"]["hostiles"]
+    _lines(tmp_path / "ai_sessions/classic/turns.jsonl", {"after": {"world_frame": 1, "cell_id": 5, "mode": 1,
+                                                                    "pos": ["x"], "nearby": [{}]}})
+    assert client.get("/api/ai/sessions/classic").json()["situation"] is None
+
+
+def test_a_listed_session_has_the_name_of_its_character(tmp_path: Path) -> None:
+    receipt = _checkpoint(_session(tmp_path, "a"), 3, 2)
+    save = tmp_path / "ai_sessions/_nodes" / receipt["node_id"] / "save.ess"
+    head = b"TES4SAVEGAME" + bytes(2 + 16 + 12)
+    save.write_bytes(head + b"\x06Elara\x00" + (3).to_bytes(2, "little") + b"\x05Weye\x00")
+    _session(tmp_path, "new")
+    cards = {c["session_id"]: c for c in _client(tmp_path).get("/api/ai/sessions").json()["active"]}
+    assert (cards["a"]["character_name"], cards["a"]["level"]) == ("Elara", 2)
+    assert cards["new"]["character_name"] is None

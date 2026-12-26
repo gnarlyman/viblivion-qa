@@ -39,7 +39,9 @@ from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
 from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
+from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage
+from vibqa.play.situation_v1 import watch
 from vibqa.probe_saves import inventory_and_wear
 from vibqa.rt_play import ledger
 
@@ -464,8 +466,8 @@ def _character(root: Path, node: dict) -> dict | None:
 
 
 @lru_cache(maxsize=256)
-def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, str]:
-    """Read only the TES4 header for location and levels on older sessions."""
+def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, str, str]:
+    """Level, location and character name, from the header of the save alone."""
     from vibqa.compare.ess_diff import ESS_MAGIC, _read_bstr
 
     try:
@@ -473,12 +475,12 @@ def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, s
             header = stream.read(560)
         if header.startswith(ESS_MAGIC):
             # Magic, game version, executable time, header version/size/save number, name, level.
-            _, pos = _read_bstr(header, 12 + 2 + 16 + 12)
+            name, pos = _read_bstr(header, 12 + 2 + 16 + 12)
             location, _ = _read_bstr(header, pos + 2)
-            return struct.unpack_from("<H", header, pos)[0] or None, location.strip()
+            return struct.unpack_from("<H", header, pos)[0] or None, location.strip(), name.strip()
     except (OSError, ValueError, IndexError, struct.error):
         pass
-    return None, ""
+    return None, "", ""
 
 
 def _action_target(action: Any, seen: Any) -> dict[str, Any] | None:
@@ -769,11 +771,10 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     card["level"] = level if type(level) is int and level > 0 else None
     card["gold"] = st.get("gold") if type(st.get("gold")) is int else None  # live, from the session status
     location = st.get("location") or mo.get("place")
-    saved_place = ""
-    if node and (not location or not card["level"]):
-        if path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess"):
-            saved_level, saved_place = _saved_header(path, _sig(path))
-            card["level"] = card["level"] or saved_level
+    saved_place, card["character_name"] = "", None
+    if node and (path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess")):
+        saved_level, saved_place, name = _saved_header(path, _sig(path))
+        card["level"], card["character_name"] = card["level"] or saved_level, name or None
     cell = mo.get("cell")
     if not location and saved_place and cell and str(node.get("cell_id")).upper() == "0X" + str(cell).upper():
         location = saved_place
@@ -965,8 +966,61 @@ def _live_equipment(d: Path, wear: dict[str, float | None]) -> dict[str, Any] | 
     return _live_equipment_cached(str(p), sig, tuple(wear.items()))
 
 
+@lru_cache(maxsize=1)
+def _names(master: Path, cache: Path) -> NameIndex | None:
+    try:
+        return load_index(master, cache)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+@lru_cache(maxsize=32)
+def _watched(path: Path, sig: tuple[int, int], last: _Same, master: Path | None) -> dict[str, Any] | None:
+    index = _names(master, path.parents[1] / "_cache") if master and master.is_file() else None
+    # What the character was shown has the names the game's master file does not: another plugin's people.
+    told = {row["ref"]: row["name"] for row in [*(last.value.get("nearby") or ()), last.value.get("target")]
+            if isinstance(row, dict) and row.get("ref") and row.get("name")}
+    return watch.look(watch.steps(path, sig[1]), last.value,
+                      lambda ref, base: told.get(ref) or (index.name_of(ref, base) if index else None))
+
+
+class _Same:
+    """An observation as a part of a cache key: it is the same while its file is."""
+
+    def __init__(self, value: dict[str, Any], key: tuple[int, int]) -> None:
+        self.value, self.key = value, key
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Same) and other.key == self.key
+
+
+def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[dict | None, dict[str, Any]]:
+    """The situation as of the last step of the game, and what that step says of the surroundings. The session
+    writes the model down for its decisions only, and a whole fight is one of them (AI-775)."""
+    snapshot, path = _situation_snapshot(d), d / "turns.jsonl"
+    try:
+        last = _Same(mo, _sig(d / "events.jsonl"))
+        seen = _watched(path, sig, last, master) if (sig := _sig(path)) != (0, 0) else None
+    except (KeyError, TypeError, ValueError):  # a record of an older shim
+        seen = None
+    if seen is None:
+        return snapshot, {}
+    snapshot = snapshot or {"mode": None, "anomaly_count": 0, "anomalies": []}
+    belief, forecast = snapshot.get("belief") or {}, snapshot.get("forecast") or {}
+    kept = {k: belief[k] for k in ("revision", "commitment") if k in belief}
+    return {
+        **snapshot, "unaware": seen["unaware"],
+        "belief": {**seen["belief"], "revision": None, **kept},
+        "forecast": {**forecast, "exchange": seen["exchange"]},
+    }, seen["now"]
+
+
 def _situation_snapshot(d: Path) -> dict | None:
-    """Latest Situation Model v1 belief, forecast, reflex verdict, and anomaly count (None for Classic)."""
+    """What the session wrote last: the situation model's belief, forecast, reflex verdict, and anomalies.
+    None for Classic."""
     sdir = d / "situation"
     if not sdir.is_dir():
         return None
@@ -989,7 +1043,8 @@ def _situation_snapshot(d: Path) -> dict | None:
     }
 
 
-def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: int = 12) -> None:
+def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: int = 12,
+                       master: Path | None = None) -> None:
     root = (artifacts_root / "ai_sessions").resolve()
     db_path = artifacts_root / "db" / "vibqa.sqlite"
     thumbs = _ThumbCache(_THUMB_CACHE_MAX)
@@ -1070,7 +1125,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     card.update(live_state.video_state(artifacts_root, d.name, store.current_status(d) or {}))
                 card["decisions"] = calls.of(d.name)
                 sig.append((
-                    d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
+                    d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"],
+                    card["character_name"], card["location"],
                     card["vitals"], card["frame"], card.get("video"), card.get("recording"),
                     card["decisions"],
                 ))
@@ -1140,12 +1196,14 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         recordings = live_state.recordings(artifacts_root, sid)
         incidents = _incidents_list(root, sid)
         rt_snap = _rt_snapshot(d)
+        situation, now_seen = _situation_now(d, mo, master)
+        mo = {**mo, **now_seen}
         body = {
             "session": card,
             "recordings": recordings,
             "decision_mode": card["decision_mode"],
             "equipment": _live_equipment(d, wear),
-            "situation": _situation_snapshot(d),
+            "situation": situation,
             "rt": rt_snap,
             "incidents": incidents,
             "character": character,

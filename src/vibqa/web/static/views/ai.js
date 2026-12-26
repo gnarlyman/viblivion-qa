@@ -10,7 +10,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, chipHtml, count, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -43,7 +43,8 @@ function tileHtml(s) {
       <span class="is-empty">No picture yet</span>
       <span class="ai-over"><span class="ai-chip ai-rec-chip hidden">${chipHtml("Recording", "live")}</span><span class="ai-chip"></span></span>
     </span>
-    <span class="ai-card-line"><strong></strong><span class="ai-location"></span></span>
+    <span class="ai-card-line"><span class="ai-character"></span><span class="ai-location"></span></span>
+    <strong></strong>
     <span class="ai-card-note"></span>
     <div class="ai-vitals" data-vitals-id="${esc(s.session_id)}"></div>
   </a>`;
@@ -74,6 +75,7 @@ function liveTiles(grid) {
   function paint({ el, view, session: s }) {
     const [title, note] = tileWords(s, view);
     setText(el.querySelector("strong"), title);
+    setHtml(el.querySelector(".ai-character"), characterHtml(s.level, s.character_name) + compassHtml(s.alignment));
     setText(el.querySelector(".ai-card-note"), note);
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
     setText(el.querySelector(".ai-location"), `${sessionName(s)}${place}`);
@@ -145,7 +147,7 @@ function callsCell(c) {
 function finishedTable(rows, words = "") {
   if (!rows.length) return emptyState(words ? `No session has "${words}" in its name` : "No finished sessions yet");
   return `<div class="ai-table"><table><thead><tr>
-    <th scope="col">Session</th><th scope="col">Result</th><th scope="col">What it did</th><th scope="col">Where it ended</th><th scope="col">Level</th><th scope="col">Decision model</th><th scope="col">Ended</th>
+    <th scope="col">Session</th><th scope="col">Character</th><th scope="col">Result</th><th scope="col">What it did</th><th scope="col">Where it ended</th><th scope="col">Decision model</th><th scope="col">Ended</th>
   </tr></thead><tbody>${rows.map((s) => {
     const result = resultWords(s);
     const isRt = s.soak;
@@ -154,10 +156,10 @@ function finishedTable(rows, words = "") {
     const tagHtml = mode ? ` <span class="ai-rt-tag">${mode}</span>` : "";
     return `<tr>
       <th scope="row"><a href="${esc(sessionHref(s.session_id))}">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : "<i></i>"}<span>${esc(sessionName(s))}${tagHtml}</span></a></th>
+      <td class="ai-character">${characterHtml(s.level, s.character_name) + compassHtml(s.alignment) || "–"}</td>
       <td><b${result.tone ? ` class="tone-text-${result.tone}"` : ""} title="${esc(why)}">${esc(result.text)}</b></td>
       <td>${esc(didWords(s.outcome_headline) || "–")}</td>
       <td class="ai-recent-place">${esc(placeWords(s.location) || "–")}</td>
-      <td>${esc(s.level ?? "–")}</td>
       <td class="ai-recent-calls">${callsCell(s.decisions)}</td>
       <td class="ai-recent-when">${esc(ago(s.finished_at || s.updated_at))}</td></tr>`;
   }).join("")}</tbody></table></div>`;

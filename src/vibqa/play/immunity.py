@@ -24,6 +24,7 @@ FULL = 100
 NEAR = 250.0
 WEAPON = 33  # the form type
 ONLY = "Only silver, Daedric and enchanted weapons hurt it"
+NONE = "you carry none, so keep away from it"
 _ABILITY = 4  # SPIT type: always on
 
 
@@ -172,7 +173,7 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
                 session, bases.get(row.get("ref"))):
             best = next(iter(arms(session)), None)
             row["hurt_by"] = f"{ONLY}: " + (
-                f"attack draws your {best[2]}" if best else "you carry none, so keep away from it")
+                f"attack draws your {best[2]}" if best else NONE)
 
 
 def unhurt(session: Any, ref: str) -> dict[str, Any] | None:

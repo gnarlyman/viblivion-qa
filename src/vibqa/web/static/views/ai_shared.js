@@ -139,6 +139,19 @@ export function vitalsHtml(values = {}) {
   }).join("");
 }
 
+/** The level in gold, and the name to the right of it. Neither is known before the first save. */
+export function characterHtml(level, name, words = `Level ${level}`) {
+  return `${Number.isFinite(level) ? `<i class="tone-text-gold ai-level" title="${esc(words)}" aria-label="${esc(words)}">${esc(level)}</i> ` : ""}${
+    name ? `<b>${esc(name)}</b>` : ""}`;
+}
+
+export const titled = (key) => key.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** The character's alignment, which it keeps for life. Older sessions have none. */
+export function compassHtml(key) {
+  return key ? ` <em class="ai-compass" title="Moral compass: it decides which quests the character takes and when it may steal">${esc(titled(key))}</em>` : "";
+}
+
 /** One stream per visible view feeds every `.ai-vitals[data-vitals-id]` below root, between the polls. */
 export function watchVitals(root) {
   let stream, query = "";

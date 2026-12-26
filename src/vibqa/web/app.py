@@ -360,7 +360,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
     app.state.cfg = cfg
     app.state.db = db
     register_motion_routes(app, cfg.artifacts_root)
-    register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
+    register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games),
+                       master=cfg.game_dir / "Data" / "Oblivion.esm" if cfg.game_dir else None)
     register_start_routes(app, cfg, db)
     register_provider_routes(app, cfg, db)
     register_video_routes(app, cfg.artifacts_root)
