@@ -197,7 +197,7 @@ def test_links_duplicates_and_other_formats_are_refused(tmp_path) -> None:
     with pytest.raises(unpack.UnpackError, match="twice"):
         unpack.list_archive(make_zip(tmp_path / "twice.zip", {"Data/A.esp": b"1", "data/a.esp": b"2"}))
     with pytest.raises(unpack.UnpackError, match="supported"):
-        unpack.list_archive(tmp_path / "mod.omod")
+        unpack.list_archive(tmp_path / "mod.tar")
     (tmp_path / "broken.zip").write_bytes(b"not a zip")
     with pytest.raises(unpack.UnpackError, match="7-Zip failed"):
         unpack.list_archive(tmp_path / "broken.zip")

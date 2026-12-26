@@ -77,12 +77,14 @@ from vibqa.sandbox import (
     stage_sandbox_data,
     write_instance_ini,
     write_instance_plugins,
+    write_obse_ini_overrides,
 )
 from vibqa.scenarios import (
     get_current_scenario,
     load_scenario_index,
     resolve_save_checkpoints,
     resolve_scenario_mod_config,
+    resolve_scenario_obse_ini_overrides,
     resolve_scenario_obse_plugins,
 )
 from vibqa.script_paste import expand_paste
@@ -1985,6 +1987,7 @@ def run_viblivion_scenario(
 
         raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
         raw_obse_plugins = resolve_scenario_obse_plugins(cfg.scenarios_dir, scenario_name)
+        obse_ini_overrides = resolve_scenario_obse_ini_overrides(cfg.scenarios_dir, scenario_name)
         extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
         mod_overlays = normalize_scenario_mod_overlays(
             raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
@@ -2169,6 +2172,7 @@ def run_viblivion_scenario(
             mod_overlays=[*(p.data for p in packages), *mod_overlays],
             plugin_order=extra_plugins,
         )
+        write_obse_ini_overrides(sandbox_dir / "Data", obse_ini_overrides)
 
         strip_prefixes = (
             "VK_RHI_",
@@ -2614,6 +2618,7 @@ def run_viblivion_scenario(
             "guard_heap": int(guard_heap),
             "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),
+            **({"obse_ini_overrides": ini_overrides_dict(obse_ini_overrides)} if obse_ini_overrides else {}),
             "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,
             "host_changed": host_changed,

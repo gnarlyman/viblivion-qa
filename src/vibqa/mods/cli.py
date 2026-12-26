@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.config import AppConfig
-from vibqa.mods import nexus, store
+from vibqa.mods import nexus, omod, store
 from vibqa.mods.nexus import Progress
 from vibqa.mods.pins import (
     ModFile,
@@ -25,7 +25,7 @@ from vibqa.mods.pins import (
     pin_to_dict,
     save_pin,
 )
-from vibqa.mods.unpack import UnpackError, list_archive
+from vibqa.mods.unpack import ARCHIVE_SUFFIXES, UnpackError, _list_7zip, _unpack_7zip, list_archive
 from vibqa.sandbox import file_sha256
 
 _MOD_PAGE = re.compile(r"https://(?:www\.)?nexusmods\.com/(?:games/)?([a-z0-9]+)/mods/(\d+)(?:[/?#].*)?")
@@ -52,6 +52,12 @@ def add_mods_parser(sub: Any) -> None:
     get.add_argument("names", nargs="*", help="Mod names (default: all)")
     ver = msub.add_parser("verify", help="Check every byte of the unpacked mods")
     ver.add_argument("names", nargs="*", help="Mod names (default: all that are unpacked)")
+    ins = msub.add_parser(
+        "inspect",
+        help="Show the layout, metadata, and OBMM install script hints of an archive or .omod",
+    )
+    ins.add_argument("archive", type=Path, help="Path to an .omod, .zip, .7z, or .rar archive")
+    ins.add_argument("--script", action="store_true", help="Print the full OBMM install script")
     add = msub.add_parser("add", help="Pin a new mod from its Nexus page, or from archives on this PC")
     add.add_argument("name", help="Short name for scenarios, such as ocov2")
     add.add_argument("url", nargs="?", help="The mod's page. Downloads its main file")
@@ -78,7 +84,14 @@ def add_mods_parser(sub: Any) -> None:
 
 def mods_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     try:
-        commands = {"list": _list, "import": _import, "fetch": _fetch, "verify": _verify, "add": _add}
+        commands = {
+            "list": _list,
+            "import": _import,
+            "fetch": _fetch,
+            "verify": _verify,
+            "inspect": _inspect,
+            "add": _add,
+        }
         return commands[args.mods_cmd](cfg, args)
     except (
         PinError, UnpackError, nexus.NexusError, store.ModsMissing, store.ModsInvalid, OSError
@@ -170,6 +183,76 @@ def _verify(cfg: AppConfig, args: argparse.Namespace) -> int:
             print(f"error: {exc}", file=sys.stderr)
             bad += 1
     return 1 if bad else 0
+
+
+def _inspect(_cfg: AppConfig, args: argparse.Namespace) -> int:
+    import tempfile
+    from collections import Counter
+
+    archive: Path = args.archive
+    suffix = archive.suffix.lower()
+    if suffix not in ARCHIVE_SUFFIXES:
+        raise UnpackError(f"{archive.name}: only {', '.join(ARCHIVE_SUFFIXES)} archives are supported")
+    if suffix == ".omod":
+        _print_omod_info(archive.name, omod.inspect_omod(archive), show_script=args.script)
+        return 0
+    raw_entries = _list_7zip(archive)
+    omod_entries = [e for e in raw_entries if e.path.lower().endswith(".omod")]
+    if omod_entries:
+        with tempfile.TemporaryDirectory(prefix="vibqa_omod_inspect_") as tmp:
+            root = Path(tmp) / "outer"
+            _unpack_7zip(archive, raw_entries, root)
+            if len(raw_entries) > len(omod_entries):
+                others = [e.path for e in raw_entries if not e.path.lower().endswith(".omod")]
+                print(f"Archive {archive.name}: {len(raw_entries)} entries ({len(omod_entries)} .omod)")
+                for other in others[:20]:
+                    print(f"    outer file: {other}")
+            for entry in omod_entries:
+                label = f"{archive.name} :: {entry.path}"
+                _print_omod_info(label, omod.inspect_omod(root / entry.path), show_script=args.script)
+        return 0
+    tops = Counter(e.path.split("/")[0] for e in raw_entries)
+    total = sum(e.size for e in raw_entries)
+    print(f"Archive {archive.name}: {len(raw_entries):,} files, {total / 1e6:.2f} MB")
+    for folder, count in sorted(tops.items()):
+        print(f"    {folder}: {count:,}")
+    return 0
+
+
+def _print_omod_info(label: str, info: omod.OmodInfo, *, show_script: bool) -> None:
+    from collections import Counter
+
+    cfg = info.config
+    total = sum(e.size for e in info.all_entries)
+    print(f"OMOD {label}")
+    print(
+        f"    name: {cfg.name}  version: {cfg.version_text}  author: {cfg.author or '(none)'}  "
+        f"format: v{cfg.version} / {cfg.compression_name}"
+    )
+    print(
+        f"    files: {len(info.plugins):,} plugins, {len(info.data):,} data "
+        f"({total / 1e6:.2f} MB uncompressed)"
+    )
+    if info.plugins:
+        print("    plugins:")
+        for p in info.plugins[:20]:
+            print(f"        {p.path} ({p.size:,} B)")
+    tops = Counter(e.path.split("/")[0] for e in info.data)
+    if tops:
+        print("    data top-level:")
+        for folder, count in sorted(tops.items()):
+            print(f"        {folder}: {count:,}")
+    if info.script_text is not None:
+        lines = info.script_text.splitlines()
+        print(f"    install script: {info.script_type} ({len(lines):,} lines)")
+        hints = omod.extract_script_hints(info.script_text)
+        for bucket, items in hints.items():
+            print(f"        {bucket} ({len(items)}):")
+            for ln in items[:12]:
+                print(f"            {ln}")
+        if show_script:
+            print("    --- script ---")
+            print(info.script_text)
 
 
 def _add(cfg: AppConfig, args: argparse.Namespace) -> int:

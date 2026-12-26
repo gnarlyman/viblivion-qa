@@ -402,6 +402,31 @@ def build_ini_lines(
     return lines
 
 
+def write_obse_ini_overrides(
+    sandbox_data: Path,
+    overrides: list[tuple[str, str, str]] | None,
+) -> Path | None:
+    """Merge per-scenario `obse_ini_overrides` into sandbox `Data/OBSE/obse.ini` without touching targets."""
+    if not overrides:
+        return None
+    obse_dir = sandbox_data / "OBSE"
+    obse_dir.mkdir(parents=True, exist_ok=True)
+    ini_path = obse_dir / "obse.ini"
+    lines: list[str] = []
+    if ini_path.exists() or ini_path.is_symlink():
+        if ini_path.is_file():
+            raw = ini_path.read_bytes().decode("latin-1")
+            lines = [ln.rstrip("\r\n") for ln in raw.split("\n")]
+            if lines and lines[-1] == "":
+                lines.pop()
+        # Unlink any symlink or hardlink before writing so host/mod-store files are never modified.
+        ini_path.unlink()
+    for sec, key, val in overrides:
+        lines = set_ini_key(lines, sec, key, val)
+    ini_path.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin-1"))
+    return ini_path
+
+
 def write_instance_ini(
     sandbox_config_dir: Path,
     dest_dir: Path,

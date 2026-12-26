@@ -7873,7 +7873,10 @@
       "obse_plugins": [
         "OBSE_Elys_Uncapper.dll"
       ],
-      "source_sha256": "88f9f6e2cb6d0d537e881a44afaf7bcd5deac17032c1b533904aa57c0ee2f48d"
+      "source_sha256": "88f9f6e2cb6d0d537e881a44afaf7bcd5deac17032c1b533904aa57c0ee2f48d",
+      "obse_ini_overrides": [
+        "Extensions:bBuiltinUncapper=1"
+      ]
     },
     {
       "name": "s_unlocked_fps_240hz_simulation_parity",
@@ -8602,7 +8605,7 @@
         "All Natural Base.esm",
         "All Natural.esp"
       ],
-      "source_sha256": "f706126bb7b2dc553447c209e38ddea8414ea4f266d6c2d759152f8061d7eebb"
+      "source_sha256": "2e443cd056b5e776124f2f436f4044acab0ffae1e8057aeeebb87d5631716689"
     },
     {
       "name": "s_mod_a_potions_fruits",
@@ -10465,16 +10468,15 @@
     {
       "name": "s_mod_e_floating_weapons_fix",
       "subsystem": "Combat",
-      "intent": "Floating Weapons Fix (Nexus 46674): verifies iDeathDropWeaponChance=0 and GetDead=1 in Harness.log while killing an armed Bandit in WeyeExterior melee with knockdown/corpse motion burst confirming no dropped/floating weapon.",
+      "intent": "Floating Weapons Fix (46674, Enemy Weapons dont drop.esp, iDeathDropWeaponChance=0): 1st-person view with player weapon untouched; deterministic Cheydinhal Guard (0004F003) on flat sunlit Imperial City Bridge draws bright Glass Claymore (00035E61) in combat, is killed while weapon is drawn, visually proving zero dropped/floating weapon on the cobblestones and opening the corpse ContainerMenu via Activate player to show Glass Claymore kept inside the corpse inventory.",
       "status": "confirmed",
-      "exit_frame": 3630,
+      "exit_frame": 3590,
       "shot_frames": [
-        3238,
-        3256,
-        3280,
-        3316,
-        3360,
-        3570
+        2670,
+        2874,
+        3268,
+        3474,
+        3540
       ],
       "world_anchor_frame": 750,
       "owner_note": "Lane E Shard E Nexus mod parity scenario",
@@ -10485,7 +10487,10 @@
       "plugins": [
         "Enemy Weapons dont drop.esp"
       ],
-      "source_sha256": "64ca8d0ad3fa6f0204be8f68a6582632c5ad20e1a66ed589994935b80df77e83"
+      "source_sha256": "ff615e7a427eddc4810d43e4206e69a1b78746a8115b5f4820201866250f9710",
+      "save_checkpoints": [
+        "end"
+      ]
     },
     {
       "name": "s_mod_e_lore_friendly_hair",
@@ -10854,18 +10859,16 @@
     {
       "name": "s_mod_a_bpn_qal_aulias",
       "subsystem": "Mods (Gameplay/OBSE)",
-      "intent": "Basic Primary Needs 6.3 (37088) + Quest Award Leveller 2.1.0 (5701) + Auto Update Leveled Items And Spells 1.2.5 (39635) + MenuQue (OBSE): gives player level-1 Chillrend (00068BFC), raises level to 15 via setlevel 15 to trigger AULIAS/QAL auto-leveling scripts, adds BPN Empty Canteen (0D00B981), dismisses AULIAS UOPS startup advisory popup cleanly, walks/pans WeyeExterior at noon and opens F2 Inventory showing Chillrend & BPN canteen.",
+      "intent": "Basic Primary Needs 6.3 (37088) + Quest Award Leveller 2.1.0 (5701) + Auto Update Leveled Items And Spells 1.2.5 (39635) + MenuQue (OBSE): compares Lv1 Chillrend/Escutcheon/Kvatch Cuirass before leveling vs post-16s Lv15 upgrade, disables BPN timewarp filter and advances GameDay to 29 (+24h) so BPN organically triggers hunger/thirst/sleep and displays its live needs toast in InventoryMenu alongside BPN Water/Coffee (Potions tab), BPN Empty Canteen/Repair Attributes + QAL control item (Misc tab), and upgraded Lv15 Chillrend & Escutcheon of Chorrol tooltips (Weapons & Apparel tabs).",
       "status": "confirmed",
-      "exit_frame": 2766,
+      "exit_frame": 4729,
       "shot_frames": [
-        2420,
-        2444,
-        2468,
-        2492,
-        2516,
-        2590,
-        2638,
-        2706
+        2665,
+        4275,
+        4390,
+        4505,
+        4620,
+        4679
       ],
       "world_anchor_frame": 750,
       "owner_note": "swarm lane-a Nexus mod Retail comparison",
@@ -10887,7 +10890,7 @@
         "Auto Update Leveled Items And Spells.esp",
         "Basic Primary Needs.esp"
       ],
-      "source_sha256": "e46c5e8c91b77621c0900f0d445f11cb7998ef3bc98af3bb6a396c824ae0c28b"
+      "source_sha256": "6101b9dfde8aec8232c02224af1cdfb4583797e8599fd438bb21c09b6f723a54"
     },
     {
       "name": "s_mod_a_loading_screens",
@@ -11589,18 +11592,17 @@
     {
       "name": "s_usecase_phys_archery_ballistics",
       "subsystem": "Mods (Physics/Archery)",
-      "intent": "Archery Rebalance 1.0 (23484) controlled ballistics & hit-registration range on Imperial City Bridge (tai+tdetect): verifies GMSTs, places persistent guards at 1200u and 2400u with deterministic SetPos on deck Z=1024 after MovetoHigh, fires full-draw & quick-draw arrows at 1200u (X=2.2) and full-draw horizontal arrow at 2400u (X=0), logs GetAV Health before/after, and inspects stuck-arrow drop close-ups.",
+      "intent": "Archery Rebalance 1.0 (23484) controlled ballistics & hit-registration range on Imperial City Bridge (tai+tdetect, 1st-person): verifies GMSTs, places full-height vanilla straw bullseye Archery Targets (00000D45 TargetHay01 at Z=1090, Z-rot 90 facing shooter head-on) at 1200u and 2400u plus persistent Guard (0004F006) at 2400u on deck Z=1024, fires bright Glass Arrows (00022BE1) full-draw & quick-draw into the 1200u bullseye and full-draw into the 2400u bullseye & guard (logging GetAV Health), sheathes bow, and captures crisp 3/4 bullseye close-ups showing the 3D Glass Arrows unmistakably embedded in the red-and-white targets.",
       "status": "confirmed",
-      "exit_frame": 7386,
+      "exit_frame": 8433,
       "shot_frames": [
-        5166,
-        5256,
-        5321,
-        5441,
-        5957,
-        6062,
-        6780,
-        7341
+        4556,
+        4646,
+        5550,
+        7060,
+        7495,
+        7948,
+        8383
       ],
       "world_anchor_frame": 750,
       "owner_note": "phys-analyst Archery Rebalance ballistics use-case",
@@ -11614,7 +11616,7 @@
       "plugins": [
         "GMArcheryRebalance.esp"
       ],
-      "source_sha256": "6463b178bce927cba45687263edccb29facc05dc50ea75c313f0755c17e3ce3c"
+      "source_sha256": "2c5606143991ca6f6825f2e47c80e99176191e9ad2bcacf8d6f286166863cefa"
     },
     {
       "name": "s_usecase_phys_midas_flight",
@@ -11790,7 +11792,10 @@
       "obse_plugins": [
         "OBSE_Elys_Uncapper.dll"
       ],
-      "source_sha256": "40efe0335d2ba4fba4af8d89d44344dc9e7e4a22add93523a98e1c8074d2196f"
+      "source_sha256": "40efe0335d2ba4fba4af8d89d44344dc9e7e4a22add93523a98e1c8074d2196f",
+      "obse_ini_overrides": [
+        "Extensions:bBuiltinUncapper=1"
+      ]
     },
     {
       "name": "s_usecase_conflict_240hz_timers",
@@ -12022,6 +12027,89 @@
         "Basic Primary Needs.esp"
       ],
       "source_sha256": "955dae66d56107af66484e2da8587d63401eea387372f4d956f4f7a286095131"
+    },
+    {
+      "name": "s_omod_darnified_ui_720p",
+      "subsystem": "Menus & UI",
+      "intent": "DarNified UI 1.3.2 (10763, real Nexus .omod archive) + SkyBSA (49568) at 1280x720: showcases compact DarN HUD + motion burst, Stats (F1), Inventory (F2), Magic (F3), and Map (F4) menus with DarN fonts and clean Tab return to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2560,
+      "shot_frames": [
+        1440,
+        1580,
+        1740,
+        1900,
+        2060,
+        2240,
+        2460
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "omod-architect real Nexus .omod end-to-end showcase",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "darnified_ui",
+        "skybsa"
+      ],
+      "plugins": [],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "source_sha256": "a89463fdf042cfb8953173cc8d913e0c6ba90b38d9792fe61ba71f06698b0126"
+    },
+    {
+      "name": "s_omod_darnified_ui_1080p",
+      "subsystem": "Menus & UI",
+      "intent": "DarNified UI 1.3.2 (10763, real Nexus .omod archive) + SkyBSA (49568) at 1920x1080: showcases compact DarN HUD + motion burst, Stats (F1), Inventory (F2), Magic (F3), and Map (F4) menus with DarN fonts and clean Tab return to mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2560,
+      "shot_frames": [
+        1440,
+        1580,
+        1740,
+        1900,
+        2060,
+        2240,
+        2460
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "omod-architect real Nexus .omod end-to-end showcase",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "darnified_ui",
+        "skybsa"
+      ],
+      "plugins": [],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Display:iSize W=1920",
+        "Display:iSize H=1080",
+        "Fonts:SFontFile_1=Data\\Fonts\\Kingthings_Regular.fnt",
+        "Fonts:SFontFile_2=Data\\Fonts\\DarN_Kingthings_Petrock_14.fnt",
+        "Fonts:SFontFile_3=Data\\Fonts\\DarN_Kingthings_Petrock_16.fnt",
+        "Fonts:SFontFile_4=Data\\Fonts\\DarN_Oblivion_28.fnt",
+        "Fonts:SFontFile_5=Data\\Fonts\\Handwritten.fnt"
+      ],
+      "source_sha256": "86317a692f49c730ec3d01527eec23ba837ab0ca7c7b6adb9ab8bee6347495ea",
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=1"
+      ]
     },
     {
       "name": "s_pr144_disposition_and_headtrack_reload",

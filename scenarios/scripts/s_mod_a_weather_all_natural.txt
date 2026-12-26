@@ -58,12 +58,9 @@
 1162 key_up 0x1C
 1732 key_down 0x29
 1736 key_up 0x29
-1752 text fw 00038EEE 1
-1806 key_down 0x1C
-1809 key_up 0x1C
-1819 text set gamehour to 12
-1888 key_down 0x1C
-1891 key_up 0x1C
+1752 text stopquest ANWeatherQuest
+1845 key_down 0x1C
+1848 key_up 0x1C
 1901 text player.SetAngle Z 0
 1973 key_down 0x1C
 1976 key_up 0x1C

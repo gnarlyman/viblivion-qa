@@ -5,8 +5,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from vibqa.sandbox import filter_retail_ini_overrides, ini_overrides_dict
-from vibqa.scenarios import effective_ini_overrides, resolve_scenario_ini_overrides
+from vibqa.sandbox import (
+    filter_retail_ini_overrides,
+    ini_overrides_dict,
+    write_obse_ini_overrides,
+)
+from vibqa.scenarios import (
+    effective_ini_overrides,
+    resolve_scenario_ini_overrides,
+    resolve_scenario_obse_ini_overrides,
+)
 
 
 def _index(tmp_path: Path) -> Path:
@@ -21,6 +29,13 @@ def _index(tmp_path: Path) -> Path:
                             "Display:iSize H=720",
                             "Fonts:SFontFile_1=Data\\\\Fonts\\\\Kingthings_Regular.fnt",
                             "Display:iRHIWorkerThreads=0",
+                        ],
+                    },
+                    {
+                        "name": "s_uncapper",
+                        "obse_ini_overrides": [
+                            "Extensions:bBuiltinUncapper=1",
+                            "Compiler:bWarningUnquotedString=0",
                         ],
                     },
                     {"name": "s_plain"},
@@ -54,3 +69,36 @@ def test_effective_ini_overrides_user_wins_and_retail_filter(tmp_path: Path) -> 
     assert ini_overrides_dict(effective_ini_overrides(d, "s_plain", ["Display:iSize W=800"])) == {
         "Display:iSize W": "800"
     }
+
+
+def test_obse_ini_overrides_resolve_and_write_safely(tmp_path: Path) -> None:
+    d = _index(tmp_path)
+    ov = resolve_scenario_obse_ini_overrides(d, "s_uncapper")
+    assert ini_overrides_dict(ov) == {
+        "Extensions:bBuiltinUncapper": "1",
+        "Compiler:bWarningUnquotedString": "0",
+    }
+    assert resolve_scenario_obse_ini_overrides(d, "s_plain") == []
+
+    # Writing with no overrides creates nothing.
+    sandbox_data = tmp_path / "sandbox" / "Data"
+    sandbox_data.mkdir(parents=True)
+    assert write_obse_ini_overrides(sandbox_data, []) is None
+    assert not (sandbox_data / "OBSE").exists()
+
+    # Merging into an existing hardlinked/copied obse.ini never mutates the mod store source.
+    mod_obse = tmp_path / "mod_store" / "obse.ini"
+    mod_obse.parent.mkdir(parents=True)
+    mod_obse.write_text("[Extensions]\nbBuiltinUncapper=0\nbKeepMe=1\n", encoding="latin-1")
+    (sandbox_data / "OBSE").mkdir(parents=True)
+    dst_ini = sandbox_data / "OBSE" / "obse.ini"
+    dst_ini.hardlink_to(mod_obse)
+
+    written = write_obse_ini_overrides(sandbox_data, ov)
+    assert written == dst_ini
+    text = dst_ini.read_text(encoding="latin-1")
+    assert "bBuiltinUncapper=1" in text
+    assert "bKeepMe=1" in text
+    assert "[Compiler]" in text and "bWarningUnquotedString=0" in text
+    # Original mod store file stays untouched!
+    assert mod_obse.read_text(encoding="latin-1") == "[Extensions]\nbBuiltinUncapper=0\nbKeepMe=1\n"

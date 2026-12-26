@@ -1,10 +1,9 @@
-# s_mod_e_floating_weapons_fix: Floating Weapons Fix (46674); verifies iDeathDropWeaponChance==0 and GetDead==1 in Harness.log while killing an armed Bandit at 70u in WeyeExterior melee with knockdown/corpse motion burst confirming no dropped/floating weapon.
-# shot: fwf_bandit_alive @3238
-# shot: fwf_strike_impact @3256
-# shot: fwf_bandit_falling @3280
-# shot: fwf_corpse_ground_1 @3316
-# shot: fwf_corpse_closeup @3360
-# shot: fwf_end_mode1 @3570
+# s_mod_e_floating_weapons_fix: Floating Weapons Fix (46674, Enemy Weapons dont drop.esp, iDeathDropWeaponChance=0): 1st-person view with player weapon untouched in sunlit ICArena pit (zero player SetPos teleports / zero clock desync); deterministic non-leveled Cheydinhal Guard (0004F003) placed dead-center on the Arena grate with bow/sword stripped so Glass Claymore (00035E61) is his sole weapon, draws it in combat, visibly collapses dead on kill without dropping it, proves zero dropped/floating weapon on the flat Arena floor (GetDead=1, GetItemCount=1), and opens the corpse ContainerMenu via Activate player showing Glass Claymore kept at the top of the corpse inventory.
+# shot: fwf_guard_weapon_drawn @2670
+# shot: fwf_guard_dying @2874
+# shot: fwf_corpse_no_dropped_weapon @3268
+# shot: fwf_corpse_container_weapon_kept @3474
+# shot: fwf_end_mode1 @3540
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -21,67 +20,110 @@
 774 key_up 0x13
 808 key_down 0x29
 812 key_up 0x29
-832 text tgm
-868 key_down 0x1C
-872 key_up 0x1C
-882 text stopquest Tutorials
-982 key_down 0x1C
-986 key_up 0x1C
-996 text getgs iDeathDropWeaponChance
-1132 key_down 0x1C
-1136 key_up 0x1C
-1146 text player.placeatme 00069ad1 1 200 0
-1302 key_down 0x1C
-1306 key_up 0x1C
-1316 text ff0008fd.SetRestrained 1
-1436 key_down 0x1C
-1440 key_up 0x1C
-1450 text coc WeyeExterior
-1538 key_down 0x1C
-1542 key_up 0x1C
-2012 key_down 0x29
-2016 key_up 0x29
-2036 text fw 00038EEE 1
-2112 key_down 0x1C
-2116 key_up 0x1C
-2126 text set gamehour to 12
-2222 key_down 0x1C
-2226 key_up 0x1C
-2236 text player.SetAngle X 8
-2336 key_down 0x1C
-2340 key_up 0x1C
-2350 text player.SetAngle Z 0
-2450 key_down 0x1C
-2454 key_up 0x1C
-2464 text ff0008fd.moveto player 0 70 0
-2604 key_down 0x1C
-2608 key_up 0x1C
-2618 text ff0008fd.SetAngle Z 180
-2734 key_down 0x1C
-2738 key_up 0x1C
-2748 text ff0008fd.SetAV Health 1
-2864 key_down 0x1C
-2868 key_up 0x1C
-2878 text player.additem 00035e76 1
-3002 key_down 0x1C
-3006 key_up 0x1C
-3016 text player.equipitem 00035e76
+830 text tgm
+850 key_down 0x1C
+854 key_up 0x1C
+866 text stopquest Tutorials
+918 key_down 0x1C
+922 key_up 0x1C
+934 text getgs iDeathDropWeaponChance
+1004 key_down 0x1C
+1008 key_up 0x1C
+1020 text coc ICArena
+1066 key_down 0x1C
+1070 key_up 0x1C
+1550 key_down 0x29
+1554 key_up 0x29
+1572 text fw 00038EEE 1
+1612 key_down 0x1C
+1616 key_up 0x1C
+1628 text set gamehour to 12
+1678 key_down 0x1C
+1682 key_up 0x1C
+1694 text player.SetAngle X 4
+1746 key_down 0x1C
+1750 key_up 0x1C
+1762 text prid 0004F003
+1802 key_down 0x1C
+1806 key_up 0x1C
+1818 text moveto player
+1858 key_down 0x1C
+1862 key_up 0x1C
+1882 key_down 0x29
+1886 key_up 0x29
+1896 key_down 0x1F
+1941 key_up 0x1F
+1956 key_down 0x29
+1960 key_up 0x29
+1978 text prid 0004F003
+2018 key_down 0x1C
+2022 key_up 0x1C
+2034 text SetPos X 26
+2070 key_down 0x1C
+2074 key_up 0x1C
+2086 text SetPos Y -195
+2126 key_down 0x1C
+2130 key_up 0x1C
+2142 text SetPos Z -6
+2178 key_down 0x1C
+2182 key_up 0x1C
+2194 text SetAngle Z 180
+2234 key_down 0x1C
+2238 key_up 0x1C
+2250 text removeitem 0003A857 1
+2306 key_down 0x1C
+2310 key_up 0x1C
+2322 text removeitem 0002521F 1
+2378 key_down 0x1C
+2382 key_up 0x1C
+2394 text additem 00035E61 1
+2444 key_down 0x1C
+2448 key_up 0x1C
+2460 text equipitem 00035E61
+2510 key_down 0x1C
+2514 key_up 0x1C
+2526 text StartCombat player
+2576 key_down 0x1C
+2580 key_up 0x1C
+2596 key_down 0x29
+2600 key_up 0x29
+2680 key_down 0x29
+2684 key_up 0x29
+2702 text prid 0004F003
+2742 key_down 0x1C
+2746 key_up 0x1C
+2758 text kill
+2780 key_down 0x1C
+2784 key_up 0x1C
+2800 key_down 0x29
+2804 key_up 0x29
+2924 key_down 0x1F
+2949 key_up 0x1F
+2964 key_down 0x29
+2968 key_up 0x29
+2986 text player.SetAngle X 18
+3040 key_down 0x1C
+3044 key_up 0x1C
+3056 text prid 0004F003
+3096 key_down 0x1C
+3100 key_up 0x1C
+3112 text GetDead
 3140 key_down 0x1C
 3144 key_up 0x1C
-3154 key_down 0x29
-3158 key_up 0x29
-3223 face FF0008FD
-3238 face FF0008FD
-3242 mouse_button 0 down
-3248 mouse_button 0 up
-3343 mouse_move 0 140
-3348 mouse_move 0 140
-3353 mouse_move 0 140
-3358 mouse_move 0 140
-3395 key_down 0x29
-3399 key_up 0x29
-3419 text ff0008fd.GetDead
-3507 key_down 0x1C
-3511 key_up 0x1C
-3521 key_down 0x29
-3525 key_up 0x29
+3156 text GetItemCount 00035E61
+3212 key_down 0x1C
+3216 key_up 0x1C
+3232 key_down 0x29
+3236 key_up 0x29
+3284 key_down 0x29
+3288 key_up 0x29
+3306 text prid 0004F003
+3346 key_down 0x1C
+3350 key_up 0x1C
+3362 text Activate player
+3406 key_down 0x1C
+3410 key_up 0x1C
+3426 key_down 0x29
+3430 key_up 0x29
+3490 key_down 0x0F
+3494 key_up 0x0F
