@@ -11585,6 +11585,99 @@
         "MenuQue.dll"
       ],
       "source_sha256": "d8bae7108a3b780ae86b770ecbfc6355981cfe47bc75a3adf633ece8166d7207"
+    },
+    {
+      "name": "s_usecase_phys_archery_ballistics",
+      "subsystem": "Mods (Physics/Archery)",
+      "intent": "Archery Rebalance 1.0 (23484) controlled ballistics & hit-registration range on Imperial City Bridge (tai+tdetect): verifies GMSTs, places persistent guards at 1200u and 2400u with deterministic SetPos on deck Z=1024 after MovetoHigh, fires full-draw & quick-draw arrows at 1200u (X=2.2) and full-draw horizontal arrow at 2400u (X=0), logs GetAV Health before/after, and inspects stuck-arrow drop close-ups.",
+      "status": "confirmed",
+      "exit_frame": 7386,
+      "shot_frames": [
+        5166,
+        5256,
+        5321,
+        5441,
+        5957,
+        6062,
+        6780,
+        7341
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "phys-analyst Archery Rebalance ballistics use-case",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "archery_rebalance"
+      ],
+      "plugins": [
+        "GMArcheryRebalance.esp"
+      ],
+      "source_sha256": "6463b178bce927cba45687263edccb29facc05dc50ea75c313f0755c17e3ce3c"
+    },
+    {
+      "name": "s_usecase_phys_midas_flight",
+      "subsystem": "Mods (Physics/Flight)",
+      "intent": "Midas Magic - Spells of Aurum (9562) Wings of an Angel (0B058D25) controlled midair flight trajectory test (tai, WeyeExterior, SetAngle X 0): climbs continuously (+0.70u/f) high into empty midair, hovers via myWalk.Disable + setpos Z fixZ, and executes two midair hover-to-flight resumptions (myWalk.Enable) to measure climb rate, hover-resume drop, and 60Hz vs 240Hz script parity.",
+      "status": "confirmed",
+      "exit_frame": 3167,
+      "shot_frames": [
+        2597,
+        2682,
+        2755,
+        2807,
+        2845,
+        2915,
+        3070,
+        3117
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "phys-analyst Midas Wings flight physics use-case",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "midas_magic_spells_of_aurum"
+      ],
+      "plugins": [
+        "MidasSpells.esp"
+      ],
+      "source_sha256": "2005fd618ff7dc03eb2c7a12e9a32b90e51daea20a11125228071de792e73e1a"
+    },
+    {
+      "name": "s_usecase_phys_piiip_grab_rotate",
+      "subsystem": "Mods (Physics/Grabbing)",
+      "intent": "Put It In Its Place - Enhanced Grabbing v0.5 (19847 + MenuQue 32200) real prop grab/lift/rotate/carry/release use case on the bright open stone floor of ChorrolChapelOfStendarr (tai): drops Pumpkin (0003368D) cleanly 30u above floor at 70u ahead under crosshair, activates Toggle Grab (Z), lifts/swings/carries forward, releases via Z (triggering PiiiP Item Tracker), and verifies resting 3D displacement in qa_end.ess.",
+      "status": "confirmed",
+      "exit_frame": 2903,
+      "shot_frames": [
+        2596,
+        2634,
+        2669,
+        2699,
+        2741,
+        2790,
+        2853
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "phys-analyst PiiiP grab/lift/rotate/release use-case",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "put_it_in_its_place_enhanced_gra",
+        "menuque"
+      ],
+      "plugins": [
+        "Enhanced Grabbing.esp"
+      ],
+      "source_sha256": "2ae04db54124810f5eb3aec40dd8551ba2100efe303cdafa3d42cfec2934b6ac",
+      "obse_plugins": [
+        "MenuQue.dll"
+      ]
     }
   ]
 }
