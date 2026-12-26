@@ -3,8 +3,8 @@
 
 import { emptyState, esc } from "../api.js";
 
-import { PANELS, panelParts, titled, turnExtras } from "./ai_panels.js";
-import { ACTIVE_URL, ago, askAgain, chipHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
+import { PANELS, panelParts, turnExtras } from "./ai_panels.js";
+import { ACTIVE_URL, ago, askAgain, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
 import { clock, liveView, prepareVideo } from "./ai_video.js";
 import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
@@ -166,10 +166,8 @@ function nowWords(d, past, view) {
 function whoHtml(d) {
   const s = d.session, c = d.character || {};
   const level = c.level ?? s.level;
-  const known = Number.isFinite(level), words = `Level ${level}${c.ready_to_level_up ? `, ready for ${level + 1}` : ""}`;
-  return `${known ? `<i class="tone-text-gold" title="${esc(words)}" aria-label="${esc(words)}">${esc(level)}</i>` : ""}${
-    c.name ? `<b>${esc(c.name)}</b>` : ""}<span>${esc([c.race, c.class_name].filter(Boolean).join(", "))}</span>
-    ${s.alignment ? `<em title="Moral compass: it decides which quests the character takes and when it may steal">${esc(titled(s.alignment))}</em>` : ""}`;
+  const words = `Level ${level}${c.ready_to_level_up ? `, ready for ${level + 1}` : ""}`;
+  return `${characterHtml(level, c.name, words)}<span>${esc([c.race, c.class_name].filter(Boolean).join(", "))}</span>${compassHtml(s.alignment)}`;
 }
 
 function sentenceEnd(text) {

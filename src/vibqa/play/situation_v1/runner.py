@@ -137,7 +137,9 @@ class SituationController:
         last_commitment_outcome: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], SituationState]:
         """Run Perception -> Tracker -> Anomaly -> Priors -> Tactics -> Options -> Cards -> Compiler."""
-        prev = self.prev_state
+        # The view before this one, also when no decision came of it: a way through a door in between was
+        # taken for a fall through the floor (AI-776).
+        prev = self.tracker.state if self.tracker.state.revision else self.prev_state
         state = self.tracker.update(raw_obs, model_obs, last_action=self.last_action)
 
         anomalies = self.oracle.check(prev, state, self.last_action)

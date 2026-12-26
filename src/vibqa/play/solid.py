@@ -435,7 +435,7 @@ class Surfaces:
         if best is None:
             return None
         whole, at = best
-        corners = self._corners(_traced(at, back))
+        corners = self._corners(_traced(at, back), avoid)
         return ends[at][1], [self.spot(*p) for p in corners[1:] or corners], whole
 
     def ways(self, start: list[float], goals: list[list[float]], most: float, fall: float = FALL,
@@ -469,11 +469,10 @@ class Surfaces:
         spot she comes from."""
         # On ground too steep to stand on she slides: from the floor beside it.
         begin = self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6)
-        shut = {(i + a, j + b): z for p in avoid if (c := self.column(p[0], p[1])) for i, j, z in [(*c, p[2])]
-                for a in (-1, 0, 1) for b in (-1, 0, 1)}
+        shut = self._shut(avoid)
 
         def held(u: int, v: int, h: float) -> float:
-            return _HELD_PRICE if shut and abs(shut.get((u, v), math.inf) - h) < BODY / 2 else 0.0
+            return _HELD_PRICE if shut and _is_shut(shut, u, v, h) else 0.0
 
         cost: dict[tuple[int, int, float], float] = {}
         heap: list[tuple[float, tuple[int, int, float]]] = []
@@ -516,30 +515,60 @@ class Surfaces:
                         cost[to], back[to] = price, at
                         heapq.heappush(heap, (price, to))
 
-    def _corners(self, path: list[tuple[int, int, float]]) -> list[tuple[int, int, float]]:
-        """The corners of a way, from its start on: between two of them she can go straight."""
+    def _shut(self, avoid: list[list[float]] | tuple) -> dict[tuple[int, int], list[float]]:
+        """The columns round the spots she was held up at, each with their heights."""
+        shut: dict[tuple[int, int], list[float]] = {}
+        for p in avoid:
+            if c := self.column(p[0], p[1]):
+                for a, b in ((0, 0), *_ROUND):
+                    shut.setdefault((c[0] + a, c[1] + b), []).append(p[2])
+        return shut
+
+    def _corners(self, path: list[tuple[int, int, float]], avoid: list[list[float]] | tuple = ()
+                 ) -> list[tuple[int, int, float]]:
+        """The corners of a way, from its start on: between two of them she can go straight. Where the way
+        goes round a spot she was held up at, the straight line does not lead over it."""
+        shut, own = self._shut(avoid), {p[:2] for p in path}
+        shut = {at: heights for at, heights in shut.items() if at not in own}
         out, k = [path[0]], 0
         while k < len(path) - 1:
             far = k + 1
             for m in range(min(len(path) - 1, k + 24), k + 1, -1):
-                if self._line(path, k, m):
+                if self._line(path, k, m, shut):
                     far = m
                     break
             out.append(path[far])
             k = far
         return out
 
-    def _line(self, path: list[tuple[int, int, float]], k: int, m: int) -> bool:
+    def along(self, start: list[float], to: list[float]) -> list[list[float]]:
+        """The spots of the straight line from one point to another, each on the floor it leads over."""
+        z = min(self.heights(*start[:2]), key=lambda h: abs(h - start[2]), default=start[2])
+        n, out = max(1, math.ceil(math.dist(start[:2], to[:2]) / GRAIN)), []
+        for s in range(n + 1):
+            x, y = (start[k] + (to[k] - start[k]) * s / n for k in (0, 1))
+            nearest = min(self.heights(x, y), key=lambda h: abs(h - z), default=z)
+            z = nearest if abs(nearest - z) <= STEP else z
+            out.append([x, y, float(z)])
+        return out
+
+    def _line(self, path: list[tuple[int, int, float]], k: int, m: int,
+              shut: dict[tuple[int, int], list[float]] | None = None) -> bool:
         """Whether the straight line between two points of a way stays on floors as even as the way itself."""
         (i, j, z), (u, v, _) = path[k], path[m]
         n = 2 * max(abs(u - i), abs(v - j))
         for s in range(1, n + 1):
             a, b = round(i + (u - i) * s / n), round(j + (v - j) * s / n)
             nearest = min(self.floors.get(a * self.n + b, ()), key=lambda h: abs(h - z), default=None)
-            if nearest is None or abs(nearest - z) > STEP or not self.free(a, b, nearest):
+            if nearest is None or abs(nearest - z) > STEP or not self.free(a, b, nearest) or (
+                    shut and _is_shut(shut, a, b, nearest)):
                 return False
             z = nearest
         return abs(z - path[m][2]) < 1.0
+
+
+def _is_shut(shut: dict[tuple[int, int], list[float]], i: int, j: int, z: float) -> bool:
+    return any(abs(h - z) < BODY / 2 for h in shut.get((i, j), ()))
 
 
 def _traced(at: tuple[int, int, float], back: dict[Any, Any]) -> list[tuple[int, int, float]]:

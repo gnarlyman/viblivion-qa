@@ -53,6 +53,28 @@ def test_continuation_cannot_claim_a_title_root(tmp_path: Path) -> None:
         checkpoints.clean_progress(tmp_path, root)
 
 
+@pytest.mark.parametrize(
+    ("look", "fine"),
+    [
+        ({"mode": 2, "top_menu": 1011}, True),  # a DLC notice, as in batch1_neutral_002
+        ({"mode": 2, "top_menu": 1044}, False),  # the title
+        ({"mode": 2, "top_menu": 1007}, False),
+        ({"mode": 2, "top_menu": 1011, "cell_id": "0000BEEF"}, False),
+    ],
+)
+def test_a_notice_may_be_up_before_the_first_look(tmp_path: Path, look: dict, fine: bool) -> None:
+    root, _ = _fixture(tmp_path, "title", plan=None)
+    node, rows = _fixture(tmp_path, "amulet", parent=root, plan=None)
+    _set_goal(tmp_path, node, _CONTINUATION)
+    rows[0]["before"] = {**rows[0]["before"], **look}
+    _write_rows(tmp_path / "amulet", rows)
+    if fine:
+        assert checkpoints.clean_progress(tmp_path, node)["matched"] == []
+    else:
+        with pytest.raises(ValueError, match="parent save's cell"):
+            checkpoints.clean_progress(tmp_path, node)
+
+
 def test_every_node_in_a_session_matches_its_manifest_goal(tmp_path: Path) -> None:
     root, _ = _fixture(tmp_path, "title", plan=None)
     first, rows = _fixture(tmp_path, "amulet", parent=root, plan=None)

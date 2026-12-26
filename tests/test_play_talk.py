@@ -527,6 +527,9 @@ def test_a_choice_can_be_made_again_and_comes_last(monkeypatch):
     assert {t for _, t in memory._answers} == {"Weather"} and memory.choices == {(REF, "Accuse")}
     rows = [dict(i=i, label=t) for i, t in enumerate(("Accuse", "Mice", "Weather"))]
     assert [r["label"] for r in talk.topics(s, {"options": rows}, REF, set())] == ["Mice", "Accuse"]
+    s.purpose = "Accuse Chanel of the theft."  # what she came for ends the asking too (AI-770)
+    assert talk.meant(s, "Accuse") and not talk.meant(s, "Mice")
+    assert [r["label"] for r in talk.topics(s, {"options": rows}, REF, set())] == ["Mice", "Accuse"]
     memory._asked({"speaker": {"ref": REF, "name": "Chanel"}, "outcome": "done",
                    "asked": [{"topic": "Accuse", "reply": "It was me."}]}, {}, {})
     assert not memory.choices and (REF, "Accuse") in memory._answers

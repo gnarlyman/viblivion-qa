@@ -858,6 +858,21 @@ def test_behind_a_locked_door_she_is_told_when_they_get_up(monkeypatch):
     assert onward.decide(s, view, "n") is None and "until 6," in view["their_day"]["hint"]
 
 
+@pytest.mark.parametrize(("begins", "clock", "said"), [
+    (("08:00", "20:00"), 21.5, "until 8,"),
+    (("08:00", "20:00"), 9.0, "until 20,"),
+    ((), 9.0, "at all hours"),
+])
+def test_all_other_hours_end_when_they_go_somewhere_else(begins, clock, said):
+    """batch1_good_005 ended with an error at such a door (AI-773)."""
+    places = [{"place": "Her room", "hours": "all other hours", "conditional": False, "now": True},
+              *({"place": "Hall", "hours": f"{h}-23:00", "conditional": False, "now": False} for h in begins)]
+    s = player([smith()], world=SimpleNamespace(
+        schedule=lambda name, *more: {"name": name, "possible_places": places}))
+    s.cur = {**s.cur, "game_hour": clock}
+    assert said in vision.day_of(s, "Chanel")["hint"]
+
+
 def test_looking_for_somebody_by_name_is_going_there_and_asking():
     # Of 94 lookups of a person by name, 88 were followed by "go there", and 57 of 73 arrivals by speaking.
     here = {"ref": f"0x{SMITH}", "base": "0x00000005", "ft": 35, "pos": [50, 0, 0]}

@@ -48,6 +48,7 @@ SAVE_BEGINS_S = 4.0  # in a game that runs on: no file by then, and the game has
 DOORS_APART_S = 60.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
+NOTICE = 1011  # a text and "Continue", over the world
 _ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]+")
 _INPUT_VERBS = {"key_down", "key_up", "mouse_move", "mouse_button"}
 _SHORTCUT_KEYS = {0x29, 0x43}  # console, quickload (DIK)
@@ -549,9 +550,11 @@ def _clean_start(
             or first.get("cell_id")
         ):
             raise ValueError("New Game lineage did not start at a verified title with empty Saves")
-    elif first.get("mode") != 1 or (
-        parent.get("cell_id") and _ref(first.get("cell_id")) != _ref(parent["cell_id"])
-    ):
+    elif not (
+        first.get("mode") == 1
+        # A notice can be up before the first look, over the world of the save (AI-769).
+        or (first.get("mode") == 2 and first.get("top_menu") == NOTICE and parent.get("cell_id"))
+    ) or (parent.get("cell_id") and _ref(first.get("cell_id")) != _ref(parent["cell_id"])):
         raise ValueError("New Game continuation did not start in the parent save's cell")
     launches = proof.get("launches") or []
     if len(launches) != 1:

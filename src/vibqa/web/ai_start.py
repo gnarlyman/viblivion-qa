@@ -217,7 +217,7 @@ def _summary(root: Path, nid: str, build_id: int | None = None) -> dict | None:
     save = _local_file(root, "_nodes", nid, "save.ess")
     if not save:
         return None
-    level, place = _saved_header(save, _sig(save))
+    level, place, _ = _saved_header(save, _sig(save))
     return dict(
         node_id=nid,
         build_id=bid,

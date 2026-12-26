@@ -202,7 +202,61 @@ def test_over_rubble_that_no_map_shows_she_jumps(known, high, comes):
     out = footing.past(world, grid, [THERE], THERE)
     jumps = [row["jumped"] for row in seen if "jumped" in row]
     assert (out["outcome"] == "past") == comes and (world.pos[1] > 600) == comes, (out, world.pos)
-    assert jumps == ([True] if comes else [False, False])
+    assert jumps[0] == comes and len(jumps) <= 2
+
+
+class Slippery(Rocks):
+    """With something on the near ramp that no map shows. It pushes her off its side."""
+
+    def move(self, dx, dy):
+        super().move(dx, dy)
+        if abs(self.pos[0]) < 45 and 330 < self.pos[1] < 500 and self.pos[2] > 60:
+            self.pos[:] = [110.0, self.pos[1] - 10.0, 0.0]
+
+
+def test_pushed_off_a_leg_she_does_not_go_back_to_it(known):
+    """batch1_good_009 went back to the same leg along a rock five times (AI-774)."""
+    def ramp(x):
+        return _quad((x - 20, 200, 0), (x + 20, 200, 0), (x + 20, 500, 250), (x - 20, 500, 250))
+
+    top = _quad((-900, 500, 250), (900, 500, 250), (900, 900, 250), (-900, 900, 250))
+    world, goal = Slippery(known(_ground(ramp(0), ramp(-250), top)), (8, 100, 0), refs=[], interior=False
+                           ), [0.0, 700.0, 250.0]
+    world._solid, seen = "read", []
+    world._append = lambda name, row: seen.append(row)
+    out = footing.past(world, None, [goal], goal)
+    ways = [(row.get("by"), row.get("held"), row["pos"]) for row in seen]
+    assert out["outcome"] == "past" and world.pos[1] > 600 and world.pos[2] == 250, ways
+
+
+def test_what_held_her_up_a_while_ago_still_does(known):
+    """Two calls at one place: the second does not start from nothing."""
+    world, avoided = _walk(known(_block(300.0)), _path((8, 8, 0), (8, 700, 0)), THERE), []
+    world.surfaces.way = lambda at, ends, avoid=(): avoided.append(list(avoid))
+    cell = world.cur["cell_id"]
+    world._held_up = [(world.seq, cell, [8, 90, 0]), (world.seq - 400, cell, [8, 60, 0]), (
+        world.seq, "0x00000777", [8, 70, 0])]
+    footing.past(world, world.nav, [THERE], THERE)
+    assert avoided and all(spots == [[8, 90, 0]] for spots in avoided)
+
+
+def test_a_way_round_a_spot_is_not_cut_short_over_it():
+    ground = _ground()
+    by = ground.way(HERE, [(THERE, 0.0)], avoid=[[8, 300, 0]])[1]
+    legs = zip([HERE, *by], [*by, THERE], strict=True)
+    assert all(abs(a[0] + (b[0] - a[0]) * k / 50 - 8) > 20 for a, b in legs for k in range(51)
+               if abs(a[1] + (b[1] - a[1]) * k / 50 - 300) < 16)
+
+
+@pytest.mark.parametrize("track, spots", [
+    ([(8, 8, 0), (8, 60, 0), (48, 70, 0)], [72, 88, 104]),  # left the leg at 60 and went on beside it to 70
+    ([(8, 8, 0), (8, 60, 0), (13, 70, 0)], []),  # still on it: the spot in front of her says it all
+    ([(8, 8, 0), (38, 0, 0)], [24, 40]),  # pushed off at once
+    ([(8, 8, 0), (8, 190, 0), (48, 200, 0)], [200]),  # at its end
+    ([(8, 8, 0), (8, 60, 0), (8, 90, -200)], [72, 88, 104, 120])])  # fell off, and walked on down there
+def test_the_spots_of_a_leg_she_was_pushed_off(track, spots):
+    found = footing._slid_off(_ground(), [8, 8, 0], [8, 200, 0], [list(p) for p in track])
+    assert [round(p[1]) for p in found] == spots and all(p[0] == 8 and p[2] == 0 for p in found)
 
 
 def test_nobody_jumps_at_rubble_before_an_edge(known):

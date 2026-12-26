@@ -312,3 +312,47 @@ def test_record_starts_and_stops(page) -> None:
     on.click()
     page.get_by_role("button", name="Record", exact=True).wait_for()
     assert [body for _, body in page.evaluate("sent")] == [{"on": True}, {"on": False}]
+
+
+def test_tactics_name_every_enemy_nearby(page) -> None:
+    foe = {"ref": "FF000DC0", "type": "NPC_", "name": "Bandit", "dist": 44, "bearing_deg": -1.5, "dz": 33,
+           "hp": 11.6, "intent": "in_reach"}
+    belief = {"hostiles": [foe, {**foe, "name": "NPC_", "bearing_deg": 170}], "combat_geometry": {
+        "live_hostiles": 3, "in_reach_now": 2}, "tactical_spots": [{"id": "P1", "label": "Door", "score": 1}]}
+    waiting = {"type": "CREA", "name": "Mud Crab", "dist": 1963, "bearing_deg": 63, "health_pct": 100}
+    seen = {"mode": "game", "cell": "00003156", "recent_areas": ["Weye", "00003156", "000031B1"]}
+    bodies = _bodies(situation={"mode": None, "belief": belief, "unaware": [waiting], "forecast": {}},
+                     observation=seen, equipment={"weapons": [{"name": "Rusty Iron War Axe"}]})
+    _open(page, "/#ai?s=a", bodies)
+    page.locator('[data-panel="Tactics"]').click()
+    text = page.locator(".aiw-panel-body").inner_text()
+    for words in ("Enemies nearby", "Bandit\n12 health\n44 units away, straight ahead, in reach",
+                  "Someone\n", "And 1 more",
+                  "Mud Crab\n100%\n1963 units away, 63° to the right, has not noticed the character",
+                  "Places to fight from", "Near Weye", "Weye → open country", "In hand: Rusty Iron War Axe"):
+        assert words in text, text
+    assert "None nearby" not in text and "Situation model" not in text
+    belief["hostiles"], belief["combat_geometry"] = [], {}
+    _open(page, "/#ai?s=a", _bodies(situation={"mode": "rt-play", "belief": belief, "forecast": {}}))
+    page.locator('[data-panel="Tactics"]').click()
+    text = page.locator(".aiw-panel-body").inner_text()
+    assert "None nearby." in text and "Places to fight from" not in text
+
+
+def test_all_sessions_show_level_in_gold_then_name_and_alignment(page) -> None:
+    bodies = _bodies({"character_name": "Elara", "alignment": "chaotic_good"})
+    done = {**SESSION, "session_id": "z", "active": False, "outcome": "died"}
+    bodies["/api/ai/sessions?"]["recent"] = [{**done, "character_name": "Veyra", "level": 4,
+                                              "alignment": "true_neutral"},
+                                             {**done, "session_id": "y", "level": None}]
+    _open(page, "/#ai?all=1", bodies)
+    who = page.locator(".ai-card .ai-character").first
+    assert who.inner_text().split() == ["5", "Elara", "Chaotic", "Good"]
+    level, name = who.locator("i"), who.locator("b")
+    assert level.bounding_box()["x"] < name.bounding_box()["x"]
+    color = "e => getComputedStyle(e).color"
+    assert level.evaluate(color) != name.evaluate(color)
+    listed = page.locator("td.ai-character").all_inner_texts()
+    assert [cell.split() for cell in listed] == [["4", "Veyra", "True", "Neutral"], ["–"]]
+    _open(page, "/#ai?s=a", bodies)
+    assert page.locator(".aiw-who .ai-compass").inner_text() == "Chaotic Good"

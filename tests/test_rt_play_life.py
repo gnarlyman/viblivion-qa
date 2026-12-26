@@ -64,8 +64,18 @@ def test_getting_away_from_several_is_one_move_and_a_weighed_one_goes_before_it(
 def test_asking_about_everything_is_offered_only_while_something_is_new(heard, offered):
     options = [{"i": i, "label": f"topic {i}", **({"already_heard": True} if h else {})}
                for i, h in enumerate(heard)]
+    options.append({"i": 2, "label": "Goodbye", "already_heard": True})
     rows = M.listed({"menu": {"kind": "dialogue", "options": options}})
-    assert ("ask_all" in _keys(rows)) is offered and "pick_0" in _keys(rows) and rows[-1].key == "close"
+    assert ("ask_all" in _keys(rows)) is offered and "pick_0" in _keys(rows) and rows[-1].key == "pick_2"
+
+
+def test_a_question_takes_an_answer_and_nothing_else():
+    """batch1_good_003 went on asking and pressing Tab while Chanel waited for an answer (AI-770)."""
+    options = [{"i": 0, "label": "Yes, I accuse you."}, {"i": 1, "label": "No, I'm not accusing you."}]
+    plan = [("plan_1", "ask her", {"type": "ask", "ref": "0002BA87"})]
+    rows = M.listed({"menu": {"kind": "dialogue", "options": options}}, plan=plan)
+    assert _keys(rows) == ["pick_0", "pick_1"]
+    assert "close" in _keys(M.listed({"menu": {"kind": "dialogue", "options": []}}, plan=plan))
 
 
 def test_over_the_carry_limit_the_first_move_is_to_drop_the_least_in_one_action():
@@ -1018,6 +1028,10 @@ def test_where_the_journal_sends_her_comes_before_the_rest_of_the_fight(flying, 
     assert first(*fight, gate) == {**gate.action, "past_enemies": True}
     assert [x.state for x in fight] == ["done", "done"] and "sent her on" in p.since_plan[-1]
     assert p._stands_for[pilot.M.same({**gate.action, "past_enemies": True})] is gate
+    log["Leyawiin Recommendation"] = "I should look for the amulet."  # its title is no place (AI-771)
+    assert first(*fight, _travel("Leyawiin Recommendation")) == fight[0].action
+    del log["Leyawiin Recommendation"]
+    assert first(*fight, gate) == {**gate.action, "past_enemies": True}
     p.plan = pilot.Plan("Enter it.", [gate], journal=p._journal())  # the new plan, which knows of it
     assert p._moves({}, lambda a: a)[0].action["past_enemies"]
     loot = pilot.Step({"type": "loot"}, "The key.")
