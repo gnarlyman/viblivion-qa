@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -120,3 +122,33 @@ def test_commit_persists_continuation_proof(tmp_path: Path) -> None:
         "plan": None,
         "matched": [],
     }
+
+
+def test_what_is_remembered_of_a_history_outlives_a_change_of_words(tmp_path):
+    """AI-670: each change in the healing code cost 164 seconds at the next start of every character."""
+    def code(text, stamp, only=()):
+        (tmp_path / "x.py").write_text(text, encoding="utf-8")
+        return checkpoints._code(tmp_path / "x.py", stamp, only)
+
+    first = code('def a():\n    """One."""\n    return 1\n\ndef b():\n    return 2\n', 1)
+    assert first == code('# why\ndef a():\n    """Two."""\n    return 1\n\ndef b():\n    return 2\n', 2)
+    assert first != code("def a():\n    return 3\n\ndef b():\n    return 2\n", 3)
+    part = code("def a():\n    return 1\n\ndef b():\n    return 2\n", 4, ("a",))
+    assert part == code("def a():\n    return 1\n\ndef b():\n    return 9\n", 5, ("a",))
+
+
+def test_the_check_uses_no_more_of_a_file_than_is_watched():
+    package = Path(checkpoints.__file__).resolve().parents[1]
+    for name, watched in checkpoints._CHECKED_PART.items():
+        module = Path(name).stem
+        tree = ast.parse((package / name).read_text(encoding="utf-8"))
+        names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+        assert set(watched) <= names
+        used = set()
+        for other in checkpoints._CHECKED_BY:
+            text = (package / other).read_text(encoding="utf-8")
+            used |= set(re.findall(rf"\b{module}\.([a-zA-Z_]\w*)", text))
+            assert not re.search(rf"from vibqa\.play\.{module} import", text)
+        inside = {c.id for n in tree.body if getattr(n, "name", None) in watched for c in ast.walk(n)
+                  if isinstance(c, ast.Name)}
+        assert (used | inside) & names <= set(watched)

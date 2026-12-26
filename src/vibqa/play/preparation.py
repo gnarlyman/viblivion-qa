@@ -17,9 +17,11 @@ from vibqa.play import (
     bonuses,
     errands,
     foes,
+    hazards,
     keeper,
     kit,
     leveling,
+    potions,
     readiness,
     trip,
     world_map,
@@ -189,9 +191,10 @@ def _plants(obs: dict[str, Any], session: Any) -> int:
     tried.update(getattr(session, "gathered_plants", ()) or ())
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     enough = glut(session)
-    return sum(r["type"] == "FLOR" and r["base"] in harvests and r["ref"] not in tried and not r["destroyed"]
-               and harvests[r["base"]][0] not in enough
-               and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS for r in P.nearby_raw(obs))
+    rows = [r for r in P.nearby_raw(obs) if r["type"] == "FLOR" and r["base"] in harvests
+            and r["ref"] not in tried and not r["destroyed"] and harvests[r["base"]][0] not in enough
+            and math.dist(obs["pos"][:3], r["pos"][:3]) <= GATHER_RADIUS]
+    return len(rows) - len(hazards.trapped(session, obs, rows)) if rows else 0
 SPAR_HEALTH = 0.7  # share of full health to start with
 FULL_BATCH, PRACTICE_BATCH, PRACTICE_BELOW = 10, 5, 25
 NEARLY_DEAD = 0.25  # share of full health at which a potion may be drunk outside a duel
@@ -501,18 +504,22 @@ def mendable_shield(session: Any) -> str | None:
 
 
 FAR = 12000.0  # the map is used when it spares this much of a walk, about half a minute
+A_ROAD = 45000.0  # and this much where a plan says to walk: from one town to the next at most
 
 
-def by_map(session: Any, hit: dict[str, Any]) -> bool:
+def by_map(session: Any, hit: dict[str, Any], on_foot: Any = False) -> bool:
     """Whether to look at the map before walking there. nat_01_zy walked 63,000 units back to Chorrol to sell
     potions, life_01_006 set out on foot from Chorrol for Leyawiin, and onward_try_004 from Cheydinhal for a
     cave near Leyawiin that it had been in. shara_after_005 walked Martin from Kvatch to Weynon Priory, though
-    whoever follows her comes along on the map."""
+    whoever follows her comes along on the map.
+
+    `on_foot` is asked for where she is a road away. rt_shara_52 had been led off to Bravil since, and set out
+    across the whole land for a mine near Skingrad (AI-706)."""
     return ((getattr(session, "new_game", False) or active(getattr(session, "goal", None)))
             and not P.is_interior(session.cur)
             and "oblivion" not in str(session.world.place(session.cur.get("cell_id") or "")).casefold()
             and not any(r["hostile"] and not r["dead"] for r in P.nearby_raw(session.cur))
-            and world_map.spares(session, hit, FAR))
+            and world_map.spares(session, hit, A_ROAD if on_foot else FAR))
 
 
 MAP_LOOKS = 4  # for one request
@@ -650,6 +657,8 @@ def mending(session: Any, sound: int = SOUND) -> tuple[list[tuple[int, str]], li
             left = saved[item["id"]] / row[2]
         else:
             continue
+        if not name:
+            continue  # no smith's price is known: the Bands of the Chosen on her wrists ended rt_life_43
         cost = round((price.get("base_value") or 0) * SMITH_RATE * (1.0 - left))
         magic = bool(row and row[3])
         if left < sound / 100:
@@ -764,7 +773,11 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
               {"type": "travel", "query": "Rasheda"}, ["gear"], 90)
     if errand := _shield_errand(session, obs, needs, belongings.gold_count(source)):
         offer("steel_shield", *errand, ["gear"], 60)
-    if (sick := diseases(session, obs)) and not care.next_blessing(session):
+    sick = diseases(session, obs)
+    if sick and (mine := potions.find(obs, getattr(session, "magic", None), potions.CURE)):
+        offer("cure", f"Cure {' and '.join(sick)}: drink one of the {mine['count']} {mine['name']} you carry",
+              {"type": "drink", "query": potions.CURE}, ["health"], 5)
+    elif sick and not care.next_blessing(session):
         where = getattr(getattr(session, "world", None), "location_label", None)
         inside = bool(where) and "Chapel" in str(where(obs.get("cell_id"), obs.get("pos")))
         offer("cure", f"Cure {' and '.join(sick)}: they drain you in every fight. Pray at the Altar of the "
@@ -945,6 +958,9 @@ def _arms(session: Any, obs: dict[str, Any]) -> list[str]:
 
 BUY_HAMMERS = ("You have the gold: buy them from {}, when the skills "
                "are done. Fights before that use them up. Do not search for them.")
+# rt_shara_56 went into an Oblivion Gate with 6,900 gold, three hammers and the text above. Its greaves were
+# at 1% before the tower, and it had to leave again (AI-729).
+STOCK_UP = "You have the gold: buy them from {} before you go into a gate, a cave or a ruin, not in there."
 
 
 def diseases(session: Any, obs: dict[str, Any]) -> list[str]:
@@ -994,8 +1010,9 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     if order:
         from vibqa.play import market  # it imports this module
 
-        how = {**HOW, "hammers": BUY_HAMMERS.format(market.hammer_shop_text(session))} if (
-            market.rich(session)) else HOW
+        buy = STOCK_UP if later else BUY_HAMMERS
+        how = HOW if not market.rich(session) else {
+            **HOW, "hammers": buy.format(market.hammer_shop_text(session))}
         if tool := no_mortar(session):
             how = {**how, "potions": tool.rstrip()}
         card["missing"] = [{"need": k, "now": _short(k, rep["needs"][k]), "how": how[k]}

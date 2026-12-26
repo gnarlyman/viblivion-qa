@@ -118,17 +118,18 @@ def test_no_practice_weapon_with_another_enemy_about(monkeypatch, other, joins):
     assert chores.practice_fight(s, ref) is not joins
 
 
-@pytest.mark.parametrize("left, others, hp, drawn", [
-    (4.0, 0, 230.0, "Iron Mace"),  # the next rank is eight blows away, and it would end the level
-    (4.0, 4, 230.0, "Katana"),  # five guards at once: shara_after_041 fought them with the axe
-    (4.0, 0, 90.0, "Katana"),  # hurt
-    (16.0, 0, 230.0, "Katana")])  # no rank can come of this fight
-def test_danger_comes_before_the_level(monkeypatch, left, others, hp, drawn):
+@pytest.mark.parametrize("left, others, hp, drawn, strong", [
+    (4.0, 0, 230.0, "Iron Mace", 170.0),  # the next rank is eight blows away, and it would end the level
+    (4.0, 0, 230.0, "Katana", 200.0),  # a match for her: AI-716
+    (4.0, 4, 230.0, "Katana", 170.0),  # five guards at once: shara_after_041 fought them with the axe
+    (4.0, 0, 90.0, "Katana", 170.0),  # hurt
+    (16.0, 0, 230.0, "Katana", 170.0)])  # no rank can come of this fight
+def test_danger_comes_before_the_level(monkeypatch, left, others, hp, drawn, strong):
     from vibqa.play import apparel, leveling, loot
 
     gear = {f: apparel.Weapon(name, skill, False, rating, 1.0, 200, 10, False) for f, name, skill, rating in (
         ("000000B1", "Katana", "Blade", 15), ("000000B2", "Iron Mace", "Blunt", 10))}
-    guards = [_row(BANDIT, 300 + 200 * n, hostile=1, hp_base=200.0) for n in range(others + 1)]
+    guards = [_row(BANDIT, 300 + 200 * n, hostile=1, hp_base=strong) for n in range(others + 1)]
     s = _session(*guards, hp=hp, possessions={"max_hp": 238.0, "items": [
         dict(id=f, ft=33, count=1, equipped=False) for f in gear]})
     s.goal, s.apparel = {"success": {"ready": True}}, apparel.Catalog({}, gear)

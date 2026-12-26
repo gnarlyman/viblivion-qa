@@ -353,6 +353,13 @@ def test_what_was_mended_counts_before_the_next_save():
     assert field_repair.worst(s) == 100 and preparation.mending(s) == ([], [])
 
 
+def test_a_worn_thing_that_no_smith_has_a_price_for_is_left_out():
+    """The Bands of the Chosen on her wrists have no name in the price list. rt_life_43 ended on that."""
+    s = _worn({SWORD: 13.0, GREAVES: 40.0})
+    s.commerce[GREAVES] = {}
+    assert preparation.mending(s) == ([(140, "Northwind")], [])
+
+
 def test_a_smith_near_at_work_is_found():
     row = {"ref": "0x0000BC6E", "base": "0x1", "ft": 35, "pos": [100.0, 0.0, 0.0], "dead": 0, "hostile": 0}
     asleep = {"0000BC6E": None}
@@ -396,3 +403,56 @@ def test_hammers_are_bought_where_somebody_sells_them_now():
     assert market.hammer_shop_text(s) == "Sabine Laul in Chorrol (sells again from 14:00)"
     s.shelves = None
     assert market.hammer_shop(s)[0] == "Sabine Laul"  # without the game's data
+
+
+def test_food_is_bought_where_she_has_not_just_emptied_the_shelf(monkeypatch):
+    """rt_life_48 went to Emfrid four times in ten hours, with another inn in the same town (AI-727)."""
+    walks = {"00023504": ("Emfrid", "Chorrol", 900), "00023502": ("Talasma", "Chorrol", 5200),
+             "0001D159": ("Ogier Georick", "Chorrol", 100), "00028F8F": ("Erina Jeranus", "Skingrad", 96000)}
+    foods = {"Apple", "Bread Loaf", "Carrot", "Corn", "Ham", "Leek"}
+    monkeypatch.setattr(market, "mind_food", lambda session: (foods, 28))
+    s = SimpleNamespace(
+        cur={"cell_id": "0x000235DE", "pos": [0.0, 0.0, 0.0], "game_hour": 10.3}, _stash={"hours": 1300.0},
+        shelves=SimpleNamespace(item=str.casefold, sellers=lambda name, level: {
+            **{r: 1.0 for r in walks if r != "0001D159"}, **({"0001D159": 1.0} if name == "ham" else {})}),
+        world=SimpleNamespace(
+            _providers=[SimpleNamespace(ref=int(r, 16), name=n) for r, (n, _, _) in walks.items()],
+            provider_rows=lambda about, cell, pos, limit: [
+                {"_provider_ref": r, "name": n, "region": t, "estimated_walk": w}
+                for r, (n, t, w) in walks.items() if r in about],
+            sells_again=lambda ref, hour: None, serves_again=lambda ref, hour: None))
+    assert market.food_shop_text(s) == "Emfrid in Chorrol"  # Ogier is nearer, with nothing but ham
+    for shop in ("Talasma in Chorrol", "Erina Jeranus in Skingrad", ""):
+        market._fed(s)[market.food_shop_text(s).split(" in ")[0]] = 1300.0
+        assert market.food_shop_text(s) == shop
+    s._stash["hours"] += market.loot.REFILL_HOURS
+    assert market.food_shop_text(s) == "Emfrid in Chorrol"
+    # For healing potions one kind is reason enough, and it has its own memory of who was asked.
+    monkeypatch.setattr(market, "healing_food", lambda session: ({"Ham"}, 5))
+    assert market.food_shop_text(s, True) == "Ogier Georick in Chorrol"
+    market._looked(s)["Ogier Georick"] = s._stash["hours"]
+    assert market.food_shop_text(s, True) == "Emfrid in Chorrol"
+    s.shelves = None
+    assert market.food_shop_text(s) == ""
+
+
+@pytest.mark.parametrize("stops, outcome, asked_for", [
+    ([1.85, 12.85], "waited", [15, 11]), ([1.85, 1.85, 1.85], "cut_short", [15, 11, 11])])
+def test_a_wait_that_the_game_cuts_short_goes_on(monkeypatch, stops, outcome, asked_for):
+    """AI-695: rt_shara_47 asked for 15 hours, got four, and was told it had been 15."""
+    s = SimpleNamespace(cur={"mode": 1, "game_hour": 21.85})
+    asked, ends = [], iter(stops)
+
+    def step(self, action, kind, frames=6):
+        s.cur = {"mode": 2, "game_hour": s.cur["game_hour"]} if kind == "wait_open" else {
+            "mode": 1, "game_hour": next(ends)}
+
+    monkeypatch.setattr(loot._Search, "step", step)
+    monkeypatch.setattr(loot, "_menu", lambda session: {
+        "kind": "sleep_wait", "options": [dict(i=0, label="Wait"), dict(i=1, label="Cancel")]})
+    monkeypatch.setattr(skills, "_hostiles", lambda *a: [])
+    monkeypatch.setattr(skills, "set_hours", lambda session, n: asked.append(n) or dict(
+        outcome="set", steps=1, frames=1))
+    monkeypatch.setattr(skills, "menu_select", lambda session, i: dict(outcome="clicked", steps=1, frames=1))
+    out = chores.wait_until(s, 12)
+    assert (out["outcome"], asked) == (outcome, asked_for) and out["game_hour"] == stops[-1]

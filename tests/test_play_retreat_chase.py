@@ -545,12 +545,15 @@ def test_over_encumbered_player_is_told_it_cannot_move_and_what_to_drop():
     """AI-343: Haiku 69b6 was 0.65 over its limit from two Burden effects and died chasing a wolf."""
     alert = care.encumbrance(_overloaded())
     assert alert["over_by"] == 0.7 and alert["burden"] == 55 and alert["burden_ends_s"] == 12
-    assert "cannot walk" in alert["alert"] and "at least 0.7" in alert["alert"]
+    assert "cannot walk" in alert["alert"] and "of 0.7 or more" in alert["alert"]
     assert care.encumbrance(_overloaded(274.0)) is None
 
 
 def test_moves_and_out_of_reach_attacks_are_refused_while_over_encumbered():
     s = SimpleNamespace(new_game=True, cur=_overloaded())
+    # AI-673: at 130 it is no walk away. She fights it, or whoever else comes, where she stands.
+    assert session.PlaySession._overloaded_move(s, {"type": "attack", "ref": "FF001E03"}) is None
+    s.cur["nearby"][0]["pos"] = [900.0, 0.0, 0.0]
     for action in ({"type": "move", "dir": "back"}, {"type": "travel", "option": 0},
                    {"type": "attack", "ref": "FF001E03"}):
         out = session.PlaySession._overloaded_move(s, action)

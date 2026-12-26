@@ -65,6 +65,157 @@ def wants(script: str) -> list[tuple[str, ...]]:
     return [every for every in dict.fromkeys(found) if not any(set(few) < set(every) for few in found)]
 
 
+_CARRIES = re.compile(r"player\s*\.\s*(getitemcount|getequipped)\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
+_OPENS = re.compile(r"activate(?:\s+player)?")
+_WHO = re.compile(r"(?:isactionref\s+|getactionref\s*==\s*)(\w+)")
+_TURNS_ON = re.compile(r"set\s+(\w+)\s+to\s+1")
+
+
+def seals(script: str) -> list[tuple[str, ...]]:
+    """The things without which this door never opens for her, by their names in the script (AI-697). Each row
+    is one way to open it. Empty when it opens without any, or when nothing here says that it opens."""
+    ways: list[tuple[list[list[str]], str]] = []  # what has to be so, and the variable that it turns on
+    stack: list[list[str]] = []  # of every `if` the branches so far, the last is the one we are in
+    for line in quest_spots._lines(script):
+        if line.startswith("begin"):
+            stack = []
+        elif match := quest_spots._IF.match(line):
+            if match[1] == "if":
+                stack.append([match[2]])
+            elif stack:
+                stack[-1].append(match[2])
+        elif line.startswith("endif"):
+            stack = stack[:-1]
+        elif line.startswith("else") and stack:
+            stack[-1].append("")
+        elif _OPENS.fullmatch(line) or (_TURNS_ON.fullmatch(line)):
+            sets = _TURNS_ON.fullmatch(line)
+            ways.append(([list(branch) for branch in stack], sets[1] if sets else ""))
+
+    def needs(branches: list[list[str]], deep: bool = True) -> tuple[str, ...] | None:
+        """None: this is not for her."""
+        out: list[str] = []
+        for *before, now in branches:
+            who = _WHO.findall(now)
+            if who and "player" not in who or any(
+                    _WHO.findall(b) == ["player"] and "&&" not in b for b in before):
+                return None
+            if "||" not in now:
+                out += [name for _, name, op, n in _CARRIES.findall(now) if (op, n) != ("==", "0")]
+                for on in re.findall(r"(\w+)\s*==\s*1\b", now) if deep else ():
+                    rows = [needs(b, deep=False) for b, name in ways if name == on]
+                    out += rows[0] if len(rows) == 1 and rows[0] else ()
+            out += [name for b in before if "&&" not in b and "||" not in b
+                    for _, name, op, n in _CARRIES.findall(b) if (op, n) == ("==", "0")]
+        return tuple(dict.fromkeys(out))
+
+    found = [row for branches, on in ways if not on and (row := needs(branches)) is not None]
+    return list(dict.fromkeys(found)) if all(found) else []
+
+
+Sealed = tuple[tuple[tuple[str, str, bool], ...], ...]  # like Wants, and whether she has to wear it
+
+
+def load_seals(master: Path) -> dict[str, Sealed]:
+    """Every door that never opens for her without a thing, by its own ID."""
+    stat = master.stat()
+    return _load_seals(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _load_seals(master: Path, size: int, mtime_ns: int) -> dict[str, Sealed]:
+    data = master.read_bytes()
+    buf = memoryview(data)
+    scripts: dict[int, tuple[list[tuple[str, ...]], set[str]]] = {}
+    goods: dict[str, tuple[str, str]] = {}
+    doors: dict[int, int] = {}
+    for tag, form, record in E.group_records({b"SCPT", b"DOOR"} | quest_things.GOODS, buf, 0, len(buf)):
+        row = dict(E._subrecords(record))
+        if tag == b"SCPT":
+            text = E._zstr(row.get(b"SCTX", b""))
+            if ways := seals(text):
+                scripts[form] = ways, {name for how, name, _, _ in _CARRIES.findall(text.lower())
+                                       if how == "getequipped"}
+        elif tag == b"DOOR":
+            if len(script := row.get(b"SCRI", b"")) == 4:
+                doors[form] = struct.unpack("<I", script)[0]
+        elif label := E._zstr(row.get(b"FULL", b"")).strip():
+            goods[E._zstr(row.get(b"EDID", b"")).lower()] = P.fmt_id(form), label
+    out: dict[str, Sealed] = {}
+    for form, script in doors.items():
+        ways, worn = scripts.get(script, ([], set()))
+        if ways and all(name in goods for way in ways for name in way):
+            asks = tuple(tuple((*goods[name], name in worn) for name in way) for way in ways)
+            out.update((P.fmt_id(ref), asks) for ref in _placed(data, form))
+    return out
+
+
+def _placed(data: bytes, base: int) -> list[int]:
+    """The placed ones of this form."""
+    out = []
+    for match in re.finditer(re.escape(b"NAME\x04\x00" + struct.pack("<I", base)), data):
+        head = data.rfind(b"REFR", max(0, match.start() - 512), match.start())
+        if head >= 0:
+            _, length, _, form = E._REC.unpack_from(data, head)
+            if match.start() < head + E._REC.size + length:
+                out.append(form)
+    return out
+
+
+def shut(session: Any) -> dict[str, str]:
+    """The doors that will not open for her now, each with what it takes (AI-697). rt_life_41 went for the
+    Forbidden Grotto without the Bands of the Chosen, was held up at its smooth door with two Daedra behind
+    her, and died there."""
+    asks = getattr(session, "door_seals", None) or {}
+    obs = getattr(session, "cur", None) or {}
+    if not asks or not (obs.get("possessions") or {}).get("items"):
+        return {}
+    bag, out = _bag(session), {}
+    for ref, ways in asks.items():
+        lacks = [[row for row in way if row[0] not in bag] for way in ways]
+        if all(lacks):
+            out[ref] = " or ".join(_takes(session, way) for way in lacks)
+    return out
+
+
+def _takes(session: Any, way: list[tuple[str, str, bool]]) -> str:
+    text = []
+    for form, name, wear in way:
+        where = locks.whereabouts(session, session.cur, form) or ""
+        if " or " in where:  # one of two: a guess
+            where = ""
+        text.append(f"by a door that opens only {'while you wear' if wear else 'with'} the {name}. "
+                    + f"You do not have it. {where}".strip().rstrip("."))
+    return ", and ".join(text)
+
+
+def put_on_for_it(session: Any) -> list[str]:
+    """Put on what the door before her asks for, when she carries it (AI-700). rt_life_43 had the Bands of
+    the Chosen, its plan said to wear them, and no step for that was there. It walked to and fro for 110
+    seconds until it found them in its pack."""
+    from vibqa.play import loot  # it imports this module's callers
+
+    obs = getattr(session, "cur", None) or {}
+    target = obs.get("target") or {}
+    ref = P.fmt_id(P.parse_hex_id(target.get("ref"))) if target.get("ref") else None
+    ways = (getattr(session, "door_seals", None) or {}).get(ref, ())
+    items = (obs.get("possessions") or {}).get("items") or ()
+    if obs.get("mode") != 1 or not ways or not items:
+        return []
+    bag, worn = _bag(session), {P.fmt_id(P.parse_hex_id(i.get("id"))) for i in items if i.get("equipped")}
+    lacks = [[name for form, name, wear in way if wear and form not in worn]
+             for way in ways if all(form in bag for form, _, _ in way)]
+    names = min(lacks, key=len, default=[])
+    return loot._Search(session).wear(names, blunt=True) if names else []
+
+
+def on_the_way(session: Any, hit: dict[str, Any]) -> str | None:
+    """What shuts her off from this place: a door on the way to it that will not open for her."""
+    doors = [hit.get("ref") if hit.get("type") == "DOOR" else None, *(hit.get("_by_doors") or ())]
+    closed = shut(session) if any(doors) else {}
+    return next((closed[ref] for ref in doors if ref in closed), None)
+
+
 def _bag(session: Any) -> frozenset[str | None]:
     items = ((session.cur or {}).get("possessions") or {}).get("items") or ()
     return frozenset(P.fmt_id(P.parse_hex_id(i.get("id"))) for i in items if (i.get("count") or 0) > 0)

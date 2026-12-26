@@ -17,6 +17,11 @@ journal, and shara_after_055 had read it, left it in the room, and asked Carius 
 sent her: one answer of his about Raynil needs a disposition of 70, and the quest was long past that one.
 
 AI-475: some answers take gold, and the result script says how much.
+
+AI-663: some hang on a variable of a script that nobody outside the game can read. Countess Umbranox sends
+soldiers to Bruma once the gate before Anvil is closed. rt_shara_41 had asked her before that, closed the
+gate, came back three times and did not ask again. `stirs` has the topics where one person has any answer that
+sets a stage of a quest: they are worth another question when things have moved on.
 """
 
 from __future__ import annotations
@@ -97,9 +102,11 @@ class Gates:
     # {(speaker, topic), both casefolded: ((quest, ((comparison, stage), ...), the stage it sets), ...)}
     moves: dict[tuple[str, str], tuple[tuple[int, tuple[tuple[int, float], ...], int], ...]] = field(
         default_factory=dict)
+    # {(speaker, topic), both casefolded: the quests that one of their answers to it can move}
+    stirs: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.opens or self.replies or self.moves)
+        return bool(self.opens or self.replies or self.moves or self.stirs)
 
     def _said(self, speaker: str, topic: str) -> list[Reply]:
         return [r for r in self.replies.get(topic.casefold(), ()) if r.who in ("", speaker.casefold())]
@@ -269,7 +276,7 @@ def catalog(esm_path: Path) -> Gates:
                 gold=min(pays) if len(pays) == 1 else 0), sets := _SETS.findall(script)))
             if loss > 0:
                 pass  # no step on the way of a quest
-            elif plain and speaker is not None and at and sets:
+            elif plain and speaker is not None and sets:
                 steps.append((speaker, topic, at, sets))
 
     walk(E._REC.size + header_size, len(buf))
@@ -300,14 +307,18 @@ def catalog(esm_path: Path) -> Gates:
         said[title] = (*said.get(title, ()),
                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}
+    stirs: dict[tuple[str, str], set[int]] = {}
     for speaker, topic, at, sets in steps:
         who, title = speaker_key(speaker), " ".join(topics.get(topic, "").casefold().split())
         if not who or not title or title in ("greeting", "hello", "goodbye"):
             continue
         for name, stage in sets:
-            if needs := at.get(quest := quests.get(name.casefold())):
+            if (quest := quests.get(name.casefold())) is not None:
+                stirs.setdefault((who, title), set()).add(quest)
+            if needs := at.get(quest):
                 moves.setdefault((who, title), []).append((quest, tuple(needs), int(stage)))
-    return Gates(opens, said, {k: tuple(v) for k, v in moves.items()})
+    return Gates(opens, said, {k: tuple(v) for k, v in moves.items()},
+                 {k: frozenset(v) for k, v in stirs.items()})
 
 
 MOST_BRIBES = 6
@@ -319,7 +330,8 @@ def _speaker(menu: dict, gates: Gates) -> str | None:
     """The person's name. A persuasion screen's text starts with wheel labels (v17e: ['Bribe',
     'Orok gro-Ghoth', ...] made "Bribe" the speaker, so no gate or bribe advice was shown)."""
     text = [t for t in menu.get("text") or () if isinstance(t, str) and t.strip()]
-    known = set(gates.opens) | {r.who for rows in gates.replies.values() for r in rows if r.who}
+    known = set(gates.opens) | {r.who for rows in gates.replies.values() for r in rows if r.who} | {
+        who for who, _ in gates.stirs}
     for t in text:
         if t.casefold() in known:
             return t

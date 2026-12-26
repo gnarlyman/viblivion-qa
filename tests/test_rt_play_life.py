@@ -47,6 +47,19 @@ def test_what_is_not_allowed_now_is_not_on_the_list():
     assert _keys(rows) == ["fight_Bandit_0000AAAA", "leave_Bandit_0000AAAA"]
 
 
+def test_getting_away_from_several_is_one_move_and_a_weighed_one_goes_before_it():
+    """Four of them came at Mazgra, and four moves said to get away from one of them (AI-709)."""
+    foes = [{"ref": f"0000AAA{n}", "type": "CREA", "name": "Imp", "hostile": True, "dist": 100 * n}
+            for n in range(1, 5)]
+    rows = M.listed({"nearby": foes})
+    assert [r.action["ref"] for r in rows if r.action["type"] == "retreat"] == ["0000AAA1"]
+    assert sum(r.action["type"] == "attack" for r in rows) == 4
+    weighed = {"id": "pull_and_isolate", "summary": "Pull one away", "action": {"type": "retreat",
+                                                                               "ref": "0000AAA3"}}
+    rows = M.listed({"nearby": foes, "situation": {"hostiles": foes, "options": [weighed]}})
+    assert [r.key for r in rows if r.action["type"] == "retreat"] == ["pull_and_isolate"]
+
+
 @pytest.mark.parametrize("heard, offered", [([False, True], True), ([True, True], False)])
 def test_asking_about_everything_is_offered_only_while_something_is_new(heard, offered):
     options = [{"i": i, "label": f"topic {i}", **({"already_heard": True} if h else {})}
@@ -67,6 +80,24 @@ def test_over_the_carry_limit_the_first_move_is_to_drop_the_least_in_one_action(
     assert P.validate_reply(reply, senses=3, clean=True)["action"] == {"type": "drop"}
     with pytest.raises(P.ActionError):
         P.validate_reply(reply, senses=3, clean=True, menu_kind="dialogue")
+
+
+def test_the_pack_is_not_opened_for_a_ring_that_is_not_worn():
+    """It only opened the pack. rt_life_48 went on from there to its mortar, and mixed by hand (AI-726)."""
+    seen = {"readiness": {"bonus_gear": [{"name": "Phylactery of Litheness", "on": False}]}}
+    assert "open_pack" not in _keys(M.listed(seen))
+    assert "open_pack" in _keys(M.listed({"broken_gear": ["Fur Shield"]}))
+
+
+def test_too_heavy_in_a_fight_she_can_strike_or_drop_things_but_not_run():
+    """AI-673: a spell of Burden, eight enemies, and no way offered to be rid of the weight."""
+    foes = {"hostiles": [{"ref": "FF000001"}], "options": [
+        {"id": "engage_guarded", "action": {"type": "attack", "ref": "FF000001", "style": "guarded"}},
+        {"id": "funnel_to_P2", "action": {"type": "evade", "option": 0}}]}
+    heavy = {"over_by": 38.3, "burden_ends_s": 22}
+    rows = M.listed({"situation": foes, "over_encumbered": heavy})
+    assert _keys(rows) == ["lighten", "engage_guarded"] and "in 22 s" in rows[0].text
+    assert _keys(M.listed({"situation": foes})) == ["engage_guarded", "funnel_to_P2"]
 
 
 def test_pinned_by_her_pack_she_is_offered_nothing_that_needs_a_step():
@@ -238,7 +269,8 @@ class _Planner:
 @pytest.fixture
 def flying(tmp_path, monkeypatch):
     monkeypatch.setattr(pilot.quest_spots, "waiting", lambda s: [("The Wayward Knight", None)])
-    monkeypatch.setattr(pilot.quest_spots, "rows", lambda s, title="": [{"name": title, "ref": "00000001"}])
+    monkeypatch.setattr(pilot.quest_spots, "rows",
+                        lambda s, title="", among=None: [] if among else [{"name": title, "ref": "00000001"}])
     monkeypatch.setattr(pilot.talk, "people", lambda s: [])
     monkeypatch.setattr(pilot.quest_log, "current", lambda s: {})
     monkeypatch.setattr(pilot.errands, "take", lambda s, e: None)
@@ -548,6 +580,24 @@ def test_healing_is_no_step_at_full_health_and_does_not_hide_the_place_she_is_in
     assert p.plan.open[-1].action["query"] == "Sigillum Sanguis"
 
 
+@pytest.mark.parametrize("why", ["unsafe", "effect_active", None])
+def test_healing_is_offered_only_when_it_does_something(flying, monkeypatch, why):
+    """rt_shara_45 chose it 24 times among eight enemies (AI-679)."""
+    s, p = flying(_Mind())
+    monkeypatch.setattr(pilot.care, "no_heal_now", lambda session: why)
+    p.plan = pilot.Plan("Rest, then go.", [pilot.Step({"type": "heal"}, ""), _travel("Vidkun")],
+                        journal=p._journal())
+    rows = p._moves({"injury": {"missing_hp": 150}}, lambda a: a)
+    assert any(row.action["type"] == "heal" for row in rows) == (why is None) and rows
+
+
+def test_a_plan_does_not_protect_her():
+    """It works only with an enemy close by, and then it is a move at hand (AI-678)."""
+    plan, _, _ = pilot.read_plan({"strategy": "On.", "steps": [
+        {"action": {"type": "protect"}, "why": ""}, {"action": {"type": "heal"}, "why": ""}]})
+    assert [x.action["type"] for x in plan.steps] == ["heal"]
+
+
 def test_the_step_after_the_next_is_offered_only_when_the_next_cannot_be_done(flying):
     s, p = flying(_Mind())
     p.plan = pilot.Plan("Rest, then go.", [pilot.Step({"type": "rest"}, ""), _travel("Vidkun"),
@@ -596,6 +646,36 @@ def test_a_step_with_nothing_left_to_do_is_closed(flying, monkeypatch, unused, t
         assert reply["action"] == {"type": "travel", "query": "Llevana"}
 
 
+@pytest.mark.parametrize("result, state, why", [
+    ({"outcome": "done", "bought": {"Ectoplasm": 1}, "errand": {"Ectoplasm": "bought 1"}}, "done", None),
+    ({"outcome": "done", "errand": {"Ectoplasm": "not on their shelves"}}, "failed", "not on their shelves"),
+    ({"outcome": "nothing_new"}, "failed", "they did not trade")])
+def test_what_the_plan_buys_is_bought_in_a_talk_with_the_merchant(flying, monkeypatch, result, state, why):
+    """rt_life_50 stood before the alchemist, who had told all, and "buy Ectoplasm" was next. She went in and
+    out of the shop for four minutes, and never opened the trade (AI-744)."""
+    monkeypatch.setattr(pilot.market, "sellers", lambda s: [{"ref": SMITH["ref"], "name": "Claudette"}])
+    s, p = flying(_Mind())
+    p._told[SMITH["ref"]] = p._news(), 12.0  # and asked twice already
+    s.cur["game_hour"] = 12.0
+    p.lately.extend([(M.same({"type": "ask", "ref": SMITH["ref"]}), "nothing_new")] * 2)
+    buy = pilot.Step({"type": "buy", "item": "Ectoplasm", "count": 1}, "")
+    p.plan = pilot.Plan("Buy.", [buy, _travel("Margarte")], journal=p._journal())
+    reply, _ = p.consult({"nearby": [SMITH]}, 1, "", nearby_refs={SMITH["ref"]})
+    assert reply["action"] == {"type": "ask", "ref": SMITH["ref"]} and s.plan_buys == {"Ectoplasm": 1}
+    p._hear({"last": {"action": "ask", "result": result}})
+    p._judge()
+    assert buy.state == state and (p._wish == f"a step failed: buy Ectoplasm 1 ({why})") is bool(why)
+
+
+def test_a_merchant_who_has_no_more_of_it_is_not_asked_again(flying, monkeypatch):
+    monkeypatch.setattr(pilot.market, "sellers", lambda s: [{"ref": SMITH["ref"], "name": "Ogier"}])
+    monkeypatch.setattr(pilot.market, "sold_out", lambda s, *what: what == ("Ogier", "Ectoplasm"))
+    s, p = flying(_Mind())
+    p.plan = pilot.Plan("Buy.", [buy := pilot.Step({"type": "buy", "item": "Ectoplasm"}, "")],
+                        journal=p._journal())
+    assert p._settle({}) is None and buy.state == "failed" and "Ogier has no more" in p._wish
+
+
 @pytest.mark.parametrize("batches, left", [([], ["travel"]), ([(10, {})], ["brew", "travel"])])
 def test_brewing_is_no_step_without_a_batch(flying, monkeypatch, batches, left):
     """rt_shara_09 brewed all she had while the next plan was being written, and that one said "brew" too."""
@@ -627,6 +707,7 @@ def _go(place, kind="travel"):
 
 ASK, BREW = {"action": {"type": "ask", "query": "Modryn Oreyn"}, "why": ""}, {
     "action": {"type": "brew"}, "why": ""}
+GATHER = {"action": {"type": "gather"}, "why": "Collect the plants near here before leaving."}
 
 
 @pytest.mark.parametrize("done, new, left", [
@@ -636,6 +717,9 @@ ASK, BREW = {"action": {"type": "ask", "query": "Modryn Oreyn"}, "why": ""}, {
     ([_go("Bruma", "fast_travel")], [ASK, BREW, _go("Bruma"), _go("Jauffre")], [3]),
     # One house further in the same town: the steps before it are still worth the way back
     ([_go("Sabine Laul")], [ASK, _go("Sabine Laul"), BREW], [0, 1, 2]),
+    # She has walked on from the plants that the new plan begins with. She can brew where she is
+    ([_go("Fighters Guild")], [GATHER, BREW, _go("Fighters Guild"), _go("bed")], [1, 3]),
+    ([_go("Fighters Guild")], [GATHER, ASK, _go("Fighters Guild")], [0, 1, 2]),
     # Done once, and wanted twice
     ([BREW], [BREW, _go("Bruma"), BREW], [1, 2]),
     ([], [_go("bed"), ASK], [0, 1]),
@@ -657,7 +741,29 @@ def test_what_she_did_while_the_plan_was_written_is_no_step_of_it(flying, done, 
     p._take_plan(9)
     assert p.plan.strategy == "On." and [
         n for n, x in enumerate(p.plan.steps) if x.state == "open"] == left
-    assert len(p.since_plan) == (2 if left == [3] else 0)  # the planner hears what was left behind
+    # The planner hears what was left behind
+    assert len(p.since_plan) == {(3,): 2, (1, 3): 1}.get(tuple(left), 0)
+
+
+@pytest.mark.parametrize("steps, again", [([_go("Skingrad")], False), ([], True)])
+def test_an_answer_waits_for_the_next_plan_while_there_is_something_to_do(flying, steps, again):
+    """rt_life_47: 13 of 62 plans were asked for because an answer was there, and nearly all were the plan
+    before once more (AI-721)."""
+    ask = [{"topic": "guide", "query": "Seeking Your Roots"}]
+    s, p = flying(_Mind(), planner := _Planner(
+        {"strategy": "On.", "steps": steps, "look_up": ask}, {"strategy": "Now.", "steps": [_go("Bravil")]}))
+    p.plan = pilot.Plan("Before.", [_travel("Erthor")], journal=p._journal())
+    read = []
+    p._look_up = lambda wants: read.extend(wants)
+    p._wish = "a step failed"
+    p._wake_planner({}, 5)
+    assert p.planning.done.wait(5)
+    p._take_plan(7)
+    assert read == ask  # it is read either way
+    p._plan_after = 0.0 if again else p._plan_after
+    p._wake_planner({}, 7)
+    assert (planner.asked[-1] == "what you asked to look up is there") is again
+    assert len(planner.asked) == 1 + again
 
 
 def test_the_planner_hears_what_happened_while_it_wrote_and_what_people_said(flying):
@@ -724,8 +830,35 @@ def test_a_plan_made_during_a_talk_does_not_go_on_with_it_afterwards(flying, in_
     p._wake_planner({"menu": {"kind": "dialogue"}}, 5)
     p.plan.steps[0].state = "done"
     assert p.planning.done.wait(5)
-    p._take_plan(9, in_menu)
+    p._take_plan(9, {"menu": {"kind": "dialogue"}} if in_menu else {})
     assert [n for n, x in enumerate(p.plan.steps) if x.state == "open"] == left
+
+
+REPAIR, PORTER = {"action": {"type": "repair"}, "why": ""}, {
+    "action": {"type": "ask", "ref": "0006C615"}, "why": ""}
+RASHEDA = {"action": {"type": "ask", "query": "Rasheda"}, "why": ""}
+
+
+@pytest.mark.parametrize("place, new, order", [
+    # She stands at the smith's already: the porter in the street can wait
+    ("Fire and Steel", [PORTER, _go("Fire and Steel"), RASHEDA, REPAIR, _go("Inn")], [1, 2, 3, 0, 4]),
+    ("Fire and Steel", [_go("Inn"), ASK, _go("Fire and Steel"), REPAIR, ASK], [2, 3, 0, 1, 4]),
+    # Somewhere else, or here for a talk only: the order is the planner's
+    ("Inn", [PORTER, _go("Fire and Steel"), RASHEDA, REPAIR], [0, 1, 2, 3]),
+    ("Fire and Steel", [PORTER, _go("Fire and Steel"), RASHEDA], [0, 1, 2]),
+    # What she must fetch first
+    ("Fire and Steel", [PORTER, _go("Fire and Steel"), {**REPAIR, "needs": "the broken sword"}], [0, 1, 2]),
+    # Nothing before it leads out
+    ("Fire and Steel", [BREW, _go("Fire and Steel"), REPAIR], [0, 1, 2]),
+])
+def test_the_business_of_the_shop_she_is_in_comes_first(flying, place, new, order):
+    s, p = flying(_Mind(), _Planner({"strategy": "On.", "steps": new}))
+    p.plan = pilot.Plan("Before.", [_travel("Chapel")], journal=p._journal())
+    p._wish = "a step failed"
+    p._wake_planner({}, 5)
+    assert p.planning.done.wait(5)
+    p._take_plan(9, {"interior": True, "place": place})
+    assert [x.action for x in p.plan.steps] == [new[n]["action"] for n in order]
 
 
 def test_a_plan_is_taken_over_between_two_moves(flying):
@@ -842,6 +975,36 @@ def test_news_in_the_journal_brings_a_plan_at_once(flying, monkeypatch):
     assert p.planning is not None
 
 
+def test_where_the_journal_sends_her_comes_before_the_rest_of_the_fight(flying, monkeypatch):
+    """The gate stood open, that step was the fourth of the plan, and she fled to Chorrol (AI-683)."""
+    s, p = flying(_Mind())
+    log = {"Defense of Bruma": "The third gate is open."}
+    monkeypatch.setattr(pilot.quest_log, "current", lambda s: dict(log))
+    fight = [pilot.Step({"type": "attack", "ref": "FF003684", "style": "tactical"}, "Near Martin."),
+             pilot.Step({"type": "heal"}, "For the next.")]
+    gate = _travel("Great Gate")
+
+    def first(*steps):
+        for x in steps:
+            x.state = "open"
+        p.plan = pilot.Plan("Protect Martin.", list(steps), journal=before)
+        return next(m.action for m in p._moves({}, lambda a: a) if m.key == "plan_1")
+
+    before, p._foes = p._journal(), lambda: True
+    assert first(*fight, gate) == fight[0].action
+    log["Great Gate"] = "The Great Gate has opened! I must enter it at once."
+    assert first(*fight, gate) == {**gate.action, "past_enemies": True}
+    assert [x.state for x in fight] == ["done", "done"] and "sent her on" in p.since_plan[-1]
+    assert p._stands_for[pilot.M.same({**gate.action, "past_enemies": True})] is gate
+    p.plan = pilot.Plan("Enter it.", [gate], journal=p._journal())  # the new plan, which knows of it
+    assert p._moves({}, lambda a: a)[0].action["past_enemies"]
+    loot = pilot.Step({"type": "loot"}, "The key.")
+    assert first(fight[0], loot, gate) == fight[0].action  # more than a fight lies before it
+    p._foes = lambda: False
+    assert first(*fight, gate) == fight[0].action  # nobody about: the new plan decides
+    assert first(gate) == gate.action
+
+
 def test_a_step_with_a_person_who_is_not_near_begins_with_the_way_to_them(flying):
     """"Ask 0002D743" fell off the list once Erthor was two rooms away, and she left without him (AI-545)."""
     s, p = flying(_Mind("plan_1", "plan_1"))
@@ -856,6 +1019,30 @@ def test_a_step_with_a_person_who_is_not_near_begins_with_the_way_to_them(flying
     p._hear({"last": {"result": {"outcome": "done"}}})
     p._judge()
     assert ask.state == "done"
+
+
+def test_whoever_is_somewhere_else_has_a_name_by_the_reference_alone():
+    """"Ask 00035743" was Azzan, who had just left the room. That step was no move then, and rt_life_49
+    went on to the shopkeeper whom Azzan was to tell her about (AI-733)."""
+    s = SimpleNamespace(names={}, names_index=SimpleNamespace(name_of=lambda ref, base: None),
+                        world=SimpleNamespace(person={0x35743: ("Azzan", "Anvil")}.get))
+    assert PlaySession.name_of(s, "00035743", None) == "Azzan"
+    assert PlaySession.name_of(s, "00035744", None) is None
+    assert PlaySession.name_of(s, "00035743", "00012345") is None
+
+
+def test_the_step_behind_one_that_cannot_be_done_is_no_matter_of_course(flying):
+    s, p = flying(_Mind())
+    s.name_of = lambda ref, base: None
+    p.plan = pilot.Plan("Ask first.", [pilot.Step({"type": "ask", "ref": "00035743"}, "For the contract."),
+                                       _travel("Norbert Lelles")], journal=p._journal())
+    p.minds = SimpleNamespace(planner=object(), decision=p.minds.decision)
+    allowed = lambda a: None if a["type"] == "ask" else a  # noqa: E731
+    rows = p._moves({"nearby": []}, allowed)
+    assert rows[0].key == "plan_2" and p._obvious({"hp": 9, "max_hp": 9}, rows) is None
+    p.plan.steps[0].state = "done"
+    rows = p._moves({"nearby": []}, allowed)
+    assert rows[0].key == "plan_1" and p._obvious({"hp": 9, "max_hp": 9}, rows) is rows[0]
 
 
 def test_what_was_looked_up_for_an_older_plan_is_off_the_list(flying):
@@ -1037,6 +1224,20 @@ def test_a_step_that_is_used_up_does_not_hide_the_ones_behind_it(flying):
     assert not p._used_up(M.same(mend.action))[0]
 
 
+def test_a_walk_that_enemies_broke_off_three_times_is_still_the_next_step(flying):
+    """rt_shara_53 left the tower for what was to come after its Sigil Stone (AI-711)."""
+    s, p = flying(_Mind())
+    stone, count = _travel("Sigil Stone"), _travel("Count Marius Caro")
+    p.plan = pilot.Plan("Close the gate.", [stone, count], journal=p._journal())
+    what = M.same(stone.action)
+    p.lately += [(what, "hostile_near"), (what, "hp_drop"), (what, "hostile_near")]
+    rows = [r for r in p._moves({}, lambda a: a) if r.source == "plan"]
+    assert rows[0].text.startswith("NEXT STEP") and rows[0].action["query"] == "Sigil Stone"
+    p.lately += [(what, "arrived")] * pilot.AGAIN  # she has been there three times
+    assert next(r for r in p._moves({}, lambda a: a) if r.source == "plan").action["query"] == (
+        "Count Marius Caro")
+
+
 def test_a_step_that_asks_nobody_by_name_means_the_one_she_went_to(flying):
     ask = pilot.Step({"type": "ask"}, "Report.")
     s, p = flying(_Mind())
@@ -1102,6 +1303,20 @@ def test_a_button_is_not_pressed_again_while_its_gate_stands_open(flying, monkey
         assert {"type": "activate"} not in [m.action for m in M.listed(shown)], note
 
 
+def test_a_thing_right_before_her_is_used_and_not_walked_to():
+    """AI-693: "Walk to Great Sigil Stone, 7 m away [done 1x lately, last: arrived]", with it at the
+    crosshair."""
+    stone = {"ref": "0003844F", "type": "ACTI", "name": "Great Sigil Stone", "dist": 151.0}
+    at = {"ref": stone["ref"], "type": "ACTI", "name": stone["name"]}
+    for more, action in (({}, {"type": "go_to", "ref": "0003844F"}), ({"target": at}, {"type": "activate"}),
+                         ({"target": {**at, "crime_warning": True}}, {"type": "go_to", "ref": "0003844F"}),
+                         ({"target": {"ref": "00000001"}}, {"type": "go_to", "ref": "0003844F"})):
+        moves = [m for m in M.listed({"nearby": [stone], **more}) if m.key.startswith("use_")]
+        assert [m.action for m in moves] == [action], more
+    assert "right before her" in next(
+        m.text for m in M.listed({"nearby": [stone], "target": at}) if m.key.startswith("use_"))
+
+
 def test_the_picture_is_looked_at_beside_the_game(flying, monkeypatch):
     """With the picture in it, each choice took 0.74 seconds and not 0.15."""
     s, p = flying(mind := _Mind())
@@ -1114,6 +1329,20 @@ def test_the_picture_is_looked_at_beside_the_game(flying, monkeypatch):
     assert look["turn"] == 1 and look["says"]["qa_missing_asset"] == 0.01
 
 
+def test_the_planner_is_told_nothing_twice():
+    """AI-750: 140 of 144 requests held the last result twice."""
+    last = {"action": "travel", "frames": 121,
+            "result": {"outcome": "arrived", "steps": 3, "legs": 6, "dist": 143}}
+    past = [{"turn": 1, "action": {"type": "travel"}, "stop_reason": "arrived", "last": last}]
+    ring, apron = {"name": "Ring", "on": True}, {"name": "Apron", "on": False}
+    seen = {"last": last, "survey": [1], "readiness": {"score": 100, "bonus_gear": [ring, apron]}}
+    assert pilot._worth_telling(seen, past) == {"readiness": {"score": 100, "bonus_gear": [apron]}}
+    assert pilot._worth_telling({"last": last}, []) == {"last": last}  # said nowhere else
+    assert "bonus_gear" in seen["readiness"] and len(seen["readiness"]["bonus_gear"]) == 2
+    assert pilot._without_counts(past[0])["last"] == {
+        "action": "travel", "result": {"outcome": "arrived", "dist": 143}}
+
+
 def test_the_next_plan_is_made_during_the_last_step(flying):
     planner = _Planner({"strategy": "Report.", "steps": []})
     s, p = flying(_Mind("plan_2"), planner)
@@ -1122,6 +1351,56 @@ def test_the_next_plan_is_made_during_the_last_step(flying):
     p.consult({}, 4, "", nearby_refs=set())
     _until(lambda: p.planning.done.is_set())
     assert planner.asked == [pilot.LAST_STEP]
+
+
+@pytest.mark.parametrize("steps, wanted", [
+    ([_travel("Deetsan"), {"type": "survey", "query": "Kud-Ei"}], True),  # a look is over in no time
+    ([_travel("Deetsan"), {"type": "heal"}], True),
+    ([_travel("Deetsan"), {"type": "gather"}, {"type": "brew"}], True),  # often there is nothing (AI-724)
+    ([_travel("Deetsan"), {"type": "ask", "topic": "Falcar"}], False),  # that may change everything
+    ([{"type": "survey", "query": "Kud-Ei"}], False)])  # its answer is for the next plan
+def test_a_plan_is_asked_for_while_the_last_long_step_goes_on(flying, steps, wanted):
+    """AI-664: a plan that ended with a look left her standing for 10 to 16 seconds."""
+    planner = _Planner({"strategy": "Report.", "steps": []})
+    s, p = flying(_Mind("plan_1"), planner)
+    steps = [x if isinstance(x, pilot.Step) else pilot.Step(x, "") for x in steps]
+    p.plan = pilot.Plan("Go.", steps, turn=1, journal=p._journal())
+    p.consult({}, 4, "", nearby_refs=set())
+    if wanted:
+        _until(lambda: p.planning.done.is_set())
+    assert planner.asked == [pilot.LAST_STEP] * wanted
+
+
+def test_the_last_steps_stay_in_front_of_what_the_next_plan_says(flying):
+    """AI-724: the next plan is there when she arrives, and she still gathers and brews."""
+    planner = _Planner({"strategy": "Sell.", "steps": [
+        {"action": {"type": "brew"}, "why": ""}, {"action": {"type": "sell"}, "why": ""}]})
+    s, p = flying(_Mind("plan_1"), planner)
+    way, look = _travel("Deetsan"), pilot.Step({"type": "survey", "query": "Kud-Ei"}, "")
+    steps = [way, pilot.Step({"type": "gather"}, ""), pilot.Step({"type": "brew"}, ""), look]
+    p.plan = pilot.Plan("Go.", steps, turn=1, journal=p._journal())
+    p.consult({}, 4, "", nearby_refs=set())
+    _until(lambda: p.planning.done.is_set())
+    way.state = "done"
+    p._take_plan(5)
+    assert [x.action["type"] for x in p.plan.open] == ["gather", "brew", "sell"]
+
+
+@pytest.mark.parametrize("wish, kept", [
+    (pilot.LAST_STEP, False), (pilot.NOT_FIT, False), (pilot.NO_MOVE, False), (pilot.OFFER, True),
+    (f"{pilot.FAILED}travel Deetsan (stuck)", False), (f"{pilot.FAILED}travel Vantus Prelius (stuck)", True)])
+def test_what_was_wrong_with_the_old_plan_does_not_replace_the_new_one(flying, wish, kept):
+    """AI-747: rt_life_51 began the old plan's last step while the new plan was being written. "Plan only what
+    comes after" was then asked of the new one, and its way to Vantus Prelius was lost."""
+    planner = _Planner({"strategy": "Tell them.", "steps": [
+        {"action": {"type": "brew"}, "why": ""},
+        {"action": {"type": "travel", "query": "Vantus Prelius"}, "why": ""}]})
+    s, p = flying(_Mind("plan_1"), planner)
+    p._wake_planner({}, 1)
+    _until(lambda: p.planning.done.is_set())
+    p._wish = wish
+    p._take_plan(2)
+    assert len(p.plan.open) == 2 and p._wish == (wish if kept else None)
 
 
 @pytest.mark.parametrize("result, end", [
@@ -1534,7 +1813,8 @@ def test_only_quests_with_a_way_on_from_here_are_offered(flying, monkeypatch):
     searched = []
     ways = {"The Wayward Knight": [{"ref": "1", "no_way": "a shut gate"}], "Hunt": [{"ref": "2"}]}
     monkeypatch.setattr(pilot.quest_spots, "waiting", lambda s: [(x, None) for x in (*ways, "Hammer")])
-    monkeypatch.setattr(pilot.quest_spots, "rows", lambda s, x: searched.append(x) or ways.get(x, []))
+    monkeypatch.setattr(pilot.quest_spots, "rows", lambda s, x, among=None: [] if among else (
+        searched.append(x) or ways.get(x, [])))
     assert p._leads_on() == ["Hunt"] == p._leads_on() and len(searched) == 3  # looked for once in each place
     s.cur["cell_id"], ways["Hammer"] = "0000BEEF", [{"ref": "3"}]
     assert p._leads_on() == ["Hunt", "Hammer"]
@@ -1635,6 +1915,16 @@ def test_she_goes_on_only_so_often_and_while_there_is_time(tmp_path, monkeypatch
     assert len(began) == games
 
 
+def test_a_number_that_is_taken_starts_nothing(tmp_path, monkeypatch, capsys):
+    """rt_life_37 had already been played. Its end counted as the end of the new one, and rt_life_40
+    went on from there (AI-692)."""
+    cfg, began = _shrine(tmp_path, monkeypatch, ["dead"])
+    (tmp_path / "rt_life_09").mkdir()
+    (tmp_path / "rt_life_09" / "result.json").write_text("{}", encoding="utf-8")
+    assert lives.start(cfg, _rt_args(from_node="rt_life_08_t04056", session_id="rt_life_09"), None) == 1
+    assert not began and "rt_life_10" in capsys.readouterr().err
+
+
 def test_whose_life_it_is_and_the_next_number(tmp_path):
     assert lives.name_of("rt_life_09", "x_01_t1") == "rt_life"
     assert lives.name_of("rt_20261226_001500_ab12cd", "rt_shara_14_t06083") == "rt_shara"
@@ -1668,6 +1958,22 @@ def test_a_clear_choice_does_not_wait_for_the_new_plan(flying):
         p.consult(seen, 9, "", nearby_refs=refs)
 
 
+def test_in_a_fight_the_plan_has_to_be_doubted_twice(flying, monkeypatch):
+    """AI-715: nine of 19 such plans of rt_shara_53 were asked for in a fight, and most only said whom to
+    strike first, with the old steps behind it."""
+    key = "door_Door_0000CCCC"
+    seen, refs = {"nearby": [DOOR]}, {DOOR["ref"]}
+    picks = [_unsure(key, 0.82, new_plan=n) for n in (0.7, 0.1, 0.7, 0.7)]
+    s, p = flying(_Mind(*picks), _Planner({"strategy": "Go in.", "steps": []}))
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    p.plan = pilot.Plan("Look round.", [_travel("Chapel", tries=1)], turn=1, journal=p._journal())
+    wishes = []
+    for turn in range(9, 13):
+        p.consult(seen, turn, "", nearby_refs=refs)
+        wishes.append(p._wish)
+    assert wishes[:3] == [None] * 3 and "no longer fits" in wishes[3]
+
+
 def test_she_does_not_take_the_map_to_the_town_she_is_in(flying):
     """rt_shara_16 stood at the guild's door in Leyawiin, with a plan from before the journey (AI-608)."""
     s, p = flying(_Mind())
@@ -1698,6 +2004,18 @@ def test_a_locked_door_before_the_thing_is_no_arrival(flying):
     p._doing, p._ends = ("travel Jearl's Orders", "travel", step), ["searched", "arrived"]
     p._judge(7)
     assert step.state == "done"
+
+
+def test_through_a_door_on_the_way_is_not_there_yet(flying):
+    """"Travel to the Sigil Stone" was ticked off with half of the tower to go (AI-731)."""
+    s, p = flying(_Mind())
+    step = _travel("Sigil Stone")
+    p.plan = pilot.Plan("On.", [step], journal=p._journal())
+    for told, state in (({"not_there_yet": "Sigil Stone"}, "open"), ({}, "done")):
+        s._onward_told = told
+        p._doing, p._ends = ("travel Sigil Stone", "travel", step), ["searched", "arrived", ""]
+        p._judge(6)
+        assert step.state == state and step.cut == 1 and not step.tries
 
 
 def test_what_rests_on_a_failed_step_waits_for_the_next_plan(flying):
@@ -1761,10 +2079,29 @@ def test_a_guide_that_was_read_at_an_older_stage_is_not_told_again(flying):
     p._journal = lambda: at[0]
     p.looked_up = [{"topic": "guide", "query": "Lease", "answer": "Sleep there"},
                        {"topic": "map", "query": "Anvil", "answer": "west"}]
-    p._read_at = ["stage 35", "stage 35"]
+    p._read_at = ["stage 35", None]
     assert len(p._still_true()) == 2
     at[0] = "stage 45"
     assert [row["topic"] for row in p._still_true()] == ["map"]
+
+
+def test_what_was_read_of_her_pack_is_read_again_when_that_has_changed(flying):
+    """AI-741: rt_shara_59 had bought the Glow Dust, still read that she had none, and went for another."""
+    s, p = flying(_Mind())
+    asked = []
+
+    def skill(action):
+        asked.append(action["topic"])
+        return lambda: {"steps": 0, "rows": [i["id"] for i in s.cur["possessions"]["items"]]}
+
+    s._skill_for = skill
+    s.cur = {**s.cur, "possessions": {"items": []}}
+    p._look_up([{"topic": "inventory", "query": "Glow Dust"}, {"topic": "completed"}])
+    assert [row["answer"] for row in p._still_true()] == ['{"rows":[]}'] * 2 and len(asked) == 2
+    s.cur = {**s.cur, "possessions": {"items": [{"id": "0001EBE8", "count": 1}]}}
+    for _ in range(2):
+        assert [row["answer"] for row in p._still_true()] == ['{"rows":["0001EBE8"]}', '{"rows":[]}']
+    assert asked == ["inventory", "completed", "inventory"]  # once for each change
 
 
 @pytest.mark.parametrize("took, waits", [(6.0, 12.0), (12.0, 16.8), (40.0, 20.0)])

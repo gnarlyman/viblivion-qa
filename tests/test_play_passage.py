@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import passage, skills, vision
+from vibqa.play import protocol as P
 
 EXIT, GATE = "000000A1", "000000B2"
 
@@ -244,6 +245,28 @@ def test_what_stands_high_above_her_is_not_reached_from_below(monkeypatch):
     assert skills.go_to(_arena(200, lambda *a, **k: [], monkeypatch), EXIT)["outcome"] == "arrived_no_target"
 
 
+@pytest.mark.parametrize("ramp, seen_from", [(True, 1500), (False, 0)])
+def test_the_way_up_a_tower_passes_below_the_switch_at_its_top(ramp, seen_from, monkeypatch):
+    # rt_life_34 looked for the switch of the War Gate under her nose, 1,550 units below it.
+    s = _arena(1500, lambda *a, **k: [[0, 400, 0], [0, 400, 1500], [0, 200, 1500]] if ramp else [],
+               monkeypatch)
+    s.world = None
+    s.cur.update(cflags=1)
+    s.cur["nearby"][0]["ft"] = next(n for n, t in P.FORM_TYPES.items() if t == "ACTI")
+    looked = []
+    monkeypatch.setattr(skills, "_aim", lambda *a, **k: looked.append(s.cur["pos"][2]) or a[5]("arrived"))
+
+    def step(turn, kind):
+        x, y, z = s.cur["pos"]
+        z = min(1500, z + 100) if y > 380 or z else z
+        y = min(400, y + 60) if z < 1500 else max(200, y - 60)
+        s.cur = {**s.cur, "pos": [x, y, z], "frames_run": 10}
+        return s.cur
+
+    monkeypatch.setattr(s, "step", step)
+    assert skills.go_to(s, EXIT)["outcome"] == "arrived" and looked == [seen_from]
+
+
 def test_short_indoor_links_keep_the_walker_on_the_landing():
     # The railing separates the top of a flight from the parallel return path.
     path = [[24, 71, 0], [92, 74, 0], [156, 36, 0]]
@@ -422,6 +445,24 @@ def test_out_of_the_corner_behind_an_open_door_she_shuts_it(monkeypatch, reached
         assert "open_gate" not in s.inputs and walk.events[-1]["outcome"] == "out_of_reach"
     s.cur["target"] = None
     assert walk.attempt(s.cur, [-150, 40, 0], 9) is None  # once
+
+
+@pytest.mark.parametrize("blocked, foe, shuts", [
+    (True, None, True), (False, None, False),  # it only stands beside the way
+    (True, 560, True), (True, 100, False)])  # one who shoots from afar is no reason to stay there
+def test_the_wing_of_a_gate_that_holds_her_up_is_shut(monkeypatch, blocked, foe, shuts):
+    """AI-667: the game drew the middle of both wings, so nothing told her that this one was in the way."""
+    s = Hall()
+    s.gate_known, s.open = {GATE: "open"}, True
+    s.cur["nearby"][0].update(pos=[0, 0, 60], mid=[0, -46, 60], rad=170, open_state=1)
+    s.cur.update(pos=[-99, -32, 0], target=dict(ref=GATE, form_type=24))
+    if foe:
+        s.cur["nearby"].append(dict(ref="0xFF00334F", ft=36, dead=0, hostile=1, pos=[-99, foe, 0]))
+    monkeypatch.setattr(skills, "_aim", lambda session, ref, obs, steps, frames, done: done("arrived"))
+    walk = skills._GateWalk(s, EXIT)
+    walk.tried.add(GATE)
+    out = walk.attempt(s.cur, [100, 500, 0], 3, blocked=blocked)
+    assert (out is not None) is shuts is (s.inputs.count("open_gate") == 1)
 
 
 def test_a_box_that_comes_up_ends_the_aiming():

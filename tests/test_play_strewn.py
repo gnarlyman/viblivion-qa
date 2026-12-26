@@ -84,13 +84,25 @@ def test_nothing_to_find_ends_with_a_level_view(monkeypatch):
     assert abs(P.pitch_deg_of(hall.cur)) < 1.0 and hall.kinds[-1] == "level"
 
 
-def test_an_enemy_ends_it_and_a_whole_body_needs_none_of_it(monkeypatch):
+def test_an_enemy_ends_it(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda s, pos, **_: {
         "outcome": "hostile_near", "steps": 2, "frames": 20, "hostile": "000000AA"})
     out = skills.rummage(_Hall([(226.0, -32.0)]), f"{BODY:08X}")
     assert (out["outcome"], out["hostile"], out["steps"]) == ("hostile_near", "000000AA", 2)
-    whole = _Hall([(226.0, -32.0)], rad=90.0)
-    assert skills.rummage(whole, f"{BODY:08X}")["outcome"] == "arrived_no_target" and not whole.kinds
+
+
+def test_what_is_left_of_a_wisp_is_smaller_than_its_glow(monkeypatch):
+    """AI-740: the middle of the glow was in reach, and the drops on the floor below it were not."""
+    monkeypatch.setattr(skills, "travel", _travel)
+    wisp = _Hall([(160.0, 60.0)], rock=0.0, rad=95.0)
+    assert skills.rummage(wisp, f"{BODY:08X}")["outcome"] == "arrived"
+    gone = _Hall([(900.0, 900.0)], rock=0.0, rad=95.0)
+    gone.cur["nearby"][0]["pos"] = [100.0, 40.0, 0.0]
+    assert skills.rummage(gone, f"{BODY:08X}")["outcome"] == "arrived_no_target"
+    assert gone.kinds.count("rummage") < 60  # two places to stand, not six
+    alive = _Hall([(160.0, 60.0)], rad=95.0)
+    alive.cur["nearby"][0]["dead"] = 0
+    assert skills.rummage(alive, f"{BODY:08X}")["outcome"] == "arrived_no_target" and not alive.kinds
 
 
 def test_a_body_she_names_is_walked_to_from_anywhere():

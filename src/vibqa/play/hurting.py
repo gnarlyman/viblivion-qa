@@ -32,6 +32,7 @@ CLEAR = 150.0  # units she goes back beyond the last place that did not hurt
 SAME = 600.0  # units between two edges of the same ground
 TRIES = (0.1, 0.25)  # shares of full health that the first and the second way into it may cost
 CROSSED = (0.25, 0.25, 0.25, 0.25)  # the same for ground that she has crossed before
+BURNS = {"FIDG", "FRDG", "SHDG", "DGHE", "ABHE", "SUDG"}  # effects that take health for some seconds
 BREATH = 270  # frames she stands still once she is out: within four seconds of a loss no rest is allowed
 NAME = "ground_hurts"
 WHY = "this ground hurts: back to where it did not"
@@ -43,15 +44,19 @@ HINT = ("The ground ahead hurts whoever stands on it. No enemy does it. You are 
         "says of this place, and rest or wait here, not in there. ")
 
 
-def _explained(obs: dict[str, Any]) -> bool:
-    """Whether something else takes her health: an enemy, the water, or an effect on herself."""
+def _explained(before: dict[str, Any], obs: dict[str, Any], pace: float) -> bool:
+    """Whether something else takes her health: an enemy, the water, or what an enemy left burning in her.
+    Kathutet's flames took one a second for 15 seconds after rt_life_43 had killed him, and three times it was
+    led back off that ground (AI-702)."""
     from vibqa.play import skills
 
     body = obs.get("body") or {}
+    burns = max(sum(abs(e.get("magnitude") or 0.0) for e in (o.get("possessions") or {}).get("effects") or ()
+                    if isinstance(e, dict) and e.get("active") and e.get("code") in BURNS)
+                for o in (before, obs))  # it may have ended in between
     return bool(
         skills._hostiles(obs, QUIET) or body.get("in_water") or body.get("swimming") or body.get("underwater")
-        or any(e.get("active") and e.get("harmful")
-               for e in (obs.get("possessions") or {}).get("effects") or () if isinstance(e, dict)))
+        or pace <= EVEN * burns)
 
 
 def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
@@ -62,15 +67,15 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
             or not isinstance(now, (int, float)) or not before.get("pos") or not after.get("pos")):
         return  # a menu: the game stands still
     loss, full = was - now, (after.get("possessions") or {}).get("max_hp") or was
+    frames = int(after.get("frames_run") or 0) + int(after.get("gap_frames") or 0)
+    pace = loss / max(1, frames) * P.SHIM_FPS
     if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= max(BLOW * full, 5.0)
-            or _explained(after)):
+            or _explained(before, after, pace)):
         if (burn := session.__dict__.get("_burn")) and before.get("cell_id") == after.get("cell_id") and (
                 loss < LOSS and now > 0):
             _crossed(session, burn, before["pos"], after["pos"])
         session._burn = None
         return
-    frames = int(after.get("frames_run") or 0) + int(after.get("gap_frames") or 0)
-    pace = loss / max(1, frames) * P.SHIM_FPS
     burn = session.__dict__.get("_burn")
     if not burn or not max(burn["least"], pace) / EVEN <= min(burn["most"], pace):
         burn = session._burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]), "looks": 0,

@@ -46,10 +46,25 @@ def test_the_barrier_is_seen_at_the_second_look_and_left_at_a_tenth_of_her_healt
     {"nearby": [{"ref": "0x00000099", "base": "0x1", "ft": 36, "hostile": 1, "dead": 0,
                  "pos": [0.0, 2100.0, 0.0]}]},
     {"body": {"underwater": 1}},
-    {"possessions": {"max_hp": 267.0, "effects": [{"name": "Damage Health", "active": 1, "harmful": 1}]}},
+    {"possessions": {"max_hp": 267.0, "effects": [
+        {"code": "FIDG", "active": True, "magnitude": -20, "state": "timed", "remaining_s": 3.0}]}},
 ])
 def test_a_loss_with_another_cause_is_not_the_ground(more):
     assert not hurting.burning(walk(*[{**obs, **more} for obs in WARD]))
+
+
+def test_flames_of_a_fight_that_is_over_are_not_the_ground():
+    """rt_life_43 beat Kathutet and burned on for 15 seconds, one health a second. Three times it was led back
+    off that ground."""
+    def burns(*left):
+        return {"possessions": {"max_hp": 267.0, "effects": [
+            {"code": "FIDG", "active": True, "magnitude": -1, "remaining_s": s} for s in left]}}
+
+    slow = [{**look(1700 + 80 * k, 235.0 - 0.5 * k, frames_run=29), **burns(9.0 - k)} for k in range(5)]
+    assert not hurting.burning(walk(*slow))
+    assert not hurting.burning(walk(*slow, {**look(2100, 232.5, frames_run=29), **burns()}))  # it just ended
+    # The barrier takes far more than that.
+    assert hurting.burning(walk(*[{**obs, **burns(5.0)} for obs in WARD]))
 
 
 def test_blows_and_darts_are_not_the_ground():

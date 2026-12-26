@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, engagement, foes, reach, skills, v3
+from vibqa.play import combat_magic, danger, engagement, foes, potions, reach, skills, v3
 from vibqa.play import protocol as P
 
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
@@ -160,12 +160,13 @@ def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
     diseases = [row["source"] for _, row in rows if row["kind"] == "disease"]
     if diseases:
         out["diseases"] = diseases
-        out["cure"] = DISEASE_CURE
+        carried = potions.find(obs, catalog, potions.CURE)
+        out["cure"] = DISEASE_CURE if not carried else (
+            f"You carry {carried['count']} {carried['name']}: `drink` with query \"{potions.CURE}\".")
+        if carried:
+            out["cure_carried"] = carried["count"]
     if PORPHYRIC_HEMOPHILIA in groups:
-        out["warning"] = (
-            "Porphyric Hemophilia turns into Vampirism after about three days unless cured. Cure it now "
-            "if you do not want to become a vampire."
-        )
+        out["warning"] = potions.SLEEPLESS + ", or you become a vampire (Vampirism)."
     return out
 
 
@@ -223,8 +224,9 @@ def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
     out: dict[str, Any] = {
         "over_by": over,
         "alert": f"You are over-encumbered by {over}: you cannot walk, run, chase or flee until you carry "
-                 "less. Use drop without an option: it leaves the spare things worth least, in one action. "
-                 f"Or open the inventory and drop items (not worn gear) weighing at least {over} in all.",
+                 "less. Use drop without an option: it leaves the spare things worth least, in one action, "
+                 "and the pack stops the clock, so it works in a fight too. "
+                 f"Or open the inventory and drop things (not worn gear) of {over} or more in all.",
     }
     if burden:
         out["burden"] = sum(abs(int(e.get("magnitude") or 0)) for e in burden)
@@ -341,6 +343,46 @@ def restores_health(effects: Any) -> bool:
     return self_restoration(effects, "Restore Health")
 
 
+def heals_for(row: dict[str, Any]) -> float:
+    """Health one use of this gives."""
+    return float(sum(e["magnitude"] * max(1, e.get("duration") or 0) for e in row.get("effects") or ()))
+
+
+def magicka_back(session: Any, obs: dict[str, Any]) -> float:
+    """Magicka that returns in a second: 0.75 percent of all of it, and 0.02 for each point of Willpower."""
+    will = ((getattr(session, "saved_stats", None) or {}).get("attributes") or {}).get("Willpower")
+    most = (obs.get("possessions") or {}).get("max_mp")
+    return (most if _number(most) else 0.0) * (0.75 + 0.02 * (will if _number(will) else 30.0)) / 100
+
+
+def soonest(rows: list[dict[str, Any]], need: float, mp: float, back: float, *, one: bool = False) -> dict:
+    """The heal to cast now, of the rows of the menu, so that `need` health is back soonest.
+
+    The small one gives most for its magicka, the strong one three times as much with each cast. So the strong
+    one comes first, as often as the magicka allows, and the small one does the rest. For months the cheapest
+    was always taken: rt_life_28 and rt_shara_43 healed 8 at a time with full magicka, and knew one for 25
+    (AI-666). `one`: there is time for a single cast."""
+    def cost(row: dict[str, Any]) -> float:
+        return float(row["stats"]["magicka_cost"])
+
+    small = min(rows, key=cost)
+    payable = [r for r in rows if cost(r) <= mp]
+    if one or len(rows) < 2:
+        return max(payable, key=heals_for) if payable else small
+    best, choice = None, small
+    for row in sorted(rows, key=cost):  # the same time for less magicka goes first
+        if row is not small and heals_for(row) <= heals_for(small):
+            continue
+        for first in range(1, math.ceil(need / heals_for(row)) + 1) if row is not small else (0,):
+            rest = max(0, math.ceil((need - first * heals_for(row)) / heals_for(small)))
+            busy = (first + rest) * CAST_S + (SWAP_S if first and rest else 0.0)
+            short = first * cost(row) + rest * cost(small) - mp - back * busy
+            time = busy + (short / back if back > 0 else math.inf) if short > 0 else busy
+            if best is None or time < best:
+                best, choice = time, row
+    return choice if cost(choice) <= mp else small
+
+
 def self_restoration(effects: Any, effect: str) -> bool:
     """Verify a profile contains only the requested beneficial self effect."""
     if not isinstance(effects, list) or not effects:
@@ -365,7 +407,7 @@ def target_hp(obs: dict[str, Any], peak: float) -> float:
 def risk(obs: dict[str, Any], radius: float | None = None) -> str | None:
     if obs.get("mode") != 1 or not _number(obs.get("hp")) or obs["hp"] <= 0:
         return "interrupted"
-    if skills.swimming(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR if radius is None else radius):
+    if skills.swims(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR if radius is None else radius):
         return "unsafe"
     return None
 
@@ -403,9 +445,13 @@ AT_ONCE = 4  # potions that work in her at the same time: the game refuses a fif
 FULL = ("Four potions work in you already, and the game allows no fifth. They heal you over the next "
         "seconds: keep out of reach until then.")
 STILL = "What you drank is still at work: about {:.0f} health to come. Keep out of reach until then."
+WAITS = 30  # seconds she gives what she drank to work
+HALF = 0.5  # share of health from which she goes on meanwhile
 SILENCED = "You are silenced: no spell works. Only a potion heals you until that is over."
 LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 LOOKS, LOOK = 9, 10  # looks at her health after a cast, and the frames between two
+ENDING, ENDS = 3, 24  # the arm is still in the last cast or blow (duel.ACT_FOLLOW), and the most looks at it
+CAST_S, SWAP_S = 1.8, 1.0  # seconds from one cast to the next, and to take another spell from the menu
 WELL = 0.8  # of full health: from here on she heals on the way
 AWAKE = 0.9  # of full magicka: with less, a heal on the way would take what the next fight needs
 
@@ -445,6 +491,9 @@ class _Recovery:
         self.regen_steps = 0
         self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
+        self.heals: list[dict[str, Any]] = []  # her healing spells, as the menu showed them
+        self.one = False  # time for a single cast
+        self.small = False  # only the one that costs least
         self.hint: str | None = None
         self.drank = False  # from the pack, with a foe near
         self.reserve: dict[str, Any] | None = None
@@ -466,6 +515,20 @@ class _Recovery:
             f"0 key_down 0x{key:02X}", f"{P.PRESS_FRAMES - 1} key_up 0x{key:02X}"]), self.purpose + "_cast")
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
+
+    def arm_free(self, *, afloat: bool = False) -> bool:
+        """Wait until the last cast or blow is over. The game drops a cast key that comes before that: 151 of
+        162 casts in 51 sessions, and 11 of 353 from rest (AI-665). False: something came up meanwhile."""
+        hp, cell = self.s.cur.get("hp"), self.s.cur.get("cell_id")
+        for _ in range(ENDS):
+            now = self.s.cur
+            if now.get("mode") != 1 or now.get("cell_id") != cell or (now.get("hp") or 0) < (hp or 0):
+                return False
+            if (now.get("body") or {}).get("act") != ENDING or (  # to be in the water is itself a reason
+                    self.purpose == "heal" and not afloat and self.stop()):
+                break
+            self.step("arm", LOOK)
+        return True
 
     def unhurt(self, start: dict[str, Any]) -> bool:
         """No blow since. A burn that still smolders takes 0.03 health in the two frames before the menu. The
@@ -571,8 +634,21 @@ class _Recovery:
                 rows = self.options(kind)
         candidates = [r for r in rows if eligible(r)]
         if not potion:
-            candidates.sort(key=lambda r: r["stats"]["magicka_cost"])
-        choice = next(iter(candidates), None)
+            # The game tells of the rows in view only. She may know a heal that stands farther down (AI-669).
+            known = self.known_heals() if learned is None else learned
+            for _ in range(combat_magic.LIST_PAGES):
+                down = next((r for r in rows if r["label"] == "Scroll down"), None)
+                if not down or not known - {r["label"].casefold() for r in candidates}:
+                    break
+                self.click(down)
+                rows = self.options(kind)
+                seen = {r["label"] for r in candidates}
+                candidates += [r for r in rows if eligible(r) and r["label"] not in seen]
+            self.heals = [{k: r[k] for k in ("label", "stats", "effects")} for r in candidates]
+        choice = candidates[0] if candidates else None
+        if choice and not potion:
+            best = self.best_heal()["label"]
+            choice = next(r for r in candidates if r["label"] == best)
         if choice and potion:
             self.click(choice)
         elif choice:
@@ -581,7 +657,9 @@ class _Recovery:
                              and _remedy(r, False)), {})
 
             for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
-                if not (row := now()) or row.get("equipped"):
+                if not (row := now()):  # on a page before this one
+                    row = next((r for r in self.options(kind) if r["label"] == "Scroll up"), None)
+                if not row or row.get("equipped"):
                     break
                 self.click(row)
             if not now().get("equipped"):
@@ -590,6 +668,15 @@ class _Recovery:
         if self.s.cur.get("mode") == 2 and self.options(kind):
             self.step("tab")
         return choice
+
+    def best_heal(self) -> dict[str, Any]:
+        if self.small:
+            return min(self.heals, key=lambda r: r["stats"]["magicka_cost"])
+        obs, need = self.s.cur, self.goal - self.s.cur["hp"]
+        if self.radius is not None or self.hp <= self.goal * 0.3:
+            self.one = True
+        mp = obs.get("mp")
+        return soonest(self.heals, need, mp if _number(mp) else 0.0, magicka_back(self.s, obs), one=self.one)
 
     def stop(self) -> str | None:
         if reason := risk(self.s.cur, self.radius):
@@ -767,8 +854,11 @@ class _Recovery:
             or self.regen_status(after_heal=True)
         ):
             return set()
+        return self.known_heals()
+
+    def known_heals(self) -> set[str]:
         names = set()
-        for row in spells:
+        for row in (self.s.cur.get("possessions") or {}).get("spells") or ():
             fid = P.fmt_id(P.parse_hex_id(row.get("id")))
             if fid is None:
                 continue
@@ -843,10 +933,22 @@ class _Recovery:
         self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
         cost = spell["stats"]["magicka_cost"]
         selected = (self.s.cur.get("possessions") or {}).get("selected_spell")
+        least = min((r["stats"]["magicka_cost"] for r in self.heals), default=cost)
         lost, again = 0, False
         for attempt in range(MAX_CASTS):
-            # The heal can land before the previous cast's animation and cooldown end. A key that is held
-            # waits for that by itself (AI-591). One that was lost, or no magicka, takes a pause.
+            if not self.arm_free():
+                return self.stop() or "unsafe"
+            if reason := self.stop():
+                return self.restore_reserve(least, selected) if reason == "restored" else reason
+            if attempt and cost > least and self.best_heal()["label"] != spell["label"]:
+                # The strong one has done its part, or its magicka is spent. The small one stays from here on.
+                self.small = True
+                if not (spell := self.pick(False)):
+                    return "partial" if self.helped() else "no_confirmed_spell"
+                if reason := self.settle_controls() or self.stop():
+                    return reason
+                cost, selected = least, (self.s.cur.get("possessions") or {}).get("selected_spell")
+            # One that was lost, or no magicka, takes a pause.
             if attempt and (again or not _number(mp := self.s.cur.get("mp")) or mp < cost):
                 hp = self.s.cur["hp"]
                 self.step("recover", P.SHIM_FPS)
@@ -864,16 +966,21 @@ class _Recovery:
                     lost, again = lost + 1, True
                     self.uses.pop()
                     continue
+                if reason == "no_gain" and self.helped():
+                    return "partial"  # the last cast is not the whole of it
                 # AI-363 c61. A pursuer can arrive on the cast input itself, before the
                 # first settle step. Hand back control without waiting for the effect.
                 if reason == "unsafe" and self.steps == sent_at and self.s.cur["hp"] == before["hp"]:
                     self.hint = "Cast input sent. The heal may still land. Get clear and check HP."
-                return self.restore_reserve(cost, selected) if reason == "restored" else reason
+                return self.restore_reserve(least, selected) if reason == "restored" else reason
             if self.hp <= self.goal * 0.3 or self.radius is not None:
                 # A critical-health cast that landed must not spend the next second
                 # waiting through a recovery tick while pursuers close again.
                 return "partial"
         return "cast_limit"
+
+    def helped(self) -> bool:
+        return any(use["hp"][1] > use["hp"][0] for use in self.uses)
 
     def not_cast(self, before: dict[str, Any]) -> bool:
         """The key did nothing: no magicka went. In 30 of 121 heals after a kill the first one was lost, and
@@ -883,6 +990,8 @@ class _Recovery:
 
     def surface_cast(self) -> str:
         """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
+        if not self.arm_free(afloat=True):
+            return "unsafe"
         before = self.s.cur
         book = before.get("possessions") or {}
         fid = book.get("selected_spell")
@@ -923,34 +1032,72 @@ class _Recovery:
             return "no_gain"
         return "restored" if after["hp"] >= self.goal - 0.5 else "partial"
 
+    def afloat(self) -> bool:
+        return bool(getattr(self.s, "new_game", False) and skills.swims(self.s.cur) and self.s.cur.get(
+            "mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5)
+
+    def under_fire(self) -> bool:
+        """Whether a potion is what helps now."""
+        return bool(getattr(self.s, "new_game", False) and "unsafe" in (
+            self.stop(), risk(self.s.cur, UNDER_FIRE)) and not skills.swims(self.s.cur) and (
+                self.s.magic) and self.may_have_potion())
+
+    def at_once(self) -> str | None:
+        """What `run` would answer without doing a thing, by the same checks. None: it would do something."""
+        from vibqa.play import preparation
+
+        coming, working = combat_magic.healing_to_come(self.s.cur)
+        if self.afloat():
+            return "effect_active" if working and self.s.magic else None
+        if self.under_fire():
+            return "effect_active" if working and (
+                working >= AT_ONCE or not preparation.nearly_dead(self.s, coming)) else None
+        if reason := self.stop():
+            return reason
+        return "effect_active" if working and not self.waits() else None
+
+    def waits(self) -> bool:
+        """Badly hurt, with nobody about: worth standing still until what she drank has worked."""
+        return bool(getattr(self.s, "new_game", False) and self.s.cur["hp"] < HALF * self.goal and not (
+            risk(self.s.cur, UNDER_FIRE)))
+
+    def let_it_work(self) -> str | None:
+        """rt_life_29 drank its last potion at 28 of 307 health, heard three times that it was still at work,
+        and walked on through the ruin with 46 (AI-679). None when it is over and more is needed."""
+        for _ in range(WAITS):
+            if not combat_magic.healing_to_come(self.s.cur)[1]:
+                self.hp = self.s.cur["hp"]  # no longer as near to death as when she began
+                return None
+            if not self.waits():
+                break
+            hp = self.s.cur["hp"]
+            self.step("settle", P.SHIM_FPS)
+            if reason := self.stop():
+                return reason
+            if self.s.cur["hp"] < hp:
+                return "unsafe"
+        return "partial" if self.s.cur["hp"] > self.hp else "effect_active"
+
     def run(self) -> str:
-        surface = (
-            getattr(self.s, "new_game", False) and skills.swimming(self.s.cur)
-            and self.s.cur.get("mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5
-        )
-        if (
-            not surface and getattr(self.s, "new_game", False)
-            and "unsafe" in (self.stop(), risk(self.s.cur, UNDER_FIRE))
-            and not skills.swimming(self.s.cur) and self.s.magic and self.may_have_potion()
-        ):
+        surface = self.afloat()
+        if not surface and self.under_fire():
             return self.potion_under_fire()
         if not surface and (reason := self.stop()):
             return reason
         if not self.s.magic:
             return "effects_unknown"
-        if any(
-            e.get("active")
-            and e.get("code") == "REHE"
-            and e.get("state") == "timed"
-            and (e.get("remaining_s") or 0) > 0
-            for e in (self.s.cur.get("possessions") or {}).get("effects", [])
-        ):
-            return "effect_active"
+        if combat_magic.healing_to_come(self.s.cur)[1]:
+            if surface or not self.waits():
+                return "effect_active"
+            if reason := self.let_it_work():
+                return reason
         if combat_magic.silenced(self.s.cur):
             self.hint = SILENCED
             return self.drink_potion() or "no_confirmed_spell"
         if surface:
-            return self.surface_cast()
+            reason = self.surface_cast()
+            self.hint = self.hint or (AFLOAT if reason == "unsafe" else None)
+            return reason
         # Allow a previous swing to finish. A key tap during the animation can be lost,
         # but a full-second wind-down after an evade/travel lets pursuers cross the safety
         # radius before the cast starts. At critical health always start responding promptly.
@@ -983,9 +1130,7 @@ class _Recovery:
                 return reason
             if spell:
                 outcome = self.cast_heal(spell)
-                if outcome not in ("low_magicka", "no_confirmed_spell", "no_gain") or any(
-                    use["hp"][1] > use["hp"][0] for use in self.uses
-                ):
+                if outcome not in ("low_magicka", "no_confirmed_spell", "no_gain") or self.helped():
                     return outcome
                 # A spell that never helped leaves the ordinary consumable fallback available.
                 return self.drink_potion() or outcome
@@ -997,7 +1142,7 @@ class _Recovery:
         return self.cast_heal(spell) if spell else "no_confirmed_spell"
 
 
-AFLOAT = "You are swimming, and nobody can rest in water. Go to dry ground first."
+AFLOAT = "You are swimming, and nobody can rest or cast like that. Go to where you can stand first."
 
 
 def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
@@ -1013,7 +1158,7 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
             reason = worker.wait_hour(maximum)
         else:
             reason = worker.recover_magicka(maximum, None, after_heal=True) or "restored"
-    if reason == "unsafe" and not worker.hint and skills.swimming(session.cur):
+    if reason == "unsafe" and not worker.hint and skills.swims(session.cur):
         worker.hint = AFLOAT  # onward_try_053 looked for an enemy, twice
     return dict(
         outcome=reason,
@@ -1276,7 +1421,7 @@ def retreat_spells(obs: dict, magic: Any) -> dict[str, str]:
     if (
         not magic or book.get("spells_complete") is not True or obs.get("mode") != 1
         or not (_number(hp) and _number(maximum) and 0 < hp < maximum - 0.5)
-        or not _number(mp) or mp <= 0 or skills.swimming(obs)
+        or not _number(mp) or mp <= 0 or skills.swims(obs)
     ):
         return {}
     choices = {}
@@ -1315,6 +1460,7 @@ def retreat_healing(session: Any, ref: str) -> dict:
     ):
         return skills.retreat(session, ref)
     worker = _Recovery(session)
+    worker.one = True
     row = worker.pick(False, learned=set(known.values()))
     prepared = None
     now = session.cur
@@ -1351,7 +1497,7 @@ def emergency(obs: dict[str, Any], goal: float) -> bool:
     hp = obs.get("hp")
     return bool(
         _number(hp) and _number(goal) and goal > 0 and 0 < hp <= goal * EMERGENCY_HP_FRAC
-        and risk(obs) == "unsafe" and not skills.swimming(obs) and risk(obs, EMERGENCY_RADIUS) is None
+        and risk(obs) == "unsafe" and not skills.swims(obs) and risk(obs, EMERGENCY_RADIUS) is None
     )
 
 
@@ -1360,7 +1506,7 @@ def last_stand(obs: dict[str, Any], goal: float) -> bool:
     hp = obs.get("hp")
     return bool(
         _number(hp) and _number(goal) and goal > 0 and 0 < hp <= goal * LAST_STAND_HP_FRAC
-        and risk(obs) == "unsafe" and not skills.swimming(obs)
+        and risk(obs) == "unsafe" and not skills.swims(obs)
     )
 
 
@@ -1386,13 +1532,12 @@ def _standoff(session: Any) -> bool:
     return bool(
         _number(hp) and _number(hp0) and hp >= hp0 - 0.5
         and dist is not None and dist0 is not None and dist >= dist0 - STANDOFF_CLOSER
-        and not skills.swimming(session.cur)
+        and not skills.swims(session.cur)
     )
 
 
-def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str, Any]:
+def _recovery(session: Any, enough: float = 1.0) -> tuple[_Recovery, bool, bool, bool]:
     recovery = _Recovery(session)
-    recovery.fought = fought
     recovery.goal *= enough
     new_game = getattr(session, "new_game", False)
     urgent = new_game and emergency(session.cur, recovery.goal)
@@ -1404,6 +1549,27 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
         recovery.radius = -1.0  # no foe distance stops this one cast
     elif standoff:
         recovery.radius = skills.ATTACK_REACH  # it is not coming: heal unless it is in striking reach
+    return recovery, urgent, desperate, standoff
+
+
+def no_heal_now(session: Any) -> str | None:
+    """Why `heal` would do nothing at this moment. rt_shara_45 stood among eight enemies and chose it 24 times
+    in a row: refused each time, as they were too close (AI-679)."""
+    if not getattr(session, "new_game", False) or not _number((session.cur or {}).get("hp")):
+        return None
+    return _recovery(session)[0].at_once()
+
+
+def drink_under_fire(session: Any) -> dict[str, Any]:
+    recovery = _Recovery(session)
+    return {"outcome": recovery.potion_under_fire(), "steps": recovery.steps, "frames": recovery.frames,
+            "uses": recovery.uses}
+
+
+def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str, Any]:
+    new_game = getattr(session, "new_game", False)
+    recovery, urgent, desperate, standoff = _recovery(session, enough)
+    recovery.fought, before = fought, recovery.hp
     outcome = recovery.run()
     session.__dict__["_heal_refused"] = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
@@ -1442,7 +1608,7 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
         outcome=outcome,
         steps=recovery.steps,
         frames=recovery.frames,
-        hp_before=recovery.hp,
+        hp_before=before,
         hp_after=session.cur.get("hp"),
         target_hp=recovery.goal,
         uses=recovery.uses,
@@ -1456,8 +1622,10 @@ KILL_WAIT = os.environ.get("VIBQA_KILL_WAIT", "1") == "1"
 
 def _close_message(session: Any) -> int:
     """Dismiss a lone message box (the game's "You cannot wait with enemies nearby"). Returns steps."""
+    if session.cur.get("mode") != 2:
+        return 0
     view = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True)
-    if session.cur.get("mode") != 2 or not view or view["kind"] != "message" or len(view["options"]) != 1:
+    if not view or view["kind"] != "message" or len(view["options"]) != 1:
         return 0
     return skills.menu_select(session, view["options"][0]["i"])["steps"]
 
@@ -1706,7 +1874,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
     foe = skills._find(session.cur, ref) or {}
     if (
         style == "auto" and getattr(session, "new_game", False) and foe.get("type") == "CREA"
-        and foe.get("hostile") == 1 and foe.get("dead") == 0 and not skills.swimming(session.cur)
+        and foe.get("hostile") == 1 and foe.get("dead") == 0 and not skills.swims(session.cur)
     ):  # backpedal refuses a target that is not hostile (fish, a grazing deer)
         style_used = "backpedal"
     else:

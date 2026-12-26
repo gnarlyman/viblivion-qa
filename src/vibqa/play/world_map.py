@@ -190,8 +190,11 @@ def _names(places: list, query: str) -> list[str]:
     want = words(query)
     if exact := next((n for n, _ in places if words(n) == want), None):
         return [exact]
-    return sorted((n for n, t in places if want in words(n) and _access(t) == "fast_travel"),
-                  key=lambda n: ("gate" not in n.casefold(), n))
+    found = sorted((n for n, t in places if want in words(n) and _access(t) == "fast_travel"),
+                   key=lambda n: ("gate" not in n.casefold(), n))
+    town, comma, _ = query.partition(",")
+    # Goals write "Imperial City, Green Emperor Way", and the map has no such place (AI-735).
+    return found if found or not comma or not town.strip() else _names(places, town)
 
 
 def _walks(session: Any, hit: dict[str, Any], stops: list[str]) -> tuple[float, dict[str, float]]:
@@ -200,7 +203,7 @@ def _walks(session: Any, hit: dict[str, Any], stops: list[str]) -> tuple[float, 
     here = obs.get("cell_id")
     walks = world.walks_to(here, obs.get("pos"), hit.get("cell") or here, hit.get("pos"), stops) \
         if hasattr(world, "walks_to") else None
-    return walks if walks and math.isfinite(walks[0]) else (0.0, {})
+    return walks or (0.0, {})
 
 
 def _near(session: Any, hit: dict[str, Any], stops: list[str], saves: float) -> list[str]:
@@ -212,7 +215,9 @@ def _near(session: Any, hit: dict[str, Any], stops: list[str], saves: float) -> 
 def spares(session: Any, hit: dict[str, Any], saves: float) -> bool:
     """Whether a look at the map can pay for this walk. The stops of the last look decide, if any."""
     stops = getattr(session, "map_stops", None)
-    return _walks(session, hit, [])[0] >= saves if stops is None else bool(_near(session, hit, stops, saves))
+    if stops is None:
+        return saves <= _walks(session, hit, [])[0] < math.inf  # behind a gate to Oblivion no stop is near
+    return bool(_near(session, hit, stops, saves))
 
 
 class _Pages:

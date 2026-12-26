@@ -55,6 +55,31 @@ def test_floor_change_suggestion_requires_a_live_reciprocal_interior_connection(
             assert "floor_change_dz" not in vision.door_context(atlas, [], "0000000A")
 
 
+def test_two_doors_that_have_each_others_spot_are_used_from_their_own():
+    """AI-672: the hall of The Claw Monolith. Its two doors stand 1,024 apart, and whoever comes out of one is
+    set down before the other. rt_shara_45 ran to and fro between them."""
+    from vibqa.play import floorroute, skills
+
+    west, east, gate = (0.0, 0.0, 250.0), (1000.0, 0.0, 250.0), (3000.0, 0.0, 300.0)
+    atlas = world.World({1: world._Cell("Hall", None, None), 2: world._Cell("Room", None, None)}, {}, [
+        world._Record(10, 1, "DOOR", "Door", west, 20, (1000.0, 80.0, 0.0, 0.5)),
+        world._Record(11, 1, "DOOR", "Door", east, 21, (10.0, 80.0, 0.0, 0.7)),
+        world._Record(12, 1, "DOOR", "Gate", gate, 22, (3000.0, 900.0, 0.0, 0.0)),
+        world._Record(13, 1, "DOOR", "Hatch", (5000.0, 0.0, 0.0), 23, (5100.0, 0.0, 0.0, 0.0)),
+        *(world._Record(n, 2, "DOOR", "Door", (0.0, n * 100.0, 0.0), n - 10, (0.0, n * 100.0, 0.0, 0.0))
+          for n in (20, 21, 22, 23))])
+    doors = atlas._by_ref
+    assert floorroute._front(doors[10]) == (10.0, 80.0, 0.0) == floorroute.landing(doors[11])
+    assert floorroute._front(doors[11]) == (1000.0, 80.0, 0.0) == floorroute.landing(doors[10])
+    assert floorroute._front(doors[12]) == gate  # nobody else comes out there: the door itself
+    assert doors[13].stand is None and floorroute._front(doors[13]) == (5100.0, 0.0, 0.0)
+    index = SimpleNamespace(door_approach={"0000000A": list(doors[10].approach)})
+    s = SimpleNamespace(world=atlas, names_index=index)
+    assert skills.door_approach(s, "0000000A") == [10.0, 80.0, 0.0]
+    s.world = None
+    assert skills.door_approach(s, "0000000A") == [1000.0, 80.0, 0.0]
+
+
 def test_named_location_and_nearest_landmark_stay_in_the_right_worldspace():
     atlas = world.World(
         {1: world._Cell("", 60, (0, 0)), 2: world._Cell("Inn", None, None),
@@ -494,6 +519,33 @@ def test_a_door_that_a_script_opens_later_is_known_and_no_way_yet(tmp_path):
     assert hit["ref"] == "00001001" and "quest" in hit["there"]
     assert "00001002" not in {h["ref"] for h in atlas.search("Trap Door", "100", [0, 0, 0], 5)}
     assert not atlas._edges  # nobody can go through it yet
+
+
+def test_a_door_that_its_quest_brings_is_the_way_when_there_is_no_other(tmp_path):
+    """The Great Gate opened before Bruma, and rt_life_29 read "no route" to it (AI-680)."""
+    def door(ref, base, to, x=50, flags=0):
+        return _placed(ref, base, (x, 0, 0), link=to, flags=flags, extra=_sub(b"EDID", b"Gate%x\0" % ref))
+
+    def load(name, *hill):
+        master = tmp_path / name
+        master.write_bytes(
+            _rec(b"TES4", 0)
+            + _group(0, b"DOOR", _rec(b"DOOR", 1, _full("Great Gate")), _rec(b"DOOR", 2, _full("Cave")))
+            + _group(0, b"MISC", _rec(b"MISC", 3, _full("Great Sigil Stone")))
+            + _group(0, b"CELL",
+                     _cell(0x100, "Hill", door(0x1001, 1, 0x2001, flags=0x800), *hill),
+                     _cell(0x200, "Plain", door(0x2001, 1, 0x1001), _placed(0x2002, 3, (90, 0, 0)),
+                           *([door(0x2003, 2, 0x1003)] if hill else []))))
+        return world.load(master, tmp_path)
+
+    atlas = load("Gate.esm")
+    stone, = atlas.search("Great Sigil Stone", "100", [0, 0, 0], 5)
+    assert stone["getting_there"]["ref"] == "00001001" and "quest" in stone["getting_there"]["there"]
+    out, *_ = atlas.search("Great Gate", "200", [0, 0, 0], 5)
+    assert out["ref"] == "00002001" and "there" not in out  # and out again
+    beside = load("Beside.esm", door(0x1003, 2, 0x2003, x=9000))
+    stone, = beside.search("Great Sigil Stone", "100", [0, 0, 0], 5)
+    assert stone["getting_there"]["ref"] == "00001003"  # a door that is there comes first, however far
 
 
 @pytest.fixture
@@ -1515,6 +1567,35 @@ def test_the_map_counts_the_walk_down_from_the_bridge():
     """In a straight line the University was the nearest stop to the cave, and she was sent back to it."""
     here, stops = _bridge().walks_to("01", ON_IT, "04", None, ["School", "Inn"])
     assert stops["Inn"] == 5000 and stops["School"] > 13000 and here > 13000
+
+
+def _ward() -> world.World:
+    """A walled city with one gate, and behind it a castle that only a passage leads to."""
+    land, city, ward, passage, hall = 1, 2, 3, 4, 5
+    cells = {land: world._Cell("", 60, (0, 0)), city: world._Cell("Town", 70, (0, 0)),
+             ward: world._Cell("Ward", 71, (0, 0)), passage: world._Cell("Passage", None, None),
+             hall: world._Cell("Great Hall", None, None)}
+
+    def pair(ref: int, a: int, at: tuple, b: int, to: tuple) -> list[world._Record]:
+        return [world._Record(ref, a, "DOOR", "Door", at, ref + 1, (*at, 0.0)),
+                world._Record(ref + 1, b, "DOOR", "Door", to, ref, (*to, 0.0))]
+
+    return world.World(cells, {60: "", 70: "Town", 71: "Ward"}, [
+        *pair(0x10, land, (100000.0, 0.0, 0.0), city, (0.0, 0.0, 0.0)),
+        *pair(0x20, city, (0.0, 3000.0, 0.0), passage, (0.0, 0.0, 0.0)),
+        *pair(0x30, passage, (0.0, 900.0, 0.0), ward, (0.0, 0.0, 0.0)),
+        *pair(0x40, ward, (0.0, 2000.0, 0.0), hall, (0.0, 0.0, 0.0)),
+        world._Record(0x50, land, "PLACE", "Town", (99000.0, 0.0, 0.0))])
+
+
+def test_a_castle_that_only_a_passage_leads_to_is_as_far_as_its_town():
+    """AI-736: rt_shara_58 set out on foot from the Imperial City for the Great Hall of Kvatch."""
+    atlas = _ward()
+    here, stops = atlas.walks_to("01", [0.0, 0.0, 0.0], "05", None, ["Town"])
+    assert here == 105000 and stops == {"Town": 6000}
+    assert atlas.walks_to("03", [0.0, 0.0, 0.0], "05", None, ["Town"]) == (2000, {})  # she is in the ward
+    here, _ = atlas.walks_to("03", [0.0, 500.0, 0.0], "01", [90000.0, 0.0, 0.0], [])
+    assert here == 13500  # and out again
 
 
 @pytest.mark.parametrize("ground", [{"below": 2500.0}, {"length": world._HIGH_PART + 1}])

@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import quest_targets
 
 MOST_WORDS = 50
 OLD = 40  # decisions after which she is asked whether it still holds
@@ -68,6 +69,11 @@ def view(session: Any) -> dict[str, Any] | None:
     out = {"errand": kept["text"], "decisions_since": kept["decisions"]}
     if kept["decisions"] >= OLD:
         out["hint"] = "Go on with it now, write it anew if something changed, or send \"done\" to drop it."
+    if done := quest_targets.done_with(session, kept["text"]):
+        # "Seek Chorrol's aid" outlived a life. rt_shara_57 set out for the Countess, who had promised her men
+        # long ago, though the goal beside it named the three who had not (AI-734).
+        out["hint"] = "Out of date: " + "; ".join(
+            f'{name} has given all that "{title}" wants of them' for name, title in done) + ". Write it anew."
     return out
 
 
@@ -88,8 +94,24 @@ def _index(session: Any) -> dict[str, str]:
 def things(session: Any) -> dict[str, int]:
     """Name to how many, for what the errand is about. Things it means to sell are left out.
 
-    One word counts only with a capital, as the game writes it: "a letter" is no Letter."""
-    return {**for_quests(session), **_of_errand(session)}
+    One word counts only with a capital, as the game writes it: "a letter" is no Letter. The larger number
+    counts: rt_life_50 needed five Ectoplasm, wrote "four confirmed, one more from Claudette", and with four
+    in the pack nothing was missing (AI-744)."""
+    out = dict(for_quests(session))
+    for name, n in _of_errand(session).items():
+        out[name] = max(n, out.get(name, 0))
+    return out
+
+
+def the_name(session: Any, said: Any) -> str:
+    """The game's name of a thing, as somebody wrote it."""
+    index, key = _index(session), _plain(str(said or ""))
+    return index.get(key) or (index.get(key[:-1]) if key.endswith("s") else None) or str(said or "")
+
+
+def planned(session: Any) -> dict[str, int]:
+    """Name to how many, for what her plan says to buy."""
+    return {the_name(session, said): n for said, n in (getattr(session, "plan_buys", None) or {}).items()}
 
 
 def _of_errand(session: Any) -> dict[str, int]:

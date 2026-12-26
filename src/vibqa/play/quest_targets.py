@@ -1,0 +1,187 @@
+"""Whom a quest points at as it stands now, from the game's own conditions on its targets (AI-730).
+
+"Allies for Bruma" sends her to eight rulers, in any order. Its journal shows the entry written last, and the
+goals read "I closed the gate of Leyawiin, I should speak to the Count" long after he had promised his men.
+rt_shara_55 and rt_shara_56 asked the rulers of Chorrol and Cheydinhal a second time. The quest itself knows:
+a ruler is its target until the stage of their promise is done, and the save has the stages.
+"""
+
+from __future__ import annotations
+
+import operator
+import re
+import struct
+from functools import lru_cache
+from itertools import groupby
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from vibqa.play import esm_names as E
+from vibqa.play import protocol as P
+
+GET_STAGE, STAGE_DONE, VARIABLE = 58, 59, 79  # functions of a condition
+_IS = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
+MOST = 4  # names to give
+_WORDS = re.compile(r"[^\W_]+")
+
+
+class Ask(NamedTuple):
+    function: int
+    quest: int
+    param: int
+    compare: int
+    value: float
+    group: int  # asks of one group are alternatives
+
+
+Targets = tuple[tuple[int, tuple[Ask, ...]], ...]
+
+
+def load(master: Path) -> dict[int, Targets]:
+    stat = master.stat()
+    return _load(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _load(master: Path, _size: int, _mtime: int) -> dict[int, Targets]:
+    data, out = memoryview(master.read_bytes()), {}
+    for _, form, quest in E.group_records({b"QUST"}, data, 0, len(data)):
+        found: list[tuple[int, list[Ask]]] = []
+        group, open_group = 0, False
+        for tag, raw in E._subrecords(quest):
+            if tag == b"QSTA" and len(raw) >= 4:
+                found.append((struct.unpack_from("<I", raw)[0], []))
+                group, open_group = 0, False
+            elif tag == b"CTDA" and found and len(raw) >= 20:
+                kind, value, function, whose, param = struct.unpack_from("<B3xfIII", raw)
+                group += not open_group
+                open_group = bool(kind & 1)  # "or" with the next one
+                found[-1][1].append(Ask(function, whose, param, min(kind >> 5, 7), value, group))
+        if found:
+            out[form] = tuple((ref, tuple(asks)) for ref, asks in found)
+    return out
+
+
+def _met(ask: Ask, progress: dict[int, tuple[frozenset[int], dict[int, float]]]) -> bool | None:
+    done, variables = progress.get(ask.quest, (frozenset(), {}))
+    if ask.function == GET_STAGE:
+        have = max(done, default=0)
+    elif ask.function == STAGE_DONE:
+        have = int(ask.param in done)
+    elif ask.function == VARIABLE:
+        have = variables.get(ask.param, 0.0)
+    else:
+        return None
+    return _IS[ask.compare](have, ask.value) if ask.compare < len(_IS) else None
+
+
+def _all_met(asks: tuple[Ask, ...], progress: dict[int, Any]) -> bool | None:
+    """None when something decides that is not in the save's record of the quests."""
+    out: bool | None = True
+    for _, group in groupby(asks, key=lambda a: a.group):
+        said = [_met(a, progress) for a in group]
+        if True in said:
+            continue
+        if None not in said:
+            return False
+        out = None
+    return out
+
+
+def _progress(session: Any, form: int) -> dict[int, Any] | None:
+    """What the save says of the quests. Nothing when this one has moved on since."""
+    saved = getattr(getattr(session, "saved_journal", None), "progress", None)
+    quest = (getattr(session, "quest_catalog", None) or {}).get(form)
+    updates = getattr(session, "quest_updates", None)
+    if not saved or form not in saved or quest is None:
+        return None
+    moved = {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
+    return None if quest.title.casefold() in moved else saved
+
+
+def finished_with(session: Any, form: int, ref: int) -> bool:
+    """Whether a stage that is done has settled this target, whatever else its conditions say. It stays done
+    when the quest moves on: rt_shara_59 had just heard Kvatch's promise, and for the next plan nobody was
+    known to have promised (AI-738)."""
+    saved = getattr(getattr(session, "saved_journal", None), "progress", None) or {}
+    saved = saved if form in saved else {}
+    rows = (getattr(session, "quest_targets", None) or {}).get(form, ()) if saved else ()
+    asks = [a for target, a in rows if target == ref]
+    return bool(asks) and all(any(
+        a.function == STAGE_DONE and _met(a, saved) is False
+        and sum(b.group == a.group for b in row) == 1 for a in row) for row in asks)
+
+
+def people(session: Any, title: str) -> list[tuple[str, str]]:
+    """(name, town) of everybody this quest points at now, as far as that is sure."""
+    world = getattr(session, "world", None)
+    if not hasattr(world, "person"):
+        return []
+    out = []
+    for form, quest in (getattr(session, "quest_catalog", None) or {}).items():
+        if quest.title.casefold() != title.casefold() or (saved := _progress(session, form)) is None:
+            continue
+        for ref, asks in (getattr(session, "quest_targets", None) or {}).get(form, ()):
+            if _all_met(asks, saved) and (who := world.person(ref)) and who not in out:
+                out.append(who)
+    return out
+
+
+def settled(session: Any) -> dict[str, str]:
+    """Name to title: who has given her all that a quest wanted of them, and no open quest wants more."""
+    from vibqa.play import quest_log
+
+    world, catalog = getattr(session, "world", None), getattr(session, "quest_catalog", None) or {}
+    if not hasattr(world, "person"):
+        return {}
+    updates = getattr(session, "quest_updates", None)
+    key_ = (id(getattr(session, "saved_journal", None)), *(tuple(sorted(getattr(updates, k, None) or ()))
+                                                           for k in ("pending", "live")))
+    if (kept := session.__dict__.get("_settled")) and kept[0] == key_:
+        return kept[1]
+    entries = getattr(getattr(session, "saved_journal", None), "entries", None) or ()
+    still = {form for form, *_ in entries} - quest_log.over(session)
+    out: dict[str, str] = {}
+    wanted: set[str] = set()
+    for form, quest in catalog.items():
+        if form not in still or not getattr(quest, "branches", False):
+            continue
+        wanted |= {name for name, _ in people(session, quest.title)}
+        for ref in {ref for ref, _ in (getattr(session, "quest_targets", None) or {}).get(form, ())}:
+            if finished_with(session, form, ref) and (who := world.person(ref)):
+                out[who[0]] = quest.title
+    out = {name: title for name, title in out.items() if name not in wanted}
+    session._settled = key_, out
+    return out
+
+
+def done_with(session: Any, text: str) -> list[tuple[str, str]]:
+    """(name, title) of those among them whom this text names, if only by the last part of the name."""
+    said = _WORDS.findall(text.casefold())
+    return [(name, title) for name, title in settled(session).items()
+            if _WORDS.findall(name.casefold())[-1:] and _WORDS.findall(name.casefold())[-1] in said]
+
+
+def given(session: Any, title: str) -> str:
+    """Who has nothing more to do with this quest, or an empty text."""
+    names = sorted(name for name, of in settled(session).items() if of.casefold() == title.casefold())
+    return f"Nothing more is wanted of {', '.join(names)}." if names else ""
+
+
+def how(session: Any, title: str) -> str | None:
+    """Who is still to be spoken to for this quest, or who is not, or None."""
+    names = [f"{name} ({town})" if town else name for name, town in people(session, title)]
+    if not names or len(names) > MOST:
+        return given(session, title) or None
+    return (f"It points at {names[0]} now." if len(names) == 1 else
+            f"It points at these people now, and at nobody else: {', '.join(names)}.")
+
+
+def branches(asks: list[tuple[bytes, int]]) -> bool:
+    """Whether several targets of a quest are each settled by a stage of their own: the order is hers, and a
+    higher stage is not further on. `asks`: (target, stage) of the conditions on a stage that is done."""
+    return len({ref for ref, _ in asks}) >= 2 and len({stage for _, stage in asks}) >= 2
+
+
+def key(ref: int) -> str:
+    return P.fmt_id(ref) or ""

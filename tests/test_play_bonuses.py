@@ -65,7 +65,7 @@ def test_a_stored_piece_can_be_described_too():
     assert [bonuses.of(s, f) for f in (CURSED, PLAIN, "0000FFFF")] == [None, None, None]
 
 
-def test_two_rings_fit_and_one_of_two_amulets_is_a_choice():
+def test_two_rings_fit_and_the_better_of_two_amulets():
     up = {"effect": "Fortify Health", "magnitude": 5}
     ids = {"000000E1": ("Ring A", 64), "000000E2": ("Ring B", 64), "000000E3": ("Amulet A", 256),
            "000000E4": ("Amulet B", 256)}
@@ -73,11 +73,13 @@ def test_two_rings_fit_and_one_of_two_amulets_is_a_choice():
 
     def on(**worn):
         items = [dict(id=f, ft=22, count=1, equipped=bool(worn.get(f"x{f}"))) for f in ids]
-        return bonuses.to_put_on(SimpleNamespace(apparel=gear, bonus_gear=dict.fromkeys(ids, [up]), cur={
+        gives = {**dict.fromkeys(ids, [up]), "000000E3": [
+            {"effect": "Fortify Skill", "skill": "Speechcraft", "magnitude": 10}]}  # helps with one job only
+        return bonuses.to_put_on(SimpleNamespace(apparel=gear, bonus_gear=gives, cur={
             "possessions": {"items": items}}))
 
-    assert on() == ["Ring A", "Ring B"]  # the amulets are left to the player
-    assert on(x000000E1=True) == ["Ring B"]  # both rings name the right hand
+    assert on() == ["Ring A", "Ring B", "Amulet B"]
+    assert on(x000000E1=True, x000000E3=True) == ["Ring B"]  # both rings name the right hand
     ids["000000E5"] = ("Ring C", 64)
     gear.by_id["000000E5"] = apparel.Piece("Ring C", 64, 0, 0.1, True)
-    assert on(x000000E1=True) == []  # two rings for one hand
+    assert on(x000000E1=True, x000000E3=True) == ["Ring B"]  # two rings for one hand

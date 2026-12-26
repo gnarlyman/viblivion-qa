@@ -638,6 +638,13 @@ def test_a_door_that_lifts_us_within_the_cell_is_a_crossing(monkeypatch):
     assert duel.escape(S(0.0), "000C529F")["outcome"] == "escape_door_failed"
 
 
+@pytest.mark.parametrize("hp, mp, used, strong", [
+    (200, 146, False, True), (290, 146, False, False),  # not all of it is needed
+    (200, 60, False, False), (200, 60, True, True), (200, 40, True, False)])  # no changing to and fro
+def test_the_strong_heal_comes_first_above_half_health_too(hp, mp, used, strong):
+    assert duel.strong_first(hp, 307, mp, {"gain": 25.0, "cost": 44.0}, used) is strong
+
+
 def test_the_strong_heal_is_found_with_its_cost_at_her_skill():
     # Live (heal_live_03): Heal Major Wounds took 42 magicka at Restoration 59 and gave 25 health.
     heal = {"effect": "Restore Health", "code": "REHE", "range": "self", "duration": 0, "detrimental": False,

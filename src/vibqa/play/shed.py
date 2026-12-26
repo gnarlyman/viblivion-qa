@@ -207,8 +207,28 @@ def let_go(session: Any, names: list[str]) -> list[str]:
 
 
 def put_down(session: Any) -> tuple[list[str], int, int]:
-    """Drop what `choose` names. Returns the names, steps and frames."""
-    return _drop(session, choose(session, session.cur, over(session.cur)))
+    """Drop what `choose` names, or else what `least` would leave for good: a blow she cannot step away from
+    costs more. Returns the names, steps and frames.
+
+    rt_shara_46 had her Strength drained in a fight with a Necromancer, 36 over. Her one heavy spare thing was
+    a second Dwarven Cuirass, which has the name of the one she wore, so she stood still for 200 seconds. The
+    ordinary `drop` freed her with it in four steps right after the fight (AI-690)."""
+    from vibqa.play import loot
+
+    need = over(session.cur)
+    if some := choose(session, session.cur, need):
+        return _drop(session, some)
+    todo = least(session, session.cur, need) if need and session.cur.get("mode") == 1 else []
+    if not todo:
+        return [], 0, 0
+    run, down = loot._Search(session), {}
+    run.step({"type": "press", "key": "inventory"}, "shed_open")
+    _let_fall(session, run, todo, down)
+    run.close()
+    session.__dict__.setdefault("_put_down", []).extend(
+        {"form": fid, "name": name, "cell": session.cur.get("cell_id")}
+        for _, name, _, fid in todo if down.get(name))
+    return list(down), run.steps, run.frames
 
 
 def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: bool = True,
@@ -236,6 +256,14 @@ def _drop(session: Any, todo: list[tuple[bool, float, str, str, str]], keep: boo
     return down, run.steps, run.frames
 
 
+def _room(session: Any, form: str) -> bool:
+    has = session.cur.get("possessions") or {}
+    carried, most = has.get("carry_weight"), has.get("carry_capacity")
+    if not all(isinstance(v, (int, float)) for v in (carried, most)):
+        return True
+    return carried + float((getattr(session, "weights", None) or {}).get(form) or 0.0) <= most
+
+
 def take_back(session: Any) -> list[str]:
     """After the fight: wait for the Burden to end, and pick up what she put down here."""
     from vibqa.play import care, loot, skills
@@ -257,6 +285,8 @@ def take_back(session: Any) -> list[str]:
     for row in here:
         if not safe() or care.encumbrance(session.cur):
             break
+        if not _room(session, row["form"]):
+            continue  # her Strength is still drained: it would pin her again
         lying = [e for e in P.nearby_raw(session.cur) if e["base"] == row["form"] and e["dist"] < NEAR]
         for ref in [e["ref"] for e in sorted(lying, key=lambda e: e["dist"])][:2]:
             loot._walk_to(session, ref, False)

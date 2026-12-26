@@ -183,6 +183,62 @@ def test_work_is_asked_about_again_after_an_hour(monkeypatch):
     assert ask() == ["Recommendation"] and ask() == []
 
 
+@pytest.mark.parametrize("quests, again", [({7}, True), ({8}, False)])
+def test_what_can_move_an_open_quest_is_asked_again_when_things_moved_on(monkeypatch, quests, again):
+    """rt_shara_41 closed the gate before Anvil, went back to the Countess three times and never asked about
+    the soldiers for Bruma again: she had asked before, and been refused (AI-663)."""
+    s = _session(monkeypatch, {"Aid for Bruma": ("I cannot.", None, "list")}, mode=1)
+    s._stash = {"hours": 5.0}
+    s.dialogue_gates = dialogue_gates.Gates(stirs={("sabine laul", "aid for bruma"): frozenset({7})})
+    monkeypatch.setattr(quest_log, "stages_now", lambda session: dict.fromkeys(quests, 25))
+
+    def ask():
+        s.clicked.clear()
+        s.cur = {"mode": 1, "nearby": []}
+        s.progress.curiosity.observe(dict(
+            action=dict(type="ask", ref=REF), result=dict(go_to=talk.ask(s, REF)),
+            model_obs=dict(place="Castle"), model_obs_after=dict(mode="game", place="Castle")))
+        talk.spoken(s, REF)
+        return s.clicked[:-1]
+
+    s.quest_updates = SimpleNamespace(moves=1, pending=set())
+    assert ask() == ["Aid for Bruma"] and ask() == []
+    s.quest_updates.moves = 2  # the gate is closed
+    assert ask() == (["Aid for Bruma"] if again else []) and ask() == []
+    s._asked_at.clear()  # another session: nobody knows any more when that was
+    assert ask() == (["Aid for Bruma"] if again else [])
+
+
+def test_the_topic_she_is_here_for_comes_first_heard_or_not(monkeypatch):
+    """rt_shara_53 was to choose "Aid for Bruma" from Count Caro and left it out twice (AI-714)."""
+    s = _session(monkeypatch, {"Leyawiin": ("A city.", None, "list"), "Rumors": ("Nothing.", None, "list"),
+                               "Aid for Bruma": ("You have my soldiers.", None, "list")}, mode=1)
+    s._stash = {"hours": 5.0}
+    s.progress.curiosity._answers = {(REF, "Aid for Bruma"): 1, (REF, "Rumors"): 1}
+    assert talk.ask(s, REF)["asked"] == []
+    s.cur, s.purpose = {"mode": 1, "nearby": []}, "asking Sabine Laul Choose Aid for Bruma now."
+    s.clicked.clear()
+    assert [a["topic"] for a in talk.ask(s, REF)["asked"]] == ["Aid for Bruma"]
+    s.cur = {"mode": 1, "nearby": []}
+    assert talk.ask(s, REF)["asked"] == []  # just now
+    s.purpose = "Report to the Count of Aid for Brumally."
+    assert not talk.meant(s, "Aid for Bruma") and not talk.meant(s, "Aid")
+
+
+def test_answered_she_goes_on_with_what_she_came_to_ask(monkeypatch):
+    s = _session(monkeypatch, {"Rumors": ("Will you help?", None, "choice"), "Bandits": ("x", None, "list")},
+                 mode=1)
+    s.progress.curiosity.choices = set()
+    assert talk.ask(s, REF)["outcome"] == "choice"
+    rows = [{"i": i, "label": t} for i, t in enumerate(("Bandits", "Rumors", "Goodbye"))]
+    menu = {"kind": "dialogue", "text": ["Sabine Laul"], "options": rows}
+    s.progress.curiosity.choices = {(REF, "Rumors")}
+    assert talk.on_with_it(s, menu, REF) and not talk.on_with_it(s, menu, "0x00000009")
+    assert not talk.on_with_it(s, {**menu, "options": rows[1:]}, REF)  # that would end the same way
+    s._asking = None
+    assert not talk.on_with_it(s, menu, REF)
+
+
 def test_a_question_is_left_to_the_player(monkeypatch):
     s = _session(monkeypatch, {"Rumors": ("Will you help?", None, "choice"), "Bandits": ("x", None, "list")})
     out = talk.ask(s)

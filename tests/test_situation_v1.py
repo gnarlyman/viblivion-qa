@@ -1543,3 +1543,21 @@ def test_a_foe_that_fought_us_stays_a_target_until_it_dies() -> None:
     # A foe seen hostile only far away (never came into range) is not held as a target.
     step(240, "0x00003478", 1000.0, 1)
     assert not step(300, "0x00003478", 1000.0, 0).tracks["0x00003478"].hostile
+
+
+def test_an_old_enemy_is_left_alone_while_it_may_not_be_attacked():
+    """rt_life_47: a bandit fought somebody else, was offered four times and refused four times (AI-718)."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+
+    def seen(frame, **more):
+        raw = {"ref": "0xFF0030EA", "base": "0x0003DC46", "ft": 35, "pos": [0.0, 560.0, 0.0], "dead": 0,
+               "hostile": 1, "hp": 57.0, "hp_base": 69.0, **more}
+        row = {"ref": "FF0030EA", "type": "NPC_", "name": "Bandit", "dist": 560, "bearing_deg": 0.0, "dz": 0,
+               "hostile": bool(raw["hostile"])}
+        state = tracker.update(_raw_obs(world_frame=frame, nearby=[raw]), _model_obs(nearby=[row]))
+        return state.live_hostiles()
+
+    assert seen(60)
+    assert seen(90, hostile=0)  # the game forgot the fight: still an enemy, as before
+    assert not seen(120, hostile=0, hostile_game=1, away="after_someone_else")
+    assert seen(150, hostile=0, hostile_game=1, away="after_a_friend")  # she may help

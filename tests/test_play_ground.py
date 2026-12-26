@@ -42,7 +42,7 @@ def test_the_heights_of_a_record():
 def test_the_height_between_two_corners():
     slope = _land(lambda x, y: x / 2)
     assert slope.height(G.WORLD, 1000.0, 300.0) == pytest.approx(500.0, abs=4)
-    assert slope.slope(G.WORLD, 10, 10) == pytest.approx(0.5)
+    assert slope.slope(G.WORLD, 10, 10, False) == slope.slope(G.WORLD, 10, 10, True) == pytest.approx(0.5)
     assert slope.height(G.WORLD, 20000.0, 300.0) is None and slope.height(1, 1000.0, 300.0) is None
 
 
@@ -53,6 +53,13 @@ def test_a_cliff_is_walked_round():
     assert first == 0 and way[-1] == FOOT and max(p[1] for p in way) > 4000
     for a, b in zip([TOP, *way], way, strict=False):
         assert land.clear(G.WORLD, a, b)
+
+
+def test_two_ways_that_cost_the_same_are_no_trouble():
+    """To a spot right on a corner of the land. This ended rt_shara_62 with an error (AI-754)."""
+    goal = [20 * G.STEP, 12 * G.STEP, 0.0]
+    n, by = FLAT.way(G.WORLD, [([4 * G.STEP, 4 * G.STEP, 0.0], 0.0)], goal)
+    assert n == 0 and by[-1] == goal
 
 
 def test_no_way_where_the_land_lets_nobody_through():

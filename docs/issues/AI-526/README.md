@@ -39,4 +39,20 @@ A longer pair, both from `shara_after_068_t03131`:
 `rt-play` gets at least as much done, at a third of the cost. The death in `rt_shara_08` came from the route, which both ways to play share. `rt_shara_09` started from
 the last save before it, with that fixed, and closed the gate.
 
+How it went on, an hour of play each. The planner is a different model since the evening of 2026-12-25, and it reports no price:
+
+| | `rt_shara_21` | `rt_life_29` | `rt_life_47` | `rt_shara_53` | `rt_life_49` |
+|---|---|---|---|---|---|
+| Real time | 3,601 s | 3,552 s | 3,601 s | 3,602 s | 3,602 s |
+| Quests completed | 2 | | 1 | 2 | 5 |
+| Quests advanced | 3 | | 3 | 1 | 1 |
+| Skill points | 22 | | 12 | 14, and 1 level | 9, and 1 level |
+| Kills | | | 15 | 52 | 23 |
+| Decisions | | 436 | 365 | 465 | 448 |
+| Plans | | | 62 | 65 | 50 |
+| Tokens read by the models | | 1,410,000 | 966,000 | 1,149,000 | 698,000 |
+
+Empty fields were not written down. These are different saves and two characters, so the numbers show a direction and no exact gain. The main quest was
+completed in `rt_life_47`.
+
 Tests: `tests/test_rt_play_life.py`.

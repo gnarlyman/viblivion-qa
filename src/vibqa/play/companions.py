@@ -153,6 +153,16 @@ def attackers(session: Any, obs: dict[str, Any]) -> dict[int, list[str]]:
     return out
 
 
+def an_enemy(session: Any, row: dict[str, Any], with_her: set[int]) -> bool:
+    """Whether this one is after somebody who goes with her, and to fight it is no crime: a creature, or a
+    person outside the law. The game calls it no enemy of hers as long as it leaves her alone. Mogens and
+    another of his gang killed Mazoga beside Shara, who saw only the two who were after herself (AI-717)."""
+    return (row.get("hostile") == 0 and not row.get("dead") and _ref(row) not in with_her
+            and P.parse_hex_id(row.get("after")) in with_her
+            and (row.get("ft") == 36 or P.fmt_id(P.parse_hex_id(row.get("base"))) in (
+                getattr(session, "outlaws", None) or ())))
+
+
 def fighting(session: Any, obs: dict[str, Any]) -> bool:
     """Whether somebody would stay behind if she took a door now."""
     with_her = session.__dict__.get("_companions") or {}

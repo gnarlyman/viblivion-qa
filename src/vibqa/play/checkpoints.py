@@ -15,6 +15,7 @@ observation must match the save's cell and position).
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import math
@@ -25,6 +26,7 @@ import shutil
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from functools import lru_cache
 from itertools import groupby, pairwise
 from pathlib import Path
 from struct import error as struct_error
@@ -592,9 +594,25 @@ def _legacy_match_count(steps: list[dict[str, Any]], row: dict[str, Any], matche
 
 # What the check below runs. A change in one of these makes every remembered result void.
 _CHECKED_BY = ("compare/ess_diff.py", "probe_saves.py", *(f"play/{name}.py" for name in (
-    "advancement", "agenda", "belongings", "care", "checkpoints", "curiosity", "danger", "judge", "journal",
+    "advancement", "agenda", "belongings", "checkpoints", "curiosity", "danger", "judge", "journal",
     "practice", "progress", "protocol", "v3", "walkthrough")))
+# Of this one it runs so much only. Healing is worked on often, and each change cost 164 seconds at the next
+# start of every character (AI-670).
+_CHECKED_PART = {"play/care.py": ("_number", "restores_health", "self_restoration")}
 REMEMBERED = 48  # results
+
+
+@lru_cache(maxsize=64)
+def _code(path: Path, stamp: int, only: tuple[str, ...] = ()) -> str:
+    """What this file does, without its comments and docstrings. `only`: these functions of it."""
+    tree = ast.parse(path.read_bytes())
+    if only:
+        tree.body = [n for n in tree.body if getattr(n, "name", None) in only]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and (
+                ast.get_docstring(node, clean=False) is not None):
+            node.body = node.body[1:]
+    return ast.dump(tree)
 
 
 def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
@@ -602,8 +620,9 @@ def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]]) -> 
     that was read. A file that changed gives another key, so what is remembered about it is not used."""
     digest = hashlib.sha256()
     package = Path(__file__).resolve().parents[1]
-    for name in _CHECKED_BY:
-        digest.update((package / name).read_bytes())
+    for name, only in [*((name, ()) for name in _CHECKED_BY), *_CHECKED_PART.items()]:
+        file = package / name
+        digest.update(_code(file, file.stat().st_mtime_ns, only).encode())
     keys = []
     for sid, saved in groups:
         paths = [root / sid / name for name in ("manifest.json", "turns.jsonl", "result.json")]

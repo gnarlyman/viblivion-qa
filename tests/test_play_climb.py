@@ -43,6 +43,8 @@ def _session(monkeypatch, lands):
     monkeypatch.setattr(skills, "nav_for", lambda *a: Grid())
 
     def step(turn, kind):
+        if f"0x{P.KEY_DIK['jump']:02X}" not in turn.text():
+            return s.cur  # she waits until she is down
         s.jumps.append(turn)
         s.cur = _obs(500.0, 60.0, 666.0) if len(s.jumps) == lands else _obs(500.0, 210.0, 580.0)
         return s.cur
@@ -176,13 +178,38 @@ def test_she_jumps_up_the_step(monkeypatch, lands, jumps):
     s = NS(seq=1, cur=_obs(6414.0, 2782.0, 15112.0), jumps=0)
 
     def step(turn, kind):
-        s.jumps += 1
+        s.jumps += f"0x{P.KEY_DIK['jump']:02X}" in turn.text()
         s.cur = _obs(6411.0, 2705.0, 15184.0) if s.jumps == lands else _obs(6414.0, 2782.0, 15112.0)
         return s.cur
 
     s.step = step
     out = climb.onto(s, STEP_TOP)
     assert (out["outcome"], s.jumps) == ("climbed" if lands <= 2 else "no_hold", jumps)
+
+
+def test_in_the_air_she_goes_on_until_she_is_down():
+    """rt_life_47: 50 above a bank, the key let go. She came down on its steep side and slid back, and that
+    counted as climbed (AI-719)."""
+    top, forward = [0.0, 752.0, 202.0], f"key_down 0x{P.KEY_DIK['forward']:02X}"
+    s = NS(seq=1, cur=_obs(0.0, 692.0, 124.0), air=False)
+
+    def step(turn, kind):
+        x, y, z = s.cur["pos"]
+        if f"0x{P.KEY_DIK['jump']:02X}" in turn.text():
+            y, z, s.air = 700.0, 225.0, True
+        elif s.air:
+            y, z = y + 2.25 * turn.frames * (forward in turn.text()), z - turn.frames
+            if y >= 740.0 and z <= 202.0:
+                z, s.air = 202.0, False
+            elif z <= 124.0 + 1.25 * (y - 692.0):
+                y, z, s.air = 692.0, 124.0, False  # down the steep side
+        s.cur = _obs(x, y, z)
+        return s.cur
+
+    s.step = step
+    out = climb.onto(s, top)
+    assert out["outcome"] == "climbed" and not s.air
+    assert s.cur["pos"][1] >= 740.0 and s.cur["pos"][2] == 202.0 and out["steps"] < 9
 
 
 def test_a_point_up_there_is_not_passed_from_below():

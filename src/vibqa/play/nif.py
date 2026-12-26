@@ -19,6 +19,8 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from vibqa.play import nifmoves
+
 ARCHIVES = ("Oblivion - Meshes.bsa", "DLCShiveringIsles - Meshes.bsa")
 HAVOK = 7.0  # units of the game in one of the physics engine
 _PACKED = 0x40000000
@@ -38,7 +40,7 @@ NOTHING = Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), True)
 class _Reader:
     def __init__(self, data: bytes) -> None:
         self.data, self.at = data, 0
-        self.version = 0
+        self.version = self.user2 = 0
 
     def take(self, form: str) -> tuple[Any, ...]:
         out = struct.unpack_from("<" + form, self.data, self.at)
@@ -105,7 +107,7 @@ def _geometry(r: _Reader) -> dict[str, Any]:
     return out
 
 
-def _points(r: _Reader) -> tuple[np.ndarray, int]:
+def _points(r: _Reader, tail: bool = True) -> tuple[np.ndarray, int]:
     if r.version >= 0x0A010072:
         r.skip(4)
     n = r.one("H")
@@ -123,7 +125,15 @@ def _points(r: _Reader) -> tuple[np.ndarray, int]:
     r.skip(8 * n * (flags & 63) + 2)
     if r.version >= 0x14000004:
         r.skip(4)
-    return corners, r.one("H")
+    return corners, r.one("H") if tail else 0
+
+
+def _grains(r: _Reader) -> int:
+    """The points of a cloud of sparks: how many it has room for."""
+    at = r.at + (4 if r.version >= 0x0A010072 else 0)
+    r.at, (n,) = r.at, struct.unpack_from("<H", r.data, at)
+    _points(r, tail=False)
+    return n
 
 
 def _shape_data(r: _Reader) -> dict[str, Any]:
@@ -341,7 +351,7 @@ _BLOCKS: dict[bytes, Callable[[_Reader], dict[str, Any]]] = {
     b"NiFloatExtraData": _extra(lambda r: r.skip(4)), b"NiStringExtraData": _extra(lambda r: r.text()),
     b"NiBinaryExtraData": _extra(lambda r: r.text()), b"BSBound": _extra(lambda r: r.skip(24)),
     b"NiTextKeyExtraData": _extra(_keys), b"BSFurnitureMarker": _extra(_seats),
-    b"NiExtraData": _extra(lambda r: None),
+    b"NiExtraData": _extra(lambda r: None), b"NiBooleanExtraData": _extra(lambda r: r.skip(1)),
     b"bhkCollisionObject": _collision, b"bhkSPCollisionObject": _collision,
     b"bhkPCollisionObject": _collision,
     b"bhkRigidBody": _body, b"bhkRigidBodyT": _body, b"bhkMoppBvTreeShape": _mopp,
@@ -349,6 +359,7 @@ _BLOCKS: dict[bytes, Callable[[_Reader], dict[str, Any]]] = {
     b"bhkNiTriStripsShape": _strips_shape, b"bhkConvexVerticesShape": _convex, b"bhkListShape": _list,
     b"bhkBoxShape": _box, b"bhkSphereShape": _ball, b"bhkCapsuleShape": _capsule,
     b"bhkTransformShape": _moved, b"bhkConvexTransformShape": _moved,
+    **nifmoves.readers(_node, _placed, _geometry, _named, lambda r: _grains(r)),
 }
 
 
@@ -362,7 +373,7 @@ def blocks(data: bytes) -> tuple[list[tuple[bytes, dict[str, Any]]], bytes]:
     user = r.one("I") if r.version >= 0x0A010000 else 0
     count = r.one("I")
     if user >= 3 or r.version == 0x0A000102:
-        r.skip(4)
+        r.user2 = r.one("I")
         for _ in range(3):
             r.skip(r.one("B"))
     kinds = [r.text() for _ in range(r.one("H"))]
@@ -390,8 +401,10 @@ def _turned(q: tuple[float, ...]) -> np.ndarray:
 
 
 def solid(data: bytes) -> Mesh:
-    """What of this mesh stops or carries a character, about its own origin."""
+    """What of this mesh stops or carries a character, about its own origin. Without what moves in it: the
+    leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch."""
     all_of, unknown = blocks(data)
+    loose = nifmoves.moving(all_of)
     corners: list[np.ndarray] = []
     faces: list[np.ndarray] = []
 
@@ -416,7 +429,7 @@ def solid(data: bytes) -> Mesh:
 
     def node(i: int, turn: np.ndarray, move: np.ndarray, depth: int = 0) -> None:
         _, block = get(i)
-        if "scale" not in block or depth > 40:
+        if "scale" not in block or depth > 40 or i in loose:
             return
         move = turn @ block["move"] + move
         turn = turn @ block["turn"] * block["scale"]

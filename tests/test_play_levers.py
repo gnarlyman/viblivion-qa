@@ -75,6 +75,14 @@ def test_she_pulls_the_lever_on_her_side_and_walks_on():
     assert levers.is_open(hall, hall.levers.cells[1][0]) is True and hall.go()["outcome"] == "arrived"
 
 
+@pytest.mark.parametrize("name, z, known", [
+    ("Pull Rope", 400.0, True), ("Pull Rope", 700.0, False), ("Lever", 400.0, False), ("Lever", 95.0, True)])
+def test_a_rope_that_hangs_from_the_ceiling_is_in_reach(name, z, known):
+    """The one in the Gutted Mine counted as out of reach, 190 above the floor (AI-746)."""
+    s = _Hall(rope := levers.Switch("00000C01", name, (400.0, 20.0, z)))
+    assert levers.in_reach(s, s.levers.cells[1][0]) == ([rope] if known else [])
+
+
 def test_a_drawbridge_is_lowered_before_she_steps_on_it():
     # shara_after_044 and 045 fell off the edge before the one in Fangs of the Serpent. Its handle stood
     # beside their way. The first fall had put the bridge out of all later plans.
@@ -721,7 +729,7 @@ def _door(ref, cell, x, link):
 
 
 @pytest.mark.parametrize("plate, round_it, x, shut", [
-    (1200.0, True, 0.0, True), (1200.0, False, 0.0, False),  # nobody knows another way: she goes to see
+    (1200.0, True, 0.0, True), (1200.0, False, 0.0, True),  # also when no other way is known (AI-661)
     (400.0, True, 0.0, False), (1200.0, True, 1400.0, False)])
 def test_the_short_way_out_of_a_ruin_is_no_way_in(tmp_path, plate, round_it, x, shut):
     """rt_life_23 stood before that wall in Miscarcand and never took the door to Sel Vanua."""
@@ -735,9 +743,9 @@ def test_the_short_way_out_of_a_ruin_is_no_way_in(tmp_path, plate, round_it, x, 
     hall.world = W.World(rooms, {}, doors)
     hall.nav.for_world = lambda land: None
     assert levers.doors_off(hall) == ({"000000A1"} if shut else set())
-    assert bool(levers.known_shut(hall, GOAL)) == shut
+    assert bool(levers.barred(hall, GOAL)) == shut
     if shut:
-        assert [s["ref"] for s in floorroute.chain(
-            hall.nav, hall.world, 1, hall.cur["pos"], 2, None, shut=levers.doors_off(hall))] == ["000000A2"]
+        way = floorroute.chain(hall.nav, hall.world, 1, hall.cur["pos"], 2, None, shut=levers.doors_off(hall))
+        assert [s["ref"] for s in way or ()] == (["000000A2"] if round_it else [])
         levers._opened(hall, next(g for g in hall.levers.cells[1] if g.ref == GATE))
         assert not levers.doors_off(hall)

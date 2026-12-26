@@ -704,6 +704,7 @@ AWAY = {  # see reach.py
     "after_a_friend": "attacks this person, who is no enemy of yours. Help them if they matter to you or to "
                       "a quest: `attack` it. Otherwise leave it",
     "stands_off": "an enemy on another level that does not come any nearer",
+    "behind_a_gate": "an enemy behind a shut gate: no blow gets through, yours or its own",
 }
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vibqa.play import career, cli, readiness
+from vibqa.play import alignment, career, cli, readiness
 from vibqa.play.judge import load_goal
 
 
@@ -238,6 +238,26 @@ def test_the_command_starts_new_and_goes_on_from_a_save(tmp_path):
     assert on[on.index("--from-node") + 1] == "a_t1" and on[-1] == "mock"
 
 
+def test_in_rt_play_the_model_that_was_asked_for_makes_the_plans(tmp_path):
+    knight = json.loads((career.CHARACTERS / "knight.json").read_text(encoding="utf-8"))
+    player = {"--driver": "codex-cli", "--model": "m", "--reasoning-effort": "low",
+              "--decision-mode": "rt-play"}
+    begin = career.command({**career.fresh("a", "knight", 7), "player": player}, knight, "a_001",
+                           tmp_path / "c")
+    assert begin[begin.index("--driver") + 1] == "codex-cli" and "--planner-provider" not in begin
+    on = career.command({**life(), "player": player}, knight, "a_002", tmp_path / "c")
+    assert on[on.index("--decision-mode") + 1] == "rt-play" and "--driver" not in on
+    assert [on[on.index(f"--planner-{k}") + 1] for k in ("provider", "model", "effort")] == [
+        "codex-cli", "m", "low"]
+
+
+@pytest.mark.parametrize("path", sorted(career.CHARACTERS.glob("*.json")), ids=lambda path: path.stem)
+def test_every_character_has_words_for_every_part(path):
+    character = json.loads(path.read_text(encoding="utf-8"))
+    assert character["id"] == path.stem and alignment.parse(character["alignment"])
+    assert all(career.words(character, part) for part in (*career.PARTS, career.LIFE))
+
+
 def test_the_settings_belong_to_the_code_copy(tmp_path, monkeypatch):
     repo = Path(career.__file__).resolve().parents[3]
     env = career.environment(tmp_path, repo, tmp_path / "shim.dll")
@@ -267,3 +287,24 @@ def test_a_crash_of_the_game_is_in_the_record_even_when_the_session_was_only_sto
     assert career.crashes(quit_) == {"crash": [{"code": "0xC0000005", "when": "on quit", "dump": "F:/d.dmp"}]}
     assert career.crashes({**quit_, "stop_reason": "game_exited"})["crash"][0]["when"] == "in play"
     assert career.crashes({"stop_reason": "stopped", "game": {"final": {"error": "no process"}}}) == {}
+
+
+def test_after_a_quest_lost_to_the_clock_she_starts_from_the_save_with_the_most_time():
+    """AI-692: Martin was slain at the end of the Great Gate's 15 minutes. She went on from the newest
+    save, two minutes before that, and then from two newer ones."""
+    s, line = life(career.LIFE), lambda nid: {"a_t9": ["a_t9", "a_t0"], "b_t2": ["b_t2", "a_t0"]}[nid]
+    clock = {**lost(s), "alive": True}
+    career.settle(s, ended("load_menu", "b_t2", "b_t5", "b_t8", start="a_t9"), clock, line)
+    assert s["node"] == "b_t2"  # the first save of that session
+    career.settle(s, ended("load_menu", "c_t1", start="b_t2"), dict(clock), line)
+    assert s["node"] == "a_t0"  # and then one from before
+    said = career.told(s["losses"], "0x00000001", 0)
+    assert "lost while you lived" in said and "Leave this place" not in said
+    assert career.told(s["losses"], "0x00000009", 40) is None  # the place is not to blame
+
+
+@pytest.mark.parametrize("reason, hp, alive", [("load_menu", 53.2, True), ("load_menu", 0.0, False),
+                                               ("dead", 0.0, False), ("dead", None, False)])
+def test_whether_she_lived_when_the_game_was_lost(reason, hp, alive):
+    result = {**ended(reason), "outcome": {"ended": {"hp": hp, "place": "World Breaker"}}}
+    assert career.describe(life(), result, {}, lambda ref, base: None).get("alive", False) is alive

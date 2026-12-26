@@ -615,6 +615,10 @@ def test_first_obs_check_accepts_an_exterior_save(tmp_path: Path, monkeypatch: p
         sess._first_obs_check({**obs, "cflags": 17})
     with pytest.raises(S.SessionEnd):
         sess._first_obs_check({**obs, "pos": [1784.68, 60670.65, 767.62]})
+    # Saved in the middle of a jump: rt_life_35 stood 106 units below by the first look.
+    assert sess._first_obs_check({**obs, "pos": [790.0, 60668.0, 661.0]})["ok"] is True
+    with pytest.raises(S.SessionEnd):
+        sess._first_obs_check({**obs, "pos": [790.0, 60668.0, 900.0]})
 
 
 def _done(tmp_path, monkeypatch, *looks):

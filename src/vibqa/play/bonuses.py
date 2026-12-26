@@ -110,16 +110,25 @@ def carried(session: Any) -> list[dict[str, Any]]:
         if row := of(session, fid):
             mask = gear.by_id[fid].mask
             slot = None if mask & ~FREE_SLOTS else "ring" if mask & RINGS else "neck"
-            out.append({**row, "on": on, "slot": slot,
+            out.append({**row, "on": on, "slot": slot, "worth": _worth(session.bonus_gear[fid]),
                         "free": 0 if on else max(0, room.get(slot, 0))})
     return out
 
 
+def _worth(effects: list[dict[str, Any]]) -> float:
+    """What always helps counts in full, what helps with one job a third."""
+    return sum((e.get("magnitude") or 0) / (3 if _raises(e) in WHEN else 1) for e in effects)
+
+
 def to_put_on(session: Any) -> list[str]:
-    """Rings and amulets for a place that is empty. They go on without a decision. With more of them than
-    there is room for, which to wear is a choice, and the card shows them."""
-    rows = [r for r in carried(session) if r["free"]]
-    return [r["name"] for r in rows if sum(x["slot"] == r["slot"] for x in rows) <= r["free"]]
+    """Rings and amulets for a place that is empty. They go on without a decision, the best ones first. It was
+    left to the planner to choose between two amulets, which has no way to put one on (AI-726)."""
+    out: list[str] = []
+    for slot in ("ring", "neck"):
+        rows = sorted((r for r in carried(session) if r["free"] and r["slot"] == slot),
+                      key=lambda r: -r["worth"])
+        out += [r["name"] for r in rows[:rows[0]["free"]]] if rows else []
+    return out
 
 
 def view(session: Any) -> list[dict[str, Any]]:

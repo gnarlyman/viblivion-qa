@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from typing import Any
 
 from vibqa.play import (
@@ -36,6 +37,7 @@ HAMMER, KEEP_HAMMERS = 0xC, 3  # base ID, spares for the field
 WORN_DOWN = field_repair.WORN_DOWN
 CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka goes about 40 frames in
 CAST_SHOWN = 70  # her hand and the light of the spell are in view from about 55 to 95 (cast_test_002)
+WAITS = 3  # tries for one wait that the game cuts short
 CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
 SLOW = 90  # casts for one point, over a minute of real time. Early points take 15 to 30 (AI-579)
@@ -84,6 +86,8 @@ class _Brew(loot._Search):
             menu = loot._menu(self.s)
             if [o.get("label") for o in menu.get("options") or ()] == ["Continue"]:
                 self.pick(menu["options"][0]["i"])  # the one-time alchemy tutorial (nat_01_h)
+                continue
+            if self.past(menu):
                 continue
             if menu:
                 return menu
@@ -163,6 +167,8 @@ class _Brew(loot._Search):
             menu = loot._menu(self.s)
             if not menu:
                 break
+            if self.past(menu):
+                continue
             out = next((o for o in menu["options"] if o.get("label") == "Exit"), None)
             if menu.get("kind") == "inventory" or out is None:
                 return self.close()
@@ -421,7 +427,21 @@ def wait_until(session: Any, hour: int) -> dict[str, Any]:
         return end("menu_opened")
     if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
         return end("hostile_near")
-    hours = max(1, math.ceil((hour - now) % 24 - 0.01))
+    out: dict[str, Any] = {}
+    for _ in range(WAITS):
+        out = _wait_on(session, run, max(1, math.ceil((hour - session.cur["game_hour"]) % 24 - 0.01)), end)
+        if out["outcome"] != "waited" or not (short := out.pop("short", 0)):
+            break
+        # The game stopped the wait: rt_shara_47 asked for 15 hours, got four, and was told it had been 15.
+        out.update(outcome="cut_short", still_to_wait=short,
+                   hint="The wait was cut short: somebody may have come to talk to you, or was near.")
+        if skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+            break
+    return out
+
+
+def _wait_on(session: Any, run: Any, hours: int, end: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+    now = session.cur["game_hour"]
     run.step({"type": "press", "key": "wait_menu"}, "wait_open")
     if loot._menu(session).get("kind") != "sleep_wait":
         run.steps += care._close_message(session)
@@ -434,7 +454,11 @@ def wait_until(session: Any, hour: int) -> dict[str, Any]:
         run.close()
         return end("wait_unconfirmed")
     out = count_down(session, go["i"])
-    return {**out, "hours": hours, "steps": out["steps"] + run.steps, "frames": out["frames"] + run.frames}
+    run.steps, run.frames = out["steps"] + run.steps, out["frames"] + run.frames
+    passed = round(((out.get("game_hour") or now) - now) % 24) or (24 if hours == 24 else 0)
+    short = hours - passed if out["outcome"] == "waited" and passed + 1 < hours else 0
+    return {**out, "hours": passed or hours, "steps": run.steps, "frames": run.frames,
+            **({"short": short} if short else {})}
 
 
 def count_down(session: Any, option: int) -> dict[str, Any]:
@@ -591,6 +615,7 @@ def practice(session: Any) -> dict[str, Any]:
     if stop := _too_slow(session, "Restoration"):
         return stop
     worker = care._Recovery(session)
+    worker.small = True  # each cast counts the same
     selected = preparation._heal_selected(session, session.cur.get("possessions") or {})
     if not selected and not worker.pick(False):
         return {"outcome": "no_heal", "steps": worker.steps, "frames": worker.frames, "casts": 0, "hours": 0}
@@ -968,6 +993,7 @@ def settle(run: Any) -> None:
 
 
 BLOW, REAL_BLOWS = 0.5, 14  # points a blow gives (SKIL data), and what a fight in earnest takes at most
+A_MATCH = 0.75  # share of her own full health: a foe with more is one for her best weapon
 
 
 def spares_the_level(session: Any, ref: str) -> bool:
@@ -975,11 +1001,13 @@ def spares_the_level(session: Any, ref: str) -> bool:
 
     shara_after_041 met five guards at once with a Steel War Axe, her katana in the pack. The axe took 48
     swings for one of them, and he hit her 67 times. So only against one enemy, in good health, and with a
-    rank within reach of this fight."""
+    rank within reach of this fight. Nor against one who is a match for her: rt_life_47 took the axe to a
+    Minotaur of 300 health, and it was two minutes until it fell (AI-716)."""
     training = getattr(session, "training", None)
     left = training.points_left(session.saved_stats or {}, kit.weapon(session)) if training else None
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
-    fit = (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full
+    foe = next((r for r in protocol.nearby_raw(session.cur) if r["ref"] == ref), {})
+    fit = (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full and (foe.get("hp_base") or 0) <= A_MATCH * full
     return fit and (left is None or left <= REAL_BLOWS * BLOW) and not foes.company(session, ref, JOINS)
 
 

@@ -33,6 +33,14 @@ Whom it is after matters too. An enemy that fights another enemy is left to it. 
 is no enemy of hers does not stop her walk either, but she may help. In all nine refused attacks on record the
 enemy was after a person on her side: Ilend Vonius at the Oblivion Gate, a legionary on the road, and Baurus
 in the sewer (AI-379). Raven Camoran had 2 of 75 health left when the attack was refused, and Baurus died.
+
+A shut gate keeps two apart who see each other through its bars. rt_life_26 stood at one in Miscarcand and
+swung at two goblins behind it for a minute and a half, three times, and every walk away from them was ended
+because they were so near (AI-662). A blow that does land shows that the gate is open after all.
+
+With such a gate between them there is no need to wait and see. A Skeleton in a secret room of Miscarcand
+ended every walk of rt_life_29 past its door: it saw her for a moment, forgot her, and the two seconds that
+settle whether it has a way began again each time (AI-674).
 """
 
 from __future__ import annotations
@@ -41,12 +49,14 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import companions
+from vibqa.play import companions, levers
 from vibqa.play import protocol as P
 
 NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
+BEHIND = "behind_a_gate"
 FRIEND = "after_a_friend"  # the only one of them she may attack
 SETTLE = 120  # frames without a way: a controller starts with False before its first test
+KEPT = 3600  # frames for which we remember that there was none, when it loses sight of us
 COMING = 150.0  # units nearer to us within SETTLE by its own steps: it is on its way
 LATELY, SETS_OUT = 30, 50.0  # or this much nearer in the last half second: it has just set out
 LEVEL, PROVEN = 100.0, 600  # near us and this level with us: it had a way, and we believe it for 10 s
@@ -58,6 +68,7 @@ NEARER = 40.0  # units nearer than ever before: the two are getting together
 DETOUR = 2.0  # times the straight distance: a longer way on our map is no way for a fight
 IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
+OVERHEAD = 200.0  # nearly straight above or below her: no blade reaches so far
 
 
 def _nearer(then: Any, now: Any, us: Any) -> float:
@@ -68,9 +79,14 @@ def _nearer(then: Any, now: Any, us: Any) -> float:
 def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
     """Whether height keeps this enemy and us from each other. Of 380 over a STOREY up or down in all Kvatch
     runs 24 were beside her within 8 seconds, of 605 nearer to her level 324. Whether it sees her tells less:
-    11 of the 48 that did came."""
+    11 of the 48 that did came. `rt_life_47` stood under a Mud Crab on a rock for two fights of 45 seconds
+    without a blow: it was 240 above her, and nearer than CLOSE (AI-720)."""
     pos, spot = obs.get("pos"), actor.get("pos")
-    return bool(pos and spot) and abs(spot[2] - pos[2]) > STOREY and math.dist(pos[:3], spot[:3]) > CLOSE
+    if not pos or not spot:
+        return False
+    up = abs(spot[2] - pos[2])
+    return up > STOREY and math.dist(pos[:3], spot[:3]) > CLOSE or up > max(
+        OVERHEAD, math.dist(pos[:2], spot[:2]))
 
 
 def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
@@ -100,7 +116,8 @@ def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, An
     if row is not None and obs.get("mode", 1) != 1:
         row.update(since=row["since"] + now - row["seen"], seen=now)  # nobody moves while a menu is open
         return row["over"]
-    if not apart(obs, actor) or row is None or not 0 <= now - row["seen"] <= SETTLE:
+    still = bool(row and row["over"]) and abs(spot[2] - pos[2]) > OVERHEAD
+    if not (still or apart(obs, actor)) or row is None or not 0 <= now - row["seen"] <= SETTLE:
         state[ref] = {"since": now, "seen": now, "gap": gap, "hp": hp, "over": False}
         return False
     hurt = isinstance(hp, (int, float)) and isinstance(row["hp"], (int, float)) and hp < row["hp"] - 0.5
@@ -109,6 +126,30 @@ def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, An
         row.update(since=now, gap=min(gap, row["gap"]), over=False)
     row.update(seen=now, hp=hp, over=row["over"] or now - row["since"] >= STAND_OFF)
     return row["over"]
+
+
+def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
+    """Whether a shut gate keeps their blows from each other. One that landed counts for a while."""
+    rows = session.__dict__.setdefault("_behind_bars", {})
+    now, spot = obs.get("world_frame"), actor.get("pos")
+    if not isinstance(now, int) or levers.parts(session, obs.get("pos"), spot) is None:
+        rows.pop(ref, None)
+        return False
+    health = obs.get("hp"), actor.get("hp")
+    row = rows.setdefault(ref, {"health": health, "landed": -PROVEN})
+    if math.dist(obs["pos"][:3], spot[:3]) <= CLOSE and any(
+            isinstance(a, (int, float)) and isinstance(b, (int, float)) and b < a - 0.5
+            for a, b in zip(row["health"], health, strict=True)):
+        row["landed"] = now
+    row["health"] = health
+    return now - row["landed"] >= PROVEN
+
+
+def _shut_off(session: Any, obs: dict[str, Any], spot: Any) -> bool:
+    """Whether a gate that is known to be shut, and that nothing here opens, lies before it."""
+    before = getattr(session, "cur", None) or {}
+    return bool(spot) and before.get("cell_id") == obs.get("cell_id") and (
+        levers.barred(session, spot) is not None)
 
 
 def observe(session: Any, obs: dict[str, Any] | None) -> None:
@@ -137,6 +178,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         # The shim tells `los` of whoever runs a combat package, and `act` (from the same shim) of everyone.
         if actor.get("hostile") == 1 and "act" in actor and "los" not in actor:
             actor.update(hostile=0, calm=1)
+        elif with_her and companions.an_enemy(session, actor, with_her):
+            actor["hostile"] = 1
         if actor.get("hostile") != 1 or actor.get("dead") or "can_reach" not in actor or not ref:
             continue
         seen.add(ref)
@@ -151,17 +194,22 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             since.pop(ref, None)
         elif isinstance(now, int):
             began = since.get(ref)
-            if began is None or now < began["at"]:
-                began = since[ref] = {"at": now, "pos": spot, "no_way": False, "track": []}
+            if began is None or not 0 <= now - began["at"] <= KEPT:
+                began = since[ref] = {"at": now, "pos": spot, "no_way": _shut_off(session, obs, spot),
+                                      "track": []}
             track = began["track"] = [t for t in began["track"] if now - t[0] <= LATELY] + [(now, spot)]
             if now - began["at"] >= SETTLE:
                 coming = (_nearer(began["pos"], spot, pos) >= COMING
                           or _nearer(track[0][1], spot, pos) >= SETS_OUT)
-                no_way = not (coming or pos and spot and _mapped(session, obs, spot))
+                no_way = not coming and (
+                    _shut_off(session, obs, spot) or not (pos and spot and _mapped(session, obs, spot)))
                 since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track}
         stands_off = _stands_off(session, obs, ref, actor)
-        if not pos or not actor.get("pos") or math.dist(pos[:3], actor["pos"][:3]) <= CLOSE or (
-                actor.get("at_companion")):
+        if _barred(session, obs, ref, actor):
+            actor.update(hostile=0, hostile_game=1, away=BEHIND)
+            continue
+        if not pos or not actor.get("pos") or actor.get("at_companion") or (
+                math.dist(pos[:3], actor["pos"][:3]) <= CLOSE and not stands_off):
             continue
         target = P.parse_hex_id(actor.get("after"))
         if target and target != P.PLAYER_REF:
@@ -173,7 +221,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         else:
             continue
         actor.update(hostile=0, hostile_game=1, away=why)
-    for ref in [r for r in since if r not in seen]:
+    for ref in [r for r, row in since.items() if r not in seen and not (
+            row["no_way"] and isinstance(now, int) and 0 <= now - row["at"] <= KEPT)]:
         since.pop(ref)
     for ref in [r for r in paths if r not in seen]:
         paths.pop(ref)
@@ -196,6 +245,8 @@ HINTS = {
     NO_WAY: "There is no way between you: it cannot come to you, and you cannot get to it. Leave it and go "
             "on with your route. If it shoots, keep moving. It counts again when it finds a way down.",
     OTHER: "It is after someone else, not you. Leave it unless it turns on you.",
+    BEHIND: "A shut gate is between you: no blow gets through, yours or its own. Leave it and go on with "
+            "your route. It counts again when it has come round or the gate opens.",
     STANDS_OFF: "It is on another level and neither of you gets any nearer. Do not wait for it or aim at it. "
                 "Go on with your route. If it shoots, keep moving. It counts again when it comes.",
 }

@@ -46,6 +46,7 @@ MEET = 1500.0  # engagement.CONTACT: an enemy farther off than this is no matter
 NEAR = 700.0  # one on another floor that sets out towards us matters from here on
 FIT = 0.6  # share of full health below which a hit ends the trip
 SPEND = 0.3  # share of full health one trip may cost before the player is asked
+PRESSED = 0.15  # and with less than this not even a run past enemies goes on, once nothing is left to drink
 MET = "An enemy is coming and ended this walk. Meet it here, or go on if the way is clear."
 OUTRUN = "It keeps its distance: it is as fast as you, or faster. Wait for it to stop, or let it go."
 MOVED_ON = "The quest moved on while you walked. See what it asks for now. The same request walks on."
@@ -54,6 +55,12 @@ MAP_AGAIN = "map_again"  # for preparation.ride alone
 AWAY = 4000.0  # units from where the game refused the map because of enemies: look at it again
 ENDS = ("hostile_near", "hp_drop", "hazard_near", "fell", "menu_opened", "cell_changed", "low_breath",
         hurting.NAME, companions.ATTACKED)
+
+
+def rushing(session: Any) -> bool:
+    """She runs past enemies: no stop for a fight, and healing potions on the way. The Great Gate stood open,
+    and each walk to it ended after a few steps, because an enemy was near or had hit her (AI-682)."""
+    return bool(getattr(session, "_past_enemies", False))
 
 
 def _foes(obs: dict[str, Any], *, let_go: bool = False) -> list[tuple[str, dict[str, Any]]]:
@@ -78,6 +85,8 @@ def _about(obs: dict[str, Any]) -> set[str]:
 def coming(session: Any, obs: dict[str, Any], *, walking: bool = False) -> str | None:
     """An enemy the trip has to stop for: on her level, more or less, or near and getting nearer. While she is
     `walking`, one on her level that is still far off has to have set out."""
+    if rushing(session):
+        return None
     pos = obs.get("pos")
     for ref, foe in _foes(obs) if pos else ():
         gap = math.dist(pos[:3], foe["pos"][:3])
@@ -113,7 +122,9 @@ class _Trip:
         self.ended: tuple[Any, list[float]] | None = None  # how and where the last leg did
         # Someone who walks about does not wait. In meet_b_3 she had a guard under the crosshair and turned
         # back to a shelf three times.
-        self.stops = STOPS and bool(getattr(session, "_errand", False)) and not _alive(obs, self.goal)
+        self.stops = STOPS and bool(getattr(session, "_errand", False)) and not (
+            rushing(session) or _alive(obs, self.goal))
+        self.dry = False  # nothing left to drink on a run past enemies
         self.busy = False  # at something beside the way
         self.must = False  # and the way leads on only when that is done
         self.spent = 0  # frames of that
@@ -174,8 +185,29 @@ class _Trip:
         hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
         if not isinstance(hp, (int, float)) or not isinstance(full, (int, float)) or full <= 0:
             return share == 0.0
+        if rushing(self.session):
+            return hp > PRESSED * full or not self.dry
         spent = self.hp0 - hp if isinstance(self.hp0, (int, float)) else 0.0
         return hp >= share * full and spent <= SPEND * full
+
+    def thirsty(self) -> bool:
+        """On a run past enemies: hurt enough for a potion, with what works in her already counted in."""
+        from vibqa.play import care, combat_magic, preparation
+
+        if not rushing(self.session) or self.dry:
+            return False
+        coming_up, working = combat_magic.healing_to_come(self.session.cur)
+        return working < care.AT_ONCE and preparation.nearly_dead(self.session, coming_up)
+
+    def drink(self) -> dict[str, Any]:
+        """The game stands still while she is in her pack."""
+        from vibqa.play import care
+
+        began = self.session.cur.get("world_frame")
+        out = care.drink_under_fire(self.session)
+        self.dry = not out["uses"]
+        self.stood(began)
+        return out
 
     def goes_on(self, leg: dict[str, Any]) -> bool:
         """Whether this end of a leg is no end of the trip."""
@@ -193,7 +225,8 @@ class _Trip:
         if not self.fit(obs) or why == "hazard_near" and hazards.no_way_past(leg.get("hazard")):
             return False
         # Hurt by something unknown: better look first.
-        return why != "hp_drop" or bool(_about(obs) or hazards.nearby(session, obs, limit=hazards.HURTS))
+        return why != "hp_drop" or rushing(session) or bool(
+            _about(obs) or hazards.nearby(session, obs, limit=hazards.HURTS))
 
     def sees_something(self, obs: dict[str, Any]) -> bool:
         """Whether something worth a few steps aside lies beside her now."""
@@ -331,7 +364,10 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     trip = getattr(session, "_trip", None)
     if not trip or obs.get("mode") != 1:
         return None
-    if told := companions.heed(session, obs):
+    if rushing(session):
+        if trip.thirsty():
+            return {"outcome": "hp_drop"}
+    elif told := companions.heed(session, obs):
         return told
     if foe := coming(session, obs, walking=True):
         return {"outcome": "hostile_near", "hostile": foe, "hint": MET}
@@ -376,14 +412,14 @@ CAME_UP = ("menu_opened", "hostile_near", "hp_drop", "low_breath", "quest_moved_
            companions.ATTACKED)
 
 
-def errand(session: Any, walk: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+def errand(session: Any, walk: Callable[[], dict[str, Any]], *, past_enemies: bool = False) -> dict[str, Any]:
     """A walk the player asked for. Only these stop for what lies beside the way, not the walks of a fight, a
     flight or a search."""
-    session._errand = True
+    session._errand, session._past_enemies = True, past_enemies
     try:
         return walk()
     finally:
-        session._errand = False
+        session._errand = session._past_enemies = False
 
 
 KEEPER = 1500.0  # units from a locked door: somebody on the way to it
@@ -521,6 +557,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 if walk(lambda at=out["lift"]: trip.call(at))["outcome"] != lifts.CALLED:
                     break
                 passed.append("called the lift")
+            elif out.get("outcome") == "hp_drop" and trip.thirsty() and walk(trip.drink)["uses"]:
+                passed.append("drank")
             elif trip.goes_on(out) or out.get("outcome") == "fell" and walk(trip.land)["outcome"] == "landed":
                 passed.append(out["outcome"])
             else:

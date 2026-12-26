@@ -16,6 +16,7 @@ import os
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play import reach
 from vibqa.play.situation_v1.belief import (
     Belief,
     BlockedObstacle,
@@ -377,8 +378,8 @@ class SituationTracker:
                 gap = math.hypot(float(row.get("dist") or raw.get("dist") or 0.0), dz)
                 if hostile and gap <= GRUDGE_RANGE:
                     self._grudge.add(ref)
-                elif not hostile and ref in self._grudge:
-                    hostile = True  # it fought us and is still alive
+                elif not hostile and ref in self._grudge and reach.refusal(raw_obs, ref) is None:
+                    hostile = True  # it fought us, is still alive, and may be attacked now (AI-718)
             hp_val = raw.get("hp")
             if hp_val is None and row.get("health_pct") is not None:
                 hp_val = float(row["health_pct"])

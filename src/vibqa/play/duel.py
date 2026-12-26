@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers
+from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers, prospects
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
@@ -405,6 +405,9 @@ CASTER_FLOOR = 100.0  # units up or down that count as her floor
 FRIEND_MOST = 90  # frames of stepping round a friend before a narrower gap will do
 FRIEND_STILL = 12  # frames without getting anywhere: the other way round
 CASTER_RUN = 10 * P.SHIM_FPS  # frames after one without getting at it
+HELP_HEALTH = 0.5  # share of her health from which she turns to those who attack a friend, see _at_friend
+HELP_D = 900.0  # and how far away they may be
+NEARLY_DEAD = 0.3  # share of its health: the one before her goes down first
 TRAIL_HOP_XY = 150.0  # a rise with level ground this near on both sides is a hop, not a ledge (_trail_back)
 TRAIL_LOOP_R = 100.0  # this near (xy, same level) an earlier trail point is the same place (_trail_back)
 # Frontier (sig_c30 seq 4910-4964, Rending Halls): with 209B hovering at 800-1000 and casting, `chase` ran
@@ -522,6 +525,7 @@ PROJECT = os.environ.get("VIBQA_DUEL_PROJECT", "1") == "1"
 PROJECT_MARGIN = float(os.environ.get("VIBQA_DUEL_PROJECT_MARGIN", "0"))
 PROJECT_PRIOR = 1.0  # health dealt per health lost before this fight shows its own (lab: 1.0-1.5)
 PROJECT_WEIGHT = 40.0  # health lost the prior counts as
+HOPELESS_FRAMES, HOPELESS_SWINGS = 25 * P.SHIM_FPS, 6  # so long and so often before that is said (AI-753)
 PROJECT_HEAL_SHARE = 0.5  # of the heals magicka still buys, the share a fight leaves windows for
 HEAL_PER = 7.0  # Heal Minor Wounds: +5 to +10 a cast
 # Drink carried restore potions mid-fight: the inventory pauses the game (the steel knight carries Restore
@@ -927,6 +931,13 @@ def strong_heal(session: Any, spells: Any, magic: Any) -> dict[str, Any] | None:
     return {"id": sid, "name": name, "gain": float(gain), "cost": gain ** 1.28 * ease}
 
 
+def strong_first(hp: Any, full: float, mp: float, heal: dict[str, Any], used: bool) -> bool:
+    """The strong heal above half health too, if all of it is needed: both hold us for 1.5 s (AI-666). It is
+    taken up again (`used`: it was the last one) with magicka for two, or she would keep changing spells."""
+    return (isinstance(hp, (int, float)) and full - hp >= heal["gain"]
+            and mp >= heal["cost"] * (1 if used else 2))
+
+
 def heal_pressed(gain: float, bites: list[float], near: int) -> bool:
     """Whether a cast of about 1.5 s with `near` foes in reach is worth what they take meanwhile."""
     bite = sum(bites) / len(bites) if bites else PRESSED_BITE
@@ -961,6 +972,12 @@ def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: f
     (health) magicka still buys."""
     ratio = (dealt + PROJECT_PRIOR * PROJECT_WEIGHT) / (lost + PROJECT_WEIGHT)
     return hp + PROJECT_HEAL_SHARE * heals - foes_hp / max(ratio, 0.2)
+
+
+def _never(foe_hp: float | None, net: float, frames: int) -> bool:
+    """At this pace the one she fights stands for minutes to come: it gets back about what she takes off it.
+    rt_shara_60 struck a Dread Zombie 59 times in 200 s, until the time was up (AI-753)."""
+    return foe_hp is not None and foe_hp * frames > prospects.LONG_S * P.SHIM_FPS * max(net, 0.0)
 
 
 def _potions(session: Any, obs: dict[str, Any]) -> dict[str, int]:
@@ -1303,10 +1320,25 @@ def _route_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[f
         return []
 
 
+HELD, LOOK_ROUND, MOVED = 20, 120, 150.0  # frames held up, frames between two looks, units a foe went on
+CORNER_R, NEAR_WAY = 40.0, 25.0  # so near a corner she turns; so near the line of the way she is on it
+
+
+def _round_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[float]) -> list[list[float]]:
+    """The way round what stands between us and a foe, by the map of solid things (AI-696). The paths of the
+    game know nothing of it: rt_life_41 ran against a bridge for 40 s, and Kathutet against its other side."""
+    from vibqa.play import footing
+
+    try:
+        return footing.around(session, {**obs, "pos": list(ppos)}, goal)
+    except (OSError, ValueError, KeyError, IndexError):
+        return []
+
+
 ON_WAY = 60.0  # this near the line between two waypoints she is on it
 
 
-def _ahead(route: list[list[float]], ppos: list[float]) -> list[list[float]]:
+def _ahead(route: list[list[float]], ppos: list[float], on_way: float = ON_WAY) -> list[list[float]]:
     """The route without the points already passed (AI-402).
 
     A route begins at the nearest node, and that may lie behind. The chase made a new one every second:
@@ -1323,7 +1355,7 @@ def _ahead(route: list[list[float]], ppos: list[float]) -> list[list[float]]:
             continue
         along, off = (px * dx + py * dy) / long, abs(px * dy - py * dx) / long
         level = float(a[2]) + (float(b[2]) - float(a[2])) * min(1.0, max(0.0, along / long))
-        if not 0.0 < along or off > ON_WAY or along > long + ON_WAY or abs(float(ppos[2]) - level) > 100.0:
+        if not 0.0 < along or off > on_way or along > long + on_way or abs(float(ppos[2]) - level) > 100.0:
             break
         route = route[1:]
         if along < long:
@@ -1405,7 +1437,7 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
     backs off is chased, not swapped for a caster 800 units off); otherwise the one in your face first, then
     the requested target."""
     by_ref = {v.ref: v for v in views}
-    weak = [v for v in views if v.frac <= 0.3 and (
+    weak = [v for v in views if v.frac <= NEARLY_DEAD and (
         v.d <= v.reach.ours + 60.0 or (FINISH_WEAK and v.ref == current and v.d <= FINISH_WEAK_R))]
     if weak:
         return min(weak, key=lambda v: (v.frac, v.d))  # finish it: one fewer blade on us
@@ -1434,14 +1466,33 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
 
 
 def _who_called(views: list[_View], z: float, given_up: set[str]) -> _View | None:
-    """Who to go for while a summoned creature is on her: the nearest who can summon one of that kind, near or
-    in sight on her floor. What it summoned goes with it, and killed alone it is summoned again."""
+    """Who to go for while a summoned creature is on her: the nearest who can summon one of that kind: near,
+    in sight on her floor, or with a way between them as the game has it. What it summoned goes with it, and
+    killed alone it is summoned again. She turns her back on nobody for one far off: with an enemy near that
+    nobody summoned, only a summoner as near as that will do (AI-713)."""
     brought = [v for v in views if bestiary.lasts(v.base) is not None]
+    others = [v for v in views if bestiary.lasts(v.base) is None and v.d <= CASTER_FIRST_D]
     able = [v for v in views if (v.ref not in given_up or v.d <= v.reach.ours + LUNGE)
             and any(b is not v and b.base in bestiary.summons(v.base) for b in brought)
-            and (v.d <= CASTER_FIRST_D or v.los == 1 and v.d <= CASTER_FAR
-                 and abs(float(v.e["pos"][2]) - z) < CASTER_FLOOR)]
+            and (v.d <= CASTER_FIRST_D or v.d <= CASTER_FAR and not others and (
+                v.e.get("can_reach") or v.los == 1 and abs(float(v.e["pos"][2]) - z) < CASTER_FLOOR))]
     return min(able, default=None, key=lambda v: (bestiary.lasts(v.base) is not None, v.d))
+
+
+def _at_friend(obs: dict[str, Any], views: list[_View], hers: float, current: str | None,
+               given_up: set[str]) -> _View | None:
+    """Who to go for while somebody who goes with her is attacked: one of those after them, a real one before
+    a summoned one, until it is dead. She does it as long as she has health to spare and they are worse off
+    than she is. Whoever fights a friend looks the other way, too (AI-717)."""
+    if hers < HELP_HEALTH:
+        return None
+    share = {P.parse_hex_id(r.get("ref")): r["hp"] / r["hp_base"] for r in obs.get("nearby") or ()
+             if r.get("hp") is not None and r.get("hp_base")}
+    after = [v for v in views if v.e.get("at_companion") and v.d <= HELP_D
+             and share.get(P.parse_hex_id(v.e["at_companion"]), 0.0) <= hers
+             and (v.e.get("can_reach") or v.los == 1)
+             and (v.ref not in given_up or v.d <= v.reach.ours + LUNGE)]
+    return min(after, default=None, key=lambda v: (bestiary.lasts(v.base) is not None, v.ref != current, v.d))
 
 
 def _rearm(session: Any, shield_held: bool) -> dict[str, Any]:
@@ -1483,6 +1534,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     strike: dict[str, Any] | None = None  # the open account of our last strike (see LEDGER)
     booked: list[list[Any]] = []
     stuck_frames = 0
+    short_frames = 0  # held up a few units short of the line she strikes from (AI-723)
     approach_only = True
     level_check_t = -60
     dodge_left = 0  # frames of a committed sidestep still to run
@@ -1516,6 +1568,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     flank_frames = 0
     chase_route: list[list[float]] = []  # pathgrid waypoints to the opponent round an obstacle
     chase_t = -10**9
+    round_to: list[float] | None = None  # where the foe stood when `chase_route` led round a solid thing
+    round_t = -10**9
     last_opp_d: float | None = None
     progress_t = 0  # frame a foe last lost health
     dry = 0  # frames within its reach since our last strike (see DRY_FRAMES)
@@ -1630,6 +1684,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     zap_mp: float | None = None
     zaps = zapped = 0
     dealt_total = lost_total = 0.0  # health this fight took off foes, and off us (see PROJECT)
+    regrown = 0.0  # and what the foes got back (AI-753)
     windows, was_window, race_struck, race_window = 0, False, 0, False  # see MEND_RACE
     potions = _potions(session, obs) if DRINK else {}
     drink_t: dict[str, int] = {}
@@ -1772,6 +1827,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         }
         if near_foes > near_ticks:
             out["foes"] = round(near_foes / near_ticks, 1)
+        if swings:
+            prospects.note(session, dealt_total, lost_total, frames / P.SHIM_FPS,
+                           near_foes / near_ticks if near_ticks else 1.0)
         if kills:
             out["also_killed"] = kills
         if draw_legs:
@@ -1818,6 +1876,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["exchange"] = {"player_hp": [round(hp_start, 1), round(hp_now, 1)]}
             if foe_hp0 is not None and _hp(e) is not None:
                 out["exchange"]["opponent_hp"] = [round(foe_hp0, 1), round(_hp(e) or 0.0, 1)]
+                if regrown >= 1.0:
+                    out["exchange"]["opponent_recovered_hp"] = round(regrown, 1)
         if e is not None and obs.get("pos"):
             out["dist"] = round(_d3(obs["pos"], e["pos"]))
         left = [P.fmt_id(P.parse_hex_id(h.get("ref"))) for h in hostiles(obs, 1500.0)]
@@ -1834,6 +1894,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                                     "strikes": booked, "zap": [zaps, zapped, round(zap_cost, 1)],
                                     "drank": drinks, "star": star_cast, "boost": boosts,
                                     "dealt_lost": [round(dealt_total, 1), round(lost_total, 1)],
+                                    "regrown": round(regrown, 1),
                                     "margin": None if margin is None else round(margin, 1)}) + "\n")
             trace.close()
         return out
@@ -1842,7 +1903,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         sr = str(obs.get("stop_reason", ""))
         if steps and skills._entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
-        if RESUME_PROMOTION and steps and obs.get("mode") == 2 and sr.startswith("menu_opened"):
+        if RESUME_PROMOTION and steps and obs.get("mode") == 2:  # also with the last frame of a step (AI-749)
             from vibqa.play.duel_notice import dismiss_promotion
 
             dismissed = dismiss_promotion(session, shield_held)
@@ -1938,6 +1999,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # handed back a fight with both Caitiffs at a third of their health, and the run fled to its death).
         if frames >= MAX_FRAMES and (frames - progress_t > STALL_FRAMES or frames >= 4 * MAX_FRAMES):
             return done("timeout")
+        if regrown and frames >= HOPELESS_FRAMES and swings >= HOPELESS_SWINGS and _never(
+                _hp(e), dealt_total - regrown, frames):
+            return done("hopeless")
         hp = obs.get("hp")
         if swings and immunity.unfelt(obs):
             return done("no_effect")  # another weapon, or none at all: session `fight`
@@ -1971,7 +2035,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             near_hp = sum(v.hp for v in views if v.hp is not None and (v is target or v.d < 800.0))
             heal_mp = float(obs.get("mp") or 0.0) + POTION_MP * potions.get("Restore Magicka", 0)
             heals = (heal_mp // max(mend_cost, 1.0)) * HEAL_PER if mend_spell else 0.0
-            margin = finish_margin(hp, near_hp, dealt_total, lost_total, heals)
+            margin = finish_margin(hp, near_hp, max(0.0, dealt_total - regrown), lost_total, heals)
         stay = PROJECT and margin is not None and margin >= PROJECT_MARGIN
         leave = isinstance(hp, (int, float)) and hp < max_hp * hp_floor
         # AI-352 sig_p33 t3970: hp_low at 19.5 with 78 magicka, Scamp 2089 recoiling 110 away. The walk to a
@@ -2058,6 +2122,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if v.hp < foe_hp_seen.get(v.ref, v.hp) - 0.5:
                     progress_t = frames
                     dealt_total += foe_hp_seen[v.ref] - v.hp
+                elif (more := v.hp - foe_hp_seen.get(v.ref, v.hp)) > 0:
+                    regrown += more
                 foe_hp_seen[v.ref] = v.hp
         for v in views:
             if v.act == ACT_ATTACK and v.ref not in windup_mp and v.mp is not None:
@@ -2176,6 +2242,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 opp = min(opened, key=lambda v: v.d)
         # See CASTER_FIRST: one kill ends both.
         going = _who_called(views, float(ppos[2]), caster_off) if CASTER_FIRST else None
+        if not (opp.frac <= NEARLY_DEAD and opp.d <= opp.reach.ours + LUNGE) and isinstance(
+                hp, (int, float)) and (need := _at_friend(obs, views, hp / max_hp, engaged, caster_off)) and (
+                going is None or bestiary.lasts(need.base) is None):
+            going = need
         if going is not None:
             opp = going
             caster_run = 0 if opp.d <= opp.reach.ours + LUNGE else caster_run + max(1, frames - caster_t)
@@ -2480,7 +2550,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     aside_shut[aside], aside_still, aside = frames + CORNER_SHUT, 0, None
         hunted = any(v.ranged and v.los and v.d < 1500.0 for v in views)  # holding only gets us shot
         hide_cycles = session.__dict__.setdefault("_hide_cycles", {})  # see HIDE_CYCLES
-        if opp.d < opp.reach.theirs + 60.0:
+        if opp.d < opp.reach.theirs + 60.0 and last_kind in ("ambush", "hide"):
             hide_cycles.pop(opp.ref, None)  # it came to us: hiding works on this one
             if last_kind == "ambush":
                 opp.reach.waits.append(True)
@@ -2489,7 +2559,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         run_down = opp.ref in getattr(session, "_run_down", ())
         # An archer does not come round the corner: in 27 waits of two seconds and more it did twice, while a
         # caster did in nine of 38 (life_01_018 stood behind a post for 24 of 33 seconds with two bowmen).
+        # One who summons sends another creature round the corner instead of coming: rt_shara_46 (327 health)
+        # hid from a Necromancer (70) and fought seven of them (AI-691).
         hide_ok = (HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
+                   and not bestiary.summons(opp.base)
                    and not kinds.in_vain(opp.reach, HIDE_KIND)
                    and opp.strat != STRAT_RANGED_WEAPON and not shared)
         # See SUMMON_WAIT: a strong summon, not on us yet, with time left.
@@ -2579,9 +2652,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             and not (opp.hp is not None and opp.hp <= 2 * opp.reach.per_strike and len(views) == 1)
             and powers.worth_it([(v.hp, v.d) for v in views], margin)
         )
-        big = bool(big_heal and mend_spell and hp_frac_low
-                   and mp_now is not None and mp_now >= big_heal["cost"])
-        if big and not mend_ready:
+        big = bool(big_heal and mend_spell and mp_now is not None and mp_now >= big_heal["cost"] and (
+            hp_frac_low or strong_first(hp, max_hp, mp_now, big_heal, mend_big)))
+        if big and hp_frac_low and not mend_ready:
             close = [v for v in views if v.d < min(v.reach.theirs, MEND_REACH) + 120.0]
             mend_ready = bool(
                 others_clear and frames - mend_t > MEND_GAP and close and not cast_threats and not drawing
@@ -3215,7 +3288,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if abs(eb) < 70.0:
                     hold("forward")
             idle_frames = 0
-        elif opp.d > opp.reach.ours - ENGAGE_SLACK + (
+        elif opp.d > opp.reach.ours - (0.0 if short_frames > HELD else ENGAGE_SLACK) + (
                 GUARD_HYST_D if GUARD_HYST and last_kind in ("guard", "flank") and last_kind_ref == opp.ref
                 else 0.0) or not aim_good:
             # Close in. Shield up once inside its reach band so a lunge meets the guard; a caster backs away
@@ -3246,7 +3319,18 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 "forward" in ledges and abs(face.b) < 50 and not uphill)
             # Stuck short of it too (so28: a Scout on a rock 223 away, lunges into the air while it shot).
             perched = abs(float(opp.e["pos"][2]) - float(ppos[2])) > 60.0 and stuck_frames > 20
-            if not cliff and (opp.d > 250.0 or perched) and (blocked or chase_route):
+            if round_to and (not chase_route or math.dist(round_to[:3], opp.e["pos"][:3]) > MOVED):
+                round_to, chase_route = None, []
+            if (stuck_frames > HELD and not cliff and opp.d > opp.reach.ours
+                    and frames - round_t > LOOK_ROUND):
+                round_t = frames
+                if way := _round_to(session, obs, ppos, opp.e["pos"]):
+                    round_to, chase_route = list(opp.e["pos"]), way
+            if round_to:
+                chase_route = _ahead(chase_route, ppos, NEAR_WAY)
+                while chase_route and _xy(chase_route[0], ppos) < CORNER_R:
+                    chase_route.pop(0)
+            elif not cliff and (opp.d > 250.0 or perched) and (blocked or chase_route):
                 if not chase_route or frames - chase_t > 60:
                     chase_route = _route_to(session, obs, ppos, opp.e["pos"])
                     chase_t = frames
@@ -3288,6 +3372,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             elif len(views) > 1 and near:
                 hold("left" if strafe < 0 else "right")
             closing = last_opp_d is not None and opp.d < last_opp_d - 4.0
+            if moved < 3.0 and opp.d <= opp.reach.ours:
+                short_frames += tick
             if moved < 3.0 and opp.d > opp.reach.ours and not closing:
                 stuck_frames += tick
             else:

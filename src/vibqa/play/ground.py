@@ -112,6 +112,7 @@ class Ground:
         self.cells = {tuple(int(v) for v in row): i for i, row in enumerate(cells)}
         self.heights = heights
         self._read: dict[int, list[list[int]]] = {}
+        self._faces: dict[int, list[list[list[float]]]] = {}
 
     def corner(self, world: int, i: int, j: int) -> float | None:
         """The height at the corner `i` steps east and `j` steps north of the origin."""
@@ -129,17 +130,37 @@ class Ground:
         if None in corners:
             return None
         u, v = x / STEP - i, y / STEP - j
-        south = corners[0] + (corners[1] - corners[0]) * u
-        north = corners[2] + (corners[3] - corners[2]) * u
-        return south + (north - south) * v
+        a, b, c, d = corners
+        return a + (b - a) * u + (d - b) * v if u >= v else a + (d - c) * u + (c - a) * v
 
-    def slope(self, world: int, i: int, j: int) -> float | None:
-        """How steep the land is at a corner, whichever way she walks over it."""
-        around = [self.corner(world, i + a, j + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]
-        if None in around:
+    def slope(self, world: int, i: int, j: int, north: bool | int) -> float | None:
+        """How steep the land is in the square north-east of a corner, in one of its two faces.
+
+        The game lays every square as two triangles, parted from its south-west to its north-east corner. The
+        land that is drawn parts every other square the other way, the land she walks on does not: 63,000
+        recorded steps tell so. `rt_shara_46` was held 20 times where a face of 46.7 degrees meets one of
+        48.5. With the four corners evened out there was no such line (AI-684)."""
+        n = self.cells.get((world, i // (SIDE - 1), j // (SIDE - 1)))
+        if n is None:
             return None
-        around = [max(h, AFLOAT) for h in around]
-        return math.hypot(around[0] - around[1], around[2] - around[3]) / (2 * STEP)
+        faces = self._faces.get(n)
+        if faces is None:
+            faces = self._faces[n] = steepness(np.maximum(self.heights[n] * HEIGHT, AFLOAT)).tolist()
+        return faces[j % (SIDE - 1)][i % (SIDE - 1)][bool(north)]
+
+    def _faced(self, world: int, spot: tuple[int, int], sides: tuple, up: bool) -> float | None:
+        """How steep a way over these faces is, on its better side. None when nobody can go there."""
+        best = None
+        for side in sides:
+            steep = 0.0
+            for i, j, north in side:
+                face = self.slope(world, spot[0] + i, spot[1] + j, north)
+                if face is None or face > (STEEP if up else DOWN):
+                    break
+                steep = max(steep, face)
+            else:
+                best = steep if best is None else min(best, steep)
+        return best
 
     def clear(self, world: int, a: list[float], b: list[float], dry: bool = False) -> bool:
         """Whether the straight line from `a` to `b` can be walked, as far as the land goes. `dry`: without
@@ -148,11 +169,17 @@ class Ground:
         n = max(1, math.ceil(far / SAMPLE))
         before = None
         for k in range(n + 1):
-            h = self.height(world, a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+            x, y = a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n
+            h = self.height(world, x, y)
             if h is None or dry and h < DEEP:
                 return False
             if before is not None and not _passable(before, h, far / n):
                 return False
+            if 0 < k < n and h > DEEP:
+                dx, dy = HAIR * (a[1] - b[1]) / far, HAIR * (b[0] - a[0]) / far
+                sides = [(_face(x / STEP + s * dx, y / STEP + s * dy),) for s in (1, -1)]
+                if self._faced(world, (0, 0), sides, h > before) is None:
+                    return False
             before = h
         return True
 
@@ -190,7 +217,7 @@ class Ground:
             if g > cost[spot]:
                 continue
             seen += 1
-            if spot == (None, None):
+            if spot == END:
                 break
             if spot in ends and (total := g + ends[spot]) < cost.get(END, math.inf):
                 cost[END], back[END] = total, spot
@@ -201,9 +228,7 @@ class Ground:
                 h = self.corner(world, *there)
                 if h is None or there in shut or dry and h < DEEP or not _passable(here, h, run):
                     continue
-                if (steep := self.slope(world, *there)) is None or steep > STEEP and h > DEEP:
-                    continue
-                if abs(di) + abs(dj) == 3 and not self._between(world, spot, (di, dj), here, h, run):
+                if (steep := self._faced(world, spot, OVER[di, dj], h > here)) is None:
                     continue
                 ng = g + run * (SWIM if h < DEEP else 1.0 + steep * steep)
                 if ng < cost.get(there, math.inf):
@@ -224,43 +249,23 @@ class Ground:
         h = self.corner(world, i, j)
         return None if h is None else [i * STEP, j * STEP, h]
 
-    def _between(self, world: int, spot: tuple[int, int], move: tuple[int, int], here: float, there: float,
-                 run: float) -> bool:
-        """Of a move of two and one, the two corners it passes between are no cliff either."""
-        i, j, di, dj = *spot, *move
-        a = (i + di // 2, j) if abs(di) == 2 else (i, j + dj // 2)
-        b = (a[0], a[1] + dj) if abs(di) == 2 else (a[0] + di, a[1])
-        if not all((s := self.slope(world, *c)) is not None and s <= STEEP for c in (a, b)):
-            return False
-        half = (self.corner(world, *a) + self.corner(world, *b)) / 2
-        return _passable(here, half, run / 2) and _passable(half, there, run / 2)
-
     def _pull(self, world: int, path: list[list[float]], dry: bool = False) -> list[list[float]]:
         """The same way with fewer corners."""
         out, k = [path[0]], 0
         while k < len(path) - 1:
             far = k + 1
             while far + 1 < len(path) and math.dist(path[k][:2], path[far + 1][:2]) <= LEG and self.clear(
-                    world, path[k], path[far + 1], dry) and self._mild(world, path[k], path[far + 1]):
+                    world, path[k], path[far + 1], dry):
                 far += 1
             out.append(path[far])
             k = far
         return out
 
-    def _mild(self, world: int, a: list[float], b: list[float]) -> bool:
-        n = max(1, math.ceil(math.dist(a[:2], b[:2]) / STEP))
-        for k in range(1, n):
-            x, y = (a[c] + (b[c] - a[c]) * k / n for c in (0, 1))
-            steep = self.slope(world, round(x / STEP), round(y / STEP))
-            if steep is None or steep > STEEP:
-                return False
-        return True
 
-
-UP = 1.0  # rise per unit of ground: 45 degrees. The game stops her at 47
+STEEP = math.tan(math.radians(47.0))  # rise per unit of ground: a steeper face holds her
 DOWN = 1.25  # 51 degrees down, a slide at worst
-STEEP = 1.2  # nobody walks along a face steeper than this either
-SAMPLE = 64.0
+SAMPLE = 32.0
+HAIR = 0.01  # of a square
 DEEP = -70.0  # she swims where the bottom is lower than this. The water of Tamriel stands at 0
 AFLOAT = -102.0  # the feet of a swimmer: she climbs a shore from there, not from the bottom
 SWIM = 3.0  # what a unit of it costs
@@ -269,7 +274,7 @@ AVOID = 110.0  # round a place where a walk got stuck
 LEG = 1400.0  # the longest straight leg over open ground
 MOST = 40000  # corners looked at
 PATHS = 0.5  # what a unit of the path network costs, where one of open ground is 1
-END = (None, None)
+END = (1 << 30, 0)  # no corner of the land, but it sorts like one: two ways can cost the same (AI-754)
 MOVES = [((i, j), math.hypot(i, j) * STEP) for i in range(-2, 3) for j in range(-2, 3)
          if math.gcd(i, j) == 1 and abs(i) + abs(j) <= 3]
 
@@ -278,7 +283,30 @@ def _passable(a: float, b: float, run: float) -> bool:
     if max(a, b) < DEEP:
         return True
     a, b = max(a, AFLOAT), max(b, AFLOAT)
-    return b - a <= UP * run if b > a else a - b <= DOWN * run
+    return b - a <= STEEP * run if b > a else a - b <= DOWN * run
+
+
+def steepness(heights: np.ndarray) -> np.ndarray:
+    """How steep every square between these corners is, `[north][east]`: its south-east and its north-west
+    face."""
+    a, b, c, d = heights[:-1, :-1], heights[:-1, 1:], heights[1:, :-1], heights[1:, 1:]
+    return np.stack([np.hypot(b - a, d - b), np.hypot(d - c, c - a)], axis=-1) / STEP
+
+
+def _faces_along(di: int, dj: int) -> tuple:
+    """The faces a straight way from a corner to another leads over, a hair to its left and to its right: when
+    it runs along the line between two, she can take either."""
+    return tuple(tuple({_face(di * k / 40 - dj * side, dj * k / 40 + di * side) for k in range(1, 40)})
+                 for side in (HAIR, -HAIR))
+
+
+def _face(x: float, y: float) -> tuple[int, int, bool]:
+    """The face this spot lies on, with squares for units."""
+    i, j = math.floor(x), math.floor(y)
+    return i, j, y - j > x - i
+
+
+OVER = {move: _faces_along(*move) for move, _ in MOVES}
 
 
 def _corners(x: float, y: float, reach: int) -> list[tuple[int, int]]:

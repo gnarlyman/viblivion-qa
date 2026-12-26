@@ -48,14 +48,17 @@ from vibqa.play import (
     loot,
     market,
     onward,
+    potions,
     preparation,
     quest_guide,
     quest_log,
     quest_spots,
+    quest_targets,
     quest_things,
     skills,
     stash,
     talk,
+    told,
     tracker,
 )
 from vibqa.play import protocol as P
@@ -86,20 +89,33 @@ ALWAYS = frozenset({"attack", "heal"})  # never used up
 JUST_PAST = 4.0  # hours: "wait until six" at half past six would cost a day
 LOOK_UPS = 3
 OF_THE_JOURNAL = ("journal", "guide")  # what is read there holds until the journal moves on
+OF_THE_PACK = ("inventory", "supplies", "trade", "alchemy", "gear")  # and there until her things change
 ROUNDS = 2  # plans in a row that only ask to look something up
 # On the plan the decision model gives its choice more than 0.5 and "the plan no longer fits" less than 0.3.
 # When she was lost it was 0.2 to 0.35, and 0.45 to 0.72.
 UNCLEAR, UNSURE, SURE = 0.35, 0.45, 0.6
+DOUBTS = 2  # times in a row it has to say so with enemies about
 PATIENCE = (12.0, 20.0)  # seconds in one place for one plan: least and most
 SLOWER = 1.4  # times what this planner usually takes. Sonnet needs 6 to 10 seconds, Astra 10 to 16
 LEAVES = frozenset({"go_to", "travel", "fast_travel", "ask", "rejoin_path", "wait_hour"})
 # `onward` goes on with these: the last end counts
 FOLLOWED = frozenset({"travel", "fast_travel", "ask", "gather"})
 GOES = frozenset({"travel", "fast_travel"})
+RUNS = frozenset({"travel", "go_to"})  # and can run past enemies
+IN_A_FIGHT = frozenset({"attack", "heal", "follow", "spar", "practice", "recover_magicka"})
+# While one of these is under way the next plan can be written, and those of the second kind are over at once.
+# rt_shara_41 stood still for 200 of 3,143 seconds, mostly behind a plan that ended with a search (AI-664).
+TAKES_TIME = FOLLOWED | {"brew", "loot", "practice", "wait_hour", "repair", "sell"}
+AT_ONCE = frozenset({"survey", "heal", "drink"})
+# And these often are, where there is nothing to do: rt_life_48 stood still for 67 of 1,000 seconds behind
+# plans that ended with "travel, gather, brew". They stay in front of what the next plan says (AI-724).
+MAY_BE_OVER = frozenset({"gather", "brew", "loot", "repair"})
 RESTS_ON = GOES | {"go_to", "ask", "attack", "activate"}  # when one fails, the steps behind it make no sense
 ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
+OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate"})  # for where she is now
+ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour"})
 # What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
 AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
@@ -109,7 +125,10 @@ RENEWS = {"attack": "repair", "spar": "repair", "gather": "brew", "loot": "brew"
 FAR_OFF = 4000.0  # outdoors: no longer there
 SMITH_ONLY = "only a smith can mend what is worn down, for gold: go to one"
 FOR_A_LEVEL = re.compile(rf"\blevel|\b(?:{'|'.join(leveling.VALUE)})\b", re.IGNORECASE)
-LAST_STEP = "the last step is under way: plan what comes after it"
+LAST_STEP = "the last steps are under way: plan only what comes after them"
+NOT_FIT = "the decision model says the plan no longer fits"
+NO_MOVE = "no move at hand stood out"
+FAILED = "a step failed: "
 HERE = 2500.0  # units within which a thing that is still to come is worth waiting for
 SAME_TALK = 3.0  # hours in which somebody has nothing new to say, unless the journal has moved on
 COUNTER = {"repair": "Repair", "sell": "Barter", "buy": "Barter"}  # what a merchant's talk calls it
@@ -123,18 +142,19 @@ DONE = frozenset({
     "arrived", "at_door", "already_here", "done", "killed", "read", "waited", "rested", "healed", "clicked",
     "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
     "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
-    "lightened", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed"})
+    "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed"})
 # There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
     "no_eligible_gear", "already_searched", "no_batch", "not_over_encumbered", "nothing_to_store",
     "nothing_here", "none_left", "level_full", "too_slow", "nothing_to_sell", "nothing_new", "level_over",
-    "hammers_depleted"})
+    "hammers_depleted", "not_carried", "not_needed"})
 # She did not get there. Two such walks from one place are enough while the journal says the same: rt_life_04
 # ran into the same two gates again and again, because each new plan named what lay behind them (AI-584).
 NO_WAY = frozenset({
     "stuck", "timeout", "same_blocked_route", "target_given_up", "no_safe_route", "no_route", "out_of_reach",
     levers.SHUT})
+BROKEN_OFF = frozenset({"partial", "cast_limit", "unsafe"})  # a heal that helped, or that an enemy ended
 NOTHING = frozenset({"locked", "found_nothing", "not_reached", "nothing_here"})  # of a search
 FROM_HERE = 800.0
 CUT = frozenset({
@@ -217,6 +237,32 @@ class Later:
         threading.Thread(target=run, daemon=True).start()
 
 
+COUNTS = frozenset({"steps", "frames", "unstuck", "replans", "legs", "rules"})  # only for the harness
+
+
+def _without_counts(row: dict[str, Any]) -> dict[str, Any]:
+    """A past action without what only the harness counts."""
+    last = row.get("last")
+    if not isinstance(last, dict) or not isinstance(last.get("result"), dict):
+        return row
+    return {**row, "last": {**{k: v for k, v in last.items() if k not in COUNTS},
+                            "result": {k: v for k, v in last["result"].items() if k not in COUNTS}}}
+
+
+def _worth_telling(seen: dict[str, Any], recent: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the planner reads of this moment. Of 144 requests, 140 held the last result twice, and the gear
+    she always wears and has on is nothing to decide (AI-750)."""
+    out = {k: v for k, v in seen.items() if k not in ("situation", "pathgrid", "stash", "survey")}
+    if recent and out.get("last") and P.told(out).get("last") == P.told(recent[-1]).get("last"):
+        del out["last"]
+    ready = out.get("readiness")
+    if isinstance(ready, dict) and (gear := ready.get("bonus_gear")):
+        rest = [x for x in gear if not x.get("on")]
+        out["readiness"] = {**{k: v for k, v in ready.items() if k != "bonus_gear"},
+                            **({"bonus_gear": rest} if rest else {})}
+    return out
+
+
 class RtPilot(SituationController):
     """The controller of a session with `decision_mode == "rt-play"`."""
 
@@ -246,9 +292,13 @@ class RtPilot(SituationController):
         self._overtaken = self._rounds = self._plans = self._pages = 0
         self._plan_after, self._plan_failed = 0.0, False
         self._wish: str | None = None  # why Decision 2 or the harness wants a new plan
+        self._doubts = 0  # how often in a row Decision 2 said that the plan no longer fits
+        self._sent: tuple[Any, str] = (None, "")  # the journal, and what has come into it since the plan
         self._stands_for: dict[str, Step] = {}  # a move that carries out a step under another name
+        self._trades: set[str] = set()  # talks that are for a purchase
         self._sought: str | None = None  # what she looked for last, in this plan
         self._were_open: list[Step] = []  # steps, when the plan that is being written was asked for
+        self._last: list[Step] = []  # the steps under way then, when it is for what comes after them
         self._in_a_talk = False  # and whether somebody was speaking to her then
         self._before: Any = None  # what `_news` said when her move began
         self._told: dict[str, tuple[Any, Any]] = {}  # who told her all they had: the journal and hour then
@@ -269,8 +319,10 @@ class RtPilot(SituationController):
         s = self.session
         self._judge(turn)
         # Only between two moves: a walk that is under way belongs to the plan before.
-        self._take_plan(turn, bool(seen.get("menu")))
+        self._take_plan(turn, seen)
         self._keep_place()
+        s.plan_buys = {str(x.action["item"]): x.action.get("count") or 1 for x in (
+            self.plan.open if self.plan else ()) if x.action["type"] == "buy" and x.action.get("item")}
         if not seen.get("menu"):
             self._settle(seen)
         self._wake_planner(seen, turn)
@@ -320,8 +372,10 @@ class RtPilot(SituationController):
         self._doing = None if move.source == "idle" else (self._what(move, seen), move.action["type"], step)
         self._ends, self._spoke, self._before = [], None, self._news()
         self._sought = move.action.get("query") or self._sought
-        if step and step.action["type"] in FOLLOWED and self.plan.open[-1:] == [step] and not self._wish:
-            self._wish = LAST_STEP
+        last = self.plan.open[self.plan.open.index(step):] if step and step.state == "open" else []
+        if last and step.action["type"] in TAKES_TIME and not self._wish and all(
+                x.action["type"] in AT_ONCE | MAY_BE_OVER for x in last[1:]):
+            self._wish, self._last = LAST_STEP, [x for x in last if x.action["type"] not in AT_ONCE]
             self._wake_planner(seen, turn)
         why = " ".join(move.text.split()[:P.WHY_MAX_WORDS])
         note = " ".join((step.why if step else self.plan.strategy if self.plan else note).split()[
@@ -347,12 +401,17 @@ class RtPilot(SituationController):
         hp, full = seen.get("hp"), seen.get("max_hp")
         if isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp < WELL * full:
             return None
+        if potions.cure_due(self.session, self.session.cur) and (cure := next((
+                row for row in rows if row.key == "cure" and not self._used_up(row.same, TRIES)[0]), None)):
+            return cure
         step = next(iter(self.plan.open), None) if self.plan else None
         if step is None or self._waits():
             idle = next((row for row in rows if row.key == "stand_by"), None)
             return idle if self._patience > 0 and not any(k.startswith(WHILE_WAITING) for k in new) else None
         if (step.tries or step.cut > CARRY_ON or self._wish or self.plan.journal != self._journal()
                 or rows[0].source != "plan" or seen.get("over_encumbered")):
+            return None
+        if rows[0].key != "plan_1":  # the next step cannot be done now, and the ones behind it may rest on it
             return None
         if self._stands_for.get(rows[0].same, step) is not step or self._used_up(rows[0].same, TRIES)[0]:
             return None
@@ -381,18 +440,22 @@ class RtPilot(SituationController):
 
     def _in_doubt(self, seen: dict[str, Any], turn: int, move: M.Move, choice: Choice) -> bool:
         """Whether to stay here until the plan is there. What she can do on the spot goes on."""
+        doubted = choice.says.get("new_plan", 0) >= UNSURE
+        self._doubts = self._doubts + 1 if doubted and move.source != "plan" else 0
         if self.minds.planner is None or move.source == "plan":
             return False
         if seen.get("menu"):
             return self._leaves_shop(seen["menu"], move)
-        if choice.says.get("new_plan", 0) >= UNSURE:
-            self._wish = "the decision model says the plan no longer fits"
+        if doubted and self._doubts < DOUBTS and self.plan and self.plan.open and self._foes():
+            return False  # whom to strike she decides herself. The way goes on when they are dead (AI-715)
+        if doubted:
+            self._wish = NOT_FIT
             if choice.sure >= SURE:
                 # It is as sure of this move as of an answer. rt_life_09 stood beside the Mysterium Xarxes, 82
                 # percent for taking it, and waited until the whole cult was upon her (AI-597).
                 return False
         elif choice.sure < UNCLEAR:
-            self._wish = "no move at hand stood out"
+            self._wish = NO_MOVE
         elif self.plan and self.plan.open:
             return False
         if move.action["type"] not in LEAVES or self._foes() or self._patience <= 0:
@@ -475,7 +538,8 @@ class RtPilot(SituationController):
         s = self.session
         in_world, s = not seen.get("menu"), self.session
         dealer = self._settle(seen) if in_world else None
-        steps, self._stands_for = [], {}
+        urged = self._sent_on() if in_world else None
+        steps, self._stands_for, self._trades = [], {}, set()
         # In order: the one after the next only when that has failed, is used up, or cannot be done here.
         wants = {self._sought, *(x.action.get("query") for x in self.plan.steps if x.state != "done")} if (
             self.plan) else None
@@ -484,14 +548,18 @@ class RtPilot(SituationController):
             action, how = self._meant(x, seen) if in_world else (x.action, "")
             if in_world and (whom := self._elsewhere(action, allowed)):
                 action, how = {"type": "travel", "query": whom}, f", who is {whom}: go there"
+            if in_world and x is urged and action["type"] in RUNS and self._foes():
+                action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
             if dealer and action["type"] == dealer["for"]:
                 action = {"type": "ask", "ref": dealer["ref"]}
                 how = f", with {dealer['name']}: walk there and talk"
             if not in_world and (row := _counter(action, seen["menu"], allowed)) and (
                     action["type"] != "repair" or preparation.mending(s, sound=100)[0]):
                 action, how = {"type": "menu_select", "option": row["i"]}, f": choose \"{row['label']}\""
-            if in_world and action["type"] not in ALWAYS:
-                over, ends = self._used_up(M.same(action))
+            if in_world and dealer and dealer["for"] == "buy" == x.action["type"]:
+                self._trades.add(M.same(action))  # however often they were asked about other things (AI-744)
+            elif in_world and action["type"] not in ALWAYS:
+                over, ends = self._used_up(M.same(action), goes=action["type"] in GOES)
                 if SETTLED & set(ends):
                     x.state = "done"
                     self.since_plan.append(f"{said(x.action)} -> nothing to do there")
@@ -504,7 +572,7 @@ class RtPilot(SituationController):
                 self._stands_for[M.same(action)] = x
                 wants.add(action.get("query"))
             asked = str(action.get("query")).casefold() if in_world and action["type"] in GOES else None
-            if asked and asked == just_found(seen):
+            if asked and asked == just_found(seen) and not action.get("past_enemies"):
                 # What was found is offered itself. rt_life_01 looked for the same shaman three times running,
                 # and each time the list of two was before her (AI-572).
                 ways = [{"type": "travel", "option": row.get("i")} for row in M.found(seen)]
@@ -530,6 +598,8 @@ class RtPilot(SituationController):
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
                         lost=self._pages > PAGES, emptied=loot.emptied(s))
+        if in_world and any(row.action["type"] == "heal" for row in rows) and care.no_heal_now(s):
+            rows = [row for row in rows if row.action["type"] != "heal"]
         off = levers.doors_off(s) if in_world else ()
         rows = [row for row in rows if row.action.get("ref") not in off]
         rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)
@@ -548,8 +618,10 @@ class RtPilot(SituationController):
         fresh = []
         for row in rows:
             most = AGAIN if not row.key.startswith("door_") else 1 if row.action["ref"] in inside else DOORS
-            over, ends = self._used_up(self._what(row, seen), most)
-            if over and row.key != "close" and row.action["type"] not in ALWAYS:
+            goes = row.source == "plan" and row.action["type"] in GOES
+            over, ends = self._used_up(self._what(row, seen), most, goes)
+            if over and row.key != "close" and not (
+                    row.action["type"] in ALWAYS or row.same in self._trades):
                 continue
             fresh.append(row if not ends else M.Move(
                 row.key, f"{row.text} [done {len(ends)}x lately, last: {ends[-1] or 'no result'}]",
@@ -562,6 +634,31 @@ class RtPilot(SituationController):
                                {"type": "wait", "ms": 1000.0}, "here"))
         return rows
 
+    def _sent_on(self) -> Step | None:
+        """The step that goes where the journal has just sent her. What is left of a fight before it is over.
+        "The Great Gate has opened! I must enter it at once." The plan had that as its fourth step, two were
+        on the list, and a new plan takes ten seconds. In them rt_life_30 turned to flee to Chorrol, and
+        Martin was slain (AI-683)."""
+        if (plan := self.plan) is None:
+            return None
+        now, before = self._journal(), dict(plan.journal or ())
+        if now != self._sent[0]:
+            if now != plan.journal:
+                self._sent = now, " ".join(
+                    f"{title} {text}" for title, text in now if before.get(title) != text).casefold()
+            elif self._sent[0] is None:
+                self._sent = now, ""
+        for n, x in enumerate(steps := plan.open):
+            name = str(x.action.get("query") or "").casefold()
+            if x.action["type"] in RUNS and len(name) > 3 and name in self._sent[1]:
+                for y in steps[:n]:
+                    y.state = "done"
+                    self.since_plan.append(f"{said(y.action)} -> not done: the journal sent her on to {name}")
+                return x
+            if x.action["type"] not in IN_A_FIGHT or not self._foes():
+                return None
+        return None
+
     def _leads_on(self) -> list[str]:
         """The quests of her log that have somewhere to go to from here. Those who can tell of The Antipodean
         Hammer live in the Shivering Isles. rt_life_23 chose to go on with it four times, twice in the middle
@@ -569,9 +666,12 @@ class RtPilot(SituationController):
         s = self.session
         here = s.cur.get("cell_id"), self._news()
         if self._led[0] != here:
-            titles = dict.fromkeys(row[0] for row in (*quest_spots.waiting(s), *hearsay.waiting(s)))
+            titles = dict.fromkeys(row[0] for row in (
+                *quest_spots.waiting(s), *hearsay.waiting(s), *quest_spots.aiming(s)))
             self._led = here, [title for title in titles if any(
-                not row.get("no_way") for row in (*quest_spots.rows(s, title), *hearsay.rows(s, title)))]
+                not row.get("no_way") for row in (
+                    *quest_spots.rows(s, title), *hearsay.rows(s, title),
+                    *quest_spots.rows(s, title, quest_spots.aiming)))]
         return self._led[1]
 
     def _waits(self) -> bool:
@@ -584,9 +684,13 @@ class RtPilot(SituationController):
         return n is None or n > 0 and self._patience > 0 and steps[n - 1].state == "failed" and (
             steps[n - 1].action["type"] in RESTS_ON)
 
-    def _used_up(self, what: str, most: int = AGAIN) -> tuple[bool, list[str]]:
-        """Whether she has done this often enough lately, or found nothing in it. And how it ended."""
-        ends = [end for done, end in self.lately if done == what]
+    def _used_up(self, what: str, most: int = AGAIN, goes: bool = False) -> tuple[bool, list[str]]:
+        """Whether she has done this often enough lately, or found nothing in it. And how it ended.
+
+        `goes`: a way there that something broke off does not count, for she has not been there. Three enemies
+        stopped rt_shara_53 on the way to a Sigil Stone. The step left the list, the one behind it was "after
+        the gate is closed, ask the count for soldiers", and she walked out of the tower (AI-711)."""
+        ends = [end for done, end in self.lately if done == what and not (goes and end in CUT)]
         failed = sum(1 for end in ends if end and end not in DONE | CUT)
         return len(ends) >= most or failed >= TRIES or bool(SETTLED & set(ends)) or self._no_way(what), ends
 
@@ -672,9 +776,23 @@ class RtPilot(SituationController):
                 continue
             if kind == "sell":
                 return next(({**r, "for": kind} for r in market.takers(self.session)), None)
+            if kind == "buy" and x.action.get("item"):
+                name, near = errands.the_name(self.session, x.action["item"]), market.sellers(self.session)
+                if left := [r for r in near if not market.sold_out(self.session, r["name"], name)]:
+                    return {**left[0], "for": kind}
+                if near:
+                    self._fails(x, f"{near[0]['name']} has no more of it")
             if kind != "heal":  # that can be done anywhere, and she may be where the step after it leads
                 break
         return None
+
+    def _done_with(self, x: Step) -> tuple[str, str] | None:
+        """(name, quest), when this step goes to somebody for a quest that wants nothing more of them."""
+        name = str(x.action.get("query") or "") or (
+            self.session.name_of(x.action["ref"], None) if x.action.get("ref") else None)
+        why = set(re.findall(r"[^\W_]{5,}", x.why.casefold()))
+        return next(((who, title) for who, title in quest_targets.done_with(self.session, name or "")
+                     if why & set(re.findall(r"[^\W_]{5,}", title.casefold()))), None)
 
     def _in_vain(self, x: Step, seen: dict[str, Any]) -> str | None:
         """Why this step would come to nothing now."""
@@ -683,6 +801,8 @@ class RtPilot(SituationController):
             # "Once the stone is secured, deliver it to Martin": rt_life_23 had not got into the room with the
             # stone, and rode to him without it (AI-657).
             return f"she does not carry it yet: {x.needs}"
+        if kind in GOES | PERSONAL and (done := self._done_with(x)):
+            return f'{done[0]} has given all that "{done[1]}" wants of them'  # (AI-734)
         if str(x.action.get("query")).casefold() in onward.BEDS and FOR_A_LEVEL.search(x.why) and (
                 seen.get("hp") or 0) >= (seen.get("max_hp") or math.inf) and leveling.plan(
                 leveling.current(self.session)).get("state") == "building":
@@ -695,6 +815,10 @@ class RtPilot(SituationController):
             return "no batch: too few of two ingredients that go together"
         if kind == "heal" and (hp := seen.get("hp")) and hp >= (seen.get("max_hp") or math.inf):
             return "her health is full"
+        if kind == "drink":
+            query = str(x.action.get("query"))
+            if not potions.find(self.session.cur, getattr(self.session, "magic", None), query):
+                return f"she carries no potion for \"{query}\""
         if kind == "repair":
             return self._sound()
         if kind == "stash" and not stash.next_step(self.session, self.session.cur, seen):
@@ -706,11 +830,14 @@ class RtPilot(SituationController):
             # rt_life_01 had walked through the gate when the plan sent her back to its button, and that
             # shut it again (AI-571).
             return "what it opens stands open, and using it again would shut that"
+        if kind == "go_to" and (seal := told.shut(self.session).get(x.action.get("ref"))):
+            return f"it is shut off {seal}"  # (AI-697)
         if kind == "go_to" and x.action.get("ref") in levers.doors_off(self.session):
             return "a shut gate bars the way to it, and no switch for that gate is known"  # (AI-573)
         if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
                 gate := onward.shut_in(seen["survey"], x.action["query"])):
-            return f"it is shut off {gate}: look for another way out of here"  # (AI-584)
+            return f"it is shut off {gate}" + (
+                ": look for another way out of here" if gate.startswith("by the ") else "")  # (AI-584, 697)
         if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
             return shut  # (AI-589)
         if kind in ("go_to", "travel") and self._no_way(M.same(x.action)):
@@ -828,12 +955,21 @@ class RtPilot(SituationController):
         """One action does more than its name says: a talk with a smith mends, sells and buys. The steps for
         that are done then."""
         did = {"repair": result.get("repairs"), "sell": result.get("sold")}
-        bought = result.get("bought")
+        bought, looked = result.get("bought"), result.get("errand") or {}
         for x in self.plan.open if self.plan else ():
             kind = x.action["type"]
+            how = looked.get(errands.the_name(self.session, x.action.get("item"))) if kind == "buy" else None
+            if how and not how.startswith("bought"):
+                self._fails(x, how)
+                continue
             if did.get(kind) or kind == "buy" and isinstance(bought, dict) and x.action.get("item") in bought:
                 x.state = "done"
                 self.since_plan.append(f"{said(x.action)} -> done in the talk")
+
+    def _fails(self, step: Step, why: str) -> None:
+        step.state = "failed"
+        self.since_plan.append(f"{said(step.action)} -> {why}")
+        self._wish = f"{FAILED}{said(step.action)} ({why})"
 
     def _judge(self, turn: int = 0) -> None:
         """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
@@ -866,6 +1002,8 @@ class RtPilot(SituationController):
             # She has come to the person or the chest, or through the last door before them, and not done yet
             # what for. rt_shara_16 stood in her guild tower twice, and left again with all of it (AI-604).
             step.cut += 1
+        elif kind == "ask" and step.action["type"] == "buy" and (end in DONE | SETTLED or not end):
+            self._fails(step, "they did not trade")  # `_on_the_way` has seen to it otherwise
         elif kind == "listen" and step.action["type"] in GOES:
             step.cut += 1  # she waits for what the quest is to bring there
         elif kind == "menu_select" and step.action["type"] in COUNTER and (
@@ -875,6 +1013,9 @@ class RtPilot(SituationController):
             step.tries += 1  # found on the map, and the walk there did not begin: she has not been there yet
         elif kind == "travel" and end == "travelled":
             step.cut += 1  # the map took her near it, and something stopped her there
+        elif step.action["type"] in GOES and (end in DONE or not end) and (
+                getattr(self.session, "_onward_told", {}).get("not_there_yet")):
+            step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
         elif end in DONE | SETTLED or not end:
             step.state = "done"
             self.plan.went_on = turn
@@ -882,14 +1023,14 @@ class RtPilot(SituationController):
             if self._spoke and kind in GOES and follows and follows.action["type"] == "ask" and (
                     follows.action.get("ref") in (None, self._spoke)):
                 follows.state = "done"  # `onward` asked them on arrival
-        elif end in CUT:
+        elif end in CUT or kind == "heal" and end in BROKEN_OFF:
             step.cut += 1
         else:
             step.tries += 1
-            self._wish = f"a step failed: {said(step.action)} ({end})"
+            self._wish = f"{FAILED}{said(step.action)} ({end})"
         if step.tries >= TRIES or step.cut >= CUT_SHORT:
             step.state = "failed"
-            self._wish = f"a step failed: {said(step.action)} ({end})"
+            self._wish = f"{FAILED}{said(step.action)} ({end})"
 
     def _keep_place(self) -> None:
         """She has gone away from where the next step waits: the way there is the next step again. "Loot" was
@@ -921,8 +1062,9 @@ class RtPilot(SituationController):
         if not (why := self._why_plan(seen, turn)):
             return
         s, self._wish = self.session, None
+        past = s._recent()
         about = {
-            **{k: v for k, v in seen.items() if k not in ("situation", "pathgrid", "stash", "survey")},
+            **_worth_telling(seen, past),
             "why_you_are_asked": why,
             "plan_so_far": [x.told() for x in self.plan.steps] if self.plan else [],
             "since_that_plan": self.since_plan[-16:],
@@ -934,10 +1076,11 @@ class RtPilot(SituationController):
                 self.plan.strategy if self.plan else "")):
             about["guide"] = guide
         self._news_from = len(self.since_plan)
-        goal, recent = str(s.goal["goal_text"]), s._recent()
+        goal = str(s.goal["goal_text"])
         strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
         self._were_open = self.plan.open if self.plan else []
         self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
+        recent = [_without_counts(row) for row in past]
         self.planning = Later(lambda: self.minds.planner.plan(goal, recent, strategy, about, turn))
 
     def _why_plan(self, seen: dict[str, Any], turn: int) -> str | None:
@@ -967,7 +1110,7 @@ class RtPilot(SituationController):
     def _journal(self) -> Any:
         return tuple(sorted(quest_log.current(self.session).items()))
 
-    def _take_plan(self, turn: int, in_menu: bool = False) -> None:
+    def _take_plan(self, turn: int, seen: dict[str, Any] | None = None) -> None:
         if self.planning is None or not self.planning.done.is_set():
             return
         asked, why, journal = self._asked
@@ -996,26 +1139,49 @@ class RtPilot(SituationController):
         self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
             d.reply, dict) else self._who
         if plan.steps or self.plan is None:
-            behind = self._catch_up(plan, in_menu)
+            behind = self._catch_up(plan, bool(seen and seen.get("menu")))
+            if why == LAST_STEP:
+                named = {_same_step(x) for x in plan.steps}
+                plan.steps[:0] = [x for x in self._last if x.state == "open" and not x.tries
+                                  and _same_step(x) not in named]
+            self._trade_first(plan, seen or {})
             # What happened while it was being written, it does not know of.
             news = self.since_plan[self._news_from:]
             self.plan, self.since_plan, self._sought, self._offered = plan, news + behind, None, set()
+            self._wish = self._still_wished(plan)
             self._plans += 1
         if errand:
             errands.take(s, errand)
-        self._rounds = self._rounds + 1 if wants else 0
+        # With steps to begin with, the answers wait for the next plan. 44 of 298 plans were asked for only
+        # because an answer was there, and 31 of them began with the same step as the one before (AI-721).
+        waits = bool(wants) and not plan.steps
+        self._rounds = self._rounds + 1 if waits else 0
         if wants and self._rounds <= ROUNDS and not self._foes():
             self._look_up(wants)
-            self._wish, self._plan_after = "what you asked to look up is there", 0.0
-            self.plan.turn = turn - AFRESH
+            if waits:
+                self._wish, self._plan_after = "what you asked to look up is there", 0.0
+                self.plan.turn = turn - AFRESH
+
+    def _still_wished(self, plan: Plan) -> str | None:
+        """What was wrong with the plan before is no reason to replace this one. rt_life_51 had begun the last
+        step of the old plan while the new one was being written. Two steps into the new one, the planner was
+        told to plan only what comes after the last steps, and "travel Vantus Prelius" was lost (AI-747)."""
+        wish = self._wish or ""
+        if wish in (LAST_STEP, NOT_FIT, NO_MOVE) or wish.startswith(FAILED) and not any(
+                wish.startswith(f"{FAILED}{said(x.action)} (") for x in plan.open):
+            return None
+        return self._wish
 
     def _catch_up(self, plan: Plan, in_menu: bool = False) -> list[str]:
         """What she has done while the plan was being written is no step of it any more. rt_shara_09 flew to
         Cloud Ruler Temple, and the new plan began with somebody in Chorrol, where it had been written
-        (AI-566). Returns what to tell the planner of the steps she has left behind."""
+        (AI-566). rt_shara_45 walked to her guild meanwhile. The new plan began with "gather the plants near
+        here", and she left the guild again for them (AI-676). Returns what to tell the planner of the steps
+        she has left behind."""
         done = [x for x in self._were_open if x.state == "done"]
         did, left = [_same_step(x) for x in done], []
         flown = next((_same_step(x) for x in reversed(done) if x.action["type"] == "fast_travel"), None)
+        gone = next((_same_step(x) for x in reversed(done) if x.action["type"] in GOES), None)
         behind = 0  # steps of the new plan
         if self._in_a_talk and not in_menu and plan.steps and plan.steps[0].action["type"] == "ask" and not (
                 plan.steps[0].action.keys() & {"ref", "query"}):
@@ -1028,31 +1194,77 @@ class RtPilot(SituationController):
                 left += [f"{said(y.action)} -> not done: she had already gone on to {x.action['query']}"
                          for y in plan.steps[behind:n]]
                 behind = n + 1
+            elif key == gone and key in did and all(
+                    y.action["type"] in OF_THE_PLACE | ANYWHERE for y in plan.steps[behind:n]):
+                did.remove(key)
+                x.state = "done"
+                for y in plan.steps[behind:n]:
+                    if y.action["type"] in OF_THE_PLACE:
+                        y.state = "done"
+                        left.append(f"{said(y.action)} -> not done: she had already gone on to "
+                                    f"{x.action['query']}")
+                behind = n + 1
         return left
+
+    def _trade_first(self, plan: Plan, seen: dict[str, Any]) -> None:
+        """The business of the shop she stands in comes before a step that leads out of it. rt_life_50 had
+        just come in for a repair, and a new plan began with a porter in the street (AI-742)."""
+        if not seen.get("interior") or seen.get("menu"):
+            return
+        at = next((n for n, x in enumerate(plan.steps) if x.state == "open" and x.action["type"] in GOES
+                   and self._is_there(seen, str(x.action.get("query") or ""))), None)
+        if at is None or not any(x.state == "open" and x.action["type"] in GOES | PERSONAL
+                                 for x in plan.steps[:at]):
+            return
+        end = next((n for n, x in enumerate(plan.steps[at + 1:], at + 1) if x.action["type"] in GOES),
+                   len(plan.steps))
+        while end > at and plan.steps[end - 1].action["type"] not in COUNTER:
+            end -= 1  # only as far as the last thing done over the counter
+        here = plan.steps[at:end]
+        if here and not any(x.needs for x in here):
+            plan.steps[:] = here + plan.steps[:at] + plan.steps[end:]
 
     def _look_up(self, wants: list[dict[str, Any]]) -> None:
         """What the planner wants to read. It costs the character no move."""
-        s = self.session
         for want in wants[:LOOK_UPS]:
-            try:
-                action = P.validate_reply({"action": {"type": "consult", **want}, "why": "", "note": ""},
-                                          senses=s.opt.senses, clean=s.new_game)["action"]
-                s._skill_phase = "consult"
-                answer = s._skill_for(action)()
-            except P.ActionError as exc:
-                answer = {"outcome": "refused", "hint": str(exc)}
-            text = json.dumps({k: v for k, v in answer.items() if k not in ("frames", "steps")},
-                              separators=(",", ":"), ensure_ascii=False)
-            self.looked_up.append({**want, "answer": text[:2400]})
-            self._read_at.append(self._journal())
+            self.looked_up.append({**want, "answer": self._read(want)})
+            self._read_at.append(self._as_of(want.get("topic")))
         self.looked_up, self._read_at = self.looked_up[-6:], self._read_at[-6:]
+
+    def _read(self, want: dict[str, Any]) -> str:
+        s = self.session
+        try:
+            action = P.validate_reply({"action": {"type": "consult", **want}, "why": "", "note": ""},
+                                      senses=s.opt.senses, clean=s.new_game)["action"]
+            s._skill_phase = "consult"
+            answer = s._skill_for(action)()
+        except P.ActionError as exc:
+            answer = {"outcome": "refused", "hint": str(exc)}
+        return json.dumps({k: v for k, v in answer.items() if k not in ("frames", "steps")},
+                          separators=(",", ":"), ensure_ascii=False)[:2400]
+
+    def _as_of(self, topic: str | None) -> Any:
+        """What an answer about this holds for."""
+        if topic in OF_THE_PACK:
+            return tuple(sorted(loot.belongings_counts(self.session).items()))
+        return self._journal() if topic in OF_THE_JOURNAL else None
 
     def _still_true(self) -> list[dict[str, Any]]:
         """What the planner has read, as far as it holds. rt_life_14 had read the guide to a quest at stage
-        35. At stage 45 it still said "sleep in a bed there", beside what comes now (AI-636)."""
-        now = self._journal()
-        return [row for row, then in zip(self.looked_up, self._read_at, strict=True)
-                if then == now or row.get("topic") not in OF_THE_JOURNAL]
+        35. At stage 45 it still said "sleep in a bed there", beside what comes now (AI-636).
+
+        What she carries is read again when it has changed. rt_shara_59 had bought the Glow Dust for Azura,
+        and the answer from before that still said that she had none. She went to buy another (AI-741)."""
+        out = []
+        for n, (row, then) in enumerate(zip(self.looked_up, self._read_at, strict=True)):
+            topic = row.get("topic")
+            if (now := self._as_of(topic)) != then:
+                if topic not in OF_THE_PACK:
+                    continue
+                row = {**row, "answer": self._read({k: v for k, v in row.items() if k != "answer"})}
+                self.looked_up[n], self._read_at[n] = row, now
+            out.append(row)
+        return out
 
     # --- the record ---
 
@@ -1175,7 +1387,7 @@ def _same_step(x: Step) -> str:
 
 
 def said(action: dict[str, Any]) -> str:
-    rest = ["on foot" if k == "on_foot" else str(v) for k, v in action.items()
+    rest = [k.replace("_", " ") if k in V3.WALKS else str(v) for k, v in action.items()
             if k not in ("type", "style") and v is not False]
     return " ".join([str(action.get("type")).replace("_", " "), *rest])
 

@@ -56,6 +56,67 @@ def test_one_request_goes_through_two_doors_to_the_person():
     assert len(s._onward_told["went_on"]) == 6
 
 
+def test_a_look_round_for_a_kind_of_people_leads_to_those_at_hand():
+    """rt_shara_52 looked for the necromancers in wait near Skingrad, and took the map to one in a cave near
+    Bravil, twice (AI-707)."""
+    def goes(name, many, query=None, **where):
+        hit = {"ref": None, "type": "SPAWN", "name": name, "can_approach": True, **where}
+        s = player([hit], world=SimpleNamespace(
+            how_many=lambda n: many, same_space=lambda a, b: int(a, 16) == int(b, 16)))
+        action = query or {"type": "survey", "query": name}
+        assert onward.asked(s, action, s.cur)["type"] == "survey"
+        out = onward.decide(s, seen("searched"), "n")
+        return bool(out) and out[0]["action"]["type"] == "travel"
+
+    far, near = {"cell": "00000009", "pos": [5, 5, 0]}, {"cell": "00000001", "pos": [5000, 0, 0]}
+    assert not goes("Necromancer", 7, **far) and goes("Necromancer", 7, **near)
+    assert not goes("Necromancer", 7, cell="00000001", pos=[9000, 0, 0])
+    assert goes("Mercator Hosidus", 1, **far)
+    assert goes("Necromancer", 7, {"type": "travel", "query": "Necromancer"}, **far)  # she means to go there
+
+
+def test_she_takes_the_door_that_stands_in_the_place_of_the_one_she_came_for(monkeypatch):
+    """While the Imperial City burns, the palace has another front door in the same frame. rt_life_45 walked
+    up to the usual one eight times, and it was not there (AI-710)."""
+    other = "0000AF01"
+    door = worlds._Record(int(DOOR, 16), int(STREET, 16), "DOOR", "Wooden Door", (-2355.0, 0.0, 136.0), 1)
+    atlas = SimpleNamespace(_by_ref={int(DOOR, 16): door}, same_space=lambda a, b: int(a, 16) == int(b, 16))
+
+    def at(target=None, *there):
+        near = [{"ref": ref, "type": "DOOR", "pos": [x, 0.0, 136.0]} for ref, x in there]
+        monkeypatch.setattr(vision.P, "nearby_raw", lambda obs: near)
+        return world(STREET, target, pos=[-2190.0, 0.0, 0.0])
+
+    s = player([smith(via=DOOR)], world=atlas)
+    monkeypatch.setattr(onward, "_door", lambda session, hit: DOOR)
+    for near, found in (([(other, -2362.0)], other), ([(DOOR, -2355.0), (other, -2362.0)], None),
+                        ([(other, -1737.0)], None), ([], None)):
+        assert vision.stand_in(s, at(None, *near), DOOR) == found
+    assert vision.stand_in(s, at(None, (other, -2362.0)), None) is None
+    s.cur = at(None, (other, -2362.0))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    assert onward.decide(s, seen("at_door"), "n")[0]["action"] == {"type": "go_to", "ref": other}
+    s.cur = at(other, (other, -2362.0))
+    assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+
+
+def test_past_enemies_she_goes_through_the_door_too(monkeypatch):
+    """She stood before the open gate with Daedra at her heels: no time for another decision (AI-682)."""
+    monkeypatch.setattr(onward.trip, "coming", lambda session, obs: "FF003600")
+    for past, on in (({}, False), ({"past_enemies": True}, True)):
+        s = player([smith(via=GATE)])
+        onward.asked(s, {"type": "travel", "option": 0, **past}, s.cur)
+        s.cur = world(HALL, GATE)
+        s.cur["hp"] = 0.4 * s.cur["possessions"]["max_hp"]
+        out = onward.decide(s, seen(pursuit={"ref": "FF003600"}), "n")
+        assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+    s.survey = [smith(via=DOOR)]
+    assert onward.decide(s, seen("searched"), "n")[0]["action"] == {
+        "type": "travel", "option": 0, "past_enemies": True}
+
+
 @pytest.mark.parametrize("obs, view", [
     (world(HALL, GATE), seen("hostile_near")),
     (world(HALL, DOOR), seen()),  # the crosshair is on something else
@@ -76,6 +137,21 @@ def test_anything_unexpected_is_hers_to_decide(obs, view, monkeypatch):
     assert onward.decide(s, view, "") is None
     s.cur = world(HALL, GATE)
     assert onward.decide(s, seen(), "") is None  # and it is not taken up again
+
+
+@pytest.mark.parametrize("kind, used", [(18, True), (24, False)])
+def test_what_works_at_a_press_is_used_with_enemies_coming(kind, used, monkeypatch):
+    """AI-693: Mazgra walked up to the Great Sigil Stone twice, was not told that one press was left, and went
+    away from it because two enemies were coming."""
+    monkeypatch.setattr(onward.trip, "coming", lambda session, obs: "FF003600")
+    monkeypatch.setattr(onward.skills, "is_load_door", lambda session, ref: False)
+    monkeypatch.setattr(onward.skills, "gate_state", lambda session, ref: "shut")
+    s = player(obs=world(nearby=[{"ref": f"0x{GATE}", "ft": kind, "pos": [300, 0, 0]}]))
+    onward.asked(s, {"type": "go_to", "ref": GATE}, s.cur)
+    s.cur = world(target=GATE, hp=30.0)
+    s.cur["target"]["form_type"] = kind
+    out = onward.decide(s, seen(pursuit={"ref": "FF003600"}), "")
+    assert (out and out[0]["action"]) == ({"type": "activate"} if used else None)
 
 
 @pytest.mark.parametrize("kind, state, does", [
@@ -856,6 +932,59 @@ def test_at_the_bed_she_lies_down_when_a_level_is_earned(monkeypatch, state, mor
     s.cur = world(HALL, DOOR, **more)
     out = onward.decide(s, seen("arrived"), "")
     assert (out and out[0]["action"]) == does
+
+
+def test_with_the_disease_of_vampires_she_drinks_the_cure_before_she_lies_down(monkeypatch):
+    """rt_shara_59 slept with it, with three such potions in her pack (AI-743)."""
+    monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": "waiting"})
+    monkeypatch.setattr(onward.potions, "infected", lambda obs: obs.get("ill"))
+    monkeypatch.setattr(onward.potions, "find", lambda obs, magic, query: obs.get("cure"))
+    for cure in ({"count": 3}, None):
+        s = player([_bed("Bed", "member")])
+        onward.asked(s, {"type": "travel", "query": "bed"}, s.cur)
+        onward.decide(s, seen("searched"), "")
+        s.cur = {**world(HALL, DOOR), "ill": True, "cure": cure}
+        out = onward.decide(s, seen("arrived"), "")
+        if not cure:
+            assert out is None  # she has to find one first
+            continue
+        assert out[0]["action"] == {"type": "drink", "query": "Cure Disease"}
+        s.cur = world(HALL, DOOR)
+        assert onward.decide(s, seen("drunk"), "")[0]["action"] == {"type": "activate"}
+
+
+def test_a_hall_on_the_way_twice_is_no_ring_and_the_same_door_twice_is():
+    """The way up the tower led through the Anguish Keep, through the next hall, and through the keep again on
+    a higher floor. rt_shara_56 stopped there and went for the Count, without the Sigil Stone (AI-731)."""
+    up, other = "00000A03", "00000A04"
+    for second, on in ((up, True), (GATE, False)):
+        s = player([smith(via=GATE)])
+        onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+        s.cur = world(HALL, GATE)
+        assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+        s.cur = world(STREET)
+        assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+        s.survey = [smith(via=second)]
+        out = onward.decide(s, seen("searched"), "n")
+        assert bool(out) == on
+        if not on:
+            continue
+        s.cur = world(STREET, second)
+        assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+        s.cur, s.survey = world(HALL), [smith(via=other)]
+        assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+        assert onward.decide(s, seen("searched"), "n")[0]["action"] == {"type": "travel", "option": 0}
+        assert "not_there_yet" not in s._onward_told
+
+
+def test_stopping_behind_a_door_on_the_way_is_said():
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "n")
+    s.cur = {**world(STREET), "hp": 10.0}
+    assert onward.decide(s, now := seen(None), "n") is None
+    assert s._onward_told["not_there_yet"] == now["not_there_yet"] == "Rasheda"
 
 
 @pytest.mark.parametrize("height, does", [(240, {"type": "survey", "query": "Rasheda"}), (0, None)])

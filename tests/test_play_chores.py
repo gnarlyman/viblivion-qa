@@ -38,6 +38,8 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
     names = {ALOE: "000000A1", MANTLE: "000000A2"}
 
     def rows():
+        if state.get("notice"):
+            return [state["notice"]]
         if state["menu"] == "inventory":
             if (at := state.get("scrolled")) is not None:  # the tab is open, and the list below the mortar
                 return [["Novice Mortar & Pestle", "Scroll down"], ["Apple", "Scroll up", "Scroll down"],
@@ -52,10 +54,14 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
         return [*(x or "Add Ingredient" for x in state["slots"]), *create, "Exit"]
 
     def menu_of(obs, **kw):
-        return {"kind": state["menu"], "options": [dict(i=n, label=x) for n, x in enumerate(rows())]}
+        kind = "generic" if state.get("notice") else state["menu"]
+        return {"kind": kind, "options": [dict(i=n, label=x) for n, x in enumerate(rows())]}
 
     def menu_select(session, i):
         label = rows()[i]
+        if state.get("notice"):
+            state["notice"] = None
+            return {"outcome": "clicked", "steps": 1, "frames": 1}
         if label.startswith("Scroll"):
             state["scrolled"] += 1 if label == "Scroll down" else -1
             return {"outcome": "scrolled", "steps": 1, "frames": 1}
@@ -68,6 +74,7 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
             state["picking"], state["menu"] = state["slots"].index(None), "item_selection"
         elif label == "Create" and not broken:
             state["made"] += 1
+            state["notice"] = "Ok" if state["made"] == state.get("rank_at") else None
             for n in state["slots"]:
                 counts[names[n]] -= 1
             state["slots"] = [n if keeps and counts[names[n]] else None for n in state["slots"]]
@@ -100,6 +107,15 @@ def test_one_action_brews_the_whole_batch(monkeypatch, keeps):
     assert out["outcome"] == "done" and out["brewed"] == state["made"] == 11  # the scarcer one ran out
     assert out["ingredients_left"] == {ALOE: 1, MANTLE: 0} and out["effects"] == ["Restore Health"]
     assert s.cur["mode"] == 1
+
+
+@pytest.mark.parametrize("rank_at", [1, 4, 11])
+def test_a_new_rank_in_alchemy_does_not_end_the_brewing(monkeypatch, rank_at):
+    """AI-748: rt_life_51 stopped at "You are now an Expert of Alchemy" with the mortar open."""
+    s, state = _world(monkeypatch)
+    state["rank_at"] = rank_at  # the last one comes up when she is about to leave
+    out = chores.brew(s)
+    assert (out["outcome"], out["brewed"], s.cur["mode"]) == ("done", 11, 1)
 
 
 @pytest.mark.parametrize("scrolled", [0, 1, 2])

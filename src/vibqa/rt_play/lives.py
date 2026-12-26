@@ -183,6 +183,9 @@ def _live(cfg: AppConfig, args: argparse.Namespace, root: Path, code: Path, prog
     """One character, on after a death."""
     from vibqa.play.esm_names import load_index
 
+    if (root / sid / "result.json").exists() or (root / sid / "turns.jsonl").exists():
+        print(f"error: session id {sid!r} is already used. Free: {following(root, sid)}", file=sys.stderr)
+        return 1  # or its old result would count as the end of this one (AI-692)
     home, state = life(root, name_of(sid, args.from_node), args, archetype)
     if not career.alone(home):
         print(f"error: {state['name']} is being played already. Stop that session first", file=sys.stderr)

@@ -12,9 +12,10 @@ import heapq
 import math
 import struct
 import uuid
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -22,8 +23,8 @@ from vibqa.play import nif
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, _zstr
 from vibqa.play.ground import Ground
 
-VERSION = 1
-KINDS = (b"STAT", b"ACTI", b"CONT", b"FURN")  # a door opens, a plant gives way
+VERSION = 3  # of the floors: what is worked out from them is kept under this number too
+KINDS = (b"STAT", b"ACTI", b"CONT", b"FURN", DOOR := b"DOOR")  # a plant gives way
 CELL = 4096.0
 FAR = 3000.0  # the middle of a big rock may lie this far outside the map
 
@@ -37,8 +38,11 @@ _FALL_PRICE = 300.0  # as if so many units longer: she may miss, or get stuck wh
 JUMP = 112.0  # what a jump reaches, `climb.HIGH`, and a little hold
 _JUMP_PRICE = 600.0
 _HELD_PRICE = 300.0  # where she was held up a moment ago
+SLOW, _TOIL = 0.6, 3.0  # up a steeper hill she gets slower and slower: at 45 degrees 2 units a frame
+_HOLDS = math.tan(math.radians(47.0))
 _LEAP = 6  # columns from her feet to where a jump lands
 _OUT = 4  # and to where she lands off an edge
+LEDGE, _LANDING = 90.0, 5  # a jump brings her back up from there. Columns she may slide on after a fall
 TOUCH = 40.0
 
 
@@ -58,6 +62,7 @@ NO = 1 << 20
 def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     buf = memoryview(Path(esm_path).read_bytes())
     models: dict[int, str] = {}
+    doors: set[int] = set()
     rows: list[tuple[tuple[int, int, int], int, tuple[float, ...]]] = []
 
     def walk(off: int, end: int, space: int | None, cell: int) -> None:
@@ -75,12 +80,14 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarra
             if flags & 0x20:
                 continue
             if kind in KINDS:
+                if kind == DOOR:
+                    doors.add(ref)
                 for tag, raw in _subrecords(_record_data(buf, body, size, flags)):
                     if tag == b"MODL":
                         models[ref] = _zstr(raw).casefold()
                         break
             elif kind == b"REFR" and not flags & 0x800:
-                base, at, scale = 0, None, 1.0
+                base, at, scale, leads = 0, None, 1.0, False
                 for tag, raw in _subrecords(_record_data(buf, body, size, flags)):
                     if tag == b"NAME":
                         base = struct.unpack("<I", raw)[0]
@@ -88,7 +95,11 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarra
                         scale = struct.unpack("<f", raw)[0]
                     elif tag == b"DATA" and len(raw) >= 24:
                         at = struct.unpack_from("<6f", raw)
-                if at is None:
+                    elif tag == b"XTEL":
+                        leads = True
+                # A door opens, but one that leads to another place stays as it is. The one of the World
+                # Breaker has the stairs up to it in its model.
+                if at is None or base in doors and not leads:
                     continue
                 key = (cell, NO, NO) if space is None else (
                     space, math.floor(at[0] / CELL), math.floor(at[1] / CELL))
@@ -176,8 +187,9 @@ def around(placed: Placed, space: int | None, cell: int, x: float, y: float, rea
     return np.concatenate(out)
 
 
-def _land(ground: Ground, space: int, x0: float, y0: float, n: int) -> np.ndarray:
-    """The height of the land in the middle of each column, NaN where there is none."""
+def _land(ground: Ground, space: int, x0: float, y0: float, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """The height of the land in the middle of each column, NaN where there is none, and how steep it is: on
+    the two faces the game lays each square with (AI-684)."""
     side = GRAIN * n
     i0, j0 = math.floor(x0 / 128.0), math.floor(y0 / 128.0)
     wide = math.ceil((x0 + side) / 128.0) - i0 + 1, math.ceil((y0 + side) / 128.0) - j0 + 1
@@ -187,9 +199,10 @@ def _land(ground: Ground, space: int, x0: float, y0: float, n: int) -> np.ndarra
     v = (y0 + GRAIN * (np.arange(n) + 0.5)) / 128.0 - j0
     a, b = np.minimum(u.astype(int), wide[0] - 2), np.minimum(v.astype(int), wide[1] - 2)
     fu, fv = (u - a)[:, None], (v - b)[None, :]
-    at = np.ix_
-    return ((corner[at(a, b)] * (1 - fu) + corner[at(a + 1, b)] * fu) * (1 - fv)
-            + (corner[at(a, b + 1)] * (1 - fu) + corner[at(a + 1, b + 1)] * fu) * fv)
+    at, north = np.ix_, fv > fu
+    sw, se, nw, ne = corner[at(a, b)], corner[at(a + 1, b)], corner[at(a, b + 1)], corner[at(a + 1, b + 1)]
+    east, up = np.where(north, ne - nw, se - sw), np.where(north, nw - sw, ne - se)
+    return sw + east * fu + up * fv, np.hypot(east, up) / 128.0
 
 
 def _sampled(faces: np.ndarray, x0: float, y0: float, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -245,34 +258,47 @@ def _sampled(faces: np.ndarray, x0: float, y0: float, n: int) -> tuple[np.ndarra
 class Surfaces:
     """The floors around (x, y), `reach` to each side."""
 
-    def __init__(self, faces: np.ndarray, x: float, y: float, reach: float, land: np.ndarray | None = None,
-                 dry_above: float = -math.inf) -> None:
+    def __init__(self, faces: np.ndarray, x: float, y: float, reach: float,
+                 land: tuple[np.ndarray, np.ndarray] | None = None, dry_above: float = -math.inf,
+                 swim: float | None = None) -> None:
+        """`land`: its height and how steep it is, column by column. `swim`: how high a swimmer's feet are
+        here. Where she has room there, she can go too (AI-671)."""
         self.n = n = 2 * math.ceil(reach / GRAIN)
         self.x0, self.y0 = x - GRAIN * n / 2, y - GRAIN * n / 2
         column, height, stand = _sampled(faces, self.x0, self.y0, n)
+        self._hill: set[tuple[int, float]] = set()
+        under = np.full(n * n, -np.inf)
         if land is not None:
-            there = np.isfinite(land)
-            slope = np.hypot(*np.gradient(np.where(there, land, 0.0), GRAIN))
-            flat = there & (slope <= math.tan(math.radians(47.0)))
+            land, slope = land
+            there = np.isfinite(land) & np.isfinite(slope)
+            under[there.ravel()] = land[there] - SAME  # nobody gets under the land (AI-723)
+            flat = slope[there] <= _HOLDS
             column = np.concatenate([column, np.flatnonzero(there)])
             height = np.concatenate([height, land[there]])
-            stand = np.concatenate([stand, flat[there]])
+            stand = np.concatenate([stand, flat])
+            slow = there & (slope > SLOW) & (slope <= _HOLDS)
+            self._hill = set(zip(np.flatnonzero(slow).tolist(), land[slow].tolist(), strict=True))
         order = np.lexsort((height, column))
         column, height, stand = column[order], height[order], stand[order]
         self.first = np.searchsorted(column, np.arange(n * n + 1))
         self.all = height  # everything in the way, column by column, from below
-        # A floor has room above it, but for what lies on it: the edge of its own side, or another floor. That
-        # one counts instead.
+        # A floor has room above it, but for what is no higher than a step: the front of the next stair, or
+        # another floor. That one counts instead.
         key = column * _APART + height
-        after = np.searchsorted(key, key + SAME, side="right")
+        after = np.searchsorted(key, key + STEP, side="right")
         ends = np.append(height, np.inf)[after]
         room = (np.append(column, -1)[after] != column) | (ends - height > BODY)
         higher = np.append(0, np.cumsum(stand))
         alone = higher[after] - higher[np.arange(len(height)) + 1] == 0
         floors: dict[int, list[float]] = {}
-        for k in np.flatnonzero(stand & (height > dry_above) & room & alone):
+        for k in np.flatnonzero(stand & (height > dry_above) & (height >= under[column]) & room & alone):
             floors.setdefault(int(column[k]), []).append(float(height[k]))
-        self.floors = floors
+        self.floors, self.swim = floors, swim
+        if swim is not None:
+            low = np.arange(n * n) * _APART + swim
+            k = np.searchsorted(key, low - SAME)
+            for c in np.flatnonzero(np.append(key, np.inf)[k] >= low + BODY):
+                floors.setdefault(int(c), []).insert(0, swim)
         self._free: dict[tuple[int, float], bool] = {}
 
     def column(self, x: float, y: float) -> tuple[int, int] | None:
@@ -318,7 +344,7 @@ class Surfaces:
     def _leaps(self, i: int, j: int, z: float) -> list[tuple[int, int, float, int]]:
         """Ledges a jump reaches from there: the first floor each way that is too high to step on."""
         out = []
-        if self._blocked(i, j, z + 40.0):
+        if self._blocked(i, j, z + 40.0) or z == self.swim:  # nobody jumps out of the water
             return out
         for a, b in _ROUND:
             for k in range(1, _LEAP + 1):
@@ -332,7 +358,18 @@ class Surfaces:
                     if self.free(u, v, h):
                         out.append((u, v, h, k))
                         break
+                if self._bars(u, v, z):
+                    break
         return out
+
+    def _bars(self, i: int, j: int, z: float) -> bool:
+        """Whether something in this column is too high to jump over from `z`, or hangs too low over it. The
+        rail round the pit of the Anguish Keep ends 156 above its floor, and the way led through it."""
+        c = i * self.n + j
+        a, b = self.first[c], self.first[c + 1]
+        low, high = a + np.searchsorted(self.all[a:b], (z - STEP, z + JUMP))
+        feet = max(z, float(self.all[high - 1]) if high > low else z)
+        return bool(high < b and self.all[high] < feet + BODY - 8.0)
 
     def _drops(self, i: int, j: int, z: float, fall: float) -> list[tuple[int, int, float, int]]:
         """Where she lands when she walks off an edge there: a little way out, for the wall below the edge is
@@ -348,9 +385,22 @@ class Surfaces:
                     break  # no edge
                 h = max((h for h in floors if h < z), default=None)
                 if h is not None and z - h <= fall and not self._between(u, v, h + STEP, z + BODY - 8.0):
+                    if z - h > LEDGE and self._narrow(u, v, a, b, h):
+                        continue  # she falls past it
                     out.append((u, v, h, k))
                     break
         return out
+
+    def _narrow(self, i: int, j: int, a: int, b: int, z: float) -> bool:
+        """Whether it goes on down right behind this spot. rt_shara_51 let itself down 470 units onto the rail
+        round the pit of the Anguish Keep, and was in the pit."""
+        for m in range(1, _LANDING + 1):
+            u, v = i + a * m, j + b * m
+            if self._blocked(u, v, z):
+                return False
+            if not any(h >= z - LEDGE for h in self.floors.get(u * self.n + v, ()) if h <= z + STEP):
+                return 0 <= u < self.n and 0 <= v < self.n
+        return False
 
     def spot(self, i: int, j: int, z: float) -> list[float]:
         return [self.x0 + (i + 0.5) * GRAIN, self.y0 + (j + 0.5) * GRAIN, z]
@@ -367,16 +417,6 @@ class Surfaces:
         """The cheapest way from her feet to one of `goals`, each with what it still costs from there: which
         one, the points to walk by, and the whole cost. None when none can be reached here. `avoid`: spots
         she was held up at."""
-        # On ground too steep to stand on she slides: from the floor beside it.
-        begin = self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6)
-        if not begin:
-            return None
-        shut = {(i + a, j + b): z for p in avoid if (c := self.column(p[0], p[1])) for i, j, z in [(*c, p[2])]
-                for a in (-1, 0, 1) for b in (-1, 0, 1)}
-
-        def held(u: int, v: int, h: float) -> float:
-            return _HELD_PRICE if shut and abs(shut.get((u, v), math.inf) - h) < BODY / 2 else 0.0
-
         ends: dict[tuple[int, int, float], tuple[float, int]] = {}
         for g, (p, rest) in enumerate(goals):
             for spot in self._near(p, 60.0, 90.0, 2)[:12]:
@@ -385,26 +425,71 @@ class Surfaces:
                     ends[spot] = price, g
         if not ends:
             return None
-        cost: dict[tuple[int, int, float], float] = {}
         back: dict[tuple[int, int, float], tuple[int, int, float] | None] = {}
+        best: tuple[float, tuple[int, int, float]] | None = None
+        for spent, at in self._paces(start, back, fall, avoid):
+            if best and spent >= best[0]:
+                break
+            if at in ends and (best is None or spent + ends[at][0] < best[0]):
+                best = spent + ends[at][0], at
+        if best is None:
+            return None
+        whole, at = best
+        corners = self._corners(_traced(at, back))
+        return ends[at][1], [self.spot(*p) for p in corners[1:] or corners], whole
+
+    def ways(self, start: list[float], goals: list[list[float]], most: float, fall: float = FALL,
+             leaps: bool = True) -> dict[int, tuple[float, list[tuple[list[float], bool]]]]:
+        """To every one of `goals` that can be reached from there for no more than `most`: the cost, and the
+        points to walk by from her feet on, each with whether she jumps or falls to it."""
+        ends: dict[tuple[int, int, float], list[int]] = {}
+        for g, p in enumerate(goals):
+            for spot in self._near(p, 60.0, 90.0, 2)[:4]:
+                ends.setdefault(spot, []).append(g)
+        back: dict[tuple[int, int, float], tuple[int, int, float] | None] = {}
+        found: dict[int, tuple[float, tuple[int, int, float]]] = {}
+        for spent, at in self._paces(start, back, fall, leaps=leaps):
+            if spent > most or len(found) == len(goals):
+                break
+            for g in ends.get(at, ()):
+                found.setdefault(g, (spent, at))
+        out = {}
+        for g, (spent, at) in found.items():
+            path = self._corners(_traced(at, back))
+            hops = [k > 0 and max(abs(p[0] - path[k - 1][0]), abs(p[1] - path[k - 1][1])) <= _LEAP
+                    and abs(p[2] - path[k - 1][2]) > STEP and not self._line(path, k - 1, k)
+                    for k, p in enumerate(path)]
+            out[g] = spent, [(self.spot(*p), hop) for p, hop in zip(path, hops, strict=True)]
+        return out
+
+    def _paces(self, start: list[float], back: dict[Any, Any], fall: float = FALL,
+               avoid: list[list[float]] | tuple = (), leaps: bool = True) -> Iterator[
+                   tuple[float, tuple[int, int, float]]]:
+        """Every spot she can get to, the nearest first, each with what it costs. `back` is filled with the
+        spot she comes from."""
+        # On ground too steep to stand on she slides: from the floor beside it.
+        begin = self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6)
+        shut = {(i + a, j + b): z for p in avoid if (c := self.column(p[0], p[1])) for i, j, z in [(*c, p[2])]
+                for a in (-1, 0, 1) for b in (-1, 0, 1)}
+
+        def held(u: int, v: int, h: float) -> float:
+            return _HELD_PRICE if shut and abs(shut.get((u, v), math.inf) - h) < BODY / 2 else 0.0
+
+        cost: dict[tuple[int, int, float], float] = {}
         heap: list[tuple[float, tuple[int, int, float]]] = []
         for spot in begin[:9]:
             cost[spot] = math.dist(self.spot(*spot), start[:3])
             back[spot] = None
             heapq.heappush(heap, (cost[spot], spot))
-        best: tuple[float, tuple[int, int, float]] | None = None
         done: set[tuple[int, int, float]] = set()
         while heap:
             spent, at = heapq.heappop(heap)
             if at in done:
                 continue
             done.add(at)
-            if best and spent >= best[0]:
-                break
-            if at in ends and (best is None or spent + ends[at][0] < best[0]):
-                best = spent + ends[at][0], at
+            yield spent, at
             i, j, z = at
-            for u, v, h, k in [*self._leaps(i, j, z), *self._drops(i, j, z, fall)]:
+            for u, v, h, k in [*(self._leaps(i, j, z) if leaps else ()), *self._drops(i, j, z, fall)]:
                 price = spent + GRAIN * k + abs(h - z) + (_JUMP_PRICE if h > z else _FALL_PRICE) + held(
                     u, v, h)
                 if price < cost.get((u, v, h), math.inf):
@@ -420,6 +505,8 @@ class Surfaces:
                     if abs(rise) > STEP + (4.0 if rise < 0 else 0.0):
                         continue
                     price = spent + math.hypot(far, rise) + held(u, v, h)
+                    if rise > SLOW * far and (u * self.n + v, h) in self._hill:
+                        price += _TOIL * (rise - SLOW * far)
                     if not self.free(u, v, h):
                         price += 40.0  # tight: only where nothing else leads on
                         if a and b or self._blocked(u, v, h):
@@ -428,19 +515,9 @@ class Surfaces:
                     if price < cost.get(to, math.inf):
                         cost[to], back[to] = price, at
                         heapq.heappush(heap, (price, to))
-        if best is None:
-            return None
-        whole, at = best
-        goal = ends[at][1]
-        path = []
-        step: tuple[int, int, float] | None = at
-        while step is not None:
-            path.append(step)
-            step = back[step]
-        return goal, self._straight(path[::-1]), whole
 
-    def _straight(self, path: list[tuple[int, int, float]]) -> list[list[float]]:
-        """The corners of a way: between two of them she can go straight."""
+    def _corners(self, path: list[tuple[int, int, float]]) -> list[tuple[int, int, float]]:
+        """The corners of a way, from its start on: between two of them she can go straight."""
         out, k = [path[0]], 0
         while k < len(path) - 1:
             far = k + 1
@@ -450,7 +527,7 @@ class Surfaces:
                     break
             out.append(path[far])
             k = far
-        return [self.spot(*p) for p in out[1:]] or [self.spot(*path[-1])]
+        return out
 
     def _line(self, path: list[tuple[int, int, float]], k: int, m: int) -> bool:
         """Whether the straight line between two points of a way stays on floors as even as the way itself."""
@@ -465,14 +542,24 @@ class Surfaces:
         return abs(z - path[m][2]) < 1.0
 
 
+def _traced(at: tuple[int, int, float], back: dict[Any, Any]) -> list[tuple[int, int, float]]:
+    """The way she came to this spot."""
+    path = []
+    step: tuple[int, int, float] | None = at
+    while step is not None:
+        path.append(step)
+        step = back[step]
+    return path[::-1]
+
+
 _APART = 1e6  # more than any height, so that columns stay in order
 _ROUND = tuple((a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b)
 
 
 def surfaces(placed: Placed, ground: Ground | None, space: int | None, cell: int, pos: list[float],
-             reach: float = 1200.0, dry_above: float = -math.inf) -> Surfaces:
+             reach: float = 1200.0, dry_above: float = -math.inf, swim: float | None = None) -> Surfaces:
     faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - 1500.0, pos[2] + 1500.0)
     n = 2 * math.ceil(reach / GRAIN)
     land = _land(ground, space, pos[0] - GRAIN * n / 2, pos[1] - GRAIN * n / 2, n) if (
         ground is not None and space is not None) else None
-    return Surfaces(faces, pos[0], pos[1], reach, land, dry_above)
+    return Surfaces(faces, pos[0], pos[1], reach, land, dry_above, swim)

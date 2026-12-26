@@ -45,7 +45,7 @@ def protection(session, obs: dict) -> dict:
     book = obs.get("possessions") or {}
     hp, cap, mp = obs.get("hp"), book.get("max_hp"), obs.get("mp")
     if (
-        obs.get("mode") != 1 or not session.magic or skills.swimming(obs)
+        obs.get("mode") != 1 or not session.magic or skills.swims(obs)
         or not all(type(n) in (float, int) and math.isfinite(n) and n > 0 for n in (hp, cap, mp))
         or hp <= cap / 2 or book.get("effects_valid") is not True
         or book.get("effects_complete") is not True or not isinstance(book.get("effects"), list)
@@ -138,7 +138,7 @@ def prepare(session, ref: str) -> tuple[dict | None, int, int]:
         or not isinstance(mp, (float, int))
         or not math.isfinite(mp)
         or mp <= 0
-        or skills.swimming(obs)
+        or skills.swims(obs)
         or obs.get("mode") != 1
     ):
         return None, 0, 0
@@ -242,6 +242,7 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
 
 
 SELECT_TRIES = 6
+LIST_PAGES = 12  # a quarter of the track each, or one row of a long list
 
 
 def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
@@ -271,7 +272,16 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
     tap("magic")
     rows = menu()
     tabs_tried: set[str] = set()
+    turned = 0
     while rows and not any(r["label"] == name for r in rows):
+        # The game tells of the nine rows in view and no others. rt_life_29 knew 19 spells, looked for Summon
+        # Skeleton on every tab, and could not train (AI-669).
+        if turned < LIST_PAGES and (down := next((r for r in rows if r["label"] == "Scroll down"), None)):
+            turned += 1
+            click(down)
+            rows = menu()
+            continue
+        turned = 0
         fresh = [r for r in rows if str(r["label"]).endswith(" tab") and r["label"] not in tabs_tried]
         tab = fresh[0] if fresh else None
         if tab is None:

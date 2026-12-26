@@ -29,6 +29,8 @@ from vibqa.play import (
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
 AGAIN = 1.0  # game hours after which someone may have more to say about work
+JUST_NOW = 0.25  # game hours: in this same talk. No clock runs while they talk
+MEANT = 4  # letters a topic has at least, to be found in what she is here for
 SPEAKS = 3  # times she speaks to somebody who does not say a word
 RULES = 2  # raised when `ask` learns to ask more: whoever was asked by older rules is worth another visit
 # What is done with a service, not asked about. Whole names: for the word "house" the "Guard House Key" was
@@ -112,12 +114,28 @@ def has_news(session: Any, ref: str | None) -> bool:
     return session.__dict__.get("_asked_moves", {}).get(ref, now) != now
 
 
+def _stirs(session: Any, menu: dict[str, Any], label: str) -> bool:
+    """Whether some answer of this person to that moves a quest she has open, whatever it depends on."""
+    gates = getattr(session, "dialogue_gates", None)
+    who = dialogue_gates._speaker(menu, gates) if getattr(gates, "stirs", None) else None
+    quests = gates.stirs.get((who.casefold(), label.casefold()), ()) if who else ()
+    return bool(quests) and bool(quests & (set(quest_log.stages_now(session)) - quest_log.over(session)))
+
+
+def meant(session: Any, label: str) -> bool:
+    """Whether this topic is named in what she is here for. rt_shara_53 was to "choose Aid for Bruma" from
+    Count Caro. She had heard about it before, so she left it out, twice (AI-714)."""
+    return len(label) >= MEANT and bool(re.search(
+        rf"(?<!\w){re.escape(label)}(?!\w)", getattr(session, "purpose", None) or "", re.I))
+
+
 def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str]) -> list[dict[str, Any]]:
     """Options worth asking about: work first, rumors next. Never a service or a town.
 
     What others already said is asked again. nat_01_zx left out "Earana" with Teekeeus because two townspeople
     had gossiped about her, and it was the guild's quest. So is work after a while: Deetsan would say more
-    about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand."""
+    about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand. So is what
+    can move an open quest, when anything has moved on since (AI-663)."""
     own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
     own -= opened(session, menu, ref)
     moved = has_news(session, ref)
@@ -135,14 +153,20 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     out = [r for r in out if r["i"] in moves
            or " ".join(r["label"].split()).casefold() not in opportunities._TOWN_TOPICS]
 
+    named = {r["i"] for r in out if meant(session, " ".join(r["label"].split()))}
+
     def news(row: dict[str, Any]) -> bool:
         key = " ".join(row["label"].split()).casefold()
-        return key not in own or row["i"] in work and (moved or now - at.get((ref, key), -AGAIN) >= AGAIN)
+        if row["i"] in named and now - at.get((ref, key), -AGAIN) >= JUST_NOW:
+            return True
+        if key not in own or row["i"] in work and (moved or now - at.get((ref, key), -AGAIN) >= AGAIN):
+            return True
+        return (moved or (ref, key) not in at) and _stirs(session, menu, key)
 
     # What ended in a choice of hers comes last, because that ends the asking.
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
     return sorted(filter(news, out), key=lambda r: (
-        " ".join(r["label"].split()).casefold() in choices, r["i"] not in work,
+        r["i"] not in named, " ".join(r["label"].split()).casefold() in choices, r["i"] not in work,
         r["label"].casefold() not in _RUMORS))
 
 
@@ -244,6 +268,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     run = loot._Search(session)
     start = session.cur
     heard: list[str] = []
+    cut, session._asking = getattr(session, "_asking", None), None
 
     def end(outcome: str, **more: Any) -> dict[str, Any]:
         return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **more}
@@ -282,7 +307,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 break
     else:
         memory = _memory(session)
-        ref, opened = getattr(memory, "_speaker", None), False
+        ref = getattr(memory, "_speaker", None)
+        opened = bool(ref) and ref == cut  # on with the talk she had begun, before they asked her something
     lines, listed = _settle(run)
     lines = [*heard, *lines]
     menu = loot._menu(session)
@@ -299,6 +325,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             door = session.name_of(gone.door, None) if gone.door else None
             return end("left", speaker={"ref": ref, "name": name}, asked=[],
                        hint=f"They went through {door or 'a door'} before you could speak.")
+        session._asking = ref if choice else None
         return end("choice" if choice else "greeting_only" if session.cur.get("mode") == 1 else "no_topics",
                    speaker={"ref": ref, "name": name}, asked=[], greeting=lines,
                    **({"choose": choice} if choice else {}),
@@ -330,6 +357,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         if not listed or not _is_list(menu):
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
+            session._asking = ref  # see `on_with_it`
             break
     trade: dict[str, Any] = {}
     held: list[dict[str, Any]] = []
@@ -374,6 +402,15 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
                    "stay in the log until you are ready. Answer with menu_select, then ask again."}
                   if outcome == "choice" else {}))
+
+
+def on_with_it(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
+    """A question of theirs broke off her asking. It is answered, and there is more to ask that does not end
+    in one again. Count Caro wants to hear of the Orc each time, and she never got past that (AI-714)."""
+    if not ref or ref != getattr(session, "_asking", None) or not _is_list(menu):
+        return False
+    ends = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
+    return any(" ".join(r["label"].split()).casefold() not in ends for r in topics(session, menu, ref, set()))
 
 
 def people(session: Any) -> list[dict[str, Any]]:

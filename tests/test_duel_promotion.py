@@ -70,10 +70,12 @@ def _primary_presses(turn):
     return sum(line.endswith("mouse_button 0 down") for line in turn.lines)
 
 
-def test_duel_closes_promotion_once_and_waits_for_fresh_combat_state():
+@pytest.mark.parametrize("reason", ["menu_opened", "completed"])
+def test_duel_closes_promotion_once_and_waits_for_fresh_combat_state(reason):
+    """"completed": the notice came up with the last frame of the step (AI-749, rt_shara_60)."""
     faded = _game(duel.ACT_RECOIL, fading=True)
     killed = _game(dead=True)
-    session = _Session(_promotion(), faded, _game(), killed, killed)
+    session = _Session({**_promotion(), "stop_reason": reason}, faded, _game(), killed, killed)
 
     result = duel.duel(session, REF)
 

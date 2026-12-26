@@ -4,9 +4,11 @@ import math
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
+from tests.walk_world import Rocks, network
 from vibqa.play import ground as G
-from vibqa.play import lava, navguide, onward, skills
+from vibqa.play import lava, navguide, onward, skills, solid
 from vibqa.play import protocol as P
 
 PLANE = 0x2C4F8
@@ -93,8 +95,9 @@ def test_only_who_has_the_head_under_burns():
     assert lava.inside(s, s.cur) and not lava.under(s, s.cur)
     s.cur["pos"][2] = -150
     assert lava.under(s, s.cur)
-    s.cur["pos"][2] = -40  # she wades at the shore
-    assert not lava.inside(s, s.cur)
+    for deep in (-40, -69, -84):  # she wades: at the shore, and in the pit of the Anguish Keep
+        s.cur["pos"][2] = deep
+        assert not lava.inside(s, s.cur)
 
 
 def test_the_line_to_an_enemy():
@@ -157,3 +160,84 @@ def test_what_has_fallen_into_it_is_out_of_reach(monkeypatch):
     assert out["outcome"] == "out_of_reach" and "do without it" in out["hint"]
     s.world.lava = lambda cell: None
     assert not lava.sunk(s, s.cur, body)
+
+
+# --- Out of it by the shapes of the rocks (AI-671) ---
+
+
+class _Sea(Rocks):
+    """Lava with its surface at 0. A shore 100 high runs along y = 200, a wall but for a ramp in the east.
+    Where the wall leans over (x around 0) it pushes a swimmer under."""
+
+    def __init__(self, pos, leans=True):
+        def quad(a, b, c, d):
+            return [[a, b, c], [a, c, d]]
+
+        faces = [*quad((-900, -900, -400), (900, -900, -400), (900, 900, -400), (-900, 900, -400)),
+                 *quad((-900, 200, 100), (400, 200, 100), (400, 900, 100), (-900, 900, 100)),
+                 *quad((400, 460, 100), (900, 460, 100), (900, 900, 100), (400, 900, 100)),
+                 *quad((-900, 200, -400), (400, 200, -400), (400, 200, 100), (-900, 200, 100)),
+                 *quad((400, 200, -160), (900, 200, -160), (900, 460, 100), (400, 460, 100))]
+        self.shapes, self.leans = np.array(faces, float), leans
+        super().__init__(solid.Surfaces(self.shapes, 0.0, 0.0, 800.0), pos, interior=False, grid=network(
+            [(-600, 600, 100), (600, 600, 100)]))
+        self.world.lava, self._solid = lambda cell: 0.0, "read"
+
+    def _under(self, x, y):
+        there = super()._under(x, y)
+        return (-lava.AFLOAT, True) if there and there[0] < -lava.AFLOAT else there
+
+    def fall(self):
+        x, y = self.pos[:2]
+        if self.leans and abs(x) < 150 and y > 120:
+            self.pos[1], self.pos[2] = min(y, 190.0), self.pos[2] - 4.0
+            self.hp -= 0.7 if self.pos[2] < -lava.UNDER else 0.0
+        else:
+            super().fall()
+
+    def obs(self, frames):
+        wet = int(self.pos[2] < G.DEEP)
+        self.body = dict(in_water=wet, swimming=wet, underwater=int(self.pos[2] < -lava.UNDER), weapon_out=0)
+        out = super().obs(frames)
+        lava.observe(self, out)
+        return out
+
+
+@pytest.fixture
+def rocks(monkeypatch):
+    monkeypatch.setattr(solid, "surfaces", lambda placed, ground, space, cell, pos, reach, dry, swim:
+                        solid.Surfaces(world.shapes, 0.0, 0.0, 800.0, dry_above=dry, swim=swim))
+    world = _Sea([0.0, 0.0, -lava.AFLOAT])
+    return world
+
+
+def test_she_swims_to_where_the_rocks_let_her_out(rocks):
+    out = lava.leave(rocks)
+    assert out["outcome"] == "arrived" and rocks.pos[2] == pytest.approx(100, abs=2) and rocks.pos[0] > 380
+
+
+def test_pushed_under_a_leaning_rock_she_turns_back_at_once(rocks):
+    rocks.pos = [0.0, 100.0, -lava.AFLOAT]
+    rocks.cur = rocks.obs(0)
+    out = lava._swim(rocks, [[0.0, 400.0, -lava.AFLOAT]], seen := {"steps": 0, "frames": 0})
+    assert out and not lava.under(rocks, rocks.cur) and rocks.hp > 170 and seen["steps"] < 12
+
+
+def test_a_walk_that_begins_in_it_begins_with_the_way_out(rocks, monkeypatch):
+    assert lava.first(rocks) is None and rocks.pos[2] > 50  # and now the walk
+    rocks.pos = [0.0, 0.0, -lava.AFLOAT]
+    rocks.cur = rocks.obs(0)
+    monkeypatch.setattr(lava, "leave", lambda s: {"outcome": "stuck", "in_lava": True})
+    for _ in range(lava.TRIES):
+        assert skills.travel(rocks, [600.0, 600.0, 100.0])["in_lava"]
+    assert lava.first(rocks) is None  # it does not work: somebody has to think
+
+
+def test_nobody_jumps_out_of_it():
+    world = _Sea([0.0, 0.0, -lava.AFLOAT])
+    low = np.concatenate([world.shapes, [[[-300, -300, -50], [-200, -300, -50], [-200, -200, -50]],
+                                         [[-300, -300, -50], [-200, -200, -50], [-300, -200, -50]]]])
+    at, ledge = [-250.0, -100.0, -lava.AFLOAT], [([-250.0, -250.0, -50.0], 0.0)]
+    swims = solid.Surfaces(low, 0.0, 0.0, 800.0, swim=-lava.AFLOAT)
+    stands = solid.Surfaces(low, 0.0, 0.0, 800.0)
+    assert swims.way(at, ledge) is None and stands.way([-250.0, -100.0, -400.0], ledge) is None

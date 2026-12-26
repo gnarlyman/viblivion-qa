@@ -849,3 +849,47 @@ def test_a_foe_overhead_under_the_crosshair_is_struck_without_turning():
     skills.attack(s, REF, None)
     assert sent == ["swing"]
 
+
+class _Spellbook:
+    """A Magic menu that shows five of her spells at a time, as the game does with nine."""
+
+    def __init__(self, monkeypatch, names, on):
+        self.names, self.on, self.top, self.clicks = names, on, 0, []
+        self.seq, self.opt = 0, SimpleNamespace(width=1280, height=720)
+        self.cur = {"mode": 1, "possessions": {}}
+        monkeypatch.setattr(combat_magic.v3, "menu_of", lambda *a, **k: self.menu())
+        monkeypatch.setattr(combat_magic.skills, "menu_select", self.click)
+
+    def menu(self):
+        if self.cur["mode"] != 2:
+            return None
+        rows = [dict(label=n, category="Spells", equipped=n == self.on)
+                for n in self.names[self.top:self.top + 5]]
+        rows += [dict(label="All magic tab")]
+        rows += [dict(label="Scroll up")] * (self.top > 0)
+        rows += [dict(label="Scroll down")] * (self.top + 5 < len(self.names))
+        return dict(kind="magic", options=[dict(r, i=i) for i, r in enumerate(rows)])
+
+    def click(self, _session, i):
+        label = self.menu()["options"][i]["label"]
+        self.clicks.append(label)
+        if label == "Scroll down":
+            self.top = min(self.top + 3, len(self.names) - 5)
+        elif label == "Scroll up":
+            self.top = max(0, self.top - 3)
+        elif label != "All magic tab":
+            self.on = label
+        return dict(steps=1, frames=10)
+
+    def step(self, tf, kind):
+        self.cur = {**self.cur, "mode": 2 if kind == "select_magic" else 1, "frames_run": tf.frames}
+        return self.cur
+
+
+@pytest.mark.parametrize("name, ok", [("Spell 01", True), ("Spell 18", True), ("Spell 99", False)])
+def test_a_spell_far_down_the_list_is_found(monkeypatch, name, ok):
+    """AI-669: rt_life_29 knew 19 spells and never found Summon Skeleton."""
+    book = _Spellbook(monkeypatch, [f"Spell {n:02}" for n in range(19)], "Spell 03")
+    done, steps, _ = combat_magic.select(book, name)
+    assert done is ok and book.cur["mode"] == 1 and steps == len(book.clicks) + 2
+    assert book.on == (name if ok else "Spell 03")

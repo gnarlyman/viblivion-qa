@@ -79,7 +79,8 @@ def test_a_second_weapon_is_taken_for_when_the_first_breaks(carried, broken, fou
 
 @pytest.mark.parametrize("room, worn, why", [
     (33.0, True, "better armor"),  # life_01_048: 40 for 35
-    (24.0, True, None),  # the difference does not fit either
+    (10.0, True, "better armor"),  # rt_shara_59: what is kept free of loot may go into it
+    (9.0, True, None),  # the difference does not fit either
     (33.0, False, None),  # the steel one only lies in the pack: nothing gets lighter
     (80.0, False, "better armor"),
 ])
@@ -124,6 +125,28 @@ def test_found_gear_is_put_on_but_a_mace_stays_in_the_pack(monkeypatch):
         real(action, seq) and None))
     assert loot._Search(s).wear(["Steel Boots", "Iron Mace"]) == ["Steel Boots"]
     assert s.cur["mode"] == 1
+
+
+def test_what_the_game_says_about_a_thing_she_puts_on_is_closed(monkeypatch):
+    """The Bands of the Chosen "glow red briefly as they lock around your wrists"."""
+    s = _session([dict(id="0003C803", ft=20, count=1, equipped=False)])
+    s.name_of, menu = lambda ref, base: "Bands of the Chosen", {"kind": "inventory"}
+    s.opt = SimpleNamespace(width=1920, height=1080)
+
+    def menu_select(session, i):
+        if menu["kind"] == "inventory":
+            s.cur["possessions"]["items"][0]["equipped"] = True
+            s.cur["top_menu"], menu["kind"] = 1011, "message"
+        else:
+            s.cur["top_menu"], menu["kind"] = 1002, "inventory"
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    s.step = lambda turn, kind: s.cur.update(mode=2 if kind == "loot_wear" else 1) or {"frames_run": 1}
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {**menu, "options": [
+        dict(i=0, label="Done" if menu["kind"] == "message" else "Bands of the Chosen")]})
+    assert loot._Search(s).wear(["Bands of the Chosen"], blunt=True) == ["Bands of the Chosen"]
+    assert s.cur["mode"] == 1 and menu["kind"] == "inventory"
 
 
 def test_a_heavy_find_is_left_when_the_pack_is_nearly_full_but_supplies_are_not():
