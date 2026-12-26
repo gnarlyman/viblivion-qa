@@ -12148,6 +12148,78 @@
       "owner_note": "PR #144 Round-2 (ea1a7177) SaveMenu new/overwrite + rejected-load live-session preservation coverage",
       "source": "viblivion-qa",
       "source_sha256": "5de98c1e384110909390e1d9384345531fa313c17958fb80dc2d84bbfb107d37"
+    },
+    {
+      "name": "s_chameleon_refraction_depth",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Chameleon and refraction depth-occlusion test in Weye: starts in 3rd person with fists already drawn; freezes AI (tai) and spawns two pinned Spider Daedras in front of the player -- an opaque foreground occluder (ff0008fd at X=4, Y=-10, Z=-79) and a background target (ff0008fe at X=-26, Y=55, Z=-79, half behind the opaque foreground creature and half in front of the candlelit brick wall and tapestry) -- captures an opaque reference shot, then applies 0.8 refraction to the background Spider Daedra and equips the Grand Ring of Shadows (00091ab2, 30% Chameleon) on the player. Captures 3rd-person player Chameleon shimmer + foreground-occluded refractive creature, switches to 1st person (R, keeping raised Chameleon fists up) to test 1st-person fist refraction + foreground depth occlusion, and shifts the camera (X=-18) across a second overlap angle, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2614,
+      "shot_frames": [
+        780,
+        1992,
+        2325,
+        2392,
+        2564
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Regression test for Vulkan depth StretchRect (single-sample copy, MSAA sample-0 resolve, and scaled-scene shared depth preservation) on 1st-person raised fists, 3rd-person Chameleon, and foreground depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "matrix_variants": [
+        {
+          "label": "640x480_msaa4_bloom",
+          "ini_overrides": [
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=0",
+            "BlurShader:bUseBlurShader=1"
+          ]
+        },
+        {
+          "label": "640x480_msaa0_hdr",
+          "ini_overrides": [
+            "Display:iMultiSample=0",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        },
+        {
+          "label": "1280x720_msaa4_scale75_viblivion",
+          "ini_overrides": [
+            "Display:iSize W=1280",
+            "Display:iSize H=720",
+            "Display:iMultiSample=4",
+            "Display:iSceneScale=75",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        }
+      ],
+      "source_sha256": "2bbe90dfeffdc8e7ddac1a0c6907f7a87000c77fa9530d06d25d91f904a0d0bd"
+    },
+    {
+      "name": "s_exterior_invisibility_chameleon_occlusion",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Exterior Invisibility and Chameleon depth-occlusion test in WeyeExterior: teleports to WeyeExterior, pins Clear weather (00038eee) and noon sunlight facing Lake Rumare and Imperial City (heading 65), freezes AI (tai), equips The Fork of Horripilation (00079c0d), and places an opaque foreground Spider Daedra (ff0008fd) partially overlapping a background Spider Daedra (ff0008fe). Captures a 3rd-person opaque reference, casts true Invisibility (Shadow Shape 00027354) on the player and sets 0.85 refraction on the background creature to test 3rd-person Invisibility + foreground depth occlusion with exterior sun shadows and water active, switches to 1st person (R) to test 1st-person Invisible weapon/hand refraction, then dispels Invisibility and equips the Grand Ring of Shadows (00091ab2) to test 1st-person Chameleon weapon/hand refraction in exterior daylight, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3470,
+      "shot_frames": [
+        2695,
+        3047,
+        3114,
+        3420
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Exterior daylight + water + sun-shadow regression test for 3rd/1st-person Invisibility (Shadow Shape 00027354), Chameleon (Grand Ring of Shadows 00091ab2), drawn Fork of Horripilation, and foreground creature depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "source_sha256": "f26d6c499ce99914981b8e4cb22b9e603c28a0b7d80f4a4b8ed090c1c1dfe636"
     }
   ]
 }

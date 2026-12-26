@@ -1,0 +1,86 @@
+# Chameleon and refraction depth-occlusion test in Weye: starts in 3rd person with fists already drawn; freezes AI (tai) and spawns two pinned Spider Daedras in front of the player -- an opaque foreground occluder (ff0008fd at X=4, Y=-10, Z=-79) and a background target (ff0008fe at X=-26, Y=55, Z=-79, half behind the opaque foreground creature and half in front of the candlelit brick wall and tapestry) -- captures an opaque reference shot, then applies 0.8 refraction to the background Spider Daedra and equips the Grand Ring of Shadows (00091ab2, 30% Chameleon) on the player. Captures 3rd-person player Chameleon shimmer + foreground-occluded refractive creature, switches to 1st person (R, keeping raised Chameleon fists up) to test 1st-person fist refraction + foreground depth occlusion, and shifts the camera (X=-18) across a second overlap angle, ending cleanly in mode=1.
+# shot: baseline_3p_opaque @780
+# shot: opaque_creatures_reference_3p @1992
+# shot: chameleon_3p_player_and_occluded_refraction @2325
+# shot: chameleon_1p_raised_fists_and_occlusion @2392
+# shot: chameleon_1p_shifted_occlusion @2564
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+795 key_down 0x29
+799 key_up 0x29
+819 text tgm
+849 key_down 0x1C
+853 key_up 0x1C
+865 text tai
+895 key_down 0x1C
+899 key_up 0x1C
+911 text player.placeatme 0009db09 1 135 0
+1024 key_down 0x1C
+1028 key_up 0x1C
+1040 text player.placeatme 0009db09 1 200 0
+1153 key_down 0x1C
+1157 key_up 0x1C
+1169 text prid ff0008fd
+1222 key_down 0x1C
+1226 key_up 0x1C
+1238 text setpos x 4
+1282 key_down 0x1C
+1286 key_up 0x1C
+1298 text setpos y -10
+1348 key_down 0x1C
+1352 key_up 0x1C
+1364 text setpos z -79
+1414 key_down 0x1C
+1418 key_up 0x1C
+1430 text setangle z 180
+1486 key_down 0x1C
+1490 key_up 0x1C
+1502 text prid ff0008fe
+1555 key_down 0x1C
+1559 key_up 0x1C
+1571 text setpos x -26
+1621 key_down 0x1C
+1625 key_up 0x1C
+1637 text setpos y 55
+1684 key_down 0x1C
+1688 key_up 0x1C
+1700 text setpos z -79
+1750 key_down 0x1C
+1754 key_up 0x1C
+1766 text setangle z 180
+1822 key_down 0x1C
+1826 key_up 0x1C
+1838 text player.additem 00091ab2 1
+1927 key_down 0x1C
+1931 key_up 0x1C
+1943 key_down 0x29
+1947 key_up 0x29
+2004 key_down 0x29
+2008 key_up 0x29
+2028 text ff0008fe.setactorrefraction 0.8
+2135 key_down 0x1C
+2139 key_up 0x1C
+2151 text player.equipitem 00091ab2
+2240 key_down 0x1C
+2244 key_up 0x1C
+2256 key_down 0x29
+2260 key_up 0x29
+2337 key_down 0x13
+2341 key_up 0x13
+2404 key_down 0x29
+2408 key_up 0x29
+2428 text player.setpos x -18
+2499 key_down 0x1C
+2503 key_up 0x1C
+2515 key_down 0x29
+2519 key_up 0x29
