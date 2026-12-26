@@ -12,7 +12,7 @@ import heapq
 import math
 from typing import Any
 
-from vibqa.play import hurting, skills
+from vibqa.play import bestiary, climb, hurting, lava, skills
 from vibqa.play import protocol as P
 
 ON_PATH_DISTANCE = 40.0
@@ -306,6 +306,10 @@ TRAIL_MAX = 300
 RETRACE_ARRIVE = 45.0
 RETRACE_MAX_FRAMES = 1500
 RETRACE_HP_DROP = 10.0
+OWN_REACH = 260.0  # units from her trail to what she can get at from there
+OWN_FLOOR = 170.0  # and in height
+OWN_LEAST = 400.0  # a shorter way back is no stretch without paths, she only stepped off them
+CUT = ("menu_opened", "cell_changed", "hp_drop", "hostile_near")  # these end the walk as a whole
 # AI-360 sig_c47 seq 9142: the Runed Portal 000C529F lifted us 1268 within Blood Feast. The trail only shows a
 # jump, so the kite never knew the door behind us was a way back out. Remember each same-cell door hop: the
 # door on this side (the pair's other half) and where it set us down.
@@ -347,18 +351,7 @@ def door_hop_at(session: Any, cell: str, pos: list[float], radius: float = 200.0
 
 
 # AI-361 sig_c49/sig_c31: a Dremora Caitiff's summoned Clannfear (180 HP) killed both runs that met one,
-# 31.7 and 36.5 s after it appeared. It would have vanished at 45 s. Seconds each summon lasts, by creature
-# base, from the Caitiff's list (Oblivion.esm LVSP 000887F5 LL0DremoraMageSummonLvl100). The Scamp's 20 s
-# matches c32/c33.
-SUMMON_S = {
-    "000C8924": 20.0,  # Scamp (ZSCA)
-    "000C8BC9": 30.0,  # Flame Atronach (ZFIA)
-    "000C8BCD": 45.0,  # Clannfear (ZCLA)
-    "000C8BCE": 30.0,  # Daedroth (ZDAE)
-    "0018BA22": 20.0,  # Spider Daedra (ZSPD)
-    "000C8BCB": 40.0,  # Storm Atronach (ZSTA)
-    "0018BA25": 30.0,  # Xivilai (ZXIV)
-}
+# 31.7 and 36.5 s after it appeared. It would have vanished at 45 s. How long each stays: bestiary.lasts.
 SUMMONS_MAX = 64
 
 
@@ -374,7 +367,7 @@ def note_summons(session: Any, obs: dict[str, Any]) -> None:
         return
     seen: dict[str, float] = session.__dict__.setdefault("_summon_seen", {})
     for a in obs.get("nearby") or ():
-        if isinstance(a, dict) and _form(a.get("base")) in SUMMON_S and a.get("dead") in (0, False):
+        if isinstance(a, dict) and bestiary.lasts(a.get("base")) and a.get("dead") in (0, False):
             ref = _form(a.get("ref"))
             if ref and ref not in seen:
                 seen[ref] = float(wf)
@@ -386,7 +379,7 @@ def note_summons(session: Any, obs: dict[str, Any]) -> None:
 def summon_left(session: Any, obs: dict[str, Any], actor: dict[str, Any]) -> float | None:
     """Seconds before `actor`, a summon, expires; None for anything that is not a summon. A summon never seen
     before counts as just cast."""
-    dur = SUMMON_S.get(_form(actor.get("base")) or "")
+    dur = bestiary.lasts(actor.get("base"))
     if dur is None:
         return None
     first = (session.__dict__.get("_summon_seen") or {}).get(_form(actor.get("ref")) or "")
@@ -487,6 +480,52 @@ def retrace(session: Any, grid: Any) -> dict[str, Any] | None:
     return _walk_points(session, grid, wps) if wps else None
 
 
+def own_way(session: Any, goal: Any) -> list[list[float]] | None:
+    """The way back to `goal` along her own trail, when she stands in a stretch of this place that the path
+    grid leaves out, and came by `goal` in it. [] when she is there or nearly so, None when there is none.
+
+    The grid knows nothing of such a stretch: every route of its leads to its nearest point, through the
+    rock. The passage behind the Shrine of Dagon is 1,900 units of it (AI-603)."""
+    obs = session.cur
+    pos, cell = obs.get("pos"), str(obs.get("cell_id"))
+    if not pos or not goal or not P.is_interior(obs):
+        return None
+
+    def off(p: Any) -> float:
+        return math.dist(p[:2], goal[:2]) if abs(p[2] - goal[2]) <= OWN_FLOOR else math.inf
+
+    grid = skills.nav_for(session, obs)
+    way, best = [[float(v) for v in pos[:3]]], None
+    if _on_grid_near(grid, way[0]):
+        return None
+    if off(pos) <= OWN_REACH:
+        return []
+    for c, p in reversed(session.__dict__.get("_trail") or ()):
+        if c != cell or _on_grid_near(grid, p) or p[2] - way[-1][2] > math.dist(p[:2], way[-1][:2]) + 30.0:
+            break  # another place, the paths, or a ledge she dropped down
+        way.append(p)
+        if (d := off(p)) <= OWN_REACH:
+            if best is None or d < best[0]:
+                best = d, len(way)
+        elif best:
+            break
+    if best is None:
+        return None
+    way, out, i = way[:best[1]], [], 0
+    while i < len(way) - 1:  # leave out where she went to and fro
+        i = max(k for k in range(i + 1, len(way)) if k == i + 1 or math.dist(way[k], way[i]) <= TRAIL_STEP)
+        out.append(way[i])
+    return out if sum(math.dist(a, b) for a, b in zip([way[0], *out], out, strict=False)) >= OWN_LEAST else []
+
+
+def back(session: Any, goal: Any) -> dict[str, Any]:
+    """Walk `own_way` to `goal`, if there is one."""
+    way = own_way(session, goal)
+    if not way:
+        return {"outcome": "no_trail", "steps": 0, "frames": 0}
+    return _walk_points(session, skills.nav_for(session, session.cur), way)
+
+
 def _walk_points(session: Any, grid: Any, wps: list[list[float]], *, through: bool = False) -> dict[str, Any]:
     """Walk straight through `wps` in order, stopping as soon as the player is on the grid. With `through` to
     the last of them, whatever it costs."""
@@ -581,6 +620,8 @@ def rejoin_path(session: Any) -> dict[str, Any]:
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
+    if lava.inside(session, obs):
+        return lava.leave(session)
     if burn := hurting.burning(session):
         return hurting.back(session, burn)
     info = path_status(session, obs)
@@ -588,8 +629,12 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
     if info.get("on_pathgrid"):
         return {"outcome": "already_on_path", "steps": 0, "frames": 0}
+    if (hop := climb.up(session)) is not None:
+        if hop["outcome"] == "climbed":
+            return {**hop, "outcome": "arrived", "rejoined": True, "via": "jump"}
+        obs = session.cur
     grid = skills.nav_for(session, obs)
-    sit_v1 = getattr(getattr(session, "opt", None), "decision_mode", "classic") == "situation-v1"
+    sit_v1 = P.situational(session)
     if sit_v1 and grid is not None and (back := retrace(session, grid)) is not None:
         after = path_status(session, session.cur) or {}
         back["rejoined"] = bool(after.get("on_pathgrid"))

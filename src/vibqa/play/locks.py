@@ -91,10 +91,41 @@ def whereabouts(session: Any, obs: dict[str, Any], key: str) -> str | None:
     return f"By the game data {' or '.join(names)} has it." if 0 < len(names) <= 2 else None
 
 
+def _means(session: Any) -> tuple[int, int]:
+    return picks_carried(session), security(session) or 0
+
+
+def leave(session: Any, ref: str, level: Any) -> str:
+    """She named this chest, and it stays shut. Says what it would take, and keeps in mind what she had."""
+    obs, skill, picks = session.cur, security(session), picks_carried(session)
+    key = skills.lock_key(session, obs, ref)
+    has_it = key and whereabouts(session, obs, key["id"])
+    text = "It is locked and stays shut. " + (
+        f"{says(str(level).capitalize(), skill, picks)}. " if chance(level, skill) is not None else "") + (
+        f"Its key is {key['name']}. {has_it or ''}".strip() if key else "") + (
+        " Come back with more lockpicks or more Security." if TUMBLERS.get(str(level).casefold()) else "")
+    session.__dict__.setdefault("_left_locked", {})[ref] = (*_means(session), " ".join(text.split()))
+    return " ".join(text.split())
+
+
+def still_shut(session: Any, ref: str | None) -> str | None:
+    """Why going there again would change nothing: she has no more picks or skill than last time, and no key.
+    rt_life_07 walked up to Falcar's drawers six times within ten seconds (AI-589)."""
+    picks, skill, text = (getattr(session, "_left_locked", None) or {}).get(ref) or (0, 0, None)
+    now, then = _means(session), (picks, skill)
+    if text is None or now[0] > then[0] or now[1] > then[1] or (
+            skills.lock_key(session, session.cur, ref) or {}).get("carried"):
+        return None
+    return text
+
+
 def refusal(session: Any, menu: dict[str, Any]) -> dict[str, Any] | None:
     """AI-314: at Security 7 DeepSeek sent Auto Attempt at Hard locks five times. Every try broke a pick, none
     opened, and it ran out of them. The level, the skill and the picks are read from the game's menu."""
-    lock, door = menu.get("lock") or {}, is_door(session)
+    from vibqa.play import quest_things
+
+    faced = P.fmt_id(P.parse_hex_id((getattr(session, "_faced", None) or {}).get("ref")))
+    lock, door = menu.get("lock") or {}, is_door(session) or bool(quest_things.kept_in(session, faced))
     level, skill, picks = lock.get("difficulty"), lock.get("skill_shown"), lock.get("picks_left")
     if chance(level, skill) is None or type(picks) is not int or worth_it(level, skill, picks, door=door):
         return None

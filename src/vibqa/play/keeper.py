@@ -21,6 +21,7 @@ from vibqa.play import protocol as P
 LEAST_KINDS = 8  # fewer things than this going at once is a sale or a gift
 MOST_GONE = 0.6  # of all she had
 GOT_BACK = 0.5  # of what was taken: after that nobody "has her things"
+PLENTY = 2  # times as many kinds of things as were taken: she is not without her things any more
 SPEAKING = 400.0  # how far away the one she spoke with may stand
 DIALOGUE = 1009
 EVIL = 0x02  # the flag of a faction outside the law
@@ -94,13 +95,17 @@ def note(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
         return
     if before.get("top_menu") == DIALOGUE:
         gone = {fid: n - have.get(fid, 0) for fid, n in had.items() if n > have.get(fid, 0)}
-        if len(had) >= LEAST_KINDS and len(gone) >= MOST_GONE * len(had) and (who := _speaker(before)):
+        # At the end of the dream quest the 24 things of the dream went, and her own 125 came back with the
+        # same line. For five sessions Mazgra was told that Henantier had everything she owned (AI-596).
+        if len(had) >= LEAST_KINDS and len(gone) >= MOST_GONE * len(had) and len(have) < len(had) and (
+                who := _speaker(before)):
             state["keeper"] = {"ref": who["ref"], "base": who["base"], "items": gone,
                                "name": session.name_of(who["ref"], who["base"]) or "someone",
                                "cell": before.get("cell_id")}
             return
     kept = state.get("keeper")
-    if kept and sum(1 for fid in kept["items"] if have.get(fid)) >= GOT_BACK * len(kept["items"]):
+    if kept and (sum(1 for fid in kept["items"] if have.get(fid)) >= GOT_BACK * len(kept["items"])
+                 or len(have) >= PLENTY * len(kept["items"])):
         state.pop("keeper")
 
 

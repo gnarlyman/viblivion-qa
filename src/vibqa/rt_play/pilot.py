@@ -1,0 +1,1303 @@
+"""`rt-play` for a character with a life of her own: v1's senses and skills, and no freeze (AI-526).
+
+`situation-v1` knows the journal, the goals, the places, the fights and the chores, and it stops the game for
+every question to Sonnet. The first `rt-play` never stopped, and knew none of that: it walked straight ahead
+and opened the journal over and over. This is both. `SituationController` still reads the situation, takes the
+steps that need no thought (`onward`) and goes on with a fight (`reflex`). Only its question to the model is
+replaced:
+
+- Decision 2 picks the next move from a list (`moves`). She lives on meanwhile: each tenth of a second is an
+  ordinary turn, with her shield up when an enemy is close. When the world changes first, the question is
+  asked anew (`protocol.Overtaken`).
+- Sonnet plans in a thread of its own: at the start, during the last step, when the journal moves on, when a
+  step fails, or when Decision 2 is in doubt. Its steps join the list when they are there.
+- In doubt she does what there is to do on the spot, and does not walk off before the plan is there. Left
+  alone with a list where nothing stood out, she went up and down a well and in and out of a shop for five
+  minutes, each time 20 to 35 percent sure (AI-533).
+- A question needs something to decide. The next step of a new plan, with nobody in the way and nothing new at
+  hand, is taken as it stands. Of 237 questions in rt_shara_06 the answer was that step 61 times and "stand
+  by" 64 times (AI-549).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import re
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from statistics import median
+from typing import Any
+
+from vibqa.play import (
+    alignment,
+    belongings,
+    care,
+    chores,
+    companions,
+    errands,
+    field_repair,
+    hearsay,
+    leveling,
+    levers,
+    loot,
+    market,
+    onward,
+    preparation,
+    quest_guide,
+    quest_log,
+    quest_spots,
+    quest_things,
+    skills,
+    stash,
+    talk,
+    tracker,
+)
+from vibqa.play import protocol as P
+from vibqa.play import v3 as V3
+from vibqa.play.drivers import Decision
+from vibqa.play.situation_v1.runner import SituationController
+from vibqa.rt_play import ledger
+from vibqa.rt_play import moves as M
+from vibqa.rt_play.minds import MOST_STEPS, STEPS, Choice
+
+THINK_FRAMES = 6  # of one turn while an answer is on its way
+GUARD_NEAR = 450.0  # an enemy this close: the shield goes up while she thinks
+STARTLED = 0.06  # share of full health lost while an answer was on its way
+NEW_FOE = 1500.0
+OVERTAKEN = 3  # times in a row, after which the next answer stands
+AGAIN = 3  # the same move so often lately leaves the list for a while
+DOORS = 2  # the same for a door: in and out, and in again
+LATELY = 14  # moves
+PAGES = 10  # decisions in lists of things without a thing gained, sold, worn or dropped
+TRIES = 2  # of one step of the plan
+CUT_SHORT = 8  # times a step may be broken off by something else
+PLAN_REST_S = 6.0  # between two plans
+PLAN_FAILED_S = 20.0  # after an error
+PLAN_OLD = 15  # decisions without a step done
+FRESH = 5  # decisions a plan is left alone, unless its steps are done
+AFRESH = 2  # and at the least
+ALWAYS = frozenset({"attack", "heal"})  # never used up
+JUST_PAST = 4.0  # hours: "wait until six" at half past six would cost a day
+LOOK_UPS = 3
+OF_THE_JOURNAL = ("journal", "guide")  # what is read there holds until the journal moves on
+ROUNDS = 2  # plans in a row that only ask to look something up
+# On the plan the decision model gives its choice more than 0.5 and "the plan no longer fits" less than 0.3.
+# When she was lost it was 0.2 to 0.35, and 0.45 to 0.72.
+UNCLEAR, UNSURE, SURE = 0.35, 0.45, 0.6
+PATIENCE = (12.0, 20.0)  # seconds in one place for one plan: least and most
+SLOWER = 1.4  # times what this planner usually takes. Sonnet needs 6 to 10 seconds, Astra 10 to 16
+LEAVES = frozenset({"go_to", "travel", "fast_travel", "ask", "rejoin_path", "wait_hour"})
+# `onward` goes on with these: the last end counts
+FOLLOWED = frozenset({"travel", "fast_travel", "ask", "gather"})
+GOES = frozenset({"travel", "fast_travel"})
+RESTS_ON = GOES | {"go_to", "ask", "attack", "activate"}  # when one fails, the steps behind it make no sense
+ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
+    "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to"})
+PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
+# What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
+AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
+WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
+WELL = 0.6  # share of full health with which she goes on without a thought
+CARRY_ON = 2  # times a step broken off by something else is taken up again without a question
+RENEWS = {"attack": "repair", "spar": "repair", "gather": "brew", "loot": "brew"}  # there is work again
+FAR_OFF = 4000.0  # outdoors: no longer there
+SMITH_ONLY = "only a smith can mend what is worn down, for gold: go to one"
+FOR_A_LEVEL = re.compile(rf"\blevel|\b(?:{'|'.join(leveling.VALUE)})\b", re.IGNORECASE)
+LAST_STEP = "the last step is under way: plan what comes after it"
+HERE = 2500.0  # units within which a thing that is still to come is worth waiting for
+SAME_TALK = 3.0  # hours in which somebody has nothing new to say, unless the journal has moved on
+COUNTER = {"repair": "Repair", "sell": "Barter", "buy": "Barter"}  # what a merchant's talk calls it
+OFFER = "this shop has better armor than hers: say now what to buy, before she leaves"
+
+# How an action ended, as the skills call it. Everything else counts as a try that failed. "Practice" that
+# gained a point and a talk that brought quest news did, and each cost a new plan (AI-580).
+DONE = frozenset({
+    "accepted", "gained", "restored", "effect_active", "closed", "retreated", "foe_gone", "menu_closed",
+    "scrolled", "set", "time_limit",
+    "arrived", "at_door", "already_here", "done", "killed", "read", "waited", "rested", "healed", "clicked",
+    "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
+    "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
+    "lightened", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed"})
+# There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
+# twenty seconds, again and again (AI-535).
+SETTLED = frozenset({
+    "no_eligible_gear", "already_searched", "no_batch", "not_over_encumbered", "nothing_to_store",
+    "nothing_here", "none_left", "level_full", "too_slow", "nothing_to_sell", "nothing_new", "level_over",
+    "hammers_depleted"})
+# She did not get there. Two such walks from one place are enough while the journal says the same: rt_life_04
+# ran into the same two gates again and again, because each new plan named what lay behind them (AI-584).
+NO_WAY = frozenset({
+    "stuck", "timeout", "same_blocked_route", "target_given_up", "no_safe_route", "no_route", "out_of_reach",
+    levers.SHUT})
+NOTHING = frozenset({"locked", "found_nothing", "not_reached", "nothing_here"})  # of a search
+FROM_HERE = 800.0
+CUT = frozenset({
+    "hostile_near", "hp_drop", "hp_low", "low_hp", "menu_opened", "cell_changed", "quest_moved_on",
+    "companion_attacked", "friend_hit", "in_lava",
+    "choice", "invalid_sample", "hazard_near", "interrupted", "attacked", "danger"})
+
+SKIP = frozenset({  # read elsewhere in the brief, or of no use for one choice
+    "v", "turn", "stop_reason", "t_ms", "mode", "cell", "pos", "yaw_deg", "looking_down_deg", "nearby",
+    "survey", "survey_query", "situation", "stash", "conditions", "gear_priorities", "readiness",
+    "your_goals", "menu", "last", "armor_pieces_worn", "observed_hp_peak", "recent_areas", "pathgrid",
+    "last_checkpoint", "compass", "hp", "max_hp", "mp", "max_mp", "carry_weight", "carry_capacity", "place",
+    "game_clock", "interior", "body", "recent_speech_and_notices", "your_errand", "current_area", "target",
+    "hud", "recently_completed", "walkthrough", "guide_check",
+})
+MOST_WORDS = 300  # letters of one line of the brief
+SAID = 240  # letters of what somebody said to her
+WHO = 400  # letters of her goal, until the planner has said who she is
+
+ASKS = {
+    "new_plan": "Has the plan stopped making sense, because its next step cannot be done from here or "
+                "something more important came up?",
+    "step_done": "Judging by what happened lately, has the next step of the plan already been carried out?",
+}
+LOOK_EVERY_S = 10.0  # by herself, for the colors of a fault
+LOOK_ASK_S = 60.0  # by the decision model, when nothing seems wrong
+LOOKS = {  # QA on the picture. Beside the game: a picture makes an answer take 0.7 seconds and not 0.15
+    "qa_missing_asset": "Is a bright magenta missing texture or a giant yellow '!' missing-mesh diamond "
+                        "visible?",
+    "qa_render_corruption": "Is the 3D scene severely corrupted (exploded vertices, or a solid black or "
+                            "white view behind the HUD)?",
+}
+GUARD = "Nothing on this list is worth doing now. Stand by for a moment: a new plan is on its way"
+
+
+@dataclass(slots=True)
+class Step:
+    action: dict[str, Any]
+    why: str
+    state: str = "open"  # open | done | failed
+    tries: int = 0
+    cut: int = 0
+    place: tuple[Any, bool, list[float]] | None = None  # where it led: cell, indoors, position
+    back: int = 0  # how often she had left there with something still to do
+    needs: str = ""  # what she must carry for it
+
+    def told(self) -> dict[str, Any]:
+        return {"action": self.action, "why": self.why, "state": self.state, **(
+            {"tries": self.tries} if self.tries else {}), **({"needs": self.needs} if self.needs else {})}
+
+
+@dataclass(slots=True)
+class Plan:
+    strategy: str
+    steps: list[Step]
+    goal: str | None = None
+    turn: int = 0
+    journal: Any = None
+    went_on: int = 0  # the decision at which a step of it was last done
+
+    @property
+    def open(self) -> list[Step]:
+        return [s for s in self.steps if s.state == "open"]
+
+
+class Later:
+    """A call in a thread of its own. The game and the session go on."""
+
+    def __init__(self, call: Callable[[], Any]) -> None:
+        self.done, self.result, self.error, self.began = threading.Event(), None, None, time.monotonic()
+
+        def run() -> None:
+            try:
+                self.result = call()
+            except Exception as exc:  # noqa: BLE001 - told to the one who waits
+                self.error = f"{type(exc).__name__}: {exc}"[:200]
+            finally:
+                self.done.set()
+
+        threading.Thread(target=run, daemon=True).start()
+
+
+class RtPilot(SituationController):
+    """The controller of a session with `decision_mode == "rt-play"`."""
+
+    def __init__(self, session: Any) -> None:
+        super().__init__(session)
+        self.minds = session.driver
+        self.minds.decision.session = session.dir.name
+        self.plan: Plan | None = None
+        self.planning: Later | None = None
+        self.looked_up: list[dict[str, Any]] = []
+        self._read_at: list[Any] = []  # the journal when each of them was read
+        self.lately: deque[tuple[str, str]] = deque(maxlen=LATELY)  # (what, how it ended)
+        self._stuck: dict[str, tuple[Any, int, Any, Any]] = {}  # walks: (journal, times, cell, place)
+        self.since_plan: list[str] = []
+        self._news_from = 0  # how much of that the planner has been told
+        self._words = ""  # what the person said whom she has just talked to
+        self._doing: tuple[str, str, Step | None] | None = None  # what, the kind of action, the step
+        self._ends: list[str] = []  # how that and what followed from it ended
+        self._spoke: str | None = None  # whom `onward` asked on the way of this move
+        self._patience = PATIENCE[0]
+        self._took: list[float] = []  # seconds for each of the last plans
+        self._looking: Later | None = None
+        self._looked = self._look_asked = -LOOK_ASK_S
+        self._who = ""  # in the planner's words, for the decision model
+        self._led: tuple[Any, list[str]] = (None, [])  # quests with a way on, and where that was found
+        self._offered: set[str] = set()  # what she could have done instead since this plan came
+        self._overtaken = self._rounds = self._plans = self._pages = 0
+        self._plan_after, self._plan_failed = 0.0, False
+        self._wish: str | None = None  # why Decision 2 or the harness wants a new plan
+        self._stands_for: dict[str, Step] = {}  # a move that carries out a step under another name
+        self._sought: str | None = None  # what she looked for last, in this plan
+        self._were_open: list[Step] = []  # steps, when the plan that is being written was asked for
+        self._in_a_talk = False  # and whether somebody was speaking to her then
+        self._before: Any = None  # what `_news` said when her move began
+        self._told: dict[str, tuple[Any, Any]] = {}  # who told her all they had: the journal and hour then
+        self._talk: tuple[str, Any] | None = None  # who waits for her answer, and the journal before it
+        self.errors = 0
+
+    # --- one decision ---
+
+    def decide(self, mobs: dict[str, Any], model_turn: int, note: str, **kw: Any) -> tuple[dict, dict]:
+        self._hear(mobs)
+        reply, dec = super().decide(mobs, model_turn, note, **kw)
+        self._overtaken = 0
+        return reply, dec
+
+    def consult(self, seen: dict[str, Any], turn: int, note: str, *, nearby_refs: set[str] | None = None,
+                n_markers: int | None = None, n_options: int | None = None) -> tuple[dict, dict]:
+        """In place of the question to Sonnet, with the game running."""
+        s = self.session
+        self._judge(turn)
+        # Only between two moves: a walk that is under way belongs to the plan before.
+        self._take_plan(turn, bool(seen.get("menu")))
+        self._keep_place()
+        if not seen.get("menu"):
+            self._settle(seen)
+        self._wake_planner(seen, turn)
+        rows = self._moves(seen, self._allowed(seen, nearby_refs, n_markers, n_options))
+        self._look(seen, turn)
+        if move := self._obvious(seen, rows):
+            if move.key == "stand_by":
+                self._stand_by()
+            choice = Choice(move.key, sure=1.0)
+            self._note(turn, rows, move, choice, "", "obvious", 0.0)
+            return self._go(seen, turn, note, move, choice, "obvious")
+        text = brief(seen, str(s.goal["goal_text"]), self.plan, s._recent(), self._who and (
+            f"{alignment.of(s).name}. {self._who}"),
+                     planned=self.minds.planner is not None)
+        asks = ASKS if self.plan and self.plan.open else {}
+        began = time.monotonic()
+        about = [ledger.CHOICE]
+        asking = Later(lambda: self.minds.decision.choose(text, {m.key: m.text for m in rows}, asks,
+                                                          about=lambda: about[0]))
+        try:
+            self._live_on(asking.done.wait)
+        except P.Overtaken:
+            about[0] = ledger.DROPPED
+            raise
+        choice: Choice = asking.result or Choice(None, error=asking.error or "no answer")
+        move = next((m for m in rows if m.key == choice.key), None)
+        source = "decision"
+        if move is None:  # she never stands still for an error, and it does not pass for a decision
+            self.errors += 1
+            move, source = rows[0], "fallback"
+        elif self._in_doubt(seen, turn, move, choice):
+            move = M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle")
+        self._note(turn, rows, move, choice, text, source, time.monotonic() - began)
+        if move.key == "stand_by":
+            self._stand_by()
+        if choice.says.get("step_done", 0) >= SURE and self.plan and self.plan.open and (
+                self.plan.open[0].tries or self.plan.open[0].cut):
+            self.plan.open[0].state = "done"
+        return self._go(seen, turn, note, move, choice, source)
+
+    def _go(self, seen: dict[str, Any], turn: int, note: str, move: M.Move, choice: Choice,
+            source: str) -> tuple[dict, dict]:
+        """Her move, as `SituationController` wants it, and which step of the plan it is."""
+        s = self.session
+        step = self._stands_for.get(move.same) or next(
+            (x for x in self.plan.open if M.same(x.action) == move.same), None) if self.plan else None
+        self._doing = None if move.source == "idle" else (self._what(move, seen), move.action["type"], step)
+        self._ends, self._spoke, self._before = [], None, self._news()
+        self._sought = move.action.get("query") or self._sought
+        if step and step.action["type"] in FOLLOWED and self.plan.open[-1:] == [step] and not self._wish:
+            self._wish = LAST_STEP
+            self._wake_planner(seen, turn)
+        why = " ".join(move.text.split()[:P.WHY_MAX_WORDS])
+        note = " ".join((step.why if step else self.plan.strategy if self.plan else note).split()[
+            :P.NOTE_MAX_WORDS])
+        goal = {"goal": tracker.serve(s, move.action, self.plan.goal if step and self.plan else None)} if (
+            preparation.active(s.goal)) else {}
+        errands.take(s, None)  # one more decision on the errand she has
+        return {"action": move.action, "why": why, "note": note}, {
+            **goal, "why": why, "note": note, "source": source, "from": move.source,
+            "sure": round(choice.sure, 3), "latency_s": round(choice.latency_s, 3),
+            "calls": [{"call": 0, "error": choice.error, "latency_s": round(choice.latency_s, 3),
+                       "source": source}]}
+
+    def _obvious(self, seen: dict[str, Any], rows: list[M.Move]) -> M.Move | None:
+        """The move that needs no question: the next step of the plan, or to wait for the plan."""
+        if seen.get("menu"):
+            return self._at_counter(seen, rows[0])
+        if self.minds.planner is None or self._foes() or (
+                seen.get("situation") or {}).get("hostiles") or seen.get("stalled"):
+            return None
+        new = {row.key for row in rows} - self._offered
+        self._offered |= new
+        hp, full = seen.get("hp"), seen.get("max_hp")
+        if isinstance(hp, (int, float)) and isinstance(full, (int, float)) and hp < WELL * full:
+            return None
+        step = next(iter(self.plan.open), None) if self.plan else None
+        if step is None or self._waits():
+            idle = next((row for row in rows if row.key == "stand_by"), None)
+            return idle if self._patience > 0 and not any(k.startswith(WHILE_WAITING) for k in new) else None
+        if (step.tries or step.cut > CARRY_ON or self._wish or self.plan.journal != self._journal()
+                or rows[0].source != "plan" or seen.get("over_encumbered")):
+            return None
+        if self._stands_for.get(rows[0].same, step) is not step or self._used_up(rows[0].same, TRIES)[0]:
+            return None
+        here = {row.key for row in rows if row.key in new and row.key.startswith(AT_HAND)
+                and "they told all they had" not in row.text and "Guard" not in row.key}
+        return None if here - {rows[0].key} else rows[0]
+
+    def _at_counter(self, seen: dict[str, Any], first: M.Move) -> M.Move | None:
+        """What the plan wants from this merchant."""
+        step = self._stands_for.get(first.same) or next(iter(self.plan.open), None) if self.plan else None
+        if first.source != "plan" or step is None or step.action["type"] not in COUNTER or (
+                step.tries or step.cut > CARRY_ON or self._used_up(self._what(first, seen), 1)[0]):
+            return None
+        return first
+
+    def _leaves_shop(self, menu: dict[str, Any], move: M.Move) -> bool:
+        """She is about to go, and what to buy here is still being thought over.
+
+        rt_shara_07 closed the shop while Sonnet wrote "buy the Dwarven Greaves". It went out of the city,
+        back in and across it to the smith again (AI-551)."""
+        row = next((r for r in menu.get("options") or () if r.get("i") == move.action.get("option")), {})
+        goes = move.key == "close" or move.action["type"] == "menu_select" and row.get("label") in (
+            "Goodbye", "Exit")
+        return goes and _shop(menu) and self._patience > 0 and (
+            self.planning is not None or self._wish == OFFER)
+
+    def _in_doubt(self, seen: dict[str, Any], turn: int, move: M.Move, choice: Choice) -> bool:
+        """Whether to stay here until the plan is there. What she can do on the spot goes on."""
+        if self.minds.planner is None or move.source == "plan":
+            return False
+        if seen.get("menu"):
+            return self._leaves_shop(seen["menu"], move)
+        if choice.says.get("new_plan", 0) >= UNSURE:
+            self._wish = "the decision model says the plan no longer fits"
+            if choice.sure >= SURE:
+                # It is as sure of this move as of an answer. rt_life_09 stood beside the Mysterium Xarxes, 82
+                # percent for taking it, and waited until the whole cult was upon her (AI-597).
+                return False
+        elif choice.sure < UNCLEAR:
+            self._wish = "no move at hand stood out"
+        elif self.plan and self.plan.open:
+            return False
+        if move.action["type"] not in LEAVES or self._foes() or self._patience <= 0:
+            return False
+        self._wake_planner(seen, turn)
+        # Between two plans there is a rest. She does not walk off in it either.
+        return self.planning is not None or time.monotonic() < self._plan_after and not (
+            self.plan and turn - self.plan.turn < AFRESH)  # too early for another one: that would be in vain
+
+    def _stand_by(self) -> None:
+        """Wait in one go until the plan is there, and then look again. rt_shara_06 chose, waited a second and
+        chose again, six times in a row on its arrival in Skingrad (AI-547)."""
+        began = time.monotonic()
+        until = began + max(self._patience, 1.0)
+
+        def over(seconds: float) -> bool:
+            if self.planning is not None:
+                there = self.planning.done.wait(seconds)
+            else:
+                time.sleep(seconds)
+                there = time.monotonic() >= self._plan_after
+            return there or time.monotonic() >= until
+
+        try:
+            self._live_on(over)
+        finally:
+            self._patience -= (stood := time.monotonic() - began)
+        self._log("overtaken.jsonl", {"why": "stood by", "stood_s": round(stood, 2),
+                                      "t_ms": self.session._t_ms()})
+        raise P.Overtaken("she has stood by for the plan")
+
+    def _live_on(self, over: Callable[[float], bool]) -> None:
+        """The game runs until it is `over`: the answer is there. In a menu it stands still by itself."""
+        s, start = self.session, self.session.cur
+        while not over(0.01):
+            s._honour_control()
+            s._check_wall()
+            if s.cur.get("mode") != 1 or not s.flows():
+                s._check_shim_end()
+                over(0.05)
+                continue
+            s.execute({"type": "wait", "ms": THINK_FRAMES * 1000 / P.SHIM_FPS}, actor="harness",
+                      phase="think", turnfile=self._stance())
+            if (why := startled(start, s.cur)) and self._overtaken < OVERTAKEN:
+                self._overtaken += 1
+                self._log("overtaken.jsonl", {"why": why, "t_ms": s._t_ms()})
+                raise P.Overtaken(why)
+
+    def _stance(self) -> P.TurnFile:
+        obs = self.session.cur
+        close = [r for r in P.nearby_raw(obs) if r.get("hostile") and not r.get("dead")
+                 and r["dist"] <= GUARD_NEAR]
+        up = bool(close) and (obs.get("body") or {}).get("weapon_out") == 1
+        return care.on_the_go(self.session, P.TurnFile(
+            self.session.seq, THINK_FRAMES, False, ["0 mouse_button 1 down"] if up else [],
+            keep_buttons=2 if up else 0))
+
+    # --- what she can do ---
+
+    def _allowed(self, seen: dict[str, Any], refs: set[str] | None, n_markers: int | None,
+                 n_options: int | None) -> M.Allowed:
+        s = self.session
+
+        def allowed(action: dict[str, Any]) -> dict[str, Any] | None:
+            reply = {"action": action, "why": "", "note": ""}
+            try:
+                belongings.check_transfer_action(seen, reply)
+                if preparation.active(s.goal):
+                    stash.check_action(s, s.cur, seen, reply)
+                return P.validate_reply(
+                    reply, senses=s.opt.senses, nearby_refs=refs, clean=s.new_game,
+                    n_results=len(seen.get("survey") or ()), menu_kind=s._menu_kind_for(reply, seen),
+                    n_markers=n_markers, n_options=n_options)["action"]
+            except P.ActionError:
+                return None
+
+        return allowed
+
+    def _moves(self, seen: dict[str, Any], allowed: M.Allowed) -> list[M.Move]:
+        s = self.session
+        in_world, s = not seen.get("menu"), self.session
+        dealer = self._settle(seen) if in_world else None
+        steps, self._stands_for = [], {}
+        # In order: the one after the next only when that has failed, is used up, or cannot be done here.
+        wants = {self._sought, *(x.action.get("query") for x in self.plan.steps if x.state != "done")} if (
+            self.plan) else None
+        waiting = self._waits()
+        for x in self.plan.open if self.plan and not (in_world and waiting) else ():
+            action, how = self._meant(x, seen) if in_world else (x.action, "")
+            if in_world and (whom := self._elsewhere(action, allowed)):
+                action, how = {"type": "travel", "query": whom}, f", who is {whom}: go there"
+            if dealer and action["type"] == dealer["for"]:
+                action = {"type": "ask", "ref": dealer["ref"]}
+                how = f", with {dealer['name']}: walk there and talk"
+            if not in_world and (row := _counter(action, seen["menu"], allowed)) and (
+                    action["type"] != "repair" or preparation.mending(s, sound=100)[0]):
+                action, how = {"type": "menu_select", "option": row["i"]}, f": choose \"{row['label']}\""
+            if in_world and action["type"] not in ALWAYS:
+                over, ends = self._used_up(M.same(action))
+                if SETTLED & set(ends):
+                    x.state = "done"
+                    self.since_plan.append(f"{said(x.action)} -> nothing to do there")
+                if over:
+                    continue  # it hid the steps behind it: "repair" first, and no way to Adrienne (AI-547)
+            if in_world and steps and (self._in_vain(x, seen) or action["type"] in GOES and self._is_there(
+                    seen, str(action.get("query") or ""))):
+                continue  # 24 clicks to look for something to repair, on the way to other things (AI-556)
+            if action is not x.action:
+                self._stands_for[M.same(action)] = x
+                wants.add(action.get("query"))
+            asked = str(action.get("query")).casefold() if in_world and action["type"] in GOES else None
+            if asked and asked == just_found(seen):
+                # What was found is offered itself. rt_life_01 looked for the same shaman three times running,
+                # and each time the list of two was before her (AI-572).
+                ways = [{"type": "travel", "option": row.get("i")} for row in M.found(seen)]
+                if there := {M.same(way): x for way in ways if allowed(way) is not None}:
+                    self._stands_for |= there
+                    break
+            n = len(steps) + 1
+            steps.append((f"plan_{n}", f"{'NEXT STEP' if n == 1 else 'Later step'} of the plan: "
+                          f"{said(x.action)}{how}. {x.why}", action))
+            if action["type"] in GOES and action.get("query") == seen.get("survey_query"):
+                self._stands_for |= {M.same({"type": "travel", "option": row.get("i")}): x
+                                     for row in (seen.get("survey") or ())[:M.SURVEYED]}
+            if not (x.tries or x.cut) and allowed(action) is not None:
+                break
+        if wants is not None and str(seen.get("survey_query")).casefold() not in {
+                str(want).casefold() for want in wants}:
+            seen = {**seen, "survey": ()}  # looked up for a plan that is no more
+        quests = self._leads_on() if in_world else ()
+        unasked = {r["ref"] for r in talk.people(s)} if in_world else None
+        wanted = " ".join([self.plan.strategy, *(x[1] for x in steps)]) if self.plan else ""
+        kind = (seen.get("menu") or {}).get("kind")
+        result = (seen.get("last") or {}).get("result") or {}
+        self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
+        rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
+                        lost=self._pages > PAGES, emptied=loot.emptied(s))
+        off = levers.doors_off(s) if in_world else ()
+        rows = [row for row in rows if row.action.get("ref") not in off]
+        rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)
+        if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
+                alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
+            rows = [row for row in rows if row.action["type"] != "attack" or (
+                row.action.get("ref") not in friends)]
+        if in_world:  # no second word to those who have told all, unless a step wants it (AI-598)
+            at = (seen.get("target") or {}).get("ref")
+            rows = [row for row in rows if row.source == "plan" or not (
+                row.action["type"] in ("ask", "activate") and self._heard_out(row.action.get("ref") or at))]
+        # A door inside a room is behind her once she has been there. rt_life_10 went from one to the other of
+        # two and back again, 28 seconds, with nothing behind them (AI-600).
+        inside = {r.get("ref") for r in seen.get("nearby") or () if r.get("type") == "DOOR" and not (
+            r.get("leads_to"))}
+        fresh = []
+        for row in rows:
+            most = AGAIN if not row.key.startswith("door_") else 1 if row.action["ref"] in inside else DOORS
+            over, ends = self._used_up(self._what(row, seen), most)
+            if over and row.key != "close" and row.action["type"] not in ALWAYS:
+                continue
+            fresh.append(row if not ends else M.Move(
+                row.key, f"{row.text} [done {len(ends)}x lately, last: {ends[-1] or 'no result'}]",
+                row.action, row.source))
+        rows = fresh or rows
+        if in_world and waiting and not self._foes():
+            rows.append(M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle"))
+        elif not rows:
+            rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
+                               {"type": "wait", "ms": 1000.0}, "here"))
+        return rows
+
+    def _leads_on(self) -> list[str]:
+        """The quests of her log that have somewhere to go to from here. Those who can tell of The Antipodean
+        Hammer live in the Shivering Isles. rt_life_23 chose to go on with it four times, twice in the middle
+        of Oblivion, and each time only looked for its title (AI-657)."""
+        s = self.session
+        here = s.cur.get("cell_id"), self._news()
+        if self._led[0] != here:
+            titles = dict.fromkeys(row[0] for row in (*quest_spots.waiting(s), *hearsay.waiting(s)))
+            self._led = here, [title for title in titles if any(
+                not row.get("no_way") for row in (*quest_spots.rows(s, title), *hearsay.rows(s, title)))]
+        return self._led[1]
+
+    def _waits(self) -> bool:
+        """A plan is on its way, and of the old one nothing is left, or only what rests on a step that has
+        just failed. rt_life_12 had not found the necromancers, and set out for the reward (AI-612)."""
+        if self.planning is None:
+            return False
+        steps = self.plan.steps if self.plan else []
+        n = next((n for n, x in enumerate(steps) if x.state == "open"), None)
+        return n is None or n > 0 and self._patience > 0 and steps[n - 1].state == "failed" and (
+            steps[n - 1].action["type"] in RESTS_ON)
+
+    def _used_up(self, what: str, most: int = AGAIN) -> tuple[bool, list[str]]:
+        """Whether she has done this often enough lately, or found nothing in it. And how it ended."""
+        ends = [end for done, end in self.lately if done == what]
+        failed = sum(1 for end in ends if end and end not in DONE | CUT)
+        return len(ends) >= most or failed >= TRIES or bool(SETTLED & set(ends)) or self._no_way(what), ends
+
+    def _no_way(self, what: str) -> bool:
+        """Whether she has set out for this from here and got stuck, twice, with nothing new since."""
+        journal, times, cell, at = self._stuck.get(what) or (None, 0, None, None)
+        now = self.session.cur
+        return times >= TRIES and journal == self._journal() and cell == now.get("cell_id") and bool(
+            at and now.get("pos")) and math.dist(at, now["pos"]) <= FROM_HERE
+
+    def _meant(self, x: Step, seen: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """What a step asks for that says "ask" and not by which reference: the planner cannot know it while
+        they are not near. It means the one it names, or the one the step before went to (AI-547)."""
+        action = x.action
+        if action["type"] == "stash":
+            return stash.next_step(self.session, self.session.cur, seen) or action, ""
+        if action["type"] in GOES and (name := self._to_come(seen, str(action.get("query") or ""))):
+            return {"type": "listen"}, (f": {name} is not there yet, and the quest brings it. Wait for it, "
+                                        "and leave those alone who see to it")
+        if action["type"] not in PERSONAL or action.get("ref"):
+            return action, ""
+        steps = self.plan.steps
+        before = steps[:next(n for n, y in enumerate(steps) if y is x)]
+        whom = action.get("query") or next((y.action["query"] for y in reversed(before) if y.action.get(
+            "query") and y.action["type"] in ("travel", "survey")), None)
+        if not whom or self._is_there(seen, str(whom)):
+            return action, ""
+        if row := self._near(seen, str(whom)):
+            return {**{k: v for k, v in action.items() if k != "query"}, "ref": row["ref"]}, (
+                "" if action.get("query") else f" {row['name']}")
+        return {"type": "travel", "query": whom}, f", who is {whom}: go there"
+
+    def _to_come(self, seen: dict[str, Any], place: str) -> str | None:
+        """The name of what she looks for, when it belongs right here and its quest has yet to bring it. What
+        has come is in the survey as a thing she sees, without that note.
+
+        Rythe was painting the way out of his picture. rt_shara_15 did not find it, talked to him instead, and
+        that broke off his work for good (AI-598)."""
+        if not place or place.casefold() != str(seen.get("survey_query")).casefold():
+            return None
+        rows = [r for r in seen.get("survey") or () if place.casefold() in str(r.get("name")).casefold()]
+        now, world = self.session.cur, getattr(self.session, "world", None)
+        if world is None or not now.get("pos") or not all(r.get("there") for r in rows):
+            return None
+        return next((r["name"] for r in rows if r.get("pos") and world.same_space(
+            str(now.get("cell_id")), r["cell"]) and math.dist(r["pos"], now["pos"]) <= HERE), None)
+
+    @staticmethod
+    def _near(seen: dict[str, Any], whom: str) -> dict[str, Any] | None:
+        return next((r for r in seen.get("nearby") or () if r.get("type") == "NPC_" and not r.get("dead")
+                     and str(r.get("name")).casefold() == whom.casefold()), None)
+
+    def _elsewhere(self, action: dict[str, Any], allowed: M.Allowed) -> str | None:
+        """The name of a person whom a step means by reference and who is not near. "Ask 0002D743" fell off
+        the list once Erthor was two rooms away, and she left the cave without him (AI-545)."""
+        if action["type"] not in ("ask", "follow", "protect") or not action.get("ref") or allowed(action):
+            return None
+        return self.session.name_of(action["ref"], None)
+
+    def _settle(self, seen: dict[str, Any]) -> dict[str, Any] | None:
+        """Close the steps that have nothing left to do, and say who would buy from her here. "Travel to
+        Borba's" was the next step of someone who stood in Borba's, and "sell" came after it with nothing
+        left to sell: she went in and out of the shop three times (AI-541)."""
+        steps = self.plan.open if self.plan else []
+        for n, x in enumerate(steps):
+            kind, place = x.action["type"], str(x.action.get("query") or "")
+            then = steps[n + 1].action if n + 1 < len(steps) else {}
+            if kind == "survey" and place and place.casefold() == just_found(seen):
+                x.state = "done"
+                self.since_plan.append(f"{said(x.action)} -> that list is before her")
+                continue
+            if kind in GOES and (self._is_there(seen, place) or then.get("type") in PERSONAL
+                                 and self._near(seen, place)):
+                x.state = "done"
+                self.since_plan.append(f"{said(x.action)} -> already there")
+                continue
+            why = self._in_vain(x, seen)
+            if why == SMITH_ONLY and (smith := next(iter(market.smiths(self.session)), None)):
+                return {**smith, "for": kind}
+            if why:
+                x.state = "done"
+                self.since_plan.append(f"{said(x.action)} -> {why}")
+                continue
+            if kind == "sell":
+                return next(({**r, "for": kind} for r in market.takers(self.session)), None)
+            if kind != "heal":  # that can be done anywhere, and she may be where the step after it leads
+                break
+        return None
+
+    def _in_vain(self, x: Step, seen: dict[str, Any]) -> str | None:
+        """Why this step would come to nothing now."""
+        kind = x.action["type"]
+        if x.needs and belongings.lacks(self.session, x.needs):
+            # "Once the stone is secured, deliver it to Martin": rt_life_23 had not got into the room with the
+            # stone, and rode to him without it (AI-657).
+            return f"she does not carry it yet: {x.needs}"
+        if str(x.action.get("query")).casefold() in onward.BEDS and FOR_A_LEVEL.search(x.why) and (
+                seen.get("hp") or 0) >= (seen.get("max_hp") or math.inf) and leveling.plan(
+                leveling.current(self.session)).get("state") == "building":
+            return "no level is waiting: she has slept"  # the plan was written before she did (AI-566)
+        if kind == "wait_hour" and self._just_past(x.action.get("until")):
+            return "it is that time already"
+        if kind == "sell" and not market.unused(self.session):
+            return "nothing left to sell"
+        if kind == "brew" and not chores.recipes(self.session, x.action.get("query")):
+            return "no batch: too few of two ingredients that go together"
+        if kind == "heal" and (hp := seen.get("hp")) and hp >= (seen.get("max_hp") or math.inf):
+            return "her health is full"
+        if kind == "repair":
+            return self._sound()
+        if kind == "stash" and not stash.next_step(self.session, self.session.cur, seen):
+            return "nothing of hers would go in: what she never uses is for a merchant" if (
+                stash.own(self.session)) else "she has no storage of her own"  # (AI-593)
+        if kind == "loot" and not x.action.get("ref") and loot.finished(self.session):
+            return "she has searched this building, and it has nothing more for her"  # (AI-572)
+        if kind == "go_to" and levers.needless(self.session, x.action.get("ref")):
+            # rt_life_01 had walked through the gate when the plan sent her back to its button, and that
+            # shut it again (AI-571).
+            return "what it opens stands open, and using it again would shut that"
+        if kind == "go_to" and x.action.get("ref") in levers.doors_off(self.session):
+            return "a shut gate bars the way to it, and no switch for that gate is known"  # (AI-573)
+        if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
+                gate := onward.shut_in(seen["survey"], x.action["query"])):
+            return f"it is shut off {gate}: look for another way out of here"  # (AI-584)
+        if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
+            return shut  # (AI-589)
+        if kind in ("go_to", "travel") and self._no_way(M.same(x.action)):
+            return "she got stuck on the way there twice, and nothing has changed since: look for another way"
+        if kind == "ask" and (whom := self._heard_out(self._meant(x, seen)[0].get("ref")) or self._heard_from(
+                x.action.get("query"))):
+            return f"{whom} has told all they had, just now"
+        if kind in GOES and (whom := self._heard_of(x)):
+            return f"{whom} has told all they had, just now"
+        return None
+
+    def _heard_of(self, x: Step) -> str | None:
+        """The one a step goes to only for a talk that she has just had. rt_shara_16 asked the Count of
+        Cheydinhal while the next plan was being written, and that plan sent her to ask again (AI-602)."""
+        steps = self.plan.steps if self.plan else []
+        after = next((steps[n + 1].action["type"] for n, y in enumerate(steps[:-1]) if y is x), None)
+        if after != "ask" and (after in COUNTER or after in PERSONAL or not re.search(r"\bask|\btalk|\bspeak",
+                                                                                    x.why.casefold())):
+            return None
+        return self._heard_from(x.action.get("query"))
+
+    def _heard_from(self, whom: Any) -> str | None:
+        """The full name of the one she asks for by this one, when they have told all they had."""
+        words = set(str(whom or "").casefold().split())
+        return next((name for ref in self._told if (name := self._heard_out(ref)) and words and words <= set(
+            name.casefold().split())), None)
+
+    def _sound(self) -> str | None:
+        """Why there is nothing for "repair" to do here. None: there is, or nobody knows."""
+        s = self.session
+        worst = field_repair.worst(s)
+        if worst is None or chores.better_carried(s):
+            return None
+        if belongings.item_count(s.cur.get("possessions") or {}, 0xC) != 0 and (
+                worst < field_repair.WORN_DOWN or chores.blade_to_mend(s)):
+            return None
+        return SMITH_ONLY if preparation.mending(s)[0] else "nothing she wears needs it, or she has no hammer"
+
+    def _heard_out(self, ref: str | None) -> str | None:
+        """The name of the one she is to ask, when they have told all they had and nothing has happened since.
+        rt_shara_07 asked Thaurron, and the plan that was being written meanwhile sent her back (AI-551)."""
+        news, then = self._told.get(ref or "") or (None, None)
+        hour = self.session.cur.get("game_hour")
+        if then is None or not isinstance(hour, (int, float)) or news != self._news() or (
+                (hour - then) % 24 >= SAME_TALK):
+            return None
+        return self.session.name_of(ref, None) or "that person"
+
+    def _is_there(self, seen: dict[str, Any], place: str) -> bool:
+        # rt_shara_16 stood at the door of the guild in Leyawiin, and a plan from before the journey had her
+        # take the map to Leyawiin: back to the town gate, 45 seconds of walking (AI-608).
+        if place.casefold().strip() in onward.TOWNS and onward._is_in(self.session, place):
+            return True
+        if not place:
+            return False
+        if not seen.get("interior"):
+            return onward.is_here(self.session, place, self.session.cur, seen)
+        hall = getattr(getattr(self.session, "world", None), "in_town", lambda name: None)(place)
+        return place.casefold() == str(seen.get("place")).casefold() or bool(hall) and P.parse_hex_id(
+            hall[1]) == P.parse_hex_id(self.session.cur.get("cell_id"))
+
+    def _just_past(self, until: Any) -> bool:
+        """rt_shara_06 was to watch somebody from six in the morning. The plan was written at three, she came
+        to it at nine, and she waited 21 hours (AI-543)."""
+        hour = self.session.cur.get("game_hour")
+        return isinstance(until, (int, float)) and isinstance(hour, (int, float)) and (
+            0 <= (hour - until) % 24 < JUST_PAST)
+
+    def _foes(self) -> bool:
+        return bool(skills._hostiles(self.session.cur, NEW_FOE))
+
+    @staticmethod
+    def _what(move: M.Move, seen: dict[str, Any]) -> str:
+        """The same move again. A menu row by its words, because the numbers change."""
+        menu = seen.get("menu") or {}
+        if menu and "option" in move.action:
+            row = next((r for r in menu.get("options") or () if r.get("i") == move.action["option"]), {})
+            title = menu.get("text")
+            title = title[0] if isinstance(title, list) and title else title
+            return f"{move.action['type']}:{menu.get('kind')}:{title}:{row.get('label')}"
+        return move.same
+
+    def _hear(self, mobs: dict[str, Any]) -> None:
+        last = mobs.get("last") or {}
+        if last.get("action") == "ask":
+            ref = ((last.get("result") or {}).get("speaker") or {}).get("ref")
+            self._talk = (ref, self._news()) if ref and last["result"].get("outcome") == "choice" else None
+        elif self._talk and not mobs.get("menu"):
+            # She answered, and the talk is over. rt_shara_16 had promised Mazoga to fetch Weebam-Na, and the
+            # plan still wanted her to talk to Mazoga, so she went off to another quest (AI-613).
+            (ref, news), self._talk = self._talk, None
+            if last.get("clicked_label") == "Goodbye" or news != self._news():
+                self._told[ref] = self._news(), self.session.cur.get("game_hour")
+        # `onward` may wait a little afterwards. That is not how her move ended.
+        if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
+            self._ends.append(ended(last.get("action") or self._doing[1], result := last.get("result") or {}))
+            if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
+                self._words = str(why)[:SAID]
+            if last.get("action") == "ask" and isinstance(said_so := result.get("greeting"), list):
+                self._words = " ".join(map(str, said_so))[:SAID]
+            if last.get("action") == "ask" and result.get("outcome") in ("done", "greeting_only") and (
+                    ref := (result.get("speaker") or {}).get("ref")):
+                self._spoke = ref  # only a greeting: Arielle said it all with it, and was asked four times
+                if self._before and self._before[1] - self._news()[1]:
+                    # A quest ended with it. As long as that ran, Kud-Ei spoke of nothing else, and
+                    # rt_shara_21 left without the amulet for the other one (AI-630).
+                    self._told.pop(ref, None)
+                else:
+                    self._told[ref] = self._news(), self.session.cur.get("game_hour")
+            if result.get("better_than_yours"):
+                self._wish = OFFER
+            self._on_the_way(result)
+
+    def _on_the_way(self, result: dict[str, Any]) -> None:
+        """One action does more than its name says: a talk with a smith mends, sells and buys. The steps for
+        that are done then."""
+        did = {"repair": result.get("repairs"), "sell": result.get("sold")}
+        bought = result.get("bought")
+        for x in self.plan.open if self.plan else ():
+            kind = x.action["type"]
+            if did.get(kind) or kind == "buy" and isinstance(bought, dict) and x.action.get("item") in bought:
+                x.state = "done"
+                self.since_plan.append(f"{said(x.action)} -> done in the talk")
+
+    def _judge(self, turn: int = 0) -> None:
+        """How the last choice ended, with what `onward` made of it. "Travel Vidkun" was done when he was
+        found in the data, and nobody noticed that the walk to him got stuck (AI-533)."""
+        if self._doing is None or not self._ends:
+            return
+        (what, kind, step), self._doing = self._doing, None
+        end = self._ends[-1 if kind in FOLLOWED else 0]
+        if kind in GOES and end == "arrived" and skills.locked_target(self.session.cur):
+            end = "locked_door"  # what she came for is behind it (AI-609)
+        self.lately.append((what, end))
+        if kind in ("go_to", "travel") and '"option":' not in what:
+            if end in NO_WAY:
+                before, now = self._stuck.get(what), self.session.cur
+                times = before[1] if before and before[0] == self._journal() else 0
+                self._stuck[what] = self._journal(), times + 1, now.get("cell_id"), now.get("pos")
+            else:
+                self._stuck.pop(what, None)
+        self.since_plan.append(f"{what[:110]} -> {end or 'done'}" + (
+            f"{', and said' if self._ends[-1] not in NOTHING else ''}: {self._words}" if self._words else ""))
+        self._words = ""
+        if kind == "drop" and end in ("not_enough", "still_over_encumbered"):
+            self._wish = "she carries too much to walk, and dropping her spare things was not enough"
+        if kind in RENEWS:
+            work = M.same({"type": RENEWS[kind]})
+            self.lately = deque((x for x in self.lately if x[0] != work), maxlen=LATELY)
+        if step is None or step.state != "open":
+            return
+        if kind in ("travel", "go_to") and step.action["type"] != kind and end in ("arrived", "at_door", ""):
+            # She has come to the person or the chest, or through the last door before them, and not done yet
+            # what for. rt_shara_16 stood in her guild tower twice, and left again with all of it (AI-604).
+            step.cut += 1
+        elif kind == "listen" and step.action["type"] in GOES:
+            step.cut += 1  # she waits for what the quest is to bring there
+        elif kind == "menu_select" and step.action["type"] in COUNTER and (
+                end == "clicked" or step.action["type"] == "buy"):
+            step.cut += 1  # the counter is open. Now for the thing itself
+        elif kind in GOES and end == "searched":
+            step.tries += 1  # found on the map, and the walk there did not begin: she has not been there yet
+        elif kind == "travel" and end == "travelled":
+            step.cut += 1  # the map took her near it, and something stopped her there
+        elif end in DONE | SETTLED or not end:
+            step.state = "done"
+            self.plan.went_on = turn
+            follows = next(iter(self.plan.open), None) if self.plan else None
+            if self._spoke and kind in GOES and follows and follows.action["type"] == "ask" and (
+                    follows.action.get("ref") in (None, self._spoke)):
+                follows.state = "done"  # `onward` asked them on arrival
+        elif end in CUT:
+            step.cut += 1
+        else:
+            step.tries += 1
+            self._wish = f"a step failed: {said(step.action)} ({end})"
+        if step.tries >= TRIES or step.cut >= CUT_SHORT:
+            step.state = "failed"
+            self._wish = f"a step failed: {said(step.action)} ({end})"
+
+    def _keep_place(self) -> None:
+        """She has gone away from where the next step waits: the way there is the next step again. "Loot" was
+        for the body in the well, and she did it in the shop (AI-533)."""
+        steps = self.plan.steps if self.plan else []
+        n = next((n for n, x in enumerate(steps) if x.state == "open"), 0)
+        came = next((x for x in reversed(steps[:n]) if x.action["type"] in {*GOES, "go_to"}), None)
+        # A "go to" may have been a door. rt_shara_08 was through it, and was sent back to the hall before it.
+        if came is None or came.action["type"] not in GOES or came.state != "done" or (
+                steps[n].action["type"] not in ON_THE_SPOT):
+            return
+        obs = self.session.cur
+        here = obs.get("cell_id"), P.is_interior(obs), list(obs.get("pos") or (0, 0, 0))
+        if came.place is None:
+            came.place = here
+        elif away(came.place, here) and came.back < TRIES:
+            came.state, came.place, came.back = "open", None, came.back + 1
+
+    # --- the plan ---
+
+    def _wake_planner(self, seen: dict[str, Any], turn: int) -> None:
+        """Start a new plan when there is a reason, and never two at once."""
+        if self.minds.planner is None or self.planning is not None:
+            return
+        # What the journal says now is worth a plan at once, unless the last call failed.
+        if time.monotonic() < self._plan_after and (
+                self._plan_failed or self.plan is None or self.plan.journal == self._journal()):
+            return
+        if not (why := self._why_plan(seen, turn)):
+            return
+        s, self._wish = self.session, None
+        about = {
+            **{k: v for k, v in seen.items() if k not in ("situation", "pathgrid", "stash", "survey")},
+            "why_you_are_asked": why,
+            "plan_so_far": [x.told() for x in self.plan.steps] if self.plan else [],
+            "since_that_plan": self.since_plan[-16:],
+            **({"looked_up": read} if (read := self._still_true()) else {}),
+        }
+        if storage := stash.brief(s):
+            about["your_stash"] = storage
+        if guide := quest_guide.brief(s, json.dumps(about["plan_so_far"]) + (
+                self.plan.strategy if self.plan else "")):
+            about["guide"] = guide
+        self._news_from = len(self.since_plan)
+        goal, recent = str(s.goal["goal_text"]), s._recent()
+        strategy, self._asked = self.plan.strategy if self.plan else "", (turn, why, self._journal())
+        self._were_open = self.plan.open if self.plan else []
+        self._in_a_talk = (seen.get("menu") or {}).get("kind") == "dialogue"
+        self.planning = Later(lambda: self.minds.planner.plan(goal, recent, strategy, about, turn))
+
+    def _why_plan(self, seen: dict[str, Any], turn: int) -> str | None:
+        plan = self.plan
+        if plan is None:
+            return "there is no plan yet"
+        if plan.journal != self._journal():
+            return "the journal has moved on"
+        if not plan.open:
+            return "every step is done or failed"
+        if self._wish and (turn - plan.turn >= AFRESH or self._wish == OFFER):
+            return self._wish
+        if turn - plan.turn < FRESH:
+            return None
+        if seen.get("stalled"):
+            return f"she is stalled: {str(seen['stalled'])[:200]}"
+        return "the plan is old" if turn - max(plan.turn, plan.went_on) >= PLAN_OLD else None
+
+    def _news(self) -> Any:
+        """Which quests she has, and how often one moved on. The text of what a talk itself brought is read a
+        moment later, and with `_journal` that was a reason to ask the same person again (AI-598)."""
+        updates = getattr(self.session, "quest_updates", None)
+        titles = {t.casefold() for t in quest_log.current(self.session)} | set(
+            getattr(updates, "pending", None) or ())
+        return getattr(updates, "moves", 0), frozenset(titles)
+
+    def _journal(self) -> Any:
+        return tuple(sorted(quest_log.current(self.session).items()))
+
+    def _take_plan(self, turn: int, in_menu: bool = False) -> None:
+        if self.planning is None or not self.planning.done.is_set():
+            return
+        asked, why, journal = self._asked
+        d: Decision = self.planning.result or Decision(reply=None, error=self.planning.error or "no plan")
+        self.planning = None
+        self._plan_failed = d.error is not None
+        self._plan_after = time.monotonic() + (PLAN_FAILED_S if self._plan_failed else PLAN_REST_S)
+        s = self.session
+        s._account(d)
+        new = read_plan(d.reply) if d.error is None else None
+        s._append("driver_io.jsonl", {
+            "turn": asked, "call": 0, "at": _now(), "source": "planner",
+            "driver": self.minds.planner.provider,
+            "model_id": d.model_id or self.minds.planner.model, "prompt": d.prompt, "screenshot": None,
+            "raw": d.raw[-20000:], "usage": d.usage, "cost_usd": d.cost_usd,
+            "latency_s": round(d.latency_s, 3), "error": d.error, "valid": new is not None})
+        self._log("plans.jsonl", {
+            "turn": asked, "taken_over": turn, "why": why, "latency_s": round(d.latency_s, 2),
+            "cost_usd": d.cost_usd, "error": d.error or (None if new else "not a plan"), "plan": d.reply})
+        if new is None:
+            return
+        plan, wants, errand = new
+        self._took = [*self._took[-4:], d.latency_s]
+        plan.turn, plan.journal, self._patience = turn, journal, min(
+            max(PATIENCE[0], SLOWER * median(self._took)), PATIENCE[1])
+        self._who = " ".join(str(d.reply.get("who") or "").split()[:60]) or self._who if isinstance(
+            d.reply, dict) else self._who
+        if plan.steps or self.plan is None:
+            behind = self._catch_up(plan, in_menu)
+            # What happened while it was being written, it does not know of.
+            news = self.since_plan[self._news_from:]
+            self.plan, self.since_plan, self._sought, self._offered = plan, news + behind, None, set()
+            self._plans += 1
+        if errand:
+            errands.take(s, errand)
+        self._rounds = self._rounds + 1 if wants else 0
+        if wants and self._rounds <= ROUNDS and not self._foes():
+            self._look_up(wants)
+            self._wish, self._plan_after = "what you asked to look up is there", 0.0
+            self.plan.turn = turn - AFRESH
+
+    def _catch_up(self, plan: Plan, in_menu: bool = False) -> list[str]:
+        """What she has done while the plan was being written is no step of it any more. rt_shara_09 flew to
+        Cloud Ruler Temple, and the new plan began with somebody in Chorrol, where it had been written
+        (AI-566). Returns what to tell the planner of the steps she has left behind."""
+        done = [x for x in self._were_open if x.state == "done"]
+        did, left = [_same_step(x) for x in done], []
+        flown = next((_same_step(x) for x in reversed(done) if x.action["type"] == "fast_travel"), None)
+        behind = 0  # steps of the new plan
+        if self._in_a_talk and not in_menu and plan.steps and plan.steps[0].action["type"] == "ask" and not (
+                plan.steps[0].action.keys() & {"ref", "query"}):
+            plan.steps[0].state, behind = "done", 1  # "ask" on: that talk is over
+        for n, x in enumerate(plan.steps[behind:], behind):
+            if (key := _same_step(x)) in did and (n == behind or key == flown):
+                did.remove(key)
+                for y in plan.steps[behind:n + 1]:
+                    y.state = "done"
+                left += [f"{said(y.action)} -> not done: she had already gone on to {x.action['query']}"
+                         for y in plan.steps[behind:n]]
+                behind = n + 1
+        return left
+
+    def _look_up(self, wants: list[dict[str, Any]]) -> None:
+        """What the planner wants to read. It costs the character no move."""
+        s = self.session
+        for want in wants[:LOOK_UPS]:
+            try:
+                action = P.validate_reply({"action": {"type": "consult", **want}, "why": "", "note": ""},
+                                          senses=s.opt.senses, clean=s.new_game)["action"]
+                s._skill_phase = "consult"
+                answer = s._skill_for(action)()
+            except P.ActionError as exc:
+                answer = {"outcome": "refused", "hint": str(exc)}
+            text = json.dumps({k: v for k, v in answer.items() if k not in ("frames", "steps")},
+                              separators=(",", ":"), ensure_ascii=False)
+            self.looked_up.append({**want, "answer": text[:2400]})
+            self._read_at.append(self._journal())
+        self.looked_up, self._read_at = self.looked_up[-6:], self._read_at[-6:]
+
+    def _still_true(self) -> list[dict[str, Any]]:
+        """What the planner has read, as far as it holds. rt_life_14 had read the guide to a quest at stage
+        35. At stage 45 it still said "sleep in a bed there", beside what comes now (AI-636)."""
+        now = self._journal()
+        return [row for row, then in zip(self.looked_up, self._read_at, strict=True)
+                if then == now or row.get("topic") not in OF_THE_JOURNAL]
+
+    # --- the record ---
+
+    def _look(self, seen: dict[str, Any], turn: int) -> None:
+        """Ask now and then whether the picture is broken, without waiting for the answer."""
+        if self._looking is not None and self._looking.done.is_set():
+            (asked, frame), got, self._looking = self._look_at, self._looking.result, None
+            if got is not None:
+                self.session._account(Decision(reply=None, usage={"input_tokens": got.tokens},
+                                               cost_usd=got.cost_usd, latency_s=got.latency_s))
+                self._log("looks.jsonl", {"turn": asked, "frame": frame, "error": got.error, "says": {
+                    k: round(v, 3) for k, v in got.says.items()}, "latency_s": round(got.latency_s, 3)})
+        now = time.monotonic()
+        if self._looking is None and now - self._looked >= LOOK_EVERY_S and (picture := self._picture(seen)):
+            self._looked = now
+            if now - self._look_asked < LOOK_ASK_S and not odd(picture):
+                return
+            self._look_asked, self._look_at = now, (turn, self.session._latest_frame())
+            self._looking = Later(lambda: self.minds.decision.choose(
+                "A picture from the game.", {"sound": "It looks as it should", "broken": "It is broken"},
+                LOOKS, picture, about=lambda: ledger.PICTURE))
+
+    def _picture(self, seen: dict[str, Any]) -> bytes | None:
+        s = self.session
+        if seen.get("menu") or not getattr(s.opt, "driver_images", False):
+            return None
+        path = s._latest_frame()
+        return small_jpeg(s.dir / path) if path else None
+
+    def _note(self, turn: int, rows: list[M.Move], move: M.Move, choice: Choice, text: str, source: str,
+              waited: float) -> None:
+        s = self.session
+        if source == "obvious":
+            return self._log("choices.jsonl", {
+                "turn": turn, "at": _now(), "chosen": move.key, "from": move.source, "source": source,
+                "action": move.action, "text": move.text, "moves": len(rows), "tokens": 0, "cost_usd": 0.0,
+                "error": None, "plan": self._plans})
+        d = Decision(reply=choice.key, raw=json.dumps({"next": choice.key, "says": choice.says}),
+                     usage={"input_tokens": choice.tokens}, cost_usd=choice.cost_usd,
+                     latency_s=choice.latency_s, error=choice.error, prompt=text)
+        s._account(d)
+        best = sorted(choice.all.items(), key=lambda kv: -kv[1])[:5]
+        s._append("driver_io.jsonl", {
+            "turn": turn, "call": 0, "at": _now(), "source": source, "driver": self.minds.decision.provider,
+            "model_id": self.minds.decision.model,
+            "prompt": text + "\nMoves:\n" + "\n".join(f"- {m.key}: {m.text}" for m in rows),
+            "screenshot": None, "raw": d.raw, "usage": d.usage, "cost_usd": d.cost_usd,
+            "latency_s": round(d.latency_s, 3), "error": d.error, "valid": choice.key is not None})
+        self._log("choices.jsonl", {
+            "turn": turn, "at": _now(), "chosen": move.key, "from": move.source, "source": source,
+            "action": move.action, "text": move.text, "sure": round(choice.sure, 3),
+            "best": {k: round(v, 3) for k, v in best},
+            "says": {k: round(v, 3) for k, v in choice.says.items()},
+            "moves": len(rows), "tokens": choice.tokens, "cost_usd": choice.cost_usd,
+            "latency_s": round(choice.latency_s, 3), "waited_s": round(waited, 3), "error": choice.error,
+            "plan": self._plans})
+
+
+# --- helpers without a session ---
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def ended(kind: str, result: dict[str, Any]) -> str:
+    end = str(result.get("outcome") or "")
+    if kind == "loot" and end == "done" and not result.get("took") and not result.get("searched"):
+        return "not_reached" if result.get("not_reached") else "found_nothing"
+    if kind == "ask" and end == "done" and result.get("told_before") and not any(
+            result.get(k) for k in ("asked", "sold", "bought", "quest_news", "held_back")):
+        return "nothing_new"
+    return end
+
+
+def _shop(menu: dict[str, Any]) -> bool:
+    return bool(menu.get("barter") or menu.get("repair_service")) or menu.get("kind") == "dialogue" and any(
+        r.get("label") in ("Barter", "Repair") for r in menu.get("options") or ())
+
+
+def _counter(action: dict[str, Any], menu: dict[str, Any], allowed: M.Allowed) -> dict[str, Any] | None:
+    """The line of a merchant's talk that leads to this step, when it cannot be done before that."""
+    if menu.get("kind") != "dialogue" or not (label := COUNTER.get(action["type"])) or allowed(action):
+        return None
+    return next((r for r in menu.get("options") or () if r.get("label") == label), None)
+
+
+def away(there: tuple[Any, bool, list[float]], here: tuple[Any, bool, list[float]]) -> bool:
+    if there[1] or here[1]:
+        return there[0] != here[0]
+    return math.dist(there[2][:2], here[2][:2]) > FAR_OFF
+
+
+def startled(before: dict[str, Any], now: dict[str, Any]) -> str | None:
+    """What makes an answer to the question before worthless."""
+    if now.get("mode") != before.get("mode") or now.get("top_menu") != before.get("top_menu"):
+        return "a menu opened or closed"
+    if now.get("cell_id") != before.get("cell_id") and P.is_interior(now) != P.is_interior(before):
+        return "she is somewhere else"
+    hp, had, full = now.get("hp"), before.get("hp"), (now.get("possessions") or {}).get("max_hp") or 0
+    if (isinstance(hp, (int, float)) and isinstance(had, (int, float))
+            and had - hp > max(4.0, STARTLED * full)):
+        return "she was hit"
+    known = {r["ref"] for r in P.nearby_raw(before) if r.get("hostile")}
+    if any(r.get("hostile") and not r.get("dead") and r["dist"] <= NEW_FOE and r["ref"] not in known
+           for r in P.nearby_raw(now)):
+        return "an enemy appeared"
+    return None
+
+
+def just_found(seen: dict[str, Any]) -> str | None:
+    """What she has looked for a moment ago, when the list of it is before her."""
+    end = ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    query = seen.get("survey_query")
+    return str(query).casefold() if end == "searched" and query and seen.get("survey") else None
+
+
+def _same_step(x: Step) -> str:
+    """Two plans call the same thing by the same name, and one flies where the other one walks."""
+    return f"go:{str(x.action.get('query')).casefold()}" if x.action["type"] in GOES else M.same(x.action)
+
+
+def said(action: dict[str, Any]) -> str:
+    rest = ["on foot" if k == "on_foot" else str(v) for k, v in action.items()
+            if k not in ("type", "style") and v is not False]
+    return " ".join([str(action.get("type")).replace("_", " "), *rest])
+
+
+def read_plan(reply: Any) -> tuple[Plan, list[dict[str, Any]], str] | None:
+    """(the plan, what to look up, the errand), or None when it is no plan. Steps out of reach are dropped."""
+    if isinstance(reply, str):
+        try:
+            reply = json.loads(reply)
+        except ValueError:
+            return None
+    if not isinstance(reply, dict) or not isinstance(reply.get("strategy"), str):
+        return None
+    steps = []
+    for row in reply.get("steps") or ():
+        action = row.get("action") if isinstance(row, dict) else None
+        if isinstance(action, dict) and action.get("type") in STEPS:
+            clean = {k: v for k, v in action.items() if v not in (None, "")}
+            steps.append(Step(clean, " ".join(str(row.get("why") or "").split()[:24]),
+                              needs=" ".join(str(row.get("needs") or "").split()[:8])))
+    wants = [{k: v for k, v in w.items() if k in ("topic", "query") and v} for w in reply.get("look_up") or ()
+             if isinstance(w, dict) and w.get("topic") in V3.TOPICS]
+    goal = reply.get("goal") if isinstance(reply.get("goal"), str) else None
+    return (Plan(" ".join(reply["strategy"].split()[:90]), steps[:MOST_STEPS], goal), wants,
+            str(reply.get("errand") or ""))
+
+
+def small_jpeg(path: Any, width: int = 640) -> bytes | None:
+    """The latest picture, small enough to send in no time. None while it is still being written."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((width, width))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=70)
+            return out.getvalue()
+    except (OSError, SyntaxError, ValueError):
+        return None
+
+
+def odd(picture: bytes) -> bool:
+    """Whether the colors of a missing texture (magenta) or mesh (yellow) are in the picture, or next to
+    nothing is. Costs nothing, so it is done six times as often as asking the decision model."""
+    from PIL import Image, ImageStat
+
+    with Image.open(io.BytesIO(picture)) as im:
+        im = im.convert("RGB").resize((160, 120))
+    view = im.crop((0, 0, 160, 84))  # without the bars and the compass
+    raw = view.tobytes()
+    strange = sum(1 for r, g, b in zip(raw[::3], raw[1::3], raw[2::3], strict=True)
+                  if r > 190 and (g < 70 and b > 190 or g > 170 and b < 50))
+    return strange > 0.01 * len(raw) / 3 or max(ImageStat.Stat(view).stddev) < 2.0
+
+
+def brief(seen: dict[str, Any], goal: str, plan: Plan | None, recent: list[dict[str, Any]], who: str = "",
+          planned: bool = False) -> str:
+    """The situation in half a page, for a choice in a fraction of a second. What the list of moves says
+    already, such as who stands near, is not repeated. A note that some part of the harness adds to the
+    observation gets here by itself.
+
+    With a planner (`planned`) her whole goal stays out: he has read it, and his plan says what of it counts
+    now. Her sheet and her goals were half of every request, also for a click on "Ok" (AI-549)."""
+    def short(value: Any, most: int = MOST_WORDS) -> str:
+        text = value if isinstance(value, str) else json.dumps(value, separators=(", ", ": "),
+                                                              ensure_ascii=False).replace('"', "")
+        return text if len(text) <= most else text[:most] + "..."
+
+    def share(now: str, full: str) -> str:
+        a, b = seen.get(now), seen.get(full)
+        known = isinstance(a, (int, float)) and isinstance(b, (int, float))
+        return f"{a:.0f} of {b:.0f}" if known else str(a)
+
+    ahead = bool(plan and plan.open)
+    lines = [f"WHO SHE IS: {who or short(goal, WHO)}" if planned else (
+        f"WHO SHE IS AND WHAT SHE WANTS: {goal}")]
+    if plan:
+        lines.append(f"THE PLAN: {plan.strategy}")
+        if past := [f"{said(x.action)} ({x.state})" for x in plan.steps if x.state != "open"]:
+            lines.append(f"STEPS BEHIND HER: {'; '.join(past)}")
+        if plan.open:
+            lines.append("STEPS AHEAD, IN ORDER: " + "; ".join(said(x.action) for x in plan.open))
+    if not (planned and (ahead or seen.get("menu"))):
+        if errand := (seen.get("your_errand") or {}).get("errand"):
+            lines.append(f"HER ERRAND: {errand}")
+        goals = seen.get("your_goals") or {}
+        for row in [goals.get("working_on"), *(goals.get("open") or ())][:4]:
+            if row:
+                lines.append(f"GOAL {row['goal']}: {short(row.get('how') or '')}")
+        if missing := (seen.get("readiness") or {}).get("missing"):
+            lines.append(f"STILL MISSING: {short(missing)}")
+    if told := [_line(r) for r in recent[-5:]]:
+        lines.append("LATELY, OLDEST FIRST:\n" + "\n".join(f"- {t}" for t in told))
+    if result := (seen.get("last") or {}).get("result"):
+        lines.append(f"HOW THE LAST MOVE ENDED: {short(result, 450)}")
+    body = seen.get("body") or {}
+    lines.append(
+        f"NOW: {seen.get('place') or 'the wilds'}{', indoors' if seen.get('interior') else ''}, "
+        f"{seen.get('game_clock') or ''}. Health {share('hp', 'max_hp')}, magicka {share('mp', 'max_mp')}, "
+        f"weight {share('carry_weight', 'carry_capacity')}"
+        + "".join(f", {k.replace('_', ' ')}" for k in ("weapon_out", "sneaking", "swimming", "underwater")
+                  if body.get(k)) + ".")
+    fight = (seen.get("situation") or {}).get("exchange_forecast") or {}
+    if foes := (seen.get("situation") or {}).get("hostiles"):
+        lines.append(f"ENEMIES: {short(foes, 700)}")
+        lines.append(f"IF SHE FIGHTS: {short(fight)}")
+    if menu := seen.get("menu"):
+        lines.append("THE OPEN MENU: " + short({k: v for k, v in menu.items() if k != "options"}, 700))
+    if target := seen.get("target"):
+        lines.append(f"IN FRONT OF HER: {short(target)}")
+    lines += [f"{k.replace('_', ' ').upper()}: {short(v)}" for k, v in seen.items()
+              if k not in SKIP and v not in (None, "", [], {}, False)]
+    return "\n".join(lines)
+
+
+def _line(row: dict[str, Any]) -> str:
+    last = row.get("last") or {}
+    result = last.get("result") or {}
+    end = result.get("outcome") or row.get("stop_reason") or ""
+    label = last.get("clicked_label")
+    more = result.get("hint") or result.get("inventory_change") or ""
+    more = more if isinstance(more, str) else json.dumps(more, separators=(",", ":")).replace('"', "")
+    return (said(row.get("action") or {}) + (f" \"{label}\"" if label else "") + f": {end}"
+            + (f" ({more[:150]})" if more else ""))

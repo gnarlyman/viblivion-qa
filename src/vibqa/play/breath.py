@@ -5,13 +5,18 @@ onward_try_054 took the potion and dived. At a third of its air the walk ended, 
 bottom and 3,800 below the surface. It opened its pack, closed it again and swam up. The air was gone after
 480 of them, and from there every walk was broken off after a few steps, because drowning takes health.
 
-So before a walk ends for want of air, she uses what lets her breathe: a potion first, for the pack stops the
+The potions lie there for the swimmer to find: one chest above the water, one half way down. rt_shara_26
+passed both at less than 300 units and drowned at the bottom (AI-637). So what holds one is taken in passing,
+under water too, when the way leads down and she has none.
+
+And before a walk ends for want of air, she uses what lets her breathe: a potion first, for the pack stops the
 game, else a spell she knows. A walk that is nearly there goes on. And the loss of health to drowning ends no
 walk: standing still costs more.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from vibqa.play import protocol as P
@@ -20,6 +25,12 @@ EFFECT, CODE = "Water Breathing", "WABR"
 PACE = 60.0  # units a second that a swimmer covers, upwards (onward_try_054: 480 in 8 s)
 SPARE = 3.0  # seconds of air to have left at the goal
 CASTS = 2
+ASIDE = 600.0  # units from her way to a potion for it
+SWIM = 250.0  # units a second that she swims along (rt_shara_26: 6,900 in 26 s)
+LOSS = 60.0  # health a second that drowning takes (rt_shara_26: 297 in five seconds)
+DOOR_TRIES = 3
+GASP = 8.0  # seconds of air: with less she does what saves her life, before anything else
+UP = 100.0  # her feet are this far below the surface when her head is in the air
 
 
 def drowning(obs: dict[str, Any]) -> bool:
@@ -51,6 +62,77 @@ def _rows(session: Any, field: str, kind: str) -> list[tuple[str, int]]:
     return out
 
 
+def _diving(session: Any, obs: dict[str, Any], goal: list[float] | None) -> bool:
+    """She is under water, or where she is going lies in it."""
+    if (obs.get("body") or {}).get("underwater") == 1:
+        return True
+    level = getattr(getattr(session, "world", None), "water", None)
+    level = level(obs.get("cell_id")) if level and obs.get("cell_id") and P.is_interior(obs) else None
+    return level is not None and goal is not None and goal[2] < level - UP
+
+
+def beside(session: Any, obs: dict[str, Any], tried: set[str], goal: list[float] | None) -> dict | None:
+    """The nearest thing on her way that holds a potion for it, while she goes under water and has none."""
+    from vibqa.play import loot
+
+    magic, holders = getattr(session, "magic", None), getattr(session, "holders", None) or {}
+    pos = obs.get("pos")
+    if not pos or magic is None or not _diving(session, obs, goal) or _working(obs) or (
+            _rows(session, "items", "potion")):
+        return None
+
+    def holds(row: dict[str, Any]) -> bool:
+        inside = holders.get(row["base"]) or () if row["type"] == "CONT" else (
+            (row["base"],) if row["type"] == "ALCH" else ())
+        return any(_gives(magic.describe(fid), "potion") for fid in inside)
+
+    air = (obs.get("body") or {}).get("breath")
+    under = (obs.get("body") or {}).get("underwater") == 1 and isinstance(air, (int, float))
+    skip = tried | loot.emptied(session) | set(loot.unreached(session)) | (
+        session.__dict__.get("_opened_bodies") or set())
+    rows = [(math.dist(pos[:3], row["pos"][:3]), row["ref"], row) for row in P.nearby_raw(obs)
+            if row["type"] in ("CONT", "ALCH") and row["ref"] not in skip and row.get("pos") and holds(row)]
+    rows = [r for r in rows if r[0] <= ASIDE and not (under and r[0] / SWIM + SPARE > air)]
+    return min(rows, key=lambda r: r[:2])[2] if rows else None
+
+
+def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    """What to do at the end of a step when she is nearly out of air and nothing gives her more: through the
+    nearest door she can still get to, else up. Nobody thinks it over: each question costs her seconds."""
+    from vibqa.play import esm_names, loot, skills
+
+    body = obs.get("body") or {}
+    air, share = body.get("breath"), skills._breath_pct(obs)
+    if obs.get("mode") != 1:
+        return None
+    if share is None:
+        session.__dict__.pop("_air_tries", None)  # her head is in the air
+        return None
+    if air > GASP and share >= skills.LOW_BREATH_PCT or _working(obs):
+        return None
+    index, mine, doors = getattr(session, "names_index", None), None, []
+    for row in P.nearby_raw(obs):
+        if row["type"] == "DOOR" and row.get("pos") and skills.is_load_door(session, row["ref"]):
+            key = esm_names.reciprocal_key(index, row["ref"]) if hasattr(index, "lock_keys") else None
+            if key:
+                mine = loot.belongings_counts(session) if mine is None else mine
+            if not key or key in mine:
+                doors.append(row)
+    left = air + (obs.get("hp") or 0.0) / LOSS
+    near = sorted((math.dist(obs["pos"][:3], r["pos"][:3]), r["ref"]) for r in doors)
+    tries = session.__dict__.setdefault("_air_tries", {})
+    for gap, ref in near:
+        if gap / SWIM <= left and tries.get(ref, 0) < DOOR_TRIES:
+            tries[ref] = tries.get(ref, 0) + 1
+            at_it = skills._target_ref(obs) == ref
+            return {"action": {"type": "activate"} if at_it else {"type": "go_to", "ref": ref},
+                    "why": f"{air:.0f} seconds of air left: out by the nearest door"}
+    if tries.get("up", 0) < DOOR_TRIES:
+        tries["up"] = tries.get("up", 0) + 1
+        return {"action": {"type": "surface"}, "why": f"{air:.0f} seconds of air left: up"}
+    return None
+
+
 def fetch(session: Any) -> bool:
     """Drink or cast what lets her breathe under water. Whether it works now."""
     from vibqa.play import combat_magic
@@ -64,7 +146,7 @@ def fetch(session: Any) -> bool:
             fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) in names)
         if _working(session.cur):
             return True
-    for name, _ in _rows(session, "spells", "spell")[:1]:
+    for name, _ in _rows(session, "spells", "spell")[:0 if combat_magic.silenced(session.cur) else 1]:
         if session.cur.get("mode") != 1 or not combat_magic.select(session, name)[0]:
             return False
         for _ in range(CASTS):

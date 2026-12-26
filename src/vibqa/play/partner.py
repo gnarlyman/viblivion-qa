@@ -25,6 +25,7 @@ from vibqa.play import (
     chores,
     combat_magic,
     duel_notice,
+    kit,
     leveling,
     navguide,
     protocol,
@@ -124,12 +125,13 @@ def wanted(session: Any) -> set[str]:
     out, need = set(), level["need"]
     if "Endurance" in need and chores.shield_ready(session):
         out.add("Block")
-    blade = (saved.get("skills") or {}).get("Blade")
+    mine = kit.weapon(session)
+    blade = (saved.get("skills") or {}).get(mine)
     if level["hold"]:
         if "Strength" in need and _arm(session, "Blunt"):
             out.add("Blunt")
     elif type(blade) is int and blade < leveling.BLADE_GOAL or "Strength" in need:
-        out.add(level["weapon"] if _arm(session, level["weapon"]) else "Blade")
+        out.add(level["weapon"] if _arm(session, level["weapon"]) else mine)
     return {s for s in out if s == "Block" or _arm(session, s)}
 
 
@@ -335,7 +337,7 @@ def train(session: Any) -> dict[str, Any]:
                 outcome = "cast_failed"
                 break
             spell = partner.spell
-        skill = next(iter(want - {"Block"}), "Blade")
+        skill = next(iter(want - {"Block"}), kit.weapon(session))
         if (arm := _arm(session, skill)) and arm not in chores.worn_names(session):
             run = chores.loot._Search(session)
             run.wear([arm], blunt=True)

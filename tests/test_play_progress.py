@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import skills
 from vibqa.play.progress import Progress
 
@@ -432,3 +434,12 @@ def test_repeated_speech_and_tiny_shifts_do_not_mask_a_stall():
         for i in range(24):
             p.observe(repeated(i, **(change if i == 15 else {})))
         assert not p.stalled and not p.alert
+
+
+@pytest.mark.parametrize("source, stalled", [("idle", False), ("here", True)])
+def test_waiting_for_a_plan_is_not_a_stall(source, stalled):
+    """rt_shara_04 ended as stalled after five seconds of standing by for Sonnet's plan (AI-537)."""
+    p = Progress()
+    for i in range(12):
+        p.observe({**record(i), "action": {"type": "wait", "ms": 1000}, "decision": {"from": source}})
+    assert p.stalled is stalled

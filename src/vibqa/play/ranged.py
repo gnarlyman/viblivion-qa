@@ -13,7 +13,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import combat_magic, duel, skills, staffs
+from vibqa.play import combat_magic, duel, kinds, skills, staffs
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_RANGED", "1") != "0"
@@ -36,6 +36,7 @@ BLIND = 6 * P.SHIM_FPS  # nobody in sight for so long: over to the blade
 DRINK_AT, ENOUGH = 0.25, 0.4  # of full health: a potion, until this much is in hand or on its way
 DUDS = 8  # shots that did nothing to anybody
 TO_BLADE = ("empty", "no_effect", "lost_sight", "timeout")  # the sword goes on from there
+FELT = 0.3  # share of a shot that must reach the enemy for the staff to be worth it
 SELF = 40.0  # units of a foot of area, and she keeps twice that away from where a ball bursts
 
 
@@ -64,18 +65,22 @@ def take(session: Any, name: str) -> bool:
 
 def choose(session: Any, ref: str) -> tuple[staffs.Staff, int, bool] | None:
     """The staff for this fight: the one in her hand, or one she carries when the fight is a hard one."""
-    from vibqa.play import immunity, powers
+    from vibqa.play import bestiary, immunity, powers
 
     if not ON or getattr(session, "_practice_fight", False):
         return None
     rows = staffs.carried(session)
     if not rows or session.cur.get("mode") != 1 or skills.swimming(session.cur):
         return None
-    if held := next((r for r in rows if r[2]), None):
-        return held
     foes = duel.hostiles(session.cur, ALL)
     target = next((f for f in foes if P.parse_hex_id(f.get("ref")) == P.parse_hex_id(ref)), None)
-    if target is None:
+    if target is not None:  # a staff of ice does a Ghost nothing
+        feels = bestiary.kind(target.get("base")).takes
+        rows = sorted((r for r in rows if feels(r[0].element or "magic") > FELT),
+                      key=lambda r: -r[0].damage * feels(r[0].element or "magic") * min(r[1], 10))
+    if held := next((r for r in rows if r[2]), None):
+        return held
+    if target is None or not rows:
         return None
     hard = powers.worth_it([(duel._hp(f), 0.0) for f in foes], None)  # those far off are on their way
     return rows[0] if hard or immunity.proof(session, target.get("base")) else None
@@ -190,7 +195,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         ground = _Ground(skills.nav_for(session, obs))
     except Exception:
         ground = _Ground(None)
-    memory, seen, health, speeds = duel._reach_memory(session), {}, {}, {}
+    memory, known, seen, health, speeds = duel._reach_memory(session), {}, {}, {}, {}
     pace, dealt, lost, last_hp = 250.0, 0.0, 0.0, obs.get("hp")
     click_t, shot_t, casting, misfires = -10**9, -10**9, False, 0
     sight_t, way, keys_held, kills = 0, None, False, []
@@ -255,7 +260,8 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
                 speeds[key] = max(speeds.get(key, 0.0) * 0.995, min(v, 600.0))
             seen[key] = e["pos"], now, was[:2] if was and now > was[1] else None
             base = str(e.get("base") or "")
-            reach = memory[base] if base in memory else duel.seeded_reach(base)
+            if (reach := memory.get(base) or known.get(base)) is None:
+                reach = known[base] = kinds.seed(session, base, 1.0, duel.Reach(), duel.STRIKE_PRIOR)
             d = math.dist(me[:3], e["pos"][:3])
             shoots = e.get("strat") in (duel.STRAT_RANGED_WEAPON, duel.STRAT_RANGED_MAGIC)
             foes.append({"ref": key, "e": e, "d": d, "x": e["pos"][0], "y": e["pos"][1],

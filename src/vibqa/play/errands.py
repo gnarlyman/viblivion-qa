@@ -37,6 +37,7 @@ _ASKS = re.compile(r"\b(?:need(?:s|ed)?|bring(?:ing)?|offering|collect|gather|ac
                    r"retrieve|return|deliver|leave|give|buy|purchase|fetch)\b", re.IGNORECASE)
 MOST_OF_IT = 20
 SHORTEST = 4  # letters. "Ale" and "Oar" are words of a sentence more often than things
+TEXTS = 500  # remembered: what each of them names
 
 
 def _state(session: Any) -> dict[str, Any]:
@@ -79,7 +80,7 @@ def _index(session: Any) -> dict[str, str]:
     names = getattr(session, "goods_names", None) or ()
     kept = session.__dict__.get("_errand_index")
     if kept is None or kept[0] != len(names):
-        kept = len(names), {key: n for n in names if len(key := _plain(n)) >= SHORTEST}
+        kept = len(names), {key: n for n in names if len(key := _plain(n)) >= SHORTEST}, {}
         session.__dict__["_errand_index"] = kept
     return kept[1]
 
@@ -129,9 +130,25 @@ def for_quests(session: Any) -> dict[str, int]:
     return kept[1]
 
 
+def at_stake(session: Any) -> set[str]:
+    """Names of everything her errand or an open quest speaks of: not to be sold or dropped. Whether the entry
+    asks for it does not matter, nor whether the quest has moved on since. Taking the Ring of Burden for
+    Falcar moved it on, so its entry no longer counted, and the ring was dropped as spare jewelry (AI-530)."""
+    from vibqa.play import quest_log
+
+    entries = quest_log.current(session, moved_on=True).values()
+    return set(things(session)) | {
+        name for text in entries for name, *_ in _named(session, text, small=True)}
+
+
 def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, int, int]]:
     """Each thing the text names, and where. `small`: one word counts without a capital too."""
     index, out = _index(session) if text else {}, []
+    if not index:
+        return out
+    found = session.__dict__["_errand_index"][2]  # the same few entries are read many times a decision
+    if (text, small) in found:
+        return found[text, small]
     words, at = list(_WORD.finditer(text)), 0
     most = max((len(k.split()) for k in index), default=0)
     while at < len(words):
@@ -145,6 +162,9 @@ def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, int,
             at += size - 1
             break
         at += 1
+    if len(found) >= TEXTS:
+        found.clear()
+    found[text, small] = out
     return out
 
 

@@ -376,3 +376,28 @@ def test_somebody_on_this_side_of_a_gate_is_not_behind_it():
     baurus, raven = [567.0, 3034.0, 0.0], [170.0, 3006.0, 0.0]
     assert not skills._through(None, here, baurus, gate, [])
     assert skills._through(None, here, raven, gate, [])
+
+
+@pytest.mark.parametrize("far, ends", [(3000, "wrong_floor"), (500, "arrived")])
+def test_to_somebody_on_another_terrace_the_door_chain_is_looked_up_first(monkeypatch, far, ends):
+    """It was looked up for doors only. rt_life_16 to 21 walked at Farwil Indarys over the rocks (AI-645)."""
+    npc = next(n for n, t in P.FORM_TYPES.items() if t == "NPC_")
+    world = World(refs=[_row(CHEST, (0, far), npc)], interior=False,
+                  grid=network(_line((0, 0), (0, far), 6)))
+    monkeypatch.setattr(skills.floorroute, "apart", lambda s, o: True)
+    monkeypatch.setattr(skills.floorroute, "for_target", lambda s, o, t: {"via_ref": "0003AB06"})
+    out = skills.go_to(world, CHEST)
+    assert out["outcome"] == ends, out
+    assert ends == "arrived" or out["via_ref"] == "0003AB06" and world.pos == at(0, 0)
+
+
+@pytest.mark.parametrize("up", [680.0, 100.0])
+def test_under_a_roof_a_door_high_above_is_not_walked_at(monkeypatch, up):
+    """rt_shara_39 pushed at the wall below it for 11 seconds (AI-653)."""
+    door = _row(CHEST, (0, 900))
+    door["pos"][2] += up
+    world = World(refs=[door], grid=network(_line((0, 0), (0, 900), 6)))
+    monkeypatch.setattr(skills.floorroute, "for_target", lambda s, o, t: {"via_ref": "0003AB06"})
+    out = skills.go_to(world, CHEST)
+    refused = out["outcome"] == "wrong_floor" and world.pos == at(0, 0)
+    assert refused == (up > skills.floorroute.LAND_DZ), out

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from vibqa.config import AppConfig
 from vibqa.db import Database
-from vibqa.play import judge, store
+from vibqa.play import alignment, judge, store
 from vibqa.play.chat_driver import ChatDriver
 from vibqa.play.cli import LimitMode, request_stop
 from vibqa.play.drivers import MODEL_DRIVERS, find_claude_exe
@@ -24,6 +24,8 @@ from vibqa.play.recovery import MAX_RECOVERIES
 from vibqa.play.session import new_session_id, sessions_root
 from vibqa.web import play_keys
 from vibqa.web.ai import _local_file, _saved_header, _sig, checkpoint_metadata
+
+Compass = Literal["", "random", *alignment.KEYS]
 
 
 class StartRun(BaseModel):
@@ -33,6 +35,7 @@ class StartRun(BaseModel):
     goal: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     from_node: str = Field(default="", max_length=96)
     archetype: str = Field(default="", max_length=500, pattern=r"^[^\x00-\x1f]*$")
+    alignment: Compass = ""  # for a character who has none yet
     driver: Literal["codex-cli", "claude-cli", "openai-compatible", "deepseek", "mock"]
     model: str = Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,199}$")
     decision_mode: Literal["classic", "situation-v1"] = "classic"
@@ -199,7 +202,7 @@ def _goals() -> dict[str, dict]:
         result[p.stem] = {
             "id": p.stem,
             "mode": mode,
-            "text": goal["goal_text"],
+            "text": alignment.without_old_rule(goal["goal_text"]),
             "script": script,
             "planning": bool(goal.get("self_directed")),
         }
@@ -223,6 +226,7 @@ def _summary(root: Path, nid: str, build_id: int | None = None) -> dict | None:
         level=level or (node.get("advancement") or {}).get("level"),
         event=(node.get("trigger") or {}).get("event"),
         created_at=node.get("created_at"),
+        alignment=node.get("alignment") or None,
     )
 
 
@@ -314,6 +318,8 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
         argv.extend(["--from-node", body.from_node])
     if body.archetype.strip():
         argv.extend(["--archetype", " ".join(body.archetype.split())])
+    if body.alignment and goal["mode"] != "seed":
+        argv.extend(["--alignment", body.alignment])
     if body.effort:
         argv.extend(["--reasoning-effort", body.effort])
     if body.sample:
@@ -418,6 +424,9 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             builds=_builds(db),
             source=source,
             shim_ready=_shim(cfg).is_file(),
+            alignments=[{"id": key, "label": alignment.parse(key).name, "creed": alignment.parse(key).creed()}
+                        for key in alignment.KEYS],
+            usual_alignment=alignment.BEFORE,
             max_recoveries=MAX_RECOVERIES,
             drivers={d: _driver_error(cfg, d) for d in (*MODEL_DRIVERS, "mock")},
             decision_modes=[

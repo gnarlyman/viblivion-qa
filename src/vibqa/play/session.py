@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
@@ -38,11 +39,14 @@ from vibqa.crash_dumps import (
 )
 from vibqa.play import (
     advancement,
+    affiliations,
     afoot,
     agenda,
+    alignment,
     apparel,
     attackers,
     belongings,
+    bestiary,
     bodies,
     bonuses,
     books,
@@ -68,11 +72,13 @@ from vibqa.play import (
     gather,
     ground,
     hazards,
+    hearsay,
     hotkeys,
     hurting,
     immunity,
     journal,
     keeper,
+    lava,
     levers,
     locks,
     loot,
@@ -85,27 +91,33 @@ from vibqa.play import (
     outcome,
     partner,
     passage,
+    pits,
     poisons,
     powers,
     preparation,
+    quest_guide,
     quest_log,
     quest_spots,
     quest_things,
     reach,
     readiness,
+    review,
     seats,
     shed,
     shelves,
     skills,
+    smalltalk,
     sought,
     staffs,
     stash,
     store,
+    strand,
     supply_lists,
     talk,
     told,
     tracker,
     trip,
+    truce,
     vision,
     whereabouts,
     work_history,
@@ -116,7 +128,7 @@ from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
-    MODEL_DRIVERS,
+    PLAYED_BY_MODEL,
     RECENT_TURNS,
     Decision,
     DecisionRequest,
@@ -177,10 +189,13 @@ _STATIC_MANIFEST_KEYS = frozenset(
         "opportunity_references",
     )
 )
+GOALS_S = 10.0  # during one long action the goals on the web page are at most this old
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
 HEAD_UNDER = 120.0  # units below the surface: a swimmer's feet are about 100 below it
+# Her pack, magic and map all say 1. Then message, pack, chest or shop, how many, magic, item, brewing.
+PAGES = frozenset({1, 1001, 1002, 1008, 1016, 1022, 1035, 1040})
 ROUTINE_SAVE = 8  # decisions in a career without another reason to save
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
@@ -270,6 +285,7 @@ class PlayOptions:
     senses: int = 1  # 1: session 1; 2: nearby, hp, go_to (spec 14); 3: compass, menus, combat (spec 16)
     from_node: str = ""  # start from this save-tree node (vibqa.play.checkpoints) instead of the goal's seed
     archetype: str = ""  # per-session character-build preference appended to the goal, never global
+    alignment: str = ""  # one of the nine, for a character that has none yet: it is for life (AI-553)
     cross_build: bool = False  # allow a node saved on another build
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
     driver_images: bool = True
@@ -281,11 +297,15 @@ class PlayOptions:
     allow_console: bool = False  # explicit opt-in for restricted game-console recovery (tcl)
     lab: bool = False  # fight lab (AI-276): the driver may also spawn a foe and restore stats by console
     real_time: bool = False  # the game runs on while code is at the controls, and stops only for the model
-    decision_mode: str = "classic"  # "classic" (default) or "situation-v1" (experimental)
+    decision_mode: str = "classic"  # "classic" (default), "situation-v1" (experimental) or "rt-play"
 
 
 def driver_rules(options: PlayOptions) -> str:
     """Render the same view capabilities for the provider and the session journal."""
+    if options.decision_mode == "rt-play":
+        from vibqa.rt_play.minds import PLANNER
+
+        return PLANNER
     if options.decision_mode == "situation-v1":
         from vibqa.play.situation_v1.context import SITUATION_SYSTEM_PROMPT
 
@@ -622,6 +642,7 @@ class PlaySession:
         self._saved_completions = 0
         self.progress = Progress()
         self.gains = circles.Gains()
+        self.strand = strand.Stranded()
         self._onward: dict[str, Any] | None = None
         self._onward_told: dict[str, list[str]] = {}
         self.note = ""
@@ -638,6 +659,7 @@ class PlaySession:
         self.quest_names: set[str] = set()
         self.goods_names: set[str] = set()
         self.weights: dict[str, float] = {}
+        self.eyes: float | None = None  # above her feet, by race and sex
         self.shelves = None
         self.training = None
         self.apparel: apparel.Catalog | None = None
@@ -666,6 +688,7 @@ class PlaySession:
         self.stuck_where: dict[str, list[list[float]]] = {}
         self.blocked_approaches = []
         self.area_history: list[str] = []
+        self.came_by: str | None = None  # the door she came into this place through
         self.departure_note = ""
         self.guide: Walkthrough | None = None
         self.guide_plan: dict[str, Any] | None = None
@@ -779,6 +802,13 @@ class PlaySession:
                 raise ValueError(f"--from-node {options.from_node}: {exc}") from exc
         if self.new_game and not options.archetype and self.node is not None:
             options.archetype = str(self.node.get("archetype") or "")
+        self.alignment = None
+        if self.new_game:
+            self.alignment = alignment.given(options.alignment, str((self.node or {}).get("alignment") or ""))
+            options.alignment = self.alignment.key
+            options.archetype = alignment.without_old_rule(options.archetype)
+            self.goal["goal_text"] = (
+                f"{alignment.without_old_rule(self.goal.get('goal_text', ''))} {self.alignment.creed()}")
         if self.new_game and options.archetype.strip():
             options.archetype = " ".join(options.archetype.split())
             self.goal["goal_text"] = goal_with_archetype(
@@ -799,6 +829,7 @@ class PlaySession:
         self._ck_sig: dict[str, tuple[int, ...]] = {}
         self._ck_due: dict[str, list[int]] = {}
         self._ck_wait: str | None = None
+        self._ck_at = -math.inf  # when she saved last
         self._ck_parent: str = ""
 
     # ---- artifacts ----
@@ -824,6 +855,8 @@ class PlaySession:
         now = time.monotonic()
         if not force and key == self._status_key and now - self._status_at < STATUS_MIN_S:
             return
+        if key != self._status_key or now - self._goals_at >= GOALS_S:
+            self._goals_shown = None
         self._status_key, self._status_at = key, now
         st = {
             "session_id": self.id,
@@ -852,9 +885,13 @@ class PlaySession:
         if (gold := PlaySession._live_gold(self.cur)) is not None:
             st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
-            st["plan"] = (tracker.status(self, getattr(self, "_goal_turn", None))
-                          if preparation.active(self.goal) and self._entered_world
-                          else self.progress.agenda.status(self))
+            # Worked out after every step of a walk, they were three quarters of the harness's work (AI-532).
+            if self._goals_shown is None:
+                self._goals_at, self._goals_shown = now, (
+                    tracker.status(self, getattr(self, "_goal_turn", None))
+                    if preparation.active(self.goal) and self._entered_world
+                    else self.progress.agenda.status(self))
+            st["plan"] = self._goals_shown
         if self._ctl_cmd:
             st["control"] = self._ctl_cmd
         if self.verdict:
@@ -879,6 +916,7 @@ class PlaySession:
             self.breadcrumb = None
         if self.new_game:
             self.gains.see(rec)
+            self.strand.see(self, rec)
         self._unsaved_turns.append(rec)
         try:
             j = self._journal("turns.jsonl")
@@ -961,7 +999,7 @@ class PlaySession:
         """Look up in the journal what a quest that has just moved asks for now, while nothing is going on.
         After such a notice she nearly always did, at one decision, and often got the entry before it."""
         if (not self.quest_updates.unread or not self.new_game or not self._entered_world
-                or self.driver.name not in MODEL_DRIVERS or self.cur.get("mode") != 1
+                or self.driver.name not in PLAYED_BY_MODEL or self.cur.get("mode") != 1
                 or self.cur.get("fade_lock") or skills._hostiles(self.cur, skills.HOSTILE_NEAR)):
             return
         self._skill_phase = "journal"
@@ -981,7 +1019,8 @@ class PlaySession:
             if visible["mode"] == "game" and (entry := quest_log.standing(
                     self.quest_catalog, self.saved_journal, self.quest_updates.newest, self.quest_updates)
                     or self.last_read_quest):
-                ahead = quest_things.how(self, entry.get("name") or "")
+                name = entry.get("name") or ""
+                ahead = quest_things.how(self, name) or hearsay.how(self, name)
                 visible["last_read_quest"] = {**entry, "next": ahead} if ahead else entry
             if self.completed_quests and visible["mode"] == "game":
                 visible["recently_completed"] = self.completed_quests[-3:]
@@ -1054,6 +1093,7 @@ class PlaySession:
             sought.note(self, visible.get("menu"))
             sought.annotate(self, visible)
             immunity.annotate(self, visible)
+            bestiary.annotate(self, visible)
             poisons.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
@@ -1142,6 +1182,9 @@ class PlaySession:
                 visible["ring_entry"] = arrival
             elif reserve := care.arrow_reserve(self, obs, preview=decision_turn is not None):
                 visible["arrow_reserve"] = reserve
+            if self.new_game and not overload and (useless := [r[1] for r in shed.ballast(self, obs)]):
+                visible["ballast"] = {"items": useless, "hint": "Heavy, and nothing you do asks for it any "
+                                      "more. Use drop without an option to leave it here, in one action."}
             if vampire := care.vampirism(obs):
                 visible["vampirism"] = vampire
                 if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
@@ -1159,8 +1202,12 @@ class PlaySession:
                     belongings.advise_injury(
                         visible, resources, self.magic, target, getattr(self, "heal_cost", None),
                     )
+                    if visible["hp"] >= care.WELL * target and care.heals_on_the_go(self, obs):
+                        visible["injury"]["heals_as_you_go"] = True
                     care.advise_heal_spell(visible, obs, self.magic)
         self._label_road_signs(visible)
+        self._mark_locked_doors(visible)
+        self._mark_other_levels(visible)
         self_directed = self.new_game and self.goal.get("self_directed") is True
         if self_directed and visible.get("mode") == "game" and (fight := danger.engagement(visible)):
             visible["engagement"] = fight
@@ -1502,16 +1549,21 @@ class PlaySession:
                         self.quest_names = commerce.quest_names(esm)
                         self.goods_names = commerce.goods_names(esm)
                         self.weights = commerce.weights(esm)
-                        self.shelves = shelves.load(esm)
+                        self.shelves = shelves.load(esm, getattr(self.world, "chests", ()))
                         self.quest_catalog = quest_log.catalog(esm)
                         self.quest_spots = quest_spots.load(esm)
+                        self.quest_aims = quest_spots.aims(esm)
                         self.quest_things = quest_things.load(esm)
+                        self.hearsay = hearsay.load(esm)
+                        self.quest_sides = alignment.load(esm)
+                        self.small_talk = smalltalk.load(esm)
                         self.door_asks = told.load(esm)
                         self.staffs = staffs.load(esm)
                         self.partners = partner.load(esm)
                         self.books = books.load(esm)
                         self.outlaws = keeper.outlaws(esm)
                         self.ground = ground.load(esm, sessions_root(self.cfg) / "_cache")
+                        self.master, self.cache = esm, sessions_root(self.cfg) / "_cache"
                         self.dialogue_gates = dialogue_gates.catalog(esm)
                         if self.node and self.quest_catalog:
                             self.saved_journal = quest_log.snapshot(
@@ -1520,15 +1572,24 @@ class PlaySession:
                         self.apparel = apparel.load(esm)
                         self.holders = contents.load(esm)
                         self.bodies = bodies.load(esm)
+                        self.eyes = self._eyes(Path(self.node["save"])) if self.node else None
                         self.lairs = foes.load(esm)
                         self.enemies = foes.enemies(esm)
                         self.tempers = foes.tempers(esm)
                         self.unfeeling = immunity.load(esm)
                         self.poisons = poisons.load(esm)
+                        bestiary.use(bestiary.load(esm))
                         self.levers = levers.load(esm)
+                        floorroute.gated(self.nav, self.levers.walls)
+                        self.world.high_places(self.nav)
+                        self.world.hanging(self.nav, self.ground)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
+
+    def _eyes(self, save: Path) -> float | None:
+        race, sex, *_ = affiliations._identity(save)
+        return bodies.eyes(self.cfg.game_dir / "Data" / "Oblivion.esm", race, sex)
 
     def _ini_overrides(self) -> list[tuple[str, str, str]]:
         base = self.cfg.sandbox_config_dir / "Oblivion_default.ini"
@@ -1625,9 +1686,15 @@ class PlaySession:
                 or math.dist(self.cur["pos"], self._dialogue_pos) < checkpoints.DIALOGUE_CLEARANCE
             ):
                 why = "still at conversation"
+        only_a_door = self._ck_event == "area_changed" and not (
+            self._ck_due or self._progress_event or self.quest_updates.pending)
+        if not why and only_a_door and getattr(self.opt, "real_time", False) and (
+                time.monotonic() - self._ck_at < checkpoints.DOORS_APART_S):
+            why = "saved a moment ago"
         if why is not None:
             self._ck_wait = why
             return None
+        self._ck_at = time.monotonic()
         trigger = {"stages_done": self._ck_due, "deferred_by": self._ck_wait}
         extra = {}
         if self.new_game:
@@ -1680,6 +1747,9 @@ class PlaySession:
             ):
                 save = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
                 self.magic = self.magic.with_saved_potions(save)
+            if self.new_game and not self.eyes:  # a character made in this session
+                self.eyes = self._eyes(
+                    checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess")
             self._saved_completions = len(self.completed_quests)
             self.prior_stats = self.saved_stats or self.prior_stats
             self.saved_stats = node.get("advancement", {})
@@ -1710,7 +1780,7 @@ class PlaySession:
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.upper().startswith(strip)
+            if not k.upper().startswith(strip) and not k.upper().endswith("_API_KEY")
             and not (driver_key_env and k.upper() == driver_key_env.upper())
         }
         assert self.symbols is not None
@@ -1754,7 +1824,7 @@ class PlaySession:
             env["VIBQA_TURN_WATCH"] = ",".join(keys)
         # AI-352: fight-lab sessions read the same combat sensors (foe action, heading) as situation-v1.
         mode = getattr(self.opt, "decision_mode", None)
-        lab_or_v1 = mode == "situation-v1" or getattr(self.opt, "lab", False)
+        lab_or_v1 = mode in P.SITUATIONAL or getattr(self.opt, "lab", False)
         if lab_or_v1 and os.environ.get("VIBQA_OBS_EXT") == "1":
             env["VIBQA_OBS_EXT"] = "1"
         return env
@@ -1942,11 +2012,15 @@ class PlaySession:
         model_obs: dict[str, Any] | None = None,
         turnfile: P.TurnFile | None = None,
         defer: bool = False,
-        hold: bool = True,
+        hold: bool | None = None,
     ) -> dict[str, Any]:
         """Compile one physical action (or run a prepared turn file), hand it to the shim, wait for the
         next observation, record the turn. `defer`: the caller completes the record and appends it.
-        `hold`: the game stands still until the next one. Without it (real time) the game runs on."""
+        `hold`: the game stands still until the next one. Without it (real time) the game runs on. Left out,
+        it holds, except in `rt-play`, where it never does."""
+        if hold is None:
+            hold = not self.flows()
+
         def deliver(
             tf: P.TurnFile,
             action: dict[str, Any],
@@ -1958,7 +2032,7 @@ class PlaySession:
             defer: bool = False,
         ) -> dict[str, Any]:
             before = self.cur
-            text = tf.text()
+            text = pits.mind(self, before, lava.mind(self, before, tf)).text()
             delays = self.opt.hold_delays_s
             if delays:  # one value: every hold; a list: one per act file in order
                 delay = float(
@@ -1979,12 +2053,15 @@ class PlaySession:
             run_s = time.monotonic() - t0
             self.seq += 1
             self._derive_body(after)
+            if getattr(self, "eyes", None):
+                after["eye"] = self.eyes
             powers.steady(self, after)
             self.cur = after
             if after.get("mode") == 1:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
             hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
+            lava.observe(self, after)
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
             navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
@@ -2009,6 +2086,9 @@ class PlaySession:
                             self.departure_note = self.note
                             vision.enter(self.area_history, before["cell_id"])
                             vision.enter(self.area_history, after["cell_id"])
+                            self.came_by = self.world.entered_by(
+                                before["cell_id"], after["cell_id"], after["pos"]) if (
+                                    hasattr(self.world, "entered_by") and after.get("pos")) else None
                             self.crossing = None
                             self._arrival = True
                             self.navigation = passage.Navigation()
@@ -2079,6 +2159,7 @@ class PlaySession:
                 },
                 "frame": frame,
                 "wall": {"run_s": round(run_s, 3)},
+                **({"because": why} if actor == "skill" and (why := getattr(self, "why", None)) else {}),
             }
             self.turn_index += 1
             self.turns.append(rec)
@@ -2206,27 +2287,44 @@ class PlaySession:
 
     def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
         """One harness turn of an authored skill (skills.go_to); recorded with actor `skill`."""
-        if self._running and self._control() == "pause":
-            self.stand_still()
         self._honour_control()
         self._check_wall()
-        tf.pace = self.pace
+        tf.pace = max(self.pace, P.HURRY) if self._in_pages() else self.pace
+        if kind == "walk" and preparation.career(self):
+            care.on_the_go(self, tf)
         self.execute(
             {"type": "skill_step", "kind": kind}, actor="skill", phase=self._skill_phase, turnfile=tf,
-            hold=not self._in_skill,
+            hold=not (self._in_skill or self.flows()),
         )
         self._status()
         return self.cur
+
+    def _in_pages(self) -> bool:
+        """She clicks through her pack or a shop. The world stands still for it, and at the real clock it was
+        three quarters of a session: 70 seconds for one visit to a merchant (AI-531). Not with an enemy near,
+        because the clock still runs so fast for a moment after the menu closes."""
+        return (self._in_skill and self.cur.get("mode") == 2 and self.cur.get("top_menu") in PAGES
+                and not skills._hostiles(self.cur, skills.HOSTILE_NEAR))
 
     pace = 1  # real time: how fast the game's clock runs during a skill's steps (protocol.hurried)
     _in_skill = False  # real time: a skill is at the controls, so the game need not wait for the next step
     _running = False  # the game went on after the last observation
     _last_shot = 0.0
+    _goals_shown: dict[str, Any] | None = None  # in the status line, from `_goals_at` on
+    _goals_at = 0.0
 
-    def stand_still(self) -> None:
-        """Real time: stop the game for the model to look and choose. Nothing to do when it stands."""
-        if self._running:
-            self.execute({"type": "wait", "ms": 1000.0 / P.SHIM_FPS}, actor="harness", phase="hold")
+    def flows(self) -> bool:
+        """rt-play: the game runs on after every turn, also while a model chooses. A new game stands still
+        until she has entered the world (the shim's own rule)."""
+        return (getattr(self.opt, "decision_mode", "") == "rt-play" and bool(self.opt.real_time)
+                and getattr(self, "_entered_world", True))
+
+    def stand_still(self, *, paused: bool = False) -> None:
+        """Real time: stop the game for the model to look and choose. Nothing to do when it stands, and in
+        rt-play only when a person has paused the session."""
+        if self._running and (paused or not self.flows()):
+            self.execute({"type": "wait", "ms": 1000.0 / P.SHIM_FPS}, actor="harness", phase="hold",
+                         hold=True)
 
     def _first_obs_check(self, obs: dict[str, Any]) -> dict[str, Any]:
         if self.fresh:
@@ -2321,6 +2419,7 @@ class PlaySession:
             self.forced_stop = True
             raise SessionEnd("stopped", "control stop")
         if cmd == "pause":
+            self.stand_still(paused=True)
             self.state = "paused"
             self._status()
             while self._control() == "pause":
@@ -2354,7 +2453,7 @@ class PlaySession:
                     "last": (t.get("model_obs_after") or {}).get("last"),
                 }
             )
-        if getattr(self.opt, "decision_mode", "classic") == "situation-v1":
+        if P.situational(self):
             out = [P.told(row) for row in out]
         return out
 
@@ -3066,6 +3165,25 @@ class PlaySession:
                 row.update(name=f"Road sign: {name}", signpost=True,
                            note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
                 signs.add(str(row.get("ref") or "").upper().replace("0X", ""))
+
+    def _mark_locked_doors(self, visible: dict[str, Any]) -> None:
+        """A door she has stood at and found locked, without its key. From afar it looks like any other, and
+        rt_shara_08 walked to the same one four times (AI-559)."""
+        shut = self.__dict__.get("keyed_doors") or ()
+        for row in visible.get("nearby") or () if shut else ():
+            if row.get("ref") in shut:
+                key = skills.lock_hint(self, self.cur, row["ref"]) or {}
+                row.update({} if key.get("carried") else {"locked": True})
+
+    def _mark_other_levels(self, visible: dict[str, Any]) -> None:
+        """What is on a level of this place that no known way leads to. It is no thing at hand (AI-573)."""
+        far = [r for r in visible.get("nearby") or () if (r.get("dist") or 0) > floorroute.OTHER_LEVEL]
+        if not far or not P.is_interior(self.cur):
+            return
+        at = {r["ref"]: r["pos"] for r in P.nearby_raw(self.cur)}
+        for row in far:
+            if floorroute.cut_off(self, self.cur, at.get(row.get("ref"))):
+                row["no_way"] = True
 
     def _road_sign_target(self, action: dict[str, Any]) -> dict | None:
         """Refuse walking to or using a road sign: it only points the way."""
@@ -3814,7 +3932,7 @@ class PlaySession:
         if said[-times:] == [action["type"]] * times:
             return None  # asked again and again: it means it
         if action["type"] == "done":
-            if self.driver.name not in MODEL_DRIVERS or judge_for(self.opt.goal, self.goal) is None:
+            if self.driver.name not in PLAYED_BY_MODEL or judge_for(self.opt.goal, self.goal) is None:
                 return None  # a script ends where it was told to
             return {
                 "outcome": "refused", "steps": 0, "frames": 0,
@@ -4075,16 +4193,19 @@ class PlaySession:
         n_markers: int | None = None,
         n_options: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Dispatch to Classic (default) or lazy experimental Situation Model v1."""
-        if getattr(self.opt, "decision_mode", None) != "situation-v1":
+        """Dispatch to Classic (default), lazy experimental Situation Model v1 or rt-play."""
+        if not P.situational(self):
             if going := onward.decide(self, mobs, note):
                 return going
         else:
             ctrl = getattr(self, "_situation_ctrl", None)
             if ctrl is None:
-                from vibqa.play.situation_v1.runner import SituationController
+                if self.opt.decision_mode == "rt-play":
+                    from vibqa.rt_play.pilot import RtPilot as Controller
+                else:
+                    from vibqa.play.situation_v1.runner import SituationController as Controller
 
-                ctrl = SituationController(self)
+                ctrl = Controller(self)
                 self._situation_ctrl = ctrl
             return ctrl.decide(
                 mobs,
@@ -4116,7 +4237,7 @@ class PlaySession:
         repair: str | None = None
         attempts: list[dict[str, Any]] = []
         image = None
-        if self.new_game and self.driver.name in MODEL_DRIVERS and self.opt.driver_images:
+        if self.new_game and self.driver.name in PLAYED_BY_MODEL and self.opt.driver_images:
             last = mobs.get("last") or {}
             outcome = (last.get("result") or {}).get("outcome")
             if (
@@ -4369,16 +4490,19 @@ class PlaySession:
                     self._arrival = False
             if self.guide or self.trail:
                 self._status(force=True)
-            reply, dec = self._decide(
-                mobs,
-                model_turn,
-                self.note,
-                nearby_refs=self._nearby_refs(mobs),
-                n_markers=len(mobs.get("compass") or []) if self.opt.senses >= 3 else None,
-                n_options=len((mobs.get("menu") or {}).get("options") or [])
-                if self.opt.senses >= 3
-                else None,
-            )
+            try:
+                reply, dec = self._decide(
+                    mobs,
+                    model_turn,
+                    self.note,
+                    nearby_refs=self._nearby_refs(mobs),
+                    n_markers=len(mobs.get("compass") or []) if self.opt.senses >= 3 else None,
+                    n_options=len((mobs.get("menu") or {}).get("options") or [])
+                    if self.opt.senses >= 3
+                    else None,
+                )
+            except P.Overtaken:
+                continue
             action = reply["action"]
             self.note = reply.get("note") or ""
             if dec.get("source") != "onward":
@@ -4543,7 +4667,7 @@ class PlaySession:
                 elif self._entered_world and P.at_load_menu(self.cur):
                     # Never let the driver reload in place, outside the audited save tree.
                     reached = "load_menu"
-                elif (self.progress.stalled or self.gains.stuck) and not reached:
+                elif (self.progress.stalled or self.gains.stuck or self.strand.lost) and not reached:
                     reached = "stalled"
             if (
                 self.new_game
@@ -4743,7 +4867,9 @@ class PlaySession:
         ):
             return lambda: skills.watch_pursuit(self, action["ms"])
         if typ == "wait" and self.new_game and skills.lets_a_scene_play(self.cur, action["ms"]):
-            return lambda: skills.listen(self)
+            # Where the game stands still between two moves, a quest that counts seconds needs them here.
+            return lambda: skills.listen(
+                self, action["ms"] / 1000 if self.flows() else skills.QUIET_S)
         if typ == "name_character":
             return lambda: skills.name_character(self, action["name"])
         if typ == "retreat":
@@ -4800,6 +4926,8 @@ class PlaySession:
             return lambda: hotkeys.bind(self, int(action["option"]), int(action["slot"]))
         if typ == "follow":
             return lambda: skills.follow(self, action["ref"])
+        if typ == "yield":
+            return lambda: truce.offer(self, action["ref"])
         if typ == "inspect":
             return lambda: skills.inspect_view(self, action)
         if typ == "listen":
@@ -4854,7 +4982,8 @@ class PlaySession:
                     if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
                         self.quest_updates.newest = result["quests"][0]["title"]
                         title = result["quests"][0]["title"]
-                        if ahead := quest_spots.how(self, title) or quest_things.how(self, title):
+                        if ahead := quest_spots.how(self, title) or quest_things.how(
+                                self, title) or hearsay.how(self, title):
                             result["quests"][0]["next"] = ahead
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
@@ -4942,6 +5071,9 @@ class PlaySession:
                         place = self.world.place(self.cur.get("cell_id"))
                     query = action.get("query", "")
                     page = action.get("page")
+                    if query and not page and self.guide.reference:
+                        if entry := quest_guide.consult(self, query):  # one per quest (AI-585)
+                            return {**answer, **entry}
                     evidence = self.progress.recent_briefing(resume=True)
                     title = " ".join(query.casefold().split())
                     exact_quest = bool(
@@ -4970,6 +5102,8 @@ class PlaySession:
                         )
                         if not page and query and self.guide.reference:
                             passage = opportunities.job_passage(query, passage)
+                            if passage and not quest_guide.relates(query, passage):
+                                passage = None
                     if passage:
                         return {**answer, "outcome": "read", "passage": passage}
                     mention = None
@@ -5027,7 +5161,8 @@ class PlaySession:
                     result["paid_repair"] = V3.PAID_REPAIR
                 if words & {"bed", "beds"} and self.saved_stats and advancement.summary(
                     self.saved_stats, self.prior_stats
-                ).get("ready_to_level_up") is False:
+                ).get("ready_to_level_up") is False and not any(
+                        V3.NIGHT.search(text) for text in quest_log.current(self).values()):
                     # DeepSeek chased an inn bed it would have to pay for while not ready (AI-251).
                     result["level_check"] = (
                         "Not ready to level up at the last save. Sleeping now only passes time. "
@@ -5053,6 +5188,8 @@ class PlaySession:
                                           "out of this place instead.")
                     else:
                         result["hint"] = vision.empty_survey_hint(action["query"])
+                    if not_there := vision.not_a_place(self, action["query"]):
+                        result["hint"] = not_there
                 elif routine := vision.routine(self, action["query"]):
                     result["routine"] = routine
                 if note := talk.not_given(self, action["query"]):
@@ -5079,6 +5216,8 @@ class PlaySession:
                 if ctrl and ctrl.critical_escape(action):
                     return lambda: vision.approach(self, hit, escape=True)
             return lambda: trip.errand(self, lambda: vision.approach(self, hit))
+        if typ == "drop" and action.get("option") is None:
+            return lambda: shed.lighten(self)
         if typ == "drop":
             return lambda: skills.menu_select(self, action["option"], drop=True)
         if typ == "go_to":
@@ -5087,6 +5226,10 @@ class PlaySession:
             return lambda: trip.errand(self, lambda: skills.go_to(self, action["ref"]))
         if typ == "attack":
             if self.new_game:
+                if any(ref == action["ref"] for ref, _ in companions.turned(self, self.cur)) and (
+                        alignment.of(self).moral != "evil"):
+                    return lambda: truce.offer(self, action["ref"])  # a friend whom her blow hit (AI-614)
+                self._strikes_at = action["ref"]
                 if refusal := (reach.refusal(self.cur, action["ref"])
                                or immunity.refusal(self, action["ref"])
                                or self._known_too_strong(action["ref"])):
@@ -5095,8 +5238,8 @@ class PlaySession:
                     before = chores.outfit(self)
                     ref = action["ref"]
                     self._practice_fight = chores.practice_fight(self, ref)
-                    start = chores.practice_start(self.cur, ref)
-                    self._practice_over = (lambda obs: chores.practice_over(obs, ref, start)) if (
+                    start, began = chores.practice_start(self.cur, ref), self.cur.get("world_frame")
+                    self._practice_over = (lambda obs: chores.practice_over(obs, ref, start, began)) if (
                         self._practice_fight) else None
                     # Armor first: drawing the other weapon bars taking it off (nat_01_za t2061, Codex).
                     dressed = chores.ready_armor(self, action["ref"])
@@ -5173,6 +5316,7 @@ class PlaySession:
         before = self.cur
         first_index = self.turn_index
         self._skill_phase = action["type"]
+        self.why = None
         self._in_skill = bool(getattr(self.opt, "real_time", False))
         try:
             res = fn() if fn is not None else skills.go_to(self, action["ref"])
@@ -5245,6 +5389,7 @@ class PlaySession:
             "driver": self.driver.name,
             "model": self.driver.model,
             "decision_mode": self.opt.decision_mode,
+            **({"minds": self.driver.told()} if hasattr(self.driver, "told") else {}),
             # Fixed when the session is created: its walking and fighting frames may be stored as WebP once
             # it has closed (retention.compact_closed). Off unless asked for.
             "compact_skill_frames": os.environ.get("VIBQA_PLAY_COMPACT") == "1",
@@ -5344,6 +5489,8 @@ class PlaySession:
         except Exception as exc:  # noqa: BLE001 - every exit path must end with a terminal result.json
             stop_reason = "error"
             detail = f"{type(exc).__name__}: {exc}"
+            self._append("errors.jsonl", {"at": _now(), "seq": self.seq, "error": detail,
+                                          "trace": traceback.format_exc()[-6000:]})
         finally:
             self.state = "stopping"
             try:
@@ -5399,6 +5546,7 @@ class PlaySession:
                 else None,
                 "last_gain": {"turn": self.gains.since, "what": self.gains.last,
                               "decisions_since": self.gains.dry},
+                "stranded": self.strand.told(),
                 "walkthrough": self.guide.report() if self.guide else None,
                 "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),
                 "harness_turns": sum(1 for t in self.turns if t.get("actor") == "harness"),
@@ -5445,9 +5593,13 @@ class PlaySession:
                 pass
             for j in self._journals.values():
                 j.close()
+            try:  # where the time went, next to the record it is read from (AI-578)
+                review.write(self.dir)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"Could not review {self.id}: {exc!r}", file=sys.stderr)
         if (
             self.opt.sample_interactions and self.node and self.quest_catalog and self.nodes
-            and self.driver.name in MODEL_DRIVERS and preparation.develops(self.goal)
+            and self.driver.name in PLAYED_BY_MODEL and preparation.develops(self.goal)
             and not result.get("result_write_error") and result.get("sandbox_removed") is True
             and not result.get("oblivion_processes_after") and not self.forced_stop
         ):

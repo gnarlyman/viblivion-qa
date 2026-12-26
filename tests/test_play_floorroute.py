@@ -1,11 +1,12 @@
 """Door chains across disconnected floors of an interior (sig_p8: The Blood Feast)."""
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import floorroute, session, skills, vision
+from vibqa.play import floorroute, navgrid, session, skills, vision
 from vibqa.play import world as atlas
 
 
@@ -68,6 +69,30 @@ def test_same_floor_needs_no_chain():
     assert floorroute.chain(nav, world, TOWER, [0, 0, 1000], TOWER, (500, 0, 1000)) is None
 
 
+def test_any_floor_will_do_for_a_room_or_for_a_stone_that_hangs_in_the_air():
+    # rt_shara_08: the way to the Sigil Stone, and to the Corridors of Dark Salvation, led out of the tower.
+    nav, world = _tower()
+    refs = [[s["ref"] for s in floorroute.chain(nav, world, HALLS, [0, 0, 0], TOWER, goal)]
+            for goal in (None, (0, 0, 5000), (0, 0, 1000))]
+    assert refs == [["000000B1"], ["000000B1"], ["000000B2"]]
+    assert floorroute.chain(nav, world, TOWER, [0, 0, 0], TOWER, None) is None  # she is in it
+    s = SimpleNamespace(nav=nav, world=world, _floor_route={
+        "steps": [{"ref": "000000B1", "leads_to": "Tower"}], "at": 0, "goal": (TOWER, None)})
+    assert floorroute.pending(s, {"cell_id": "00000020", "pos": [0, 0, 0]})
+    assert floorroute.pending(s, {"cell_id": "00000010", "pos": [0, 0, 0]}) is None and not s._floor_route
+
+
+def test_the_door_she_came_through_is_the_one_she_stands_at():
+    world = atlas.World(
+        {1: atlas._Cell("Tower", None, None), 2: atlas._Cell("Corridors", None, None)}, {},
+        [atlas._Record(ref, cell, "DOOR", "Door", (0.0, 0.0, z), link, (0.0, 0.0, z, 0.0))
+         for ref, cell, link, z in (
+             (10, 1, 11, 0.0), (11, 2, 10, 0.0), (12, 1, 13, 900.0), (13, 2, 12, 900.0))])
+    assert world.entered_by("1", "2", [5, 5, 890]) == "0000000D"
+    assert world.entered_by("1", "2", [5, 5, 10]) == "0000000B"
+    assert world.entered_by("2", "2", [5, 5, 10]) is None  # by a spell or from a save
+
+
 def test_pending_follows_progress_and_clears_on_arrival():
     nav, world = _tower()
     session = SimpleNamespace(nav=nav, world=world)
@@ -78,8 +103,54 @@ def test_pending_follows_progress_and_clears_on_arrival():
     in_halls = {"cell_id": "00000020", "pos": [10, 0, 0]}
     assert [d["ref"] for d in floorroute.pending(session, in_halls)] == ["000000B2"]
     upper = {"cell_id": "00000010", "pos": [0, 0, 1000]}
+    # Driven back into the halls, and down to the ground floor: the same way again (AI-623).
+    assert session._floor_route["at"] == 1
+    assert [d["ref"] for d in floorroute.pending(session, obs)] == ["000000A1", "000000B2"]
     assert floorroute.pending(session, upper) is None
     assert session._floor_route is None
+
+
+def _pool(second=True):
+    """A hall whose paths end 1,000 units short of a pool, and catacombs with a door to each of the two."""
+    nav = _Nav({TOWER: _Grid([(0, 0, 0), (500, 0, 0)], [(0, 1)]),
+                HALLS: _Grid([(0, 0, 0), (900, 0, 0)], [(0, 1)])})
+    doors = [_door(0xA1, TOWER, (1550, 0, 0), 0xB1), _door(0xB1, HALLS, (0, 0, 0), 0xA1)]
+    if second:
+        doors += [_door(0xA2, TOWER, (0, 0, 0), 0xB2), _door(0xB2, HALLS, (900, 0, 0), 0xA2)]
+    s = SimpleNamespace(nav=nav, world=_world(doors, {TOWER: "Hall", HALLS: "Catacombs"}))
+    return s, {"cell_id": f"{TOWER:08X}", "pos": [1500.0, 0.0, 0.0], "cflags": 1, "mode": 1}
+
+
+def test_out_of_a_place_without_paths_by_the_doors_once_the_walk_has_failed():
+    # AI-626
+    goal = [500.0, 0.0, 0.0]
+    s, obs = _pool()
+    assert floorroute.pocket(s, obs, None, goal) is None  # nothing has failed yet
+    out = floorroute.pocket(s, obs, None, goal, stuck=True)
+    assert [d["ref"] for d in out["door_chain"]] == ["000000A1", "000000B2"] and out["via_ref"] == "000000A1"
+    assert floorroute.pocket(s, obs, None, goal)["via_ref"] == "000000A1"  # asked before a walk
+    assert floorroute.pocket(s, obs, None, [1550.0, 0.0, 0.0]) is None  # the door beside her
+    catacombs = {**obs, "cell_id": f"{HALLS:08X}", "pos": [0.0, 0.0, 0.0]}
+    assert [d["ref"] for d in floorroute.pending(s, catacombs)] == ["000000B2"]  # and not back to the pool
+
+    s, obs = _pool()
+    on_path = {**obs, "pos": [600.0, 0.0, 0.0]}
+    assert floorroute.pocket(s, on_path, None, goal, stuck=True) is None
+    s, obs = _pool(second=False)
+    assert floorroute.pocket(s, obs, None, goal, stuck=True) is None  # no way round: she may walk again
+    assert floorroute.pocket(s, obs, None, goal) is None and floorroute.cut_off(s, obs, goal) is False
+
+
+def test_a_dead_end_that_one_has_found_is_known_to_all(tmp_path):
+    goal = [500.0, 0.0, 0.0]
+    finder, obs = _pool()
+    finder.dir = tmp_path / "shara_01"
+    assert floorroute.pocket(finder, obs, None, goal, stuck=True)["via_ref"] == "000000A1"
+    other, obs = _pool()  # paths of her own: nothing is shared but the file
+    other.dir = tmp_path / "mazgra_01"
+    assert floorroute.pocket(other, obs, None, goal)["via_ref"] == "000000A1"
+    rows = (tmp_path / "_places" / "dead_ends.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 1 and '"by": "shara_01"' in rows[0]
 
 
 def _sewer():
@@ -193,3 +264,46 @@ def test_a_drop_off_a_ledge_comes_after_every_way_through_doors(monkeypatch):
     assert floorroute.chain(nav, world, TOWER, *down) == []  # the walk itself leads there
     assert skills._descent(game, grid, down[0], down[2], []) == ["over it"]
     assert floorroute.chain(nav, world, TOWER, [0, 0, 0], TOWER, (500, 0, 1000)) is None  # and not back up
+
+
+def _two_paths(gap: float = 200.0, rise: float = 0.0, ends: bool = True) -> navgrid.NavGrid:
+    far = 1000.0 + gap
+    pts = [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (1000.0, 0.0, 0.0),
+           (far, 0.0, rise), (far + 500.0, 0.0, rise), (far, 900.0, rise)]
+    adj = [[1], [0, 2], [1], [4], [3, 5], [4]] if ends else [[1, 2], [0, 2], [1, 0], [4, 5], [3, 5], [4, 3]]
+    return navgrid.NavGrid(pts=pts, adj=adj)
+
+
+def _land(clear: bool = True, floor: float = 0.0) -> SimpleNamespace:
+    return SimpleNamespace(clear=lambda *_: clear, height=lambda *_: floor)
+
+
+def test_paths_that_end_before_one_another_are_linked_and_the_link_can_go_again():
+    grid = _two_paths()
+    floorroute.close_gaps(grid, 1, _land())
+    assert 3 in grid.adj[2] and 2 in grid.adj[3] and grid.risk[2, 3] == floorroute.GAP_PRICE
+    assert len(set(floorroute._parts(grid))) == 1
+    way = [p[0] for p in grid.route([0.0, 0.0, 0.0], [1700.0, 0.0, 0.0], off_factor=8.0)]
+    assert way[:5] == [0.0, 500.0, 1000.0, 1200.0, 1700.0]
+    assert grid.block([1000.0, 0.0, 0.0], [1200.0, 0.0, 0.0])  # she was stopped on it
+    floorroute.close_gaps(grid, 1, _land())
+    assert 3 not in grid.adj[2]
+
+
+@pytest.mark.parametrize(("grid", "land"), [
+    (_two_paths(), _land(clear=False)),  # a cliff between them
+    (_two_paths(), _land(floor=500.0)),  # a bridge, or a cave under the land
+    (_two_paths(gap=1500.0), _land()), (_two_paths(rise=190.0), _land()),
+    (_two_paths(ends=False), _land()),  # two paths that pass each other by: left out on purpose
+    (_two_paths(), None)])
+def test_no_link_where_nobody_can_tell_that_one_can_walk(grid, land):
+    floorroute.close_gaps(grid, 1, land)
+    assert not grid.gaps
+
+
+def test_no_link_through_a_great_gate(monkeypatch):
+    grid = _two_paths()
+    gate = SimpleNamespace(points=[(1100.0, 0.0, 0.0)], facing=math.radians(90))
+    monkeypatch.setitem(floorroute._CACHE, ("walls", id(grid)), (grid, (gate,)))
+    floorroute.close_gaps(grid, 1, _land())
+    assert not grid.gaps

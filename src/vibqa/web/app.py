@@ -65,6 +65,7 @@ from vibqa.web.ai_video import register_video_routes
 from vibqa.web.comparison_history import ComparisonHistory
 from vibqa.web.mods import register_mods_routes
 from vibqa.web.motion import register_motion_routes
+from vibqa.web.provider_settings import register_provider_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -361,6 +362,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     register_motion_routes(app, cfg.artifacts_root)
     register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
     register_start_routes(app, cfg, db)
+    register_provider_routes(app, cfg, db)
     register_video_routes(app, cfg.artifacts_root)
     register_mods_routes(app, cfg, db)
 

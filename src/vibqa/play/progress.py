@@ -812,6 +812,8 @@ class Progress:
 
     def observe(self, rec: dict[str, Any]) -> None:
         self.remember_visit(rec)
+        if (rec.get("decision") or {}).get("from") == "idle":
+            return  # `rt-play` waits a second for its plan. Five of them ended rt_shara_04 as stalled
         view = rec["model_obs_after"]
         action = rec["action"]
         menu = view.get("menu") or {}

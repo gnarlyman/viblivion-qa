@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Collection
+from functools import lru_cache
 from itertools import combinations
 from typing import Any
 
@@ -629,6 +630,30 @@ def free_remedies(source: dict[str, Any], catalog: Any) -> dict[str, Any]:
     return found
 
 
+_SMALL_WORDS = frozenset(("a", "an", "the", "of", "her", "his", "their", "one"))
+
+
+@lru_cache(maxsize=8192)
+def _name_words(name: str) -> frozenset[str]:
+    return frozenset(_words(name) - _SMALL_WORDS)
+
+
+def lacks(session: Any, what: str) -> bool:
+    """She does not carry this thing. False also where that is not known: the list is not whole, or nothing in
+    the game is called that."""
+    want, held = _name_words(what), session.cur.get("possessions") or {}
+    if not want or held.get("items_complete") is not True:
+        return False
+    known = {_name_words(name) for name in getattr(session, "goods_names", None) or ()}
+    if not any(want <= name for name in known):
+        return False
+    for item in held.get("items") or ():
+        name = _name_words(session.name_of(None, P.fmt_id(P.parse_hex_id(item.get("id")))) or "")
+        if name and item.get("count") != 0 and (want <= name or want not in known and name <= want):
+            return False
+    return True
+
+
 def item_count(source: dict, base: int) -> int | None:
     if not isinstance(source.get("items"), list):
         return None
@@ -666,7 +691,8 @@ def maintenance(saved: dict, training, inventory: dict) -> dict:
         "check": (
             "Inventory, Miscellaneous, Repair Hammer. Check live condition and eligible items for Armorer."
             if hammers else "Check a repair service or look for a Repair Hammer for personal repairs."
-        ),
+        ) + (" Hammers do not mend an enchanted piece: a smith does, for gold." if any(
+            item["enchanted"] for item in worn[:3]) else ""),
     }
 
 

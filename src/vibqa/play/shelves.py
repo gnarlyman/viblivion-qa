@@ -23,6 +23,7 @@ SHOPS = 3  # rows of a survey for merchants
 OTHERS = 2  # and for things of other people
 CARRIERS = 4  # kinds of creatures to name
 HOLDERS = 2  # people who have it. More of them, and it is nothing special
+CHESTS = 8  # and the same for chests, with the developers' own, which are in rooms without a door
 TOP_LEVEL = 30
 SPAN = "iLevItemLevelDifferenceMax"  # how far below her level such a list still counts
 # What merchants carry themselves they sell when they trade in it (the bit in AIDT), but not what they wear.
@@ -36,10 +37,12 @@ class Shelves:
     def __init__(self, names: dict[str, list[int]], chests: dict[str, list[tuple[int, int]]],
                  lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]],
                  carried: dict[str, frozenset[str]] | None = None, span: int = 0,
-                 people: dict[str, frozenset[str]] | None = None) -> None:
+                 people: dict[str, frozenset[str]] | None = None,
+                 kept: dict[int, list[str]] | None = None) -> None:
         self.names, self.chests, self.lists, self.span = names, chests, lists, span
         self.carried = carried or {}  # creature name to the item IDs it can have
         self.people = people or {}  # and the same for people
+        self.kept = kept or {}  # item ID to the chests that surely have it
         self._known: dict[tuple[str, int], dict[str, float]] = {}
 
     def item(self, words: str) -> str | None:
@@ -100,18 +103,24 @@ class Shelves:
         who = self._who_has(name, self.people)
         return who if len(who) <= HOLDERS else []
 
+    def kept_in(self, name: str) -> list[str]:
+        """The few chests it was put in. None when it is a common thing."""
+        out = sorted({chest for i in self.names.get(name) or () for chest in self.kept.get(i, ())})
+        return out if len(out) <= CHESTS else []
+
     def _who_has(self, name: str, those: dict[str, frozenset[str]]) -> list[str]:
         want = {f"{i:08X}" for i in self.names.get(name) or ()}
         return sorted(who for who, has in those.items() if not want.isdisjoint(has))
 
 
-def load(master: Path) -> Shelves:
+def load(master: Path, chests: Iterable[int] = ()) -> Shelves:
+    """`chests`: the containers placed in the world."""
     stat = master.stat()
-    return _load(master, stat.st_size, stat.st_mtime_ns)
+    return _load(master, stat.st_size, stat.st_mtime_ns, frozenset(chests))
 
 
 @lru_cache(maxsize=2)
-def _load(master: Path, size: int, mtime_ns: int) -> Shelves:
+def _load(master: Path, size: int, mtime_ns: int, chests: frozenset[int] = frozenset()) -> Shelves:
     names: dict[str, list[int]] = {}
     lists: dict[int, tuple[int, int, list[tuple[int, int, int]]]] = {}
     holds: dict[int, list[tuple[int, int]]] = {}
@@ -144,7 +153,11 @@ def _load(master: Path, size: int, mtime_ns: int) -> Shelves:
                     if kind in TRADES:
                         trade[fid] = 1 << TRADES[kind]
             theirs = dict(_linked(buf, {b"ACHR"}, b"XMRC", None))
-            base = dict(_linked(buf, {b"REFR", b"ACHR"}, b"NAME", {*theirs, *theirs.values()}))
+            base = dict(_linked(buf, {b"REFR", b"ACHR"}, b"NAME", {*theirs, *theirs.values(), *chests}))
+    kept: dict[int, list[str]] = {}
+    for chest in chests - {*theirs.values()}:
+        for thing in {ref for ref, count in holds.get(base.get(chest, 0), ()) if count > 0} - lists.keys():
+            kept.setdefault(thing, []).append(f"{chest:08X}")
     carried: dict[str, set[str]] = {}
     people: dict[str, set[str]] = {}
     for holder, items in contents.load(master).items():
@@ -156,7 +169,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> Shelves:
     return Shelves(names, {f"{who:08X}": holds[base[chest]] + own[who] for who, chest in theirs.items()
                            if holds.get(base.get(chest, 0))}, lists,
                    {name: frozenset(items) for name, items in carried.items()}, span,
-                   {name: frozenset(items) for name, items in people.items()})
+                   {name: frozenset(items) for name, items in people.items()}, kept)
 
 
 def _list(pairs: Iterable[tuple[bytes, bytes]]) -> tuple[int, int, list[tuple[int, int, int]]]:
@@ -224,9 +237,10 @@ def rows(session: Any, query: str, hits: list[dict[str, Any]], most: int) -> lis
 
 
 def on_somebody(session: Any, query: str, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The thing lies nowhere she can go, and somebody has it on them: that person first. The Brush of
-    Truepaint is on the dead thief. The survey knew only the one in a room without doors, and onward_try_041
-    asked for it eight times (AI-470)."""
+    """The thing lies nowhere she can go, and somebody has it on them, or it is in a chest: that one first.
+    The Brush of Truepaint is on the dead thief. The survey knew only the one in a room without doors, and
+    onward_try_041 asked for it eight times (AI-470). rt_shara_15 asked for the Black Soul Gem, which is in
+    Falcar's drawers one floor down, and was told of Necromancers 174,000 units away (AI-594)."""
     from vibqa.play import vision
 
     if not (about := _asked_for(session, query)) or any(
@@ -237,6 +251,14 @@ def on_somebody(session: Any, query: str, hits: list[dict[str, Any]]) -> list[di
     title = next((n for n in getattr(session, "goods_names", None) or () if n.casefold() == name), name)
     rows = [{**hit, "has": title} for who in shelves.holders(name) for hit in vision._survey(session, who)
             if hit["type"] in PEOPLE and hit["name"].casefold() == who.casefold()]
+    lookup = getattr(session.world, "owner_match", None)
+    ranks, cell = session.saved_stats.get("faction_ranks") or {}, session.cur.get("cell_id")
+    for chest in shelves.kept_in(name):
+        for hit in vision._survey(session, chest.casefold())[:1]:
+            if hit.get("can_approach") or hit.get("getting_there"):
+                theirs = lookup and lookup(chest, hit.get("cell") or cell, ranks) is False
+                rows.append({**hit, "has": title, **({"note": THEFT} if theirs else {})})
+    rows.sort(key=lambda hit: (bool(hit.get("static")), hit.get("estimated_walk") or 0.0))
     return [*rows, *hits][:vision._LIMIT]
 
 

@@ -268,6 +268,21 @@ def test_practice_casts_and_waits_until_the_skill_rises(monkeypatch):
     assert capped["outcome"] == "done" and capped["hours"] == chores.PRACTICE_HOURS
 
 
+def test_practice_that_hardly_raises_the_skill_ends_for_good(monkeypatch):
+    # rt_shara_11 cast 229 times for one point of Restoration and 284 times for the next (AI-579).
+    monkeypatch.setattr(chores, "PRACTICE_HOURS", 99)
+    s = _practice(monkeypatch, casts=229)
+    s._stash = {}
+    out = chores.practice(s)
+    assert (out["outcome"], out["casts"], out["gains"]) == ("too_slow", chores.SLOW, 0)
+    assert "trainer" in out["hint"] and s._stash["slow_practice"] == ["Restoration"]
+    again = chores.practice(s)
+    assert again["outcome"] == "too_slow" and again["casts"] == 0
+    # Another skill may still be quick, and a point on the way starts the count again.
+    quick = _practice(monkeypatch, casts=chores.SLOW)
+    assert chores.practice(quick)["outcome"] == "gained" and not chores.slow(quick)
+
+
 def test_a_shield_spell_brings_all_of_willpower_in_one_action(monkeypatch):
     # AI-392. shara_after_029 cast her heal 269 times for one gain at Restoration 74, with Alteration at 5.
     s = _practice(monkeypatch, casts=0)
@@ -899,6 +914,24 @@ def test_a_practice_fight_that_costs_too_much_turns_into_a_real_one(hp, foe_hp, 
     assert start == (200.0, 60.0)
     obs.update(hp=hp, nearby=[dict(foe, hp=foe_hp)])
     assert chores.practice_over(obs, "00000A01", start) == why
+
+
+def test_a_practice_fight_is_short():
+    """rt_life_23: a rusty mace, 1.2 a blow, a Dremora with 120 health. Four minutes, near the Sigil Stone."""
+    obs = {"mode": 1, "hp": 200.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 200.0},
+           "world_frame": 9000, "nearby": [dict(_foe("0x00000A01", 100.0), hp=60.0)]}
+    start = chores.practice_start(obs, "00000A01")
+    assert chores.practice_over(obs, "00000A01", start, 9000 - 60 * 30) is None
+    assert chores.practice_over(obs, "00000A01", start, 9000 - 60 * 50) == "long enough"
+
+
+@pytest.mark.parametrize("friends", [{}, {0x31BC6: 1000}])
+def test_no_practice_while_somebody_goes_with_her(monkeypatch, friends):
+    monkeypatch.setattr(chores, "shield_ready", lambda session: True)
+    s = SimpleNamespace(goal={"success": {"ready": True}}, _companions=friends, cur={
+        "mode": 1, "hp": 130.0, "pos": [0.0, 0.0, 0.0], "possessions": {"max_hp": 130.0},
+        "nearby": [_foe("0x00000A01", 500.0)]})
+    assert chores.practice_fight(s, "00000A01") is not bool(friends)
 
 
 def test_a_foe_that_cost_too_much_is_not_practiced_on_again(monkeypatch):

@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import curiosity, dialogue_gates, onward, quest_log, talk, v3
+from vibqa.play import curiosity, dialogue_gates, levers, onward, quest_log, talk, v3, vision
+from vibqa.play import world as worlds
 
 HALL, STREET, SHOP = "0x00000001", "0x00000002", "0x00000003"
 GATE, DOOR, SMITH = "00000A01", "00000A02", "00000B01"
@@ -120,6 +121,69 @@ def test_the_trapdoor_to_the_right_floor_is_taken():
     assert onward.decide(s, seen(None), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
 
 
+def test_door_after_door_to_a_floor_three_doors_away(monkeypatch):
+    """rt_shara_39 took the first door and looked behind it for the last one (AI-653)."""
+    goal, first, second = "00051A79", "00051A8D", "00051DFA"
+    ahead = [{"ref": second, "leads_to": "The Flesh Spire"}]
+    monkeypatch.setattr(onward.floorroute, "pending", lambda s, obs: list(ahead) or None)
+    s = player(obs=world(HALL, nearby=[{"ref": f"0x{goal}", "ft": 24, "pos": [90, 0, 700]}]))
+    want = {"type": "go_to", "ref": goal}
+    onward.asked(s, want, s.cur)
+    other = seen("wrong_floor")
+    other["last"]["result"]["via_ref"] = first
+    assert onward.decide(s, other, "")[0]["action"] == {"type": "go_to", "ref": first}
+    s.cur = world(HALL, target=first)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(SHOP)
+    assert onward.decide(s, seen("cell_changed"), "")[0]["action"] == {"type": "go_to", "ref": second}
+    s.cur = world(SHOP, target=second)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    ahead.clear()  # she stands on the floor of the goal
+    s.cur = world(HALL, pos=[0, 0, 700])
+    assert onward.decide(s, seen("cell_changed"), "")[0]["action"] == want
+
+
+@pytest.mark.parametrize("dist, takes", [(90, True), (900, False)])
+def test_the_thing_of_a_quest_is_taken_from_where_she_stands(dist, takes):
+    """rt_shara_10 stood before Jeanne's desk, looked past it, and went away again (AI-575)."""
+    desk = "000A4AB7"
+    hit = {"ref": desk, "name": "bruma recommendation", "type": "SPOT", "cell": "00000003",
+           "can_approach": True, "take": "Manual of Spellcraft"}
+    s = player([hit], world(HALL, nearby=[{"ref": f"0x{desk}", "ft": 23, "pos": [dist, 0, 0]}]))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    out = onward.decide(s, seen(), "")
+    assert (out and out[0]["action"]) == ({"type": "loot", "ref": desk} if takes else None)
+
+
+@pytest.mark.parametrize("end", ["locked", "done"])
+def test_she_does_not_set_out_for_it_again_from_where_it_lies(end):
+    """rt_life_07 went six times to a locked drawer she stood before (AI-589)."""
+    hit = {"ref": GATE, "name": "a quest", "type": "SPOT", "cell": "00000003", "can_approach": True,
+           "take": "Black Soul Gem"}
+    s = player([hit], world(HALL, nearby=[{"ref": f"0x{GATE}", "ft": 23, "pos": [90, 0, 0]}]))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    assert onward.decide(s, seen(), "")[0]["action"]["type"] == "loot"
+    assert onward.decide(s, seen(end), "") is None
+
+
+def test_she_waits_for_the_floor_to_fall_and_goes_on_from_below():
+    """The way to the second nexus of Xedilian (AI-573)."""
+    nexus, button = "00011EE3", "0004F25E"
+    drop = levers.Drop(int(button, 16), "Push Button", 1, (0.0, 0.0, 0.0), (90.0, 0.0, 0.0))
+    s = player(obs=world(nearby=[{"ref": f"0x{nexus}", "ft": 18, "pos": [90, 0, -600]}]),
+               levers=levers.Levers({}, {}, {button: drop}))
+    want = {"type": "go_to", "ref": nexus}
+    onward.asked(s, want, s.cur)
+    other = seen("wrong_floor")
+    other["last"]["result"]["via_ref"] = button
+    assert onward.decide(s, other, "")[0]["action"] == {"type": "go_to", "ref": button}
+    s.cur = world(target=button)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    assert onward.decide(s, seen("completed"), "")[0]["action"] == {"type": "wait", "ms": 1500}
+    s.cur = world(pos=[0, 0, -600])
+    assert onward.decide(s, seen("waited"), "")[0]["action"] == want
+
+
 @pytest.mark.parametrize("person, asks", [({}, True), ({"dead": 1}, False), ({"hostile": 1}, False)])
 def test_a_person_she_walked_up_to_is_asked(person, asks):
     """24 of 29 times she spoke to them next."""
@@ -142,7 +206,7 @@ def test_a_name_is_looked_up_and_walked_to():
 
 @pytest.mark.parametrize("hits", [
     [],
-    [smith(), {**smith(), "ref": "00000B02"}],  # two of that name
+    [{**smith(), "type": "CONT"}, {**smith(), "type": "CONT", "ref": "00000B02"}],  # two of that name
     [{**smith(), "can_approach": False}],
     [{**smith(), "name": "Seed-Neeus"}],  # asked for a kind of person, not a name
 ])
@@ -163,6 +227,51 @@ def test_the_person_comes_before_what_bears_the_name():
     to = {"query": "rasheda", "name": "Rasheda", "cell": "00000003", "ref": None, "type": "SPAWN"}
     there = {"name": "Rasheda", "type": "NPC_", "ref": SMITH, "can_approach": True}
     assert onward._found([there], to, SHOP) == 0 and onward._found([there], to, HALL) is None
+
+
+@pytest.mark.parametrize("same_space, goes_on", [(True, True), (False, False)])
+def test_out_of_doors_a_person_seen_down_the_street_is_the_one_she_looks_for(same_space, goes_on):
+    """rt_shara_06 came out of Llevana's house, saw her two squares of the map away, and went elsewhere: 100
+    seconds (AI-542)."""
+    s = player([{**smith(via=GATE), "ref": None, "type": "SPAWN", "cell": "00000009"}],
+               world=SimpleNamespace(same_space=lambda a, b: same_space))
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+    s.cur, there = world(STREET), smith()
+    del there["cell"]
+    assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
+    s.survey = [there]
+    assert (onward.decide(s, seen("searched"), "n") is not None) is goes_on
+
+
+def test_the_sigil_stone_of_this_tower_is_meant_and_not_those_behind_the_gate():
+    # rt_shara_08 looked for it three times and did not set off (AI-561).
+    def stone(cell, ref, **more):
+        return {"name": "Sigil Stone", "type": "ACTI", "cell": cell, "can_approach": True,
+                "getting_there": {"type": "DOOR", "ref": ref, "name": "Door"}, **more}
+
+    tamriel = [stone("4", "00000D01", beyond_gate=True), stone("5", "00000D01", beyond_gate=True)]
+    nowhere = {"name": "Sigil Stone", "type": "ACTI", "cell": "6", "can_approach": False}
+    tower, asked = stone("3", "00000D02"), {"query": "Sigil Stone"}
+    assert onward._found([tamriel[0], tower, tamriel[1], nowhere], asked) == 1
+    assert onward._found([*tamriel, nowhere], asked) == 0  # one door leads to both, as before
+    assert onward._found([tower, {**tower, "cell": "7", "getting_there": tamriel[0]["getting_there"]}],
+                         asked) is None  # two of them here
+
+
+def test_of_several_foes_with_one_name_the_nearest_that_was_seen_will_do():
+    """rt_life_12 looked for "Necromancer" twice, went to none of the five, and left the cave (AI-611)."""
+    door = {"type": "DOOR", "ref": DOOR, "name": "Wood Door"}
+    foe = {"name": "Necromancer", "type": "SPAWN", "static": True, "can_approach": True,
+           "getting_there": door}
+    seen_far, seen_near = ({**foe, "seen": "here", "estimated_walk": n} for n in (6921, 6817))
+    elsewhere = {**foe, "estimated_walk": 217501, "getting_there": {**door, "ref": "00000D02"}}
+    asked = {"query": "Necromancer"}
+    assert onward._found([{**foe, "estimated_walk": 6443}, seen_far, seen_near, elsewhere], asked) == 2
+    here = {"name": "Necromancer", "type": "SPAWN", "can_approach": True, "dist": 900}
+    assert onward._found([{**here, "ref": "FF000001"}, {**here, "ref": "FF000002", "dist": 400}], asked) == 1
+    assert onward._found([{**here, "ref": "FF000001", "dead": True}, {**here, "ref": "FF000002"}], asked) == 1
 
 
 def test_the_one_that_is_here_is_meant_and_a_longer_name_will_do():
@@ -259,6 +368,8 @@ def test_a_key_in_hand_answers_the_crime_mark_of_a_locked_door(monkeypatch, carr
     menu = {"kind": "message", "text": ["Door opened with Chorrol Castle Private Area."],
             "options": [{"i": 0, "label": "Ok"}]}
     assert onward.decide(s, {"mode": "menu", "menu": menu}, "")[0]["action"]["type"] == "menu_select"
+    # It leads on a moment after she has read that (AI-547).
+    assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "wait", "ms": 500}
     s.cur = world(SHOP, possessions=held)
     assert onward.decide(s, seen("clicked"), "")[0]["action"] == {"type": "survey", "query": "Rasheda"}
     onward.asked(s, {"type": "travel", "option": 0}, world())
@@ -687,10 +798,16 @@ def test_looking_for_somebody_by_name_is_going_there_and_asking():
 
     assert arrive()[0]["action"] == {"type": "ask", "ref": SMITH}
     assert onward.decide(s, seen("done"), "") is None
-    assert arrive(sit_sleep=onward.P.SIT_SLEEP_SLEEPING) is None
+    assert arrive(sit_sleep=onward.P.SIT_SLEEP_SLEEPING)  # "ask" wakes them (AI-565)
+    assert onward.decide(s, seen("done"), "") is None
     s._asked_at, s._stash = {(SMITH, "rumors"): 40.0}, {"hours": 41.0}
     assert arrive() is None  # she has just spoken to them
-    s._stash["hours"] = 44.0
+    s.quest_updates = SimpleNamespace(moves=3)
+    onward.decide(s, seen("done", last={"action": "ask", "result": {"speaker": {"ref": SMITH}}}), "")
+    assert arrive() is None
+    s.quest_updates.moves = 4  # somebody else has sent her back to them (AI-607)
+    assert arrive()
+    s._stash["hours"], s.quest_updates.moves = 44.0, 3
     assert arrive()
     onward.asked(s, {"type": "follow", "ref": SMITH}, world(nearby=[here]))
     assert arrive() is None  # they lead her somewhere
@@ -708,6 +825,50 @@ def test_looking_round_is_not_going_there(query, hit, goes):
     s = player([{**smith(), **hit}])
     onward.asked(s, {"type": "survey", "query": query}, s.cur)
     assert bool(onward.decide(s, seen("searched"), "")) == goes
+
+
+def _bed(name, right, **more):
+    return {"name": name, "type": "FURN", "ref": DOOR, "can_approach": True,
+            "sleep": vision.BED_RIGHTS[right], **more}
+
+
+@pytest.mark.parametrize("beds, takes", [
+    ([_bed("Bedroll", "member", dist=300), _bed("Bed", "other", dist=90)], 0),
+    ([_bed("Bed", "rented", dist=90), _bed("Bed", "member", dist=300)], 1),  # free before paid for
+    ([_bed("Bed", "nobody", dist=90, getting_there={"ref": GATE}), _bed("Bed", "nobody", dist=300)], 1),
+    ([_bed("Bed", "other")], None),
+    ([_bed("Bed", "member", can_approach=False)], None),
+    ([_bed("Bed", "member", sleep=None)], None),  # whose it is, nobody knows
+])
+def test_any_bed_she_may_lie_in_will_do(beds, takes):
+    """rt_shara_09 stood in the hall of her guild and went to somebody else's bed (AI-565)."""
+    assert onward._found(beds, {"query": "bed"}) == takes
+
+
+@pytest.mark.parametrize("state, more, does", [
+    ("waiting", {}, {"type": "activate"}), ("building", {}, None),
+    ("waiting", {"crime_warning": True}, None)])
+def test_at_the_bed_she_lies_down_when_a_level_is_earned(monkeypatch, state, more, does):
+    monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": state})
+    s = player([_bed("Bed", "member")])
+    onward.asked(s, {"type": "travel", "query": "bed"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, DOOR, **more)
+    out = onward.decide(s, seen("arrived"), "")
+    assert (out and out[0]["action"]) == does
+
+
+@pytest.mark.parametrize("height, does", [(240, {"type": "survey", "query": "Rasheda"}), (0, None)])
+def test_a_trap_door_to_another_floor_of_the_same_house_is_a_step_on_the_way(height, does):
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+    s.cur = world(HALL, pos=[0, 0, height])
+    out = onward.decide(s, seen(None), "n")
+    assert (out and out[0]["action"]) == does
+    if does:  # and not down again through the door she came by
+        assert onward.decide(s, seen("searched"), "n") is None
 
 
 def test_the_place_is_meant_and_not_one_of_its_doors():
@@ -825,5 +986,125 @@ def test_she_lets_some_seconds_pass_where_a_quest_may_have_somebody_come(monkeyp
     # Some hours later it is worth another look.
     assert onward.decide(s, seen("waited"), "")[0]["action"] == {"type": "wait", "ms": 5000}
     assert onward.decide(s, seen(None), "") is None
+    s._lingered, s.flows = {}, lambda: True  # rt-play: time passes while she thinks, so once is enough
+    assert onward.decide(s, seen(None), "")[0]["action"] == {"type": "wait", "ms": 5000}
+    assert onward.decide(s, seen(None), "") is None
     s._lingered, guests[:] = {}, []  # nobody lives here: no place to meet anyone
     assert onward.decide(s, seen(None), "") is None
+
+
+def test_the_hall_of_a_town_goes_by_the_name_she_asked_for(monkeypatch):
+    """The game calls it "Mages' Guild", and rt_shara_06 asked for the "Cheydinhal Mages Guild" (AI-544)."""
+    rooms = {1: ("Mages' Guild", None, "Cheydinhal"), 2: ("Mages Guild Well", None, "Cheydinhal"),
+             3: ("Skingrad Mages Guild", None, "Skingrad"), 4: ("Fighters Guild Hall", None, "Anvil"),
+             5: ("Fighters Guild Offices", None, "Anvil")}
+    index = SimpleNamespace(
+        _worlds=dict(enumerate(("Cheydinhal", "Skingrad", "Anvil", ""))),
+        _cells={c: SimpleNamespace(name=n, world=w) for c, (n, w, _) in rooms.items()},
+        _region=lambda c: rooms[c][2], _space=lambda c: (False, c),
+        _edges={(False, 4): [((True, 60), None)], (False, 5): [((False, 4), None)]})
+
+    def hall(query):
+        return worlds.World.in_town(index, query)
+
+    assert hall("Cheydinhal Mages Guild") == ("Mages' Guild", "00000001")
+    assert hall("Skingrad Mages Guild") == ("Skingrad Mages Guild", "00000003")
+    assert hall("Anvil Fighters Guild") == ("Fighters Guild Hall", "00000004")  # behind the street door
+    assert hall("Mages Guild") is None and hall("Cheydinhal") is None
+
+    door = {"type": "DOOR", "ref": DOOR, "name": "Wooden Door to Mages' Guild", "can_approach": True}
+    well = {"type": "DOOR", "ref": GATE, "name": "Door to Mages Guild Well", "can_approach": True}
+    room = {"type": "CELL", "cell": "00000001", "name": "Mages' Guild", "can_approach": True,
+            "getting_there": door}
+    s = player(world=SimpleNamespace(in_town=hall, door_destination={DOOR: "00000001", GATE: "00000002"}.get))
+    rows = {"Mages' Guild": [well, door, room]}
+    monkeypatch.setattr(vision, "_survey", lambda s, query: rows.get(query, []))
+    asked = "Cheydinhal Mages Guild"
+    hits = vision._in_town(s, asked, [well])
+    assert [h["name"] for h in hits] == [door["name"], room["name"]]
+    assert onward._found(hits, {"query": asked}) == 1 and onward._by_name(hits[1], asked)
+    assert vision._in_town(s, "Skingrad Mages Guild", [well]) == [well]  # nothing better found
+
+
+def test_of_two_places_with_one_name_the_one_in_this_town_is_meant():
+    """rt_shara_15 stood beside the door to the "Mages Guild Basement" and asked for a new plan, because
+    another town has one too (AI-594)."""
+    here = {"type": "CELL", "name": "Mages Guild Basement", "can_approach": True, "estimated_walk": 1517,
+            "getting_there": {"ref": DOOR}}
+    there = {**here, "estimated_walk": 186935, "getting_there": {"ref": GATE}}
+    asked = {"query": "Mages Guild Basement"}
+    assert onward._found([there, here], asked) == 1
+    assert onward._found([{**here, "getting_there": {"ref": GATE}}, here], asked) is None  # two in this town
+
+
+def test_the_door_across_the_room_comes_before_the_way_round():
+    """The living quarters of the Dagon Shrine have a door to the caverns, and she went back through the
+    shrine, where the gate had shut behind her (AI-599)."""
+    door = {"type": "DOOR", "name": "Wood Door to Lake Arrius Caverns", "leads_to": "Lake Arrius Caverns",
+            "can_approach": True, "dist": 6495, "ref": DOOR}
+    place = {"type": "CELL", "name": "Lake Arrius Caverns", "leads_to": "Dagon Shrine", "can_approach": True,
+             "cell": "00005D54", "estimated_walk": 9633, "getting_there": {"ref": GATE}}
+    asked = {"query": "Lake Arrius Caverns"}
+    assert onward._found([door, place], asked, "00022D9F") == 0
+    assert onward._found([{**door, "locked": True}, place], asked, "00022D9F") == 1
+    assert onward._found([{**door, "dist": 9700}, place], asked, "00022D9F") == 1
+    assert onward._found([{**door, "cell": "00022DB1", "getting_there": {"ref": GATE}}, place], asked) == 1
+
+
+def test_what_a_chest_or_a_person_has_leads_to_them():
+    chest = {"type": "CONT", "name": "Drawers", "has": "Black Soul Gem", "can_approach": True,
+             "estimated_walk": 1876, "getting_there": {"ref": DOOR}}
+    far = {"type": "SPAWN", "name": "Necromancer", "has": "Black Soul Gem", "can_approach": True,
+           "estimated_walk": 174015, "getting_there": {"ref": GATE}}
+    asked = {"query": "Black Soul Gem"}
+    assert onward._found([chest, far, far], asked) == 0 and onward._found([far], asked) == 0
+    assert onward._found([far, far], asked) is None  # which of them, and is it worth the way?
+
+
+def test_a_lawful_lock_on_her_way_is_picked(monkeypatch):
+    """rt_life_11 stood three times before the house that Burd had let her search, and left again (AI-609)."""
+    from vibqa.play import locks
+
+    monkeypatch.setattr(locks, "security", lambda session: 29)
+    monkeypatch.setattr(locks, "picks_carried", lambda session: s.picks)
+    monkeypatch.setattr(onward.skills, "is_load_door", lambda session, ref: True)
+    monkeypatch.setattr(onward.skills, "key_held", lambda *a: None)
+    s = player([smith(via=DOOR)])
+    door = {"target": {"name": "Door to Jearl's House", "lock_prompt": "Average"}}
+    menu = {"kind": "lockpick", "options": [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Exit"}]}
+
+    def stand(picks=72, **more):
+        s.picks = picks
+        onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+        s.cur = world(HALL, DOOR, hud=["Average"], **more)
+        return onward.decide(s, seen(**door), "n")
+
+    assert stand(crime_warning=True) is None and stand(picks=1) is None
+    assert stand()[0]["action"] == {"type": "activate"}
+    s.cur = {**s.cur, "mode": 2}
+    assert onward.decide(s, seen(None, mode="menu", menu=menu), "n")[0]["action"] == {
+        "type": "menu_select", "option": 0}
+    s.cur = world(HALL, DOOR)  # the prompt is gone
+    assert onward.decide(s, seen("clicked"), "n")[0]["action"] == {"type": "activate"}
+    s.cur = world(STREET)
+    assert onward.decide(s, seen(None), "n")[0]["action"] == {"type": "survey", "query": "Rasheda"}
+    assert stand()
+    s.cur = {**s.cur, "mode": 2}
+    tried = {"outcome": "clicked", "tries": 40, "opened": False}
+    assert onward.decide(s, seen(mode="menu", menu=menu, last={"result": tried}), "n") is None
+
+
+@pytest.mark.parametrize("name, on", [("Realm of Oblivion", False), ("Rasheda", True)])
+def test_back_in_the_land_she_named_she_does_not_look_for_it(name, on):
+    """rt_life_23 came out of a tower into the Realm of Oblivion, and went on to the gate that leads out."""
+    out = {"ref": "00000C07", "name": f"Door to {name}", "type": "DOOR", "cell": HALL, "can_approach": True}
+    s = player([out], world(HALL))
+    s.survey_query, s.world = name, SimpleNamespace(region=lambda cell: "Realm of Oblivion")
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = world(HALL, "00000C07")
+    s._onward["beyond"] = True
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    s.cur = world(STREET)
+    s.cur["cflags"] = 0
+    after = onward.decide(s, seen("cell_changed"), "")
+    assert (after is not None and after[0]["action"]["type"] == "survey") is on

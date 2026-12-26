@@ -28,6 +28,7 @@ import struct
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords
 
@@ -59,13 +60,19 @@ BLOCKED = (600.0, 4000.0)  # price of a link she was stopped on, once and again:
 # may be. A post beside the line is stepped around, a wall is not.
 # AI-424: a passage the graph leaves out. One way ends at it and points at the next one.
 GAP, GAP_RISE = 320.0, 40.0  # how long it is at most, and how far up or down
+GAP_FACING = 600.0  # and between two ends that face each other, as before and behind a door
 GAP_LINE, GAP_ON = 0.97, 0.95  # cosine of the turn into it at the end of the one way, and out of it
 GAP_PRICE = 400.0  # nobody has walked it: a way round that is not much longer comes first
 DROP_OUT, DROP_DOWN = (100.0, 320.0), 500.0  # how far out from a ledge one lands, and how deep. 600 hurts
 DROP_LINE = 0.95  # cosine of the turn from the way to the ledge to the way off it
 DROP_PRICE = 600.0
+HOLE_XY, HOLE_DZ = 320.0, 60.0  # from the middle of a hole in the floor to the paths above and below it
 GOAL_Z_BELOW = 110.0
 GOAL_Z_ABOVE = 60.0
+# A thing that hangs this high above a floor is still within arm's reach. It counts only when no floor closer
+# to its height is near. The Sigil Stones hang 96 to 121 above their walkway (AI-563).
+GOAL_HANGS = 130.0
+PIT = 400.0  # a floor this far below a straight walk is no floor of it
 
 
 @dataclass(slots=True)
@@ -170,6 +177,19 @@ class NavGrid:
             return []
 
         return self._indoor_path(start, goal, avoid, [])
+
+    def over_pit(self, start: list[float], goal: list[float]) -> bool:
+        """Whether this straight walk indoors is long and leads over a floor far below, with none at its own
+        height. rt_shara_08 walked at the Sigil Stone from 900 units away and fell 700 (AI-563)."""
+        far = math.dist(start[:2], goal[:2])
+        if self.z_tol is None or far <= INDOOR_STRAIGHT:
+            return False
+        for n in range(1, int(far // INDOOR_ANCHOR)):
+            x, y, z = (a + (b - a) * n * INDOOR_ANCHOR / far for a, b in zip(start, goal, strict=True))
+            floors = [z - self.pts[i][2] for _, i in self.near(x, y, 2 * INDOOR_ANCHOR)]
+            if floors and min(floors) > PIT:
+                return True
+        return False
 
     def off_ledge(self, start: list[float], goal: list[float], avoid: list[list[float]]) -> list[list[float]]:
         """The way to another part of this place by a drop off the end of a ledge (see _add_drops)."""
@@ -485,9 +505,14 @@ class NavGrid:
             -above <= gz - self.pts[i][2] <= GOAL_Z_BELOW for _, i in self.near(gx, gy, INDOOR_ANCHOR)
         ):
             above = GOAL_Z_BELOW  # Undertow Cavern puts those who come in 77 under its nearest node
+        below = GOAL_Z_BELOW
+        if zt is not None and not any(
+            -above <= gz - self.pts[i][2] <= below for _, i in self.near(gx, gy, INDOOR_STRAIGHT)
+        ):
+            below = GOAL_HANGS
 
         def goal_level(z: float) -> bool:  # a floor at z can step off the graph to the goal
-            return (zt is None and not anchored) or -above <= gz - z <= GOAL_Z_BELOW
+            return (zt is None and not anchored) or -above <= gz - z <= below
 
         def h(i: int) -> float:
             p = self.pts[i]
@@ -786,12 +811,14 @@ def _join_gaps(grid: NavGrid) -> NavGrid:
 
     The pit in Fangs of the Serpent leads out through a hall whose graph stops at an open doorway and goes on
     219 units behind it. shara_after_044 fell into the pit, and no plan led out of it: seven walks ended at a
-    wall. A link like this is a guess. `block` takes it away when she is stopped on it."""
+    wall. In the Rending Halls behind the Chorrol gate the one way up has 444 units without a point behind a
+    door (AI-586). A link like this is a guess. `block` takes it away when she is stopped on it."""
     for g in grid.interiors.values():
         for i in [i for i, near in enumerate(g.adj) if len(near) == 1]:
             here = _reached(g, i)
-            for _, j in g.near(g.pts[i][0], g.pts[i][1], GAP):
-                if j in here or abs(g.pts[i][2] - g.pts[j][2]) > GAP_RISE:
+            for d, j in g.near(g.pts[i][0], g.pts[i][1], GAP_FACING):
+                if j in here or abs(g.pts[i][2] - g.pts[j][2]) > GAP_RISE or d > GAP and (
+                        len(g.adj[j]) != 1 or _straight(g, j, i) < GAP_LINE):
                     continue
                 if _straight(g, i, j) >= GAP_LINE and _straight(g, j, i) >= GAP_ON:
                     g.adj[i].append(j)
@@ -800,6 +827,9 @@ def _join_gaps(grid: NavGrid) -> NavGrid:
                     g.risk[i, j] = g.risk[j, i] = GAP_PRICE
                 break  # the nearest of another part, or none
     return grid
+
+
+LIFT_XY, LIFT_DZ, LIFT_PRICE = 520.0, 60.0, 1000.0  # from its middle to the path round it
 
 
 def _add_drops(grid: NavGrid) -> NavGrid:
@@ -817,6 +847,71 @@ def _add_drops(grid: NavGrid) -> NavGrid:
                         and _straight(g, i, j) >= DROP_LINE):
                     g.drops[i] = j
                     break
+    return grid
+
+
+def _add_secret_ways(grid: NavGrid, cells: dict[int, Any]) -> NavGrid:
+    """The way through each wall that a switch opens (see levers._secret). The path data has none there. It is
+    a sure one, and the gate says when it is shut."""
+    for cell, gates in cells.items():
+        g = grid.interiors.get(cell)
+        for gate in gates if g is not None else ():
+            ends = [i for p in gate.points if gate.hidden for _, i in g.near(p[0], p[1], 5.0)
+                    if abs(g.pts[i][2] - p[2]) <= 5.0]
+            if len(ends) != 2:
+                continue
+            for i, j in (ends, ends[::-1]):
+                if j not in g.adj[i]:
+                    g.adj[i].append(j)
+                g.gaps.discard((i, j))
+                g.risk.pop((i, j), None)
+    return grid
+
+
+def _add_holes(grid: NavGrid, holes: dict[int, Any]) -> NavGrid:
+    """Where a hole in the floor leads to another part of the place, below (see holes.py). The place under the
+    hole becomes a point of the lower part, or the way would run past it."""
+    for cell, rows in holes.items():
+        if (g := grid.interiors.get(cell)) is None:
+            continue
+        for hole in rows:
+            above, below = (sorted((d, i) for d, i in g.near(end[0], end[1], HOLE_XY)
+                                   if abs(g.pts[i][2] - end[2]) <= HOLE_DZ) for end in hole)
+            if not above or not below or above[0][1] in g.drops or below[0][1] in _reached(g, above[0][1]):
+                continue
+            under, low = len(g.pts), below[0][1]
+            g.pts.append(tuple(float(v) for v in hole.bottom))
+            g.adj.append([low])
+            g.adj[low].append(under)
+            g.drops[above[0][1]] = under
+        g._index()
+    return grid
+
+
+def _add_lifts(grid: NavGrid, lifts: dict[int, Any]) -> NavGrid:
+    """Join the ring round a lift to the one above it, by way of its plate (AI-586). Stepping onto that has a
+    price, or the way round the shaft would lead across it."""
+    for cell, rows in lifts.items():
+        if (g := grid.interiors.get(cell)) is None:
+            continue
+        for lift in rows:
+            ends = []
+            for end in (lift.low, lift.high):
+                ring = [i for _, i in g.near(end[0], end[1], LIFT_XY) if abs(g.pts[i][2] - end[2]) <= LIFT_DZ]
+                if ring:
+                    ends.append((end, ring))
+            if len(ends) < 2:
+                continue
+            for end, ring in ends:
+                new = len(g.pts)
+                g.pts.append(tuple(end))
+                g.adj.append(list(ring))
+                for i in ring:
+                    g.adj[i].append(new)
+                    g.risk[i, new] = g.risk[new, i] = LIFT_PRICE
+            g.adj[-1].append(len(g.pts) - 2)
+            g.adj[-2].append(len(g.pts) - 1)
+        g._index()
     return grid
 
 
@@ -842,7 +937,12 @@ def _straight(grid: NavGrid, end: int, on: int) -> float:
 
 
 def load(esm_path: Path, cache_dir: Path) -> NavGrid:
-    return _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir))))
+    from vibqa.play import levers
+
+    grid = _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir))))
+    known = levers.load(Path(esm_path))
+    grid = _add_secret_ways(_add_holes(grid, known.holes), known.cells)
+    return _add_lifts(grid, known.lifts)
 
 
 def _load(esm_path: Path, cache_dir: Path) -> NavGrid:

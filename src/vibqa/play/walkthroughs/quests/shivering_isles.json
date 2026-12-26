@@ -1,0 +1,1778 @@
+{"line": "Shivering Isles", "quests": [
+{
+ "title": "A Door in Niben Bay",
+ "form": "133BF",
+ "start": "A rumor or your own travels lead to A Strange Door on an islet in Niben Bay.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the door and see Gaius Prentus."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go through the door."
+  },
+  {
+   "at": [
+    30,
+    50
+   ],
+   "do": "In The Waiting Room hear Haskill out, then accept: I'll do it, and go through the door he opens."
+  }
+ ],
+ "watch": [
+  "In the Shivering Isles you can leave and come back through the same door."
+ ],
+ "people": [
+  "Gaius Prentus",
+  "Haskill"
+ ],
+ "places": [
+  "A Strange Door",
+  "The Waiting Room"
+ ],
+ "things": []
+},
+{
+ "title": "Through the Fringe of Madness",
+ "form": "11F9D",
+ "start": "Begins as you step into the Shivering Isles.",
+ "steps": [
+  {
+   "at": [
+    5,
+    7
+   ],
+   "do": "Go to the Gates of Madness: the Gatekeeper holds the keys."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to people in Passwall."
+  },
+  {
+   "at": [
+    20,
+    140
+   ],
+   "do": "Kill the Gatekeeper. Helps, any or all: Jayred Ice-Veins goes to the Gardens of Flesh and Bone, makes Bone Arrows and fights beside you; Nanette Don tells of Relmyna Verenim's midnight visit, whose tear-filled handkerchief poisons the Gatekeeper."
+  },
+  {
+   "at": [
+    150
+   ],
+   "do": "Take the keys from the Gatekeeper's body."
+  },
+  {
+   "at": [
+    160,
+    162
+   ],
+   "do": "Enter the Gates of Madness by the Mania or the Dementia door."
+  },
+  {
+   "at": [
+    190
+   ],
+   "do": "Go to Sheogorath in the New Sheoth Palace."
+  }
+ ],
+ "watch": [
+  "The Gatekeeper is very strong head on: take the arrows and tears.",
+  "Jayred needs some hours to make the arrows."
+ ],
+ "people": [
+  "Jayred Ice-Veins",
+  "Relmyna Verenim",
+  "Nanette Don",
+  "Dredhwen",
+  "Sheogorath"
+ ],
+ "places": [
+  "Passwall",
+  "Gardens of Flesh and Bone",
+  "Xaselm",
+  "Sheogorath's Palace"
+ ],
+ "things": [
+  "Gatekeeper",
+  "Tear-filled handkerchief"
+ ]
+},
+{
+ "title": "A Better Mousetrap",
+ "form": "135EB",
+ "start": "Sheogorath's first task after you reach the Palace.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Speak to Sheogorath: Why Xedilian?"
+  },
+  {
+   "at": [
+    8
+   ],
+   "do": "Read the Manual of Xedilian or ask Haskill how to restore it."
+  },
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Enter Xedilian and take the first Focus Crystal from a Grummite shaman's staff."
+  },
+  {
+   "at": [
+    25,
+    40
+   ],
+   "parts": true,
+   "do": "Set each Focus Crystal in its Judgment Nexus; find the other two."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Use the Attenuator of Judgment on the Resonator of Judgment."
+  }
+ ],
+ "watch": [
+  "Keep the Attenuator of Judgment and the crystals."
+ ],
+ "people": [
+  "Sheogorath",
+  "Haskill"
+ ],
+ "places": [
+  "Xedilian",
+  "Xedilian, Halls of Judgment"
+ ],
+ "things": [
+  "Attenuator of Judgment",
+  "Focus Crystal",
+  "Judgment Nexus",
+  "Resonator of Judgment",
+  "Manual of Xedilian"
+ ]
+},
+{
+ "title": "Baiting the Trap",
+ "form": "17D0F",
+ "start": "Follows the attuning of the Resonator: adventurers enter Xedilian.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Kiliban Nyrandil. Then walk between the two inactive switches of the first room to wake them."
+  },
+  {
+   "at": [
+    12
+   ],
+   "do": "Choose the trap for the first room: Giant Gnarl drives Lewin mad; Gnarl Swarm kills Lewin."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Go to the second observation room and walk between its two inactive switches."
+  },
+  {
+   "at": [
+    18
+   ],
+   "do": "Drop Keys drives Syndelius mad; Fire Trap kills Syndelius."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go to the third room and walk between the two inactive switches: that wakes them and brings Grommok in."
+  },
+  {
+   "at": [
+    47
+   ],
+   "do": "Ghost Illusion drives Grommok mad; Raise the Dead kills Grommok."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Speak to Kiliban."
+  },
+  {
+   "at": [
+    55
+   ],
+   "do": "Use the last transport pad to the reception chamber."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Take the adventurers' things from Kiliban, then start back."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Ask Kiliban: What were those beings? Then report to Sheogorath."
+  }
+ ],
+ "watch": [
+  "The mad choices spare lives; the other three kill the adventurers, which is murder.",
+  {
+   "at": [
+    70
+   ],
+   "do": "The Knights of Order attack you on the way out."
+  }
+ ],
+ "people": [
+  "Kiliban Nyrandil",
+  "Grommok gro-Barak",
+  "Sheogorath"
+ ],
+ "places": [
+  "Xedilian",
+  "Xedilian, Halls of Judgment"
+ ],
+ "things": [
+  "Giant Gnarl",
+  "Gnarl Swarm",
+  "Drop Keys",
+  "Fire Trap",
+  "Ghost Illusion",
+  "Raise the Dead"
+ ]
+},
+{
+ "title": "Understanding Madness",
+ "form": "4A755",
+ "start": "Sheogorath's task after Xedilian.",
+ "steps": [
+  {
+   "at": [
+    3
+   ],
+   "do": "Summon Haskill as Sheogorath asks."
+  },
+  {
+   "at": [
+    5
+   ],
+   "do": "Report to Sheogorath about Xedilian and the Knights of Order."
+  },
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Serve both dukes: Thadon in the House of Mania (Addiction) and Syl in the House of Dementia (The Lady of Paranoia), in either order."
+  },
+  {
+   "at": [
+    200
+   ],
+   "do": "Return to Sheogorath."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Sheogorath",
+  "Thadon",
+  "Syl",
+  "Haskill"
+ ],
+ "places": [
+  "House of Mania",
+  "House of Dementia",
+  "Sheogorath's Palace"
+ ],
+ "things": []
+},
+{
+ "title": "Addiction",
+ "form": "12105",
+ "start": "Thadon, in the House of Mania, during Understanding Madness.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Speak with Thadon."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Find where the Chalice of Reversal is: ask Wide-Eye or Kithlan."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Go to Dunroot Burrow and take Felldew to open the way."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Go through the burrow. When Felldew wears off, find more or hurry."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Climb the tower above and take the Chalice of Reversal."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Bring it to Thadon."
+  }
+ ],
+ "watch": [
+  "Felldew withdrawal drains you badly: carry spare Felldew.",
+  "Keep potions ready."
+ ],
+ "people": [
+  "Thadon",
+  "Wide-Eye",
+  "Kithlan"
+ ],
+ "places": [
+  "House of Mania",
+  "Dunroot Burrow"
+ ],
+ "things": [
+  "Chalice of Reversal",
+  "Felldew"
+ ]
+},
+{
+ "title": "The Lady of Paranoia",
+ "form": "1351B",
+ "start": "Syl, in the House of Dementia, during Understanding Madness.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Get an audience with Syl: Kithlan helps (disposition 65) or find Syl in the garden around midnight."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Herdir in the torture chamber of the House of Dementia and take Herdir with you."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Ask about the conspiracy in Crucible; Kithlan (disposition 80) or those close to Syl point to Anya Herrick."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Question Anya Herrick with Herdir along."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Question Ma'zaddha."
+  },
+  {
+   "at": [
+    55,
+    65
+   ],
+   "do": "Ask citizens of Crucible; then at night, unseen, listen to Ma'zaddha meet Nelrene."
+  },
+  {
+   "at": [
+    70,
+    90
+   ],
+   "do": "Confront Ma'zaddha, meet at Ma'zaddha's house a day later, and press Nelrene."
+  },
+  {
+   "at": [
+    92,
+    95
+   ],
+   "do": "Ma'zaddha is dead: take the key and open the cupboard upstairs."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "With the sword and note, confront Nelrene, then Muurine."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Confront Muurine."
+  },
+  {
+   "at": [
+    120
+   ],
+   "do": "Tell Syl: Muurine was behind it."
+  },
+  {
+   "at": [
+    130
+   ],
+   "do": "Meet Syl in the torture chamber."
+  }
+ ],
+ "watch": [
+  "Herdir gets answers by torture.",
+  "Caught listening, you must try another night."
+ ],
+ "people": [
+  "Syl",
+  "Kithlan",
+  "Herdir",
+  "Anya Herrick",
+  "Ma'zaddha",
+  "Nelrene",
+  "Muurine"
+ ],
+ "places": [
+  "House of Dementia",
+  "Crucible",
+  "Ma'zaddha's House",
+  "Muurine's House"
+ ],
+ "things": []
+},
+{
+ "title": "The Cold Flame of Agnon",
+ "form": "120E9",
+ "start": "Sheogorath, after you have served both dukes.",
+ "steps": [
+  {
+   "at": [
+    5,
+    6
+   ],
+   "do": "Speak to Sheogorath."
+  },
+  {
+   "at": [
+    8,
+    9
+   ],
+   "do": "Go to Cylarne."
+  },
+  {
+   "at": [
+    10,
+    38
+   ],
+   "do": "Talk to the guards and commanders: Grakedrig Ulfri (Dark Seducers) and Aurmazl Kaneh (Golden Saints). Pick a side."
+  },
+  {
+   "at": [
+    40,
+    140
+   ],
+   "do": "Help Kaneh take the Altar of Despair; scouting the Underdeep for Kaneh helps the attack.",
+   "branch": "side with the Golden Saints: kill Ulfri and the Dark Seducers"
+  },
+  {
+   "at": [
+    40,
+    140
+   ],
+   "do": "Help Ulfri defend; you may lure the Saints into an ambush.",
+   "branch": "side with the Dark Seducers: kill Kaneh and the Golden Saints"
+  },
+  {
+   "at": [
+    150,
+    162
+   ],
+   "do": "Follow your commander to the altar, who dies to kindle the flame."
+  },
+  {
+   "at": [
+    170,
+    180
+   ],
+   "do": "Go to the Flame of Agnon in the courtyard."
+  },
+  {
+   "at": [
+    190,
+    199
+   ],
+   "do": "Walk into the flame. Then light the Great Torch of the Sacellum Arden-Sul in New Sheoth, for Arctus or Dervenin."
+  }
+ ],
+ "watch": [
+  "Whichever commander you oppose, you fight that whole side."
+ ],
+ "people": [
+  "Grakedrig Ulfri",
+  "Aurmazl Kaneh",
+  "Mirel",
+  "Arctus",
+  "Dervenin",
+  "Sheogorath"
+ ],
+ "places": [
+  "Cylarne",
+  "Cylarne, Underdeep",
+  "Sacellum Arden-Sul"
+ ],
+ "things": [
+  "Flame of Agnon"
+ ]
+},
+{
+ "title": "Ritual of Accession",
+ "form": "120EA",
+ "start": "After the Great Torch, Sheogorath makes you choose a duchy to rule.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Report to Sheogorath."
+  },
+  {
+   "at": [
+    8
+   ],
+   "do": "Ask Arctus (Dementia) or Dervenin (Mania) in the Sacellum Arden-Sul."
+  },
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Choose, and tell Sheogorath."
+  }
+ ],
+ "watch": [
+  "Dementia means killing Syl for the heart; Mania means poisoning Thadon with Greenmote. Both are killings of a ruler."
+ ],
+ "people": [
+  "Sheogorath",
+  "Arctus",
+  "Dervenin"
+ ],
+ "places": [
+  "Sacellum Arden-Sul"
+ ],
+ "things": []
+},
+{
+ "title": "Ritual of Dementia",
+ "form": "135EC",
+ "start": "Chosen in Ritual of Accession: kill Syl and bring the heart.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Ask around New Sheoth how to get near Syl."
+  },
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Speak with Anya Herrick (who can draw off the guards) and Kithlan (who gives a key)."
+  },
+  {
+   "at": [
+    20,
+    22
+   ],
+   "do": "Slip into Syl's wing of the Palace to the Duchess' Quarters."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "The one in bed is a decoy. Follow Syl's escape tunnel: the Bust of Sheogorath in the Dementia Garden."
+  },
+  {
+   "at": [
+    28
+   ],
+   "do": "Press the hidden switch and go after Syl."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Take Syl's heart."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Place it on the altar in the Sacellum Arden-Sul."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Speak with Sheogorath."
+  }
+ ],
+ "watch": [
+  "Killing Syl is assassination, and the Dementia guards fight you."
+ ],
+ "reward": "Duke or Duchess of Dementia and the Ring of Lordship.",
+ "people": [
+  "Syl",
+  "Anya Herrick",
+  "Kithlan",
+  "Arctus",
+  "Sheogorath"
+ ],
+ "places": [
+  "House of Dementia",
+  "Duchess' Quarters",
+  "Dementia Garden",
+  "Sacellum Arden-Sul"
+ ],
+ "things": []
+},
+{
+ "title": "Ritual of Mania",
+ "form": "135ED",
+ "start": "Chosen in Ritual of Accession: make Thadon overdose.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Ask around about Thadon's court."
+  },
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Talk to Wide-Eye."
+  },
+  {
+   "at": [
+    18
+   ],
+   "do": "At noon follow Wide-Eye to the alcove in the Palace courtyard and watch."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Get into the Greenmote Silo unseen and take two doses of Greenmote."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "Before eight in the evening, sneak a dose into Thadon's Meal and Thadon's Wine."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "At eight go to the dining area of the House of Mania."
+  },
+  {
+   "at": [
+    35,
+    40
+   ],
+   "do": "Once Thadon falls, collect the blood."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Bring it to the Altar of Arden-Sul."
+  },
+  {
+   "at": [
+    50,
+    55
+   ],
+   "do": "Speak with Sheogorath."
+  }
+ ],
+ "watch": [
+  "Poisoning Thadon is murder.",
+  "Sneaking matters: being seen with the drug stops you."
+ ],
+ "reward": "Duke or Duchess of Mania and the Ring of Lordship.",
+ "people": [
+  "Thadon",
+  "Wide-Eye",
+  "Dervenin",
+  "Sheogorath"
+ ],
+ "places": [
+  "House of Mania",
+  "Greenmote Silo",
+  "Sacellum Arden-Sul"
+ ],
+ "things": [
+  "Greenmote",
+  "Thadon's Wine",
+  "Thadon's Meal"
+ ]
+},
+{
+ "title": "Retaking The Fringe",
+ "form": "135B4",
+ "start": "The other duke turns traitor and Order takes the Fringe.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Go to the Fringe."
+  },
+  {
+   "at": [
+    10,
+    26
+   ],
+   "do": "At Passwall talk to your captain (Aurig Desha or Grakendo Udico) and place the soldiers."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Beat the knights and speak to the captain."
+  },
+  {
+   "at": [
+    35,
+    40
+   ],
+   "do": "While your soldiers fight, slip through the gate into Xeddefen."
+  },
+  {
+   "at": [
+    45,
+    60
+   ],
+   "do": "Find the Obelisk of Order below; overload it by feeding it Hearts of Order from the knights."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Get out before the caverns fall."
+  },
+  {
+   "at": [
+    80,
+    90
+   ],
+   "do": "Speak with the captain."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Report to Sheogorath."
+  }
+ ],
+ "watch": [
+  "Take the hearts from dead knights before you need them."
+ ],
+ "people": [
+  "Aurig Desha",
+  "Grakendo Udico",
+  "Sheogorath"
+ ],
+ "places": [
+  "Passwall",
+  "Xeddefen"
+ ],
+ "things": [
+  "Obelisk of Order",
+  "Heart of Order"
+ ]
+},
+{
+ "title": "Rebuilding the Gatekeeper",
+ "form": "13564",
+ "start": "Sheogorath's task for a new Gatekeeper.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "See Relmyna Verenim in Xaselm."
+  },
+  {
+   "at": [
+    20,
+    55
+   ],
+   "parts": true,
+   "do": "Collect four things in the Gardens of Flesh and Bone: Osseous Marrow, Blood Liqueur, Essence of Breath, Dermis Membrane."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Return to Relmyna."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Choose a head, torso, heart, two arms and legs in the Sanctum of Vivisection."
+  },
+  {
+   "at": [
+    75
+   ],
+   "do": "Return to Relmyna."
+  },
+  {
+   "at": [
+    80,
+    160
+   ],
+   "do": "Meet Relmyna at the statue of Sheogorath in the Fringe and follow the instructions in the ceremony."
+  },
+  {
+   "at": [
+    170
+   ],
+   "do": "Report to Sheogorath."
+  }
+ ],
+ "watch": [
+  "The parts you choose set what the new Gatekeeper can do."
+ ],
+ "people": [
+  "Relmyna Verenim",
+  "Sheogorath"
+ ],
+ "places": [
+  "Xaselm",
+  "Gardens of Flesh and Bone",
+  "Xaselm, Sanctum of Vivisection"
+ ],
+ "things": [
+  "Blood Liqueur",
+  "Osseous Marrow",
+  "Dermis Membrane",
+  "Essence Of Breath"
+ ]
+},
+{
+ "title": "The Helpless Army",
+ "form": "1354B",
+ "start": "A messenger reaches Sheogorath's throne room: Order holds a stronghold.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Hear the messenger and choose which army to help."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Pinnacle Rock; find Adeo outside.",
+   "branch": "help the Dark Seducers"
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Go to Brellach; find Issmi outside.",
+   "branch": "help the Golden Saints"
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Free the captain inside (Dylora or Staada)."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Reach the Wellspring in the Font of Rebirth."
+  },
+  {
+   "at": [
+    40,
+    49
+   ],
+   "do": "Go on alone and break the Order crystals on the Wellspring."
+  },
+  {
+   "at": [
+    50,
+    55
+   ],
+   "do": "Kill the rest of the knights and speak with the captain."
+  }
+ ],
+ "watch": [
+  "The side you help lets you summon their soldiers and gives matching armor."
+ ],
+ "people": [
+  "Dylora",
+  "Staada",
+  "Adeo",
+  "Issmi"
+ ],
+ "places": [
+  "Pinnacle Rock",
+  "Brellach",
+  "Pinnacle Rock, Font of Rebirth",
+  "Brellach, Font of Rebirth"
+ ],
+ "things": []
+},
+{
+ "title": "Symbols of Office",
+ "form": "135B2",
+ "start": "After the stronghold, Sheogorath vanishes; you must remake the staff.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Speak to Sheogorath."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Haskill what to do."
+  },
+  {
+   "at": [
+    20,
+    45
+   ],
+   "do": "Find Dyus in Knifepoint Hollow."
+  },
+  {
+   "at": [
+    50,
+    191
+   ],
+   "do": "Get Ciirta's Eye in the Howling Halls (wear Apostle robes and act harmless; Ra'kheran will kill Ciirta for three Apostle Daggers) and, in the Grove of Reflection, a branch from the Tree of Shades: there you must beat your own shadow. Either order."
+  },
+  {
+   "at": [
+    195
+   ],
+   "do": "Take both to Dyus."
+  },
+  {
+   "at": [
+    200,
+    205
+   ],
+   "do": "Use the Font of Madness at the Tree in the throne room."
+  }
+ ],
+ "watch": [
+  "Ciirta must die for the eye: by Ra'kheran or by you."
+ ],
+ "people": [
+  "Haskill",
+  "Dyus",
+  "Ciirta",
+  "Ra'kheran",
+  "Sheogorath"
+ ],
+ "places": [
+  "Knifepoint Hollow",
+  "The Howling Halls",
+  "Grove of Reflection"
+ ],
+ "things": [
+  "Ciirta's Eye",
+  "Tree of Shades",
+  "Apostle Dagger",
+  "Font of Madness"
+ ]
+},
+{
+ "title": "The Liturgy of Vision",
+ "form": "13642",
+ "start": "A part of Symbols of Office, about Ciirta's eye.",
+ "steps": [
+  {
+   "at": [
+    10,
+    96
+   ],
+   "do": "Take Ciirta's Eye as Symbols of Office describes."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Ciirta"
+ ],
+ "places": [
+  "The Howling Halls"
+ ],
+ "things": []
+},
+{
+ "title": "The Roots of Madness",
+ "form": "1383C",
+ "start": "The Font of Madness rejects the Staff of Sheogorath.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Haskill."
+  },
+  {
+   "at": [
+    20,
+    60
+   ],
+   "do": "In The Fountainhead cleanse the Pool of Mania and Pool of Dementia by killing the Priests of Order. A chrysalis raises tame gnarls that clear Order crystals from doors."
+  },
+  {
+   "at": [
+    150,
+    160
+   ],
+   "do": "Cleanse the other pool."
+  },
+  {
+   "at": [
+    180
+   ],
+   "do": "Dip the Staff in the Font of Madness."
+  }
+ ],
+ "watch": [
+  "The traitor duke is among the priests."
+ ],
+ "people": [
+  "Haskill"
+ ],
+ "places": [
+  "The Fountainhead"
+ ],
+ "things": [
+  "Staff of Sheogorath",
+  "Font of Madness"
+ ]
+},
+{
+ "title": "The End of Order",
+ "form": "15641",
+ "start": "Begins when your captain of the guard sends for you.",
+ "steps": [
+  {
+   "at": [
+    6,
+    8
+   ],
+   "do": "Go to your captain in the Palace."
+  },
+  {
+   "at": [
+    9,
+    80
+   ],
+   "do": "Fight Order in the Palace courtyard and shut each Obelisk of Order with Hearts of Order; each one weakens Jyggalag. Then kill Jyggalag."
+  }
+ ],
+ "watch": [
+  "Carry potions; take hearts from fallen knights. The last fight of the Isles' main line."
+ ],
+ "people": [
+  "Jyggalag",
+  "Aurmazl Zudeh",
+  "Autkendo Jansa"
+ ],
+ "places": [
+  "Palace Grounds"
+ ],
+ "things": [
+  "Obelisk of Order",
+  "Heart of Order"
+ ]
+},
+{
+ "title": "The Prince of Madness",
+ "form": "3B819",
+ "start": "After Jyggalag falls.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Speak to Haskill."
+  }
+ ],
+ "watch": [],
+ "reward": "You rule the Shivering Isles.",
+ "people": [
+  "Haskill",
+  "Jyggalag"
+ ],
+ "places": [
+  "The Waiting Room"
+ ],
+ "things": []
+},
+{
+ "title": "The Antipodean Hammer",
+ "form": "15639",
+ "start": "Talk of smiths in New Sheoth, or finding a matrix.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Find the smiths: Dumag gro-Bonk works Amber, Cutter works Madness Ore."
+  },
+  {
+   "at": [
+    20,
+    130
+   ],
+   "parts": true,
+   "do": "Bring ore and, for magical pieces, a matrix. Amber is in root tunnels and on Gnarls; Madness Ore in old ruins and on Grummites."
+  }
+ ],
+ "watch": [
+  "They make nothing until you are level 8."
+ ],
+ "reward": "Amber and Madness weapons and armor.",
+ "people": [
+  "Dumag gro-Bonk",
+  "Cutter"
+ ],
+ "places": [],
+ "things": [
+  "Amber",
+  "Madness Ore"
+ ]
+},
+{
+ "title": "Ghosts of Vitharn",
+ "form": "120DA",
+ "start": "A rumor of the fortress of Vitharn, far south.",
+ "steps": [
+  {
+   "at": [
+    1,
+    11
+   ],
+   "do": "Go to Vitharn and into the keep."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Hear Count Cirion's Ghost out politely."
+  },
+  {
+   "at": [
+    30,
+    60
+   ],
+   "do": "Desideratus Annius left a post for a doll: take the doll, then burn it in the ghostly flames or give it to an invader, and tell Desideratus."
+  },
+  {
+   "at": [
+    70,
+    95
+   ],
+   "do": "Get Althel's Arrows (Bat gro-Orkul keeps the armory) and give them to Althel."
+  },
+  {
+   "at": [
+    100,
+    130
+   ],
+   "do": "Give Hloval Dreth the ghostly Dagger of Depletion or welkynd stones."
+  },
+  {
+   "at": [
+    140
+   ],
+   "do": "Ask Count Cirion for help."
+  },
+  {
+   "at": [
+    150
+   ],
+   "do": "Wear the count's helm and kill the Devoted Ghost Fanatic."
+  },
+  {
+   "at": [
+    160,
+    190
+   ],
+   "do": "Finish with Count Cirion."
+  }
+ ],
+ "watch": [
+  "The three defenders can be helped in any order.",
+  "You may be locked in the keep until you finish."
+ ],
+ "people": [
+  "Count Cirion",
+  "Desideratus Annius' Ghost",
+  "Althel's Ghost",
+  "Bat gro-Orkul's Ghost",
+  "Hloval Dreth's Ghost"
+ ],
+ "places": [
+  "Vitharn",
+  "Vitharn Keep"
+ ],
+ "things": [
+  "Desideratus' Doll",
+  "Althel's Arrows",
+  "Dagger of Depletion"
+ ]
+},
+{
+ "title": "To Help A Hero",
+ "form": "66EBE",
+ "start": "Talk to Pyke in Hale, or find Pyke's Medallion.",
+ "steps": [
+  {
+   "at": [
+    5,
+    10
+   ],
+   "do": "Find Pyke in the Hale settlement."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Get the medallion from the chest in the Fetid Grove encampment."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Return it to Pyke."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Pyke"
+ ],
+ "places": [
+  "Hale",
+  "Fetid Grove"
+ ],
+ "things": [
+  "Pyke's Medallion"
+ ]
+},
+{
+ "title": "Brithaur",
+ "form": "44C44",
+ "start": "Ask citizens of Crucible about Brithaur, then talk to Earil.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Earil at Earil's Mysteries."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Talk to Brithaur."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bring Brithaur five Flawless Pearls."
+  },
+  {
+   "at": [
+    40,
+    70
+   ],
+   "do": "Tell Earil."
+  }
+ ],
+ "watch": [
+  "Killing Brithaur also ends it but is murder. A courtier of Dementia can have Kithlan jail Brithaur."
+ ],
+ "people": [
+  "Earil",
+  "Brithaur",
+  "Kithlan"
+ ],
+ "places": [
+  "Crucible",
+  "Earil's Mysteries"
+ ],
+ "things": [
+  "Flawless Pearl"
+ ]
+},
+{
+ "title": "Final Resting",
+ "form": "61C51",
+ "start": "Hirrus Clutumnus asks for a meeting at night: the sewer grate, northeast of Sheogorath's statue.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Meet and hear him: Hirrus asks to be killed."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Choose: killing Hirrus is a killing even by request."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Take the house key from the body."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Open the Jewelry Box in Hirrus Clutumnus' House."
+  }
+ ],
+ "watch": [
+  "Refusing leaves no reward and no harm."
+ ],
+ "people": [
+  "Hirrus Clutumnus"
+ ],
+ "places": [
+  "Hirrus Clutumnus' House"
+ ],
+ "things": []
+},
+{
+ "title": "Taxonomy of Obsession",
+ "form": "452EA",
+ "start": "Mirili Ulven at Highcross, disposition 60, asks about research.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Sell Mirili one of each ingredient on the list, 10 gold each."
+  },
+  {
+   "at": [
+    20,
+    55
+   ],
+   "parts": true,
+   "do": "Lead a live Baliwog, Elytra, Gnarl and Scalon near Mirili, one at a time, as asked."
+  }
+ ],
+ "watch": [
+  "Mirili's death ends it."
+ ],
+ "people": [
+  "Mirili Ulven"
+ ],
+ "places": [
+  "Highcross"
+ ],
+ "things": [
+  "Baliwog",
+  "Elytra",
+  "Scalon"
+ ]
+},
+{
+ "title": "The Museum of Oddities",
+ "form": "4340C",
+ "start": "Una Armina at the Museum of Oddities in Crucible.",
+ "steps": [
+  {
+   "at": [
+    10,
+    61
+   ],
+   "do": "Bring Una Armina odd finds, such as the Blind Watcher's Eye, a Two-Headed Septim or Din's Ashes from Ebrocca. Each is paid for."
+  }
+ ],
+ "watch": [
+  "Keep strange items you find; do not sell them elsewhere."
+ ],
+ "people": [
+  "Una Armina"
+ ],
+ "places": [
+  "Museum of Oddities",
+  "Ebrocca"
+ ],
+ "things": []
+},
+{
+ "title": "Everything In Its Place",
+ "form": "42B9C",
+ "start": "Ranarr-Jo of Fellmoor wants help.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Win Kishashi's trust."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Bring Kishashi five Pod Pits."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Speak with Kishashi."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Give Ranarr-Jo the spoon."
+  },
+  {
+   "at": [
+    45,
+    50
+   ],
+   "do": "Upset Cindanwe's house and take the notebook."
+  },
+  {
+   "at": [
+    60,
+    80
+   ],
+   "do": "Return to Ranarr-Jo."
+  }
+ ],
+ "watch": [
+  "Taking the notebook is theft; killing Cindanwe is murder and not needed.",
+  "If Ranarr-Jo or Kishashi dies, the quest fails."
+ ],
+ "people": [
+  "Ranarr-Jo",
+  "Kishashi",
+  "Cindanwe"
+ ],
+ "places": [
+  "Fellmoor",
+  "Cindanwe's House"
+ ],
+ "things": [
+  "Water Root Pod Pit"
+ ]
+},
+{
+ "title": "Falling Awake",
+ "form": "790CF",
+ "start": "Amiable Fanriene cannot sleep.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Ask people who sleep outside; they point to Uungor."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Raise Uungor's liking, or ask Fimmion (give a Sweetroll) for Uungor's lucky grapes."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Give Uungor the grapes."
+  },
+  {
+   "at": [
+    40,
+    50
+   ],
+   "do": "Tell Amiable Fanriene."
+  }
+ ],
+ "watch": [
+  "Killing Uungor also works but is murder."
+ ],
+ "people": [
+  "Amiable Fanriene",
+  "Uungor",
+  "Fimmion",
+  "Bolwing"
+ ],
+ "places": [
+  "Bliss",
+  "Crucible"
+ ],
+ "things": [
+  "Sweetroll"
+ ]
+},
+{
+ "title": "A Liquid Solution",
+ "form": "6D602",
+ "start": "Sickly Bernice in New Sheoth.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Agree to help Sickly Bernice."
+  },
+  {
+   "at": [
+    10,
+    25
+   ],
+   "do": "Go into Knotty Bramble to the pool and fill a sample of aquanostrum by the statue."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bring it to Sickly Bernice."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Sickly Bernice"
+ ],
+ "places": [
+  "Knotty Bramble",
+  "Sickly Bernice's Taphouse"
+ ],
+ "things": []
+},
+{
+ "title": "Work is Never Done",
+ "form": "73236",
+ "start": "Tove the Unrestful in New Sheoth.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Sell Tove calipers and tongs, five gold each, until no more are wanted."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Tove the Unrestful"
+ ],
+ "places": [],
+ "things": [
+  "Calipers",
+  "Tongs"
+ ]
+},
+{
+ "title": "Ushnar's Terror",
+ "form": "71FE1",
+ "start": "Ushnar gro-Shadborgob (disposition 40) wants Bhisha gone.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Persuade Bhisha to leave Crucible: pay 100 gold or raise disposition to 90."
+  },
+  {
+   "at": [
+    100,
+    110
+   ],
+   "do": "Tell Ushnar."
+  }
+ ],
+ "watch": [
+  "Killing Bhisha is murder."
+ ],
+ "reward": "A dog as a pet.",
+ "people": [
+  "Ushnar gro-Shadborgob",
+  "Bhisha"
+ ],
+ "places": [
+  "Crucible"
+ ],
+ "things": []
+},
+{
+ "title": "The Coming Storm",
+ "form": "78512",
+ "start": "Ahjazda at Things Found, asked about supplies.",
+ "steps": [
+  {
+   "at": [
+    10,
+    80
+   ],
+   "parts": true,
+   "do": "Bring Ahjazda the Calming Pants (from Fimmion), the Amulet of Disintegration (Diligence Crux in Milchar) and the Ring of Desiccation (Museum of Oddities)."
+  }
+ ],
+ "watch": [
+  "Taking the ring from the museum is theft."
+ ],
+ "people": [
+  "Ahjazda",
+  "Fimmion"
+ ],
+ "places": [
+  "Things Found",
+  "Milchar",
+  "Museum of Oddities"
+ ],
+ "things": [
+  "Calming Pants",
+  "Amulet of Disintegration",
+  "Ring of Desiccation"
+ ]
+},
+{
+ "title": "The Fork of Horripilation",
+ "form": "78513",
+ "start": "Big Head wants a lost fork found.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask the beggar Bolwing, using Big Head's Charm."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the Fork of Horripilation from the Heretics and Zealots near Longtooth Camp."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Return it to Big Head."
+  }
+ ],
+ "watch": [
+  "If Bolwing or Big Head dies, that lead is lost."
+ ],
+ "reward": "A secret from Big Head.",
+ "people": [
+  "Big Head",
+  "Bolwing"
+ ],
+ "places": [
+  "Crucible",
+  "Longtooth Camp"
+ ],
+ "things": [
+  "Fork of Horripilation",
+  "Big Head's Charm"
+ ]
+},
+{
+ "title": "The Great Divide",
+ "form": "81DD5",
+ "start": "Ask the people of Split about doubles, then Horkvir Bear-Arm.",
+ "steps": [
+  {
+   "at": [
+    10,
+    13
+   ],
+   "do": "Talk to either Horkvir Bear-Arm: each asks you to kill the other side."
+  },
+  {
+   "at": [
+    15,
+    60
+   ],
+   "do": "Kill all five residents of one side of Split."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Return to your Horkvir Bear-Arm."
+  }
+ ],
+ "watch": [
+  "This is mass murder: there is no peaceful ending. Decline if you do no evil.",
+  "Killing the wrong one ends it unrewarded."
+ ],
+ "people": [
+  "Horkvir Bear-Arm",
+  "Jastira Nanus",
+  "J'zidzo",
+  "Atrabhi",
+  "Urul gro-Agamph"
+ ],
+ "places": [
+  "Split"
+ ],
+ "things": []
+}
+]}

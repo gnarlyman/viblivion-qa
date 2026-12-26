@@ -1,12 +1,14 @@
 """Aim at the middle of a body, and strike at the distance the game allows (AI-364)."""
 
+import math
 import struct
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import bodies, duel
+from vibqa.play import bodies, duel, skills
+from vibqa.play import protocol as P
 
 
 def _archive(path, folder, box, packed=False):
@@ -81,3 +83,63 @@ def test_in_practice_a_foe_in_reach_is_struck_without_waiting_for_it_to_reel(
     foe = SimpleNamespace(act=act, d=d, b=0.0, reach=duel.Reach(ours=110.0, slack=0.0, floor=110.0))
     assert duel.jab(s, foe, arm, clear=True, faced=True, idle=idle) is expected
     assert not duel.jab(s, foe, arm, clear=False, faced=True, idle=idle)
+
+
+def test_the_camera_is_as_high_as_the_race_and_sex(monkeypatch, tmp_path):
+    master = tmp_path / "Oblivion.esm"
+    master.write_bytes(b"")
+    monkeypatch.setattr(bodies, "_heights", lambda *a: {"000191C0": (1.045, 1.06), "000223C8": (0.9, 1.0)})
+    assert bodies.eyes(master, "000191C0", "female") == 121.5
+    assert bodies.eyes(master, "000223C8", "male") == 103.1
+    assert bodies.eyes(master, "000191C0", None) is None  # not known: the usual height
+    assert bodies.eyes(master, "00000001", "male") is None  # a race of a mod
+    assert bodies.eyes(tmp_path / "no", "000191C0", "male") is None
+
+
+@pytest.mark.skipif(not MASTER.is_file(), reason="needs the game")
+def test_the_races_of_the_game_have_their_heights():
+    assert bodies.eyes(MASTER, "000191C0", "female") == 121.5
+
+
+class _Table:
+    """A strawberry on a table beside a bowl, and a camera at a height of its own (AI-550)."""
+
+    def __init__(self, camera, eye=None, clear=True):
+        self.camera, self.clear, self.seq, self.new_game, self.kinds = camera, clear, 1, True, []
+        self.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "mode": 1, "nearby": [
+            {"ref": "0x00000010", "base": "0x1", "ft": 25, "pos": [0.0, 80.0, 60.0],
+             "mid": [0.0, 80.0, 60.0], "rad": 4.0}]}
+        if eye:
+            self.cur["eye"] = eye
+
+    def step(self, action, phase):
+        self.kinds.append(action["type"])
+        rot = self.cur["rot"]
+        rot[0] += math.radians(action.get("pitch_deg", 0.0))
+        rot[1] += math.radians(action.get("yaw_deg", 0.0))
+        x, z = math.tan(rot[1]) * 80, self.camera - math.tan(rot[0]) * 80
+        hit = self.clear and abs(x) < 4 and abs(z - 60) < 4
+        self.cur["target"] = {"ref": "0x00000010" if hit else "0x00000011"}
+        return self.cur
+
+
+def _reach(table):
+    return skills._aim(table, "00000010", table.cur, 0, 0, lambda outcome, **kw: outcome)
+
+
+def test_a_small_thing_is_aimed_at_from_the_real_eyes(monkeypatch):
+    # rt_shara_07 looked 0.06 degrees past a cup by its own reckoning. The game had something 4.6 degrees
+    # higher under the crosshair. It got 4 of 12 things off the tables of the guild in Anvil.
+    monkeypatch.setattr(P, "compile_action", lambda action, seq: action)
+    known, guessed = _Table(121.5, eye=121.5), _Table(121.5)
+    assert _reach(known) == "arrived" and len(known.kinds) <= 3
+    _reach(guessed)
+    assert len(guessed.kinds) > len(known.kinds)
+
+
+def test_in_passing_it_does_not_search_for_what_lies_behind_something(monkeypatch):
+    monkeypatch.setattr(P, "compile_action", lambda action, seq: action)
+    table, passing = _Table(121.5, eye=121.5, clear=False), _Table(121.5, eye=121.5, clear=False)
+    passing.in_passing = True
+    assert _reach(table) == _reach(passing) == "arrived_no_target"
+    assert len(passing.kinds) < len(table.kinds) and len(passing.kinds) <= 10

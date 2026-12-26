@@ -124,6 +124,17 @@ NOTE_MAX_WORDS = 40
 TEXT_MAX_CHARS = 400
 
 
+SITUATIONAL = ("situation-v1", "rt-play")  # decision modes that read the situation and fight with the duel
+
+
+def situational(session: Any) -> bool:
+    return getattr(getattr(session, "opt", None), "decision_mode", "classic") in SITUATIONAL
+
+
+class Overtaken(Exception):
+    """rt-play: the world changed while a model was choosing. Look again and ask anew."""
+
+
 class ActionError(ValueError):
     """A model reply that does not satisfy vibqa.play.act.v1."""
 

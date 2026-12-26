@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
+from vibqa.play import kit
 from vibqa.play import world as atlas
 
 HAMMER = 0x0C
@@ -106,7 +107,7 @@ def offers(session: Any, limit: int | None = 3) -> list[dict[str, Any]]:
         elif piece.base < LEAST_ARMOR:
             continue  # "Ebony Ceremonial Gauntlets" and the like are for show: armor 1
         else:
-            gain = piece.base - pack.armor.get(piece.mask, 0.0) if piece.heavy else 0.0
+            gain = piece.base - pack.armor.get(piece.mask, 0.0) if kit.suits(session, piece) else 0.0
             worth, name, mask = (1.0 + gain / 10 if gain > 0 else 0.0), piece.name, piece.mask
         if not worth:
             continue

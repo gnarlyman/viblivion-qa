@@ -64,6 +64,7 @@ ACTION_TYPES_CLEAN = (
     "set_quantity",
     "drop",
     "follow",
+    "yield",
     "retreat",
     "inspect",
     "evade",
@@ -112,13 +113,14 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "consult": {"type": True, "topic": True, "query": False, "page": False},
     "retreat": {"type": True, "ref": True},
     "follow": {"type": True, "ref": True},
+    "yield": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
     "travel": {"type": True, "option": False, "query": False, "on_foot": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
-    "drop": {"type": True, "option": True},
+    "drop": {"type": True, "option": False},
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -370,7 +372,7 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
         else:
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
-    elif typ in ("attack", "retreat", "follow", "charm"):
+    elif typ in ("attack", "retreat", "follow", "charm", "yield"):
         out["ref"] = _ref(action["ref"], nearby_refs)
         if "heal" in action:
             if type(action["heal"]) is not bool:
@@ -533,6 +535,9 @@ def validate_reply_v3(
         if type(hours) is not int or not 1 <= hours <= 24:
             raise P.ActionError("hours must be an integer from 1 to 24")
         out["hours"] = hours
+    elif typ == "drop" and action.get("option") is None:
+        if menu_kind not in (None, "inventory"):
+            raise P.ActionError("drop without an option works in the world and in the inventory")
     elif typ in ("menu_select", "drop"):
         if typ == "drop" and menu_kind != "inventory":
             raise P.ActionError("drop requires inventory")
@@ -1345,6 +1350,7 @@ def menu_of(
                     # Move toward the row, then recheck the topic or offer before clicking.
                     opt["_scroll_edge_y"] = end * sy
                     offset = y + h / 2 - (first + last) / 2
+                    opt["_scroll_off"] = offset * sy
                     ratio = marker["h"] / bar["h"]
                     if spell_offer and pane.get("h", 0) > bar["h"]:
                         ratio = (bar["h"] - marker["h"]) / (pane["h"] - bar["h"])
@@ -1493,6 +1499,8 @@ def menu_of(
     return out
 
 
+# A quest that wants her in a bed: "I need to rent a bed for the night"
+NIGHT = re.compile(r"\b(?:bed|sleep\w*|spen[dt] the night)\b", re.IGNORECASE)
 PAID_REPAIR = (
     "The smith repairs your gear for gold. It never trains your Armorer skill; only your own "
     "Repair Hammer on worn gear does."

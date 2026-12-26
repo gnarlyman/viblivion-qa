@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, belongings, keeper, leveling, partner, quest_log, readiness
+from vibqa.play import afoot, belongings, keeper, kit, leveling, partner, quest_log, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -21,6 +21,8 @@ BUY = 5  # hammers bought at a time
 HAMMER_PRICE, KEEP_GOLD = readiness.HAMMER_PRICE, 20
 SMITH_VISIT = 60  # gold that makes going to the smith worth it
 NONE = "none"
+NO_BED = ("No bed is behind an Oblivion Gate, and the level waits for you. Take the Sigil Stone first: that "
+          "closes the gate and brings you out.")
 IDS = ("level_up", "guilds", "practice_weapon", "finish_level",
        "endurance", "strength", "willpower", "attributes", "hammers", "armor",
        "condition", "quests", "alchemy",
@@ -127,7 +129,7 @@ def _practice_arm(session: Any, items: Any, level: dict[str, Any]) -> str:
     still to make, and two rusty daggers that land four times as many blows on a foe as its longsword."""
     from vibqa.play import loot
 
-    gear, skill = getattr(session, "apparel", None), level.get("weapon") or "Blade"
+    gear, skill = getattr(session, "apparel", None), level.get("weapon") or kit.weapon(session)
     if gear is None:
         return ""
     gone = set(getattr(session, "broken_items", None) or ())
@@ -157,7 +159,8 @@ def _missed(session: Any, items: Any) -> set[str]:
     if gear is None:
         return set()
     whole = {P.fmt_id(P.parse_hex_id(i.get("id"))) for i in items} - set(gone)
-    blade = any((w := gear.weapons.get(f)) and w.skill == "Blade" and not w.two_handed for f in whole)
+    mine = kit.weapon(session)
+    blade = any((w := gear.weapons.get(f)) and w.skill == mine and not w.two_handed for f in whole)
     covered = 0
     for f in whole:
         if piece := gear.by_id.get(f):
@@ -165,9 +168,9 @@ def _missed(session: Any, items: Any) -> set[str]:
     out = set()
     for f in gone:
         weapon, piece = gear.weapons.get(f), gear.by_id.get(f)
-        if weapon and weapon.skill == "Blade" and not blade:
+        if weapon and weapon.skill == mine and not blade:
             out.add(weapon.name)
-        if piece and not piece.mask & covered and (piece.heavy or "shield" in piece.slots()):
+        if piece and not piece.mask & covered and (kit.suits(session, piece) or "shield" in piece.slots()):
             out.add(piece.name)
     return out
 
@@ -298,7 +301,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
     step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
     86 characters every time (AI-478)."""
-    from vibqa.play import errands, quest_spots, quest_things, sought
+    from vibqa.play import errands, hearsay, quest_spots, quest_things, sought
 
     title, text = quest["title"], quest.get("text") or quest["entry"]
     pack = errands.in_the_pack(session, text)
@@ -307,17 +310,20 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
-    ahead = quest_spots.how(session, title) or quest_things.how(session, title)
+    ahead = quest_spots.how(session, title) or quest_things.how(session, title) or hearsay.how(
+        session, title)
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
 def _quests(session: Any) -> str:
     """What is in the log and what could be. The user: seek quests out, pile them up, do one when ready."""
-    from vibqa.play import quest_things, sought, talk
+    from vibqa.play import alignment, quest_things, sought, talk
 
-    mine, new = talk.open_quests(session), talk.leads(session)
-    barred = {q["title"]: why for q in mine if (why := quest_things.theft(session, q["title"]))}
-    mine.sort(key=lambda q: q["title"] in barred or sought.too_dear(session, q["title"]))
+    mine, new, hers = talk.open_quests(session), talk.leads(session), alignment.of(session)
+    barred = {q["title"]: why for q in mine if (
+        why := alignment.refuses(session, q["title"]) or quest_things.theft(session, q["title"]))}
+    mine.sort(key=lambda q: (q["title"] in barred or sought.too_dear(session, q["title"]),
+                             hers.prefers(alignment.quest_side(session, q["title"]))))
     text = sought.says(session)
     if mine:
         text += ("In your log: " + "; ".join(_told(session, q) for q in mine[:IN_FULL])
@@ -342,7 +348,7 @@ def _quests(session: Any) -> str:
 
 def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every goal as {id, goal, have, target, state, how}. `state` is open, later (with `why`) or done."""
-    from vibqa.play import care, market, preparation  # they lead back to this module
+    from vibqa.play import care, field_repair, market, preparation  # they lead back to this module
 
     rep = readiness.report(session, obs)
     saved = leveling.current(session)  # with the gains since the last save
@@ -383,9 +389,12 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         ranks_ = saved.get("faction_ranks") or {}
         hall = "Survey bed. "
         if any(ranks_.get(f, -1) >= 0 for f in GUILD_IDS):
-            hall = ("In a guild hall, survey bed here. If no safe bed is near, go outside and fast_travel to "
-                    "a city with your guild. ")
-        add("level_up", "Level up: sleep now", None, None,
+            hall = ("In a guild hall, survey bed here. If no safe bed is near, finish what you came for "
+                    "here, then fast_travel to a city with your guild. ")
+        behind = getattr(getattr(session, "world", None), "behind_gate", None)
+        gate = bool(behind and behind(obs.get("cell_id")))
+        add("level_up", "Level up: sleep once this gate is closed" if gate else "Level up: sleep now",
+            None, None, later=NO_BED if gate else None, how=
             "Use a near bed or bedroll without a crime warning and with no enemy about, in a cleared cave "
             "too. "
             + hall + "Choose " + ", ".join(f"{n} +{level['bonuses'][n]}" for n in raising) + ".")
@@ -408,7 +417,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             rows.insert(0, rows.pop())
         from vibqa.play import chores as _chores
 
-        worst_now = needs["condition"]["have"] or 100
+        worst_now = field_repair.worst(session, needs["condition"]["have"]) or 100
         worn_down = worst_now < _chores.WORN_DOWN
         how = {
             "Endurance": "Repair worn gear: it trains Armorer." if hammers and worn_down else
@@ -443,9 +452,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     gear = needs["gear"]
     shieldless = preparation.wants_shield(session, needs, gold)
     add("hammers", "Repair hammers", hammers, readiness.HAMMERS,
-        f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from Sabine Laul in the Chorrol Fighters "
-        "Guild basement (travel with query \"Sabine\"). Open Barter, "
-        "Miscellaneous tab. Then use repair: "
+        f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from {market.hammer_shop_text(session)}. "
+        "Travel with their name as the query, open Barter, Miscellaneous tab. Then use repair: "
         + (", ".join(n for _, n in to_hammers) or "what is worn most") + "." if buy else
         _free(session, "hammers")
         or "Search bodies, barrels and crates in caves, mines and ruins, not only in town. " + _site(session),
@@ -480,7 +488,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     add("condition", "Have your worn-out gear repaired before the next trip" if paid else
         "Worn gear in good repair", worst, readiness.CONDITION,
         ("Have a smith mend " + ", ".join(f"{n} (about {c} gold)" for c, n in paid)
-         + ". Rasheda or Sabine in Chorrol: Repair in the talk, and all of these "
+         + ". " + " in ".join(filter(None, market.smith_to_go_to(session)))
+         + ": Repair in the talk, and all of these "
          "are mended at once. "
          if paid else "") + ("Use repair." if hammers or not paid else ""),
         done=needs["condition"]["met"] and not paid,
@@ -514,18 +523,20 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         done=needs["shield_spell"]["met"], later=None if (gold or 0) >= 50 else "No gold for it yet.")
     held = (f"{level['majors_left']} major gains end this level. {level['minors']} minor gains come first."
             if building and level["hold"] else None)
-    seen = leveling.forecast(saved, readiness.SKILLS, needs["health"]["have"],
+    asked = readiness.skills(session)
+    seen = leveling.forecast(saved, asked, needs["health"]["have"],
                              finish_with_spell=spell is not None)
     at = seen.get("reached_at_level") or {}
-    for gid, name in (("blade", "Blade"), ("heavy_armor", "Heavy Armor")):
-        have, target = ranks.get(name) or 0, readiness.SKILLS[name]
+    mine = kit.weapon(session)
+    for gid, name in (("blade", mine), ("heavy_armor", kit.armor(session))):
+        have, target = ranks.get(name) or 0, asked[name]
         when = f" On course for level {at[name]}." if name in at else ""
-        how = "Take blows in heavy armor."
+        how = f"Take blows in {name.casefold()}."
         if gid == "blade":
-            advice = ("Practice Blunt first. Return to Blade when the plan switches back."
-                      if building and level["weapon"] == "Blunt" and "Strength" in short else
-                      "Fight with the sword.")
-            how = sparring or advice + " " + _practice_arm(session, items, {"weapon": "Blade"}).strip()
+            advice = (f"Practice {level['weapon']} first. Return to {mine} when the plan switches back."
+                      if building and level["weapon"] != mine and "Strength" in short else
+                      f"Fight with your {'sword' if mine == 'Blade' else 'mace'}.")
+            how = sparring or advice + " " + _practice_arm(session, items, {"weapon": mine}).strip()
         add(gid, name, have, target, how + when, done=have >= target,
             later=held)
 
@@ -567,7 +578,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                 (r for r in seen.get("levels") or () if r["health"] >= tall), None)) else "."))
     now = level.get("open") or level
     # One trip for both: a mace gain now, and the sword gains after it.
-    fetch = "".join(text for skill in dict.fromkeys((now.get("weapon") or "Blade", "Blade"))
+    fetch = "".join(text for skill in dict.fromkeys((now.get("weapon") or mine, mine))
                     if WANT_ARM in (text := _practice_arm(session, items, {"weapon": skill})))
     if fetch:
         # A side note was not enough: nat_01_x went past its sack to a cave with the mace that kills in two.
@@ -614,6 +625,13 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             if r["state"] == "open" and r["id"] in ("willpower", "restoration") or (
                     r["id"] == "finish_level" and spell):
                 r.update(state="later", why=chores.RESTLESS)
+    casts = {"willpower": change[1] if (change := leveling.will_spell(session)) else "Restoration",
+             "restoration": "Restoration", "finish_level": spell[1] if spell else None,
+             "intelligence": (leveling.finisher(session, "Intelligence") or (None, None))[1]}
+    for r in rows:
+        if r["state"] == "open" and "Use practice" in str(r.get("how")) and (
+                skill := casts.get(r["id"])) in chores.slow(session):
+            r.update(state="later", why=chores.TOO_SLOW.format(skill, chores.SLOW))
     resting = {g for g, until in book["rest"].items() if until > book["count"]}
     if not any(r["state"] == "open" and r["id"] not in resting for r in rows):
         book["rest"].clear()
@@ -710,7 +728,8 @@ def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
     if not live:
         return None
     doors = world.exits(P.fmt_id(cell), pos, previous, vision._LIMIT)
-    outside = [d for d in doors if world.worldspace(d["destination"])]
+    # The game draws by lot where some doors of the gate towers lead: they have no destination.
+    outside = [d for d in doors if d.get("destination") and world.worldspace(d["destination"])]
     if outside:
         doors = outside
     else:
@@ -724,7 +743,9 @@ def _way_out(session: Any, obs: dict[str, Any]) -> str | None:
         ref = door["ref"]
         if ref not in live or not door.get("approach"):
             continue
-        dest = vision.door_context(world, history, ref).get("leads_to") or door["destination"]
+        dest = vision.door_context(world, history, ref).get("leads_to") or door.get("destination")
+        if not dest:
+            continue
         if P.parse_hex_id((obs.get("target") or {}).get("ref")) == P.parse_hex_id(ref):
             return f"If leaving, activate the targeted door {ref} to {dest} if safe."
         if getattr(session, "survey_query", None) == "exits":

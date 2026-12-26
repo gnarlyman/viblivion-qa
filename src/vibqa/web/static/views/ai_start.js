@@ -1,5 +1,8 @@
 /** Explicit, single-run launches. Only the server chooses executable paths, endpoints and stored credentials. */
-import { cardHead, esc, fmtRelative, pageHeader } from "../api.js";
+import { cardHead, esc, fmtRelative, pageHeader, parseHash } from "../api.js";
+
+const SOAK = "soak_explore"; // rt-play without a character: twelve games in search of crashes
+const RT_GOAL = "own_life";
 
 export async function playRequest(path, body, method = "POST") {
   const response = await fetch(path, body ? {
@@ -48,18 +51,49 @@ export async function renderStart(root, from) {
     actions: '<a class="btn" href="#ai?all=1">All sessions</a>' }) +
     '<div class="ai-launch"><div class="muted">Loading builds and goals…</div></div>';
   const panel = root.querySelector(".ai-launch");
-  let options;
+  let options, rtOptions = null;
   try {
-    options = await playRequest("/api/ai/start-options" + (from ? `?from_node=${encodeURIComponent(from)}` : ""));
+    [options, rtOptions] = await Promise.all([
+      playRequest("/api/ai/start-options" + (from ? `?from_node=${encodeURIComponent(from)}` : "")),
+      playRequest("/api/ai/rt-options").catch(() => null),
+    ]);
   } catch (err) {
     panel.textContent = err.message;
     return;
   }
   const { builds, goals, drivers, source, defaults, max_recoveries } = options;
-  const decisionModes = options.decision_modes || [
-    { id: "classic", label: "Classic (default)" },
-    { id: "situation-v1", label: "Situation Model v1 (experimental)" },
+  const rtProviders = rtOptions?.providers || [];
+  const rtMaxInstances = rtOptions?.max_instances || 12;
+  if (rtOptions && !goals.some(g => g.id === SOAK)) {
+    const soakGoal = rtOptions.goals?.find(g => g.id === SOAK);
+    if (soakGoal) goals.unshift(soakGoal);
+  }
+  const decisionModes = [
+    ...(options.decision_modes || [
+      { id: "classic", label: "Classic (default)" },
+      { id: "situation-v1", label: "Situation Model v1 (experimental)" },
+    ]),
+    ...(rtOptions ? [{ id: "rt-play", label: "rt-play: the game never pauses (fast decisions, planner in the background)" }] : []),
   ];
+  const rtGroup = (cat, label, role) => {
+    const items = rtProviders.filter(p => p.category === cat && p.roles.includes(role));
+    return items.length
+      ? `<optgroup label="${esc(label)}">${items.map(p =>
+          `<option value="${esc(p.id)}">${esc(p.label)}${p.ready ? "" : " (configure in Settings)"}</option>`
+        ).join("")}</optgroup>`
+      : "";
+  };
+  const rtS1Options = [
+    rtGroup("decision_api", "Dedicated Decision Model APIs ($0 output · API key)", "decision"),
+    rtGroup("subscription", "Subscription CLI Harnesses ($0 API spend · structured choice)", "decision"),
+    rtGroup("chat_api", "Chat & Local LLM APIs (structured choice)", "decision"),
+    rtGroup("builtin", "Zero-Token Deterministic QA Bot", "decision"),
+  ].join("");
+  const rtS2Options = [
+    '<option value="off">Off (Pure System-1 / Fast Soak)</option><option value="same">Same as Decision provider</option>',
+    rtGroup("subscription", "Subscription CLI Harnesses ($0 API spend)", "planner"),
+    rtGroup("chat_api", "Chat & Local LLM APIs", "planner"),
+  ].join("");
   options.key_status ||= {};
   const group = (mode, label) => `<optgroup label="${label}">${goals.filter(g => g.mode === mode)
     .map(g => `<option value="${esc(g.id)}">${esc(title(g.id))}</option>`).join("")}</optgroup>`;
@@ -73,6 +107,9 @@ export async function renderStart(root, from) {
         ${select("start", "Starting point", '<option value="new">New game</option><option value="save">Checkpoint</option><option value="seed">Prepared save</option>')}
       </div>
       <div class="ai-launch-goal"></div>
+      ${select("alignment", "Moral compass", (options.alignments || []).map(a =>
+        `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("") + '<option value="random">Let chance decide</option>')}
+      <div class="ai-launch-creed muted"></div>
       <div class="ai-launch-saves form-stack" hidden>
         ${field("search", "Find a save", '<input class="input" type="search" name="search" maxlength="96" placeholder="Session or checkpoint ID" autocomplete="off">')}
         ${select("from_node", "Checkpoint", "")}
@@ -80,32 +117,57 @@ export async function renderStart(root, from) {
       </div>
     </section>
     <section class="card form-stack">
-      ${cardHead("Driver")}
-      ${select("driver", "Provider", Object.keys(drivers).map(d =>
-        `<option value="${esc(d)}">${esc(providers[d] || d)}</option>`).join(""))}
+      ${cardHead("Driver & Decision Architecture")}
       ${select("decision_mode", "Decision mode", decisionModes.map(m =>
         `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join(""))}
-      <div class="ai-launch-fields">
-        ${field("model", "Model ID", '<input name="model" class="input mono" required list="ai-models" maxlength="200" autocomplete="off" placeholder="Enter a model ID">')}
-        <datalist id="ai-models"></datalist>
-        ${select("plan", "Scripted plan", "")}
-        ${select("effort", "Reasoning effort", '<option value="">Server default</option><option value="none" data-deepseek-only>None (non-thinking)</option>' + choices(["minimal", "low", "medium", "high", "xhigh", "max"]))}
-      </div>
-      <div class="ai-driver-note muted"></div>
-      <div class="ai-key-box" hidden>
-        <div class="ai-key-head">
-          <span class="field-label ai-key-title">API key</span>
-          <span class="ai-key-status"></span>
+      <div class="ai-classic-driver form-stack">
+        ${select("driver", "Provider", Object.keys(drivers).map(d =>
+          `<option value="${esc(d)}">${esc(providers[d] || d)}</option>`).join(""))}
+        <div class="ai-launch-fields">
+          ${field("model", "Model ID", '<input name="model" class="input mono" required list="ai-models" maxlength="200" autocomplete="off" placeholder="Enter a model ID">')}
+          <datalist id="ai-models"></datalist>
+          ${select("plan", "Scripted plan", "")}
+          ${select("effort", "Reasoning effort", '<option value="">Server default</option><option value="none" data-deepseek-only>None (non-thinking)</option>' + choices(["minimal", "low", "medium", "high", "xhigh", "max"]))}
         </div>
-        <div class="ai-key-row">
-          <input class="input mono" type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Paste a new API key">
-          <button type="button" class="btn btn-sm btn-primary ai-key-save">Save key</button>
-          <button type="button" class="btn btn-sm btn-ghost ai-key-clear">Clear saved key</button>
+        <div class="ai-driver-note muted"></div>
+        <div class="ai-key-box" hidden>
+          <div class="ai-key-head">
+            <span class="field-label ai-key-title">API key</span>
+            <span class="ai-key-status"></span>
+          </div>
+          <div class="ai-key-row">
+            <input class="input mono" type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Paste a new API key">
+            <button type="button" class="btn btn-sm btn-primary ai-key-save">Save key</button>
+            <button type="button" class="btn btn-sm btn-ghost ai-key-clear">Clear saved key</button>
+          </div>
+          <div class="ai-key-help muted small"></div>
+          <div class="ai-key-msg muted small" role="status"></div>
         </div>
-        <div class="ai-key-help muted small"></div>
-        <div class="ai-key-msg muted small" role="status"></div>
+        <label class="ai-toggle"><input type="checkbox" name="images"> Allow the model to request screenshots</label>
       </div>
-      <label class="ai-toggle"><input type="checkbox" name="images"> Allow the model to request screenshots</label>
+      <div class="ai-rt-driver form-stack" hidden>
+        <div class="muted small">Configure API tokens or verify CLI subscriptions in <a href="#settings">Settings</a>.</div>
+        <div class="ai-launch-fields">
+          ${select("rt_decision_provider", "Decision Provider (System-1 Fast Loop)", rtS1Options)}
+          ${field("rt_decision_model", "Decision Model ID", '<input name="rt_decision_model" class="input mono" list="rt-s1-models" maxlength="200" autocomplete="off" placeholder="Provider default">')}
+          <datalist id="rt-s1-models"></datalist>
+        </div>
+        <div class="ai-launch-fields">
+          ${select("rt_vision", "Live 480p Vision & QA Probes", '<option value="every">Every decision (recommended)</option><option value="anomaly_only">On stuck / anomaly only</option><option value="off">Off (telemetry only)</option>')}
+          ${select("rt_cadence", "Decision Cadence", '<option value="adaptive">Adaptive event-driven (recommended)</option><option value="fast">High-frequency</option><option value="soak">Low-burn multi-hour soak</option>')}
+        </div>
+        <div class="ai-rt-s1-note muted small"></div>
+        <hr style="border:0;border-top:1px solid var(--border, #2a2d35);margin:4px 0;">
+        <div class="ai-launch-fields">
+          ${select("rt_planner_provider", "Strategic Planner (System-2 Async Blackboard)", rtS2Options)}
+          ${field("rt_planner_model", "Planner Model ID", '<input name="rt_planner_model" class="input mono" list="rt-s2-models" maxlength="200" autocomplete="off" placeholder="Provider default">')}
+          <datalist id="rt-s2-models"></datalist>
+          ${select("rt_planner_effort", "Planner Effort", choices(["low", "medium", "high", "max"]))}
+        </div>
+        <div class="ai-launch-fields">
+          ${number("rt_instances", `Concurrent sessions (1-${rtMaxInstances})`, 1, 1, rtMaxInstances)}
+        </div>
+      </div>
       ${field("label", "Run label (optional)", '<input name="label" class="input" maxlength="80" placeholder="Use the generated session ID">')}
     </section>
     <section class="card ai-launch-wide">
@@ -143,14 +205,20 @@ export async function renderStart(root, from) {
     el[name].disabled = !visible;
     el[name].closest("label").hidden = !visible;
   };
-  el.goal.value = source?.goal || "new_game";
-  el.build_id.value = source?.build_id ?? "";
+  const urlParams = parseHash().params;
+  const reqMode = urlParams.get("mode");
+  const reqBuild = urlParams.get("build");
+  el.decision_mode.value = (reqMode && decisionModes.some(m => m.id === reqMode))
+    ? reqMode
+    : (source?.decision_mode || defaults.decision_mode || "classic");
+  el.goal.value = source?.goal || (el.decision_mode.value === "rt-play" ? RT_GOAL : "new_game");
+  el.build_id.value = source?.build_id ?? (reqBuild && builds.some(b => String(b.id) === reqBuild) ? reqBuild : "");
   el.driver.value = source?.driver || defaults.driver;
   el.images.checked = source?.images ?? defaults.images;
   el.sample.checked = source?.sample ?? false;
   el.effort.value = source?.effort || defaults.effort || "";
-  el.decision_mode.value = source?.decision_mode || defaults.decision_mode || "classic";
   if (source) el.start.value = "save";
+  el.alignment.value = options.usual_alignment || "lawful_good";
   const selectedGoal = () => goals.find(g => g.id === el.goal.value);
   const scripted = () => el.driver.value === "mock";
   const usingSave = () => el.start.value === "save";
@@ -206,7 +274,104 @@ export async function renderStart(root, from) {
     }
   }
 
+  const isRt = () => el.decision_mode.value === "rt-play";
+  const isSoak = () => el.goal.value === SOAK;
+  const classicBox = form.querySelector(".ai-classic-driver");
+  const rtBox = form.querySelector(".ai-rt-driver");
+
+  /** With a character, a model plans in the background. The soak explores without one. */
+  function rtDefaults() {
+    if (!isRt() || isSoak() || el.rt_planner_provider.value !== "off") return;
+    const planner = ["codex-cli", "claude-cli"].map(id => rtProviders.find(p => p.id === id && p.ready)).find(Boolean)
+      || rtProviders.find(p => p.ready && p.category !== "builtin" && p.roles.includes("planner"));
+    if (planner) el.rt_planner_provider.value = planner.id;
+    el.rt_planner_effort.value = "low";
+  }
+
+  function syncRtModels() {
+    if (!rtProviders.length) return;
+    const s1 = rtProviders.find(p => p.id === el.rt_decision_provider?.value);
+    if (s1) {
+      form.querySelector("#rt-s1-models").innerHTML = choices(s1.suggested_models || []);
+      if (!el.rt_decision_model.value || !s1.suggested_models.includes(el.rt_decision_model.value)) {
+        el.rt_decision_model.value = s1.default_decision_model || "";
+      }
+      if (!s1.supports_vision) {
+        el.rt_vision.value = "off";
+      } else if (el.rt_vision.disabled && el.rt_vision.value === "off") {
+        el.rt_vision.value = "every";
+      }
+      el.rt_vision.disabled = !s1.supports_vision;
+      const noteEl = form.querySelector(".ai-rt-s1-note");
+      if (noteEl) {
+        noteEl.textContent = (s1.description || "") + (s1.supports_vision ? "" : " (Text/telemetry only — live image input disabled for this provider.)");
+      }
+    }
+    const s2 = rtProviders.find(p => p.id === el.rt_planner_provider?.value);
+    if (s2) {
+      form.querySelector("#rt-s2-models").innerHTML = choices(s2.suggested_models || []);
+      if (!el.rt_planner_model.value || !s2.suggested_models.includes(el.rt_planner_model.value)) {
+        el.rt_planner_model.value = s2.default_planner_model || "";
+      }
+    }
+  }
+
+  /** A character has one alignment for life: with a save that says which, there is nothing to choose. */
+  const savedAlignment = () => (usingSave() && matches.find(n => n.node_id === el.from_node.value)?.alignment) || "";
+  let chosenAlignment = el.alignment.value;
+  function updateAlignment() {
+    const nobody = isSoak() || el.start.value === "seed";
+    const hers = savedAlignment();
+    el.alignment.closest("label").hidden = nobody;
+    el.alignment.disabled = nobody || !!hers;
+    el.alignment.value = hers || chosenAlignment;
+    const creed = (options.alignments || []).find(a => a.id === el.alignment.value)?.creed || "One of the nine, drawn at the start.";
+    form.querySelector(".ai-launch-creed").textContent = nobody ? ""
+      : hers ? `This character is already ${title(hers)}, for life.` : creed.replace(/^Moral compass: [^.]*\. /, "");
+  }
+
   function update() {
+    updateAlignment();
+    const rt = isRt();
+    if (classicBox) classicBox.hidden = rt;
+    if (rtBox) rtBox.hidden = !rt;
+    el.model.required = !rt && !scripted();
+
+    if (rt) {
+      fieldVisible("limit_mode", false);
+      fieldVisible("max_turns", false);
+      fieldVisible("active_minutes", false);
+      fieldVisible("wall_minutes", true);
+      fieldVisible("recoveries", false);
+      fieldVisible("sample", false);
+      const hasPlanner = !["off", "same"].includes(el.rt_planner_provider.value);
+      fieldVisible("rt_planner_model", hasPlanner);
+      fieldVisible("rt_planner_effort", hasPlanner);
+      fieldVisible("rt_vision", isSoak());
+      fieldVisible("rt_cadence", isSoak());
+      const s1 = rtProviders.find(p => p.id === el.rt_decision_provider.value);
+      const s2 = rtProviders.find(p => p.id === el.rt_planner_provider.value);
+      const rtWarn = !options.shim_ready ? "The server’s play shim is missing."
+        : !builds.length ? "No ready Viblivion builds found."
+        : !el.build_id.value ? "Select a build to continue."
+        : (s1 && !s1.ready) ? `Decision provider: ${s1.reason}`
+        : (hasPlanner && s2 && !s2.ready) ? `Planner provider: ${s2.reason}` : "";
+      form.querySelector(".ai-limit-help").textContent =
+        isSoak() ? "Explores without a break to find crashes and freezes. A watchdog records each one."
+          : "The game never waits for a model. The run ends when the goal is met or the time is up.";
+      form.querySelector(".ai-launch-warning").textContent = rtWarn;
+      const nInst = Number(el.rt_instances.value || 1);
+      form.querySelector(".ai-launch-summary").textContent = [
+        isSoak() ? "Crash soak" : "rt-play",
+        usingSave() ? "New branch" : "",
+        `${nInst} instance${nInst > 1 ? "s" : ""}`,
+        s1?.category === "subscription" || s1?.category === "builtin" ? "$0 API spend" : "API token usage",
+      ].filter(Boolean).join(" · ");
+      submit.disabled = busy || !!rtWarn || (usingSave() && !matches.some(n => n.node_id === el.from_node.value));
+      return;
+    }
+
+    fieldVisible("limit_mode", true);
     const seed = el.start.value === "seed";
     const driver = el.driver.value;
     const noneEffort = el.effort.querySelector('option[value="none"]');
@@ -259,8 +424,8 @@ export async function renderStart(root, from) {
 
   function driverChanged() {
     const d = el.driver.value;
-    const suggestions = { "codex-cli": ["gpt-6.1-terra", "gpt-6.2-sol"],
-      "claude-cli": ["claude-sonnet-5-5"], "openai-compatible": [],
+    const suggestions = { "codex-cli": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra"],
+      "claude-cli": ["claude-sonnet-5-6"], "openai-compatible": [],
       deepseek: ["deepseek-flash", "deepseek-v4-pro"] };
     const ids = [...new Set([source?.driver === d && source.model, defaults.driver === d && defaults.model,
       ...(suggestions[d] || [])].filter(Boolean))];
@@ -302,13 +467,19 @@ export async function renderStart(root, from) {
   }
 
   function goalChanged() {
+    // rt-play cannot create a character, and only rt-play has the soak.
+    for (const o of el.goal.options) o.hidden = o.disabled = isRt() ? o.value === "new_game" : o.value === SOAK;
+    if (el.goal.selectedOptions[0]?.disabled) el.goal.value = isRt() ? RT_GOAL : "new_game";
     const g = selectedGoal();
     form.querySelector(".ai-launch-goal").textContent = g.text;
+    const rtFlexible = isRt() && isSoak();
+    rtDefaults();
+    syncRtModels();
     for (const o of el.start.options) {
-      o.hidden = o.disabled = o.value !== g.mode && !(g.mode === "new" && o.value === "save");
+      o.hidden = o.disabled = !rtFlexible && o.value !== g.mode && !(g.mode === "new" && o.value === "save");
     }
     if (el.start.selectedOptions[0]?.disabled) el.start.value = g.mode;
-    el.start.disabled = g.mode !== "new";
+    el.start.disabled = !rtFlexible && g.mode !== "new";
     el.plan.replaceChildren(new Option("Wait only", "noop"));
     if (g.script) el.plan.add(new Option(title(g.script), g.script), 0);
     el.plan.value = g.script || "noop";
@@ -321,6 +492,7 @@ export async function renderStart(root, from) {
     keyMessage.classList.remove("is-error");
     driverChanged();
   });
+  el.alignment.addEventListener("change", () => { chosenAlignment = el.alignment.value; });
   el.goal.addEventListener("change", goalChanged);
   el.start.addEventListener("change", search);
   el.build_id.addEventListener("change", search);
@@ -346,6 +518,11 @@ export async function renderStart(root, from) {
     timer = setTimeout(search, 180);
     update();
   });
+  el.decision_mode.addEventListener("change", () => {
+    goalChanged();
+  });
+  el.rt_decision_provider?.addEventListener("change", () => { el.rt_decision_model.value = ""; syncRtModels(); update(); });
+  el.rt_planner_provider?.addEventListener("change", () => { el.rt_planner_model.value = ""; syncRtModels(); update(); });
   form.addEventListener("change", () => { error.textContent = ""; update(); });
   form.addEventListener("submit", async e => {
     e.preventDefault();
@@ -354,11 +531,54 @@ export async function renderStart(root, from) {
     error.textContent = "";
     submit.textContent = "Starting…";
     update();
+    if (isRt()) {
+      const rtBody = {
+        build_id: Number(el.build_id.value),
+        goal: el.goal.value,
+        start_mode: el.start.value,
+        from_node: usingSave() ? el.from_node.value : "",
+        decision_provider: el.rt_decision_provider.value,
+        decision_model: el.rt_decision_model.value.trim(),
+        planner_provider: el.rt_planner_provider.value,
+        planner_model: el.rt_planner_model.disabled ? "" : el.rt_planner_model.value.trim(),
+        planner_effort: el.rt_planner_effort.disabled ? "medium" : el.rt_planner_effort.value,
+        vision_mode: el.rt_vision.value,
+        cadence_mode: el.rt_cadence.value,
+        instances: Number(el.rt_instances.value || 1),
+        wall_minutes: Number(el.wall_minutes.value || 30),
+        label: el.label.value.trim(),
+        alignment: el.alignment.disabled ? "" : el.alignment.value,
+      };
+      try {
+        const run = await playRequest("/api/ai/rt-sessions", rtBody);
+        if (run.batch) {
+          await new Promise(resolve => setTimeout(resolve, 900));
+          if (root.isConnected) location.hash = "#ai?all=1";
+          return;
+        }
+        const sid = encodeURIComponent(run.session_id);
+        let pending = run.pending;
+        while (pending && root.isConnected) {
+          await new Promise(resolve => setTimeout(resolve, 650));
+          pending = (await playRequest(`/api/ai/rt-start-status/${sid}`)).pending;
+        }
+        if (root.isConnected) location.hash = `#ai?s=${sid}`;
+        return;
+      } catch (err) {
+        error.textContent = err.message;
+        form.inert = false;
+        busy = false;
+        submit.textContent = "Start run";
+        update();
+        return;
+      }
+    }
     const body = {
       build_id: Number(el.build_id.value), goal: el.goal.value, from_node: usingSave() ? el.from_node.value : "",
       driver: el.driver.value, model: scripted() ? el.plan.value : el.model.value.trim(),
       decision_mode: el.decision_mode.value || "classic",
       effort: el.effort.disabled ? "" : el.effort.value, label: el.label.value.trim(),
+      alignment: el.alignment.disabled ? "" : el.alignment.value,
       images: !el.images.disabled && el.images.checked, sample: !el.sample.disabled && el.sample.checked,
       limit_mode: el.limit_mode.value, recoveries: el.recoveries.disabled ? 0 : Number(el.recoveries.value),
     };
@@ -386,6 +606,7 @@ export async function renderStart(root, from) {
       update();
     }
   });
+  syncRtModels();
   driverChanged();
   await goalChanged();
 }

@@ -39,6 +39,24 @@ def test_oblivion_gate_return_extra_follows_worn_gear(monkeypatch) -> None:
     assert wear["00047ABF"] == pytest.approx(95.94014)
 
 
+@pytest.mark.parametrize("bits, package", [(0x8000, False), (0x40000, False), (0x48000, True)])
+def test_the_gear_of_a_character_with_a_history_can_be_read(monkeypatch, bits, package) -> None:
+    """Changed opinions and a trespass set two more bits, and nothing was known of the wear of her gear in 277
+    of 400 saves (AI-535). The package of a trespass follows the inventory, and nobody has decoded it."""
+    save = parse_ess(_SANCTUM)
+    player = next(record for record in save.change_records if record.form_id == 0x14)
+    _, end = _parse_inventory_changes(player.data, 905, save.form_ids, save.header_version)
+    if package:
+        player.data = player.data[:end] + b"\x03\x00\x4f" + b"\xff" * 40 + player.data[end + 2:]
+        player.data_size = len(player.data)
+    player.flags |= bits
+    monkeypatch.setattr(probe_saves, "parse_ess", lambda _path: save)
+    assert probe_saves.worn_health(_SANCTUM)["00047ABF"] == pytest.approx(95.94014)
+    if package:
+        with pytest.raises(ValueError, match="Invalid or ambiguous"):
+            probe_saves.inventory_count(_SANCTUM, "0000000F")
+
+
 def test_actor_record_must_be_present_and_distinguishable() -> None:
     assert probe_saves.actor_dead(_SANCTUM, "0001FC43") is False
     with pytest.raises(ValueError, match="Missing or ambiguous"):
@@ -99,5 +117,5 @@ def test_gear_with_a_sound_copy_beside_it_is_not_broken(monkeypatch, tmp_path, c
     # onward_try_015: two Rusty Iron Daggers, one at 5 and one at 0. A copy at full health has no entry.
     stacks = [((43, value),) for value in health]
     monkeypatch.setattr(probe_saves, "_read_record", lambda *a: (None, None))
-    monkeypatch.setattr(probe_saves, "_player_contents", lambda *a: ([(0x47AC2, count, stacks)], ()))
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *a, **k: ([(0x47AC2, count, stacks)], ()))
     assert probe_saves.broken_gear(tmp_path) == ({"00047AC2"} if broken else set())

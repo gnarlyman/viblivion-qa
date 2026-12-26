@@ -4,10 +4,10 @@
 import { esc } from "../api.js";
 
 import { clock, size } from "./ai_video.js";
-import { ago, duration, sessionHref, vitalsHtml } from "./ai_shared.js";
+import { PURPOSES, ago, count, duration, money, pace, sessionHref, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, plain, resultWords, stopWords } from "./ai_words.js";
 
-export const PANELS = ["Goals", "Character", "Gear", "Tactics", "Guide", "Run"];
+export const PANELS = ["Goals", "Character", "Gear", "Tactics", "Incidents", "Guide", "Run"];
 
 const toned = (text, tone) => `<span${tone ? ` class="tone-text-${tone}"` : ""}>${esc(text)}</span>`;
 const number = (v) => (Number.isFinite(v) ? v.toLocaleString() : String(v ?? "–"));
@@ -50,12 +50,22 @@ function plannedGoal(g) {
 
 function goalsPanel(d) {
   const plan = d.plan, goals = plan?.goals || [];
+  const rtPlan = d.rt?.planner_decision;
   const groups = plan?.tracked
     ? [["now", "Working on now"], ["open", "Can do next"], ["later", "Has to wait"], ["done", "Done"]]
     : [["short", "Short term"], ["long", "Long term"]];
-  const parts = groups.map(([horizon, title]) => [`goals-${horizon}`,
-    section(title, goals.filter((g) => g.horizon === horizon).map(plan?.tracked ? trackedGoal : plannedGoal))]);
-  if (!goals.length) parts.push(["goals-none", '<p class="aip-note">No goals are set yet.</p>']);
+  const parts = [];
+  if (rtPlan) {
+    parts.push(["rt-blackboard", section("Strategic Blackboard (System-2)", [
+      row("Active errand", "", { sub: esc(rtPlan.why || rtPlan.intent?.errand || "Explore and exercise doors, cells, and menus") }),
+      row("Planner model", esc([rtPlan.provider, rtPlan.model].filter(Boolean).join(" · ")), {
+        sub: rtPlan.latency_ms != null ? `Updated at world frame ${esc(number(rtPlan.world_frame))} (${esc(Math.round(rtPlan.latency_ms))} ms)` : "",
+      }),
+    ])]);
+  }
+  parts.push(...groups.map(([horizon, title]) => [`goals-${horizon}`,
+    section(title, goals.filter((g) => g.horizon === horizon).map(plan?.tracked ? trackedGoal : plannedGoal))]));
+  if (!goals.length && !rtPlan) parts.push(["goals-none", '<p class="aip-note">No goals are set yet.</p>']);
   const quest = d.observation?.quest;
   parts.push(["quest", quest?.name ? section("Current quest", [row(quest.name, "", { sub: folded(String(quest.journal || ""), "quest") })]) : ""]);
   const from = plan?.source_session;
@@ -172,10 +182,44 @@ function surroundings(o) {
 }
 
 function tacticsPanel(d) {
-  const sit = d.situation, o = d.observation || {};
+  const sit = d.situation, rt = d.rt, o = d.observation || {};
   const b = sit?.belief || {}, ex = sit?.forecast?.exchange || {}, geom = b.combat_geometry || {};
   const foes = b.hostiles || [];
   const parts = [];
+  if (rt) {
+    const tel = rt.telemetry || {};
+    const dec = rt.decision || {};
+    const probs = Object.entries(dec.probabilities || {}).sort((a, b2) => Number(b2[1]) - Number(a[1])).slice(0, 6);
+    const vqa = Object.entries(dec.visual_qa || {});
+    const fpsEst = tel.frame_ms > 0 ? Math.min(120, Math.round(1000 / tel.frame_ms)) : null;
+    parts.push(["rt-engine", section("60 Hz Real-Time Telemetry", [
+      tel.world_frame != null ? row("World frame", esc(number(tel.world_frame)), {
+        sub: tel.frame_ms != null ? `${esc(tel.frame_ms)} ms/frame${fpsEst ? ` (~${esc(fpsEst)} FPS)` : ""}` : "",
+      }) : "",
+      tel.rss_mb != null ? row("Game memory (RSS)", `${esc(tel.rss_mb)} MB`) : "",
+      o.visited_cells != null ? row("Visited cells", esc(number(o.visited_cells))) : "",
+      row("Rolling .ess save ring", `${esc(rt.checkpoints_count ?? 0)} / 5 slots`),
+      dec.latency_ms != null ? row("Last System-1 latency", `${esc(Math.round(dec.latency_ms))} ms`, {
+        sub: esc([dec.provider, dec.model].filter(Boolean).join(" · ")),
+      }) : "",
+    ])]);
+    if (probs.length) {
+      parts.push(["rt-probs", section("System-1 Intent Probabilities", probs.map(([id, p]) => {
+        const chosen = dec.intent?.id === id;
+        return row(chosen ? `★ ${id}` : id, `${esc(Math.round(Number(p) * 100))}%`, {
+          share: Number(p),
+          tone: chosen ? "ok" : "",
+        });
+      }))]);
+    }
+    if (vqa.length) {
+      parts.push(["rt-vqa", section("Live Visual QA Probes", vqa.map(([probe, score]) => {
+        const v = Number(score) || 0;
+        const tone = v >= 0.75 ? "bad" : v >= 0.45 ? "warn" : "ok";
+        return row(plain(probe), `${esc(Math.round(v * 100))}%`, { share: v, tone });
+      }), { note: "Evaluated asynchronously on live 480p GPU frames with zero simulation pause." })]);
+    }
+  }
   if (sit) {
     // Without an enemy the forecast holds placeholders (99 seconds to live), not advice.
     parts.push(["advice", foes.length ? section("Advice", [
@@ -205,6 +249,65 @@ function tacticsPanel(d) {
       { note: !sit.anomaly_count ? "None." : sit.anomaly_count > (sit.anomalies || []).length ? `${esc(sit.anomaly_count)} in all. The newest:` : "" })]);
   }
   return parts;
+}
+
+// ---- Incidents ----
+function incidentCardHtml(inc) {
+  const urls = inc.urls || {};
+  const sevTone = inc.fatal || inc.severity === "critical" || inc.severity === "high" ? "bad" : "warn";
+  const posText = Array.isArray(inc.pos) ? inc.pos.map((v) => Math.round(Number(v) || 0)).join(", ") : "";
+  const mediaHtml = urls["clip_60s.mp4"]
+    ? `<video class="aip-inc-video" controls preload="metadata"${urls["incident_frame.jpg"] ? ` poster="${esc(urls["incident_frame.jpg"])}"` : ""} src="${esc(urls["clip_60s.mp4"])}"></video>`
+    : urls["incident_frame.jpg"]
+      ? `<img class="aip-inc-img" loading="lazy" src="${esc(urls["incident_frame.jpg"])}" alt="Captured frame for ${esc(inc.incident_id)}">`
+      : "";
+  const dlLinks = [
+    urls["pre_incident.ess"] && `<a class="btn btn-sm" href="${esc(urls["pre_incident.ess"])}?download=1" download>Download .ess save</a>`,
+    urls["repro_inputs.txt"] && `<a class="btn btn-sm" href="${esc(urls["repro_inputs.txt"])}?download=1" download>60 Hz inputs</a>`,
+    urls["clip_60s.mp4"] && `<a class="btn btn-sm" href="${esc(urls["clip_60s.mp4"])}?download=1" download>60s MP4 clip</a>`,
+    urls["incident.json"] && `<a class="btn btn-sm" href="${esc(urls["incident.json"])}" target="_blank" rel="noopener">JSON</a>`,
+  ].filter(Boolean).join("");
+  const reproHtml = inc.repro_markdown
+    ? `<details class="aip-repro" data-key="repro-${esc(inc.incident_id)}">
+        <summary>Standalone Oblivion64.exe reproduction steps</summary>
+        <pre class="aip-pre">${esc(inc.repro_markdown)}</pre>
+        <button type="button" class="btn btn-sm" data-copy-repro="${esc(inc.incident_id)}">Copy repro steps</button>
+      </details>`
+    : "";
+
+  return `<article class="aip-inc-card">
+    <div class="aip-inc-head">
+      <b class="tone-text-${sevTone}">${esc(plain(inc.kind || "incident"))}</b>
+      <span class="mono small">${esc(inc.incident_id)} · ${esc(ago(inc.at))}</span>
+    </div>
+    <p class="aip-text">${esc(inc.summary || "")}</p>
+    ${mediaHtml}
+    <ul class="aip-rows">
+      ${inc.cell_id ? row("Location", esc(inc.cell_name || inc.cell_id), { sub: `Cell <span class="mono">${esc(inc.cell_id)}</span>${posText ? ` at (${esc(posText)})` : ""}, frame ${esc(number(inc.world_frame))}` }) : ""}
+      ${inc.crash_at || inc.exit_code ? row("Fault / Exit", `<span class="mono">${esc(inc.crash_at || inc.exit_code)}</span>`, { sub: inc.dump_path ? `<span class="mono">${esc(inc.dump_path)}</span>` : "" }) : ""}
+      ${inc.build?.id != null ? row("Build", `#${esc(inc.build.id)}`, { sub: esc([inc.build.label, (inc.build.git_sha || "").slice(0, 10)].filter(Boolean).join(" · ")) }) : ""}
+    </ul>
+    ${reproHtml}
+    ${dlLinks ? `<div class="aip-inc-links">${dlLinks}</div>` : ""}
+  </article>`;
+}
+
+function incidentsPanel(d) {
+  const list = Array.isArray(d.incidents) ? d.incidents : [];
+  if (!list.length) {
+    if (d.session.soak) {
+      return [["watchdog-ok", section("4-Layer Split-Clock QA Watchdog", [
+        row("Status", toned("0 incidents caught", "ok")),
+        row("Rolling .ess save ring", `${esc(d.rt?.checkpoints_count ?? 0)} / 5 slots`),
+        row("60s RAM video ring", "Active (H.264 MP4 on trigger)"),
+        row("Monitored failure classes", "", {
+          sub: "Unhandled crashes & WER dumps · Main-thread freezes (>8s) · Vulkan RHI render hangs (>8s) · Infinite cell loads (>35s) · Screen fade softlocks (>25s) · Physics fall-through OOB · Console errors & Visual QA probes",
+        }),
+      ])]];
+    }
+    return [["none", '<p class="aip-note">No QA incidents recorded for this session.</p>']];
+  }
+  return list.slice().reverse().map((inc) => [`inc-${inc.incident_id}`, incidentCardHtml(inc)]);
 }
 
 // ---- Guide ----
@@ -315,16 +418,24 @@ function recordingsPart(d, view) {
 
 function runPanel(d, previous, view, ask) {
   const s = d.session;
+  const isRt = s.soak;
   const build = [s.build_label, s.build_sha].filter(Boolean).join(", ");
   const link = (href, label, extra = "") => `<a class="btn btn-block" href="${esc(href)}"${extra}>${label}</a>`;
+  const hasPlanner = s.planner_driver && s.planner_driver !== "off";
   return [
     ["result", resultPart(d)],
     ["limits", limits(s)],
     ["setup", `<div class="ai-stats">${section("Setup", [
       s.goal ? row("Goal", esc(s.goal)) : "",
-      s.model ? row("Model", esc(s.model)) : "",
-      s.driver ? row("Driver", esc(s.driver)) : "",
+      s.alignment ? row("Moral compass", esc(titled(s.alignment))) : "",
+      s.model ? row(isRt ? "Decision model (S1)" : "Model", esc(s.model)) : "",
+      s.driver ? row(isRt ? "Decision provider" : "Driver", esc(s.driver)) : "",
+      hasPlanner ? row("Planner (S2)", esc([s.planner_driver, s.planner_model].filter(Boolean).join(" · "))) : "",
       row("Decisions", esc(d.decision_mode || "classic")),
+      isRt && s.vision_mode ? row("Live vision & QA", esc(s.vision_mode)) : "",
+      isRt && s.cadence_mode ? row("Cadence", esc(s.cadence_mode)) : "",
+      isRt && Number.isFinite(s.world_frames) ? row("World frames (60 Hz)", esc(number(s.world_frames))) : "",
+      isRt ? row("QA incidents caught", s.incidents_count > 0 ? toned(String(s.incidents_count), "warn") : "0") : "",
       s.build_id != null ? row("Game build", esc(s.build_id), { sub: esc(build) }) : "",
       d.prompt_file ? row("Prompt", esc(d.prompt_file)) : "",
       s.label ? row("Session", esc(s.session_id)) : "",
@@ -332,14 +443,29 @@ function runPanel(d, previous, view, ask) {
       Number.isFinite(s.level) ? row("Level", esc(s.level)) : "",
       s.updated_at ? row("Last sign of life", esc(ago(s.updated_at))) : "",
     ])}</div>`],
+    ["calls", callsPart(s.decisions)],
     ["recordings", recordingsPart(d, view)],
     ["links", `<div class="aip-actions">${s.checkpoint_id && s.campaign ? link(`#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}`, "Continue from last save") : ""}${
+      isRt ? link(`#ai?start=1&mode=rt-play${s.build_id != null ? `&build=${encodeURIComponent(s.build_id)}` : ""}`, "Start another 60 Hz RT run") : ""}${
       d.timeline_url ? link(d.timeline_url, "Open the timeline", ' target="_blank" rel="noopener"') : ""}</div>`],
     ["stop", !s.active ? "" : ask.stopping ? '<div class="aip-actions"><button type="button" class="btn btn-block" disabled>Stopping…</button></div>'
       : ask.open ? `<div class="aip-ask"><p>Stop ${esc(s.session_id)}? Saved checkpoints are kept.</p>
           <div><button type="button" class="btn aip-stop" data-do="stop">Stop run</button><button type="button" class="btn" data-do="keep">Keep running</button></div></div>`
         : '<div class="aip-actions"><button type="button" class="btn btn-block btn-danger-ghost" data-do="ask">Stop run…</button></div>'],
   ];
+}
+
+export const titled = (key) => key.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** How hard the decision model is worked, and with what. */
+function callsPart(c) {
+  if (!c) return "";
+  return `<div class="ai-stats">${section("Decision model calls", [
+    row("Calls", count(c.calls), { sub: esc([pace(c), c.busiest_minute ? `${c.busiest_minute} in the busiest minute` : ""].filter(Boolean).join(", ")) }),
+    ...Object.entries(c.for).map(([key, n]) => row(PURPOSES[key] || key, count(n))),
+    row("Tokens", count(c.tokens), { sub: `${count(c.per_call)} per call` }),
+    row("Cost", money(c.usd)),
+  ])}</div>`;
 }
 
 /** `ctx`: { previous: the last guide page sent, view: the live video, ask: the stop question } */
@@ -349,6 +475,7 @@ export function panelParts(name, d, ctx) {
     case "Character": return characterPanel(d);
     case "Gear": return gearPanel(d);
     case "Tactics": return tacticsPanel(d);
+    case "Incidents": return incidentsPanel(d);
     case "Guide": return guidePanel(d, ctx.previous);
     default: return runPanel(d, ctx.previous, ctx.view, ctx.ask);
   }

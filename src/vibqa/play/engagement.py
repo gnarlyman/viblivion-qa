@@ -6,7 +6,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import floorroute
+from vibqa.play import bestiary, floorroute
 from vibqa.play import protocol as P
 
 # From the first alert in sig_c01 the verified exit was 653 walking units away.
@@ -184,7 +184,7 @@ def first_contact(session: Any, obs: dict, initial: set[str], previous: dict) ->
         # sight line. Its first summon appeared as we rounded the corner.
         early = (
             os.environ.get("VIBQA_DUEL_EARLY_SUMMONER") == "1"
-            and _id(actor.get("base")) == "00092D9A" and actor.get("los") == 0
+            and bestiary.summons(actor.get("base")) and actor.get("los") == 0
             and abs(p[2] - pos[2]) < LEVEL and not _unsafe_pull(obs, ref)
             and _entry(session, _id(obs["cell_id"])) and _walked_from_entry(session, obs)
         )
@@ -982,7 +982,7 @@ def _appeared_during_cast(session: Any, obs: dict, caster: str, other: str) -> b
 
 
 def _lone_summoner(session: Any, obs: dict, want: str) -> bool:
-    """c30 t3837 and c31 t4385. Only the Caitiff and an unengaged summon are in pursuit."""
+    """c30 t3837 and c31 t4385. Only the summoner and what it summoned, not yet engaged, are in pursuit."""
     from vibqa.play import attackers
 
     if os.environ.get("VIBQA_DUEL_PULL_SUMMONER") != "1":
@@ -993,17 +993,20 @@ def _lone_summoner(session: Any, obs: dict, want: str) -> bool:
     caster, summon = active if _id(active[0].get("ref")) == want else reversed(active)
     pending = attackers.outstanding(session)
     other = _id(summon.get("ref"))
-    if (_id(caster.get("ref")) != want or want not in pending or _id(caster.get("base")) != "00092D9A"
+    if (_id(caster.get("ref")) != want or want not in pending
+            or _id(summon.get("base")) not in bestiary.summons(caster.get("base"))
             or not other or other in pending or summon.get("act") not in (-1, 0)
             or math.dist(caster["pos"], summon["pos"]) > 300):
         return False
     gap = math.dist(obs["pos"], summon["pos"])
-    base = _id(summon.get("base"))
-    if base == "000C8924":
+    if bestiary.kind(summon.get("base")).far:  # a Scamp throws fire as soon as it sees us
         return summon.get("los") == 0 and gap >= 1000
-    # The 180 HP Clannfear is a melee threat even when it can see us.
+    # What only strikes, a Clannfear, is a threat near by, even when it can see us.
     # Require evidence of the summoning and a lead of at least 600.
-    return base == "000C8BCD" and gap >= 600 and _appeared_during_cast(session, obs, want, other)
+    return gap >= 600 and _appeared_during_cast(session, obs, want, other)
+
+
+SHORT_STAY, LONG_STAY = 20.0, 45.0  # seconds a summoned creature stays: always waited for, and at most
 
 
 def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
@@ -1035,7 +1038,7 @@ def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
             break
         actors = {_id(a.get("ref")): a for a in obs.get("nearby") or ()}
         caster = actors.get(want) or {}
-        if (_id(caster.get("base")) != "00092D9A" or caster.get("dead") != 0
+        if (not bestiary.summons(caster.get("base")) or caster.get("dead") != 0
                 or caster.get("hostile") != 1 or not caster.get("pos")):
             break
         if other and (actors.get(other) or {}).get("dead") == 1:
@@ -1045,8 +1048,8 @@ def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
             break
         other = active[0]
         summon = actors[other]
-        base = _id(summon.get("base"))
-        if (base not in navguide.SUMMON_S or (base != "000C8924" and not extended)
+        stays = bestiary.lasts(summon.get("base"))
+        if (stays is None or (stays > SHORT_STAY and not extended)
                 or summon.get("dead") != 0 or not summon.get("pos")
                 or any(a.get("los") != 0 or a.get("act") not in (-1, 0)
                        or math.dist(a["pos"], obs["pos"]) < 1000 for a in (caster, summon))):
@@ -1055,11 +1058,10 @@ def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
             if (_fallback(session, obs) or {}).get("door") != door:
                 break
             # Set one deadline on arrival. Allow two seconds to observe expiry.
-            duration = navguide.SUMMON_S[base]
-            left = navguide.summon_left(session, obs, summon) if extended else duration
+            left = navguide.summon_left(session, obs, summon) if extended else stays
             if left is None:
                 break
-            budget = round((min(left, duration) + 2) * P.SHIM_FPS)
+            budget = round((min(left, stays, LONG_STAY) + 2) * P.SHIM_FPS)
         if steps * interval >= budget or frames >= budget:
             break
         obs = session.step(P.TurnFile(session.seq, min(interval, budget - frames), False), "summon_wait")

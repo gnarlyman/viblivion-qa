@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import apparel, bonuses
+from vibqa.play import apparel, bonuses, loot
 
 RING, ROBE, CURSED, PLAIN = "00000051", "00000052", "00000053", "00000054"
 GEAR = apparel.Catalog({
@@ -32,6 +32,31 @@ def test_a_ring_goes_on_at_once_and_a_robe_waits_for_its_job():
 def test_a_worn_ring_is_not_put_on_again():
     assert bonuses.to_put_on(_session((RING, True))) == []
     assert bonuses.view(SimpleNamespace(apparel=None, cur={})) == []
+
+
+def test_a_ring_that_works_on_her_is_worn_whatever_the_list_says():
+    # rt_shara_26 opened her pack for the Ring of the Vipereye after each of fifteen things she picked up.
+    s = _session((RING, False))
+    s.cur["possessions"]["effects"] = [{"code": "FOAT", "active": True, "source_id": RING}]
+    assert bonuses.to_put_on(s) == []
+    s.cur["possessions"]["effects"][0]["active"] = False
+    assert bonuses.to_put_on(s) == ["Ring of Vigor"]
+
+
+def test_what_the_inventory_does_not_show_is_not_looked_for_after_every_flower(monkeypatch):
+    s, opened = _session((RING, False)), []
+    s.cur["mode"], s._stash = 1, {"hours": 3.0}
+    s.step = lambda turn, kind: opened.append(kind) or s.cur
+    s.seq = 0
+    run = loot._Search(s)
+    monkeypatch.setattr(run, "show", lambda *a, **k: None)
+    monkeypatch.setattr(run, "close", lambda: True)
+    for _ in range(3):
+        assert run.dress() == []
+    assert opened == ["loot_wear"]
+    s._stash["hours"] = 10.0
+    run.dress()
+    assert opened == ["loot_wear"] * 2
 
 
 def test_a_stored_piece_can_be_described_too():

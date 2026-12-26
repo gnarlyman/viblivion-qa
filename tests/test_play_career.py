@@ -241,7 +241,7 @@ def test_the_command_starts_new_and_goes_on_from_a_save(tmp_path):
 def test_the_settings_belong_to_the_code_copy(tmp_path, monkeypatch):
     repo = Path(career.__file__).resolve().parents[3]
     env = career.environment(tmp_path, repo, tmp_path / "shim.dll")
-    assert env["VIBQA_DUEL_ENGAGEMENT"] == "1" and Path(env["VIBQA_DUEL_LEDGER_SEED"]).is_file()
+    assert env["VIBQA_DUEL_ENGAGEMENT"] == "1" and "VIBQA_DUEL_LEDGER_SEED" not in env
     assert env["VIBQA_FIGHT_MEMORY"] == str(tmp_path / "fight_memory.json")
 
 

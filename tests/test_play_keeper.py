@@ -117,3 +117,22 @@ def test_an_outlaw_belongs_to_no_lawful_faction(tmp_path):
 def test_in_a_fight_only_a_near_weapon_is_fetched(foe, dagger, offered):
     s = _session(_obs(foe=foe, dagger=dagger))
     assert bool(loot.arms(s)) is offered
+
+
+def test_waking_from_a_dream_is_no_robbery():
+    """The 24 things of the dream went and her own 125 came back with one line. Mazgra was told for five
+    sessions that Henantier had everything she owned (AI-596)."""
+    own = [f"000001{i:02X}" for i in range(30)]
+    s = _session(_obs(*KINDS))
+    keeper.note(s, _obs(*KINDS, menu=keeper.DIALOGUE), _obs(*own, menu=keeper.DIALOGUE))
+    assert keeper.of(s) is None
+
+
+def test_an_old_note_goes_once_she_has_plenty_again():
+    s = _session(_obs(*KINDS))
+    keeper.note(s, _obs(*KINDS, menu=keeper.DIALOGUE), _obs("000000AA", menu=keeper.DIALOGUE))
+    few, plenty = [f"000001{i:02X}" for i in range(len(KINDS))], [f"000001{i:02X}" for i in range(30)]
+    keeper.note(s, _obs(*few), _obs(*few))
+    assert keeper.of(s)
+    keeper.note(s, _obs(*plenty), _obs(*plenty))
+    assert keeper.of(s) is None

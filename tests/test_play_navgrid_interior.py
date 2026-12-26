@@ -180,6 +180,31 @@ def test_interior_route_stays_on_the_goals_floor() -> None:
     assert [380.0, 420.0, 1100.0] in naive
 
 
+def _sigillum(hangs: float = 113.0) -> tuple[navgrid.NavGrid, list[float]]:
+    """A ramp up to a landing, the platform behind it, and the stone over the pit in the middle."""
+    pts = [(-900.0, 0.0, -800.0), (-900.0, -700.0, 236.0), (-300.0, -540.0, 226.0), (0.0, -380.0, 226.0),
+           (0.0, 0.0, -720.0), (-200.0, -200.0, -720.0), (-450.0, -350.0, -790.0)]
+    adj = [[1, 6], [0, 2], [1, 3], [2], [5], [4, 6], [5, 0]]
+    return navgrid.NavGrid(pts=pts, adj=adj, z_tol=navgrid.START_Z_TOL), [0.0, 30.0, 226.0 + hangs]
+
+
+def test_the_way_to_a_sigil_stone_ends_on_the_walkway_beside_it():
+    # rt_shara_08: the walkway is 113 below the stone, the landing 103. She left the way there and fell.
+    grid, stone = _sigillum()
+    assert grid.route([-900.0, 0.0, -800.0], stone, off_factor=6.0)[-2] == [0.0, -380.0, 226.0]
+    grid, high = _sigillum(200.0)
+    assert [0.0, -380.0, 226.0] not in grid.route([-900.0, 0.0, -800.0], high, off_factor=6.0)
+
+
+def test_a_long_straight_walk_over_a_pit_is_refused():
+    grid, stone = _sigillum()
+    assert grid.over_pit([-900.0, -700.0, 236.0], stone)
+    assert not grid.over_pit([0.0, -380.0, 226.0], stone)  # a short one, along the walkway
+    assert not grid.over_pit([-900.0, 0.0, -800.0], [0.0, 0.0, -720.0])  # on the floor of the pit itself
+    out = navgrid.NavGrid(pts=grid.pts, adj=grid.adj)
+    assert not out.over_pit([-900.0, -700.0, 236.0], stone)  # outdoors the land itself is known
+
+
 def test_interior_route_never_straight_to_another_floor() -> None:
     # Upstairs, the goal 20 units away in xy but on the floor below: the way is the stair, not a step off
     # the gallery.
@@ -719,7 +744,8 @@ def _pit_and_hall(turn=0.0, rise=0.0, gap=220.0):
 
 
 @pytest.mark.parametrize("shape,joined", [
-    ({}, True), ({"turn": 120.0}, False), ({"rise": 90.0}, False), ({"gap": 500.0}, False)])
+    ({}, True), ({"turn": 120.0}, False), ({"rise": 90.0}, False), ({"gap": 700.0}, False),
+    ({"gap": 500.0}, True), ({"gap": 500.0, "turn": 200.0}, False)])
 def test_a_way_that_ends_and_goes_on_straight_ahead_is_one_way(shape, joined):
     # shara_after_044 fell into a pit whose way out has such a gap, and no plan led out of it.
     grid = _pit_and_hall(**shape)

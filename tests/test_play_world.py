@@ -474,6 +474,28 @@ def test_what_a_quest_will_bring_is_found_and_said_to_come_later(tmp_path):
     assert not atlas.search("Daughter of the Niben", "100", [0, 0, 0], 5)
 
 
+def test_a_door_that_a_script_opens_later_is_known_and_no_way_yet(tmp_path):
+    """Rythe paints the way out of his picture. rt_shara_15 asked for the "Return Portal" ten times and was
+    told to look at the scenery (AI-598)."""
+    def door(ref, base, to, name=b"", flags=0):
+        return _placed(ref, base, (50, 0, 0), link=to, flags=flags,
+                       extra=name and _sub(b"EDID", name + b"\0"))
+
+    master = tmp_path / "Portal.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"DOOR", _rec(b"DOOR", 1, _full("Return Portal")), _rec(b"DOOR", 2, _full("Trap Door")))
+        + _group(0, b"CELL",
+                 _cell(0x100, "The Painted World", door(0x1001, 1, 0x2001, b"MS14ReturnPortalDoorRef", 0x800),
+                       door(0x1002, 2, 0x2002, flags=0x800)),
+                 _cell(0x200, "Rythe's House", door(0x2001, 2, 0x1001), door(0x2002, 2, 0x1002))))
+    atlas = world.load(master, tmp_path)
+    hit, = atlas.search("Return Portal", "100", [0, 0, 0], 5)
+    assert hit["ref"] == "00001001" and "quest" in hit["there"]
+    assert "00001002" not in {h["ref"] for h in atlas.search("Trap Door", "100", [0, 0, 0], 5)}
+    assert not atlas._edges  # nobody can go through it yet
+
+
 @pytest.fixture
 def region_atlas():
     cells = {i: world._Cell(f"Room {i}", None, None) for i in range(1, 13)}
@@ -840,7 +862,7 @@ def atlas(files: tuple[Path, Path]) -> world.World:
 
 def test_search_prefers_nearby_placements_and_only_indexes_valid_records(atlas: world.World) -> None:
     hits = atlas.search(" iron SWORD  ", "0x100", [0, 0, 0], limit=10)
-    assert [hit["ref"] for hit in hits] == ["00000191", "00000190", "00000212", "00000402"]
+    assert [hit["ref"] for hit in hits] == ["00000191", "00000190", "00000212"]  # and none without a way
     assert hits[0] == {
         "ref": "00000191",
         "cell": "00000100",
@@ -851,12 +873,11 @@ def test_search_prefers_nearby_placements_and_only_indexes_valid_records(atlas: 
         "static": True,
     }
     assert hits[2]["getting_there"]["ref"] == "00000110"
-    assert hits[3]["worldspace"] == "00000400"
-    assert "getting_there" not in hits[3]
     assert atlas.search("items", "100", [0, 0, 0], limit=1) == hits[:1]
     assert atlas.search("WEAP", "100", [0, 0, 0], limit=1) == hits[:1]
     assert atlas.search("Armory Chest", "100", [0, 0, 0]) == []
     assert [hit["ref"] for hit in atlas.search("containers", "100", [0, 0, 0])] == ["00000195"]
+    assert atlas.search("00000195", "100", [0, 0, 0])[0]["name"] == "Small Chest"  # by its reference
     assert atlas.search("", "100", [0, 0, 0]) == []
     assert atlas.search("door", "100", [0, 0, 0], limit=0) == []
 
@@ -1118,6 +1139,30 @@ def test_survey_can_cross_interior_to_reach_exterior_pathgrid(blocked, monkeypat
     assert (first.get("getting_there") or first)["ref"] == "0000000E"
 
 
+def test_what_is_in_this_land_comes_before_its_namesakes_behind_an_oblivion_gate() -> None:
+    # rt_shara_08 stood before the tower and looked for its Sigil Stone: the stones of Tamriel came first.
+    # rt_shara_12 left the plane twice for one of them, so they are not named at all (AI-586).
+    rec = world._Record
+    atlas = world.World(
+        {1: world._Cell("Plane", 7, (0, 0)), 2: world._Cell("Tower", None, None),
+         3: world._Cell("Sigillum", None, None), 4: world._Cell("Hills", 8, (0, 0)),
+         5: world._Cell("Museum", None, None)}, {},
+        [rec(10, 1, "DOOR", "Oblivion Gate", (10, 0, 0), 11),
+         rec(11, 4, "DOOR", "Oblivion Gate", (0, 0, 0), 10),
+         rec(12, 1, "DOOR", "Tower Portal", (9000, 0, 0), 13), rec(13, 2, "DOOR", "Way out", (0, 0, 0), 12),
+         rec(14, 2, "DOOR", "Upper door", (0, 0, 0), 15), rec(15, 3, "DOOR", "Lower door", (0, 0, 0), 14),
+         rec(16, 4, "DOOR", "Museum", (0, 0, 0), 17), rec(17, 5, "DOOR", "Hills", (0, 0, 0), 16),
+         rec(20, 3, "ACTI", "Sigil Stone", (0, 0, 0)), rec(21, 4, "ACTI", "Sigil Stone", (0, 0, 0)),
+         rec(22, 5, "ACTI", "Sigil Stone", (0, 0, 0))])
+
+    def found(cell):
+        return [(h["cell"], h.get("beyond_gate")) for h in atlas.search("Sigil Stone", cell, [0, 0, 0])]
+
+    assert found("1") == found("2") == [("00000003", None)]
+    assert found("4") == [("00000004", None), ("00000005", None)]
+    assert [h.get("beyond_gate") for h in atlas.search("Museum", "1", [0, 0, 0])] == [True]
+
+
 def test_remote_placements_include_the_walk_after_a_load_door() -> None:
     atlas = world.World(
         {
@@ -1365,3 +1410,133 @@ def test_where_released_prisoners_are_put_is_no_door(tmp_path):
     assert esm_names.load_index(path, tmp_path).load_doors == {"00000015", "00000016"}
     rows = [dict(ref=ref, base=base, ft=24, pos=[9, 0, 0]) for ref, base in (("17", "0x4"), ("15", "0xD"))]
     assert [r["ref"] for r in P.nearby_raw({"pos": [0, 0, 0], "nearby": rows})] == ["00000015"]
+
+
+def test_a_smith_whose_name_others_share_is_not_sent_for():
+    from vibqa.play.world import World
+
+    rows = [SimpleNamespace(name=n) for n in ("Porter", "Porter", "Varel")]
+    here = SimpleNamespace(_providers=rows, service_locations=lambda *a: [{"name": r.name} for r in rows[1:]])
+    assert World.smiths(here, "0x1", [0.0, 0.0, 0.0]) == [{"name": "Varel"}]
+
+
+def _bridge(*, below=0.0, length=3):
+    """A bridge at 3,000 between the gates of a city and a university, over land with a cave and the main gate
+    of the city: rt_life_08 came out on it for the cave (AI-590)."""
+    land, city, school, cave = 1, 2, 3, 4
+    door = {
+        "to_school": (10, land, (0.0, 0.0, 3000.0), 11), "school": (11, school, (0.0, 0.0, 0.0), 10),
+        "to_city": (12, land, (0.0, 600.0, 3000.0), 13), "city": (13, city, (0.0, 0.0, 0.0), 12),
+        "main_out": (14, city, (3000.0, 0.0, 0.0), 15), "main_in": (15, land, (-9000.0, 0.0, 0.0), 14),
+        "to_cave": (16, land, (4000.0, 0.0, 0.0), 17), "cave": (17, cave, (0.0, 0.0, 0.0), 16),
+    }
+    rows = [world._Record(ref, cell, "DOOR", name, at, link, (*at, 0.0)) for name, (ref, cell, at, link)
+            in door.items()]
+    rows += [world._Record(20, land, "PLACE", "Cave", (4000.0, 0.0, 0.0)),
+             world._Record(21, school, "PLACE", "School", (0.0, 10.0, 0.0)),
+             world._Record(22, land, "PLACE", "Inn", (9000.0, 0.0, 0.0))]
+    atlas = world.World(
+        {land: world._Cell("", 60, (0, 0)), city: world._Cell("City", 75, (0, 0)),
+         school: world._Cell("School", 76, (0, 0)), cave: world._Cell("Cave", None, None)},
+        {60: "", 75: "City", 76: "School"}, rows)
+    up = [(0.0, 300.0 * i, 3000.0) for i in range(length)]
+    down = [(300.0 * i, 0.0, below) for i in range(20)]
+    pts = up + down
+    adj = [[j for j in (i - 1, i + 1) if 0 <= j < len(pts) and (i < length) == (j < length)]
+           for i in range(len(pts))]
+    atlas.high_places(navgrid.NavGrid(pts, adj))
+    return atlas
+
+
+ON_IT, BELOW_IT = [0.0, 290.0, 3010.0], [0.0, 290.0, 20.0]
+
+
+def test_from_a_high_bridge_only_its_doors_lead_on():
+    atlas = _bridge()
+    assert {d["ref"] for d in atlas.exits("01", ON_IT, None, 8)} == {"0000000A", "0000000C"}
+    way = atlas.search("cave", "01", ON_IT, limit=1)[0]
+    assert way["getting_there"]["ref"] == "0000000C" and way["doors"] == 2
+    assert atlas.open_land("01", ON_IT)[0] == "0000000C"
+    assert atlas.first_door("01", "04", ON_IT)["ref"] == "0000000C"
+
+
+def test_from_below_the_bridge_the_way_up_is_through_the_city():
+    atlas = _bridge()
+    assert {d["ref"] for d in atlas.exits("01", BELOW_IT, None, 8)} == {"0000000F", "00000010"}
+    assert atlas.first_door("01", "03", BELOW_IT)["ref"] == "0000000F"
+    assert "getting_there" not in atlas.search("cave", "01", BELOW_IT, limit=1)[0]
+
+
+@pytest.mark.parametrize("stairs", [False, True])
+def test_nobody_leaves_a_house_by_its_balcony(stairs):
+    """AI-633: the upper door of Benirus Manor leads to Anvil too, and rt_life_14 stood on the balcony."""
+    town, house = 1, 2
+    cells = {town: world._Cell("Town", 75, (0, 0)), house: world._Cell("Manor", None, None)}
+    rows = [world._Record(0x10, town, "DOOR", "Door", (0.0, 0.0, 387.0), 0x11, (0.0, -60.0, 297.0, 0.0)),
+            world._Record(0x11, house, "DOOR", "Door", (0.0, 0.0, 100.0), 0x10, (0.0, 0.0, 20.0, 0.0)),
+            world._Record(0x12, town, "DOOR", "Door", (10.0, 0.0, 669.0), 0x13, (10.0, -40.0, 594.0, 0.0)),
+            world._Record(0x13, house, "DOOR", "Door", (0.0, 0.0, 340.0), 0x12, (0.0, 0.0, 270.0, 0.0)),
+            world._Record(0x20, town, "NPC_", "Arvin", (900.0, 0.0, 300.0))]
+    atlas = world.World(cells, {75: "Anvil"}, rows)
+    pts, adj = [(0.0, -80.0, 300.0), (900.0, 0.0, 300.0)], [[1], [0]]
+    if stairs:
+        pts, adj = [*pts, (10.0, -60.0, 590.0)], [[1, 2], [0], [0]]
+    paths = navgrid.NavGrid(pts, adj)
+    atlas.high_places(SimpleNamespace(near=lambda *a: [], pts=[], for_world=lambda w: paths))
+    upstairs = atlas.search("Arvin", "02", [0.0, 0.0, 270.0], limit=1)[0]
+    assert upstairs["getting_there"]["ref"] == ("00000013" if stairs else "00000011")
+
+
+def test_a_stone_that_hangs_in_the_air_is_not_the_one_beyond_the_gate():
+    """AI-617: rt_life_12 stood before the open gate, and was sent under the stone of the siege engine."""
+    land, plane, tower = 1, 2, 3
+    cells = {land: world._Cell("", 60, (0, 0)), plane: world._Cell("Plane of Oblivion", 77, (0, 0)),
+             tower: world._Cell("Sigillum Sanguis", None, None)}
+    at = (900.0, 0.0, 0.0)
+    rows = [world._Record(0x10, land, "DOOR", "Oblivion Gate", at, 0x11, (*at, 0.0)),
+            world._Record(0x11, plane, "DOOR", "Oblivion Gate", (0.0, 0.0, 0.0), 0x10, (0.0, 0.0, 0.0, 0.0)),
+            world._Record(0x12, plane, "DOOR", "Door", (90.0, 0.0, 0.0), 0x13, (90.0, 0.0, 0.0, 0.0)),
+            world._Record(0x13, tower, "DOOR", "Door", (0.0, 0.0, 0.0), 0x12, (0.0, 0.0, 0.0, 0.0)),
+            world._Record(0x20, land, "ACTI", "Sigil Stone", (300.0, 0.0, 1138.0)),
+            world._Record(0x21, tower, "ACTI", "Sigil Stone", (1.0, 32.0, 339.0)),
+            world._Record(0x22, land, "ACTI", "Shrine", (300.0, 0.0, 400.0))]
+    atlas = world.World(cells, {60: "", 77: "Plane"}, rows)
+    first = atlas.search("sigil stone", "01", [0.0, 0.0, 0.0], limit=4)
+    assert [h["ref"] for h in first] == ["00000020"]
+    paths = navgrid.NavGrid([(0.0, 0.0, 0.0), (300.0, 0.0, 0.0)], [[1], [0]])
+    atlas.hanging(paths, SimpleNamespace(height=lambda space, x, y: 0.0))
+    assert atlas.hangs("00000020") and not atlas.hangs("00000022") and not atlas.hangs(None)
+    hits = atlas.search("sigil stone", "01", [0.0, 0.0, 0.0], limit=4)
+    assert [h["ref"] for h in hits] == ["00000021", "00000020"]
+    assert hits[0]["getting_there"]["ref"] == "00000010"
+
+
+def test_the_map_counts_the_walk_down_from_the_bridge():
+    """In a straight line the University was the nearest stop to the cave, and she was sent back to it."""
+    here, stops = _bridge().walks_to("01", ON_IT, "04", None, ["School", "Inn"])
+    assert stops["Inn"] == 5000 and stops["School"] > 13000 and here > 13000
+
+
+@pytest.mark.parametrize("ground", [{"below": 2500.0}, {"length": world._HIGH_PART + 1}])
+def test_a_hillock_or_a_long_way_is_no_place_of_its_own(ground):
+    atlas = _bridge(**ground)
+    assert not atlas._heights and len(atlas.exits("01", ON_IT, None, 8)) == 4
+
+
+def test_the_middle_square_of_a_land_is_stored_without_its_coordinates(tmp_path):
+    """AI-634: the Element of Courage, the Market District and 25 others were missing from the map."""
+    path = tmp_path / "land.esm"
+    lasting = _rec(b"CELL", 40, _full(""), flags=0x400) + _group(6, 40, _group(
+        8, 40, _placed(22, 13, (50, 60, 0), link=21)))
+    middle = _rec(b"CELL", 41, _full("")) + _group(6, 41, _group(9, 41, _placed(31, 12, (100, 200, 0))))
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"ACTI", _rec(b"ACTI", 12, _full("Element of Courage")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL", _cell(1, "Shaft", _placed(21, 13, (100, 0, 0), link=22)))
+        + _group(0, b"WRLD", _rec(b"WRLD", 30, _full("Grotto")), _group(1, 30, lasting, _group(
+            4, 0, _group(5, 0, middle))))
+    )
+    index = world.load(path, tmp_path)
+    hit, = index.search("Element of Courage", "00000001", [0, 0, 0])
+    assert hit["cell"] == "00000029" and hit["getting_there"]["ref"] == "00000015"
+    assert index.door_destination("00000015") == "00000029"

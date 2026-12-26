@@ -11,11 +11,16 @@ start switched off are in the save with their flags once a quest brings them on.
 Newer than any save is what she sees herself. shara_after_006 watched Jauffre leave the chapel by its door,
 and was led back to where the save had him, 14 decisions. In 60 sessions 66 people vanished beside a door and
 were seen again: 49 came back into the room, 16 were behind that door, and one was somewhere else.
+
+And when he is not where the news has him, there are other places: where she saw him last, and where he
+spends this hour of the day. rt_life_12 went in and out of one wing of Cloud Ruler Temple four times, because
+the save had Martin there, and then to a Martina at the University (AI-615).
 """
 
 from __future__ import annotations
 
 import math
+import re
 import struct
 from collections.abc import Callable
 from functools import lru_cache
@@ -34,6 +39,8 @@ _GROUND = 2000.0  # to the nearest point of the path grid
 _AT_DOOR = 300.0  # units from a door at which one who vanishes has gone through it
 _IN_SIGHT = 3000.0  # outdoors people farther off than this may only have left the loaded area
 _JUMP = 600.0  # units in one step: she was moved herself
+_HOUR = 1.0  # game hours: news younger than this is good
+_LOOK_AGAIN = 3.0  # game hours until one who was not there may have come back
 
 
 class Place(NamedTuple):
@@ -42,6 +49,7 @@ class Place(NamedTuple):
     flags: int | None  # of the form, when the save has them
     dead: bool
     door: str = ""  # she saw them go through this one
+    news: str = ""  # why there, when neither the save nor a door says so
 
     @property
     def gone(self) -> bool:
@@ -90,6 +98,7 @@ def read(path: Path | None) -> Callable[[int], Place | None] | None:
 def saved(session: Any, path: Path) -> None:
     """The session has a new save, or begins from this one. It knows better than an older sight."""
     session._last_save = (path, _hours(session))
+    session._missed = {}
     if left := getattr(session, "_left", None):
         ask = read(path)
         session._left = {ref: at for ref, at in left.items() if not ask or ask(P.parse_hex_id(ref)) is None}
@@ -103,6 +112,7 @@ def observe(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None
         return
     was, now = ({e.get("ref") for e in o.get("nearby") or () if P.FORM_TYPES.get(e.get("ft")) == "NPC_"}
                 for o in (before, after))
+    _meet(session, after)
     left = session.__dict__.setdefault("_left", {})
     for ref in now if left else ():
         left.pop(P.fmt_id(P.parse_hex_id(ref)), None)
@@ -135,17 +145,95 @@ def not_here(session: Any, hit: dict[str, Any]) -> bool:
                 and (P.is_interior(obs) or math.dist(obs["pos"][:2], hit["pos"][:2]) <= _IN_SIGHT))
 
 
+def _meet(session: Any, obs: dict[str, Any]) -> None:
+    """Where she sees everybody, and when."""
+    met, missed = (session.__dict__.setdefault(name, {}) for name in ("_met", "_missed"))
+    here, hours = P.parse_hex_id(obs.get("cell_id")), _hours(session)
+    for e in obs.get("nearby") or ():
+        if P.FORM_TYPES.get(e.get("ft")) == "NPC_" and not e.get("dead") and e.get("pos") and here:
+            ref = P.parse_hex_id(e.get("ref"))
+            met[ref] = (hours, Place(here, tuple(e["pos"]), 0, False, news="where you last saw them"))
+            missed.pop(ref, None)
+
+
+def missed(session: Any, hits: list[dict[str, Any]]) -> bool:
+    """Take note of everybody who is not where the news has them. Whether there was anybody new."""
+    book, new = session.__dict__.setdefault("_missed", {}), False
+    for hit in hits:
+        if not hit.get("dead") and not_here(session, hit):
+            _, spots = book.get(ref := P.parse_hex_id(hit["at_save"]), (0.0, ()))
+            spot = (P.parse_hex_id(hit["cell"]), tuple(hit["pos"]))
+            new = new or spot not in spots
+            book[ref] = (_hours(session), (*spots, spot))
+    return new
+
+
+def _searched(session: Any, place: Place, spots: tuple) -> bool:
+    world = session.world
+    return any(world.same_space(P.fmt_id(place.cell), P.fmt_id(cell)) and (
+        not world.worldspace(P.fmt_id(cell)) or math.dist(place.pos[:2], pos[:2]) <= _IN_SIGHT)
+        for cell, pos in spots)
+
+
+def _elsewhere(session: Any, ref: int, spots: tuple) -> Place | None:
+    """Where else one may be who was not there."""
+    met = (getattr(session, "_met", None) or {}).get(ref)
+    day = getattr(session.world, "routine", lambda *_: ())
+    routine = day(ref, session.cur.get("game_hour"), stages(session))
+    for place in (*([met[1]] if met else ()),
+                  *(Place(cell, pos, 0, False, news="where they spend this hour of the day")
+                    for cell, pos in routine)):
+        if not _searched(session, place, spots):
+            return place
+    return None
+
+
+def _by_now(session: Any, ref: int, place: Place, ago: float) -> Place | None:
+    """Where the day of this person has taken them since the save, when they kept to it at the time.
+    rt_life_14 went to the hall of Castle Anvil at half past six, because the Countess had sat there at nine
+    in the morning (AI-632)."""
+    hour, day = session.cur.get("game_hour"), getattr(session.world, "routine", None)
+    if day is None or ago < _HOUR or not isinstance(hour, (int, float)):
+        return None
+    then, now = (day(ref, at % 24, stages(session)) for at in (hour - ago, hour))
+    if not then or not now or place.cell != then[0][0] or now[0][0] == place.cell:
+        return None
+    return Place(*now[0], 0, False, news="where they spend this hour of the day")
+
+
+def stages(session: Any) -> dict[int, int]:
+    """How far each quest is that somebody's day may depend on."""
+    return {int(key[1:], 16): value["stage"] for key, value in (session.cur.get("watch") or {}).items()
+            if re.fullmatch(r"q[0-9A-Fa-f]{8}", key) and isinstance(value, dict)
+            and type(value.get("stage")) is int and 0 <= value["stage"] <= 255}
+
+
 def _hours(session: Any) -> float:
     state = getattr(session, "_stash", None)
     return float(state.get("hours") or 0.0) if isinstance(state, dict) else 0.0
 
 
 def of(session: Any) -> Callable[[int], Place | None] | None:
-    last, seen = getattr(session, "_last_save", None), getattr(session, "_left", None)
+    last, seen, met, book = (getattr(session, name, None) or {} for name in (
+        "_last_save", "_left", "_met", "_missed"))
     ask = read(last[0]) if last else None
-    if not seen:
-        return ask
-    return lambda ref: seen.get(P.fmt_id(ref)) or (ask(ref) if ask else None)
+
+    def tell(ref: int) -> Place | None:
+        place = seen.get(P.fmt_id(ref)) or (ask(ref) if ask else None)
+        if place and (place.dead or place.gone):
+            return place
+        since = last[1] if last else 0.0
+        if not (place and place.door) and ref in met and (not last or met[ref][0] > last[1]):
+            since, place = met[ref]  # she saw them after that save
+        when, spots = book.get(ref, (0.0, ()))
+        if place and not place.door and (now := _by_now(session, ref, place, _hours(session) - since)):
+            place = now
+        if not place or not spots or _hours(session) - when > _LOOK_AGAIN or not (
+                _searched(session, place, spots)):
+            return place
+        return _elsewhere(session, ref, spots) or place._replace(flags=_OFF, door="")
+
+    return tell
 
 
 def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -153,6 +241,9 @@ def label(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     while they walk far away from her."""
     last = getattr(session, "_last_save", None)
     for hit in hits:
+        if news := hit.pop("news", None):
+            hit["seen"] = news
+            continue
         if door := hit.pop("left_by", None):
             hit["seen"] = f"you saw them leave through {session.name_of(door, None) or 'a door'}"
             continue

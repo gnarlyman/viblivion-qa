@@ -2520,9 +2520,11 @@ def _parser() -> argparse.ArgumentParser:
 
     from vibqa.mods.cli import add_mods_parser
     from vibqa.play.cli import add_play_parser
+    from vibqa.rt_play.runner import add_rt_play_parser
 
     add_mods_parser(sub)
     add_play_parser(sub)
+    add_rt_play_parser(sub)
     return parser
 
 
@@ -2546,6 +2548,11 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "play":
         return play_main(cfg, args)
+
+    if args.cmd == "rt-play":
+        from vibqa.rt_play.runner import rt_play_main
+
+        return rt_play_main(cfg, args)
 
     if args.cmd == "mods":
         from vibqa.mods.cli import mods_main

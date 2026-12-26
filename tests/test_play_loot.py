@@ -418,6 +418,15 @@ def test_what_a_locked_door_hides_does_not_end_the_search_and_counts_again_once_
     assert loot.loot(s)["took"] == {"Gold": 5 if took else 6} and loot.finished(s)
 
 
+@pytest.mark.parametrize("region, town", [
+    ("Leyawiin", True), ("Imperial City, Market District", True), ("Crucible", True), ("", False),
+    ("Realm of Sheogorath", False), ("Plane of Oblivion", False)])
+def test_only_a_towns_rooms_are_done_after_one_search(region, town):
+    """The ruin of Xedilian passed for a house in town (AI-574)."""
+    s = SimpleNamespace(cur={"cell_id": "0x1", "cflags": 1}, world=SimpleNamespace(region=lambda c: region))
+    assert (loot._indoors_in_town(s) is not None) is town
+
+
 @pytest.mark.parametrize("height,held,first", [
     (94.0, 5, "hammer"), (-300.0, 5, "barrel"), (94.0, 10, "barrel")])
 def test_a_hammer_in_sight_comes_before_a_nearer_barrel(monkeypatch, height, held, first):
@@ -431,7 +440,7 @@ def test_a_hammer_in_sight_comes_before_a_nearer_barrel(monkeypatch, height, hel
     assert loot.places(s)[0]["ref"] == {"hammer": "000000D2", "barrel": "000000D1"}[first]
 
 
-def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0):
+def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0, ref=None):
     """One locked chest. Auto Attempt opens it at the `opens_at`th try and breaks a pick before that."""
     s, _ = _world(monkeypatch, {"000000D1": [GOLD]}, kinds={"000000D1": "CONT"})
     names = ("Strength", "Willpower", "Endurance", "Intelligence", "Speed", "Agility", "Personality", "Luck")
@@ -464,7 +473,7 @@ def _lock(monkeypatch, level, *, security=25, picks=60, opens_at=3, used=0):
     monkeypatch.setattr(loot, "can_hold", lambda session, row, pack: True)
     monkeypatch.setattr(v3, "menu_of", lock_menu)
     monkeypatch.setattr(skills, "menu_select", click)
-    return loot.loot(s), state["tries"]
+    return loot.loot(s, ref), state["tries"]
 
 
 @pytest.mark.parametrize("level,extra,took,tries", [
@@ -477,6 +486,17 @@ def test_locks_worth_their_picks_are_picked_on_the_way(monkeypatch, level, extra
     out, tried = _lock(monkeypatch, level, **extra)
     assert out["took"] == took and tried == tries
     assert took or out["skipped"] == {"locked": 1}
+
+
+@pytest.mark.parametrize("extra,took,tries", [
+    (dict(picks=5), {"Gold": 1}, 3), (dict(picks=1, opens_at=1), {"Gold": 1}, 1),  # her last one too
+    (dict(used=9), {"Gold": 1}, 3), (dict(picks=0), {}, 0), (dict(level="Needs a Key"), {}, 0)])
+def test_what_a_quest_waits_for_is_worth_every_pick(monkeypatch, extra, took, tries):
+    # She tried the drawers with the Black Soul Gem twice, and kept the other five picks for another chest.
+    monkeypatch.setattr(loot.quest_things, "kept_in", lambda session, ref: ("Black Soul Gem", "A Quest"))
+    out, tried = _lock(monkeypatch, **{"level": "Average", "ref": "000000D1", **extra})
+    assert (out["took"], tried) == (took, tries) and out["outcome"] == ("done" if took else "locked")
+    assert took or out["hint"].startswith("It is locked and stays shut.")
 
 
 def test_what_the_search_could_not_reach_is_named(monkeypatch):

@@ -132,6 +132,76 @@ def test_who_leaves_by_a_door_before_her_eyes_is_behind_it(monkeypatch) -> None:
     assert whereabouts.left(s, "00000035") is None
 
 
+def test_who_is_not_where_the_save_had_them_is_looked_for_elsewhere(monkeypatch) -> None:
+    """AI-615: rt_life_12 went in and out of one wing of the temple four times, and then to a Martina."""
+    s, martin, door = _chapel()
+    s.world = world.World(
+        {1: world._Cell("Camp", 60, (0, 0)), 2: world._Cell("Chapel", None, None),
+         3: world._Cell("Hall", None, None), 4: world._Cell("Library", None, None)}, {60: ""},
+        [world._Record(BROTHER, 2, "NPC_", "Brother Martin", (900.0, 0.0, 0.0)),
+         world._Record(0x36, 2, "NPC_", "Martina Floria", (10.0, 0.0, 0.0)),
+         world._Record(0x41, 2, "DOOR", "Door to Camp", (1000.0, 0.0, 0.0), 0x42),
+         world._Record(0x42, 1, "DOOR", "Door to Chapel", (50.0, 60.0, 5.0), 0x41),
+         world._Record(0x43, 4, "DOOR", "Door", (7.0, 7.0, 7.0))],
+        schedules={"00000035": [[8, 4, 4, False, []], [8, 4, 3, True, [[0x99, 0, 50]]]]})
+    monkeypatch.setattr(whereabouts, "read", lambda path: {
+        BROTHER: whereabouts.Place(2, (900.0, 0.0, 0.0), None, False)}.get)
+
+    def where(query="Martin"):
+        return [(h["name"], h.get("cell_name") or h["cell"], h.get("seen"))
+                for h in vision.survey(s, query) if h["type"] in ("NPC_", "SPAWN")]
+
+    # She met him in the hall, slept, and the save of the morning has him in the chapel.
+    hall = {**s.cur, "cell_id": "3", "game_hour": 9.0}
+    whereabouts.observe(s, hall, hall)
+    s._stash = {"hours": 8.0}
+    whereabouts.saved(s, "save.ess")
+    s.cur = {**s.cur, "cell_id": "1", "cflags": 0, "nearby": [], "game_hour": 9.0}
+    assert where() == [("Brother Martin", "Chapel", "here at the last save, within the last hour or so")]
+    s.cur = {**s.cur, "cell_id": "2", "cflags": 1, "nearby": [door]}
+    assert where() == [("Brother Martin", "Hall", "where you last saw them")]
+    s.cur = {**s.cur, "cell_id": "1", "cflags": 0, "nearby": []}
+    assert where()[0][1] == "Hall"  # outside again she does not go back into the chapel
+    s.cur = {**s.cur, "cell_id": "3", "cflags": 1}
+    assert where() == [("Brother Martin", "Library", "where they spend this hour of the day")]
+    s.cur = {**s.cur, "cell_id": "4"}
+    assert where() == []  # and now nobody knows
+    s._stash = {"hours": 8.0 + whereabouts._LOOK_AGAIN + 1}
+    assert where()[0][1] == "Chapel"  # some hours later it is worth another look
+    # What she saw after that save is newer than the save.
+    whereabouts.observe(s, hall, hall)
+    s.cur = {**s.cur, "cell_id": "1", "cflags": 0}
+    assert where()[0][1:] == ("Hall", "where you last saw them")
+    assert where("Martina")[0][0] == "Martina Floria"
+
+
+def test_hours_later_a_person_is_where_their_day_has_taken_them(monkeypatch) -> None:
+    """AI-632: rt_life_14 looked for the Countess of Anvil on her throne at half past six in the evening."""
+    s, _, _ = _chapel()
+    s.world = world.World(
+        {1: world._Cell("Camp", 60, (0, 0)), 2: world._Cell("Hall", None, None),
+         3: world._Cell("Royal Quarters", None, None)}, {60: ""},
+        [world._Record(0x35, 2, "NPC_", "Countess", (900.0, 0.0, 0.0)),
+         world._Record(0x41, 2, "DOOR", "Door", (1.0, 0.0, 0.0), 0x42),
+         world._Record(0x42, 1, "DOOR", "Door", (50.0, 60.0, 5.0), 0x41),
+         world._Record(0x43, 3, "DOOR", "Door", (7.0, 7.0, 7.0))],
+        schedules={"00000035": [[8, 8, 2, False, []], [0, 24, 3, False, []]]})
+    spot = [whereabouts.Place(2, (900.0, 0.0, 0.0), None, False)]
+    monkeypatch.setattr(whereabouts, "read", lambda path: {0x35: spot[0]}.get)
+    s._stash = {"hours": 9.0}
+    whereabouts.saved(s, "save.ess")
+
+    def at(hours):
+        s._stash, s.cur = {"hours": hours}, {**s.cur, "game_hour": hours % 24, "cell_id": "1", "cflags": 0}
+        return whereabouts.of(s)(0x35)
+
+    assert at(9.4).cell == at(13.0).cell == 2 and not at(13.0).news
+    assert at(18.5).cell == 3 and at(18.5).news == "where they spend this hour of the day"
+    assert at(33.0).cell == 2  # the next morning
+    spot[0] = spot[0]._replace(cell=1)  # at nine she was not where her day has her: nobody knows why
+    assert at(18.5).cell == 1
+
+
 def test_not_everyone_who_is_out_of_sight_has_left_by_a_door() -> None:
     s, martin, door = _chapel()
     before = s.cur

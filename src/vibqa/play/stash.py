@@ -548,6 +548,43 @@ def summary(session, obs, visible=None):
     return out if result or "visit" in out else {}
 
 
+def own(session) -> dict[str, dict[str, Any]]:
+    """The containers she may still use as storage."""
+    return {ref: row for ref, row in _state(session)["containers"].items()
+            if row.get("state") == "trusted" and allowed(session, ref)}
+
+
+def next_step(session, obs, visible) -> dict[str, Any] | None:
+    """What to do next to put the spare gear away. rt_shara_15 walked across Chorrol to her guild tower for
+    that, and left again: neither model could say it (AI-593)."""
+    from vibqa.play import market
+
+    if not (kept := own(session)) or not (market.to_store(session) or market.to_pack(session)):
+        return None
+    if _id((obs.get("target") or {}).get("ref")) in kept and obs.get("crime_warning") is False:
+        return {"type": "stash", "direction": "deposit"}
+    near = v3.nearby_refs(visible)
+    if ref := next((ref for ref in kept if ref in near), None):
+        return {"type": "go_to", "ref": ref}
+    cell = _id(obs.get("cell_id"))
+    places = [_place(session, ref).name if row.get("cell") == cell else row.get("place")
+              for ref, row in kept.items()]
+    where = next((place for place in places if place and place != "Cyrodiil wilderness"), None)
+    return {"type": "travel", "query": where.removeprefix("Near ")} if where else None
+
+
+def brief(session) -> dict[str, Any] | None:
+    """Her storage for a planner: where it is, what is in it, and what of her things would go there."""
+    from vibqa.play import market
+
+    if not (kept := own(session)):
+        return None
+    spare = [f"{name} ({weight:g})" for weight, name, *_ in market.to_store(session)[:8]]
+    return {"at": [row.get("place") for row in kept.values()],
+            "holds": sorted({it["name"] for row in kept.values() for it in row["items"].values()})[:12],
+            "would_go_in": spare}
+
+
 def _menu_pick(run, row):
     """All authored clicks go through the manual deposit guard as well."""
     session = run.s

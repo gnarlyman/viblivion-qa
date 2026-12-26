@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.crash_dumps import is_crash_exit_code
-from vibqa.play import checkpoints, circles, quest_log
+from vibqa.play import alignment, checkpoints, circles, fight_settings, quest_log
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
 from vibqa.procinfo import own_process_identity, probe_process
@@ -53,8 +53,9 @@ def folder(root: Path, name: str) -> Path:
     return root / "_careers" / name
 
 
-def fresh(name: str, character: str, build_id: int) -> dict[str, Any]:
-    return {"name": name, "character": character, "build_id": build_id, "part": PARTS[0], "node": "",
+def fresh(name: str, character: str, build_id: int, moral: str = alignment.BEFORE) -> dict[str, Any]:
+    return {"name": name, "character": character, "alignment": moral, "build_id": build_id,
+            "part": PARTS[0], "node": "",
             "began": "", "resume": "", "bar": 0, "tries": {}, "losses": [], "sessions": [], "failures": 0}
 
 
@@ -173,16 +174,19 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
     if (gain.get("decisions_since") or 0) >= circles.TELL and type(gain.get("turn")) is int:
         # The saves made while she went in circles only lead back into the circle (AI-378).
         new = [n for n in new if n.get("turn", 0) <= gain["turn"]]
+    if type(since := (result.get("stranded") or {}).get("since")) is int:
+        new = [n for n in new if n.get("turn", 0) <= since]  # the later ones are all in that hole (AI-620)
     places = {n["node_id"]: _cell(n.get("cell_id")) for n in new}
     # Each save is tried once. From the second loss in one place on, not from a save inside it. Shara went
     # back and forth between two halls of the shrine, and died in each of them twice from saves in the other.
     cells = [r.get("cell") for r in mine]
     deadly = {c for c in cells if c and cells.count(c) >= AGAIN}
-    robbed = sum(1 for r in mine if r.get("keeper")) >= AGAIN
+    takers = [r["keeper"].get("name") for r in mine if r.get("keeper")]
+    robbed = {who for who in takers if takers.count(who) >= state.get("again", AGAIN)}
     row = [*places, *([*lineage(start)] if start else [])]
     pick = next((n for n in row if not state["tries"].get(n)
                  and (places.get(n) or about(n).get("cell")) not in deadly
-                 and not (robbed and about(n).get("keeper"))), "")
+                 and (about(n).get("keeper") or {}).get("name", "") not in robbed), "")
     if not pick:
         state["tries"] = {}
         pick = row[-1] if row else start
@@ -323,30 +327,39 @@ def snapshot(home: Path, source: Path) -> Path:
     return target
 
 
+def _saved(root: Path, node: str) -> str:
+    return str(checkpoints.load(root, node).get("alignment") or "") if node else ""
+
+
+def _usual(character: str) -> str:
+    """The moral compass that the character file gives, for one who gets no other."""
+    return json.loads((CHARACTERS / f"{character}.json").read_text(encoding="utf-8")).get(
+        "alignment") or alignment.BEFORE
+
+
 def words(character: dict[str, Any], part: str) -> str:
     said = character["parts"].get(part) or character["parts"]["story"]
     return said if part == PARTS[0] else f"{character['who']} {said}"
 
 
 def command(state: dict[str, Any], character: dict[str, Any], sid: str, context: Path,
-            extra: list[str]) -> list[str]:
-    part = state["part"]
+            extra: Iterable[str] = ()) -> list[str]:
+    part, player = state["part"], dict(state.get("player") or {})
+    mode = player.pop("--decision-mode", None) or "situation-v1"
     argv = ["play", "start", "--build-id", str(state["build_id"]), "--goal", part, "--senses", "3",
-            "--decision-mode", "classic" if part in CLASSIC else "situation-v1", "--recoveries", "0",
+            "--decision-mode", "classic" if part in CLASSIC else mode, "--recoveries", "0",
             "--limit-mode", "combined", "--max-turns", "900", "--wall-limit-s", "28800",
             "--max-active-ms", "20000000", "--skip-idle-check", "--driver-images", "--real-time",
-            "--archetype", words(character, part), "--career", str(context), "--session-id", sid]
+            "--archetype", words(character, part), "--career", str(context), "--session-id", sid,
+            "--alignment", state.get("alignment") or alignment.BEFORE]
     if state["node"]:
         argv += ["--from-node", state["node"], "--cross-build"]
-    return argv + extra
+    return [*argv, *(text for pair in player.items() for text in pair), *extra]
 
 
 def environment(home: Path, code: Path, shim: Path) -> dict[str, str]:
-    here = code / "knowledge" / "duel"
-    settings = json.loads((here / "settings.json").read_text(encoding="utf-8"))
-    return {**os.environ, **settings, "VIBQA_DUEL_LEDGER_SEED": str(here / "strike_ledger_seed.json"),
-            "VIBQA_FIGHT_MEMORY": str(home / "fight_memory.json"), "PYTHONPATH": str(code / "src"),
-            "PYTHONUTF8": "1", "VIBQA_SHIM_DLL": str(shim)}
+    return {**os.environ, **fight_settings.load(code), "VIBQA_FIGHT_MEMORY": str(home / "fight_memory.json"),
+            "PYTHONPATH": str(code / "src"), "PYTHONUTF8": "1", "VIBQA_SHIM_DLL": str(shim)}
 
 
 def alone(home: Path, patience_s: float = 90.0, pause: Callable[[float], None] = time.sleep) -> bool:
@@ -399,7 +412,8 @@ def run(cfg: Any, args: Any) -> int:
     if state is None:
         if args.build_id is None:
             raise SystemExit("A new career needs --build-id")
-        state = fresh(args.name, args.character, args.build_id)
+        state = fresh(args.name, args.character, args.build_id, alignment.given(
+            args.alignment, _saved(root, args.from_node), _usual(args.character)).key)
         if args.from_node:
             state.update(node=args.from_node, part=args.part or upcoming(PARTS[0], proven(args.from_node)))
             state["began"] = args.from_node
@@ -411,6 +425,8 @@ def run(cfg: Any, args: Any) -> int:
         if args.part and args.part != state["part"]:
             _enter(state, args.part)
         state["failures"] = 0
+        state["alignment"] = alignment.given(args.alignment, state.get("alignment") or _saved(
+            root, state["node"]), _usual(state["character"])).key
     character = json.loads((CHARACTERS / f"{state['character']}.json").read_text(encoding="utf-8"))
     code = snapshot(home, Path(__file__).resolve().parents[3])
     env = environment(home, code, keep_shim(home, cfg.shim_dll))
@@ -424,8 +440,8 @@ def run(cfg: Any, args: Any) -> int:
 
     player = state.setdefault("player", {})
     player.update({k: v for k, v in (("--driver", args.driver), ("--model", args.model),
-                                     ("--reasoning-effort", args.reasoning_effort)) if v})
-    extra = [text for pair in player.items() for text in pair]
+                                     ("--reasoning-effort", args.reasoning_effort),
+                                     ("--decision-mode", args.decision_mode)) if v})
     played = 0
     while args.sessions is None or played < args.sessions:
         sid = f"{state['name']}_{len(state['sessions']) + 1:03d}"
@@ -437,7 +453,7 @@ def run(cfg: Any, args: Any) -> int:
         save(home, state)
         print(json.dumps({"career": state["name"], **state["sessions"][-1]}), flush=True)
         with (home / f"{sid}.log").open("w", encoding="utf-8") as log:
-            subprocess.call([*program, *command(state, character, sid, context, extra)], cwd=code,
+            subprocess.call([*program, *command(state, character, sid, context)], cwd=code,
                             env=env, stdout=log, stderr=log)
         try:
             result = json.loads((root / sid / "result.json").read_text(encoding="utf-8"))

@@ -29,6 +29,13 @@ Commit `5442c4d` replaced 36 existing scripts with their exact `cff40a6` version
 - The affected [runner](../../../tests/test_runners.py) and [weather sync](../../../tests/test_weather_sync.py) checks pass. The full suite at `27d4e14` passed 3,165 tests with one dependency warning. Ruff passed. Pytest used a new local base directory and disabled its cache because the default temporary directory denied access.
 - Verification covered script contents, timing, checkpoint resolution and harness translation. No new Retail or Viblivion gameplay captures were made for this restoration.
 
+## It happened again on 2026-12-25
+
+At 12:29:40 the same 36 scripts and `scenarios/index.json` were rewritten with the old content in the shared checkout, 27 seconds after a fast-forward to
+`aff1ff49`. The files equal the copies in the old `oblivion-host` repository, which `vibqa import-scenarios` copies over ours. So that command is the likely
+cause both times. It did not check whether our script is newer. The rewritten files were never committed, and they were restored the same day. Since
+[QA #62](https://github.com/gnarlyman/viblivion-qa/pull/62) the command only adds scenarios that are missing here.
+
 ## Affected scenarios
 
 - [s_actor_script_cmds](../../../scenarios/scripts/s_actor_script_cmds.txt)

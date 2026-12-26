@@ -1,0 +1,973 @@
+{"line": "Main Quest", "quests": [
+{
+ "title": "Tutorial",
+ "form": "1E723",
+ "start": "The opening of the game: a prison cell in the Imperial City, when the Emperor and the Blades come through.",
+ "steps": [
+  {
+   "at": [
+    5,
+    22
+   ],
+   "do": "Follow the Emperor and the Blades. When Captain Renault falls, take the weapon from Renault's body and follow Baurus."
+  },
+  {
+   "at": [
+    24,
+    80
+   ],
+   "do": "Go on through the crumbled wall. Kill rats and take what skeletons carry; a bow needs arrows. Sneak past or fight the goblins."
+  },
+  {
+   "at": [
+    82,
+    88
+   ],
+   "do": "Confirm your class when Baurus asks, then take the sewer exit gate. This is the last free chance to change race, birthsign and class."
+  },
+  {
+   "at": [
+    90,
+    150
+   ],
+   "do": "You are outside. The Amulet of Kings belongs with Jauffre at Weynon Priory, near Chorrol."
+  }
+ ],
+ "watch": [
+  "Uriel Septim gives you the Amulet of Kings before dying; keep it for Jauffre."
+ ],
+ "people": [
+  "Emperor Uriel Septim",
+  "Baurus",
+  "Captain Renault"
+ ],
+ "places": [
+  "Imperial Prison",
+  "Weynon Priory",
+  "Chorrol"
+ ],
+ "things": [
+  "Amulet of Kings"
+ ]
+},
+{
+ "title": "Deliver the Amulet",
+ "form": "1E724",
+ "start": "Begins as you leave the sewers after the opening.",
+ "steps": [
+  {
+   "at": [
+    10,
+    40
+   ],
+   "do": "Go to Weynon Priory, just outside Chorrol, and find Jauffre in Weynon House."
+  },
+  {
+   "at": [
+    42
+   ],
+   "do": "Tell Prior Maborel or Brother Piner that you must speak to Jauffre."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Give Jauffre the Amulet of Kings and hear him out."
+  }
+ ],
+ "watch": [
+  "Before leaving, ask Jauffre for help: the chest in Weynon House holds armor and potions."
+ ],
+ "people": [
+  "Jauffre",
+  "Prior Maborel",
+  "Brother Piner"
+ ],
+ "places": [
+  "Weynon Priory",
+  "Weynon House",
+  "Chorrol"
+ ],
+ "things": [
+  "Amulet of Kings",
+  "Jauffre's Chest"
+ ]
+},
+{
+ "title": "Find the Heir",
+ "form": "1E725",
+ "start": "Jauffre gives it after taking the Amulet of Kings.",
+ "steps": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Go to Kvatch. From the camp below the city take the road up to the barricade and ask Savlian Matius about Martin."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Help Savlian Matius: close the Oblivion gate outside (Breaking the Siege of Kvatch), then help clear the way to the Chapel of Akatosh."
+  },
+  {
+   "at": [
+    45,
+    50
+   ],
+   "do": "Speak to Martin in the chapel and persuade him to come to Weynon Priory."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Take Martin to Weynon Priory."
+  }
+ ],
+ "watch": [
+  "Martin only leaves once the way out is safe.",
+  "Kvatch and its gate are a real fight: bring healing and repair hammers."
+ ],
+ "people": [
+  "Brother Martin",
+  "Savlian Matius"
+ ],
+ "places": [
+  "Kvatch",
+  "Chapel of Akatosh",
+  "Weynon Priory"
+ ],
+ "things": [
+  "Amulet of Kings"
+ ]
+},
+{
+ "title": "Weynon Priory",
+ "form": "1E726",
+ "start": "Starts when you reach Weynon Priory with Martin and find it under attack.",
+ "steps": [
+  {
+   "at": [
+    5,
+    15
+   ],
+   "do": "Fight the attackers and help Jauffre at the Weynon Chapel."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go with Jauffre into Weynon House and check the chest in the secret room where the Amulet was."
+  },
+  {
+   "at": [
+    25,
+    27
+   ],
+   "do": "The Amulet of Kings is gone. Speak to Jauffre."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Escort Martin and Jauffre to Cloud Ruler Temple above Bruma."
+  },
+  {
+   "at": [
+    36,
+    45
+   ],
+   "do": "Stay by Martin while the Blades greet him and let him finish speaking."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Speak to Martin to finish."
+  }
+ ],
+ "watch": [
+  "Martin and Jauffre walk slower than you; wait for them.",
+  "Jauffre must be alive to reach the temple; watch both during fights."
+ ],
+ "people": [
+  "Brother Martin",
+  "Jauffre"
+ ],
+ "places": [
+  "Weynon Priory",
+  "Weynon House",
+  "Cloud Ruler Temple",
+  "Bruma"
+ ],
+ "things": [
+  "Amulet of Kings"
+ ]
+},
+{
+ "title": "The Path of Dawn",
+ "form": "1E727",
+ "start": "Ask Jauffre about the Amulet of Kings at Cloud Ruler Temple.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Baurus sits in Luther Broad's Boarding House (Imperial City). Sit down near them and wait for their word."
+  },
+  {
+   "at": [
+    25,
+    34
+   ],
+   "do": "Follow the man who was watching Baurus into the basement. Kill the ambushers and search the agent's body."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Show Baurus the Mythic Dawn Commentaries you found."
+  },
+  {
+   "at": [
+    36,
+    45
+   ],
+   "do": "See Tar-Meena at the Arcane University's Mystic Archives for the second volume. The third is sold by Phintias at First Edition: buy it or take it."
+  },
+  {
+   "at": [
+    50,
+    65
+   ],
+   "do": "Phintias keeps volume three for Gwinas. Wait for Gwinas, or learn where Gwinas stays (The Tiber Septim Hotel; Phintias tells you if disposition is 60 or more)."
+  },
+  {
+   "at": [
+    70,
+    71
+   ],
+   "do": "Ask Gwinas for the fourth volume; it leads to the Note with the meeting place. Gwinas need not die: killing Gwinas would be murder."
+  },
+  {
+   "at": [
+    72,
+    85
+   ],
+   "do": "Find Baurus and go together to the Sunken Sewers, below the Elven Gardens District. One of you meets the Sponsor; kill the cultists and take the fourth volume."
+  },
+  {
+   "at": [
+    90,
+    92
+   ],
+   "do": "Show the books to Tar-Meena. The clue is the first word of each paragraph of volume four; you may study it over several days."
+  },
+  {
+   "at": [
+    93,
+    95
+   ],
+   "do": "Go to Green Emperor Way. At midday, activate the Tomb of Prince Camarril to see the mark on the map."
+  }
+ ],
+ "watch": [
+  "Baurus must survive the sewer meeting if you want him later.",
+  {
+   "at": [
+    93,
+    95
+   ],
+   "do": "The mark shows only around noon; wait there if early."
+  }
+ ],
+ "people": [
+  "Baurus",
+  "Jauffre",
+  "Tar-Meena",
+  "Phintias",
+  "Gwinas"
+ ],
+ "places": [
+  "Cloud Ruler Temple",
+  "Luther Broad's Boarding House",
+  "Arcane University",
+  "First Edition",
+  "The Tiber Septim Hotel",
+  "Imperial City, Green Emperor Way"
+ ],
+ "things": [
+  "Mythic Dawn Commentaries 1",
+  "Mythic Dawn Commentaries 2",
+  "Mythic Dawn Commentaries 3",
+  "Mythic Dawn Commentaries 4"
+ ]
+},
+{
+ "title": "Dagon Shrine",
+ "form": "1E728",
+ "start": "Follows the clue of the tomb: the Mythic Dawn's shrine is at Lake Arrius Caverns.",
+ "steps": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Repair everything first. Go into Lake Arrius Caverns and tell the Doorkeeper: Greet the new day. Harrow is behind the next door and wants all you carry."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Harrow takes all you carry and gives a Mythic Dawn Robe. Follow to the shrine.",
+   "branch": "give Harrow all you carry: a quiet way in, and then five or more agents at the altar while you wear a robe and have no weapon, armor or potions"
+  },
+  {
+   "at": [
+    41
+   ],
+   "do": "Cover blown: kill Harrow, take the Shrine of Dagon Key from the body, and fight through to the shrine and Mankar Camoran. Let them come to you in the tunnel, one or two at a time.",
+   "branch": "refuse Harrow (No, I don't think so.): you keep weapon, armor and potions and fight the whole way, a few at a time. The better way for a fighter"
+  },
+  {
+   "at": [
+    45,
+    49
+   ],
+   "do": "Watch the ceremony before Mankar Camoran."
+  },
+  {
+   "at": [
+    50,
+    51
+   ],
+   "do": "Camoran leaves through a portal. Ruma Camoran wants you to kill the prisoner Jeelius. Refuse (No, I will not kill for you.), take the Mysterium Xarxes and fight out; free Jeelius if you can. Killing Jeelius is murder."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Get out of Lake Arrius Caverns with the Mysterium Xarxes."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Take the Mysterium Xarxes to Martin at Cloud Ruler Temple and ask: Can the Xarxes lead us to Camoran?"
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    40,
+    51
+   ],
+   "do": "Taking the Mysterium Xarxes sets everybody on you and shuts the gate you came by. The way out is the door to the Shrine Living Quarters, and from there to Lake Arrius Caverns. Without your gear take the book and run, or kill Harrow first: your things are on that body."
+  },
+  "Many cultists at once; potions taken by Harrow are not there until you recover them."
+ ],
+ "people": [
+  "Harrow",
+  "Ruma Camoran",
+  "Jeelius",
+  "Mankar Camoran",
+  "Brother Martin"
+ ],
+ "places": [
+  "Lake Arrius Caverns",
+  "Cloud Ruler Temple"
+ ],
+ "things": [
+  "Mythic Dawn Robe",
+  "Mysterium Xarxes"
+ ]
+},
+{
+ "title": "Spies",
+ "form": "1E729",
+ "start": "Martin and Jauffre give it after you deliver the Mysterium Xarxes.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Jauffre about spies."
+  },
+  {
+   "at": [
+    20,
+    45
+   ],
+   "do": "Kill the two agents, Jearl and Saveri Faram. Ask Steffan (seen near the runestone at dusk) and Captain Burd in Bruma."
+  },
+  {
+   "at": [
+    50,
+    61
+   ],
+   "do": "Burd says Jearl is back from a trip. Watch Jearl's house; learn of the visitor from beggars (5 gold) or Arnora Auria and tell Burd."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Search Jearl's House, then Jearl's Basement through the trap door, and read Jearl's Orders."
+  },
+  {
+   "at": [
+    80,
+    86
+   ],
+   "do": "Take Jearl's Orders to Jauffre and make sure both agents are dead."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Report to Jauffre, then speak to Martin."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Jauffre",
+  "Captain Steffan",
+  "Burd",
+  "Jearl",
+  "Saveri Faram",
+  "Arnora Auria"
+ ],
+ "places": [
+  "Cloud Ruler Temple",
+  "Bruma",
+  "Jearl's House",
+  "Jearl's Basement"
+ ],
+ "things": [
+  "Jearl's Orders",
+  "Basement Key"
+ ]
+},
+{
+ "title": "Blood of the Daedra",
+ "form": "1E72A",
+ "start": "Martin asks for a Daedric artifact once the spies are dealt with.",
+ "steps": [
+  {
+   "at": [
+    9,
+    15
+   ],
+   "do": "Bring Martin any Daedric artifact. Read Modern Heretics at Cloud Ruler Temple: it leads to Azura's Shrine."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Give Martin the artifact at Cloud Ruler Temple."
+  }
+ ],
+ "watch": [
+  "The artifact is gone for good: give the one you will miss least. One you already own counts.",
+  "Daedric quests need a minimum level and an offering; Azura's is among the easiest to reach."
+ ],
+ "people": [
+  "Brother Martin"
+ ],
+ "places": [
+  "Cloud Ruler Temple",
+  "Azura's Shrine"
+ ],
+ "things": [
+  "Modern Heretics",
+  "Azura's Star"
+ ]
+},
+{
+ "title": "Blood of the Divines",
+ "form": "1E72B",
+ "start": "Martin's second need: the armor of Tiber Septim. Jauffre knows where it lies.",
+ "steps": [
+  {
+   "at": [
+    5,
+    10
+   ],
+   "do": "Speak to Martin, then ask Jauffre: What evil lurks in Sancre Tor?"
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Go to Sancre Tor; Jauffre's key opens the old door. Seek the Shrine of Tiber Septim."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "The shrine is barred. Find and destroy the four Undead Blades, starting in the entry halls."
+  },
+  {
+   "at": [
+    50,
+    56
+   ],
+   "do": "Destroy the remaining Undead Blades (Hall of Judgement, Prison, Catacombs) and speak to their ghosts."
+  },
+  {
+   "at": [
+    70,
+    75
+   ],
+   "do": "Take the Armor of Tiber Septim from the Tomb of the Reman Emperors."
+  },
+  {
+   "at": [
+    80,
+    90
+   ],
+   "do": "Give the armor to Martin."
+  }
+ ],
+ "watch": [],
+ "people": [
+  "Brother Martin",
+  "Jauffre"
+ ],
+ "places": [
+  "Sancre Tor",
+  "Sancre Tor, Hall of Judgement",
+  "Sancre Tor, Tomb of the Reman Emperors"
+ ],
+ "things": [
+  "Armor of Tiber Septim"
+ ]
+},
+{
+ "title": "Bruma Gate",
+ "form": "1E72C",
+ "start": "An Oblivion gate opens outside Bruma after the armor.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Jauffre where the Gate is."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Captain Burd outside Bruma."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Tell Burd when you are ready: Let's go."
+  },
+  {
+   "at": [
+    31,
+    38
+   ],
+   "do": "Go through the gate with Burd and the guards to the Sigil Stone chamber."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "With Burd beside you, take the Sigil Stone."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Speak to Burd again."
+  },
+  {
+   "at": [
+    55,
+    60
+   ],
+   "do": "Report to Jauffre."
+  }
+ ],
+ "watch": [
+  "Burd must see the stone room: if Burd lags, go back for them."
+ ],
+ "people": [
+  "Jauffre",
+  "Burd"
+ ],
+ "places": [
+  "Bruma",
+  "Sigillum Sanguis"
+ ],
+ "things": [
+  "Sigil Stone"
+ ]
+},
+{
+ "title": "Allies for Bruma",
+ "form": "1E72D",
+ "start": "Jauffre suggests asking the counts for soldiers after the Bruma gate.",
+ "steps": [
+  {
+   "at": [
+    10,
+    95
+   ],
+   "parts": true,
+   "do": "Ask each ruler about Aid for Bruma: Countess Millona Umbranox (Anvil), Janus Hassildor (Skingrad), Arriana Valga (Chorrol), Count Regulus Terentius (Bravil), Count Marius Caro (Leyawiin), Count Andel Indarys (Cheydinhal). Each with a gate outside wants it closed first; then ask again. Savlian Matius helps once Kvatch is retaken. High Chancellor Ocato gives no soldiers."
+  }
+ ],
+ "watch": [
+  "Optional: soldiers who come help at the Defense of Bruma, which ends this quest.",
+  "Each extra gate is a full fight."
+ ],
+ "people": [
+  "Countess Millona Umbranox",
+  "Janus Hassildor",
+  "Countess Arriana Valga",
+  "Count Regulus Terentius",
+  "Count Marius Caro",
+  "Count Andel Indarys",
+  "Savlian Matius",
+  "High Chancellor Ocato"
+ ],
+ "places": [
+  "Anvil",
+  "Skingrad",
+  "Chorrol",
+  "Bravil",
+  "Leyawiin",
+  "Cheydinhal",
+  "Kvatch",
+  "Elder Council Chambers"
+ ],
+ "things": []
+},
+{
+ "title": "Miscarcand",
+ "form": "1E72E",
+ "start": "Martin's third need: a Great Welkynd Stone.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Miscarcand, the Ayleid ruin."
+  },
+  {
+   "at": [
+    20,
+    27
+   ],
+   "do": "Search down to Morimath for the Great Welkynd Stone."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bring the stone to Martin at Cloud Ruler Temple."
+  }
+ ],
+ "watch": [
+  "Taking the stone wakes the King of Miscarcand and the Zombie Guardians: heal first.",
+  "Do not sell or use the stone."
+ ],
+ "people": [
+  "Brother Martin"
+ ],
+ "places": [
+  "Miscarcand",
+  "Cloud Ruler Temple"
+ ],
+ "things": [
+  "Great Welkynd Stone"
+ ]
+},
+{
+ "title": "Defense of Bruma",
+ "form": "1E72F",
+ "start": "Martin's last need is a Great Sigil Stone, so Bruma must let the Great Gate open.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Speak to Martin."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Tell Countess Narina Carvain that Martin waits at the Chapel."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "In the Great Chapel of Talos, tell the Countess: Let the battle begin."
+  },
+  {
+   "at": [
+    30,
+    39
+   ],
+   "do": "Go to the battlefield outside Bruma."
+  },
+  {
+   "at": [
+    40,
+    47
+   ],
+   "do": "Protect Martin while three gates open one by one, then the Great Gate."
+  }
+ ],
+ "watch": [
+  "The biggest fight so far: repair gear and fill potions before starting.",
+  "Starting the battle ends the search for allies."
+ ],
+ "people": [
+  "Brother Martin",
+  "Countess Narina Carvain",
+  "Burd",
+  "Jauffre"
+ ],
+ "places": [
+  "Bruma",
+  "Great Chapel of Talos"
+ ],
+ "things": [
+  "Great Sigil Stone"
+ ]
+},
+{
+ "title": "Great Gate",
+ "form": "1E730",
+ "start": "Starts when the Great Gate opens at the Defense of Bruma.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Enter the Great Gate at once."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Run for the Sigil Stone and do not stop to fight: the siege engine leaves the gate after about 15 minutes."
+  },
+  {
+   "at": [
+    45,
+    48
+   ],
+   "do": "Get out and back to Bruma."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Give the Great Sigil Stone to Martin."
+  }
+ ],
+ "watch": [
+  "On a timer: if the engine gets out, Bruma is lost."
+ ],
+ "people": [
+  "Brother Martin"
+ ],
+ "places": [
+  "Bruma",
+  "Sigillum Sanguis"
+ ],
+ "things": [
+  "Great Sigil Stone"
+ ]
+},
+{
+ "title": "Paradise",
+ "form": "C20B",
+ "start": "Martin opens the way once the battle is won.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Get ready first. Martin waits at Cloud Ruler Temple, in the Great Hall: say Yes, open the portal to Paradise."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "In Camoran's Paradise, follow the road toward the palace; the way runs through the Forbidden Grotto."
+  },
+  {
+   "at": [
+    30,
+    36
+   ],
+   "do": "Kathutet holds the key, the Bands of the Chosen. Free the Xivilai Anaxes for Kathutet and leave it alive.",
+   "branch": "deal with Kathutet: the bands are given; or kill Kathutet and take them"
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Wear the Bands of the Chosen and enter the Forbidden Grotto."
+  },
+  {
+   "at": [
+    50,
+    66
+   ],
+   "do": "Meet Eldamil and play the prisoner as Eldamil asks."
+  },
+  {
+   "at": [
+    67,
+    68
+   ],
+   "do": "Go on to where Eldamil waits to take off the bands."
+  },
+  {
+   "at": [
+    70,
+    89
+   ],
+   "do": "Climb to Carac Agaialor and kill Mankar Camoran; kill Ruma Camoran and Raven Camoran too."
+  },
+  {
+   "at": [
+    90,
+    92
+   ],
+   "do": "Back at Cloud Ruler Temple, give Martin the Amulet of Kings."
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "Ask Martin: Why meet Ocato?"
+  }
+ ],
+ "watch": [
+  "No way back until Camoran dies: enter with repair hammers, potions and arrows."
+ ],
+ "people": [
+  "Brother Martin",
+  "Kathutet",
+  "Anaxes",
+  "Eldamil",
+  "Mankar Camoran",
+  "Ruma Camoran",
+  "Raven Camoran"
+ ],
+ "places": [
+  "Cloud Ruler Temple",
+  "The Forbidden Grotto",
+  "Carac Agaialor"
+ ],
+ "things": [
+  "Bands of the Chosen",
+  "Amulet of Kings"
+ ]
+},
+{
+ "title": "Light the Dragonfires",
+ "form": "2A38F",
+ "start": "Follows Paradise: Martin must present their claim to the Elder Council.",
+ "steps": [
+  {
+   "at": [
+    5,
+    9
+   ],
+   "do": "Bring Martin safely to the Imperial Palace, into the Elder Council Chambers."
+  },
+  {
+   "at": [
+    10,
+    19
+   ],
+   "do": "Present Martin to High Chancellor Ocato."
+  },
+  {
+   "at": [
+    20,
+    29
+   ],
+   "do": "The city is under attack. Escort Martin to the Temple of the One; keep moving."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Mehrunes Dagon is here. Tell Martin: I'll get you to the Temple."
+  },
+  {
+   "at": [
+    35,
+    80
+   ],
+   "do": "Get Martin inside the Temple of the One to the Dragonfires."
+  }
+ ],
+ "watch": [
+  "Martin must live; Dagon cannot be fought."
+ ],
+ "reward": "The end of the main quest.",
+ "people": [
+  "Brother Martin",
+  "High Chancellor Ocato",
+  "Mehrunes Dagon"
+ ],
+ "places": [
+  "Elder Council Chambers",
+  "The Temple of the One"
+ ],
+ "things": []
+},
+{
+ "title": "Imperial Dragon Armor",
+ "form": "ADE3F",
+ "start": "After the main quest, ask High Chancellor Ocato about Champion of Cyrodiil.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Wait two weeks while the armor is forged."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Prison District, Imperial Legion compound: take the armor out of the Armory."
+  }
+ ],
+ "watch": [],
+ "reward": "A suit of Imperial Dragon armor, light or heavy pieces.",
+ "people": [
+  "High Chancellor Ocato"
+ ],
+ "places": [
+  "Armory"
+ ],
+ "things": [
+  "Imperial Dragon Helmet"
+ ]
+}
+]}

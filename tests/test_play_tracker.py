@@ -11,6 +11,16 @@ def _need(have, target, met=False, **extra):
     return dict(have=have, target=target, met=met, share=0.0, **extra)
 
 
+def test_what_practice_hardly_raises_any_more_is_no_goal_for_now(monkeypatch):
+    # rt_shara_11 went on casting for a card that said "Use practice" (AI-579).
+    s = _session(monkeypatch, willpower=5)
+    cards = {r["id"]: r for r in tracker.build(s, {})}
+    assert cards["restoration"]["state"] == "open" and "Use practice" in cards["restoration"]["how"]
+    s._stash = {"slow_practice": ["Restoration"]}
+    card = next(r for r in tracker.build(s, {}) if r["id"] == "restoration")
+    assert card["state"] == "later" and "trainer" in card["why"]
+
+
 def _session(monkeypatch, *, endurance=4, willpower=10, restoration=15, alchemy=12, hammers=0, used=3):
     needs = {"health": _need(130, 176), "skills": _need({}, {}), "condition": _need(60, 85),
              "gear": _need(1, 7, missing={"head": "empty"}),
@@ -348,7 +358,7 @@ def test_hammers_wait_until_gear_needs_them_or_levels_are_done(monkeypatch, hamm
 
 
 @pytest.mark.parametrize("case", [
-    "deep", "no_history", "near", "survey", "target", "blocked", "missing", "unsafe", "outside",
+    "deep", "no_history", "near", "by_lot", "survey", "target", "blocked", "missing", "unsafe", "outside",
 ])
 def test_the_way_out_is_a_live_door_toward_the_exterior(monkeypatch, case):
     from vibqa.play import vision, world
@@ -362,6 +372,9 @@ def test_the_way_out_is_a_live_door_toward_the_exterior(monkeypatch, case):
             world._Record(11, 2, "DOOR", "Back", pos, 10, (*pos, 0)),
             world._Record(12, 2, "DOOR", "Exit", far, 13, (*far, 0)),
             world._Record(13, 3, "DOOR", "Entrance", pos, 12, (*pos, 0)),
+            # rt_shara_37 ended at such a one in a tower of Oblivion.
+            *(world._Record(14 + k, 2 - k, "DOOR", "Drawn", pos, None, (*pos, 0), leads=(1 + k,))
+              for k in (0, 1) if case == "by_lot"),
         ])
     deep = case in {"deep", "no_history"}
     here = 1 if deep else 3 if case == "outside" else 2
@@ -556,3 +569,13 @@ def test_a_crowded_lair_waits_for_armor(monkeypatch, steel, crowded):
     monkeypatch.setattr(foes, "nearest", nearest)
     tracker.lair(s)
     assert (1 not in seen["skip"]) is crowded and 2 not in seen["skip"]
+
+
+@pytest.mark.parametrize("behind", [False, True])
+def test_behind_an_oblivion_gate_the_level_waits(monkeypatch, behind):
+    """rt_shara_38 stood in the tower with the Sigil Stone, and left it to sleep in Chorrol."""
+    s = _session(monkeypatch, used=10)
+    s.world = SimpleNamespace(behind_gate=lambda cell: behind)
+    row = next(r for r in tracker.build(s, {}) if r["id"] == "level_up")
+    assert row["state"] == ("later" if behind else "open")
+    assert ("Sigil Stone" in row.get("why", "")) is behind and ("sleep now" in row["goal"]) is not behind

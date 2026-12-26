@@ -886,3 +886,40 @@ def test_her_storage_is_hers_in_the_quest_parts_too(s):
     stash.restore(quest, node)
     assert REF in loot._stores(quest)
     assert not stash.keeps(SimpleNamespace(goal={}, new_game=False))
+
+
+def _with_spare_robe(s, **now):
+    s.cur = {**game(), **now}
+    s.apparel.by_id[BLADE] = apparel.Piece("Spare robe", 12, 0, 12, False)
+    s.cur["possessions"] = dict(items=[dict(id=BLADE, count=1, equipped=False, ft=22)], items_complete=True,
+                                carry_weight=100, carry_capacity=250)
+    s.name_of = lambda ref, base: "Spare robe"
+    return s.cur
+
+
+def test_storing_is_a_way_there_and_then_the_deposit(s):
+    """rt_shara_15 walked to her guild tower to store four things, and left with all of them (AI-593)."""
+    deposit(s)
+    stash._state(s)["containers"][REF]["place"] = "Chorrol Fighters Guild Tower"
+    far = _with_spare_robe(s, cell_id=ELSEWHERE, target={})
+    assert stash.next_step(s, far, {"nearby": []}) == {
+        "type": "travel", "query": "Chorrol Fighters Guild Tower"}
+    inside = _with_spare_robe(s, target={})
+    assert stash.next_step(s, inside, {"nearby": []}) == {"type": "travel", "query": "Sack"}
+    assert stash.next_step(s, inside, {"nearby": [{"ref": REF}]}) == {"type": "go_to", "ref": REF}
+    assert stash.next_step(s, _with_spare_robe(s), {}) == {"type": "stash", "direction": "deposit"}
+
+
+def test_storing_comes_to_nothing_without_storage_or_spare_gear(s):
+    assert stash.brief(s) is None
+    deposit(s)
+    assert stash.next_step(s, s.cur, {}) is None
+    stash._state(s)["containers"].clear()
+    assert stash.next_step(s, _with_spare_robe(s), {}) is None
+
+
+def test_the_planner_is_told_what_is_in_storage_and_what_would_go_in(s):
+    deposit(s)
+    _with_spare_robe(s)
+    told = stash.brief(s)
+    assert told["holds"] == ["Apple"] and told["would_go_in"] == ["Spare robe (12)"]

@@ -1,0 +1,1476 @@
+{"line": "Mages Guild", "quests": [
+{
+ "title": "Join the Mages Guild",
+ "form": "2CD10",
+ "start": "Ask the head of any guild hall about joining: Teekeeus (Chorrol), Carahil (Anvil), Kud-Ei (Bravil), Jeanne Frasoric (Bruma), Falcar (Cheydinhal), Dagail (Leyawiin) or Adrienne Berene (Skingrad). No bounty.",
+ "steps": [
+  {
+   "at": [
+    10,
+    26
+   ],
+   "do": "Talk to a hall head, choose Join the Mages Guild and say yes. With a bounty they refuse: pay it off first."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Earn a recommendation from all seven halls (Anvil, Bravil, Bruma, Cheydinhal, Chorrol, Leyawiin, Skingrad). Each hall head gives one task."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "All recommendations are in. Speak to Raminus Polus about the recommendation in the Arch-Mage's Tower Council Chambers."
+  }
+ ],
+ "watch": [
+  "The Chorrol recommendation is the quest Fingers of the Mountain, from Teekeeus.",
+  "Wanted criminals are refused; serious crimes against members can get you suspended."
+ ],
+ "reward": "Access to the Arcane University, a rank and a mage's robe. 1 fame.",
+ "people": [
+  "Raminus Polus",
+  "Teekeeus",
+  "Carahil",
+  "Kud-Ei",
+  "Jeanne Frasoric",
+  "Falcar",
+  "Dagail",
+  "Adrienne Berene",
+  "Deetsan"
+ ],
+ "places": [
+  "Arcane University",
+  "Arch-Mage's Tower Council Chambers",
+  "Anvil Mages Guild",
+  "Bravil Mages Guild",
+  "Bruma Mages Guild",
+  "Chorrol Mages Guild",
+  "Skingrad Mages Guild",
+  "Leyawiin Mages' Guild",
+  "Mages' Guild"
+ ],
+ "things": []
+},
+{
+ "title": "Skingrad Recommendation",
+ "form": "2D28B",
+ "start": "As a Mages Guild member, ask Adrienne Berene in the Skingrad Mages Guild about a recommendation and agree to find Erthor.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Druja in the Skingrad Mages Guild about Bleak Flats Cave (northwest of Skingrad), then tell Adrienne Berene about it."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Talk to Adrienne Berene about Bleak Flats Cave. She lends a fire spell."
+  },
+  {
+   "at": [
+    17
+   ],
+   "do": "Go to Bleak Flats Cave. Find Erthor and kill the zombies there; he will not leave while one walks."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Sulinus Vassinus offers to fetch Erthor for 300 gold. Pay him (It's a deal), or go to Bleak Flats Cave yourself."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Sulinus is fetching Erthor. Wait a few days, then talk to Sulinus Vassinus in Skingrad."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Ask Adrienne Berene about the recommendation."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Lead Erthor to the Skingrad Mages Guild and to Adrienne Berene, then ask her about the recommendation."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Erthor walks home alone. Give him time, then ask Adrienne Berene about the recommendation."
+  }
+ ],
+ "watch": [
+  "If Adrienne says she must speak with Erthor first, he has not reached her yet: step out of the hall and come back later.",
+  {
+   "at": [
+    10,
+    17
+   ],
+   "do": "Cleared of zombies, Erthor offers to follow. Okay, follow me keeps him safe; Find your own way back lowers his liking."
+  },
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Sulinus only offers if he likes you well. Paying him and claiming the rescue is a shortcut, not the honest way."
+  }
+ ],
+ "reward": "A recommendation. 1 fame.",
+ "people": [
+  "Adrienne Berene",
+  "Erthor",
+  "Druja",
+  "Sulinus Vassinus",
+  "Vigge the Cautious"
+ ],
+ "places": [
+  "Skingrad",
+  "Skingrad Mages Guild",
+  "Bleak Flats Cave"
+ ],
+ "things": []
+},
+{
+ "title": "Cheydinhal Recommendation",
+ "form": "2D410",
+ "start": "As a member, ask Falcar in the Cheydinhal Mages' Guild about a recommendation and say you are ready.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Deetsan about the recommendation while Falcar is far from them (over 800 units): catch Deetsan alone. They give the Well Key and a buoyancy spell. Near Falcar they will not say."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Open the well behind the guild hall with the Well Key, dive into the Mages Guild Well and take the Ring of Burden from Vidkun's body."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go back inside and ask Deetsan about the recommendation. Falcar has gone."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Search Falcar's room in the Mages Guild Basement: take the Black Soul Gem from the Drawers there."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Bring the Black Soul Gems to Deetsan and talk to them."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "The ring is very heavy and you drown easily: drop it or take it off if it pins you under water."
+  },
+  {
+   "at": [
+    30,
+    80
+   ],
+   "do": "The Drawers belong to the guild; this quest asks you to search them."
+  }
+ ],
+ "reward": "Deetsan sends the recommendation. 1 fame.",
+ "people": [
+  "Falcar",
+  "Deetsan",
+  "Vidkun"
+ ],
+ "places": [
+  "Cheydinhal",
+  "Mages' Guild",
+  "Mages Guild Well",
+  "Mages Guild Basement"
+ ],
+ "things": [
+  "Well Key",
+  "Ring of Burden",
+  "Black Soul Gem",
+  "Drawers"
+ ]
+},
+{
+ "title": "Bravil Recommendation",
+ "form": "2D936",
+ "start": "As a member, ask Kud-Ei in the Bravil Mages Guild about a recommendation, then about the Mage's Staff. Kud-Ei is busy while Through A Nightmare, Darkly is under way.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Find Varon Vamori in Bravil, make Varon like you to 65 or more (the charm scroll helps) and ask about the Mage's Staff."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Tell Kud-Ei about Varon Vamori. Kud-Ei gives more charm scrolls."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Go to Soris Arenim's House in the Imperial City. Ask Soris about the Mage's Staff and get their liking to 70 so they name a price, then pay 200 gold (It's a deal)."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Pay Soris Arenim 200 gold for the staff (ask about the Mage's Staff, It's a deal)."
+  },
+  {
+   "at": [
+    60,
+    90
+   ],
+   "do": "Give the Mages Staff to Kud-Ei (ask about the Mage's Staff)."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    50
+   ],
+   "do": "Stealing the staff from the Drawers in Soris Arenim's Basement also works, but it is theft. Erissare Arenim, liked to 65, tells where it lies."
+  },
+  {
+   "at": [
+    20,
+    50
+   ],
+   "do": "Bring 200 gold to the Imperial City."
+  }
+ ],
+ "reward": "A recommendation and a charm spell. 1 fame.",
+ "people": [
+  "Kud-Ei",
+  "Varon Vamori",
+  "Soris Arenim",
+  "Erissare Arenim",
+  "Ardaline"
+ ],
+ "places": [
+  "Bravil",
+  "Bravil Mages Guild",
+  "Varon Vamori's House",
+  "Soris Arenim's House",
+  "Soris Arenim's Basement"
+ ],
+ "things": [
+  "Mages Staff"
+ ]
+},
+{
+ "title": "Anvil Recommendation",
+ "form": "2D32B",
+ "start": "As a member, ask Carahil in the Anvil Mages Guild about a recommendation and say you are ready.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the Brina Cross Inn on the Gold Road and talk to Arielle Jurard. Speak to Arielle first, before the other guests."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Rent a bed from Christophe Marane for 10 gold, saying you are a merchant."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go to your room upstairs and talk to Arielle Jurard there."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Sleep in the bed at the Brina Cross Inn (at least an hour)."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Walk the Gold Road east towards Kvatch. Caminalda attacks on the way; fight them. Arielle and Roliand Hanus follow and help."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Return to Carahil in Anvil and ask about the Rogue Mage."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    35
+   ],
+   "do": "Carry at least 10 gold."
+  },
+  {
+   "at": [
+    10,
+    40
+   ],
+   "do": "Caminalda is a strong rogue mage in the inn. Carahil gives Frost Shell scrolls for protection. Do not attack your two battlemage escorts."
+  }
+ ],
+ "reward": "A recommendation. 1 fame.",
+ "people": [
+  "Carahil",
+  "Arielle Jurard",
+  "Christophe Marane",
+  "Caminalda",
+  "Roliand Hanus"
+ ],
+ "places": [
+  "Anvil",
+  "Anvil Mages Guild",
+  "Brina Cross Inn",
+  "Kvatch"
+ ],
+ "things": [
+  "Frost Shell"
+ ]
+},
+{
+ "title": "Bruma Recommendation",
+ "form": "2CBC8",
+ "start": "As a member, ask Jeanne Frasoric in the Bruma Mages Guild about J'skar.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Volanaro about J'skar and get their liking to 70; agree to their prank."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Unlock Jeanne Frasoric's Desk upstairs with the spell Volanaro taught, and take the Manual of Spellcraft."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Ask Volanaro about the Prank and hand over the Manual of Spellcraft."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "After 10 PM meet Volanaro in the Mages Guild Living Quarters below the hall and ask about J'skar; then talk to J'skar."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Tell Jeanne Frasoric about J'skar."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the book unseen: the desk is Jeanne's and locked."
+  },
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "J'skar is in the hall, invisible. A Dispel spell that hits J'skar reveals them without any prank."
+  }
+ ],
+ "reward": "A recommendation. 1 fame.",
+ "people": [
+  "Jeanne Frasoric",
+  "Volanaro",
+  "J'skar",
+  "Selena Orania"
+ ],
+ "places": [
+  "Bruma",
+  "Bruma Mages Guild",
+  "Mages Guild Living Quarters"
+ ],
+ "things": [
+  "Manual of Spellcraft",
+  "Desk"
+ ]
+},
+{
+ "title": "Leyawiin Recommendation",
+ "form": "2D93C",
+ "start": "As a member, ask Dagail in the Leyawiin Mages' Guild about a recommendation and agree to help.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Agata about the Seer's Stone."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Ask Kalthar in the guild hall about the Seer's Stone."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Tell Agata what Kalthar said (ask about the Seer's Stone)."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Talk to Dagail about their father."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Go to Fort Blueblood, near Leyawiin."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Inside, reach Fort Blueblood Halls and take Manduin's Amulet from Manduin's Coffin."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Kalthar comes for the amulet and attacks. Kill Kalthar."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Bring Manduin's Amulet to Dagail and talk to them. Do not sell or drop it."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    40,
+    60
+   ],
+   "do": "Marauders hold Fort Blueblood, and Kalthar fights with spells. Go healed and armed."
+  },
+  "Killing Kalthar is self defence here, not murder."
+ ],
+ "reward": "A recommendation. 1 fame.",
+ "people": [
+  "Dagail",
+  "Agata",
+  "Kalthar",
+  "S'drassa",
+  "Alves Uvenim"
+ ],
+ "places": [
+  "Leyawiin",
+  "Leyawiin Mages' Guild",
+  "Fort Blueblood",
+  "Fort Blueblood Halls"
+ ],
+ "things": [
+  "Manduin's Amulet",
+  "Manduin's Coffin"
+ ]
+},
+{
+ "title": "Fingers of the Mountain",
+ "form": "224E1",
+ "start": "The Chorrol recommendation. Ask Teekeeus in the Chorrol Mages Guild about a recommendation and about Earana; Earana also offers the task.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Talk to Earana in Chorrol and agree to fetch the book."
+  },
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Tell Teekeeus about Fingers of the Mountain."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go to Cloud Top and take the book Fingers of the Mountain from the Charred Remains."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Choose who gets the book. To Teekeeus in the Chorrol Mages Guild (Here's the book): that earns the recommendation. To Earana: no recommendation from this."
+  },
+  {
+   "at": [
+    200
+   ],
+   "branch": "Earana has it",
+   "do": "Ask Teekeeus what to do; to still be recommended you must get the book back."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Give the book to Teekeeus to keep the guild's trust. The story goes on as Fingers of the Mountain, Part II."
+  },
+  {
+   "at": [
+    5,
+    15
+   ],
+   "do": "If Earana brushes you off, ask Teekeeus about them first or win their liking."
+  }
+ ],
+ "reward": "Teekeeus's recommendation. 1 fame.",
+ "people": [
+  "Teekeeus",
+  "Earana"
+ ],
+ "places": [
+  "Chorrol",
+  "Chorrol Mages Guild",
+  "Cloud Top",
+  "The Grey Mare"
+ ],
+ "things": [
+  "Fingers of the Mountain",
+  "Charred Remains"
+ ]
+},
+{
+ "title": "Fingers of the Mountain, Part II",
+ "form": "28C05",
+ "start": "Follows Fingers of the Mountain: Earana wants the book, or has it.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Earana has the book. Come back to them after a day for notes on it."
+  },
+  {
+   "at": [
+    10
+   ],
+   "branch": "Theft for Earana",
+   "do": "Earana wants the book stolen from Teekeeus: it lies in a Chest in the Mages Guild Living Quarters. This is theft from the guild; refuse (No, I won't do that) if you will not."
+  },
+  {
+   "at": [
+    15,
+    150
+   ],
+   "branch": "Teekeeus's wish",
+   "do": "Take the book back from Earana's Chest at The Grey Mare and give it to Teekeeus (Here's the book)."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Give the stolen book to Earana (Here's the book)."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "Give the book to Teekeeus (Here's the book)."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Wait a day, then talk to Earana for Earana's Notes."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Read Earana's Notes. At Cloud Top, stand by the rock carrying a Welkynd Stone and hit the rock with a shock spell."
+  },
+  {
+   "at": [
+    255
+   ],
+   "do": "The book is with Teekeeus and the recommendation is sent. Nothing more is needed."
+  }
+ ],
+ "watch": [
+  "Teekeeus is the one who can recommend you; stealing from them is an evil path.",
+  {
+   "at": [
+    5,
+    40
+   ],
+   "do": "The lightning spell needs a Welkynd Stone and a shock spell, staff or scroll."
+  }
+ ],
+ "reward": "With Earana's notes: a lightning spell, stronger at higher levels.",
+ "people": [
+  "Earana",
+  "Teekeeus"
+ ],
+ "places": [
+  "Cloud Top",
+  "Chorrol Mages Guild",
+  "Mages Guild Living Quarters",
+  "The Grey Mare"
+ ],
+ "things": [
+  "Fingers of the Mountain",
+  "Earana's Notes",
+  "Welkynd Stone"
+ ]
+},
+{
+ "title": "A Mage's Staff",
+ "form": "34E14",
+ "start": "After entering the Arcane University, talk to Raminus Polus in the Arch-Mage's Tower Council Chambers about Tasks, then the Mage's Staff.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Wellspring Cave, northeast of the Imperial City."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Necromancers ambush you at Wellspring Cave: kill Noveni Othran and both Necromancers. Take the Unfinished Staff from the Stone Chest near the cave."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Report to Raminus Polus (ask about Necromancers)."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Give the Unfinished Staff to Delmar in the Chironasium and choose an enchantment (school, then spell, then That's what I want)."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Wait a day. Then ask Delmar about the Mage's Staff and take it from the Cupboard in the Chironasium."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    25
+   ],
+   "do": "Three necromancers at once: go in healed. Without the Unfinished Staff Delmar cannot work."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Pick an enchantment you will use in a fight (Fire, Frost, Shock, Paralyze and others)."
+  }
+ ],
+ "reward": "A staff of the chosen enchantment. 2 fame. Ulterior Motives starts.",
+ "people": [
+  "Raminus Polus",
+  "Delmar",
+  "Noveni Othran",
+  "Eletta",
+  "Zahrasha"
+ ],
+ "places": [
+  "Arcane University",
+  "Arch-Mage's Tower Council Chambers",
+  "Chironasium",
+  "Wellspring Cave"
+ ],
+ "things": [
+  "Unfinished Staff",
+  "Stone Chest",
+  "Cupboard"
+ ]
+},
+{
+ "title": "Ulterior Motives",
+ "form": "3564F",
+ "start": "After A Mage's Staff, talk to Raminus Polus about Tasks.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask at Castle Skingrad County Hall: talk to Mercator Hosidus about the Count."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Wait a day, then talk to Mercator Hosidus again."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Walk west of Skingrad, past the Cursed Mine, to the meeting around 2 AM. It is a trap set by Mercator Hosidus: go armed and survive; Count Hassildor comes."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Return to Raminus Polus with the Count's message and hear him out until it ends with whether they still trust the Count."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "The meeting is an ambush by necromancers. Heal up and bring potions."
+  }
+ ],
+ "reward": "1 fame and guild rank. Vahtacen's Secret follows.",
+ "people": [
+  "Raminus Polus",
+  "Mercator Hosidus",
+  "Janus Hassildor"
+ ],
+ "places": [
+  "Skingrad",
+  "Castle Skingrad County Hall",
+  "Cursed Mine",
+  "Arch-Mage's Tower Council Chambers"
+ ],
+ "things": []
+},
+{
+ "title": "Vahtacen's Secret",
+ "form": "35F28",
+ "start": "After Ulterior Motives, Raminus Polus sends you to Irlav Jarol.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Irlav Jarol in the Arch-Mage's Tower Council Chambers."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go to Vahtacen and talk to Skaleel about the Pillar."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Ask Denel about the Pillar."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Get the Ayleid Reference Text from Skaleel and give it to Denel (ask about the Ayleid Reference)."
+  },
+  {
+   "at": [
+    37
+   ],
+   "do": "Read the four stone tablets (Read Tablet), then tell Denel. Cast at the pillar what the inscriptions name: fire, frost, restore magicka, damage magicka. Watch what each does."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Go past the opened pillar into Vahtacen Lorsel and take the Ancient Elven Helm."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Show the Ancient Elven Helm to Skaleel."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Take the Ancient Elven Helm to Irlav Jarol."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    30,
+    37
+   ],
+   "do": "The pillar shocks whoever casts the wrong spell at it; bring magicka and healing, and weak spells or scrolls of the four kinds."
+  }
+ ],
+ "reward": "1 fame and guild rank. Necromancer's Moon follows.",
+ "people": [
+  "Irlav Jarol",
+  "Skaleel",
+  "Denel",
+  "Raminus Polus"
+ ],
+ "places": [
+  "Vahtacen",
+  "Vahtacen Lorsel",
+  "Arch-Mage's Tower Council Chambers"
+ ],
+ "things": [
+  "Ayleid Reference Text",
+  "Ancient Elven Helm"
+ ]
+},
+{
+ "title": "Necromancer's Moon",
+ "form": "36300",
+ "start": "After Vahtacen's Secret, talk to Raminus Polus (What do I need to do?).",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Tar-Meena in the Mystic Archives about Black Soul Gems."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the book Necromancer's Moon in the Mystic Archives."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Give the book to Raminus Polus (ask about Necromancer's Moon)."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Ask Bothiel in the Imperial Orrery about the Shade of the Revenant."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Show Raminus Polus the note: ask about the Shade of the Revenant."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Go to the Dark Fissure, south of Cheydinhal. Kill the Worm Anchorite and take the Handwritten Note, or wait for the light on the altar and hit it with a soul trap."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Report to Raminus Polus (ask about Necromancers)."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    50
+   ],
+   "do": "The Worm Anchorite is a necromancer and fights; taking the note is quicker than waiting for the eighth day."
+  }
+ ],
+ "reward": "1 fame and guild rank. Liberation or Apprehension? follows.",
+ "people": [
+  "Raminus Polus",
+  "Tar-Meena",
+  "Bothiel",
+  "Worm Anchorite"
+ ],
+ "places": [
+  "Mystic Archives",
+  "Imperial Orrery",
+  "Dark Fissure",
+  "Cheydinhal"
+ ],
+ "things": [
+  "Necromancer's Moon",
+  "Handwritten Note"
+ ]
+},
+{
+ "title": "Liberation or Apprehension?",
+ "form": "395F",
+ "start": "After Necromancer's Moon, Raminus Polus sends you to Hannibal Traven.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Hannibal Traven, ask where to go and what to do, and accept."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Fithragaer at Nenyond Twyll. The ruin lies south of the Imperial City."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Fight down into the ruin with Fithragaer to find Mucianus Allias (in Nenyond Twyll Riellesel)."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Fithragaer is dead. Go on alone to Nenyond Twyll Riellesel and find Mucianus Allias."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Tell Hannibal Traven about Mucianus Alias."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    20,
+    40
+   ],
+   "do": "Mariette Rielle and her necromancers wait at the bottom; traps in the floor can drop you."
+  }
+ ],
+ "reward": "1 fame and guild rank. Information at a Price follows.",
+ "people": [
+  "Hannibal Traven",
+  "Raminus Polus",
+  "Fithragaer",
+  "Mucianus Allias",
+  "Mariette Rielle"
+ ],
+ "places": [
+  "Nenyond Twyll",
+  "Nenyond Twyll Riellesel",
+  "Arch-Mage's Tower Council Chambers"
+ ],
+ "things": []
+},
+{
+ "title": "Information at a Price",
+ "form": "3960",
+ "start": "After Liberation or Apprehension?, Hannibal Traven sends you back to Count Janus Hassildor.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Hal-Liurz in Castle Skingrad County Hall, then ask Janus Hassildor what the problem is."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Two jobs: kill the vampires in Bloodcrust Cavern (southeast of Skingrad) and get the vampire hunters (Eridor, in the Two Sisters Lodge) to leave. Take Vampire Dust from a dead vampire."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Vampires are dead. Talk to Eridor about them and show the Vampire Dust so the hunters leave."
+  },
+  {
+   "at": [
+    40,
+    50
+   ],
+   "do": "If vampires remain in Bloodcrust Cavern, kill them. Then speak to Hal-Liurz and ask Janus Hassildor about Information."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Tell Hannibal Traven about Mannimarco."
+  }
+ ],
+ "watch": [
+  "Killing the hunters also clears them, but that is murder. Vampire Dust sends them home alive.",
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Vampires carry Porphyric Hemophilia: have a Cure Disease ready."
+  }
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Janus Hassildor",
+  "Hal-Liurz",
+  "Eridor",
+  "Shamar",
+  "Carsten",
+  "Vontus Idolus",
+  "Hannibal Traven"
+ ],
+ "places": [
+  "Skingrad",
+  "Castle Skingrad County Hall",
+  "Bloodcrust Cavern",
+  "Two Sisters Lodge"
+ ],
+ "things": [
+  "Vampire Dust"
+ ]
+},
+{
+ "title": "A Plot Revealed",
+ "form": "3961",
+ "start": "Some time after Information at a Price, Hannibal Traven sends you to Jeanne Frasoric.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the Bruma Mages Guild."
+  },
+  {
+   "at": [
+    20,
+    50
+   ],
+   "do": "The hall was attacked. Kill the zombies and Camilla Lollia, then find J'skar (invisible until it is safe) and ask about the King of Worms."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Tell Hannibal Traven what J'skar saw (ask about J'skar)."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    50
+   ],
+   "do": "Camilla Lollia is a necromancer among the dead; go healed and armed."
+  }
+ ],
+ "reward": "1 fame and guild rank.",
+ "people": [
+  "Hannibal Traven",
+  "J'skar",
+  "Camilla Lollia",
+  "Volanaro",
+  "Selena Orania",
+  "Jeanne Frasoric"
+ ],
+ "places": [
+  "Bruma",
+  "Bruma Mages Guild"
+ ],
+ "things": []
+},
+{
+ "title": "The Bloodworm Helm",
+ "form": "C039",
+ "start": "Hannibal Traven gives it after A Plot Revealed (ask about the Bloodworm Helm).",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Fort Teleman."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Irlav Jarol's body in Fort Teleman Order of the Black Rose and take the Bloodworm Helm."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Give the Bloodworm Helm to Hannibal Traven."
+  }
+ ],
+ "watch": [
+  "The Necromancer's Amulet goes with this one; both must be delivered before the guild story goes on.",
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Fort Teleman is full of necromancers."
+  }
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Hannibal Traven",
+  "Irlav Jarol"
+ ],
+ "places": [
+  "Fort Teleman",
+  "Fort Teleman Order of the Black Rose"
+ ],
+ "things": [
+  "Bloodworm Helm"
+ ]
+},
+{
+ "title": "The Necromancer's Amulet",
+ "form": "C03A",
+ "start": "Hannibal Traven gives it after A Plot Revealed (ask about the Necromancer's Amulet).",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Fort Ontus."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Caranya inside and take the Necromancer's Amulet. Caranya is a traitor and fights."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Get out of the fort and give the Necromancer's Amulet to Hannibal Traven."
+  }
+ ],
+ "watch": [
+  "The Bloodworm Helm goes with this one; both must be delivered.",
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "The mages in Fort Ontus turn on you once Caranya falls."
+  }
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Hannibal Traven",
+  "Caranya"
+ ],
+ "places": [
+  "Fort Ontus"
+ ],
+ "things": [
+  "Necromancer's Amulet"
+ ]
+},
+{
+ "title": "Ambush",
+ "form": "C03B",
+ "start": "After both the helm and the amulet are delivered, talk to Hannibal Traven about the Black Soul Gem.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Silorn in the south and talk to Thalfin, who waits outside with Iver and Merete."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Help set the ambush as Thalfin asks and kill the necromancers who come out."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Enter Silorn, find Falcar, kill them and take the Colossal Black Soul Gem."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Bring the Colossal Black Soul Gem to Hannibal Traven."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Falcar is a strong necromancer with summons; heal and repair first."
+  }
+ ],
+ "reward": "1 fame. Confront the King follows.",
+ "people": [
+  "Hannibal Traven",
+  "Thalfin",
+  "Iver",
+  "Merete",
+  "Falcar"
+ ],
+ "places": [
+  "Silorn"
+ ],
+ "things": [
+  "Colossal Black Soul Gem"
+ ]
+},
+{
+ "title": "Confront the King",
+ "form": "C03C",
+ "start": "After Ambush, tell Hannibal Traven you are ready.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Echo Cave."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Push through Echo Cave (Bolor Savel is an enemy) to the Echo Necromancer's Chamber and kill Mannimarco."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Return to Raminus Polus at the Arcane University."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "The hardest fight of the guild. Bring many potions; repair weapons."
+  }
+ ],
+ "reward": "Arch-Mage rank, 3 fame, and the Arch-Mage's quarters with enchanting and spellmaking.",
+ "people": [
+  "Hannibal Traven",
+  "Mannimarco",
+  "Bolor Savel",
+  "Raminus Polus"
+ ],
+ "places": [
+  "Echo Cave",
+  "Echo Necromancer's Chamber"
+ ],
+ "things": []
+},
+{
+ "title": "Alchemy Acquisitions",
+ "form": "A78CE",
+ "start": "As Arch-Mage, ask Raminus Polus about Ingredient Collection.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Julienne Fanis in the Lustratorium about Ingredient Collection."
+  }
+ ],
+ "watch": [
+  "Afterwards one ingredient a week put in the Enchanted Chest is multiplied by the next day."
+ ],
+ "reward": "A chest that multiplies ingredients.",
+ "people": [
+  "Raminus Polus",
+  "Julienne Fanis"
+ ],
+ "places": [
+  "Lustratorium"
+ ],
+ "things": [
+  "Enchanted Chest"
+ ]
+},
+{
+ "title": "Mages Guild Suspension",
+ "form": "22E92",
+ "start": "Begins when you steal from, attack or kill a member of the Mages Guild while you belong to it.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "branch": "Theft",
+   "do": "Ask Raminus Polus to be let back in and accept the task."
+  },
+  {
+   "at": [
+    15
+   ],
+   "branch": "Theft",
+   "do": "Raminus Polus wants 20 Mandrake Root and 20 Nightshade."
+  },
+  {
+   "at": [
+    20
+   ],
+   "branch": "Attack",
+   "do": "Stop fighting and speak to Raminus Polus."
+  },
+  {
+   "at": [
+    25
+   ],
+   "branch": "Theft",
+   "do": "Raminus Polus wants 20 Redwort Flower and 20 Dragon's Tongue."
+  },
+  {
+   "at": [
+    30
+   ],
+   "branch": "Murder",
+   "do": "Ask Raminus Polus to be let back in and accept the task."
+  },
+  {
+   "at": [
+    35
+   ],
+   "branch": "Murder",
+   "do": "Bring 20 Vampire Dust and 20 Daedra Heart to Raminus Polus."
+  }
+ ],
+ "watch": [
+  "Guild quests wait until you are reinstated."
+ ],
+ "reward": "Membership again. A second offence starts Mages Guild Second Suspension.",
+ "people": [
+  "Raminus Polus"
+ ],
+ "places": [
+  "Arcane University"
+ ],
+ "things": [
+  "Nightshade",
+  "Mandrake Root",
+  "Dragon's Tongue",
+  "Redwort Flower",
+  "Vampire Dust",
+  "Daedra Heart"
+ ]
+},
+{
+ "title": "Mages Guild Second Suspension",
+ "form": "25032",
+ "start": "Begins with another theft, attack or murder against the guild after a suspension.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "branch": "Theft",
+   "do": "Ask Raminus Polus to be let back in and accept the task."
+  },
+  {
+   "at": [
+    15
+   ],
+   "branch": "Theft",
+   "do": "Raminus Polus wants 20 Mandrake Root and 20 Nightshade."
+  },
+  {
+   "at": [
+    20
+   ],
+   "branch": "Attack",
+   "do": "Stop fighting and speak to Raminus Polus."
+  },
+  {
+   "at": [
+    25
+   ],
+   "branch": "Theft",
+   "do": "Raminus Polus wants 20 Redwort Flower and 20 Dragon's Tongue."
+  },
+  {
+   "at": [
+    30
+   ],
+   "branch": "Murder",
+   "do": "Ask Raminus Polus to be let back in and accept the task."
+  },
+  {
+   "at": [
+    35
+   ],
+   "branch": "Murder",
+   "do": "Bring 20 Vampire Dust and 20 Daedra Heart to Raminus Polus."
+  }
+ ],
+ "watch": [
+  "After this one, another offence ends the membership for good."
+ ],
+ "reward": "Membership again.",
+ "people": [
+  "Raminus Polus"
+ ],
+ "places": [
+  "Arcane University"
+ ],
+ "things": [
+  "Nightshade",
+  "Mandrake Root",
+  "Dragon's Tongue",
+  "Redwort Flower",
+  "Vampire Dust",
+  "Daedra Heart"
+ ]
+}
+]}

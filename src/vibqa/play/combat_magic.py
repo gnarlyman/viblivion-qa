@@ -11,6 +11,17 @@ from vibqa.play import protocol as P
 SHIELD_CODES = frozenset(("SHLD", "FISH", "FRSH", "LISH"))
 
 
+def silenced(obs: dict[str, Any]) -> bool:
+    """A Silence works on her: the game lets her cast nothing, no spell and no power. It lasts for a while,
+    or as long as she wears what it comes from, like the amulet of Henantier's dream (AI-637)."""
+    for e in (obs.get("possessions") or {}).get("effects") or ():
+        if isinstance(e, dict) and e.get("code") == "SLNC" and e.get("active"):
+            left = e.get("remaining_s")
+            if e.get("state") != "timed" or not isinstance(left, (int, float)) or left > 0:
+                return True
+    return False
+
+
 def active_shield(book: dict, fid: str, code: str) -> dict:
     """Require a live, timed effect from this exact spell."""
     if book.get("effects_valid") is not True or book.get("effects_complete") is not True:
@@ -237,6 +248,8 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
     """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
     through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
     steps = frames = 0
+    if silenced(session.cur):
+        return False, 0, 0
 
     def tap(key: str) -> None:
         nonlocal steps, frames

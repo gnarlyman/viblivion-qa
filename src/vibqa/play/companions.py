@@ -19,7 +19,14 @@ from vibqa.play import protocol as P
 ATTACKED = "companion_attacked"
 KEPT = 1800  # frames a follower who fights still counts: the game may take them off its list for that long
 CONJURED = 0xFF000000  # references made in play. A summoned creature is one, and no loss
+LAG = 1800  # frames: somebody seen this lately is still on the way. Erthor took 25 seconds for one door
 LOW = 50  # percent of their health at which she is told once more
+BLADE_CONE = 30.0  # degrees. A blow lands within 20 (fCombatHitConeAngle), and both of them move meanwhile
+BESIDE_CONE = 12.0  # while the foe stands: she looks at it, and both of them move meanwhile
+BARE_CONE = 5.0  # the least that keeps a blow off a friend
+BLADE_REACH = 250.0  # units a forward power attack may carry the blade
+BESIDE = 40.0  # units farther than the foe that somebody may stand and still be hit in its place
+FALLS = 0.25  # share of its health below which the foe may be dead before the blow lands
 STAYS = ("In a fight they do not come along. If you go on or take a door now, they stay behind and can die. "
          "Attack what attacks them.")
 COMES = "They follow you, also through doors."
@@ -49,7 +56,89 @@ def observe(session: Any, obs: dict[str, Any]) -> set[int]:
             known.pop(ref)
         if ref in known:
             here.add(ref)
+    _notice_turned(session, obs, here)
     return here
+
+
+def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> None:
+    """Remember who was no enemy and became one through a blow of hers meant for somebody else (AI-614)."""
+    before, now = session.__dict__.get("_friends_hp") or {}, {}
+    outlaws = getattr(session, "outlaws", None) or ()
+    aim = P.parse_hex_id(session.__dict__.get("_strikes_at"))
+    for row in _people(obs):
+        ref, hp = _ref(row), row.get("hp")
+        if row.get("ft") != 35 or row.get("dead") or ref >= CONJURED or not isinstance(hp, (int, float)):
+            continue
+        if row.get("hostile") != 1:
+            now[ref] = hp
+        elif ref in before and aim is not None and ref != aim and hp < before[ref] and P.fmt_id(
+                P.parse_hex_id(row.get("base"))) not in outlaws:
+            session.__dict__.setdefault("_turned", set()).add(ref)
+    session.__dict__["_friends_hp"] = now
+
+
+def turned(session: Any, obs: dict[str, Any]) -> list[tuple[str, float]]:
+    """Friends who fight her because she hit them, nearest first, with how far they are."""
+    known = session.__dict__.get("_turned")
+    return sorted(((P.fmt_id(_ref(r)), math.dist(obs["pos"][:3], r["pos"][:3])) for r in _people(obs)
+                   if _ref(r) in known and r.get("hostile") == 1 and not r.get("dead") and r.get("pos")),
+                  key=lambda x: x[1]) if known and obs.get("pos") else []
+
+
+def at_peace(session: Any, ref: str) -> None:
+    session.__dict__.get("_turned", set()).discard(P.parse_hex_id(ref))
+
+
+def in_the_way(session: Any, obs: dict[str, Any], foe: str, *, tired: bool = False) -> int:
+    """Where to step so that a blow at this foe does not hit a friend: 1 right, -1 left, 0 it is clear.
+
+    A blow hits one only: of those in reach whoever is nearest to where she looks (GetFacingTarget). While the
+    foe lives, somebody a little to the side is in no danger. Farwil stood behind the Dremora with 6 health.
+    It died first, and her power attack went on into Farwil. `tired`: she has tried for a while."""
+    rows, at, aim = _people(obs), obs.get("pos"), P.parse_hex_id(foe)
+    it = next((r for r in rows if _ref(r) == aim and r.get("pos")), None)
+    if it is None or not at:
+        return 0
+    outlaws, full = getattr(session, "outlaws", None) or (), it.get("hp_base")
+    falls = isinstance(it.get("hp"), (int, float)) and bool(full) and it["hp"] <= FALLS * full
+    far, ahead = math.dist(at[:2], it["pos"][:2]), _toward(at, it["pos"])
+    cone = (BESIDE_CONE if tired else BLADE_CONE) if falls else BARE_CONE if tired else BESIDE_CONE
+    for row in rows:
+        if row.get("ft") != 35 or row.get("dead") or row.get("hostile") == 1 or _ref(row) == aim or (
+                _ref(row) >= CONJURED or not row.get("pos")) or P.fmt_id(
+                P.parse_hex_id(row.get("base"))) in outlaws:
+            continue
+        dist, side = math.dist(at[:2], row["pos"][:2]), P.wrap180(_toward(at, row["pos"]) - ahead)
+        if abs(side) <= cone and dist <= BLADE_REACH and (falls or dist <= far + BESIDE):
+            # A step to the right moves what is near farther to the left than what is far.
+            return (1 if side >= 0 else -1) * (1 if dist >= far else -1)
+    return 0
+
+
+def _toward(at: Any, to: Any) -> float:
+    return math.degrees(math.atan2(to[0] - at[0], to[1] - at[1]))
+
+
+def late(session: Any) -> list[int]:
+    """Those who went with her a moment ago and are not here yet."""
+    obs = session.cur
+    now, here = obs.get("world_frame"), {_ref(r) for r in _people(obs)}
+    return [ref for ref, seen in (session.__dict__.get("_companions") or {}).items()
+            if ref not in here and isinstance(now, int) and isinstance(seen, int) and 0 <= now - seen <= LAG]
+
+
+def wait_for(session: Any, step: Any) -> bool:
+    """Let them catch up before she speaks to somebody. rt_shara_06 brought Erthor home and asked for her
+    reward while he was still behind the door: "I'll need to speak with Erthor before I write it" (AI-548)."""
+    waited = False
+    while late(session) and session.cur.get("mode") == 1 and not any(
+            r.get("hostile") == 1 and not r.get("dead") for r in _people(session.cur)):
+        before = session.cur.get("world_frame")
+        step()
+        waited = True
+        if session.cur.get("world_frame") == before:
+            break
+    return waited
 
 
 def attackers(session: Any, obs: dict[str, Any]) -> dict[int, list[str]]:

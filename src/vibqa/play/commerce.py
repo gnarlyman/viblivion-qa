@@ -116,12 +116,27 @@ _ON_TAKING = re.compile(r"^\s*begin\s+onadd\b", re.IGNORECASE | re.MULTILINE)
 _SETS_STAGE = re.compile(r"^[^;\n]*\bsetstage\b", re.IGNORECASE | re.MULTILINE)
 
 
+_ON_ACTIVATE = re.compile(r"^\s*begin\s+onactivate\b(.*?)^\s*end\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
+_ONLY_TALK = re.compile(r"\s*(?:(?:if|elseif|else|endif|return|message|messagebox)\b.*)?", re.IGNORECASE)
+
+
+def _fixed(script: str) -> bool:
+    """Who takes hold of it gets a message and nothing else."""
+    block = _ON_ACTIVATE.search(re.sub(r";[^\n]*", "", script))
+    return bool(block) and all(_ONLY_TALK.fullmatch(line) for line in block.group(1).splitlines())
+
+
 def quest_items(esm: Path) -> set[str]:
     """Things the game lets nobody drop, sell or store. Burz lends three weapons for The Desolate Mine, and
-    nat_01_zzzb spent twenty decisions on putting them in a chest."""
+    nat_01_zzzb spent twenty decisions on putting them in a chest. Not what nobody can pick up: rt_life_03
+    walked back for the crystal she had just set into its nexus (AI-577)."""
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            return {f"{fid:08X}" for _, fid, _ in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)}
+            fixed = {fid for _, fid, data in E.group_records({b"SCPT"}, buf, 0, len(buf))
+                     if _fixed(E._zstr(dict(E._subrecords(data)).get(b"SCTX", b"")))}
+            return {f"{fid:08X}" for _, fid, data in E.group_records(GOODS, buf, 0, len(buf), QUEST_ITEM)
+                    if len(link := dict(E._subrecords(data)).get(b"SCRI", b"")) != 4
+                    or struct.unpack("<I", link)[0] not in fixed}
 
 
 def goods_names(esm: Path) -> set[str]:
@@ -130,7 +145,8 @@ def goods_names(esm: Path) -> set[str]:
     with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
             names = {(E._zstr(dict(E._subrecords(data)).get(b"FULL", b"")).strip(), kind)
-                     for kind, fid, data in E.group_records(GOODS, buf, 0, len(buf)) if fid != 0xF}
+                     for kind, fid, data in E.group_records(GOODS | {b"SGST"}, buf, 0, len(buf))
+                     if fid != 0xF}
     return {n for n, kind in names if n and not n.startswith(("aaa", "Test"))
             and (" " in n or kind not in (b"BOOK", b"KEYM"))}
 

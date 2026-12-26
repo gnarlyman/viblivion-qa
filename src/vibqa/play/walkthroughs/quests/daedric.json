@@ -1,0 +1,942 @@
+{
+ "line": "Daedric",
+ "quests": [
+  {
+   "title": "Azura",
+   "form": "146A2",
+   "start": "Level 2 or higher. Go to Azura's Shrine and ask Mels Maryon about it (they need to like you: disposition 50).",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Use the Shrine of Azura at dawn (5 to 7) or dusk (5pm to 7pm) carrying Glow Dust, a will-o-the-wisp's remains."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Enter the Gutted Mine and kill all five vampires, the Afflicted Brethren."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Return to the Shrine of Azura at dawn or dusk."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "A mercy killing Azura asks for; no innocent is harmed."
+   ],
+   "reward": "Azura's Star, a reusable soul gem.",
+   "people": [
+    "Mels Maryon",
+    "Ralsa Nethan"
+   ],
+   "places": [
+    "Azura's Shrine",
+    "Gutted Mine"
+   ],
+   "things": [
+    "Glow Dust",
+    "Shrine of Azura"
+   ]
+  },
+  {
+   "title": "Boethia",
+   "form": "146A3",
+   "start": "Level 20 or higher. Go to Boethia's Shrine and tell Haekwon you will approach the shrine.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer a Daedra Heart at the Shrine of Boethia."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Enter the portal by the shrine and beat every one of Boethia's Chosen in turn."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Come back through the portal and use the Shrine of Boethia."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "A tournament to the death: the opponents attack. Rest, heal and repair before entering."
+   ],
+   "reward": "The sword Goldbrand.",
+   "people": [
+    "Haekwon"
+   ],
+   "places": [
+    "Boethia's Shrine",
+    "Realm of Boethia"
+   ],
+   "things": [
+    "Daedra Heart",
+    "Shrine of Boethia"
+   ]
+  },
+  {
+   "title": "Clavicus Vile",
+   "form": "146A4",
+   "start": "Level 20 or higher. Go to Clavicus Vile's Shrine and ask Ma'Raska what kind of business is done there.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer 500 gold at the Shrine of Clavicus Vile."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "In Pell's Gate ask Irroke the Wide about Umbra (disposition 60)."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "The Statuette of a Dog warns against handing over the sword. Find Umbra."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Find Umbra at the Vindasel ruins and ask about Pell's Gate."
+    },
+    {
+     "at": [
+      45
+     ],
+     "do": "Fight Umbra and take the Umbra sword.",
+     "branch": "take"
+    },
+    {
+     "at": [
+      45
+     ],
+     "do": "Or say you leave in peace, sparing them.",
+     "branch": "spare"
+    },
+    {
+     "at": [
+      47
+     ],
+     "do": "Return to the Shrine of Clavicus Vile without the sword; no reward."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "At the Shrine of Clavicus Vile give the sword for the reward, or keep the sword and refuse."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: the Masque."
+    },
+    {
+     "at": [
+      105
+     ],
+     "do": "Done: the bargain was refused."
+    }
+   ],
+   "watch": [
+    "Umbra offers to let you go: killing Umbra to take the blade is a choice, not self-defence."
+   ],
+   "reward": "Masque of Clavicus Vile, or keep the Umbra sword.",
+   "people": [
+    "Ma'Raska",
+    "Irroke the Wide",
+    "Umbra"
+   ],
+   "places": [
+    "Clavicus Vile's Shrine",
+    "Pell's Gate",
+    "Vindasel"
+   ],
+   "things": [
+    "Statuette of a Dog",
+    "Shrine of Clavicus Vile"
+   ]
+  },
+  {
+   "title": "Hermaeus Mora",
+   "form": "146AF",
+   "start": "Level 2 or higher. Comes last: after the other fourteen Daedric shrine quests, Casta Flavus comes to you.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Go to the Shrine of Hermaeus Mora."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Cast the soul trap you are given on one person of each of the ten races and kill them while it lasts."
+    },
+    {
+     "at": [
+      30,
+      39
+     ],
+     "parts": true,
+     "do": "Keep collecting: one soul each of Argonian, Breton, Bosmer, Imperial, Khajiit, Dunmer, Altmer, Nord, Redguard and Orc."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Return to the Shrine of Hermaeus Mora."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "The souls are of people. Only take hostile ones (bandits, marauders, necromancers); anything else is murder.",
+    "Creatures do not count."
+   ],
+   "reward": "The book Oghma Infinium.",
+   "people": [
+    "Casta Flavus",
+    "Ri'Jirr"
+   ],
+   "places": [
+    "Hermaeus Mora's Shrine"
+   ],
+   "things": [
+    "Hermaeus Mora's Soul Gem",
+    "Oghma Infinium",
+    "Shrine of Hermaeus Mora"
+   ]
+  },
+  {
+   "title": "Hircine",
+   "form": "146A5",
+   "start": "Level 17 or higher. Go to Hircine's Shrine and tell Vajhira you are a hunter.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer a Wolf Pelt or Bear Pelt at the Shrine of Hircine."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Find the Unicorn in Harcane Grove, kill it and take the Unicorn Horn."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Bring the horn to the Shrine of Hircine."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "Minotaurs guard the grove. Killing a unicorn that does you no harm is cruel."
+   ],
+   "reward": "Savior's Hide.",
+   "people": [
+    "Vajhira"
+   ],
+   "places": [
+    "Hircine's Shrine",
+    "Harcane Grove"
+   ],
+   "things": [
+    "Wolf Pelt",
+    "Bear Pelt",
+    "Unicorn Horn",
+    "Shrine of Hircine"
+   ]
+  },
+  {
+   "title": "Malacath",
+   "form": "146A6",
+   "start": "Level 10 or higher. Go to Malacath's Shrine and tell Shobob gro-Rugdush you will approach the shrine.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer Troll Fat at the Shine of Malacath."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Go to Lord Drad's Estate and ask about the ogres."
+    },
+    {
+     "at": [
+      30,
+      31
+     ],
+     "do": "Lord Drad will not free them. Ask Lady Drad about Ogre Slaves (disposition 70)."
+    },
+    {
+     "at": [
+      34,
+      35
+     ],
+     "do": "Enter Bleak Mine and reach the ogre cages."
+    },
+    {
+     "at": [
+      36,
+      37
+     ],
+     "do": "Open both rusty doors (one is in the Pothole Caverns) to free both groups."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Return to the Shine of Malacath."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    },
+    {
+     "at": [
+      200
+     ],
+     "do": "Failed: ogres died."
+    }
+   ],
+   "watch": [
+    "Do not kill or let die the ogres. Lord Drad's guards turn on you in the mine."
+   ],
+   "reward": "The hammer Volendrung.",
+   "people": [
+    "Shobob gro-Rugdush",
+    "Lord Drad",
+    "Lady Drad"
+   ],
+   "places": [
+    "Malacath's Shrine",
+    "Lord Drad's Estate",
+    "Bleak Mine"
+   ],
+   "things": [
+    "Troll Fat"
+   ]
+  },
+  {
+   "title": "Mephala",
+   "form": "146A7",
+   "start": "Level 15 or higher. Go to Mephala's Shrine and ask Dredena Hlavel for an audience.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer Nightshade at the Shrine of Mephala between midnight and 6am."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Go to Bleaker's Way; ask about it to learn that Nivan Dalvilu and Hrol Ulfgar lead the two families."
+    },
+    {
+     "at": [
+      30,
+      75
+     ],
+     "do": "Unseen, kill Nivan Dalvilu and Hrol Ulfgar. Put the Ulfgar Family Ring (Hrol's house) on Nivan and the Dalvilu Cermonial Dagger (Nivan's house) on Hrol."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Tell a townsperson of the other family about the dead leader."
+    },
+    {
+     "at": [
+      85
+     ],
+     "do": "Return to the Shrine of Mephala."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Failed: a crime of yours was seen there."
+    },
+    {
+     "at": [
+      105,
+      115
+     ],
+     "do": "The quest failed; nothing more can be done."
+    }
+   ],
+   "watch": [
+    "This is murder of two innocent people and it starts a massacre. An evil deed: a good character should not do it.",
+    "Being seen, or killing everyone, fails it."
+   ],
+   "reward": "The Ebony Blade.",
+   "people": [
+    "Dredena Hlavel",
+    "Nivan Dalvilu",
+    "Hrol Ulfgar"
+   ],
+   "places": [
+    "Mephala's Shrine",
+    "Nivan Dalvilu's House",
+    "Hrol Ulfgar's House"
+   ],
+   "things": [
+    "Nightshade",
+    "Ulfgar Family Ring",
+    "Dalvilu Cermonial Dagger",
+    "Shrine of Mephala"
+   ]
+  },
+  {
+   "title": "Meridia",
+   "form": "146A8",
+   "start": "Level 10 or higher. Go to Meridia's Shrine and ask Basil Ernarde about it.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer Ectoplasm, Bonemeal or Mort Flesh at the Shrine of Meridia."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Enter Howling Cave, find the secret door at the back and kill the five necromancers."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Return to the Shrine of Meridia."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "They rob graves to raise the dead; a fight a good character can accept."
+   ],
+   "reward": "Ring of Khajiiti.",
+   "people": [
+    "Basil Ernarde"
+   ],
+   "places": [
+    "Meridia's Shrine",
+    "Howling Cave",
+    "Howling Cave Lower Galleries"
+   ],
+   "things": [
+    "Ectoplasm",
+    "Bonemeal",
+    "Mort Flesh",
+    "Shrine of Meridia"
+   ]
+  },
+  {
+   "title": "Molag Bal",
+   "form": "146B0",
+   "start": "Level 17 or higher. Go to Molag Bal's Shrine and tell Amir you wish to make an offering.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer a Lion Pelt at the Shrine of Molag Bal. You are given the Cursed Mace."
+    },
+    {
+     "at": [
+      20,
+      40
+     ],
+     "do": "At Brindle Home ask about Melus Petilius and Vena Petilius (disposition 60). Melus visits their wife's grave daily."
+    },
+    {
+     "at": [
+      20,
+      50
+     ],
+     "do": "Get the Cursed Mace into Melus Petilius' hands, then strike them at the grave until they attack you with it. Let them kill you."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "You wake at the shrine; use the Shrine of Molag Bal."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    },
+    {
+     "at": [
+      105,
+      110
+     ],
+     "do": "Failed: wrong weapon, or Melus Petilius died."
+    }
+   ],
+   "watch": [
+    "The aim is to break a peaceful man's vow and damn them: an evil deed. Do not kill Melus Petilius."
+   ],
+   "reward": "Mace of Molag Bal.",
+   "people": [
+    "Amir",
+    "Melus Petilius"
+   ],
+   "places": [
+    "Molag Bal's Shrine",
+    "Brindle Home",
+    "Melus Petilius' House"
+   ],
+   "things": [
+    "Lion Pelt",
+    "Cursed Mace",
+    "Here Lies Vena Petilius"
+   ]
+  },
+  {
+   "title": "Namira",
+   "form": "146A9",
+   "start": "Level 5 or higher. At Namira's Shrine speak to Hjolfrodi the Harrier. They only take the repulsive: Personality 20 or less.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Lower your Personality to 20 or less (drain effects, or no flattering gear) and tell Hjolfrodi the Harrier you wish to worship Namira."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Use the Shrine of Namira."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "In Anga cast the Namira spell you were given on each of the four Priest of Arkay and let the Forgotten Ones kill them."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Return to the Shrine of Namira."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    },
+    {
+     "at": [
+      105,
+      110
+     ],
+     "do": "Failed: you killed a priest or a Forgotten One."
+    }
+   ],
+   "watch": [
+    "This brings about the death of four priests who mean well: an evil deed.",
+    "Kill neither priests nor the Forgotten yourself."
+   ],
+   "reward": "Ring of Namira.",
+   "people": [
+    "Hjolfrodi the Harrier"
+   ],
+   "places": [
+    "Namira's Shrine",
+    "Anga"
+   ],
+   "things": [
+    "Shrine of Namira"
+   ]
+  },
+  {
+   "title": "Nocturnal",
+   "form": "146AA",
+   "start": "Level 10 or higher. At Nocturnal's shrine tell Mor gra-Gamorn you wish to approach the shrine.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Use the Shrine of Nocturnal. No offering."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "In Leyawiin ask townsfolk about Leyawiin to hear of Weebam-Na and Bejeen."
+    },
+    {
+     "at": [
+      30,
+      48
+     ],
+     "do": "In Weebam-Na's House ask about the Eye of Nocturnal, then sneak and listen to them unseen."
+    },
+    {
+     "at": [
+      35,
+      36
+     ],
+     "do": "One is dead; search Tidewater Cave yourself."
+    },
+    {
+     "at": [
+      50,
+      55
+     ],
+     "do": "Go to Tidewater Cave and take the Eye of Nocturnal."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Bring the Eye to the Shrine of Nocturnal."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "No need to hurt either of them. The Eye is stolen property being returned."
+   ],
+   "reward": "The Skeleton Key.",
+   "people": [
+    "Mor gra-Gamorn",
+    "Weebam-Na",
+    "Bejeen"
+   ],
+   "places": [
+    "Nocturnal Shrine",
+    "Leyawiin",
+    "Weebam-Na's House",
+    "Tidewater Cave"
+   ],
+   "things": [
+    "Eye of Nocturnal",
+    "Skeleton Key"
+   ]
+  },
+  {
+   "title": "Peryite",
+   "form": "146AB",
+   "start": "Level 10 or higher. Go to the Shrine of Peryite; its worshippers stand frozen.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Use the Shrine of Peryite."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Use the shrine again to travel to Peryite's realm."
+    },
+    {
+     "at": [
+      30,
+      70
+     ],
+     "parts": true,
+     "do": "Activate the souls of Kewan, Maren the Seal, Ilvel Romayn, Mirie and Er-Teeus to gather each."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Go back to where you came in and take the portal."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Speak to the Daedra again at the Shrine of Peryite."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "The realm has daedra and fire traps: bring healing and fire resistance."
+   ],
+   "reward": "The shield Spell Breaker.",
+   "people": [
+    "Kewan",
+    "Maren the Seal",
+    "Ilvel Romayn",
+    "Mirie",
+    "Er-Teeus"
+   ],
+   "places": [
+    "Peryite's Shrine",
+    "Realm of Peryite"
+   ],
+   "things": [
+    "Shrine of Peryite"
+   ]
+  },
+  {
+   "title": "Sanguine",
+   "form": "146AC",
+   "start": "Level 8 or higher. At the Shrine of Sanguine tell Engorm you will speak to Sanguine.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer Cyrodilic Brandy at the Shrine of Sanguine."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Next day go to the dinner party in Castle Leyawiin and ask the guard about the Dinner Party: dress well or be liked (disposition 70)."
+    },
+    {
+     "at": [
+      25
+     ],
+     "do": "Inside, cast the Stark Reality spell so it takes the Countess Alessia Caro and all four guests, without being detected."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Return to the Shrine of Sanguine."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "You were seen: return to the Shrine of Sanguine."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done. Your belongings are in the chest by the shrine."
+    },
+    {
+     "at": [
+      105
+     ],
+     "do": "Failed; your items are returned."
+    }
+   ],
+   "watch": [
+    "Your gear is taken for this: fetch it from the chest at the shrine. A humiliation of innocents, though nobody is hurt.",
+    "Being caught in the castle counts as trespass."
+   ],
+   "reward": "Sanguine Rose.",
+   "people": [
+    "Engorm",
+    "Countess Alessia Caro"
+   ],
+   "places": [
+    "Shrine of Sanguine",
+    "Castle Leyawiin County Hall",
+    "Leyawiin"
+   ],
+   "things": [
+    "Cyrodilic Brandy"
+   ]
+  },
+  {
+   "title": "Sheogorath",
+   "form": "146AD",
+   "start": "Level 2 or higher. At Sheogorath's Shrine hear the worshippers, who send you to Ferul Ravel.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Tell Ferul Ravel you wish to speak to Sheogorath."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Offer a Lesser Soul Gem, Lettuce and Yarn at the Shrine of Sheogorath."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "In Border Watch ask Ri'Bassa about the Three Signs (disposition 60; say you are a traveling scholar)."
+    },
+    {
+     "at": [
+      40,
+      47
+     ],
+     "do": "Put the Olroy Cheese from Border Watch Inn into the Cooking Pot to draw rats."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Ask Ri'Bassa about the rats, then make the sheep die: Rat Poison from Ri'bassa's House in the Feeding Trough, a rockslide on the stream, or kill them."
+    },
+    {
+     "at": [
+      60,
+      65
+     ],
+     "do": "Go to the middle of the village and wait for the third sign."
+    },
+    {
+     "at": [
+      70
+     ],
+     "do": "Return to the Shrine of Sheogorath."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "This terrorises a village, kills its stock and takes things that are theirs: theft and cruelty, though no villager dies by your hand."
+   ],
+   "reward": "The staff Wabbajack.",
+   "people": [
+    "Ferul Ravel",
+    "Ri'Bassa",
+    "S'thasa"
+   ],
+   "places": [
+    "Sheogorath's Shrine",
+    "Border Watch",
+    "Border Watch Inn",
+    "Ri'bassa's House"
+   ],
+   "things": [
+    "Lesser Soul Gem",
+    "Lettuce",
+    "Yarn",
+    "Olroy Cheese",
+    "Rat Poison"
+   ]
+  },
+  {
+   "title": "Vaermina",
+   "form": "146AE",
+   "start": "Level 5 or higher. At Vaermina's Shrine tell Aymar Douar you wish to speak with Vaermina.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Offer a Black Soul Gem (empty or filled) at the Shrine of Vaermina."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Go through Arkved's Tower to Arkved's Death Quarters and take the Orb of Vaermina."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Bring the orb to the Shrine of Vaermina."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done."
+    }
+   ],
+   "watch": [
+    "Black soul gems come from necromancers.",
+    "The orb is what Arkved stole; taking it back needs no killing of Arkved."
+   ],
+   "reward": "Skull of Corruption.",
+   "people": [
+    "Aymar Douar",
+    "Arkved"
+   ],
+   "places": [
+    "Vaermina's Shrine",
+    "Arkved's Tower",
+    "Arkved's Death Quarters"
+   ],
+   "things": [
+    "Black Soul Gem",
+    "Orb of Vaermina"
+   ]
+  }
+ ]
+}

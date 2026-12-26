@@ -188,6 +188,48 @@ def test_service_history_stops_at_selected_checkpoint_and_does_not_inherit_stall
     assert "recent_visits" not in other
 
 
+def _with_a_visit(tmp_path):
+    first, rows = _fixture(tmp_path, "fresh")
+    rows[0].update(
+        action={"type": "activate"}, model_turn=0,
+        model_obs={"cell": "AA", "target": {"ref": "AB", "dead": False}},
+        model_obs_after={"menu": {"kind": "dialogue"}},
+    )
+    _write_rows(tmp_path / "fresh", rows)
+    resumed, rows = _fixture(tmp_path, "resumed", parent=first)
+    rows[0]["after"]["hud_since"] = ["Quest completed: New job"]
+    _write_rows(tmp_path / "resumed", rows)
+    return resumed
+
+
+def test_the_next_start_remembers_the_history_it_already_checked(tmp_path, monkeypatch):
+    """Every start read all 132 sessions again, two minutes before the game even opened (AI-528)."""
+    from vibqa.play.progress import Progress
+
+    node, first, again = _with_a_visit(tmp_path), Progress(), Progress()
+    checked = C.clean_progress(tmp_path, node, visits=first)
+    monkeypatch.setattr(C, "_checkpoint_turns", lambda *a, **k: pytest.fail("read the turns again"))
+    assert C.clean_progress(tmp_path, node, visits=again) == checked
+    assert checked["completed_quests"] == ["New job"]
+    seen = [{"ref": "AB", "dead": False}, {"ref": "AB", "dead": False}]
+    for visits, person in zip((first, again), seen, strict=True):
+        visits.annotate_searches({"cell": "AA", "target": person})
+    assert seen[0] == seen[1] and seen[1]["recent_visits"] == {"dialogues": 1, "barter_opened": 0}
+    assert again.__dict__.keys() == first.__dict__.keys()
+
+
+def test_a_changed_history_is_checked_again(tmp_path):
+    from vibqa.play.progress import Progress
+
+    node = _with_a_visit(tmp_path)
+    C.clean_progress(tmp_path, node, visits=Progress())
+    turns = tmp_path / "resumed" / "turns.jsonl"
+    rows = [json.loads(line) for line in turns.read_text(encoding="utf-8").splitlines()]
+    rows[0]["after"]["hud_since"] = ["Quest completed: Another job"]
+    _write_rows(tmp_path / "resumed", rows)
+    assert C.clean_progress(tmp_path, node, visits=Progress())["completed_quests"] == ["Another job"]
+
+
 @pytest.mark.parametrize("then, now, counted", [(None, None, 1), ("a1", "a1", 1), ("a1", "b2", 0)])
 def test_a_walk_that_failed_with_older_code_may_be_tried_again(tmp_path, monkeypatch, then, now, counted):
     """The walk to a journal was mended, and shara_after_054 still shied away from it for ten decisions,

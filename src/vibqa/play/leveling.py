@@ -36,7 +36,8 @@ CASTER = ("Endurance", "Intelligence", "Willpower")
 STRENGTH_LEAD = 4  # Strength gains that keep Strength the third attribute of a level
 MAJOR = {"Endurance": "Heavy Armor", "Strength": "Blade", "Intelligence": "Mysticism"}
 MINOR = {"Endurance": ("Block", "Armorer"), "Strength": ("Blunt",),
-         "Willpower": ("Restoration", "Destruction"), "Intelligence": ("Alchemy",)}
+         "Willpower": ("Restoration", "Destruction"), "Intelligence": ("Alchemy",),
+         "Speed": ("Acrobatics",)}  # leaps.py: on the road, at no cost
 ATTRIBUTE = {"Heavy Armor": "Endurance", "Block": "Endurance", "Armorer": "Endurance", "Blade": "Strength",
              "Blunt": "Strength", "Hand To Hand": "Strength", "Restoration": "Willpower",
              "Destruction": "Willpower", "Alteration": "Willpower", "Alchemy": "Intelligence",
@@ -206,8 +207,10 @@ def _targets(row: dict[str, int], base: dict[str, int], caster: bool = False) ->
     mind = caster and not (strong >= STRENGTH_LEAD and strong > row.get("Intelligence", 0))
     first = CASTER if mind else TARGETS
     open_ = [n for n in first if base.get(n, CAP) < CAP]
+    # With Endurance and Willpower at 100 others take their place: first those she has a way to raise. The
+    # levels 11 to 13 of Mazgra gave +2 or +3 each, as nothing worked toward Speed and Strength (AI-641).
     rest = sorted((n for n in row if n not in first and n != "Luck" and base.get(n, CAP) < CAP),
-                  key=lambda n: (-min(row[n], FULL), -VALUE.get(n, 0.0)))
+                  key=lambda n: (n not in MINOR, -min(row[n], FULL), -VALUE.get(n, 0.0)))
     return (open_ + rest)[:3]
 
 

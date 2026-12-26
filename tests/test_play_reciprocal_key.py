@@ -117,3 +117,24 @@ def test_direct_key_takes_precedence(tmp_path):
     assert index.reciprocal_lock_keys == {}
     assert esm_names.reciprocal_key(index, _A) == "00000042"
     assert esm_names.reciprocal_key(index, _B) == _KEY
+
+
+def test_a_door_nobody_can_open_is_no_way(tmp_path):
+    # The ghosts of Sancre Tor have a door of their own behind a wall of the Catacombs (AI-629).
+    links = {1: 2, 2: 1}
+    dead = _sub(b"XLOC", struct.pack("<III", 100, 0, 0))
+
+    def sealed(here, there=(), scripted=(), data=b""):
+        state = {ref: esm_names.lock_state(dict(fields)) for ref, fields in ((1, here), (2, there))}
+        return esm_names.sealed_doors(state, links, {1: 7, 2: 8}.get, set(scripted), data, tmp_path)
+
+    lock = (b"XLOC", struct.pack("<III", 100, 0, 0))
+    assert dead.endswith(lock[1]) and sealed([lock]) == {1, 2}  # both sides share the lock
+    assert sealed([(b"XLOC", struct.pack("<III", 100, 0x41, 0))]) == set()  # there is a key
+    assert sealed([(b"XLOC", struct.pack("<III", 80, 0, 0))]) == set()  # a pick will do
+    assert sealed([lock], scripted=[7]) == set() and sealed([lock], scripted=[8]) == set()
+    named = [(b"EDID", b"GhostDoor\0")]
+    assert sealed([lock], named, data=b"..GhostDoor\0..") == {1, 2}  # only its own record has the name
+    assert sealed([lock], named, data=b"GhostDoor\0 begin ghostdoor.unlock end") == set()
+    (tmp_path / "Orrery.esp").write_bytes(b"TES4" + bytes(16) + b"REFR" + bytes(8) + struct.pack("<I", 1))
+    assert sealed([lock]) == {2}

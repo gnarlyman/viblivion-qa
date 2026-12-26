@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import breath, companions, foes, hazards, hurting, levers, reach
+from vibqa.play import breath, companions, floorroute, foes, hazards, hurting, levers, lifts, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -107,6 +107,8 @@ class _Trip:
         self.traps_at = obs.get("pos")  # where she last looked for traps
         self.breathless = _short_of_air(obs)
         self.over = False  # she gets nowhere
+        self.blocked: list[list[float]] = []  # where she ran into something
+        self.worked: set[str] = set()  # the gates and lifts whose switch she has tried
         self.passed: list[str] = []  # what would have ended the walk before
         self.ended: tuple[Any, list[float]] | None = None  # how and where the last leg did
         # Someone who walks about does not wait. In meet_b_3 she had a guard under the crosshair and turned
@@ -225,6 +227,18 @@ class _Trip:
         self.another_way()
         return out
 
+    def call(self, ref: str) -> dict[str, Any]:
+        """Have the lift come that this way leads onto."""
+        self.busy = True
+        began = self.session.cur.get("world_frame")
+        try:
+            out = lifts.call(self.session, ref)
+        finally:
+            self.busy = False
+        self.stood(began)
+        self.another_way()
+        return out
+
     def land(self) -> dict[str, Any]:
         """After a fall: "landed" when she is unhurt and still on a mapped path. She runs down steep steps
         faster than she drops, so stairs in Bruma and two guild houses ended nine walks as falls (AI-440)."""
@@ -277,9 +291,17 @@ def on(session: Any) -> bool:
     return getattr(session, "_trip", None) is not None
 
 
+def because(session: Any, why: str | None, ref: str | None = None) -> None:
+    """Why the next steps of a skill are taken goes into their records. rt_life_03 looked at the floor twenty
+    times, and its log had twenty looks and no word of what she was looking for (AI-578)."""
+    session.why = {"why": why, **({"ref": ref} if ref else {})} if why else None
+
+
 def another_way(session: Any) -> None:
     """A walker tells that something was in the way, and that it goes round."""
     if trip := getattr(session, "_trip", None):
+        if pos := session.cur.get("pos"):
+            trip.blocked.append(list(pos))
         trip.another_way()
 
 
@@ -413,7 +435,10 @@ def run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], lis
         go: Callable[[list[float]], dict[str, Any]] | None = None, goal: str | None = None) -> dict[str, Any]:
     """Walk legs until one of them ends for a reason. `where` tells where the goal is now, `goal` is its ref,
     and `go` walks to the place at which a target went out of sight."""
+    began = session.cur.get("cell_id"), session.cur.get("pos")
     out = _run(session, leg, where, go, goal)
+    if began[1] and session.cur.get("cell_id") == began[0] and out.get("outcome") != "fell":
+        levers.passed(session, began[1])
     if ON and out.get("outcome") == "fell" and "legs" not in out and not getattr(session, "_trip", None):
         down = _land(session)
         out = {**out, **{k: int(out.get(k) or 0) + down[k] for k in down}}
@@ -422,11 +447,13 @@ def run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], lis
 
 def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], list[float] | None],
          go: Callable[[list[float]], dict[str, Any]] | None, goal: str | None) -> dict[str, Any]:
+    from vibqa.play import navguide
+
     if (not ON or not getattr(session, "new_game", False) or getattr(session, "_trip", None)
             or getattr(session, "_walk_under_fire", False) or coming(session, session.cur, walking=True)):
         return leg()
     session._trip = trip = _Trip(session, where, goal)
-    parts, passed, gates, stops, worked = [], trip.passed, [], 0, set()
+    parts, passed, gates, stops, worked = [], trip.passed, [], 0, trip.worked
     way, seen = leg, None  # what she walks now, and where a target went out of sight
     # The walkers' own timer rests: `heed` tells when she gets nowhere.
     budget, session.walk_frames = getattr(session, "walk_frames", None), LONGEST
@@ -436,18 +463,28 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         gates.extend(out.get("gates") or ())
         return out
 
+    def home(goal_at: Any) -> dict[str, Any] | None:
+        """First her own trail, where the path grid knows no way back. What ended it, or None to go on."""
+        if not goal_at or not navguide.own_way(session, goal_at):
+            return None
+        got = walk(lambda: navguide.back(session, goal_at))
+        return got if got["outcome"] in navguide.CUT or session.cur.get("mode") != 1 else None
+
     def shut(out: dict[str, Any] | None) -> Any:
         """The gate across the way that a lever opens: it ended this walk, or she knows it from before."""
         goal = where()
-        gate = levers.known_shut(session, goal) if out is None else levers.met(session, out, goal)
+        gate = (levers.known_shut(session, goal) or levers.shorter(session, goal)) if out is None else (
+            levers.met(session, out, goal))
         return gate if gate and gate.ref not in worked else None
 
     try:
         if goal_at := where():
+            if round_by := floorroute.pocket(session, session.cur, trip.goal, goal_at):
+                return {"outcome": "wrong_floor", "steps": 0, "frames": 0, **round_by}
             began = session.cur.get("world_frame")
             levers.settle(session, goal_at)
             trip.stood(began)
-        out = {} if (gate := shut(None)) else walk(leg)
+        out = {} if (gate := shut(None)) else home(goal_at) or walk(leg)
         while sum(int(x.get("frames") or 0) for x in parts) < LONGEST:
             if out.get("outcome") == BESIDE:
                 stops += 1
@@ -464,10 +501,11 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             elif gate := gate or shut(out):
                 worked.add(gate.ref)
                 got = walk(lambda at=gate: trip.work(at))
-                if got["outcome"] != levers.OVER:
+                if got["outcome"] == levers.OVER:
+                    passed.append(f"{got['used']} opened {gate.name}")
+                elif got["outcome"] != levers.SHUT or levers.across(session, where()):  # no way round it
                     out = got
                     break
-                passed.append(f"{got['used']} opened {gate.name}")
                 gate = None
             elif out.get("outcome") == "lost" and out.get("last_seen") and go and seen is None:
                 seen = out["last_seen"]
@@ -478,6 +516,11 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             elif out.get("outcome") == "locked_door" and walk(
                     lambda at=out.get("blocked_by"): let_in(session, at))["outcome"] == "let_in":
                 passed.append("somebody opened the door")
+            elif out.get("outcome") == lifts.AWAY and out["lift"] not in worked:
+                worked.add(out["lift"])
+                if walk(lambda at=out["lift"]: trip.call(at))["outcome"] != lifts.CALLED:
+                    break
+                passed.append("called the lift")
             elif trip.goes_on(out) or out.get("outcome") == "fell" and walk(trip.land)["outcome"] == "landed":
                 passed.append(out["outcome"])
             else:
@@ -495,6 +538,9 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             out = {**out, "outcome": "hostile_near", "hostile": foe, "hint": MET}
         if out.get("outcome") == "hp_drop" and hurting.turn_back(session):
             out = {**out, "outcome": hurting.NAME}
+        if out.get("outcome") == "stuck" and (
+                round_by := floorroute.pocket(session, session.cur, trip.goal, trip.where(), stuck=True)):
+            out = {**out, **round_by, "outcome": "wrong_floor"}
         if out.get("outcome") == "timeout" and trip.outrun():
             out = {**out, "hint": OUTRUN}
         if len(parts) == 1:

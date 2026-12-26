@@ -264,3 +264,31 @@ def test_unexpected_events_do_not_turn_into_actions_or_leak_tool_payloads(tmp_pa
     decision = _driver(tmp_path).decide(DecisionRequest("Goal", "rules", [], "", {}, 0))
     assert decision.reply is None and "command_execution" in decision.error
     assert "PRIVATE" not in str(decision)
+
+
+def test_a_plan_has_one_shape_for_each_kind_of_step_and_no_empty_fields_after_a_name(tmp_path, monkeypatch):
+    """With nulls to write after a name, Astra wrote on inside it: "survey containerarchetype=" (AI-647)."""
+    from vibqa.rt_play import minds, pilot
+
+    schema = codex_driver.closed_schema(minds.closed_plan())
+    assert schema["required"] == list(schema["properties"]) and schema["required"][-1] == "steps"
+    assert {"type": "null"} in schema["properties"]["who"]["anyOf"]
+    step = schema["properties"]["steps"]["items"]
+    plain, with_needs = step["anyOf"]  # a step may name a thing that she must carry for it (AI-657)
+    assert set(with_needs["required"]) - set(plain["required"]) == {"needs"}
+    shapes = plain["properties"]["action"]["anyOf"]
+    assert all(s["required"] == list(s["properties"]) and not s["additionalProperties"] for s in shapes)
+    assert "null" not in json.dumps(step)
+    assert {kind for s in shapes for kind in s["properties"]["type"]["enum"]} == set(minds.STEPS)
+
+    _, child = _process(monkeypatch)
+    plan = {"strategy": "Go on.", "who": None, "look_up": None, "errand": None, "goal": None,
+            "steps": [{"action": {"type": "travel", "query": "Weye"}, "why": "It is near."}]}
+    events = _events()
+    events[-2]["item"]["text"] = json.dumps(plan)
+    child.communicate.return_value = ("\n".join(map(json.dumps, events)), None)
+    monkeypatch.setattr(codex_driver.shutil, "which", lambda _: "codex")
+    mind = minds.PlannerMind("codex-cli", "my-model", workdir=tmp_path / "planner")
+    got = mind.plan("goal", [], "", {}, 1)
+    assert got.reply == {k: v for k, v in plan.items() if v} and got.usage["output_tokens"] == 32
+    assert pilot.read_plan(got.reply)[0].steps[0].action == {"type": "travel", "query": "Weye"}

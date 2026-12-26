@@ -595,7 +595,7 @@ def test_a_thing_she_could_not_get_to_in_passing_stays_open_for_a_search(monkeyp
     s = SimpleNamespace(cur={}, walk_frames=None, _stash=None)
 
     def search(session, ref):
-        assert session.walk_frames == wayside.WALK
+        assert session.walk_frames == wayside.WALK and session.in_passing
         loot.unreached(session)[ref] = 0.0
         return {"outcome": "done", "skipped": skipped, "steps": 1, "frames": 1}
 

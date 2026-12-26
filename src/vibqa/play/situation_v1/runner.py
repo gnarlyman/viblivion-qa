@@ -193,6 +193,19 @@ class SituationController:
         )
         return compiled, state
 
+    def consult(
+        self, compiled_obs: dict[str, Any], model_turn: int, note: str, **limits: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The question to the model, with the game standing still. `rt_play.pilot` asks another way."""
+        # Swap in the lean cacheable Situation system prompt for this decision call
+        orig_rules = self.session.rules
+        self.session.rules = SITUATION_SYSTEM_PROMPT + (
+            PREPARATION_PROMPT if preparation.active(getattr(self.session, "goal", None)) else "")
+        try:
+            return self.session._decide_classic(compiled_obs, model_turn, note, **limits)
+        finally:
+            self.session.rules = orig_rules
+
     def decide(
         self,
         mobs: dict[str, Any],
@@ -292,21 +305,14 @@ class SituationController:
             state.active_commitment = None
             self.tracker.state.active_commitment = None
 
-        # Swap in the lean cacheable Situation system prompt for this decision call
-        orig_rules = self.session.rules
-        self.session.rules = SITUATION_SYSTEM_PROMPT + (
-            PREPARATION_PROMPT if preparation.active(getattr(self.session, "goal", None)) else "")
-        try:
-            reply, dec = self.session._decide_classic(
-                compiled_obs,
-                model_turn,
-                note,
-                nearby_refs=nearby_refs,
-                n_markers=n_markers,
-                n_options=n_options,
-            )
-        finally:
-            self.session.rules = orig_rules
+        reply, dec = self.consult(
+            compiled_obs,
+            model_turn,
+            note,
+            nearby_refs=nearby_refs,
+            n_markers=n_markers,
+            n_options=n_options,
+        )
 
         action = reply.get("action") or {}
         self.last_action = action

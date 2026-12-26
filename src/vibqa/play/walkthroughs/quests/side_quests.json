@@ -1,0 +1,2426 @@
+{"line": "Side Quests", "quests": [
+{
+ "title": "Where Spirits Have Lease",
+ "form": "3636F",
+ "start": "Ask people in Anvil about Velwyn Benirus, or find them in The Count's Arms. They sell Benirus Manor for 5,000 gold.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "At The Count's Arms, accept Velwyn's offer and pay. You get the key and deed."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Go to Benirus Manor and sleep in a bed there."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Kill the three ghosts, then read the Scrap from Lorgren's Diary by the skeletal hand."
+  },
+  {
+   "at": [
+    45,
+    50
+   ],
+   "do": "Velwyn has left. Ask somebody in The Count's Arms about them, then somebody in the Elven Gardens of the Imperial City. Before that Velwyn has nothing new to say."
+  },
+  {
+   "at": [
+    60,
+    75
+   ],
+   "do": "Find Velwyn at The King and Queen Tavern and ask about Lorgren Benirus, then about the Manor. A liking of 60 helps."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "With the scrap, pick Lift the Curse. Velwyn travels alone; meet them at The Count's Arms and say you are ready."
+  },
+  {
+   "at": [
+    85,
+    88
+   ],
+   "do": "Walk with Velwyn to the manor and down to the secret door in the basement."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Velwyn opens the Sealed Portal and flees. Touch Lorgren's Altar."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Holding the Skeletal Hand, use Lorgren's Skeleton. A lich rises and the door locks: kill Lorgren Benirus."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Report to Velwyn at The Count's Arms."
+  }
+ ],
+ "watch": [
+  "Be well armed before using the skeleton."
+ ],
+ "reward": "The house is yours. 1 fame.",
+ "people": [
+  "Velwyn Benirus",
+  "Lorgren Benirus"
+ ],
+ "places": [
+  "The Count's Arms",
+  "Benirus Manor",
+  "The King and Queen Tavern",
+  "Benirus Manor Basement"
+ ],
+ "things": [
+  "Scrap from Lorgren's Diary",
+  "Skeletal Hand",
+  "Lorgren's Altar",
+  "Lorgren's Skeleton"
+ ]
+},
+{
+ "title": "The Siren's Deception",
+ "form": "3AF05",
+ "start": "In Anvil, ask about the Gang, then visit Maelona in Gogan's House.",
+ "steps": [
+  {
+   "at": [
+    5,
+    20
+   ],
+   "do": "Hear Maelona out and agree to help."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Ask about the Gang: Maelona points to The Flowing Bowl. Talk to Gogan first."
+  },
+  {
+   "at": [
+    35,
+    40
+   ],
+   "do": "At The Flowing Bowl a member of the gang invites you: Faustina Cartia for a woman, Signy Home-Wrecker for a man."
+  },
+  {
+   "at": [
+    40,
+    55
+   ],
+   "do": "Go to the farmhouse at Gweden Farm between 11pm and 6am. The gang attacks."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Return to Maelona and ask about Faustina."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Done. Claim your payment from Maelona."
+  }
+ ],
+ "watch": [
+  "Killing a gang member before the trap springs ruins the quest and brings infamy.",
+  "Do not undress or drop your weapon at the bed."
+ ],
+ "reward": "Money and 1 fame.",
+ "people": [
+  "Maelona",
+  "Gogan",
+  "Faustina Cartia",
+  "Signy Home-Wrecker",
+  "Tsarrina"
+ ],
+ "places": [
+  "Gogan's House",
+  "The Flowing Bowl",
+  "Gweden Farm"
+ ],
+ "things": []
+},
+{
+ "title": "Through A Nightmare, Darkly",
+ "form": "2CA50",
+ "start": "Ask people in Bravil about Kud-Ei, or speak to Kud-Ei in the Bravil Mages Guild, and accept.",
+ "steps": [
+  {
+   "at": [
+    10,
+    25
+   ],
+   "do": "Follow Kud-Ei to Henantier's House."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Say you are ready and take the Dreamworld Amulet."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Sleep wearing the amulet. You wake with no gear and no magic. Talk to Henantier about the Dreamworld."
+  },
+  {
+   "at": [
+    60,
+    75
+   ],
+   "parts": true,
+   "do": "Pass the four trials for the Elements of Resolve, Patience, Courage and Perception. In one, kill both Dreamworld Minotaurs to lower the stairs."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Give all four elements to Henantier with the topic Dreamworld."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Speak to Henantier in the waking world."
+  }
+ ],
+ "watch": [
+  "If the dream Henantier dies, you die with them.",
+  "Attacking the sleeping Henantier is a crime, and Kud-Ei turns on you."
+ ],
+ "reward": "Scrolls and 1 fame.",
+ "people": [
+  "Kud-Ei",
+  "Henantier"
+ ],
+ "places": [
+  "Bravil Mages Guild",
+  "Henantier's House"
+ ],
+ "things": [
+  "Dreamworld Amulet",
+  "Element of Resolve",
+  "Element of Patience",
+  "Element of Courage",
+  "Element of Perception"
+ ]
+},
+{
+ "title": "The Forlorn Watchman",
+ "form": "33E93",
+ "start": "Ask people in Bravil about The Forlorn Watchman, then Gilgondorin at Silverhome on the Water.",
+ "steps": [
+  {
+   "at": [
+    10,
+    18
+   ],
+   "do": "Go to Bawnwatch Camp between 8pm and 5am and watch for the ghost."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Follow the ghost until it stops and speak to it."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Ask Gilgondorin where it means, then go to the Mouth of the Panther."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Board the wrecked Emma May and kill the spirit."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Read the Log of the Emma May."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Take the Small Key from Gable the Traitor in the lower deck."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Use the key on the Shackled Skeleton. Grantham Blakeley's ghost speaks."
+  },
+  {
+   "at": [
+    100,
+    110
+   ],
+   "do": "Take Grantham Blakeley's Map and search the chest it points to, near Black Dog Camp."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "The ghost walks only at night."
+  }
+ ],
+ "reward": "Treasure and 1 fame.",
+ "people": [
+  "Gilgondorin",
+  "Gable the Traitor",
+  "Grantham Blakeley"
+ ],
+ "places": [
+  "Silverhome on the Water",
+  "Bawnwatch Camp",
+  "Mouth of the Panther",
+  "Emma May Lower Deck",
+  "Black Dog Camp"
+ ],
+ "things": [
+  "Log of the Emma May",
+  "Small Key",
+  "Shackled Skeleton",
+  "Grantham Blakeley's Map"
+ ]
+},
+{
+ "title": "Caught in the Hunt",
+ "form": "1F426",
+ "start": "Ask people in Bravil about Aleron Loche, then talk to Ursanne Loche in their house and agree to help.",
+ "steps": [
+  {
+   "at": [
+    5,
+    20
+   ],
+   "do": "Go to The Lonely Suitor Lodge and ask Kurdan gro-Dragol about Aleron Loche. Their liking of 60 helps."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Say you are ready. Take Kurdan's Boat from the dock by the magic shop."
+  },
+  {
+   "at": [
+    50,
+    65
+   ],
+   "do": "At Fort Grief the gate shuts. Find Aleron and get them the Axe of Dragol."
+  },
+  {
+   "at": [
+    70,
+    75
+   ],
+   "do": "Hunt the three hunters, the Orc last. The key you take first is a fake."
+  },
+  {
+   "at": [
+    75,
+    90
+   ],
+   "do": "Go back to Aleron. Kurdan kills them; kill Kurdan and take the Fort Grief Real Key."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Leave the fort and tell Ursanne the bad news."
+  }
+ ],
+ "watch": [
+  "Killing Kurdan early, or losing Aleron too soon, ruins the quest and brings infamy.",
+  "Go well armed: you hunt and are hunted."
+ ],
+ "reward": "A speechcraft book and 1 fame.",
+ "people": [
+  "Aleron Loche",
+  "Ursanne Loche",
+  "Kurdan gro-Dragol"
+ ],
+ "places": [
+  "Aleron Loche's House",
+  "The Lonely Suitor Lodge",
+  "The Hunter's Run",
+  "The Hunter's Abyss"
+ ],
+ "things": [
+  "Fort Grief Real Key"
+ ]
+},
+{
+ "title": "Two Sides of the Coin",
+ "form": "17837",
+ "start": "Ask people in Bruma about Jorundr, then talk to Arnora Auria at their house. A liking of 60 opens the topic.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Visit Jorundr in the Castle Bruma dungeon and ask about the Stolen Gold. They refuse."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Get yourself arrested in Bruma and talk to Jorundr from the cells."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Jorundr wants Arnora dead, proved by their amulet. Kill Arnora and take the true amulet.",
+   "branch": "violent"
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Tell Arnora of the plot and agree to their way. Open the chest by their bed for Arnora's True Amulet; its stone is red.",
+   "branch": "peaceful"
+  },
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Bring the true amulet to Jorundr and ask about the Stolen Gold."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Dig up Jorundr's loot outside the walls near Wildeye Stables."
+  },
+  {
+   "at": [
+    140,
+    150
+   ],
+   "do": "A corrupt guard is there: kill Tyrellius Logellus, then open the chest."
+  }
+ ],
+ "watch": [
+  "The amulet Arnora wears is a fake.",
+  "If Arnora or Jorundr dies too early the quest fails."
+ ],
+ "reward": "Buried gold.",
+ "people": [
+  "Arnora Auria",
+  "Jorundr",
+  "Tyrellius Logellus"
+ ],
+ "places": [
+  "Arnora's House",
+  "Castle Bruma Dungeon",
+  "Wildeye Stables"
+ ],
+ "things": [
+  "Arnora's Amulet"
+ ]
+},
+{
+ "title": "Corruption and Conscience",
+ "form": "17838",
+ "start": "Ask people in Cheydinhal about Fines, then visit Llevana Nedaren at home.",
+ "steps": [
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Ask Garrus Darelliun in the castle guard barracks about Ulrich Leland (liking of 60), then about Llevana."
+  },
+  {
+   "at": [
+    30,
+    50
+   ],
+   "do": "Find the drunk Aldos Othran and ask about Ulrich Leland. Follow them; a guard kills them."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Tell Llevana about Aldos, then ask Garrus about Ulrich Leland again."
+  },
+  {
+   "at": [
+    70,
+    90
+   ],
+   "do": "Search Ulrich's quarters for the Suspicious Letter and give it to Garrus.",
+   "branch": "lawful"
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Lure Ulrich to Llevana's house (say Follow Me); rats kill them. Report to Garrus; Llevana is jailed.",
+   "branch": "Llevana's way"
+  },
+  {
+   "at": [
+    95,
+    97
+   ],
+   "do": "Wait two hours, go to the Cheydinhal Bridge Inn and talk to Garrus."
+  }
+ ],
+ "watch": [
+  "Killing Ulrich or Aldos yourself brings infamy or fails it.",
+  "If Garrus or Llevana dies, it fails."
+ ],
+ "reward": "Money and 1 fame.",
+ "people": [
+  "Llevana Nedaren",
+  "Garrus Darelliun",
+  "Aldos Othran",
+  "Ulrich Leland"
+ ],
+ "places": [
+  "Llevana Nedaren's House",
+  "Cheydinhal Castle Guard Barracks",
+  "Cheydinhal Bridge Inn"
+ ],
+ "things": [
+  "Suspicious Letter"
+ ]
+},
+{
+ "title": "A Brotherhood Betrayed",
+ "form": "17839",
+ "start": "Visit Bradon Lirrian's House in Bruma, or ask about Raynil Dralas there.",
+ "steps": [
+  {
+   "at": [
+    5,
+    20
+   ],
+   "do": "Ask Carius Runellius about Raynil Dralas (liking of 70), then Erline Lirrian."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Ask Petrine, Hafid Hollowleg or Fjotreid about Raynil, then Olav at Olav's Tap and Tack (liking of 70) for the room key."
+  },
+  {
+   "at": [
+    50,
+    70
+   ],
+   "do": "In Raynil's room read Gelebourne's Journal, then ask Olav about Gelebourne."
+  },
+  {
+   "at": [
+    80,
+    90
+   ],
+   "do": "Show Carius the journal, wait an hour and meet them at Olav's."
+  },
+  {
+   "at": [
+    90,
+    100
+   ],
+   "do": "Within a day, reach Boreal Stone Cave. Raynil fights to the end."
+  },
+  {
+   "at": [
+    110,
+    115
+   ],
+   "do": "Take the keys from Raynil, open the Waterlogged Chest for the Mundane Amulet."
+  },
+  {
+   "at": [
+    115
+   ],
+   "do": "Give it to Erline for the command word, and keep it."
+  }
+ ],
+ "watch": [
+  "Coming late or telling Carius the wrong thing ruins it.",
+  "If Erline dies it fails.",
+  "Tampering with Bradon's body early earns a bounty."
+ ],
+ "reward": "The Mundane Amulet and 1 fame.",
+ "people": [
+  "Carius Runellius",
+  "Erline Lirrian",
+  "Raynil Dralas",
+  "Olav",
+  "Petrine",
+  "Hafid Hollowleg",
+  "Fjotreid"
+ ],
+ "places": [
+  "Bradon Lirrian's House",
+  "Olav's Tap and Tack",
+  "Boreal Stone Cave"
+ ],
+ "things": [
+  "Gelebourne's Journal",
+  "Waterlogged Chest",
+  "Mundane Amulet"
+ ]
+},
+{
+ "title": "Lifting the Vale",
+ "form": "17835",
+ "start": "Needs fame 10. Ask in Bruma about Akaviri Artifacts, then pay the herald Tolgan 25 gold for an audience with Countess Narina Carvain.",
+ "steps": [
+  {
+   "at": [
+    2,
+    10
+   ],
+   "do": "In the Lords Manor ask the Countess about the Draconian Madstone and accept. You get a diary copy, a key and a map."
+  },
+  {
+   "at": [
+    13,
+    20
+   ],
+   "do": "Read the diary, then follow the trail from Dragonclaw Rock past The Sentinel to the Serpent's Trail."
+  },
+  {
+   "at": [
+    30,
+    60
+   ],
+   "do": "In the passage, find the messenger's body and take the Akaviri Orders."
+  },
+  {
+   "at": [
+    70,
+    90
+   ],
+   "do": "Cross Pale Pass into the ruins and fight through the undead."
+  },
+  {
+   "at": [
+    100,
+    105
+   ],
+   "do": "Akaviri Commander Mishaxhi: hand over the orders to end it quietly, or fight them.",
+   "branch": "peaceful or violent"
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Take the Draconian Madstone and give it to the Countess."
+  }
+ ],
+ "watch": [
+  "The undead are many: bring healing and weapons that hurt them."
+ ],
+ "reward": "A ring and 2 fame.",
+ "people": [
+  "Tolgan",
+  "Countess Narina Carvain",
+  "Akaviri Commander Mishaxhi"
+ ],
+ "places": [
+  "Lords Manor",
+  "Dragonclaw Rock",
+  "Venom of the Serpent",
+  "Pale Pass"
+ ],
+ "things": [
+  "Draconian Madstone",
+  "Akaviri Orders"
+ ]
+},
+{
+ "title": "The Wayward Knight",
+ "form": "31B77",
+ "start": "Ask Count Andel Indarys, or people in Cheydinhal about the Oblivion Gate, then Amminus Gregori at the gate west of town.",
+ "steps": [
+  {
+   "at": [
+    10,
+    40
+   ],
+   "do": "Ask Amminus about Farwil and enter the gate."
+  },
+  {
+   "at": [
+    45,
+    50
+   ],
+   "do": "Find Farwil Indarys and Bremman Senyan inside."
+  },
+  {
+   "at": [
+    60,
+    80
+   ],
+   "do": "Lead Farwil on and touch the Sigil Stone in Sigillum Sanguis to close the gate."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Report to the Count and pick a reward: the Thornblade or the Staff of Indarys.",
+   "branch": "Farwil lives"
+  },
+  {
+   "at": [
+    95,
+    110
+   ],
+   "do": "Take Farwil's Indarys Signet Ring, tell Amminus, then the Count, giving the ring or keeping it.",
+   "branch": "Farwil dies"
+  }
+ ],
+ "watch": [
+  "Keep Farwil alive for the better end; killing them brings infamy.",
+  "Deep inside Oblivion: go strong and heal well."
+ ],
+ "reward": "A weapon or gold, and fame.",
+ "people": [
+  "Count Andel Indarys",
+  "Amminus Gregori",
+  "Farwil Indarys",
+  "Bremman Senyan"
+ ],
+ "places": [
+  "Cheydinhal",
+  "Sigillum Sanguis"
+ ],
+ "things": [
+  "Sigil Stone",
+  "Thornblade",
+  "Staff of Indarys",
+  "Indarys Signet Ring"
+ ]
+},
+{
+ "title": "A Brush with Death",
+ "form": "17606",
+ "start": "Ask in Cheydinhal about Rythe Lythandas, then Tivela Lythandas at their house, and agree to find Rythe.",
+ "steps": [
+  {
+   "at": [
+    10,
+    38
+   ],
+   "do": "Take the studio key and touch the Unusual Painting to enter The Painted World."
+  },
+  {
+   "at": [
+    40,
+    55
+   ],
+   "do": "Find Rythe and ask about the Painted Trolls: their turpentine potions let you kill them."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Take the Brush of Truepaint from the dead thief."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Give Rythe the brush and follow them."
+  },
+  {
+   "at": [
+    72,
+    80
+   ],
+   "do": "Step through the Return Portal and speak to Rythe."
+  }
+ ],
+ "watch": [
+  "If Tivela dies it fails.",
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Ordinary weapons do little to the painted trolls: use the turpentine."
+  }
+ ],
+ "reward": "Apron of Adroitness and 1 fame.",
+ "people": [
+  "Rythe Lythandas",
+  "Tivela Lythandas"
+ ],
+ "places": [
+  "Rythe Lythandas's House",
+  "The Painted World"
+ ],
+ "things": [
+  "Unusual Painting",
+  "Brush of Truepaint",
+  "Return Portal",
+  "Apron of Adroitness"
+ ]
+},
+{
+ "title": "Separated at Birth",
+ "form": "23E85",
+ "start": "Ask people in Chorrol about Reynald Jemane, then visit them at home.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Ask in Cheydinhal about Reynald Jemane."
+  },
+  {
+   "at": [
+    18
+   ],
+   "do": "Talk to Guilbert Jemane at Newlands Lodge about Reynald."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Return to Chorrol, where the brothers meet, and talk to Guilbert."
+  }
+ ],
+ "watch": [
+  "Giving Reynald money is part of meeting them."
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Reynald Jemane",
+  "Guilbert Jemane"
+ ],
+ "places": [
+  "Reynald Jemane's House",
+  "Newlands Lodge"
+ ],
+ "things": []
+},
+{
+ "title": "Legacy Lost",
+ "form": "2B8DB",
+ "start": "After reuniting the brothers, offer Guilbert Jemane your help to reclaim Weatherleah.",
+ "steps": [
+  {
+   "at": [
+    10,
+    18
+   ],
+   "do": "Ask in Chorrol about Weatherleah; Sabine Laul in the Fighters Guild basement knows."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Find Weatherleah south of Chorrol and tell Guilbert it is not safe."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Kill the three ogres there."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Tell Guilbert it is safe, then lead the brothers there (they can wait if told)."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Bring them to Weatherleah."
+  }
+ ],
+ "watch": [
+  "A brother may die on the way: keep them behind you."
+ ],
+ "reward": "Money.",
+ "people": [
+  "Guilbert Jemane",
+  "Reynald Jemane",
+  "Sabine Laul"
+ ],
+ "places": [
+  "Chorrol Fighters Guild Basement",
+  "Weatherleah"
+ ],
+ "things": []
+},
+{
+ "title": "Sins of the Father",
+ "form": "2BA46",
+ "start": "About two days after Legacy Lost, find Fathis Ules in Chorrol and ask what they want.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Redguard Valley Cave."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the Honorblade of Chorrol from the ogre chieftain."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Hand the sword to Laythe Wavrick at Castle Chorrol for a shield.",
+   "branch": "return it"
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Or hand it to Fathis Ules for 1500 gold.",
+   "branch": "sell it"
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Talk to Guilbert Jemane about Albert Jemane."
+  }
+ ],
+ "watch": [
+  "Selling the sword brings infamy and Guilbert's dislike; returning it earns fame."
+ ],
+ "reward": "Shield and keepsake, or gold.",
+ "people": [
+  "Fathis Ules",
+  "Laythe Wavrick",
+  "Guilbert Jemane"
+ ],
+ "places": [
+  "Fathis Ules' House",
+  "Redguard Valley Cave",
+  "Castle Chorrol Great Hall"
+ ],
+ "things": [
+  "Honorblade of Chorrol",
+  "Escutcheon of Chorrol"
+ ]
+},
+{
+ "title": "The Killing Field",
+ "form": "224C7",
+ "start": "Agree to help Valus Odiil in Chorrol.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet Rallus Odiil near Weynon Priory and ask about Valus Odiil."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Walk with the sons to the farm."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Kill the goblins that come in waves and keep Antus and Rallus Odiil alive."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Tell Valus about their sons. Both alive earns the best reward."
+  }
+ ],
+ "watch": [
+  "If a son dies the reward shrinks; if both, there is none."
+ ],
+ "reward": "Chillrend, or gold.",
+ "people": [
+  "Valus Odiil",
+  "Rallus Odiil",
+  "Antus Odiil"
+ ],
+ "places": [
+  "Weynon Priory",
+  "Valus Odiil's House"
+ ],
+ "things": [
+  "Chillrend"
+ ]
+},
+{
+ "title": "The Collector",
+ "form": "2AB4A",
+ "start": "Show an Ayleid Statue to Umbacano in Umbacano Manor, or sell one and wait for a note. Jollring lets you in 8am to 8pm.",
+ "steps": [
+  {
+   "at": [
+    5,
+    15
+   ],
+   "do": "See Umbacano and show the statue."
+  },
+  {
+   "at": [
+    20,
+    40
+   ],
+   "do": "Sell it, then ask what they have learned: it lists ruins such as Moranda and Fanacas."
+  },
+  {
+   "at": [
+    52,
+    59
+   ],
+   "do": "Each further statue you bring is bought for 500 gold."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "All ten statues earn a large bonus."
+  }
+ ],
+ "watch": [
+  "Umbacano brings up another task after a few statues."
+ ],
+ "reward": "Gold and 1 fame.",
+ "people": [
+  "Umbacano",
+  "Jollring"
+ ],
+ "places": [
+  "Umbacano Manor",
+  "Moranda",
+  "Fanacas"
+ ],
+ "things": [
+  "Ayleid Statue"
+ ]
+},
+{
+ "title": "Nothing You Can Possess",
+ "form": "2B19E",
+ "start": "After some statues, ask Umbacano to tell you more about their next task.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Find the ruin Malada: read Cleansing of the Fane, or ask Claude Maric at The Tiber Septim Hotel or Roxey Inn (liking 60)."
+  },
+  {
+   "at": [
+    30,
+    45
+   ],
+   "do": "Optional: agree a share with S'razirr near Malada for help."
+  },
+  {
+   "at": [
+    45,
+    54
+   ],
+   "do": "Take the Carved Panel from Malada."
+  },
+  {
+   "at": [
+    50,
+    76
+   ],
+   "do": "Claude Maric ambushes you outside. Refuse to hand it over and fight, or give it up. Wounding Maric badly gets it back.",
+   "branch": "fight or give up"
+  },
+  {
+   "at": [
+    75,
+    90
+   ],
+   "do": "Give the carving to Umbacano."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "If Maric delivered it instead, talk to Umbacano about The High Fane; no pay."
+  }
+ ],
+ "watch": [
+  "Pay S'razirr what you agreed, or they are cheated."
+ ],
+ "reward": "Gold, more at higher level.",
+ "people": [
+  "Umbacano",
+  "Claude Maric",
+  "S'razirr"
+ ],
+ "places": [
+  "Malada",
+  "The Tiber Septim Hotel",
+  "Roxey Inn"
+ ],
+ "things": [
+  "Carved Panel",
+  "Cleansing of the Fane"
+ ]
+},
+{
+ "title": "Order of the Virtuous Blood",
+ "form": "1D21C",
+ "start": "Ask Ralsa Norvalo in the Temple District and agree to go.",
+ "steps": [
+  {
+   "at": [
+    5,
+    30
+   ],
+   "do": "At Seridur's House ask Seridur about the vampire and how to find them."
+  },
+  {
+   "at": [
+    40,
+    60
+   ],
+   "do": "Search Roland Jenseric's House for the Love Letter from Relfina, then go to Roland Jenseric's Cabin."
+  },
+  {
+   "at": [
+    70,
+    84
+   ],
+   "do": "Hear Roland out and spare them."
+  },
+  {
+   "at": [
+    85,
+    90
+   ],
+   "do": "Ask Phintias at First Edition about Seridur (liking 60), then go to Memorial Cave."
+  },
+  {
+   "at": [
+    90,
+    100
+   ],
+   "do": "Seridur attacks: kill them, then tell Roland."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Meet Roland in Seridur's basement for the reward."
+  }
+ ],
+ "watch": [
+  "Killing Roland instead pays 250 gold but brings infamy.",
+  "If Ralsa, or Roland early on, dies it fails."
+ ],
+ "reward": "A ring and 1 fame.",
+ "people": [
+  "Ralsa Norvalo",
+  "Seridur",
+  "Roland Jenseric",
+  "Phintias"
+ ],
+ "places": [
+  "Seridur's House",
+  "Roland Jenseric's Cabin",
+  "First Edition",
+  "Memorial Cave"
+ ],
+ "things": [
+  "Love Letter from Relfina"
+ ]
+},
+{
+ "title": "Imperial Corruption",
+ "form": "35CA8",
+ "start": "Ask in the Imperial City where to find a Watch Captain, or about the Corrupt Imperial Watchman.",
+ "steps": [
+  {
+   "at": [
+    5,
+    20
+   ],
+   "do": "Talk to Jensine at their shop in the Market District (liking 70)."
+  },
+  {
+   "at": [
+    30,
+    50
+   ],
+   "do": "Take it to Hieronymus Lex or Servatius Quintilius in The Bastion, then Itius Hayn in the Northwest Watch Tower (liking 70)."
+  },
+  {
+   "at": [
+    50,
+    75
+   ],
+   "parts": true,
+   "do": "Persuade witnesses with Testify against Audens Avidius: Ruslan and Luronk gro-Glurzog agree if they like you or if asked at night, 8pm to 8am."
+  },
+  {
+   "at": [
+    80,
+    90
+   ],
+   "do": "In the morning they go to Hayn, who arrests Audens."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Much later, once you are level 5, Audens escapes and attacks: kill them."
+  }
+ ],
+ "watch": [
+  "Accusing Audens to their face brings a bounty."
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Jensine",
+  "Luronk gro-Glurzog",
+  "Ruslan",
+  "Hieronymus Lex",
+  "Servatius Quintilius",
+  "Itius Hayn",
+  "Audens Avidius"
+ ],
+ "places": [
+  "Jensine's \"Good as New\" Merchandise",
+  "The Bastion",
+  "Northwest Watch  Tower"
+ ],
+ "things": []
+},
+{
+ "title": "Secrets of the Ayleids",
+ "form": "2E5BE",
+ "start": "After Nothing You Can Possess, agree to hunt the second crown for Umbacano. Refusing leaves others to do it.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "See Herminia Cinna at home in the Elven Gardens about the other crown."
+  },
+  {
+   "at": [
+    20,
+    35
+   ],
+   "do": "Either take the Ayleid Crown of Nenalata from the Ayleid Cask (theft) or fetch the Ayleid Crown of Lindai from Lindai."
+  },
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Give your crown to Umbacano and agree to meet at Nenalata in three days."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Escort Umbacano to the throne room."
+  },
+  {
+   "at": [
+    85,
+    90
+   ],
+   "do": "With the Nenalata crown, Umbacano becomes King of Nenalata: fight or flee.",
+   "branch": "Nenalata crown"
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "With the Lindai crown, Umbacano is destroyed.",
+   "branch": "Lindai crown"
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Get out of Nenalata."
+  }
+ ],
+ "watch": [
+  "If Umbacano dies on the way it fails."
+ ],
+ "reward": "Gold.",
+ "people": [
+  "Umbacano",
+  "Herminia Cinna"
+ ],
+ "places": [
+  "Herminia Cinna's House",
+  "Lindai",
+  "Nenalata"
+ ],
+ "things": [
+  "Ayleid Crown of Nenalata",
+  "Ayleid Crown of Lindai",
+  "Ayleid Cask"
+ ]
+},
+{
+ "title": "Unfriendly Competition",
+ "form": "16718",
+ "start": "Ask Market District merchants about Thoronir, then talk to Jensine.",
+ "steps": [
+  {
+   "at": [
+    5,
+    10
+   ],
+   "do": "Find Thoronir in The Copious Coinpurse."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Watch them after closing; follow Agarmir when they meet."
+  },
+  {
+   "at": [
+    40,
+    50
+   ],
+   "do": "Enter Agarmir's house while they are out, search the basement for the Macabre Manifest."
+  },
+  {
+   "at": [
+    60,
+    65
+   ],
+   "do": "Show Thoronir the manifest and agree to stop it."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "At the Trentius Family Mausoleum kill Agarmir and the thug with them."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Take Agarmir's Shovel to Thoronir."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Report to Jensine."
+  }
+ ],
+ "watch": [
+  "Killing Agarmir too early, or Jensine dying, fails it."
+ ],
+ "reward": "A ring and gold.",
+ "people": [
+  "Thoronir",
+  "Jensine",
+  "Agarmir"
+ ],
+ "places": [
+  "The Copious Coinpurse",
+  "Agarmir's Basement",
+  "Trentius Family Mausoleum"
+ ],
+ "things": [
+  "Macabre Manifest",
+  "Agarmir's Shovel"
+ ]
+},
+{
+ "title": "An Unexpected Voyage",
+ "form": "C1B8",
+ "start": "Rent a bed and sleep on The Bloated Float.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Kill Lynch on the inn deck and take the Storage Room Key."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Free Graman gro-Marad and kill Minx in the tavern deck."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Take the Top Deck Key and kill Wrath on deck; take Ormil's Cabin Key."
+  },
+  {
+   "at": [
+    50,
+    70
+   ],
+   "do": "Talk to Selene in Ormil's cabin and take the surrender, or fight."
+  },
+  {
+   "at": [
+    75,
+    90
+   ],
+   "do": "Tell Ormil about Selene or the Blackwater Brigands."
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "When the ship is back, speak to Ormil for payment."
+  }
+ ],
+ "watch": [
+  "Stay close to weapons: you fight alone on the ship."
+ ],
+ "reward": "Gold and the Blackwater Blade.",
+ "people": [
+  "Lynch",
+  "Graman gro-Marad",
+  "Minx",
+  "Wrath",
+  "Selene",
+  "Ormil"
+ ],
+ "places": [
+  "The Bloated Float Inn Deck",
+  "The Bloated Float Tavern Deck",
+  "Ormil's Cabin"
+ ],
+ "things": [
+  "Storage Room Key",
+  "Top Deck Key",
+  "Ormil's Cabin Key",
+  "Blackwater Blade"
+ ]
+},
+{
+ "title": "Tears of the Savior",
+ "form": "22E5A",
+ "start": "Ask S'drassa at the Leyawiin Mages' Guild about Garridan's Tears.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Agree, then ask about Garridan's Tears."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Ask Julienne Fanis in the Lustratorium where to find the book."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Buy Knightfall from Phintias at First Edition and read it."
+  },
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Ask S'drassa for frost philters and buy Refined Frost Salts from Julienne."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Go to Frostfire Glade; the cold will kill without protection."
+  },
+  {
+   "at": [
+    85,
+    95
+   ],
+   "do": "Take the five tears from the frozen Garridan."
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "Give the tears to S'drassa."
+  }
+ ],
+ "watch": [
+  "If S'drassa or Julienne dies it fails."
+ ],
+ "reward": "Gold and 1 fame.",
+ "people": [
+  "S'drassa",
+  "Julienne Fanis",
+  "Phintias"
+ ],
+ "places": [
+  "Leyawiin Mages' Guild",
+  "Lustratorium",
+  "First Edition",
+  "Frostfire Glade"
+ ],
+ "things": [
+  "Knightfall",
+  "Refined Frost Salts",
+  "Garridan's Tear"
+ ]
+},
+{
+ "title": "Paranoia",
+ "form": "28D83",
+ "start": "Glarthir in Skingrad asks to meet behind the Great Chapel at midnight. Accept if you like.",
+ "steps": [
+  {
+   "at": [
+    4,
+    10
+   ],
+   "do": "Watch Bernadette Peneles from 6am and report at midnight."
+  },
+  {
+   "at": [
+    20,
+    40
+   ],
+   "do": "Watch the next names, Toutius Sextius and Davide Surilie, and report each honestly or not."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Ask about the reward early to be paid 500 gold and end it.",
+   "branch": "quit"
+  },
+  {
+   "at": [
+    50,
+    54
+   ],
+   "do": "Glarthir wants those you accused killed; refuse, or it is murder."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Show the Skingrad guard the List of Death note."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Glarthir turns on you: kill them."
+  }
+ ],
+ "watch": [
+  "Calling all three innocent can make Glarthir think you are in the plot and attack.",
+  "Killing the targets is murder."
+ ],
+ "reward": "Gold or 1 fame.",
+ "people": [
+  "Glarthir",
+  "Bernadette Peneles",
+  "Toutius Sextius",
+  "Davide Surilie",
+  "Dion"
+ ],
+ "places": [
+  "Skingrad"
+ ],
+ "things": [
+  "List of Death"
+ ]
+},
+{
+ "title": "Seeking Your Roots",
+ "form": "4E936",
+ "start": "Pick up a Nirnroot, then ask an alchemist about it.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask any alchemist in a guild or shop about Nirnroot; they name Sinderion."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Show Sinderion in Skingrad the root and ask about the Elixir of Exploration."
+  },
+  {
+   "at": [
+    30,
+    60
+   ],
+   "do": "Gather ten Nirnroot (they grow by water) and bring them to Sinderion."
+  },
+  {
+   "at": [
+    65,
+    70
+   ],
+   "do": "Bring twenty more."
+  },
+  {
+   "at": [
+    75,
+    80
+   ],
+   "do": "Bring thirty more."
+  },
+  {
+   "at": [
+    85,
+    90
+   ],
+   "do": "Bring forty more, then take each elixir as it is made."
+  }
+ ],
+ "watch": [
+  "If Sinderion dies the research ends."
+ ],
+ "reward": "Elixirs of Exploration and 1 fame.",
+ "people": [
+  "Sinderion"
+ ],
+ "places": [
+  "Sinderion's Cellar"
+ ],
+ "things": [
+  "Nirnroot",
+  "Weak Elixir of Exploration",
+  "Grand Elixir of Exploration"
+ ]
+},
+{
+ "title": "Vampire Cure",
+ "form": "3E933",
+ "start": "A vampire asks a healer or priest about a Cure for Vampirism.",
+ "steps": [
+  {
+   "at": [
+    5,
+    10
+   ],
+   "do": "See Raminus Polus, then Hal-Liurz in Castle Skingrad about the cure and Count Janus Hassildor."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "Agree to help the Count, then ask Melisande at Drakelowe what to do."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Bring five empty Grand Soul Gems."
+  },
+  {
+   "at": [
+    41,
+    50
+   ],
+   "do": "Collect six Garlic, five Nightshade, two Bloodgrass, Argonian blood (stab an Argonian with the Enchanted Dagger) and ash from Hindaril in Redwater Slough."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Give them to Melisande for two doses, then tell Hal-Liurz."
+  },
+  {
+   "at": [
+    80,
+    100
+   ],
+   "do": "After the Count grieves, ask Hal-Liurz and choose your reward."
+  }
+ ],
+ "watch": [
+  "Take care whom you stab for the blood: it may be seen as an assault."
+ ],
+ "reward": "Gold and freedom from vampirism.",
+ "people": [
+  "Raminus Polus",
+  "Hal-Liurz",
+  "Janus Hassildor",
+  "Melisande",
+  "Hindaril",
+  "Rona Hassildor"
+ ],
+ "places": [
+  "Arch-Mage's Tower Council Chambers",
+  "Castle Skingrad County Hall",
+  "Drakelowe",
+  "Redwater Slough"
+ ],
+ "things": [
+  "Grand Soul Gem",
+  "Enchanted Dagger"
+ ]
+},
+{
+ "title": "Whom Gods Annoy",
+ "form": "35A95",
+ "start": "In Leyawiin ask about Rosentia Gallenus, then visit their house and offer help.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Rosentia has a cursed staff: ask Alves Uvenim at the Leyawiin Mages' Guild about the Daedric Staff."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Accept the staff from Rosentia. Scamps follow you."
+  },
+  {
+   "at": [
+    40,
+    60
+   ],
+   "do": "Go to Darkfathom Cave and reach the shrine to Sheogorath."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Leave the staff at the shrine, then report to Rosentia."
+  }
+ ],
+ "watch": [
+  "The scamps will annoy those around you; go straight."
+ ],
+ "reward": "A ring and 1 fame.",
+ "people": [
+  "Rosentia Gallenus",
+  "Alves Uvenim"
+ ],
+ "places": [
+  "Rosentia Gallenus's House",
+  "Leyawiin Mages' Guild",
+  "Darkfathom Cave"
+ ],
+ "things": [
+  "Staff of the Everscamp"
+ ]
+},
+{
+ "title": "A Shadow Over Hackdirt",
+ "form": "27815",
+ "start": "Seed-Neeus, the trader of Chorrol's Northern Goods and Trade, has a missing daughter, Dar-Ma. Agree to search.",
+ "steps": [
+  {
+   "at": [
+    10,
+    21
+   ],
+   "do": "In Hackdirt ask Etira Moslin and Vlanhonder Moslin about Dar-Ma. Look for their horse and diary."
+  },
+  {
+   "at": [
+    30,
+    41
+   ],
+   "do": "Confront them with what you found."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Meet Jiv Hiriel at their house after dark for a trapdoor key."
+  },
+  {
+   "at": [
+    55
+   ],
+   "do": "Go down through the inn's trapdoor and find Dar-Ma."
+  },
+  {
+   "at": [
+    60,
+    61
+   ],
+   "do": "Unlock the cell and tell Dar-Ma you will let them out."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Lead Dar-Ma home to Seed-Neeus."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "If Dar-Ma died, tell Seed-Neeus."
+  }
+ ],
+ "watch": [
+  "Hitting villagers brings the Brethren on you.",
+  "Sneak with Dar-Ma and keep them out of fights."
+ ],
+ "reward": "Mercantile training and 1 fame.",
+ "people": [
+  "Seed-Neeus",
+  "Etira Moslin",
+  "Vlanhonder Moslin",
+  "Jiv Hiriel",
+  "Dar-Ma"
+ ],
+ "places": [
+  "Northern Goods and Trade",
+  "Moslin's Inn",
+  "Moslin's Dry Goods",
+  "Jiv Hiriel's House",
+  "Hackdirt Caverns"
+ ],
+ "things": [
+  "Dar-Ma's Diary",
+  "Blossom"
+ ]
+},
+{
+ "title": "Goblin Trouble",
+ "form": "7B2E",
+ "start": "Barthel Gernand, met on the road toward Cropsford, southeast of the capital, wants help to settle there. Offer it.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask Mirisa at Imperial Bridge Inn about the goblins and the hard way."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Kill the shaman in Cracked Wood Cave.",
+   "branch": "force"
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Or take the Totem Head from Timberscar Hollow and ask Mirisa about the war.",
+   "branch": "quiet"
+  },
+  {
+   "at": [
+    25,
+    45
+   ],
+   "do": "Tell Barthel Gernand Cropsford is safe."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Two goblin tribes are at war here; either way ends it."
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Barthel Gernand",
+  "Mirisa"
+ ],
+ "places": [
+  "Imperial Bridge Inn",
+  "Cracked Wood Cave",
+  "Timberscar Hollow"
+ ],
+ "things": [
+  "Goblin Totem Staff"
+ ]
+},
+{
+ "title": "Zero Visibility",
+ "form": "2F86B",
+ "start": "Ask Malene at Roxey Inn about Aleswell, then go there, north of the Imperial City.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Diram Serethi at Aleswell Inn and ask who Ancotar is."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find Ancotar near Fort Caractacus and tell them the villagers cannot wait."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Take the reverse scroll; ask about the spell for a ring if Ancotar likes you, or you wear a mage's or prison shirt."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Cast the scroll while standing in Aleswell."
+  },
+  {
+   "at": [
+    40,
+    44
+   ],
+   "do": "Cast elsewhere? Ask Ancotar for another; there are only two."
+  },
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Talk to Diram."
+  }
+ ],
+ "watch": [
+  "Cast only inside Aleswell. Ancotar's ring prevents side effects.",
+  "If Ancotar dies too soon it fails."
+ ],
+ "reward": "A free bed and 1 fame.",
+ "people": [
+  "Malene",
+  "Diram Serethi",
+  "Ancotar"
+ ],
+ "places": [
+  "Roxey Inn",
+  "Aleswell Inn",
+  "Fort Caractacus",
+  "Aleswell"
+ ],
+ "things": [
+  "Ancotar's Ring of Protection",
+  "Reverse Invisibility"
+ ]
+},
+{
+ "title": "Breaking the Siege of Kvatch",
+ "form": "224D8",
+ "start": "Talk to Savlian Matius at the camp outside Kvatch and offer help.",
+ "steps": [
+  {
+   "at": [
+    0,
+    10
+   ],
+   "do": "Go through the Oblivion Gate. Ilend Vonius is inside and may fight with you."
+  },
+  {
+   "at": [
+    20,
+    30
+   ],
+   "do": "In Oblivion find Menien Goneld, who tells of the Sigil Keep."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Take the Sigil Keep Key from the Dremora Sigil Keeper and touch the Sigil Stone at the top."
+  },
+  {
+   "at": [
+    50,
+    65
+   ],
+   "do": "Tell Savlian you are ready and push into Kvatch."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Kill the creatures in the southern plaza and talk to Savlian."
+  },
+  {
+   "at": [
+    90,
+    100
+   ],
+   "do": "Talk to Savlian in the Chapel of Akatosh."
+  }
+ ],
+ "watch": [
+  "It is a long fight: take healing and repairs.",
+  "If Savlian dies it fails."
+ ],
+ "reward": "1 fame.",
+ "people": [
+  "Savlian Matius",
+  "Ilend Vonius",
+  "Menien Goneld",
+  "Dremora Sigil Keeper"
+ ],
+ "places": [
+  "Chapel of Akatosh",
+  "Reapers Sprawl",
+  "Sigillum Sanguis"
+ ],
+ "things": [
+  "Sigil Keep Key",
+  "Sigil Stone"
+ ]
+},
+{
+ "title": "The Battle for Castle Kvatch",
+ "form": "28C72",
+ "start": "After the siege, ask Savlian Matius about the castle.",
+ "steps": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Go with Savlian to the castle gates and ask what to do."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "In the Chapel ask Berich Inian for the guard house key."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Follow Berich Inian to the guard house; if they die take the key."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Go through the passage and pull the gate lever."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Follow Savlian into the castle and clear it."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "In the Count's Quarters take the Colovian Signet Ring from the Count's body and give it to Savlian."
+  }
+ ],
+ "watch": [
+  "If Savlian dies it fails."
+ ],
+ "reward": "A town guard cuirass.",
+ "people": [
+  "Savlian Matius",
+  "Berich Inian",
+  "Ormellius Goldwine"
+ ],
+ "places": [
+  "Chapel of Akatosh",
+  "Count's Quarters"
+ ],
+ "things": [
+  "Gate Lever",
+  "Colovian Signet Ring",
+  "Kvatch Guard House Key"
+ ]
+},
+{
+ "title": "Canvas the Castle",
+ "form": "3151E",
+ "start": "Ask Countess Arriana Valga at Castle Chorrol about the Investigation (liking 50) and agree.",
+ "steps": [
+  {
+   "at": [
+    10,
+    18
+   ],
+   "do": "Gather clues from the Countess, then from Chanel, Orgnolf Hairy-Legs, Orok gro-Ghoth (liking 60), Bittneld the Curse-Bringer and Laythe Wavrick."
+  },
+  {
+   "at": [
+    20,
+    35
+   ],
+   "parts": true,
+   "do": "Question the rest."
+  },
+  {
+   "at": [
+    40,
+    60
+   ],
+   "do": "Find three clues: the Unusual Painting in the West Tower, the Paint Stained Carpet and Chanel's Lectern."
+  },
+  {
+   "at": [
+    60,
+    75
+   ],
+   "do": "Accuse Chanel; liking of 70 gets a confession."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Tell the Countess you accused Chanel.",
+   "branch": "report"
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Or say neither suspect did it and keep their secret.",
+   "branch": "lie"
+  },
+  {
+   "at": [
+    200,
+    220
+   ],
+   "do": "If you lied, talk to Chanel, then pick up a portrait three weeks later."
+  }
+ ],
+ "watch": [
+  "Accusing Orgnolf is a mistake that shrinks the reward."
+ ],
+ "reward": "Gold and gems, or a portrait.",
+ "people": [
+  "Countess Arriana Valga",
+  "Chanel",
+  "Orgnolf Hairy-Legs",
+  "Orok gro-Ghoth",
+  "Bittneld the Curse-Bringer",
+  "Laythe Wavrick"
+ ],
+ "places": [
+  "Castle Chorrol West Tower",
+  "Castle Chorrol Great Hall",
+  "Castle Chorrol Private Quarters"
+ ],
+ "things": [
+  "Unusual Painting",
+  "Paint Stained Carpet",
+  "Lectern"
+ ]
+},
+{
+ "title": "Origin of the Gray Prince",
+ "form": "38ED6",
+ "start": "Agronak gro-Malog, the Grand Champion, asks in the Arena Bloodworks for proof of their birth.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go west to Crowhaven, taking the key they give you."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Find the Journal of the Lord Lovidicus. A vampire guards it."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Take the journal to Agronak in the Arena Bloodworks."
+  }
+ ],
+ "watch": [
+  "Ask before you challenge for Grand Champion; if Agronak dies first it is lost."
+ ],
+ "reward": "Combat training from Agronak.",
+ "people": [
+  "Agronak gro-Malog",
+  "Lord Lovidicus"
+ ],
+ "places": [
+  "Arena Bloodworks",
+  "Crowhaven"
+ ],
+ "things": [
+  "Journal of the Lord Lovidicus"
+ ]
+},
+{
+ "title": "Mazoga the Orc",
+ "form": "8596C",
+ "start": "Ask Count Marius Caro about Service to Leyawiin; Mazoga the Orc sits in the castle's county hall.",
+ "steps": [
+  {
+   "at": [
+    2,
+    18
+   ],
+   "do": "Talk to Mazoga politely; they send you to Weebam-Na."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Ask Weebam-Na about Mazoga (liking 50) at their house."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Return to Mazoga in the County Hall."
+  },
+  {
+   "at": [
+    40,
+    50
+   ],
+   "do": "Offer to lead Mazoga to Fisherman's Rock."
+  },
+  {
+   "at": [
+    50,
+    60
+   ],
+   "do": "Let Mazoga talk to Mogens Wind-Shifter before you strike."
+  },
+  {
+   "at": [
+    60,
+    90
+   ],
+   "do": "Help kill the four bandits, then soothe Mazoga if angry."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "Tell the Count it was to avenge a friend."
+  }
+ ],
+ "watch": [
+  "If Weebam-Na or Mazoga dies it fails."
+ ],
+ "reward": "1 fame; leads to a knighthood.",
+ "people": [
+  "Count Marius Caro",
+  "Mazoga the Orc",
+  "Weebam-Na",
+  "Mogens Wind-Shifter"
+ ],
+ "places": [
+  "Castle Leyawiin County Hall",
+  "Weebam-Na's House",
+  "Fisherman's Rock"
+ ],
+ "things": []
+},
+{
+ "title": "Knights of the White Stallion",
+ "form": "8596D",
+ "start": "After Mazoga's matter, ask Count Marius Caro about Knight-Errant.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Ask how to find Black Brugo."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Ask Mazoga about the Count's offer."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Go to Telepe west of Leyawiin between midnight and 6am; bring Mazoga if you like."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Black Brugo is dead: report to the Count."
+  }
+ ],
+ "watch": [
+  "If Mazoga dies before telling you, it fails."
+ ],
+ "reward": "A guard shield and lodge key.",
+ "people": [
+  "Count Marius Caro",
+  "Mazoga the Orc",
+  "Black Brugo"
+ ],
+ "places": [
+  "Telepe",
+  "Castle Leyawiin County Hall"
+ ],
+ "things": []
+},
+{
+ "title": "The Ghost Ship of Anvil",
+ "form": "95A68",
+ "start": "Agree to help Varulae, who waits on the Serpent's Wake off Anvil.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Use the key to go below to the cargo hold and take Varulae's Crystal Ball from the chest."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Give it to Varulae on the top deck."
+  }
+ ],
+ "watch": [
+  "The ship is haunted: be ready to fight."
+ ],
+ "reward": "An enchanted cutlass.",
+ "people": [
+  "Varulae"
+ ],
+ "places": [
+  "Serpents Wake Cargo Hold"
+ ],
+ "things": [
+  "Serpent's Wake Key",
+  "Varulae's Crystal Ball"
+ ]
+},
+{
+ "title": "The Renegade Shadowscale",
+ "form": "35589",
+ "start": "In the Dark Brotherhood, ask Teinaava in the Sanctuary.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Bogwater and find Scar-Tail."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Kill them for the Argonian Heart.",
+   "branch": "violent"
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Or agree to spare them and take the dead agent's heart.",
+   "branch": "peaceful"
+  },
+  {
+   "at": [
+    15,
+    30
+   ],
+   "do": "Take the heart to Teinaava."
+  }
+ ],
+ "watch": [],
+ "reward": "Scar-Tail's hidden cache if spared.",
+ "people": [
+  "Teinaava",
+  "Scar-Tail"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary",
+  "Bogwater"
+ ],
+ "things": [
+  "Argonian Heart"
+ ]
+}
+]}

@@ -1,0 +1,367 @@
+"""The two models of `rt-play`: one that chooses at once, and one that plans while the game goes on (AI-526).
+
+`DecisionMind` picks from a list of moves. With Gemini Decision 2 that takes about a fifth of a second and no
+output tokens, and the same request answers yes-or-no questions such as whether the plan still holds.
+`PlannerMind` (Sonnet) reads the journal, the goals and the surroundings, and writes the next steps. Nobody
+waits for it: the character plays on with what she has, and the plan is taken over when it is there.
+
+`RtMinds` is what a `PlaySession` holds as its driver. It never answers a turn itself.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from vibqa.play import drivers
+from vibqa.play import v3 as V3
+from vibqa.play.codex_driver import CodexCliDriver
+from vibqa.play.drivers import ClaudeCliDriver, Decision, DecisionRequest
+from vibqa.play.session import sessions_root
+from vibqa.play.situation_v1.context import PREPARATION_PROMPT
+from vibqa.rt_play import ledger
+
+# Models that answer without writing: where, the name of the key, and how a text and a picture are sent.
+APIS = {
+    "gemini-decision": ("https://generativelanguage.googleapis.com/v1beta/decisions", "GEMINI_API_KEY"),
+    "openai-decision": ("https://api.openai.com/v1/decisions", "OPENAI_API_KEY"),
+}
+USD = 0.10 / 1_000_000  # an input token, the same at both
+ANSWER_S = 5.0  # seconds for one request
+TRIES = 2
+PLAN_S = 60.0
+PLAN_TOKENS = 3000  # for a planner that is asked through an API
+KEY = "next"
+MOST_STEPS = 8
+OFFLINE = "heuristic-soak"  # the provider without a model: always the first move
+# What a step of the plan may be. Clicks, turns and everything else that needs the live view is left out.
+STEPS = ("travel", "survey", "fast_travel", "ask", "wait_hour", "loot", "gather", "brew", "repair",
+         "practice", "spar", "sell", "buy", "heal", "attack", "follow", "sit", "listen", "charm", "go_to",
+         "recover_magicka", "protect", "stash")
+
+
+@dataclass(slots=True)
+class Choice:
+    key: str | None
+    sure: float = 0.0  # the probability it gave this move
+    all: dict[str, float] = field(default_factory=dict)
+    says: dict[str, float] = field(default_factory=dict)  # yes-or-no questions: how sure of yes
+    tokens: int = 0
+    cost_usd: float | None = 0.0
+    latency_s: float = 0.0
+    error: str | None = None
+
+
+class DecisionMind:
+    """Chooses one of the moves. Never raises: `error` says why there is no answer."""
+
+    def __init__(self, provider: str, model: str, *, key: str = "", effort: str = "low",
+                 write: Callable[..., tuple[str, dict[str, int]]] | None = None,
+                 http: httpx.Client | None = None, ledger_at: Path | None = None) -> None:
+        self.provider, self.model, self.effort = provider, model, effort
+        self.ledger_at, self.session = ledger_at, None  # whose calls these are: nobody's are a test
+        self._key, self._write = key, write
+        self._http = http or httpx.Client(timeout=ANSWER_S)
+
+    def choose(self, text: str, moves: dict[str, str], asks: dict[str, str] | None = None,
+               image: bytes | None = None, about: Callable[[], str] | None = None) -> Choice:
+        """`about` tells once the answer is there what it was for."""
+        if not moves:
+            return Choice(None, error="nothing to choose from")
+        if len(moves) == 1 or self.provider == OFFLINE:
+            return Choice(next(iter(moves)), sure=1.0)
+        began, last = time.monotonic(), "no answer"
+        for attempt in range(TRIES):
+            try:
+                out = (self._answered if self.provider in APIS else self._written)(
+                    text, moves, asks or {}, image, about)
+                out.latency_s = time.monotonic() - began
+                return out
+            except httpx.HTTPStatusError as exc:
+                last = f"http {exc.response.status_code}: {exc.response.text[:160]}"
+                if exc.response.status_code not in (408, 429) and exc.response.status_code < 500:
+                    break
+            except Exception as exc:  # noqa: BLE001 - the character plays on without an answer
+                last = f"{type(exc).__name__}: {exc}"[:200]
+            if attempt + 1 < TRIES:
+                time.sleep(0.2)
+        return Choice(None, latency_s=time.monotonic() - began, error=last, cost_usd=0.0)
+
+    def _answered(self, text: str, moves: dict[str, str], asks: dict[str, str],
+                  image: bytes | None, about: Callable[[], str] | None = None) -> Choice:
+        url, _ = APIS[self.provider]
+        began = time.monotonic()
+        google = self.provider == "gemini-decision"
+        blocks: list[dict[str, Any]] = [{"type": "text" if google else "input_text", "text": text}]
+        if image:
+            data = base64.b64encode(image).decode("ascii")
+            blocks.append({"type": "image", "mime_type": "image/jpeg", "data": data} if google else
+                          {"type": "input_image", "image_url": f"data:image/jpeg;base64,{data}"})
+        questions = {KEY: {"type": "choice", "instructions": CHOOSE, "criteria": moves},
+                     **{k: {"type": "noul", "instructions": v} for k, v in asks.items()}}
+        headers = {"x-goog-api-key": self._key} if google else {"Authorization": f"Bearer {self._key}"}
+        reply = self._http.post(url, headers=headers,
+                                json={"model": self.model, "input": blocks, "questions": questions})
+        reply.raise_for_status()
+        doc = reply.json()
+        usage = doc.get("usage") or {}
+        tokens = int(usage.get("total_input_tokens") or usage.get("input_tokens") or 0)
+        usd = round(tokens * USD, 7)
+        # Before the answer is looked at: a useless one has been paid for as well.
+        ledger.note(self.ledger_at, provider=self.provider, model=self.model, session=self.session,
+                    about=about() if about else ledger.CHOICE if self.session else ledger.TEST, tokens=tokens,
+                    usd=usd, latency_s=time.monotonic() - began, moves=len(moves))
+        answers = doc.get("answers") or {}
+        odds = {str(k): float(v) for k, v in ((answers.get(KEY) or {}).get("probabilities") or {}).items()
+                if k in moves}
+        key = max(odds, key=lambda k: odds[k]) if odds else (answers.get(KEY) or {}).get("choice")
+        if key not in moves:
+            raise ValueError(f"the answer names no move: {str(key)[:60]}")
+        says = {k: float(v) for k in asks
+                if isinstance(v := (answers.get(k) or {}).get("noul"), (int, float))}
+        return Choice(key, odds.get(key, 1.0), odds, says, tokens, usd)
+
+    def _written(self, text: str, moves: dict[str, str], asks: dict[str, str], *_: Any) -> Choice:
+        """A model that writes: the same questions as text, one JSON object back."""
+        if self._write is None:
+            raise RuntimeError(f"{self.provider} cannot be asked")
+        prompt = "\n".join([
+            text, "", CHOOSE, "Moves:", *(f"- {k}: {v}" for k, v in moves.items()),
+            *(["Also answer, 0 for no to 1 for yes:", *(f"- {k}: {v}" for k, v in asks.items())]
+              if asks else []),
+            f'Reply with one JSON object only: {{"{KEY}": "<a move>"'
+            + "".join(f', "{k}": 0.0' for k in asks) + "}"])
+        raw, usage = self._write(self.provider, self.model, prompt, effort=self.effort)
+        doc = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        key = str(doc.get(KEY))
+        if key not in moves:
+            raise ValueError(f"the answer names no move: {key[:60]}")
+        says = {k: float(doc[k]) for k in asks if isinstance(doc.get(k), (int, float))}
+        return Choice(key, 1.0, {}, says, int(usage.get("input_tokens") or 0), None)
+
+    def close(self) -> None:
+        self._http.close()
+
+
+CHOOSE = (
+    "Choose the move that brings this character nearer to what she wants. First stay alive: with little "
+    "health left and an enemy close, heal, protect yourself or get away. Then the plan: take its next step "
+    "when it can be done now. Finish what is under way before starting something else. Whatever she does "
+    "suits her moral compass, which stands with who she is: good brings evil down, evil the good. In a talk, "
+    "accept such quests, hear people out and leave when nothing new is left. In a menu, do what she opened "
+    "it for and close it. Do not repeat a move that has just failed or changed nothing."
+)
+
+PLANNER = """\
+You plan for a character who plays The Elder Scrolls IV: Oblivion by herself, in a test of the game.
+
+The game never waits for you. A fast decision model picks her next move from a list several times a minute. It
+sees her surroundings, your `strategy` and your `steps`. It cannot write, look things up or remember. You see
+the journal, her goals, her readiness and what happened lately, and you give it the larger aim. When your
+answer arrives she has played on for ten seconds or so. So write steps that stay right: names of people,
+places and things, never "the door on the left".
+
+`strategy`: at most 70 words for the decision model: what she is after now and why, what to answer in the talk
+or menu that is coming, what to leave alone, and when to break off.
+`steps`: the next 2 to 8 moves in order, each one an action she can carry out, with `why` (at most 20 words).
+A step that waits for a menu, such as `sell`, comes after the step that opens it.
+`needs`, with a step: the name of the one thing she must carry for it to make sense, such as the stone that
+she is to bring to somebody. Without that thing the step is left out.
+`look_up`: at most 3 things to read before you plan again, when you lack a fact. They cost her no time. The
+answers come back in `looked_up`. Leave it out once you know enough.
+`who`: in your first answer, at most 45 words that the decision model reads before every choice, in place of
+her goals: who she is, how she fights and heals, what she never does.
+`errand` and `goal`: see below.
+
+Actions for `steps`:
+- `travel {"query"}` goes to a person, a thing, a building or a place by its name, through doors and over
+  the map, and asks a person once there. Ask for the last place, not for the first door. There is no quest
+  marker to follow: name what the journal says the quest is after now ("Focus Crystal", not the title). The
+  title of a quest works only where its log says `travel with query`. With
+  `"on_foot": true` she walks all the way, for a quest that sends her along a road. A bed, rented or free:
+  `"query": "bed"`. To rent one, ask the innkeeper by name first and take the topic Bed.
+- `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
+- `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
+- `ask {"query"}` goes to a person by name and asks about everything. With `ref` instead it is somebody
+  listed in `nearby`. Always say whom. `follow {"ref"}`,
+  `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
+  from there.
+- `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
+- `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal`, `recover_magicka` and `protect` take no
+  arguments.
+- `sell` and `buy` work in an open Barter menu.
+- `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
+  there alone puts nothing away.
+`guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
+not come along or talk yet. `look_up` tells more:
+it takes {"topic", "query"} with the topics journal (the title of a quest), guide (a quest or place),
+jobs, supplies, trade, inventory, spells, completed.
+
+Her moral compass is for life. Choose the quests and the ways to do them that suit it. A theft that it allows
+is done by `travel` with the title of the quest, which takes the thing while nobody sees.
+
+The quest comes first, whatever the quest is. An enemy left behind is no unfinished business. Do not repeat a
+step that `recent` shows failing: find out why, or go another way about it. When she is `stalled`, change the
+approach.
+""" + PREPARATION_PROMPT.replace("With every\n    reply, put in `goal`", "Put in `goal`")
+
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "strategy": {"type": "string"},
+        "who": {"type": "string"},
+        "steps": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"type": "string", "enum": list(STEPS)},
+                        **{k: {"type": "string"} for k in ("query", "ref", "style", "item")},
+                        "until": {"type": "integer"},
+                        "count": {"type": "integer"},
+                        "on_foot": {"type": "boolean"},
+                    },
+                    "required": ["type"],
+                    "additionalProperties": False,
+                },
+                "needs": {"type": "string"},
+                "why": {"type": "string"},
+            },
+            "required": ["action", "why"],
+            "additionalProperties": False,
+        }},
+        "look_up": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"topic": {"type": "string", "enum": list(V3.TOPICS)}, "query": {"type": "string"}},
+            "required": ["topic"],
+            "additionalProperties": False,
+        }},
+        "errand": {"type": "string"},
+        "goal": {"type": "string"},
+    },
+    "required": ["strategy", "steps"],
+    "additionalProperties": False,
+}
+
+
+# Which fields go together in a step, for a planner whose reply is held to a closed schema.
+SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    ((), ("ask", "listen", "loot", "gather", "brew", "repair", "practice", "spar", "sell", "heal",
+          "recover_magicka", "protect", "stash")),
+    (("query",), ("travel", "fast_travel", "survey", "ask")),
+    (("query", "on_foot"), ("travel",)),
+    (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
+    (("ref", "style"), ("attack",)),
+    (("item", "count"), ("buy",)),
+    (("until",), ("wait_hour",)),
+)
+
+
+def closed_plan() -> dict[str, Any]:
+    """`PLAN_SCHEMA` with one shape for each kind of step, and the steps last."""
+    whole = PLAN_SCHEMA["properties"]
+    step = whole["steps"]["items"]
+    fields = step["properties"]["action"]["properties"]
+    actions = [{"type": "object", "required": ["type", *keys], "properties": {
+        "type": {"type": "string", "enum": list(kinds)}, **{k: fields[k] for k in keys}}}
+        for keys, kinds in SHAPES]
+    steps = {"type": "array", "items": {**step, "properties": {**step["properties"],
+                                                               "action": {"anyOf": actions}}}}
+    return {**PLAN_SCHEMA, "properties": {**{k: v for k, v in whole.items() if k != "steps"}, "steps": steps}}
+
+
+class PlannerMind:
+    """Writes a plan. Slow, and called from its own thread."""
+
+    def __init__(self, provider: str, model: str, *, effort: str = "low", workdir: Path | None = None,
+                 write: Callable[..., tuple[str, dict[str, int]]] | None = None,
+                 driver: Any = None) -> None:
+        self.provider, self.model, self.effort, self._write = provider, model, effort, write
+        cli = {"claude-cli": ClaudeCliDriver, "codex-cli": CodexCliDriver}.get(provider)
+        if cli is CodexCliDriver and workdir is None:
+            workdir = Path(tempfile.mkdtemp(prefix="vibqa_plan_"))
+        self._driver = driver or (cli(
+            model, PLANNER, timeout_s=PLAN_S, workdir=workdir, effort=effort or None,
+            schema=closed_plan() if cli is CodexCliDriver else PLAN_SCHEMA) if cli else None)
+
+    def plan(self, goal: str, recent: list[dict[str, Any]], strategy: str, seen: dict[str, Any],
+             turn: int) -> Decision:
+        request = DecisionRequest(goal_text=goal, rules_text=PLANNER, recent=recent, note=strategy,
+                                  observation=seen, turn=turn)
+        if self._driver is not None:
+            return self._driver.decide(request)
+        prompt = drivers.user_prompt(request)
+        began = time.monotonic()
+        try:
+            if self._write is None:
+                raise RuntimeError(f"{self.provider} cannot plan")
+            raw, usage = self._write(
+                self.provider, self.model, f"{PLANNER}\nReply with one JSON object of this shape: "
+                f"{json.dumps(PLAN_SCHEMA, separators=(',', ':'))}\n\n{prompt}", effort=self.effort,
+                max_tokens=PLAN_TOKENS)
+            reply = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        except Exception as exc:  # noqa: BLE001 - she plays on without a plan
+            return Decision(reply=None, error=f"{type(exc).__name__}: {exc}"[:200], prompt=prompt,
+                            latency_s=time.monotonic() - began)
+        return Decision(reply=reply, raw=raw, usage=usage, cost_usd=None, prompt=prompt,
+                        latency_s=time.monotonic() - began)
+
+
+class RtMinds:
+    """The driver of an `rt-play` session: both models, and the name they are recorded under."""
+
+    name = "rt-play"
+
+    def __init__(self, decision: DecisionMind, planner: PlannerMind | None) -> None:
+        self.decision, self.planner = decision, planner
+        self.model = f"{decision.model or decision.provider}" + (f" + {planner.model}" if planner else "")
+        self.effort = planner.effort if planner else None
+
+    def told(self) -> dict[str, Any]:
+        """For the manifest."""
+        return {"decision_provider": self.decision.provider, "decision_model": self.decision.model,
+                "planner_provider": self.planner.provider if self.planner else "off",
+                "planner_model": self.planner.model if self.planner else ""}
+
+    def decide(self, request: DecisionRequest) -> Decision:
+        raise RuntimeError("rt-play chooses in its own loop (vibqa.rt_play.pilot)")
+
+
+def make(cfg: Any, *, decision_provider: str, decision_model: str = "", planner_provider: str = "off",
+         planner_model: str = "", decision_effort: str = "low", planner_effort: str = "low",
+         workdir: Path | None = None) -> RtMinds:
+    """The two models by the provider IDs of `vibqa rt-play providers`."""
+    from vibqa.rt_play.providers import (
+        PROVIDERS_BY_ID,
+        ProviderExecutor,
+        provider_readiness,
+        resolve_api_key,
+    )
+
+    if decision_provider == "jev-api" and not resolve_api_key(cfg, "TYPESAFE_API_KEY"):
+        decision_provider, decision_model = "openrouter", "typesafe/jev-latest"
+    for provider in (decision_provider, planner_provider):
+        if provider in PROVIDERS_BY_ID and not (ready := provider_readiness(cfg, provider))["ready"]:
+            raise ValueError(f"{PROVIDERS_BY_ID[provider].label}: {ready['reason']}")
+    spec = PROVIDERS_BY_ID[decision_provider]
+    key = resolve_api_key(cfg, APIS[decision_provider][1]) if decision_provider in APIS else ""
+    decision = DecisionMind(decision_provider, decision_model or spec.default_decision_model, key=key,
+                            effort=decision_effort, write=ProviderExecutor(cfg)._generate_json_text,
+                            ledger_at=sessions_root(cfg) / ledger.NAME)
+    if planner_provider == "same":
+        planner_provider, planner_model = decision_provider, planner_model or decision.model
+    if planner_provider in ("", "off", OFFLINE, *APIS):  # these cannot write a plan
+        return RtMinds(decision, None)
+    return RtMinds(decision, PlannerMind(
+        planner_provider, planner_model or PROVIDERS_BY_ID[planner_provider].default_planner_model,
+        effort=planner_effort, workdir=workdir,
+        write=ProviderExecutor(cfg, timeout_s=PLAN_S)._generate_json_text))

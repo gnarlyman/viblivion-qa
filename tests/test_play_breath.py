@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import breath, combat_magic, danger, skills
+from vibqa.play import breath, combat_magic, danger, onward, skills, wayside
 
 SEA = {"name": "Weak Potion of the Sea", "kind": "potion", "effects": [
     {"effect": "Water Breathing", "range": "self", "hostile": False, "detrimental": False, "magnitude": 0}]}
@@ -75,3 +75,65 @@ def test_drowning_ends_no_walk(air, hazard):
 
 def test_she_rises_as_long_as_it_takes():
     assert skills.SURFACE_MAX_FRAMES >= 1300 / breath.PACE * 60
+
+
+SILENT = {"code": "SLNC", "active": True, "state": "ongoing", "remaining_s": None}
+HATCH, CHEST, BARREL = "000706AF", "00088DB5", "00088DB9"
+
+
+def _shaft(monkeypatch, *, air=20.0, at=(4739, 1792, 4981), items=(), effects=()):
+    """The Test of Courage: a chest with a potion half way down, a barrel without one, a hatch at the foot."""
+    s = _diver(monkeypatch, air=air, items=items)
+    s.cur.update(pos=list(at), rot=[0.0, 0.0], nearby_ok=True, nearby=[
+        dict(ref="0x" + CHEST, base="0x00088D93", ft=23, pos=[4686, 1794, 4813], dead=0),
+        dict(ref="0x" + BARREL, base="0x00088D94", ft=23, pos=[4700, 1794, 4900], dead=0),
+        dict(ref="0x" + HATCH, base="0x00003543", ft=24, pos=[4006, 2288, 2739])])
+    s.cur["possessions"]["effects"] = list(effects)
+    s.holders = {"00088D93": frozenset({"00000001"}), "00088D94": frozenset({"00000003"})}
+    s.names_index = SimpleNamespace(load_doors={HATCH}, lock_keys={}, reciprocal_lock_keys={})
+    s.world = SimpleNamespace(water=lambda cell: 7552.0)
+    return s
+
+
+def test_a_potion_to_breathe_with_is_taken_on_the_way_down(monkeypatch):
+    s = _shaft(monkeypatch)
+    assert wayside.spot(s, s.cur, set())["ref"] == CHEST
+    assert breath.beside(s, s.cur, {CHEST}, None) is None  # one visit
+    s.cur["body"]["breath"] = 3.2
+    assert breath.beside(s, s.cur, set(), None) is None  # no air left for it
+    for has in ({"items": ["00000001"]}, {"effects": [WORKING]}):
+        s = _shaft(monkeypatch, **has)
+        assert breath.beside(s, s.cur, set(), None) is None
+
+
+@pytest.mark.parametrize("goal,takes", [((4006, 2288, 2739), True), ((4800, 1800, 7700), False)])
+def test_before_the_water_it_depends_on_where_she_goes(monkeypatch, goal, takes):
+    s = _shaft(monkeypatch)
+    s.cur["body"].update(underwater=0, breath=33.7)
+    s.cur["cflags"] = 1  # a room
+    assert bool(breath.beside(s, s.cur, set(), list(goal))) is takes
+
+
+def test_a_drowning_swimmer_leaves_by_the_nearest_door_and_nobody_thinks_it_over(monkeypatch):
+    s = _shaft(monkeypatch, air=5.3, at=(4091, 2314, 2806))
+    seen = {"mode": "game"}
+    assert [onward._air(s, seen)["action"] for _ in range(3)] == [{"type": "go_to", "ref": HATCH}] * 3
+    assert onward._air(s, seen)["action"] == {"type": "surface"}  # it does not open
+    s.cur["body"].update(underwater=0, breath=33.7)
+    assert onward._air(s, seen) is None
+    s.cur["body"].update(underwater=1, breath=5.3)
+    s.cur["target"] = {"ref": "0x" + HATCH}
+    assert onward._air(s, seen)["action"] == {"type": "activate"}
+    s.names_index.lock_keys[HATCH] = "0000ABCD"  # and she has no key
+    assert onward._air(s, seen)["action"] == {"type": "surface"}
+    assert onward._air(_shaft(monkeypatch, air=20.0), seen) is None
+
+
+def test_the_silenced_cast_nothing(monkeypatch):
+    s = _diver(monkeypatch, spells=["00000002"])
+    s.cur["possessions"]["effects"] = [SILENT]
+    assert breath.ends(s, s.cur) and s.log == []
+    monkeypatch.undo()
+    assert combat_magic.select(s, "Buoyancy") == (False, 0, 0)
+    assert not combat_magic.silenced({"possessions": {"effects": [
+        {**SILENT, "state": "timed", "remaining_s": 0.0}, {**SILENT, "active": False}]}})

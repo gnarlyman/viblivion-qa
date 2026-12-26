@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ ACTIVE_STATES = {"waiting_slot", "starting", "admitted", "booting", "playing", "
 UNADMITTED_STATES = {"starting", "waiting_slot"}
 ADMISSION_LOCK = "_admission.lock"
 ADMISSION_LOCK_STALE_S = 30.0
+QUIET_S = 3600.0
 
 REPLACE_TRIES = 40  # ~2 s in all
 
@@ -90,7 +92,19 @@ def owner_alive(status: dict[str, Any]) -> bool:
     if state != "alive":
         return False
     want = status.get("pid_started")
+    if isinstance(want, int) and started is None:
+        return not _quiet(status)
     return not (isinstance(want, int) and isinstance(started, int) and started != want)
+
+
+def _quiet(status: dict[str, Any]) -> bool:
+    """Nothing written for an hour. Then a process with its pid whose start cannot be read is a stranger:
+    Windows gave the pid of a session of 18 December to a system service (AI-555)."""
+    try:
+        said = datetime.fromisoformat(str(status.get("updated_at")))
+    except ValueError:
+        return False
+    return (datetime.now(UTC) - said).total_seconds() > QUIET_S
 
 
 STATUS_FILES = ("status.jsonl", "status.json")  # the journal; the single file of sessions before AI-3
@@ -286,6 +300,12 @@ class SessionIndex:
             picked = list(self._active.values())
             picked += [d for d in (self._dirs or []) if d.name not in self._active][: recent + 8]
         return sorted(picked, key=_status_mtime, reverse=True)
+
+    def everything(self) -> list[Path]:
+        """All of them, newest first as of the last look at the disk."""
+        self._refresh()
+        with self._lock:
+            return list(self._dirs or [])
 
     def active(self) -> list[dict[str, Any]]:
         return _active_rows(self.dirs(0))

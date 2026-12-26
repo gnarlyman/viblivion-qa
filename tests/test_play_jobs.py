@@ -411,16 +411,17 @@ def test_guide_can_retrieve_the_same_job_by_speaker_or_title_without_diluting_lo
 
     for query in ("Glarthir", "Paranoia", "Skingrad Paranoia", "Paranoia midnight"):
         result = read(query=query)
-        assert result["outcome"] == "read"
-        entry = result["passage"]
+        assert result["outcome"] == "read" and result["walkthrough_entry"]["quest"] == "Paranoia"  # AI-585
+        assert "midnight" in result["walkthrough_entry"]["start"]
+        entry = opportunities.job_passage(query, None)
         assert entry["instruction"].startswith("Paranoia.") and "midnight" in entry["instruction"]
         assert s.guide.guidance(5, entry)["source"]["file"] == "jobs.json"
         assert s.guide.recent_request(5, "A", entry) is None
         assert s.guide.recent_request(6, "A", None)["instruction"] == entry["instruction"]
     assert read(page=1)["passage"]["instruction"].startswith("Opportunities.")
-    assert read(query="Unfinished Business")["passage"]["instruction"].startswith("Unfinished Business.")
+    assert read(query="Unfinished Business")["walkthrough_entry"]["quest"] == "Unfinished Business"
     assert read(query="Zzzzzz")["outcome"] == "no_match"
-    assert read(query="gold")["passage"]["instruction"] != entry["instruction"]
+    assert "gold" in read(query="gold")["passage"]["instruction"]
 
 
 def test_scheduled_job_details_available_on_demand_outside_summary():

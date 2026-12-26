@@ -5,6 +5,7 @@ The user's rule: loot by need, and sell what will never be used. Shara carried 4
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from typing import Any
@@ -14,6 +15,7 @@ from vibqa.play import (
     belongings,
     commerce,
     errands,
+    kit,
     leveling,
     loot,
     poisons,
@@ -58,10 +60,12 @@ def kept(session: Any) -> set[str]:
              for i in (session.cur.get("possessions") or {}).get("items") or ()]
     arms = [(w, f) for f, _ in items if (w := gear.weapons.get(f)) and not w.two_handed]
     light = [(w, f) for w, f in arms if w.weight <= loot.PRACTICE_WEIGHT]
-    keep = {_best([(w.rating, f) for w, f in arms if w.skill == "Blade"])}
+    mine = kit.weapon(session)
+    other = "Blade" if mine == "Blunt" else "Blunt"
+    keep = {_best([(w.rating, f) for w, f in arms if w.skill == mine])}
     # The weakest of each kind stays too: more blows a foe means more practice (chores.ready_weapon).
     keep |= {_best([(sign * w.rating, f) for w, f in light if w.skill == skill])
-             for skill, sign in (("Blade", -1), ("Blunt", -1), ("Blunt", 1))}
+             for skill, sign in ((mine, -1), (other, -1), (other, 1))}
     # And one for ghosts and wisps, which feel no plain blade (immunity.py).
     keep.add(_best([(w.rating, f) for w, f in arms if w.gets_through]))
     keep |= {staff.form for staff, _, _ in staffs.carried(session)}  # while they have a shot (ranged.py)
@@ -114,7 +118,7 @@ def _spare(session: Any) -> list[tuple[float, str, str, int]]:
     gear: apparel.Catalog | None = getattr(session, "apparel", None)
     if gear is None:
         return []
-    keep, about, out = kept(session), errands.things(session), []
+    keep, about, out = kept(session), errands.at_stake(session), []
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         piece = gear.weapons.get(fid) or gear.by_id.get(fid)
@@ -177,7 +181,7 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
     gear: apparel.Catalog = session.apparel
     prices = getattr(session, "commerce", None) or {}
     magic = session.magic
-    useful, about = preparation.useful_ingredients(session), set(errands.things(session))
+    useful, about = preparation.useful_ingredients(session), errands.at_stake(session)
     items = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i) for i in source.get("items") or ()]
     keep = kept(session)
     worn: dict[int, float] = {}
@@ -213,7 +217,7 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
             why = "a better one is carried"
         elif kind == "ARMO" and fid not in keep and (piece := gear.by_id.get(fid)) and piece.base:
             if piece.mask & covered == piece.mask and (
-                    not piece.heavy or piece.base <= worn.get(piece.mask, 0.0)):
+                    not kit.suits(session, piece) or piece.base <= worn.get(piece.mask, 0.0)):
                 why = "worse than what is worn"
         elif kind == "CLOT" and price:
             why = "clothes"
@@ -244,6 +248,41 @@ def refusals(session: Any) -> dict[str, list[str]]:
     """Merchant to the goods they would not buy. Saved with the storage state."""
     state = getattr(session, "_stash", None)
     return (state if isinstance(state, dict) else session.__dict__).setdefault("declined", {})
+
+
+def takers(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
+    """People near who buy something she never uses, sell at this hour and have not refused it all, nearest
+    first."""
+    world, goods, obs = getattr(session, "world", None), unused(session), session.cur
+    out = []
+    for row in P.nearby_raw(obs) if goods and world else ():
+        offers = {o.casefold() for o in (world.providers.get(row["ref"]) or {}).get("offers") or ()}
+        if (row["dist"] > reach or row.get("dead") or row.get("hostile")
+                or world.sells_again(row["ref"], obs.get("game_hour")) is not None):
+            continue
+        name = session.name_of(row["ref"], row.get("base"))
+        if any(g["buyer"] in offers and thing not in (refusals(session).get(name) or ())
+               for thing, g in goods.items()):
+            out.append({"ref": row["ref"], "name": name, "dist": row["dist"]})
+    return sorted(out, key=lambda r: r["dist"])
+
+
+def smiths(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
+    """People near who mend gear for gold and are at work at this hour, nearest first."""
+    world, obs = getattr(session, "world", None), session.cur
+    return [{"ref": r["ref"], "name": session.name_of(r["ref"], r.get("base")), "dist": r["dist"]}
+            for r in sorted(P.nearby_raw(obs), key=lambda r: r["dist"]) if world and r["dist"] <= reach
+            and not r.get("dead") and not r.get("hostile")
+            and "Repair service" in ((world.providers.get(r["ref"]) or {}).get("offers") or ())
+            and world.sells_again(r["ref"], obs.get("game_hour")) is None]
+
+
+def smith_to_go_to(session: Any) -> tuple[str, str]:
+    """(name, town) of the nearest smith. The card sent everybody to Rasheda in Chorrol, also from the street
+    before Varel Morvayn's shop in Anvil (AI-551)."""
+    find, obs = getattr(getattr(session, "world", None), "smiths", None), getattr(session, "cur", None) or {}
+    rows = find(obs["cell_id"], obs["pos"][:3]) if find and obs.get("cell_id") and obs.get("pos") else ()
+    return next(((r["name"], r.get("region") or "") for r in rows), ("Rasheda", "Chorrol"))
 
 
 def pile(session: Any) -> dict[str, Any] | None:
@@ -316,18 +355,18 @@ def _pages(run: Any, tab: str) -> Any:
 
 
 def _upgrades(session: Any, goods: dict[str, float]) -> list[dict[str, Any]]:
-    """Heavy armor among `goods` that beats what is worn, the largest gain first."""
+    """Armor of her kind among `goods` that beats what is worn, the largest gain first."""
     gear, gone = session.apparel, getattr(session, "broken_items", None) or ()
     worn: dict[int, tuple[float, str]] = {}
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         piece = gear.by_id.get(fid)
         # A better piece in the pack counts as worn: it goes on without buying.
-        if piece and piece.base and piece.heavy and fid not in gone:
+        if piece and kit.suits(session, piece) and fid not in gone:
             worn[piece.mask] = max(worn.get(piece.mask, (0.0, "")), (piece.base, piece.name))
     out = []
     for name, price in goods.items():
-        pieces = [x for x in gear.by_name.get(name.casefold(), ()) if x.heavy and x.base]
+        pieces = [x for x in gear.by_name.get(name.casefold(), ()) if kit.suits(session, x)]
         if len({(x.mask, x.base) for x in pieces}) != 1 or "Ceremonial" in name:
             continue
         have, held = worn.get(pieces[0].mask, (0.0, "nothing"))
@@ -476,7 +515,64 @@ def _prices(session: Any) -> dict[str, float]:
 
 FIELD_HAMMERS, FIELD_GOLD = 3, 150  # to mend a shield in a cave, and the purse that allows them
 RICH, RICH_HAMMERS = 300, 10  # what Kvatch asks for. nat_01_zzh set the amount and then answered No
-HAMMER_SELLERS = ("Rasheda", "Sabine Laul")
+HAMMER_SELLERS = ("Rasheda", "Sabine Laul")  # when the game's data is not at hand
+SAME_TOWN = 12000.0  # units of walking between two shops, for the one that is open to be the better
+IDLE_HOURS = 3.0  # somebody who offered no business just now is asked again after that
+
+
+def _have_hammers(session: Any) -> set[str]:
+    """References of the merchants whose shelves always hold repair hammers."""
+    from vibqa.play import shelves
+
+    stock = getattr(session, "shelves", None)
+    return {ref for ref, odds in stock.sellers("repair hammer", 1).items() if odds >= shelves.SURE} if (
+        stock) else set()
+
+
+def _town(row: dict[str, Any]) -> str:
+    return row.get("region") or row.get("cell_name") or ""
+
+
+def hammer_shop(session: Any) -> tuple[str, str, str]:
+    """(who sells repair hammers, where, the hour at which they do so again when it is not now): the nearest
+    who is at work. Thirty merchants do. Every card said Sabine Laul, and rt_shara_16 went after her for five
+    minutes, past the open shop of Rasheda (AI-605)."""
+    world, obs = getattr(session, "world", None), getattr(session, "cur", None) or {}
+    refs = _have_hammers(session)
+    if not refs or not hasattr(world, "provider_rows") or not obs.get("cell_id") or not obs.get("pos"):
+        return HAMMER_SELLERS[1], "Chorrol", ""
+    idle, now = _off_duty(session), loot._hours(session)
+    rows = []
+    for row in world.provider_rows({ref: {} for ref in refs}, obs["cell_id"], obs["pos"][:3], SHOPS_SEEN):
+        ref, hour = row["_provider_ref"], obs.get("game_hour")
+        opens = world.sells_again(ref, hour)
+        opens = world.serves_again(ref, hour) if opens is None else opens
+        if opens is None and ref in idle and now - idle[ref] < IDLE_HOURS:
+            opens = -1
+        rows.append((row.get("estimated_walk", math.inf), opens, row))
+    if not rows:
+        return HAMMER_SELLERS[1], "Chorrol", ""
+    near = min(walk for walk, _, _ in rows) + SAME_TOWN
+    _, opens, best = min(rows, key=lambda r: (r[0] > near, r[1] is not None, r[0]))
+    return best["name"], _town(best), "" if opens is None or opens < 0 else f"{opens:02d}:00"
+
+
+SHOPS_SEEN = 6
+
+
+def hammer_shop_text(session: Any) -> str:
+    name, town, opens = hammer_shop(session)
+    return f"{name}{f' in {town}' if town else ''}{f' (sells again from {opens})' if opens else ''}"
+
+
+def _off_duty(session: Any) -> dict[str, float]:
+    """Merchants who offered nothing when she spoke to them, with the hour."""
+    state = getattr(session, "_stash", None)
+    return (state if isinstance(state, dict) else session.__dict__).setdefault("off_duty", {})
+
+
+def note_off_duty(session: Any, ref: str) -> None:
+    _off_duty(session)[ref] = loot._hours(session)
 
 
 def hammers_short(session: Any, merchant: str) -> int:
@@ -484,7 +580,9 @@ def hammers_short(session: Any, merchant: str) -> int:
     shield was worn and it had no hammer. Each strike trains Armorer as well."""
     source = session.cur.get("possessions") or {}
     gold = belongings.gold_count(source) or 0
-    if merchant not in HAMMER_SELLERS or gold < FIELD_GOLD:
+    names = {row.name for row in getattr(getattr(session, "world", None), "_providers", None) or ()
+             if P.fmt_id(row.ref) in _have_hammers(session)} if getattr(session, "shelves", None) else ()
+    if merchant not in (names or HAMMER_SELLERS) or gold < FIELD_GOLD:
         return 0
     want = RICH_HAMMERS if gold >= RICH else FIELD_HAMMERS
     return max(0, want - loot.belongings_counts(session).get("0000000C", 0))
@@ -714,6 +812,11 @@ def sell(session: Any) -> dict[str, Any]:
     before, gold = loot.belongings_counts(session), menu["barter"].get("your_gold")
     merchant = next(
         (t for t in reversed(menu.get("text") or ()) if not str(t).replace(",", "").isdigit()), "")
+    if not set(rows) - set(refusals(session).get(str(merchant)) or ()):
+        # rt_shara_04 and 05 went through all pages of Borba's with nothing to sell, 40 clicks (AI-540).
+        return {"outcome": "nothing_to_sell", "steps": 0, "frames": 0, "sold": {},
+                "hint": "You carry nothing you would sell to them." if not rows else
+                        "They do not buy what you have to sell. Another kind of merchant may."}
     # Several stacks can share one name: eight brews of Restore Fatigue. Counting tries by name left 22
     # potions unsold and four merchants down as refusing them (nat_01_zy).
     tried: dict[tuple, int] = {}

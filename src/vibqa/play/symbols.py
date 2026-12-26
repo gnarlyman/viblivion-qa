@@ -230,6 +230,8 @@ SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
     "vt_mid_high_proc": ("MiddleHighProcess::`vftable'",),
     "vt_high_proc": ("HighProcess::`vftable'",),
     "vt_combat_ctrl": ("CombatController::`vftable'",),
+    # AI-553: what the sneak eye shows, 0 lost, 1 unseen, 2 noticed, 3 seen. Kept only while she sneaks.
+    "sneak_level": ("HUDReticle::iDetectionLevel",),
     "rt_busy": ("g_bRtBusy", "`anonymous namespace'::g_bRtBusy"),
     "rhi_renderer": ("BSShaderManager::pRenderer",),
     "vt_vk_device": ("rhi::vk::VulkanDevice::`vftable'",),

@@ -655,3 +655,41 @@ def test_a_finished_part_does_not_wait_for_what_only_she_can_change(tmp_path, mo
     assert sess._save_on_goal() is None and len(waits) == 1
     sess, waits = _done(tmp_path, monkeypatch)  # the loading screen never ends
     assert sess._save_on_goal() is None and len(waits) == sess.GOAL_WAITS
+
+
+def test_a_door_is_no_reason_to_save_again_at_once_while_the_game_runs_on(tmp_path, monkeypatch):
+    """rt_shara_16 saved at each of 36 doors and stood still for a second each time (AI-606)."""
+    sess = _sess(_cfg(tmp_path))
+    now = [1000.0]
+    monkeypatch.setattr(S.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(C, "commit", lambda *a, trigger, **kw: {"node_id": "safe", "trigger": trigger})
+    sess.new_game, sess.opt.real_time, sess._ck_parent = True, True, "source"
+    sess.cur = dict(mode=1, pos=[100, 0, 0], hp=100, nearby=[])
+
+    def door():
+        sess._ck_event = "area_changed"
+        return sess._maybe_checkpoint()
+
+    assert door()
+    now[0] += 20
+    assert door() is None and sess._ck_wait == "saved a moment ago"
+    sess._progress_event = "inventory_exchange"  # there is something to lose
+    assert sess._maybe_checkpoint()
+    now[0] += C.DOORS_APART_S - 1
+    assert door() is None
+    now[0] += 1
+    assert sess._maybe_checkpoint()["trigger"]["event"] == "area_changed"  # it was only put off
+    sess.opt.real_time = False
+    assert door()
+
+
+def test_a_save_that_the_game_refuses_is_given_up_soon_while_it_runs_on(tmp_path, monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(C.time, "monotonic", lambda: now.__setitem__(0, now[0] + 0.5) or now[0])
+    waits = []
+    for real_time in (True, False):
+        s = StubSession(tmp_path / str(real_time), writes=False)
+        s.opt.real_time = real_time
+        assert C.commit(s, tmp_path / "ai", trigger={}, parent=None)["error"] == "quicksave not written"
+        waits.append(len(s.acts))
+    assert waits[0] < 12 < 30 < waits[1]
