@@ -70,16 +70,20 @@ def lock_state(subs: dict[bytes, bytes]) -> tuple[str, bytes]:
 
 
 def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], base_of: Any, scripted: set[int],
-                 data: Any, folder: Path) -> set[int]:
+                 data: Any, folder: Path, guild_doors: frozenset[int] | set[int] = frozenset()) -> set[int]:
     """The doors nobody can ever open: the lock is dead, no script speaks of them and no add-on in the folder
     changes them, as the one for the Orrery does. Two doors that lead to each other share one lock. The ghosts
     of Sancre Tor come through such a door, behind a wall of the Catacombs. rt_life_14 aimed at it for five
-    minutes: by the map it was the nearest way on (AI-629)."""
+    minutes: by the map it was the nearest way on (AI-629).
+
+    `guild_doors` belong to a guild that one can join. The game opens such a lock to its members
+    (`TESObjectDOOR::Activate`), on both sides of the door: all houses of the Arcane University have one, and
+    rt_shara_46, a mage of the Guild, found no way to the Chironasium (AI-687)."""
     low = b""
 
     def alone(ref: int) -> bool:
         nonlocal low
-        if base_of(ref) in scripted:
+        if base_of(ref) in scripted or ref in guild_doors:
             return False
         if name := state[ref][1]:
             low = low or bytes(data).lower()

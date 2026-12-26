@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import afoot, belongings, keeper, kit, leveling, partner, quest_log, readiness
+from vibqa.play import afoot, belongings, keeper, kit, leveling, partner, potions, quest_log, readiness
 from vibqa.play import protocol as P
 
 STALLED = 25  # decisions on one goal without a step forward, however often it was left and taken up again
@@ -85,6 +85,7 @@ def _armored(session: Any, obs: dict[str, Any]) -> bool:
 CROWD, ARMORED = 8, 5
 SHUT_HOURS = 24 * 30  # her Security will be better, or a key turns up
 FEW_HAMMERS = 3
+HALF_A_STOCK = readiness.HAMMERS // 2  # every life was asked to buy the tenth hammer (AI-737)
 # Trayvond (placed as 00003646) sells both spells: SPLO and AIDT in Oblivion.esm.
 SPELL_SHOP = ('Trayvond the Redguard in the Cheydinhal Mages Guild sells both, by day from 8. Use '
               'travel with query "Trayvond". Ask for Spells in the talk. ')
@@ -188,9 +189,8 @@ def _to_brew(session: Any) -> str:
     if note := preparation.mates_note(session):
         out += f"You have piles that wait for a partner: {note}. " + (
             "gather goes where those grow. " if preparation.potions_met(session) else "")
-    if market.mind_food(session)[1]:
-        out += ("Innkeepers sell food for a gold or two: ask one (Emfrid at The Grey Mare in Chorrol, or any "
-                "near you), it buys what brews.")
+    if market.mind_food(session)[1] and (who := market.food_shop_text(session)):
+        out += f"Innkeepers sell food for a gold or two. Next: ask {who}, it buys what brews."
     return out
 
 
@@ -301,7 +301,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
     step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
     86 characters every time (AI-478)."""
-    from vibqa.play import errands, hearsay, quest_spots, quest_things, sought
+    from vibqa.play import errands, hearsay, quest_spots, quest_targets, quest_things, sought
 
     title, text = quest["title"], quest.get("text") or quest["entry"]
     pack = errands.in_the_pack(session, text)
@@ -311,7 +311,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
     ahead = quest_spots.how(session, title) or quest_things.how(session, title) or hearsay.how(
-        session, title)
+        session, title) or quest_spots.aim(session, title) or quest_targets.how(session, title)
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
@@ -463,7 +463,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         later="Buy a shield first. It is worth more than mending the old one." if shieldless else
         "Have the smith mend the cheap pieces first." if to_smith and (gold or 0) >= SMITH_VISIT else
         # nat_01_zzx crossed half the map for the tenth. The fights for Blade use them up again.
-        None if needs["health"]["met"] and needs["skills"]["met"] or hammers < FEW_HAMMERS and not whole else
+        None if hammers < HALF_A_STOCK and needs["health"]["met"] and needs["skills"]["met"]
+        or hammers < FEW_HAMMERS and not whole else
         "Buy the healing spell first. A few hammers are enough for now."
         if preparation.can_learn_heal(session, rep, gold) else
         "Enough for now, as your gear is sound. Fight for this level, and take the ones you find on the way.")
@@ -500,14 +501,15 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         preparation.no_mortar(session)
         + "Brew any matching pair, five of each: about 5 points a potion. See next_batch.",
         done=alchemy >= ALCHEMY)
-    potions = needs["potions"]
-    add("potions", "Home-brewed healing potions", (potions["have"] or {}).get("count", 0),
+    brewed = needs["potions"]
+    add("potions", "Home-brewed healing potions", (brewed["have"] or {}).get("count", 0),
         readiness.POTIONS, preparation.no_mortar(session) + (
             f"{food} more healing ingredients pair with what you carry. Innkeepers sell ham and venison "
-            "cheaply: ask one (Emfrid at The Grey Mare or Talasma at the Oak and Crosier in Chorrol), and "
-            "it buys them. Then brew. " if (food := market.healing_food(session)[1]) else "")
+            f"cheaply: ask {who}, and it buys them. Then brew. "
+            if (food := market.healing_food(session)[1]) and (who := market.food_shop_text(session, True))
+            else "")
         + "Gather ten Aloe Vera and ten Lady's Mantle, then brew. Use gather, more than once: with none left "
-        "around you it goes to where they grow.", done=potions["met"],
+        "around you it goes to where they grow.", done=brewed["met"],
         later=None if alchemy >= ALCHEMY else "The common healing plants need Alchemy 25.")
     room = readiness.practice_room(saved)
     add("restoration", "Restoration", resto, readiness.SKILLS["Restoration"],
@@ -546,8 +548,10 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     spare = market.spare(session)
     last = preparation.only_weight(rep)
     if sick := preparation.diseases(session, obs):
-        rest = care.next_blessing(session)
+        carried = potions.find(obs, getattr(session, "magic", None), potions.CURE)
+        rest = 0 if carried else care.next_blessing(session)
         add("cure", f"Cure {' and '.join(sick)}", None, None,
+            f"Use drink with query \"{potions.CURE}\": you carry {carried['count']}." if carried else
             "Pray at the main altar of a town chapel: use travel with query \"Great Chapel of Stendarr\", in "
             "Chorrol, and inside with query \"Altar of the Nine\". Activate it. It gives "
             "one blessing a day: if it refuses, wait until after midnight and pray again.",

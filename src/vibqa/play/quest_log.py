@@ -6,13 +6,18 @@ import hashlib
 import mmap
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from struct import error as StructError
 from typing import Any
 
-from vibqa.compare.ess_diff import CHANGE_QUEST_SCRIPT_ONLY, _parse_player_achr_tail, parse_ess
-from vibqa.play import esm_names, v3
+from vibqa.compare.ess_diff import (
+    CHANGE_QUEST_SCRIPT_ONLY,
+    _parse_player_achr_tail,
+    _parse_script_locals_prefix,
+    parse_ess,
+)
+from vibqa.play import esm_names, quest_targets, v3
 
 _SOURCE = "saved player journal (Oblivion.esm only)"
 _PLAYER = 0x14
@@ -31,6 +36,7 @@ class Quest:
     entries: tuple[tuple[int | None, str | None], ...]
     # Entry items whose QSDT flags byte has Complete Quest (0x01) set (AI-291).
     completes: frozenset[int] = frozenset()
+    branches: bool = False  # its parts can be done in any order (quest_targets.branches)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +48,10 @@ class SavedJournal:
     # entry, so the log alone does not tell. shara_after_047 went to Martin three times to deliver the
     # Mysterium Xarxes, which lay on his table (AI-435).
     done: frozenset[int] = frozenset()
+    closed: frozenset[int] = frozenset()  # Oblivion Gates that are closed for good
+    # Quest to the stages that are done, also those without an entry, and the variables of its script.
+    progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
+        default_factory=dict, compare=False, repr=False)
 
 
 CUT_AT = 300  # characters from which on a line of the screen may be cut off
@@ -92,7 +102,20 @@ class Updates:
         self.unread.clear()
         self.live.update({title: entries[title] for title in self.pending & entries.keys()})
 
-    def saved(self) -> None:
+    def saved(self, before: SavedJournal | None = None, now: SavedJournal | None = None,
+              master: dict[int, Quest] | None = None) -> None:
+        """A save has all of it. A quest that is further on there than in the save before, its notice never
+        seen, has moved all the same: rt_shara_53 closed the gate of Leyawiin, the notice came up while
+        the game was saving, and she did not ask the Count for his soldiers again (AI-714)."""
+        had = set(before.entries) if before and now and master else set()
+        for form, _, item in (now.entries if had else ()):
+            quest = master.get(form)
+            if (quest is None or (form, _, item) in had or not any(f == form for f, *_ in had)
+                    or not (0 <= item < len(quest.entries) and quest.entries[item][1])
+                    or (title := quest.title.casefold()) in self.pending):
+                continue
+            self.pending.add(title)
+            self.newest, self.moved, self.moves = title, title, self.moves + 1
         self.pending.clear()
         self.live.clear()
         self.unread.clear()
@@ -102,6 +125,8 @@ def _read_quest(record: bytes) -> Quest | None:
     names = []
     entries: list[tuple[int | None, str | None]] = []
     completes: set[int] = set()
+    settled: list[tuple[bytes, int]] = []
+    target = None
     stage = None
     item = None
     for tag, raw in esm_names._subrecords(record):
@@ -123,14 +148,18 @@ def _read_quest(record: bytes) -> Quest | None:
                 text = " ".join(esm_names._zstr(raw).split())
                 entries[item] = entries[item][0], text or None
                 seen_text = True
+        elif tag == b"CTDA" and target is not None and len(raw) >= 20 and (
+                int.from_bytes(raw[8:12], "little") == quest_targets.STAGE_DONE):
+            settled.append((target, int.from_bytes(raw[16:20], "little")))
         elif tag == b"QSTA":
+            target = raw[:4]
             item = None
             stage = None
     if len(names) != 1 or not names[0]:
         return None
     if len(entries) > 256:
         return Quest(names[0], ())
-    return Quest(names[0], tuple(entries), frozenset(completes))
+    return Quest(names[0], tuple(entries), frozenset(completes), quest_targets.branches(settled))
 
 
 def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -> bool:
@@ -229,8 +258,56 @@ def catalog(master_path: Path) -> dict[int, Quest]:
     return quests
 
 
-def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJournal | None:
-    """Read one archived save. The caller supplies earned provenance or its recorded digest."""
+CHANGE_QUEST_STAGES, CHANGE_QUEST_SCRIPT = 0x10000000, 0x08000000
+
+
+def _progress(save: Any) -> dict[int, tuple[frozenset[int], dict[int, float]]]:
+    """TESQuest::SaveGame writes the flags, then each stage with whether it is done and its log entries (an
+    item and a date), then the variables of the script."""
+    out = {}
+    for rec in save.change_records:
+        if rec.form_type != 59:
+            continue
+        data, off, done, values = rec.data, 1 if rec.flags & CHANGE_QUEST_FLAGS else 0, set(), {}
+        if rec.flags & CHANGE_QUEST_STAGES:
+            count, off = data[off], off + 1
+            for _ in range(count):
+                stage, is_done, entries = data[off:off + 3]
+                off += 3 + 5 * entries
+                if is_done:
+                    done.add(stage)
+        if rec.flags & CHANGE_QUEST_SCRIPT:
+            found = _parse_script_locals_prefix(data, off, save.form_ids)
+            if found is None:
+                continue
+            values = {var: value for var, (kind, value) in found[0]["vars"].items() if kind == "num"}
+            off = found[1]
+        if off == len(data):
+            out[rec.form_id] = frozenset(done), values
+    return out
+
+
+_SCRIPT, _REFR = b"\x12", 49  # the script of a placed thing in its change record, and what such a thing is
+
+
+def _closed(save: Any, ends: dict[int, int]) -> frozenset[int]:
+    """The doors whose script has set the variable that says so. `ends`: script to variable."""
+    marks = {_SCRIPT + save.form_ids.index(script).to_bytes(4, "little"): var
+             for script, var in ends.items() if script in save.form_ids}
+    out = set()
+    for rec in save.change_records if marks else ():
+        for mark, var in marks.items() if rec.form_type == _REFR else ():
+            at = rec.data.find(mark)
+            found = _parse_script_locals_prefix(rec.data, at + len(mark), save.form_ids) if at >= 0 else None
+            if found and found[0]["vars"].get(var, ("num", 0.0))[1]:
+                out.add(rec.form_id)
+    return frozenset(out)
+
+
+def snapshot(save_path: Path, *, expected_sha256: str | None = None,
+             ends: dict[int, int] | None = None) -> SavedJournal | None:
+    """Read one archived save. The caller supplies earned provenance or its recorded digest. `ends`: see
+    `quest_spots.gate_ends`."""
     try:
         if expected_sha256 is not None:
             with save_path.open("rb") as stream:
@@ -251,6 +328,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJou
         tail = _parse_player_achr_tail(player, save)
         if tail is None or any(form == 0 for form, _, _ in tail["quest_log"]):
             return None
+        closed, progress = _closed(save, ends or {}), _progress(save)
     except (OSError, ValueError, IndexError, OverflowError, StructError):
         return None
     script_only = frozenset(
@@ -260,7 +338,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJou
     done = frozenset(
         rec.form_id for rec in save.change_records
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
-    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done)
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed, progress)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
@@ -280,7 +358,7 @@ def further_on(quest: Quest, recorded: list[tuple[int, int]], live: str | None =
     onward_try_037 found the last clue and read "I now have enough clues to make an accusation". Then she
     asked the Countess whom to question, which she had not done before. That entry took its place, and she
     went back and forth between two witnesses for 60 decisions."""
-    if not recorded:
+    if not recorded or quest.branches:
         return None
     if live is None:
         newest = recorded[0][0]

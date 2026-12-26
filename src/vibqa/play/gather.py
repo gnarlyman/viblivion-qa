@@ -13,7 +13,7 @@ import dataclasses
 import math
 from typing import Any
 
-from vibqa.play import belongings, preparation, skills, trip, world_map
+from vibqa.play import belongings, hazards, preparation, skills, trip, world_map
 from vibqa.play import protocol as P
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
@@ -222,11 +222,14 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
                 continue
             dist = math.dist(obs["pos"][:3], row["pos"][:3])
             if dist <= GATHER_RADIUS:
-                plants.append((dist, row["ref"], name))
+                plants.append((dist, row["ref"], name, row))
+        if plants and not one:
+            behind = hazards.trapped(session, obs, [row for *_, row in plants])
+            plants = [plant for plant in plants if plant[1] not in behind]
         if not plants:
             outcome = "none_left" if visited else "no_plants"
             break
-        _, ref, name = min(plants)
+        _, ref, name, _ = min(plants, key=lambda plant: plant[:2])
         picked.add(_key(ref))
         walk = skills.go_to(session, P.fmt_id(P.parse_hex_id(ref)) or ref)
         steps += walk.get("steps", 0)

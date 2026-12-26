@@ -1,0 +1,378 @@
+"""AI-661: a gate is a way from the side on which it can be opened and a wall from the other, and one may step
+off a ledge to get to that side."""
+
+import itertools
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_play_levers import FAR, GATE, GOAL, NEAR, POINTS, _Hall
+from tests.test_play_solid import _box, _ground
+from vibqa.play import floorroute, ledges, levers, locks, navgrid, reach, skills, solid, trip, vision
+from vibqa.play import world as W
+
+SECOND = "00000F01"
+
+
+def _shut(ref=GATE, at=4, *, by=(), plates=(), **more):
+    return levers.Gate(ref, "Iron Gate", 1, (POINTS[at],), tuple(by), plates=tuple(plates),
+                       **{"first": True, **more})
+
+
+def _hall(*gates, x=0.0, low=False, drops=None):
+    """The hall of nine points. `low`: a room 300 units below it, with stairs up to its far end."""
+    hall = _Hall(x=x)
+    links = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
+    points = list(POINTS)
+    if low:
+        points += [(400.0, 400.0, -300.0), (1000.0, 400.0, -300.0)]
+        links += [[10], [9, 8]]
+        links[8].append(10)
+    grid = navgrid.NavGrid(pts=points, adj=links, z_tol=navgrid.START_Z_TOL, gates=gates, drops=drops or {})
+    hall.nav = SimpleNamespace(for_cell=lambda cell: grid if cell == 1 else None, for_world=lambda land: None,
+                               told=grid.told)
+    hall.levers = levers.Levers({1: gates}, {s.ref: (g,) for g in gates for s in g.switches})
+    return hall, grid
+
+
+def _world(hall, x=1600.0):
+    """A door at `x` leads on to another ruin."""
+    doors = [W._Record(0xA1, 1, "DOOR", "Stone Door", (x, 0.0, 0.0), 0xB1, (x, 0.0, 0.0, 0.0)),
+             W._Record(0xB1, 2, "DOOR", "Stone Door", (0.0, 0.0, 0.0), 0xA1, (0.0, 0.0, 0.0, 0.0))]
+    hall.world = W.World({1: W._Cell("Miscarcand", None, None), 2: W._Cell("Sel Vanua", None, None)}, {},
+                         doors)
+    return hall
+
+
+# --- Which side opens it ---
+
+@pytest.mark.parametrize("gate, x, wall", [
+    (_shut(by=[FAR]), 0.0, True), (_shut(by=[NEAR]), 0.0, False),
+    (_shut(by=[FAR]), 1600.0, False),  # from behind it is a way
+    (_shut(plates=[POINTS[7]]), 0.0, True), (_shut(plates=[POINTS[1]]), 0.0, False),
+    (_shut(by=[FAR], called=True), 0.0, False),  # a quest may have opened it
+    (_shut(by=[FAR], first=False), 0.0, False),  # it stands open until she met it shut
+    (_shut(), 0.0, False)])  # nobody knows what opens it
+def test_a_gate_is_a_wall_only_from_the_side_that_cannot_open_it(gate, x, wall):
+    hall, _ = _hall(gate, x=x)
+    _world(hall, 1600.0 - x)
+    assert (levers.barred(hall, [1600.0 - x, 0.0, 0.0]) is gate) == wall
+    assert levers.doors_off(hall) == ({"000000A1"} if wall else set())
+
+
+@pytest.mark.parametrize("first, barred", [(NEAR, False), (FAR, True)])
+def test_a_switch_behind_another_gate_counts_when_that_one_opens(first, barred):
+    """The block that opens the gate to Sel Vanua is itself behind a gate."""
+    middle = levers.Switch("00000A03", "Push Block", (1000.0, 60.0, 90.0))
+    one, two = _shut(at=4, by=[first]), _shut(SECOND, 6, by=[middle])
+    hall, _ = _hall(one, two)
+    assert bool(levers.barred(hall, GOAL)) == barred
+    assert [s.ref for s in levers.in_reach(hall, two)] == ([] if barred else [middle.ref])
+
+
+def _fork():
+    """The hall with a gate at its middle and one at its end, before the goal. A way round the first one leads
+    to its plate, at 5, and to the block of the second."""
+    plate = _shut(at=4, plates=[POINTS[5]])
+    block = _shut(SECOND, 8, by=[levers.Switch("00000A03", "Push Block", (1000.0, 860.0, 90.0))])
+    hall, grid = _hall(plate, block)
+    for spot, ends in (((400.0, 800.0, 0.0), [1]), ((1000.0, 800.0, 0.0), [9, 6])):
+        grid.pts.append(spot)
+        grid.adj.append(list(ends))
+        for j in ends:
+            grid.adj[j].append(len(grid.pts) - 1)
+    grid.pts.append((1800.0, 0.0, 0.0))
+    grid.adj.append([8])
+    grid.adj[8].append(11)
+    grid._index()
+    return hall, plate, block
+
+
+def test_of_two_gates_she_can_open_the_one_that_helps_is_named():
+    """rt_life_27 stood before the first gate of Sel Vanua. Its plate can be got at from behind, and so can
+    the block of the second gate, which is the only one on the way to the door (AI-661)."""
+    hall, plate, block = _fork()
+    assert levers.known_shut(hall, [1800.0, 0.0, 0.0]) is block
+    assert levers.known_shut(hall, POINTS[5]) is None and levers.barred(hall, [1800.0, 0.0, 0.0]) is None
+    levers._opened(hall, block)
+    assert levers.known_shut(hall, [1800.0, 0.0, 0.0]) is None
+
+
+def test_she_has_seen_it_open_and_it_is_no_wall_any_more():
+    gate = _shut(by=[FAR])
+    hall, grid = _hall(gate)
+    _world(hall)
+    assert levers.doors_off(hall) and levers.split(grid).part[0] != levers.split(grid).part[8]
+    levers._opened(hall, gate)
+    assert not levers.doors_off(hall) and levers.split(grid) is None
+
+
+# --- Off a ledge to the side that opens it ---
+
+@pytest.mark.parametrize("drops, way", [({}, False), ({2: 9}, True)])
+def test_a_drop_may_be_the_way_to_the_switch(drops, way):
+    """The way into Miscarcand: off the walkway, up the stairs, press the block."""
+    gate = _shut(by=[FAR])
+    hall, grid = _hall(gate, low=True, drops=drops)
+    _world(hall)
+    assert bool(levers.in_reach(hall, gate)) == way and bool(levers.doors_off(hall)) != way
+    start, end = floorroute.part_at(grid, POINTS[0]), floorroute.part_at(grid, POINTS[8])
+    assert (end in levers.beyond(grid, start, True)) == way and end not in levers.beyond(grid, start, False)
+    # From the far side the gate opens, so nobody has to climb the ledge.
+    assert start in levers.beyond(grid, end, False)
+
+
+def test_a_plate_on_her_side_is_stepped_on(monkeypatch):
+    gate, steps = _shut(plates=[POINTS[2]]), []
+    hall, _ = _hall(gate)
+    hall.nav.interiors = {}
+    monkeypatch.setattr(levers, "_step_on", lambda s, plate: steps.append(plate) or {
+        "outcome": "arrived", "steps": 3, "frames": 60})
+    out = levers.pull(hall, gate)
+    assert out["outcome"] == levers.OVER and steps == [POINTS[2]] and levers.is_open(hall, gate) is True
+
+
+def test_a_plate_walked_over_in_passing_opens_its_gates():
+    """rt_life_29 stepped on the plate in Morimath on her way to a chest, and held one of its three walls for
+    shut for twenty minutes (AI-675)."""
+    plate = POINTS[2]
+    gates = _shut(plates=[plate]), _shut("000000F9", 6, plates=[plate]), _shut("000000FA", 7)
+    hall, _ = _hall(*gates)
+
+    def walk(*spots):
+        for a, b in itertools.pairwise(spots):
+            hall.cur["pos"] = list(b)
+            levers.observe(hall, {"cell_id": hall.cur["cell_id"], "pos": list(a)}, "")
+
+    x, y, z = plate
+    walk((x - 100, y + 90, z), (x, y + 90, z), (x + 100, y + 90, z))  # past it
+    assert [levers.is_open(hall, gate) for gate in gates] == [None] * 3
+    walk((x - 70, y, z), (x + 70, y, z))  # over it within one turn
+    assert [levers.is_open(hall, gate) for gate in gates] == [True, True, None]
+    levers._note(hall, gates[0].ref, False)  # somebody shut it: the plate has done its work
+    walk((x + 70, y, z), (x, y, z))
+    assert levers.is_open(hall, gates[0]) is False
+
+
+@pytest.mark.parametrize("frames, known", [(60, True), (600, None)])
+def test_a_gate_walked_through_from_end_to_end_is_open(frames, known):
+    """Three flights of steps rise out of the pit in Morimath (AI-677)."""
+    steps = levers.Gate(GATE, "Stone Steps", 1, (POINTS[4], POINTS[5]), (), first=True, called=True)
+    hall, _ = _hall(steps)
+    for i, frame in ((3, 0), (4, 50), (5, 50 + frames)):
+        hall.cur.update(pos=list(POINTS[i]), world_frame=frame)
+        levers.observe(hall, {}, "")
+    assert levers.is_open(hall, steps) is known
+
+
+# --- Locked doors ---
+
+def _locked_hall(monkeypatch, *others, picks=67, skill=30, key=None):
+    hall, grid = _hall(*others)
+    monkeypatch.setattr(levers, "_quests", lambda s: 1)
+    monkeypatch.setattr(locks, "picks_carried", lambda s: picks)
+    monkeypatch.setattr(locks, "security", lambda s: skill)
+    monkeypatch.setattr(skills, "lock_key", lambda s, obs, ref: key)
+    return hall, grid
+
+
+DOOR = {"ref": "00024E76", "name": "Gate", "pos": [(a + b) / 2 for a, b in zip(
+    POINTS[4], POINTS[5], strict=True)]}
+
+
+def test_a_door_she_cannot_open_is_a_wall(monkeypatch):
+    """rt_life_29 went to and fro between two locked gates for five minutes (AI-677)."""
+    hall, grid = _locked_hall(monkeypatch)
+    _world(hall)
+    front, back = floorroute.part_at(grid, POINTS[0]), floorroute.part_at(grid, POINTS[8])
+    assert front == back and not levers.doors_off(hall)
+    hall.cur["hud"] = ["Gate", "Very Hard"]
+    levers.lock(hall, DOOR)
+    assert floorroute.part_at(grid, POINTS[0]) != floorroute.part_at(grid, POINTS[8])
+    assert levers.known_shut(hall, POINTS[8]).ref == DOOR["ref"] and levers.doors_off(hall) == {"000000A1"}
+    out = levers.pull(hall, levers.known_shut(hall, POINTS[8]))
+    assert out["outcome"] == levers.SHUT and "is locked" in out["hint"]
+    again = levers._known(hall)[DOOR["ref"]].get("again")
+    levers.lock(hall, DOOR)  # she still looks at it
+    assert levers._known(hall)[DOOR["ref"]].get("again") == again
+    # A session that goes on from here knows it too.
+    later, grid = _locked_hall(monkeypatch)
+    later._stash = {"gates": json.loads(json.dumps(levers._known(hall)))}
+    assert levers.known_shut(later, POINTS[8]).ref == DOOR["ref"]
+    levers.unlocked(hall, DOOR["ref"])
+    assert levers.known_shut(hall, POINTS[8]) is None
+
+
+@pytest.mark.parametrize("prompt, more", [
+    ("Very Hard", {"key": {"carried": True}}), ("Easy", {}), ("Very Hard", {"skill": 100}), ("Open", {})])
+def test_a_door_she_can_open_is_none(monkeypatch, prompt, more):
+    hall, _ = _locked_hall(monkeypatch, **more)
+    hall.cur["hud"] = ["Gate", prompt]
+    levers.lock(hall, DOOR)
+    assert levers.known_shut(hall, POINTS[8]) is None and not levers.here(hall)
+
+
+def test_the_key_or_more_skill_opens_the_way_again(monkeypatch):
+    hall, _ = _locked_hall(monkeypatch)
+    hall.cur["hud"] = ["Gate", "Needs a key"]
+    levers.lock(hall, DOOR)
+    assert levers.known_shut(hall, POINTS[8])
+    monkeypatch.setattr(skills, "lock_key", lambda s, obs, ref: {"carried": True})
+    assert levers.known_shut(hall, POINTS[8]) is None
+
+
+def test_the_walk_to_a_plate_knows_of_walls(monkeypatch):
+    """rt_life_29 went for the first point of the path in a straight line, with a wall between (AI-675)."""
+    gate, asked = _shut(plates=[POINTS[2]]), []
+    hall, _ = _hall(gate)
+    monkeypatch.setattr(levers, "in_reach", lambda s, g: [])
+    monkeypatch.setattr(skills, "_travel", lambda s, pos, within: asked.append((tuple(pos), within)) or {
+        "outcome": "stuck", "steps": 4, "frames": 80})
+    assert levers.pull(hall, gate)["outcome"] == levers.SHUT and asked == [(POINTS[2], levers.UPON)]
+    levers._opened(hall, gate)  # she went over it before the walk ended
+    assert levers.pull(hall, gate)["outcome"] == levers.OVER
+
+
+@pytest.mark.parametrize("gate, leads", [(_shut(by=[FAR]), False), (_shut(by=[NEAR]), True)])
+def test_out_and_in_again_by_the_same_door_is_no_way(gate, leads):
+    """rt_life_25 went in and out of Miscarcand by its front door, five times."""
+    hall, _ = _hall(gate)
+    front = W._Record(0xC1, 9, "DOOR", "Stone Door", (0.0, 0.0, 0.0), 0xC2, (0.0, 0.0, 0.0, 0.0))
+    inside = W._Record(0xC2, 1, "DOOR", "Stone Door", POINTS[0], 0xC1, (*POINTS[0], 0.0))
+    hall.world = W.World({1: W._Cell("Miscarcand", None, None), 9: W._Cell("", 0x3C, (0, 0))}, {},
+                         [front, inside])
+    hall.cur["cell_id"] = "0x00000009"
+    assert vision._leads_in(hall, front, 1, GOAL) == leads
+
+
+# --- Beside a shut gate ---
+
+@pytest.mark.parametrize("x, side", [(780.0, 0), (960.0, 8)])
+def test_beside_a_gate_she_is_still_on_her_side_of_it(x, side):
+    """140 units before the gate to Sel Vanua the nearest point of the path lies behind it. rt_life_26 counted
+    as through and was sent on by three doors to the block she had to press."""
+    gate = _shut(by=[FAR])
+    hall, grid = _hall(gate, low=True, drops={2: 9})
+    grid.pts[5] = (840.0, 0.0, 0.0)  # close behind it
+    assert floorroute.part_at(grid, (x, 0.0, 0.0)) == floorroute.part_at(grid, POINTS[side])
+    way = grid.off_ledge([780.0, 0.0, 0.0], list(FAR.pos), [])
+    assert way and min(p[2] for p in way) == -300.0
+
+
+@pytest.mark.parametrize("her, foe, apart", [
+    (750.0, 850.0, True), (850.0, 750.0, True), (650.0, 750.0, False), (850.0, 950.0, False),
+    (750.0, 1300.0, False)])  # too far off to tell
+def test_a_shut_gate_between_two_who_see_each_other(her, foe, apart):
+    gate = _shut(by=[FAR])
+    hall, _ = _hall(gate, x=her)
+    assert (levers.parts(hall, [her, 0.0, 0.0], [foe, 0.0, 0.0]) is gate) == apart
+
+
+@pytest.mark.parametrize("gate", [_shut(by=[FAR], first=False), _shut(by=[FAR], called=True)])
+def test_a_gate_that_may_stand_open_keeps_nobody_apart_until_she_found_it_shut(gate):
+    hall, _ = _hall(gate, x=750.0)
+    assert levers.parts(hall, [750.0, 0.0, 0.0], [850.0, 0.0, 0.0]) is None
+    levers._note(hall, gate.ref, False)
+    assert levers.parts(hall, [750.0, 0.0, 0.0], [850.0, 0.0, 0.0]) is gate
+
+
+def _meets(hall, frame, foe_x=850.0, hp=100.0, foe_hp=50.0):
+    foe = dict(ref="0xFF0032CA", base="0x1", ft=36, pos=[foe_x, 0.0, 0.0], dead=0, hostile=1, can_reach=1,
+               after="0x00000014", hp=foe_hp)
+    hall.cur = {**hall.cur, "world_frame": frame, "hp": hp, "nearby": [foe]}
+    reach.observe(hall, hall.cur)
+    return reach.away(hall.cur, "FF0032CA")
+
+
+def test_an_enemy_behind_bars_is_no_part_of_a_fight_and_ends_no_walk():
+    """rt_life_26 swung at two goblins through a gate for a minute and a half."""
+    hall, _ = _hall(_shut(by=[FAR]), x=750.0)
+    assert _meets(hall, 100) == reach.BEHIND and trip.coming(hall, hall.cur) is None
+    assert "gate is between you" in reach.refusal(hall.cur, "FF0032CA")["hint"]
+    assert _meets(hall, 110, 700.0) is None and trip.coming(hall, hall.cur) == "FF0032CA"  # it came round
+
+
+@pytest.mark.parametrize("change", [{"hp": 90.0}, {"foe_hp": 40.0}])
+def test_a_blow_that_lands_shows_that_the_gate_is_open(change):
+    hall, _ = _hall(_shut(by=[FAR]), x=750.0)
+    assert _meets(hall, 100) == reach.BEHIND
+    assert _meets(hall, 110, **change) is None and _meets(hall, 400, **change) is None
+    assert _meets(hall, 110 + reach.PROVEN, **change) == reach.BEHIND
+
+
+# --- Finding the ledges ---
+
+TOP, LOW = [8.0, -104.0, 356.0], [8.0, 296.0, 0.0]
+
+
+def _ledge(high, *more):
+    return _ground(_box(-900, -900, 900, 0, -10, high), *more)
+
+
+def test_a_ledge_is_found_with_the_place_where_she_lands():
+    before, after = ledges._over_edge(_ledge(356.0), TOP, LOW)
+    assert all(p[2] > 350 for p in before) and all(p[2] < 10 for p in after)
+    assert 0 < after[0][1] <= ledges.RUN[0] + 20 and after[-1][:2] == pytest.approx(LOW[:2], abs=17)
+
+
+@pytest.mark.parametrize("ground, top, low", [
+    (_ledge(620.0), [8.0, -104.0, 620.0], LOW),  # too deep
+    (_ledge(356.0), LOW, TOP),  # up is no way
+    (_ledge(356.0, _box(-900, -40, 900, -20, 356, 700)), TOP, LOW)])  # a wall along the edge
+def test_what_is_no_ledge(ground, top, low):
+    assert ledges._over_edge(ground, top, low) is None
+
+
+def test_a_few_steps_that_the_paths_leave_out_are_no_drop():
+    points, after = ledges._over_edge(_ground(), [8.0, -104.0, 0.0], LOW)
+    assert after is None and points
+
+
+def _two_floors(top, low):
+    grid = navgrid.NavGrid(pts=[(8.0, -404.0, top), (8.0, -104.0, top), (8.0, 296.0, low), (8.0, 596.0, low)],
+                           adj=[[1], [0], [3], [2]], z_tol=navgrid.START_Z_TOL)
+    return grid, SimpleNamespace(interiors={1: grid}, for_cell=lambda cell: grid)
+
+
+def test_the_ledge_becomes_a_way_down_and_never_up(monkeypatch):
+    monkeypatch.setattr(solid, "surfaces", lambda *_: _ledge(356.0))
+    monkeypatch.setattr(ledges, "OUT", 420.0)
+    grid, nav = _two_floors(356.0, 0.0)
+    found = ledges.search(None, 1, grid)
+    assert len(found) == 1 and found[0][0] == grid.pts[1] and found[0][3] == grid.pts[2]
+    ledges.add(nav, {1: found, 2: found[:0]})
+    (edge, land), = grid.drops.items()
+    assert grid.pts[edge][2] == pytest.approx(356.0, abs=5) and grid.pts[land][2] == pytest.approx(0.0, abs=5)
+    up, down = floorroute.part_at(grid, grid.pts[0]), floorroute.part_at(grid, grid.pts[3])
+    assert up != down and down in floorroute._on_foot(grid, up) and up not in floorroute._on_foot(grid, down)
+
+
+def test_a_gap_in_the_paths_is_joined_both_ways_and_costs_more(monkeypatch):
+    monkeypatch.setattr(solid, "surfaces", lambda *_: _ground())
+    monkeypatch.setattr(ledges, "OUT", 420.0)
+    grid, nav = _two_floors(0.0, 0.0)
+    found = ledges.search(None, 1, grid)
+    assert len(found) == 1 and found[0][2] is None  # there and back is one way
+    ledges.add(nav, {1: found})
+    assert floorroute.part_at(grid, grid.pts[0]) == floorroute.part_at(grid, grid.pts[3])
+    assert not grid.drops and len(grid.gaps) == 2 and set(grid.risk.values()) == {ledges.PRICE}
+
+
+def test_no_way_is_supposed_past_a_gate(monkeypatch):
+    monkeypatch.setattr(solid, "surfaces", lambda *_: _ground())
+    hall, grid = _hall(_shut(by=[FAR]))
+    assert ledges.search(None, 1, grid) == []
+
+
+def test_the_search_is_made_once(tmp_path, monkeypatch):
+    master, looked = tmp_path / "game.esm", []
+    master.write_bytes(b"x")
+    grid, nav = _two_floors(356.0, 0.0)
+    monkeypatch.setattr(solid, "load", lambda *_: None)
+    row = [grid.pts[1], [[8.0, -10.0, 356.0]], [[8.0, 100.0, 0.0]], grid.pts[2]]
+    monkeypatch.setattr(ledges, "search", lambda *a: looked.append(a[1]) or [row])
+    first, again = (ledges.load(nav, master, tmp_path / "cache") for _ in range(2))
+    assert looked == [1] and list(first) == list(again) == [1]
+    ledges.add(nav, again)
+    assert len(grid.drops) == 1

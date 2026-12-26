@@ -200,3 +200,36 @@ def test_what_a_quest_speaks_of_stays_also_when_the_quest_has_just_moved_on(monk
     monkeypatch.setattr(quest_log, "current", lambda session, moved_on=False: said if moved_on else {})
     assert errands.at_stake(s) == {"Steel War Axe"}
     assert "Steel War Axe" not in [r[2] for r in shed.spare(s, s.cur)]
+
+
+def test_in_a_fight_a_second_piece_of_what_she_wears_goes_too(monkeypatch):
+    """AI-690: rt_shara_46 stood still for 200 seconds of a fight, her Strength drained, a spare cuirass of
+    the same name as the worn one in her pack."""
+    s = _her(283.0)
+    spare = "00000B09"
+    monkeypatch.setitem(NAMES, spare, NAMES[WORN])
+    monkeypatch.setitem(WEIGHTS, spare, 12.0)
+    items = s.cur["possessions"]["items"]
+    items[:] = [i for i in items if i["id"][2:] == WORN] + [dict(id=f"0x{spare}", count=1, equipped=False)]
+    assert shed.choose(s, s.cur, 3.0) == []
+    _bag(monkeypatch, s)
+    _spare_goods(monkeypatch, s, {NAMES[WORN]: {"count": 1}})
+    monkeypatch.setattr(loot, "_menu", lambda session: {})
+
+    def select(session, i, drop=False):
+        items.pop()
+        return {"steps": 1, "frames": 6, "outcome": "clicked"}
+
+    monkeypatch.setattr(skills, "menu_select", select)
+    assert shed.put_down(s)[0] == [NAMES[WORN]]
+    assert s._put_down == [{"form": spare, "name": NAMES[WORN], "cell": "0x1"}]
+
+
+def test_what_would_pin_her_again_stays_where_it_is(monkeypatch):
+    s = _her(270.0)  # room for 10, the axe weighs 16
+    s._put_down = [{"form": AXE, "name": "Steel War Axe", "cell": "0x1"}]
+    s.cur["nearby"] = [dict(ref="0xFF000001", base=f"0x{AXE}", ft=33, pos=[80.0, 0.0, 0.0], dist=80.0)]
+    s.cur["pos"] = [0.0, 0.0, 0.0]
+    _bag(monkeypatch, s)
+    monkeypatch.setattr(skills, "_hostiles", lambda cur, near: [])
+    assert shed.take_back(s) == [] and s._put_down

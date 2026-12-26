@@ -179,3 +179,82 @@ def test_a_shut_gate_names_its_switch_and_the_tower():
     assert levers.row_note(s, WALL.ref) == {"opened_by": f"Gate Control {CONTROL.ref} in Tsunami"}
     assert f"Gate Control {CONTROL.ref} in Tsunami opens it" in levers.at_gate(s, WALL.ref)
     assert levers.row_note(s, CONTROL.ref) == {"opens": "War Gate"}
+
+
+# --- Bridges that are drawn back at first (AI-732) ---
+
+SECOND = levers.Switch("00000A0B", "Geared Batten", (0.0, 0.0, 90.0), TOWER)
+DECK = levers.Gate("00000F10", "drawn back bridge", PLANE, ((0.0, 0.0, 0.0),), (CONTROL, SECOND), hole=True,
+                   facing=math.pi / 2, locks=2)
+SPAN = DECK._replace(ref="00000F11", locks=1, until=2, points=((0.0, 5000.0, 0.0),))
+
+
+def _bridged():
+    s = _session(walls=(DECK, SPAN))
+    s.levers = s.levers._replace(works={s_.ref: (DECK, SPAN) for s_ in (CONTROL, SECOND)})
+    s.steps = []
+    s.step = lambda turn, why: s.steps.append(turn)
+    s.seq = 0
+    return s
+
+
+def _use(s, switch):
+    levers.observe(s, {"mode": 1, "target": {"ref": f"0x{switch.ref}", "form_type": 18}}, "key_down 0x39")
+
+
+def test_a_drawn_back_bridge_wants_both_levers_and_is_no_way_until_then():
+    """rt_shara_56 walked over the edge of one and fell 4,000 units (AI-732)."""
+    s = _bridged()
+    land = s.nav.for_world(PLANE)
+    floorroute.bridge(s.nav, s.world)
+
+    def linked():
+        floorroute.let_through(land, levers.stand_open(s))
+        return 2 in land.adj[1] and 1 in land.adj[2]
+
+    one, two, inside = int(CONTROL.ref, 16), int(SECOND.ref, 16), TOWER_DOOR + 1
+    assert not linked()
+    assert sorted(_way(s)[1:3]) == [one, two] and _way(s)[3:] == [inside, KEEP_DOOR]
+    _use(s, CONTROL)
+    assert levers.needless(s, CONTROL.ref) and not levers.needless(s, SECOND.ref)
+    assert levers.row_note(s, CONTROL.ref)["used"] and "used" not in levers.row_note(s, SECOND.ref)
+    assert levers.is_open(s, SPAN) and not levers.is_open(s, DECK) and not linked()
+    assert _way(s) == [TOWER_DOOR, two, inside, KEEP_DOOR]
+    _use(s, CONTROL)  # once more changes nothing
+    assert levers.is_open(s, SPAN) and not levers.is_open(s, DECK)
+    _use(s, SECOND)
+    assert levers.is_open(s, DECK) and not levers.is_open(s, SPAN) and linked()
+    assert _way(s) == [KEEP_DOOR]
+
+
+def test_the_bridge_at_the_door_is_waited_for_once():
+    s = _bridged()
+    levers._let_down(s)
+    assert not s.steps  # it is drawn back
+    _use(s, CONTROL)
+    _use(s, SECOND)
+    s.cur["pos"] = [-900.0, 0.0, -4000.0]
+    levers._let_down(s)
+    assert not s.steps  # far below it
+    s.cur["pos"] = WEST
+    levers._let_down(s)
+    assert len(s.steps) == levers.LOWER // levers.SWING
+    levers._let_down(s)
+    assert len(s.steps) == levers.LOWER // levers.SWING
+
+
+def test_the_master_file_tells_which_levers_bring_which_bridge():
+    lever = "scn L\nbegin onactivate\nset p to getparentref\np.activate me 1\nend\n"
+    zone = ("scn Z\nbegin ontrigger\nif left.bridgeextend == 1 && right.bridgeextend == 1\n"
+            "set p to getparentref\np.activate me 1\nend\n")
+    scripts = {1: "", 2: "", 3: zone, 4: lever, 5: lever, 6: lever, 7: ""}
+    at_ = (1.0, 2.0, 3.0)
+    placed = {1: (91, at_, 0), 2: (91, at_, 0), 3: (92, at_, 1), 4: (93, at_, 6), 5: (93, at_, 2),
+              6: (94, at_, 2), 7: (95, at_, 0)}
+    outside = {n: (PLANE, (0.3, 0.2, 1.0)) for n in (1, 2, 3, 7)}
+    models = {91: "walkways\\towerbridgeextralong02anim.nif", 95: "ruins\\oblivionbridgeruingate01.nif"}
+    names = {4: "Batten", 5: "Batten"}
+    got = levers._bridges(placed, outside, {"left": 4, "right": 5}, {4: TOWER, 5: KEEP}, models,
+                          lambda n: names.get(n, ""), lambda n: scripts.get(n, ""))
+    assert [(g.ref, g.locks, g.until, [s.cell for s in g.switches]) for g in got] == [
+        ("00000001", 2, 99, [TOWER, KEEP]), ("00000002", 1, 2, [TOWER, KEEP])]

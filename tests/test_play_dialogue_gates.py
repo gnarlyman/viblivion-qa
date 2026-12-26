@@ -154,6 +154,15 @@ def test_what_moves_no_quest_is_left_out(tmp_path):
         assert not _quest_talk(tmp_path, _rec(b"INFO", 90, info)).moves
 
 
+def test_an_answer_that_hangs_on_something_unknown_can_move_a_quest_too(tmp_path):
+    """AI-663: Countess Umbranox sends soldiers once a script has seen the gate before Anvil closed."""
+    who, seen = _cond(72, 1, QUILL, op=0), _cond(53, 1, 0x26EBF, op=0)
+    gates = _quest_talk(tmp_path, _rec(b"INFO", 90, who + seen + _script("SetStage FGC01Rats 21")),
+                        _rec(b"INFO", 91, seen + _script("SetStage FGC01Rats 21")))
+    assert not gates.moves and gates.stirs == {("quill-weave", "mountain lions"): frozenset({CONFESSION})}
+    assert dialogue_gates._speaker({"text": ["Quill-Weave"]}, gates) == "Quill-Weave"
+
+
 def test_the_menu_shows_what_moves_the_quest_and_goodbye_names_it(tmp_path):
     # onward_try took the confession for the end of it and left five times without asking.
     gates = _quest_talk(tmp_path, _rec(b"INFO", 90, _cond(72, 1, QUILL, op=0) + _cond(

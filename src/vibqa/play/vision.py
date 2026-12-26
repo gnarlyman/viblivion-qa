@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from typing import Any
 
 from vibqa.play import (
@@ -18,12 +18,14 @@ from vibqa.play import (
     quest_things,
     shelves,
     skills,
+    told,
     whereabouts,
 )
 from vibqa.play import protocol as P
 from vibqa.play.world import is_road_sign, service_info
 
 _LIMIT = 8
+SAME_FRAME = 60.0  # units between two doors that hang in one place, only one of them at a time
 NO_WAY = "it is on another level, and no way there is known"
 _BED_NAME = re.compile(r"\b(?:beds?|bedrolls?)\b", re.IGNORECASE)
 _GROUPS = {
@@ -390,7 +392,7 @@ def _floor_route(
     if goal_cell is None and not hit.get("static"):
         goal_cell = here  # a thing in sight names no cell
     rec = world._by_ref.get(P.parse_hex_id(hit.get("ref"))) if hit.get("ref") else None
-    goal = (rec.approach[:3] if rec is not None and rec.approach is not None else None) or hit.get("pos")
+    goal = (floorroute._front(rec) if rec and rec.approach is not None else None) or hit.get("pos")
     if goal_cell is None or here is None or not goal or not obs.get("pos"):
         return
     room = hit.get("type") == "CELL"  # its place on the map is one of its doors, and any other will do
@@ -398,7 +400,7 @@ def _floor_route(
         getattr(session, "nav", None), world, here, obs["pos"], goal_cell, None if room else goal,
         _came_by_plane(session), levers.doors_off(session), levers.drops(session).values(),
         levers.stand_open(session))
-    if not steps and hit.get("getting_there") and not hit.get("_interior_detour"):  # that one is confirmed
+    if steps is None and hit.get("getting_there") and not hit.get("_interior_detour"):  # confirmed already
         steps = _outward(session, obs, hit, goal_cell, goal)
     if not steps:
         return
@@ -424,7 +426,18 @@ def _came_by_plane(session: Any) -> int | None:
     session._plane = next((land for land in lands if land is not None), getattr(session, "_plane", None))
     if hasattr(world, "came_by"):
         world.came_by = session._plane
+        world.gate_in = (getattr(session, "_stash", None) or {}).get("gate_in")
     return session._plane
+
+
+def went_in(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
+    """Remember the gate by which she goes into Oblivion, also for the next session."""
+    world, state = getattr(session, "world", None), getattr(session, "_stash", None)
+    if not isinstance(state, dict) or not hasattr(world, "gate_before") or not before.get("pos"):
+        return
+    if world.plane(P.parse_hex_id(after.get("cell_id"))) and (
+            gate := world.gate_before(before["cell_id"], before["pos"])):
+        state["gate_in"] = world.gate_in = gate
 
 
 ON_FOOT = 6000.0  # so much of the ground outside counts. For anything farther she takes the map
@@ -445,6 +458,22 @@ def ways_out(session: Any, obs: dict[str, Any]) -> list[tuple[float, list[dict[s
     return floorroute.ways_out(nav, world, cell, obs["pos"], no_go(session, obs))
 
 
+def _leads_in(session: Any, door: Any, goal_cell: int, goal: Any) -> bool:
+    """Whether one gets to the goal behind this door of the open air. rt_life_25 went out of Miscarcand and in
+    again by the same door, five times: from one place to the next there are doors, but not from where she
+    comes in (AI-661)."""
+    nav, world = session.nav, session.world
+    inside = world._by_ref.get(door.link)
+    if inside is None or world._cells[inside.cell].world is not None:
+        return True
+    at = floorroute.landing(inside)
+    here, there = floorroute.stand(nav, world, inside.cell, at), floorroute.stand(nav, world, goal_cell, goal)
+    if here[1] is None or there[1] is None or here == there:
+        return True  # no paths to judge by, or she is there
+    shut = levers.doors_off(session) if inside.cell == P.parse_hex_id(session.cur.get("cell_id")) else ()
+    return floorroute.chain(nav, world, inside.cell, at, goal_cell, goal, shut=shut) is not None
+
+
 def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
              ) -> list[dict[str, Any]] | None:
     """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
@@ -462,7 +491,8 @@ def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: 
             continue
         rest, more = math.dist(landing.pos, goal), 0
         if outside != space:
-            routes = world._routes(landing.cell, list(landing.pos), {space}).get(space)
+            routes = [a for a in world._routes(landing.cell, list(landing.pos), {space}).get(space) or ()
+                      if _leads_in(session, a.first, goal_cell, goal)]
             if not routes:
                 continue
             rest = min(a.walk + math.dist(a.landing.pos or goal, goal) for a in routes)
@@ -1132,6 +1162,34 @@ def shop_shut(session: Any, ref: str) -> str | None:
         "waits for that in one action.")
 
 
+GATE_OVER = "closed for good: it leads nowhere"
+
+
+def _aimed(hit: dict[str, Any], aims: dict[int, str], shut: Container[int]) -> dict[str, Any]:
+    """With the quest it belongs to, or with the word that this gate is closed for good.
+
+    rt_shara_55 stood 100 m from the gate of Skingrad. The four of other towns were marked as what the quest
+    is about, and this one was not, as it was in sight. She took the map to Bruma, to a gate she had closed
+    (AI-728)."""
+    ref = P.parse_hex_id(hit.get("ref"))
+    if ref in shut:
+        return {**hit, "over": True, "note": GATE_OVER}
+    if title := aims.get(ref):
+        return {**{k: v for k, v in hit.items() if k != "there"}, "for_quest": title}
+    return hit
+
+
+def _nearest_first(world: Any, hits: list[dict[str, Any]], town: tuple[float, float], cell: str) -> None:
+    """Of those a quest is about, else of all, the one nearest to the town she named, in sight or not."""
+    placed = [h for h in hits if h.get("pos") and "over" not in h
+              and world.area_kind(h.get("cell") or cell) != "interior"]
+    among = [h for h in placed if "for_quest" in h] or placed
+    if among:
+        best = min(among, key=lambda h: math.dist(h["pos"][:2], town))
+        hits.remove(best)
+        hits.insert(0, best)
+
+
 def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
     """Live hits first, then master-file destinations. A path query samples nearby graph branches."""
     obs, world = session.cur, session.world
@@ -1166,7 +1224,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
     if not living and term and (spots := quest_spots.rows(session, term) or quest_things.rows(
             session, term) or quest_things.rows(session, quest_things.named(session, term))
-            or hearsay.rows(session, term)):
+            or hearsay.rows(session, term) or quest_spots.rows(session, term, quest_spots.aiming)):
         # AI-391, AI-495: she named a quest that waits for her to come somewhere, for a thing, or the thing.
         hits = spots
     elif not living and term == "trade goods":
@@ -1233,14 +1291,17 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         live_doors = {hit["ref"]: hit for hit in _live(session, "door")}
         hits = [
             live_doors.get(door["ref"], door)
-            for door in world.exits(cell, pos, previous, _LIMIT)
+            for door in world.exits(cell, pos, previous, _LIMIT * 8)
         ]
         # shara_after_013 stood in the Waterworks before two doors to the same sewer. One of them led out.
+        # Castle Skingrad has eight doors nearer than the one that does, and rt_shara_52 was not shown it: she
+        # looked for it three times and stayed in there (AI-708).
         if len(hits) > 1 and P.is_interior(obs) and (ways := ways_out(session, obs)):
             first = ways[0][1][0]["ref"]
             hits = [{**hit, "note": "The way outside starts here."} if hit.get("ref") == first else hit
                     for hit in hits]
             hits.sort(key=lambda hit: hit.get("ref") != first)
+        hits = hits[:_LIMIT]
     elif term in ("path", "paths"):
         grid = skills.nav_for(session, obs)
         if grid:
@@ -1279,8 +1340,12 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
 
             people = {"where": where} if (where := whereabouts.of(session)) else {}
             aims = quest_spots.aimed_at(session)
+            shut = quest_spots.closed_gates(session)
+            hits = [_aimed(hit, aims, shut) for hit in hits]
             if aims:
                 people["quests"] = aims
+            if shut:
+                people["over"] = shut
             if near:
                 people["near"] = near
             mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT, **people)
@@ -1308,9 +1373,9 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     or other_person(hit, term)
                 ):
                     continue
-                if title := aims.get(P.parse_hex_id(hit.get("ref"))):
-                    hit = {**{k: v for k, v in hit.items() if k != "there"}, "for_quest": title}
-                hits.append(_mark_sign(hit))
+                hits.append(_mark_sign(_aimed(hit, aims, shut)))
+            if near and (town := world._town_at(near) if hasattr(world, "_town_at") else None):
+                _nearest_first(world, hits, town, cell)
             # In an interior, a distant namesake can hide a local fixture that
             # has no interaction name. Keep both choices and prefer live evidence.
             if (
@@ -1323,7 +1388,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             return _survey(session, f"path to {other}" if path_query else other)
     # Real places and doors before signs, and whoever has that very name before all that is called after them.
     hits.sort(key=lambda hit: (
-        hit.get("signpost") is True,
+        hit.get("signpost") is True, "over" in hit,
         not (hit["type"] in ("NPC_", "SPAWN") and str(hit.get("name")).casefold() == term),
         "for_quest" not in hit))
     if not living:
@@ -1373,6 +1438,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             row["no_way"] = NO_WAY
         if row["can_approach"] and P.is_interior(obs) and (gate := levers.barred(session, point[:3])):
             row.update(can_approach=False, shut_off=f"by the {gate.name}, and no switch for it is known")
+        elif seal := told.on_the_way(session, hit):
+            row.update(can_approach=False, shut_off=seal)
         elif row["can_approach"] and lava.sunk(session, obs, point):
             row.update(can_approach=False, no_way=lava.SUNK)
         elif row["can_approach"] and floorroute.cut_off(session, obs, point):
@@ -1658,6 +1725,20 @@ def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -
     return out
 
 
+def stand_in(session: Any, obs: dict[str, Any], ref: str | None) -> str | None:
+    """The door that stands where this one does in the game data, when this one is not there. A quest can put
+    another one in the same frame. While the Imperial City burns, the palace has a second front door, and
+    rt_life_45 walked up to the first one eight times, with Martin at its side (AI-710)."""
+    rec = getattr(getattr(session, "world", None), "_by_ref", {}).get(P.parse_hex_id(ref)) if ref else None
+    near = P.nearby_raw(obs)
+    if rec is None or rec.pos is None or not near or any(r["ref"] == ref for r in near) or not (
+            session.world.same_space(obs["cell_id"], P.fmt_id(rec.cell))):
+        return None
+    doors = [(math.dist(r["pos"], rec.pos), r["ref"]) for r in near
+             if r.get("type") == "DOOR" and r.get("pos")]
+    return min(doors)[1] if doors and min(doors)[0] <= SAME_FRAME else None
+
+
 def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
@@ -1671,6 +1752,8 @@ def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict
         return {"outcome": "wrong_floor", "frames": 0, "steps": 0, **chain}
     # Both walking paths must yield for the same escape, even when the door is already loaded.
     kwargs = {"escape_from": skills.escape_pursuers(session.cur)} if escape else {}
+    if leg["type"] == "DOOR":
+        ref = stand_in(session, session.cur, ref) or ref
     if ref and (not hit["static"] or leg["type"] == "DOOR" or leg is not hit and leg["type"] == "ACTI"):
         if any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
             return skills.go_to(session, ref, open_gates=bool(getattr(session, "navigation", None)), **kwargs)

@@ -166,7 +166,8 @@ def blockers(session: Any, obs: dict[str, Any] | None = None, *, waiting: bool =
         fights = bool(row.get("hostile") == 1 or row.get("hostile_game") or row.get("calm") and far <= FLEES)
         if fights or waiting and far <= limit and _would_attack(session, row, far):
             out.append({"ref": P.fmt_id(P.parse_hex_id(row["ref"])), "base": row.get("base"), "dist": far,
-                        "fights": fights, "apart": row.get("away") in ("no_way", "stands_off")})
+                        "fights": fights,
+                        "apart": row.get("away") in ("no_way", "stands_off", "behind_a_gate")})
     return sorted(out, key=lambda r: r["dist"])
 
 

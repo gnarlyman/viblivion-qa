@@ -121,6 +121,7 @@ def opened_book(rec: dict) -> str | None:
     return None
 
 
+HELD = 100  # waits of three seconds in one scene, and then it counts as a fault
 CLEAR_FRAMES = 120  # two seconds on the move without a wound: this escape works
 
 
@@ -180,6 +181,7 @@ class Progress:
         self._lookups = 0
         self._jumps = 0
         self._scene: deque[dict[str, Any]] = deque(maxlen=24)
+        self._held = 0
         self.alert: str | None = None
         self.stalled = False
 
@@ -814,6 +816,13 @@ class Progress:
         self.remember_visit(rec)
         if (rec.get("decision") or {}).get("from") == "idle":
             return  # `rt-play` waits a second for its plan. Five of them ended rt_shara_04 as stalled
+        held = bool((rec.get("after") or {}).get("controls_off"))
+        self._held = self._held + 1 if held else 0
+        if held and rec["action"]["type"] in ("wait", "listen") and self._held <= HELD:
+            # The game holds the controls for a scene. In the last one of the main quest a god and a prince
+            # fight for minutes. rt_life_45 got there, and counted as stalled after eleven waits (AI-712).
+            self.alert, self.stalled = None, False
+            return
         view = rec["model_obs_after"]
         action = rec["action"]
         menu = view.get("menu") or {}

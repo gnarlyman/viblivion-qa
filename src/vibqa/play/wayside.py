@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play import belongings, breath, gather, loot, preparation, skills
+from vibqa.play import belongings, breath, gather, hazards, loot, preparation, skills
 from vibqa.play import protocol as P
 
 ASIDE = 500.0  # units from where she walks: a second and a half each way
@@ -42,10 +42,12 @@ def plants(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
     held = belongings._ingredient_counts(obs.get("possessions") or {})
     useful = preparation.useful_ingredients(session)
     picked = {gather._key(r) for r in getattr(session, "gathered_plants", None) or ()}
-    return [r for r in rows if gather._key(r["ref"]) not in picked
+    rows = [r for r in rows if gather._key(r["ref"]) not in picked
             and (kind := harvests[r["base"]][0]) in names and names[kind][0] in useful
             and held.get(kind, 0) < preparation.GLUT
             and not belongings.full(obs, (getattr(session, "weights", None) or {}).get(kind, 0.0))]
+    behind = hazards.trapped(session, obs, rows) if rows else ()
+    return [r for r in rows if r["ref"] not in behind]
 
 
 def _on_ground(grid: Any, point: list[float]) -> bool:
@@ -98,8 +100,6 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
          goal: list[float] | None = None) -> dict[str, Any] | None:
     """The nearest thing worth a few steps aside, now that she is beside it. What lies at the goal is no stop:
     she is on her way to it."""
-    from vibqa.play import hazards
-
     pos, yaw = obs.get("pos"), P.yaw_deg_of(obs)
     if pos and (air := breath.beside(session, obs, tried, goal)):
         return air

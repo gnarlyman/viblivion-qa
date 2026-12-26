@@ -22,6 +22,7 @@ from vibqa.play import (
     errands,
     free_gear,
     gather,
+    hazards,
     keeper,
     kit,
     poisons,
@@ -54,6 +55,7 @@ ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
 TABS = 6  # times it goes back to the whole list from one of its tabs
 KEEP_FREE = 20.0  # carry weight never used up by loot, but for what weighs next to nothing
+SWAP_FREE = 5.0  # and that stays when a better piece of armor takes the place of a lighter one
 SPARE_SHARE = 0.6  # of her weapon's damage, for one that is worth carrying as a spare
 PRACTICE_WEIGHT = 20.0  # the most a weapon for practice alone may weigh: a Steel Mace is 19, a Club 8
 WORTH = 10.0  # gold per unit of weight at which a thing is worth carrying off to sell
@@ -137,10 +139,11 @@ class _Pack:
 
     def swaps(self, piece: Any) -> bool:
         """It is too heavy to add, and not to wear in place of what she has on. life_01_048 left a Dwarven
-        Cuirass (40) with room for 33, in a Steel Cuirass of 35 (AI-508)."""
+        Cuirass (40) with room for 33, in a Steel Cuirass of 35 (AI-508). What is kept free of loot may go
+        into this: rt_shara_59 left an Ebony Cuirass 7.5 heavier than hers, with 23.5 free (AI-745)."""
         old = self.worn.get(piece.mask) if piece else None
         return bool(old) and piece.heavy == old.heavy and piece.base > self.armor[piece.mask] and (
-            self.fits(piece.weight - old.weight))
+            piece.weight - old.weight <= max(0.0, self.room - SWAP_FREE))
 
 
 def wanted(session: Any, row: dict[str, Any], pack: _Pack, *, body: bool = False) -> str | None:
@@ -234,6 +237,16 @@ class _Search:
         self.steps += out["steps"]
         self.frames += out["frames"]
         return out["outcome"]
+
+    def past(self, menu: dict[str, Any]) -> bool:
+        """Click away a notice, which has one answer. The game puts it over the mortar and the counter when a
+        skill reaches its next rank: rt_life_51 stopped brewing for it, and clicked ten times by hand
+        (AI-748)."""
+        rows = menu.get("options") or ()
+        if len(rows) != 1 or menu.get("kind") not in belongings.NOTICES:
+            return False
+        self.notices.append(" ".join(map(str, menu.get("text") or ())))
+        return self.pick(rows[0]["i"]) == "clicked"
 
     def open(self) -> bool:
         self.tries = 0
@@ -452,10 +465,21 @@ class _Search:
             else:
                 if not row.get("equipped"):
                     self.pick(row["i"])
+                self.read_message()
                 if _equipped(self.s, name):
                     put_on.append(name)
-        self.close()
+        if not self.close() and self.read_message():
+            self.close()
         return put_on
+
+    def read_message(self) -> bool:
+        """Close what the game says about a thing she puts on: "The Bands glow red briefly as they lock around
+        your wrists." The pack stayed open behind it."""
+        from vibqa.play import care  # it imports this module
+
+        steps = care._close_message(self.s)
+        self.steps += steps
+        return bool(steps)
 
     def finish_blow(self) -> None:
         """The game: "You cannot change weapons while attacking." shara_after_060 opened her inventory three
@@ -754,6 +778,8 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
         or _loose(session, r, pack))
         and (r["type"] in ("NPC_", "CREA", "BOOK") or not someone_elses(session, r["ref"])
              or alignment.of(session).for_gain and _alone(session))]
+    if found and (behind := hazards.trapped(session, session.cur if obs is None else obs, found)):
+        found = [r for r in found if r["ref"] not in behind]
     if pack.hammers < HAMMERS_FIRST:
         # A hammer in plain sight before a barrel that may hold one. nat_01_za searched 282 steps' worth of
         # containers on the floor below, and left one lying 625 away (Codex).
@@ -876,8 +902,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
             walk = _walk_to(session, row["ref"], risky)
             run.steps += walk.get("steps", 0)
             run.frames += walk.get("frames", 0)
-        if walk.get("outcome") == "arrived_no_target" and ref and skills.strewn(
-                skills._find(session.cur, ref)):
+        if walk.get("outcome") == "arrived_no_target" and ref and (
+                skills._find(session.cur, ref) or {}).get("dead"):
             walk = skills.rummage(session, ref)
             run.steps += walk["steps"]
             run.frames += walk["frames"]

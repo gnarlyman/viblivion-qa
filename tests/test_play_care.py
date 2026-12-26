@@ -402,6 +402,132 @@ def test_critical_heal_uses_a_short_settle_before_casting(monkeypatch):
     assert ("heal_settle", 6) in after_evade.frame_log
 
 
+def _slow_arm(s, busy=100, deaf=False):
+    """The arm is in the cast for `busy` frames more, and the game drops a key that comes before the end."""
+    step, left = s.step, [0]
+
+    def slow(tf, kind):
+        if kind == "heal_cast" and (left[0] > 0 or deaf and s.log.count("heal_cast")):
+            s.log.append(kind)
+            s.seq += 1
+        else:
+            step(tf, kind)
+            if kind == "heal_cast":
+                left[0] = busy + tf.frames
+        left[0] -= tf.frames
+        s.cur["body"] = dict(s.cur.get("body") or {}, act=3 if left[0] > 0 else -1)
+        return s.cur
+
+    s.step = slow
+    return s
+
+
+def test_the_next_cast_waits_until_the_last_one_is_over(monkeypatch):
+    """AI-665: every second cast was pressed into the last one, and the game dropped it."""
+    s = _slow_arm(_session(monkeypatch, hp=56, mp=80))
+    result = care.heal(s)
+    assert result["outcome"] == "restored" and s.log.count("heal_cast") == len(result["uses"]) == 3
+    assert "heal_recover" not in s.log
+
+
+def test_a_swimmer_waits_for_her_arm_too(monkeypatch):
+    s = _slow_arm(_session(monkeypatch, hp=56), busy=0)
+    _learned_heal(s)
+    s.selected, s.new_game, s.turns = True, True, []
+    s.cur["possessions"]["selected_spell"] = "00000136"
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2, act=3)
+    step = s.step
+
+    def still_busy(tf, kind):
+        obs = step(tf, kind)
+        obs["body"]["act"] = 3 if s.log.count("heal_arm") < 3 else -1
+        return obs
+
+    s.step = still_busy
+    assert care.heal(s)["outcome"] == "partial" and s.log[:4] == ["heal_arm"] * 3 + ["heal_cast"]
+
+
+def test_a_heal_that_did_some_good_says_so(monkeypatch):
+    s = _slow_arm(_session(monkeypatch, hp=56, mp=80), busy=0, deaf=True)
+    result = care.heal(s)
+    assert result["uses"][0]["hp"] == [56, 64] and result["outcome"] == "partial"
+
+
+def _heal_row(label, cost, gain):
+    return dict(label=label, stats=dict(magicka_cost=cost), effects=[dict(_effect(), magnitude=gain)])
+
+
+@pytest.mark.parametrize(("need", "mp", "one", "best"), [
+    (70, 146, False, "strong"), (40, 60, False, "strong"),
+    (8, 146, False, "small"),  # one cast does it either way
+    (70, 20, False, "small"),  # the strong one would have to wait for its magicka
+    (300, 60, True, "strong"), (300, 20, True, "small")])
+def test_the_heal_that_brings_her_health_back_soonest(need, mp, one, best):
+    """AI-666: the cheapest was always taken, 8 health a cast, by characters who know one for 25."""
+    rows = [_heal_row("strong", 44, 25), _heal_row("small", 10, 8)]
+    assert care.soonest(rows, need, mp, 4.0, one=one)["label"] == best
+    assert care.soonest(rows[1:], need, mp, 4.0, one=one)["label"] == "small"
+
+
+def test_magicka_comes_back_as_the_game_counts_it():
+    """rt_life_28: 0.07 a frame, with 146 magicka and Willpower 100."""
+    s = SimpleNamespace(saved_stats=dict(attributes=dict(Willpower=100)))
+    assert care.magicka_back(s, dict(possessions=dict(max_mp=146))) == pytest.approx(4.0, abs=0.1)
+
+
+def test_strong_heals_first_and_small_ones_for_the_rest(monkeypatch):
+    s = _session(monkeypatch, hp=10, mp=60)
+    s.cur["possessions"] = dict(s.cur.get("possessions") or {}, max_mp=60)
+    s.magic.lookup = lambda label, potion: [dict(_effect(), magnitude=25 if label == "Strong" else 8)]
+    base, on = s.step, ["Heal"]
+    costs = {"Strong": 40, "Heal": 5}
+
+    def menu(raw, **kwargs):
+        if raw.get("menu") != "magic":
+            return None
+        return dict(kind="magic", options=[
+            dict(i=i, label=n, category="Spells", equipped=on[0] == n, stats=dict(magicka_cost=c))
+            for i, (n, c) in enumerate(costs.items())])
+
+    def click(session, option):
+        on[0] = list(costs)[option]
+        s.selected = True
+        return dict(steps=1, frames=10)
+
+    cast = []
+
+    def step(tf, kind):
+        mp = s.cur["mp"]
+        base(tf, kind)
+        if kind == "heal_cast":
+            cast.append(on[0])
+            s.pending, s.cur["mp"] = (25 if on[0] == "Strong" else 8), mp - costs[on[0]]
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(v3, "menu_of", menu)
+    monkeypatch.setattr(skills, "menu_select", click)
+    worker = care._Recovery(s)
+    worker.goal, worker.hp = 60, 40
+    assert worker.pick(False)["label"] == "Strong"
+    worker.cast_heal(dict(worker.heals[0]))
+    assert cast[0] == "Strong" and set(cast[1:]) == {"Heal"}
+
+
+def test_no_cast_when_a_blow_lands_while_the_arm_is_busy(monkeypatch):
+    s = _slow_arm(_session(monkeypatch, hp=56, mp=80))
+    step = s.step
+
+    def hit(tf, kind):
+        step(tf, kind)
+        if kind == "heal_arm":
+            s.cur["hp"] -= 5
+        return s.cur
+
+    s.step = hit
+    assert care.heal(s)["outcome"] == "unsafe" and s.log.count("heal_cast") == 1
+
+
 def test_pursuer_arriving_on_cast_hands_back_before_heal_lands(monkeypatch):
     s = _session(monkeypatch, hp=18, mp=88)
     base_step = s.step
@@ -520,6 +646,24 @@ def _learned_heal(s, *, complete=True, known=True, max_hp=80, kind="spell", effe
     }
     description = {"name": "Heal", "kind": kind, "effects": [_effect()] if effects is None else effects}
     s.magic.describe = lambda spell: description if spell == fid else {}
+
+
+@pytest.mark.parametrize("body,swims", [
+    (dict(in_water=1, swimming=0, underwater=0), False),  # 80 units of it, and she stands on the floor
+    (dict(in_water=1, swimming=1, underwater=0), True), (dict(in_water=1, swimming=0, underwater=1), True),
+    (dict(in_water=1), True), (dict(in_water=0, swimming=0), False)])
+def test_who_stands_in_the_shallows_can_heal_and_rest_there(body, swims):
+    """AI-739: with 50 health left rt_shara_56 was refused four heals in water that she stood in."""
+    obs = {"mode": 1, "hp": 50.0, "body": body, "nearby": []}
+    assert skills.swims(obs) is swims and care.risk(obs) == ("unsafe" if swims else None)
+
+
+def test_a_swimmer_is_told_why_the_heal_did_nothing(monkeypatch):
+    s = _session(monkeypatch, hp=56)
+    s.cur["body"] = dict(swimming=1, underwater=0)
+    s.new_game, s.turns = True, []
+    done = care.heal(s)
+    assert done["outcome"] == "unsafe" and done["hint"] == care.AFLOAT
 
 
 @pytest.mark.parametrize("case", [
@@ -1064,6 +1208,53 @@ def test_after_a_fight_the_last_fifth_heals_on_the_way(monkeypatch):
         s.cur["hp"], s.magic.describe = hp, lambda _, spell=spell: spell
         care._after_kill(s, {"outcome": "killed", "steps": 0, "frames": 0})
     assert asked == [care.WELL, 1.0]  # not at 165, unless no spell to heal is ready
+
+
+def _sipping(monkeypatch, hp, *, seconds=5, foe=None, **more):
+    """What she drank gives her 9 health a second."""
+    s = _session(monkeypatch, hp=hp, **more)
+    s.turns, step = [], s.step
+    s.cur["possessions"] = {"max_hp": 80, "items": [], "items_complete": True,
+                            "effects": [_working(seconds, 9 * seconds)]}
+
+    def sip(tf, kind):
+        effects = s.cur["possessions"]["effects"]
+        if kind == "heal_settle" and tf.frames == care.P.SHIM_FPS and effects:
+            left = effects[0]["remaining_s"] - 1
+            s.cur = {**s.cur, "hp": s.cur["hp"] + 9, "possessions": {
+                **s.cur["possessions"], "effects": [{**effects[0], "remaining_s": left}] if left else []}}
+        return step(tf, kind)
+
+    s.step = sip
+    if foe:
+        s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [foe, 0, 0]}]
+    return s
+
+
+@pytest.mark.parametrize("hp, seconds, outcome, after, casts", [
+    (10, 5, "partial", 46, 0),  # until half of her health is back
+    (10, 2, "restored", 80, True),  # it was not enough: her spell does the rest
+    (60, 5, "effect_active", 60, 0)])  # well enough to go on meanwhile
+def test_badly_hurt_she_waits_for_what_she_drank(monkeypatch, hp, seconds, outcome, after, casts):
+    """rt_life_29 heard three times that it was still at work, and walked on with 46 of 307 (AI-679)."""
+    s = _sipping(monkeypatch, hp, seconds=seconds, mp=300)
+    assert (care.no_heal_now(s) == "effect_active") == (outcome == "effect_active")
+    out = care.heal(s)
+    assert (out["outcome"], s.cur["hp"]) == (outcome, pytest.approx(after, abs=8)), s.log
+    assert bool(s.log.count("heal_cast")) == bool(casts)
+
+
+@pytest.mark.parametrize("hp, foe, idle", [
+    (40, 200, "unsafe"),  # refused as long as it stands there
+    (40, None, None), (5, 200, None),  # nearly dead: one cast is better than none
+    (79.9, None, "restored")])
+def test_a_heal_that_would_be_refused_is_known_before(monkeypatch, hp, foe, idle):
+    """rt_shara_45 chose it 24 times among eight enemies (AI-679)."""
+    s = _sipping(monkeypatch, hp, foe=foe)
+    s.cur["possessions"]["effects"] = []
+    assert care.no_heal_now(s) == idle
+    if idle:
+        assert care.heal(s)["outcome"] == idle and not s.log
 
 
 def test_timed_healing_effect_delays_recasting_but_other_effects_do_not(monkeypatch):

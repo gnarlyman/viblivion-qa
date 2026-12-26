@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from vibqa.play import progress as progress_module
 from vibqa.play import skills
 from vibqa.play.progress import Progress
 
@@ -33,6 +34,25 @@ def test_unchanged_scene_with_alternating_actions_produces_bounded_recovery_evid
     assert "note" not in str(failure)
     progress.observe(record(10, cell="bb"))
     assert not progress.stalled and not progress.alert
+
+
+def test_a_scene_that_holds_the_controls_is_no_stall():
+    """rt_life_45 had brought Martin to the Dragonfires, and ended as stalled while he fought (AI-712)."""
+    p = Progress()
+
+    def wait(i, held=1):
+        return {**record(i), "action": {"type": "wait", "ms": 3000}, "after": {"controls_off": held}}
+
+    for i in range(progress_module.HELD):
+        p.observe(wait(i))
+        assert not p.stalled and not p.alert
+    for i in range(10):  # five minutes: something is wrong with the scene
+        p.observe(wait(200 + i))
+    assert p.stalled
+    p = Progress()
+    for i in range(10):
+        p.observe(wait(i, held=0))
+    assert p.stalled
 
 
 def test_jumping_in_place_is_acrobatics_practice_with_its_own_limit():

@@ -345,7 +345,7 @@ def test_a_better_heal_comes_before_one_more_hammer(monkeypatch, gold, rank, fir
 
 @pytest.mark.parametrize("hammers,worst,strong,state", [
     (4, 60, False, "later"), (2, 60, False, "open"), (0, 95, False, "later"), (0, None, False, "later"),
-    (4, 95, True, "open")])
+    (4, 95, True, "open"), (9, 95, True, "later"), (9, 60, True, "later")])
 def test_hammers_wait_until_gear_needs_them_or_levels_are_done(monkeypatch, hammers, worst, strong, state):
     s = _session(monkeypatch, hammers=hammers)
     needs = readiness.report(s, {})["needs"]

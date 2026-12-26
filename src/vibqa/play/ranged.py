@@ -70,7 +70,7 @@ def choose(session: Any, ref: str) -> tuple[staffs.Staff, int, bool] | None:
     if not ON or getattr(session, "_practice_fight", False):
         return None
     rows = staffs.carried(session)
-    if not rows or session.cur.get("mode") != 1 or skills.swimming(session.cur):
+    if not rows or session.cur.get("mode") != 1 or skills.swims(session.cur):
         return None
     foes = duel.hostiles(session.cur, ALL)
     target = next((f for f in foes if P.parse_hex_id(f.get("ref")) == P.parse_hex_id(ref)), None)

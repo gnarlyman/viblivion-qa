@@ -3,6 +3,7 @@ them (AI-648)."""
 
 import math
 import struct
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -102,6 +103,14 @@ def test_a_slope_is_walked_up_to_47_degrees(rise, walked):
     assert (_way(_ground(slope, top), to=[8.0, 700.0, rise]) is not None) == walked
 
 
+@pytest.mark.parametrize("deep", [22, 27, 37])
+def test_stairs_are_walked_wherever_their_steps_lie(deep):
+    """The front of a step may stand in the same column of the map as the tread before it."""
+    steps = [_box(-900, deep * k, 900, 900, -10, 20 * (k + 1)) for k in range(10)]
+    ground = _ground(*steps)
+    assert ground.clear([8, -60, 0], [8, deep * 10 + 40, 200])
+
+
 def test_there_is_no_way_under_a_low_roof():
     roof = _box(-900, 200, 900, 400, 80, 700)
     assert _way(_ground(roof)) is None and _way(_ground(_box(-900, 200, 900, 400, 130, 700))) is not None
@@ -127,7 +136,7 @@ def _walk(ground, grid, goal, pos=HERE):
 @pytest.fixture
 def known(monkeypatch):
     def use(ground):
-        monkeypatch.setattr(footing, "_surfaces", lambda s, o, reach: ground)
+        monkeypatch.setattr(footing, "_surfaces", lambda s, o, reach, keep=True: ground)
         return ground
     return use
 
@@ -144,6 +153,65 @@ def test_a_block_across_the_path_ends_no_walk(known, walker):
     world = _walk(known(_block(88.0)), grid, THERE)
     out = skills.go_to(world, CHEST) if walker == "go_to" else skills.travel(world, list(THERE))
     assert out["outcome"] == "arrived", (out, world.pos)
+
+
+def test_she_looks_at_a_stretch_of_the_path_before_she_walks_it(known):
+    """rt_life_36 turned to the next point 120 units before it was at the corner, and the rail of the stairs
+    stood between the two."""
+    ground = known(_ground(_box(100, 100, 132, 700, -10, 60)))
+    world = _walk(ground, _path((0, 0, 0), (600, 400, 0)), (600, 400, 0), (0, 300, 0))
+    way = footing.ahead(world, world.cur, [[600, 400, 0]])
+    assert way and all(ground.clear(a, b) for a, b in zip(way, [*way[1:], [600, 400, 0]], strict=True))
+    assert footing.exact(world, way) and not footing.exact(world, [[600, 400, 0]])
+    assert not footing.ahead(world, world.cur, way)  # looked at
+    assert not footing.ahead(world, world.cur, [[0, 600, 0]])  # nothing stands there
+    out = skills.travel(world, [600, 400, 0])
+    assert out["outcome"] == "arrived" and out["replans"] == 1, (out, world.pos)
+
+
+def test_a_stretch_without_a_short_way_round_is_left_to_the_walk(known):
+    ground = known(_ground(_box(-900, 300, 900, 332, -10, 300)))
+    world = _walk(ground, _path((0, 0, 0), (0, 600, 0)), (0, 600, 0), (0, 100, 0))
+    for _ in range(footing.AGAIN + 2):
+        world.__dict__.pop("_stretch", None)
+        assert footing.ahead(world, world.cur, [[0, 600, 0]]) == []
+
+
+class Rubble(Rocks):
+    """With something loose on the ground that no map shows, as high as `high`."""
+
+    def __init__(self, *args, lies=(-900, 300, 900, 340), high=60.0, **more):
+        self.lies, self.high = lies, high
+        super().__init__(*args, **more)
+
+    def move(self, dx, dy):
+        before = self.pos[:2]
+        super().move(dx, dy)
+        x0, y0, x1, y1 = self.lies
+        if self.pos[2] < self.high and x0 < self.pos[0] < x1 and y0 < self.pos[1] < y1:
+            self.pos[:2] = before
+
+
+@pytest.mark.parametrize("high, comes", [(60.0, True), (300.0, False)])
+def test_over_rubble_that_no_map_shows_she_jumps(known, high, comes):
+    """rt_life_51 pushed against the boulders of a cave-in with the way out before its eyes (AI-752)."""
+    grid = _path((8, 8, 0), (8, 700, 0))
+    world = Rubble(known(_ground()), (8, 270, 0), high=high, grid=grid, refs=[], interior=False)
+    world._solid, seen = "read", []
+    world._append = lambda name, row: seen.append(row)
+    out = footing.past(world, grid, [THERE], THERE)
+    jumps = [row["jumped"] for row in seen if "jumped" in row]
+    assert (out["outcome"] == "past") == comes and (world.pos[1] > 600) == comes, (out, world.pos)
+    assert jumps == ([True] if comes else [False, False])
+
+
+def test_nobody_jumps_at_rubble_before_an_edge(known):
+    ground = solid.Surfaces(np.array(_quad((-900, -900, 0), (900, -900, 0), (900, 360, 0), (-900, 360, 0))
+                                     + _quad((-900, 360, -400), (900, 360, -400), (900, 900, -400),
+                                             (-900, 900, -400)), float), 0.0, 0.0, 800.0)
+    world = Rubble(known(ground), (8, 270, 0), refs=[], interior=False)
+    assert not footing._over_it(world, ground, [8, 294, 0], 0, {"steps": 0, "frames": 0}, world.cur)
+    assert world.pos == [8, 270, 0]
 
 
 def test_without_a_way_the_other_remedies_have_their_turn(known):
@@ -169,7 +237,7 @@ def test_a_place_is_not_tried_for_ever(known):
     assert footing.past(world, world.nav, [THERE], THERE) is None
 
 
-def test_the_path_is_joined_where_she_can_walk_to_it(known):
+def test_the_path_is_joined_where_she_can_walk_to_it(known, monkeypatch):
     """The nearest point of the path is behind a wall that no jump goes over."""
     ground = known(_ground(_box(-300, 300, 900, 332, -10, 300)))
     grid = _path((8, 500, 0), (8, 800, 0), (-600, 100, 0), (-600, 700, 0), (8, 1000, 0))
@@ -178,6 +246,7 @@ def test_the_path_is_joined_where_she_can_walk_to_it(known):
     assert footing.astray(world, grid, world.cur, [[8, 500, 0], [8, 800, 0]], [8, 800, 0])
     assert not footing.astray(world, grid, world.cur, [[8, 500, 0], [8, 800, 0]], [8, 800, 0])  # once a place
     world._strayed = []
+    monkeypatch.setattr(footing, "ahead", lambda *a: [])
     seen = []
     world._append = lambda name, row: seen.append((name, row))
     out = skills.travel(world, [8, 800, 0])
@@ -211,3 +280,28 @@ def test_from_a_slope_she_slides_on_the_way_starts_at_the_floor_beside_it():
                                [[100, 0, 0], [200, 200, 170], [200, 0, 170]]], np.float32))
     assert not [h for h in ground.heights(150, 100) if h > 40]
     assert ground.way([150, 100, 85], [([8, 100, 0], 0.0)])
+
+
+def test_the_way_round_to_a_foe_behind_a_solid_thing(known):
+    """rt_life_41 and Kathutet ran against the two sides of a bridge for 40 seconds (AI-696)."""
+    ground = known(_ground(_box(-900, 300, 300, 332, -10, 60)))
+    world = _walk(ground, _path((0, 0, 0), (0, 600, 0)), (0, 600, 0), (0, 100, 0))
+    way = footing.around(world, world.cur, [0, 600, 0])
+    assert way and max(p[0] for p in way) > 300 and all(
+        ground.clear(a, b) for a, b in zip([[0, 100, 0], *way], [*way, [0, 600, 0]], strict=True))
+    assert footing.around(world, world.cur, [200, 100, 0]) == []  # nothing stands there
+    assert footing.around(world, world.cur, [0, 600, 0], most=300.0) == []  # too far for a fight
+    # Over a low wall she could jump. That is no way for a fight: only what she can walk both ways is.
+    known(_ground(_box(-900, 300, 900, 332, -10, 60)))
+    assert footing.around(world, world.cur, [0, 600, 0]) == []
+
+
+@pytest.mark.parametrize(("top", "limit"), [(None, -math.inf), (-265.0, -350.0)])
+def test_the_floor_of_shallow_lava_is_on_the_map(monkeypatch, top, limit):
+    """rt_shara_49 waded in the pit of the Anguish Keep, 69 units deep, and the map had no floor there."""
+    asked = []
+    monkeypatch.setattr(footing.lava, "level", lambda *_: top)
+    monkeypatch.setattr(footing.solid, "surfaces", lambda *a: asked.append(a[-1]))
+    s = SimpleNamespace(_solid="read", world=object())
+    footing._surfaces(s, {"cell_id": "0x0004D600", "cflags": 1, "pos": [0.0, 0.0, -334.0]}, 1000.0)
+    assert asked == [limit]

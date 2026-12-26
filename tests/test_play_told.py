@@ -2,7 +2,9 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import told
+import pytest
+
+from vibqa.play import levers, loot, onward, told
 
 DOOR, BASE = "0004D779", "0018D140"
 FIRST, SECOND = ("0018D13E", "First Hunter's Run Key"), ("0018D13F", "Second Hunter's Run Key")
@@ -69,3 +71,113 @@ def test_what_a_script_asks_for():
     s = session()
     s.door_asks = {BASE: ((("1", "Bear Pelt"),), (("2", "Wolf Pelt"),))}
     assert told.missing(s, BASE) == "It takes one of these, and you have none: Bear Pelt; Wolf Pelt."
+
+
+GROTTO = """short activateOK
+    begin OnActivate
+        if IsActionRef player == 1
+            if player.GetEquipped MQ15Bracers == 1
+                MessageBox "The bands emit a red glow and the door opens.", "Done"
+                set activateOK to 1
+            else
+                MessageBox "The door is smooth and featureless."
+            endif
+        else
+            Activate
+        endif
+    end
+    begin gamemode
+        if getbuttonpressed > -1 && activateOK == 1
+            set activateOK to 0
+            Activate player
+        endif
+    end"""
+
+
+@pytest.mark.parametrize("script, asks", [
+    (GROTTO, [("mq15bracers",)]),
+    ("""Begin OnActivate
+        if IsActionRef player == 1
+            If player.GetItemCount Key == 0
+                Lock 100
+            else
+                Unlock
+                Activate
+            endif
+        elseif IsActionRef Telaendril == 1
+            Activate
+        endif
+    End""", [("key",)]),
+    ("""Begin OnActivate
+        if ( Player.GetItemCount KeyA == 1 ) && ( Player.GetItemCount KeyB == 1 )
+            Activate
+        endif
+    End""", [("keya", "keyb")]),
+    # It opens without the thing as well, or something else has to be so that nobody can tell from here.
+    ("""Begin OnActivate
+        if ( GetStage MS08 < 60 )
+            Activate
+        elseif ( Player.GetItemCount Key == 1 )
+            Activate
+        endif
+    End""", []),
+    ("""Begin OnActivate
+        if actionRef.GetEquipped MQ15Bracers == 1
+            MessageBox "The bands on your wrists glow."
+        else
+            Activate
+        endif
+    End""", []),
+    ("""Begin OnActivate
+        if player.GetEquipped Cowl == 1
+            set SECrime.Cowl to 1
+        endif
+        Activate
+    End""", []),
+])
+def test_the_things_without_which_a_door_never_opens(script, asks):
+    assert told.seals(script) == asks
+
+
+def test_a_place_behind_a_sealed_door_is_shut_off_until_she_has_the_thing():
+    """rt_life_41 died at the smooth door of the Forbidden Grotto, without the bands that open it."""
+    bands = ("0003C803", "Bands of the Chosen", True)
+    s = session()
+    s.door_seals = {"000391B6": ((bands,),)}
+    beyond = {"type": "CELL", "name": "The Forbidden Grotto", "_by_doors": ["00038078", "000391B6"]}
+    assert told.on_the_way(s, beyond) is None  # nothing is known of what she carries
+    s.cur["possessions"]["items"].append({"id": FIRST[0], "count": 1})
+    says = "by a door that opens only while you wear the Bands of the Chosen. You do not have it"
+    assert told.on_the_way(s, beyond) == says
+    assert told.on_the_way(s, {"type": "DOOR", "ref": "000391B6"}) == says
+    assert told.on_the_way(s, {"type": "DOOR", "ref": "00038078"}) is None
+    assert levers.doors_off(s) == {"000391B6"}
+    s.cur["possessions"]["items"].append({"id": bands[0], "count": 1, "equipped": False})
+    assert told.on_the_way(s, beyond) is None and not levers.doors_off(s)  # she puts them on at the door
+
+
+def test_at_the_door_she_puts_on_what_it_asks_for(monkeypatch):
+    """rt_life_43 carried the bands for 110 seconds, and no step of a plan could put them on."""
+    bands, key, wore = ("0003C803", "Bands of the Chosen", True), (*FIRST[:2], False), []
+    monkeypatch.setattr(loot._Search, "wear", lambda self, gear, **k: wore.append(gear) or gear)
+    s = session()
+    s.door_seals = {"000391B6": ((key, bands),)}
+    s.cur.update(mode=1, target={"ref": "000391B6", "form_type": 24})
+    items = s.cur["possessions"]["items"]
+    items.append({"id": bands[0], "count": 1, "equipped": False})
+    assert told.put_on_for_it(s) == [] and not wore  # it takes the key as well
+    items.append({"id": key[0], "count": 1})
+    assert told.put_on_for_it(s) == [bands[1]] and wore == [[bands[1]]]
+    s.cur["target"] = {"ref": "00038078", "form_type": 24}
+    assert told.put_on_for_it(s) == []
+    s.cur["target"] = {"ref": "000391B6", "form_type": 24}
+    items[-2]["equipped"] = True
+    assert told.put_on_for_it(s) == [] and len(wore) == 1
+
+
+def test_no_other_way_in_is_known_either():
+    sealed = {"name": "The Forbidden Grotto", "shut_off": "by a door", "can_approach": False}
+    above = {"name": "The Forbidden Grotto", "no_way": "it is on another level", "can_approach": True}
+    assert onward.shut_in([above, sealed], "Forbidden Grotto") == "by a door"
+    assert onward.shut_in([{**above, "no_way": None}, sealed], "Forbidden Grotto") is None
+    assert onward.shut_in([above], "Forbidden Grotto") is None and onward.shut_in([], "x") is None

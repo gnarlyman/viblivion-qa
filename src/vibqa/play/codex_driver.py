@@ -75,6 +75,27 @@ def without_nulls(value: object) -> object:
     return [without_nulls(v) for v in value] if isinstance(value, list) else value
 
 
+# What the CLI adds to every call: tools, how to work in a team, skills, the folder. She uses none of it.
+LEAN = {"shell_type": "disabled", "apply_patch_tool_type": None, "experimental_supported_tools": [],
+        "supports_search_tool": False, "tool_mode": "direct", "multi_agent_version": "disabled",
+        "base_instructions": "", "model_messages": None}
+SPARE = ("include_permissions_instructions", "include_environment_context", "skills.include_instructions",
+         "include_apps_instructions")
+
+
+def lean_catalog(exe: str, model: str) -> dict | None:
+    """The CLI's own entry for this model, without its tools. None when it does not tell."""
+    try:
+        told = subprocess.run([exe, "debug", "models"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        listed = json.loads(told.stdout.decode("utf-8"))["models"]
+        entry = next(m for m in listed if m["slug"] == model)
+        return {"models": [{**entry, **{k: v for k, v in LEAN.items() if k in entry}}]}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError,
+            StopIteration):
+        return None
+
+
 def parse_codex_response(raw: str) -> tuple[str, str, str, dict]:
     """Require one fresh thread, one model message, no tools, and a completed turn."""
     try:
@@ -142,6 +163,8 @@ class CodexCliDriver:
         self.one_action = "action" in schema["properties"]
         self.schema = strict_schema(schema) if self.one_action else closed_schema(schema)
         self._prepared = False
+        self.catalog_file = self.workdir / "models.json"
+        self._lean = self._lean_works = False
 
     def _prepare(self) -> None:
         # The session checks for reused IDs before decide(). Never overwrite another run's files.
@@ -152,6 +175,9 @@ class CodexCliDriver:
             fh.write(self.rules)
         with self.schema_file.open("x", encoding="utf-8") as fh:
             json.dump(self.schema, fh)
+        if catalog := lean_catalog(self.exe, self.model):
+            self.catalog_file.write_text(json.dumps(catalog), encoding="utf-8")
+            self._lean = True
         self._prepared = True
 
     def command(self, image: Path | None) -> list[str]:
@@ -179,6 +205,10 @@ class CodexCliDriver:
         ]
         for flag in ("shell_tool", "unified_exec", "apps", "multi_agent"):
             args.extend(["--disable", flag])
+        if self._lean:
+            args.extend(["-c", "model_catalog_json=" + json.dumps(str(self.catalog_file))])
+            for key in SPARE:
+                args.extend(["-c", key + "=false"])
         if self.effort:
             args.extend(["-c", "model_reasoning_effort=" + json.dumps(self.effort)])
         if image:
@@ -186,6 +216,17 @@ class CodexCliDriver:
         return [*args, "-"]
 
     def decide(self, request: DecisionRequest) -> Decision:
+        """The CLI adds 5,400 tokens of its own to every call, and 1,500 with a short entry for the model
+        (AI-722). A version that does not take the entry gets its usual call instead."""
+        out = self._turn(request)
+        if self._lean and not self._lean_works:
+            self._lean_works = out.error is None
+            if (out.error or "").startswith(("empty output", "codex_error")) and not request.cancel():
+                self._lean = False
+                out = self._turn(request)
+        return out
+
+    def _turn(self, request: DecisionRequest) -> Decision:
         prompt = user_prompt(request)
         start = time.monotonic()
 

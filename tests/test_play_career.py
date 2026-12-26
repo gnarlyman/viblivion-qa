@@ -267,3 +267,24 @@ def test_a_crash_of_the_game_is_in_the_record_even_when_the_session_was_only_sto
     assert career.crashes(quit_) == {"crash": [{"code": "0xC0000005", "when": "on quit", "dump": "F:/d.dmp"}]}
     assert career.crashes({**quit_, "stop_reason": "game_exited"})["crash"][0]["when"] == "in play"
     assert career.crashes({"stop_reason": "stopped", "game": {"final": {"error": "no process"}}}) == {}
+
+
+def test_after_a_quest_lost_to_the_clock_she_starts_from_the_save_with_the_most_time():
+    """AI-692: Martin was slain at the end of the Great Gate's 15 minutes. She went on from the newest
+    save, two minutes before that, and then from two newer ones."""
+    s, line = life(career.LIFE), lambda nid: {"a_t9": ["a_t9", "a_t0"], "b_t2": ["b_t2", "a_t0"]}[nid]
+    clock = {**lost(s), "alive": True}
+    career.settle(s, ended("load_menu", "b_t2", "b_t5", "b_t8", start="a_t9"), clock, line)
+    assert s["node"] == "b_t2"  # the first save of that session
+    career.settle(s, ended("load_menu", "c_t1", start="b_t2"), dict(clock), line)
+    assert s["node"] == "a_t0"  # and then one from before
+    said = career.told(s["losses"], "0x00000001", 0)
+    assert "lost while you lived" in said and "Leave this place" not in said
+    assert career.told(s["losses"], "0x00000009", 40) is None  # the place is not to blame
+
+
+@pytest.mark.parametrize("reason, hp, alive", [("load_menu", 53.2, True), ("load_menu", 0.0, False),
+                                               ("dead", 0.0, False), ("dead", None, False)])
+def test_whether_she_lived_when_the_game_was_lost(reason, hp, alive):
+    result = {**ended(reason), "outcome": {"ended": {"hp": hp, "place": "World Breaker"}}}
+    assert career.describe(life(), result, {}, lambda ref, base: None).get("alive", False) is alive

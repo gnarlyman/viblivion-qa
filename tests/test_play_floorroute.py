@@ -207,6 +207,21 @@ def test_a_survey_leads_round_through_the_other_doors(monkeypatch, query, chain)
     assert vision.no_go(s, s.cur) == {"0000000A"}
 
 
+def test_the_way_outside_is_in_the_list_however_many_doors_are_nearer():
+    """Castle Skingrad has eight nearer than that one, and rt_shara_52 stayed in there (AI-708)."""
+    nav, world = _sewer()
+    more = [r for n in range(40, 58, 2) for r in (
+        atlas._Record(n, 1, "DOOR", "Door", (1000.0, n, 0.0), n + 1, (1000.0, 0.0, 0.0, 0.0)),
+        atlas._Record(n + 1, 3, "DOOR", "Door", (0.0, 9.0, 0.0), n, (0.0, 0.0, 0.0, 0.0)))]
+    rows = [r for rows in world._by_name.values() for r in rows]
+    world = atlas.World(world._cells, world._worlds, [*rows, *more], owners={"00000003": [7, 0]})
+    s = SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "", cur={
+        "cell_id": "0x00000001", "pos": HERE, "yaw": 0.0, "cflags": 1, "mode": 1, "nearby": []})
+    assert "0000000A" not in {d["ref"] for d in world.exits("1", HERE, None, 8)}
+    found = vision.survey(s, "exits")
+    assert found[0]["ref"] == "0000000A" and "outside" in found[0]["note"] and len(found) == 8
+
+
 def test_a_search_indoors_that_finds_nothing_shows_the_ways_out():
     # shara_after_024 m14: "Castle Gatehouse", in the passage below it
     nav, world = _sewer()

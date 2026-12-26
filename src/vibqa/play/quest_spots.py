@@ -3,6 +3,10 @@
 "Legacy Lost" goes on when the player is within 1,000 units of Weatherleah. Shara killed the three ogres
 there, stopped at 1,031, and spent eighteen decisions on a journal that only said to go there. The survey
 offered the map marker and the house, and neither is the point the script measures from.
+
+A quest also points at one place in eight that has no name: a mark on the ground where somebody will stand. In
+"Ulterior Motives" that is the meeting at 2 AM north of the Cursed Mine. rt_shara_52 waited for it at the door
+of the mine, 7,500 units off, and then looked for a necromancer all over the land (AI-705).
 """
 
 from __future__ import annotations
@@ -10,13 +14,14 @@ from __future__ import annotations
 import math
 import re
 import struct
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
+from vibqa.play import quest_targets
 
 CLOSE = 6000.0  # units from which on she is told of a spot
 KIND = "SPOT"  # of a row in a survey
@@ -24,6 +29,8 @@ ZONE = "trigzone01.nif"  # a box that nobody sees. Its script runs when she walk
 THIN, LONG = 97.0 / 309.2, 207.5 / 309.2  # half its sides, as shares of the radius the model gives. A zone
 # stands on any of them.
 BODY = 100.0  # units above the floor that somebody reaches up into a zone with
+AIM = 300.0  # units round a place a quest points at
+NAMELESS = {b"STAT", b"ACTI", b"CONT", b"LIGH", b"LVLC", b"SOUN"}  # kinds of things that may have no name
 NODE = 600.0  # units from a zone to a path point that tells how high the floor is
 LEVEL = 125.0  # units in height that are still the same floor
 INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
@@ -58,6 +65,7 @@ class Spot(NamedTuple):
     asks: tuple[tuple[str, int], ...]  # conditions on the stage before that, as (operator, stage)
     scene: bool = False  # it sets none, and only something begins: `stage` is then its place in the order
     zone: bool = False  # she has to stand in it, and `radius` is half its shorter side
+    aim: bool = False  # the quest only points at it. Being there sets nothing, and `stage` is of no use
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -160,15 +168,18 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     scripts: dict[int, str] = {}
     quests: dict[int, tuple[str, int]] = {}
     boxes: dict[int, tuple[float, int]] = {}
-    for tag, form, record in E.group_records({b"SCPT", b"QUST", b"ACTI"}, buf, 0, len(buf)):
+    plain: set[int] = set()
+    for tag, form, record in E.group_records({b"SCPT", b"QUST"} | NAMELESS, buf, 0, len(buf)):
         row = dict(E._subrecords(record))
+        if tag in NAMELESS and not row.get(b"FULL"):
+            plain.add(form)
         if tag == b"SCPT":
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
         elif tag == b"ACTI":
             if not row.get(b"FULL") and len(row.get(b"SCRI", b"")) == len(row.get(b"MODB", b"")) == 4 and (
                     E._zstr(row.get(b"MODL", b"")).lower().endswith(ZONE)):
                 boxes[form] = struct.unpack("<f", row[b"MODB"])[0], struct.unpack("<I", row[b"SCRI"])[0]
-        elif row.get(b"FULL") and len(row.get(b"SCRI", b"")) == 4:
+        elif tag == b"QUST" and row.get(b"FULL") and len(row.get(b"SCRI", b"")) == 4:
             quests[form] = E._zstr(row.get(b"EDID", b"")).lower(), struct.unpack("<I", row[b"SCRI"])[0]
     wanted: dict[int, list[Any]] = {}
     for form, (name, script) in quests.items():
@@ -180,7 +191,11 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     # A zone counts for a quest while the quest points at it, at one stage.
     pointed = {ref: (form, asks) for form, rows in _aims(master, size, mtime_ns).items() for ref, asks in rows
                if any(op == "==" for op, _ in asks)}
-    places, zones = _places(buf, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes)
+    aims = [(form, ref, asks) for form, rows in _aims(master, size, mtime_ns).items()
+            for ref, asks in rows if asks]  # without a condition it is one of several, and which is not known
+    places, zones, spots_of = _places(
+        buf, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes,
+        {ref for _, ref, _ in aims}, plain)
     out = {}
     for form, rows in wanted.items():
         spots = [Spot(P.fmt_id(places[place][0]), places[place][1], places[place][2], radius, *rest)
@@ -191,14 +206,21 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
         form, asks = pointed[ref]
         stage = next(n for op, n in asks if op == "==") + 1
         out[form] = (*out.get(form, ()), Spot(P.fmt_id(ref), pos, cell, radius, stage, asks, zone=True))
+    for form, ref, asks in aims:
+        if ref in spots_of and P.fmt_id(ref) not in {s.ref for s in out.get(form, ()) if not s.aim}:
+            out[form] = (*out.get(form, ()), Spot(P.fmt_id(ref), *spots_of[ref], AIM, 0, asks, aim=True))
     return out
 
 
-def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]]) -> tuple[
+def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]],
+            aims: set[int], plain: set[int]) -> tuple[
         dict[str, tuple[int, tuple[float, float, float], int]],
-        dict[int, tuple[tuple[float, float, float], int, float]]]:
+        dict[int, tuple[tuple[float, float, float], int, float]],
+        dict[int, tuple[tuple[float, float, float], int]]]:
     """Where the things with these names stand. People and beasts walk about, and are left out. And the zones
-    among `refs`, as (place on the floor, cell, half the shorter side)."""
+    among `refs`, as (place on the floor, cell, half the shorter side). And those of `aims` that are among the
+    `plain` things, which have no name."""
+    bare: dict[int, tuple[tuple[float, float, float], int]] = {}
     out: dict[str, tuple[int, tuple[float, float, float], int]] = {}
     zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
     paths: dict[int, tuple[int, int, int]] = {}
@@ -218,6 +240,9 @@ def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, t
                 continue
             row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
             name = E._zstr(row.get(b"EDID", b"")).lower()
+            if fid in aims and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
+                    struct.unpack("<I", row[b"NAME"])[0] in plain):
+                bare[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell
             if name in names and len(row.get(b"DATA", b"")) >= 12:
                 out[name] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
             if fid in refs and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
@@ -235,7 +260,7 @@ def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, t
                 if (p := struct.unpack_from("<3f", raw, at)) and math.dist(p, pos) <= NODE
                 and pos[2] - size * LONG - BODY <= p[2] <= pos[2]]
         zones[ref] = (*pos[:2], min(near)[1] if near else pos[2]), cell, size * THIN
-    return out, zones
+    return out, zones, bare
 
 
 # --- What she still has to go to ---
@@ -275,10 +300,18 @@ def waiting(session: Any) -> list[tuple[str, Spot]]:
         return []
     been, out = _been(session), []
     for form, title, stage in open_stages(session):
-        ahead = [s for s in known.get(form, ()) if s.waits(stage) and been.get(s.ref) != s.stage]
+        ahead = [s for s in known.get(form, ()) if not s.aim and s.waits(stage)
+                 and been.get(s.ref) != s.stage]
         ahead = [s for s in ahead if not s.scene] or ahead
         out += [(title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]
     return out
+
+
+def aiming(session: Any) -> list[tuple[str, Spot]]:
+    """(title, place) of the quests in the log that point at a place without a name as they stand now."""
+    known = getattr(session, "quest_spots", None)
+    return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
+            for s in known.get(form, ()) if s.aim and holds(s.asks, math.inf, stage)]
 
 
 def aims(master: Path) -> dict[int, tuple[tuple[int, tuple[tuple[str, int], ...]], ...]]:
@@ -312,19 +345,49 @@ def aimed_at(session: Any) -> dict[int, str]:
     known, out = getattr(session, "quest_aims", None), {}
     for form, title, stage in open_stages(session) if isinstance(known, dict) else ():
         for ref, asks in known.get(form, ()):
-            if holds(asks, math.inf, stage):
+            if holds(asks, math.inf, stage) and not quest_targets.finished_with(session, form, ref):
                 out.setdefault(ref, title)
     return out
 
 
-def rows(session: Any, term: str = "") -> list[dict[str, Any]]:
+def gate_ends(master: Path) -> dict[int, int]:
+    """Script of an Oblivion Gate to its variable that says the gate is closed for good."""
+    stat = master.stat()
+    return _gate_ends(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _gate_ends(master: Path, _size: int, _mtime: int) -> dict[int, int]:
+    data, scripts, out = memoryview(master.read_bytes()), set(), {}
+    for tag, form, record in E.group_records({b"DOOR", b"SCPT"}, data, 0, len(data)):
+        rows = list(E._subrecords(record))
+        if tag == b"DOOR":
+            row = dict(rows)
+            if len(row.get(b"SCRI", b"")) == 4 and "Oblivion Gate" in E._zstr(row.get(b"FULL", b"")):
+                scripts.add(struct.unpack("<I", row[b"SCRI"])[0])
+            continue
+        var = None
+        for name, raw in rows:
+            if name == b"SLSD" and len(raw) >= 4:
+                var = struct.unpack_from("<I", raw)[0]
+            elif name == b"SCVR" and E._zstr(raw).casefold() in ("closed", "destroyed"):
+                out[form] = var
+    return {form: var for form, var in out.items() if form in scripts and var is not None}
+
+
+def closed_gates(session: Any) -> frozenset[int]:
+    return getattr(getattr(session, "saved_journal", None), "closed", None) or frozenset()
+
+
+def rows(session: Any, term: str = "",
+         among: Callable[[Any], list[tuple[str, Spot]]] = waiting) -> list[dict[str, Any]]:
     """The spots as rows of a survey, all of them or those of the quest with this title."""
     obs, world = getattr(session, "cur", None) or {}, getattr(session, "world", None)
     cell, pos = P.fmt_id(P.parse_hex_id(obs.get("cell_id"))), obs.get("pos")
     if not cell or not pos or not hasattr(world, "spots"):
         return []
     term = " ".join(term.casefold().split())
-    found = [(title, spot) for title, spot in waiting(session)
+    found = [(title, spot) for title, spot in among(session)
              if not term or " ".join(title.casefold().split()) == term]
     return world.spots([(KIND, title, spot.ref, spot.cell, spot.pos) for title, spot in found], cell, pos)
 
@@ -335,6 +398,14 @@ def how(session: Any, title: str) -> str | None:
         return None
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
     return f"It goes on once you get to a spot ({where}). travel with query \"{title}\" goes to that spot."
+
+
+def aim(session: Any, title: str) -> str | None:
+    """The place without a name that this quest points at now, or None."""
+    if not (hits := rows(session, title, aiming)):
+        return None
+    where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
+    return f"It points at a spot now ({where}). travel with query \"{title}\" goes to that spot."
 
 
 def _off(spot: Spot, pos: Any) -> float:

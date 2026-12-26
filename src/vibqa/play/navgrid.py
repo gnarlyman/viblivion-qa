@@ -89,6 +89,8 @@ class NavGrid:
     risk: dict[tuple[int, int], float] = field(default_factory=dict)
     gaps: set[tuple[int, int]] = field(default_factory=set)  # links that are only supposed (see _join_gaps)
     drops: dict[int, int] = field(default_factory=dict)  # one way down off a ledge, supposed too (_add_drops)
+    gates: tuple[Any, ...] = ()  # that stand across its links (see levers.split)
+    told: dict[str, bool | None] = field(default_factory=dict)  # of them all: whether they are open
     _buckets: dict[tuple[int, int], list[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -125,6 +127,17 @@ class NavGrid:
                 if distance < radius:
                     cost = 4 * (radius - distance)
                     self.risk[i, j] = self.risk[j, i] = max(cost, self.risk.get((i, j), 0.0))
+
+    def mark_zone(self, zone: Any, price: float) -> None:
+        """The same for a trap that waits for somebody in a box: a price on the links through it."""
+        for i, j in self.through(zone):
+            self.risk[i, j] = max(price, self.risk.get((i, j), 0.0))
+
+    def through(self, zone: Any) -> set[tuple[int, int]]:
+        """The links that run through this box, in both directions."""
+        near = self.near(zone.pos[0], zone.pos[1], START_RADIUS + max(zone.half[:2]))
+        found = {(i, j) for _, i in near for j in self.adj[i] if zone.crossed(self.pts[i], self.pts[j])}
+        return found | {(j, i) for i, j in found}
 
     def block(self, a: list[float], b: list[float]) -> bool:
         """The way from `a` to the node at `b` was barred: routes go round it from now on, where there is a
@@ -217,6 +230,10 @@ class NavGrid:
         return self._indoor_path(start, goal, avoid, gates)
 
     def _indoor_path(self, start, goal, avoid, gates, drops=None):
+        from vibqa.play import levers
+
+        made = levers.split(self)
+        cut = made.cut if made else frozenset()
         blocked = {
             i
             for point in gates
@@ -227,11 +244,12 @@ class NavGrid:
             return []
 
         def anchor(pos, tolerance):
+            beyond = levers.behind(self, pos)
             return min(
                 (
                     i
-                    for _, i in self.near(*pos[:2], 260)
-                    if i not in blocked and abs(self.pts[i][2] - pos[2]) <= tolerance
+                    for _, i in self.near(*pos[:2], 260 if drops is None else 400)
+                    if i not in blocked and i not in beyond and abs(self.pts[i][2] - pos[2]) <= tolerance
                 ),
                 key=lambda i: math.dist(self.pts[i], pos),
                 default=None,
@@ -252,7 +270,8 @@ class NavGrid:
                     if j not in component and j not in blocked:
                         component[j] = i
                         stack.append(j)
-        if not gates and component[first] == component[last]:
+        shut_off = drops is not None and made and made.part[first] != made.part[last]
+        if not gates and component[first] == component[last] and not shut_off:
             return []
         blocked.update(i for point in avoid for _, i in self.near(*point[:2], AVOID_RADIUS))
 
@@ -298,7 +317,7 @@ class NavGrid:
                     i = prev[i]
                 return path[::-1]
             p = self.pts[i]
-            candidates = [(j, 0) for j in self.adj[i]]
+            candidates = [(j, 0) for j in self.adj[i] if (i, j) not in cut]
             candidates.extend((j, 600) for d, j in self.near(*p[:2], 260 if gates else 210) if gap(i, j, d))
             if drops and i in drops:
                 candidates.append((drops[i], DROP_PRICE))
@@ -601,11 +620,12 @@ class NavGrid:
                 best_cost, best_node = leave, i
             if prefer_connected and h(i) <= LAND_ANCHOR and leave < connected_cost and goal_level(pi[2]):
                 connected_cost, connected_node = leave, i
-            for j in self.adj[i]:
+            hop = self.drops.get(i) if zt is None else None  # in a plane of Oblivion (see crossings)
+            for j in self.adj[i] if hop is None else (*self.adj[i], hop):
                 if j in banned:
                     continue
                 pj = self.pts[j]
-                ng = g + math.dist(pi, pj) + self.risk.get((i, j), 0.0)
+                ng = g + math.dist(pi, pj) + (DROP_PRICE if j == hop else self.risk.get((i, j), 0.0))
                 if ng < dist.get(j, math.inf):
                     dist[j] = ng
                     prev[j] = i
@@ -890,7 +910,10 @@ def _add_holes(grid: NavGrid, holes: dict[int, Any]) -> NavGrid:
 
 def _add_lifts(grid: NavGrid, lifts: dict[int, Any]) -> NavGrid:
     """Join the ring round a lift to the one above it, by way of its plate (AI-586). Stepping onto that has a
-    price, or the way round the shaft would lead across it."""
+    price, or the way round the shaft would lead across it.
+
+    Two of the 22 have paths on one level only. There the plate itself is the place on the other one: a door
+    is a few steps away. rt_shara_43 went round below such a door for seven minutes (AI-668)."""
     for cell, rows in lifts.items():
         if (g := grid.interiors.get(cell)) is None:
             continue
@@ -898,9 +921,8 @@ def _add_lifts(grid: NavGrid, lifts: dict[int, Any]) -> NavGrid:
             ends = []
             for end in (lift.low, lift.high):
                 ring = [i for _, i in g.near(end[0], end[1], LIFT_XY) if abs(g.pts[i][2] - end[2]) <= LIFT_DZ]
-                if ring:
-                    ends.append((end, ring))
-            if len(ends) < 2:
+                ends.append((end, ring))
+            if not any(ring for _, ring in ends):
                 continue
             for end, ring in ends:
                 new = len(g.pts)
@@ -941,8 +963,11 @@ def load(esm_path: Path, cache_dir: Path) -> NavGrid:
 
     grid = _add_drops(_join_gaps(_add_known_links(_load(esm_path, cache_dir))))
     known = levers.load(Path(esm_path))
-    grid = _add_secret_ways(_add_holes(grid, known.holes), known.cells)
-    return _add_lifts(grid, known.lifts)
+    grid = _add_lifts(_add_secret_ways(_add_holes(grid, known.holes), known.cells), known.lifts)
+    for cell, gates in known.cells.items():
+        if (g := grid.interiors.get(cell)) is not None:
+            g.gates, g.told = gates, grid.told
+    return grid
 
 
 def _load(esm_path: Path, cache_dir: Path) -> NavGrid:

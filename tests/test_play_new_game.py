@@ -399,6 +399,29 @@ def test_lock_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
     assert views[6].get("locked_door") == ("000000A1" if form_type == 24 else None)
 
 
+@pytest.mark.parametrize("over", [{"mode": 2, "top_menu": 1038}, {"hp": 0.0}])
+@pytest.mark.parametrize("startled", [False, True])
+def test_a_game_that_was_lost_while_a_model_thought_is_over(fresh_launch, over, startled):
+    """Martin was slain while the planner thought, and rt_life_29 chose a save in the load menu (AI-681)."""
+    select, wait = {"type": "menu_select", "option": 0}, {"type": "wait", "ms": 100}
+    replies = _replies(select, select, {"type": "name_character", "name": "Ab"}, select, wait, wait, wait)
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=replies), checkpoints=False)
+    decide, asked = session._decide, []
+
+    def slow(*args, **kwargs):
+        asked.append(decide(*args, **kwargs))
+        if len(asked) == 6:
+            session.cur = {**session.cur, **over}
+            if startled:
+                raise S.P.Overtaken("menu")
+        return asked[-1]
+
+    session._decide = slow
+    assert session.run()["stop_reason"] == ("load_menu" if "mode" in over else "dead")
+    assert len(asked) == 6
+    assert sum(t["actor"] == "model" for t in load_turns(session.dir)) == 5  # and nothing was clicked
+
+
 def test_completed_jobs_stay_bounded_with_a_searchable_history(fresh_launch):
     session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
     session._senses = lambda *a: {"mode": "game"}

@@ -52,7 +52,7 @@ class Kind:
     ills: tuple[str, ...] = ()
     stands: dict[str, int] = field(default_factory=dict)  # percent withstood, below 0 for a weakness
     summons: tuple[str, ...] = ()  # base IDs
-    regrows: bool = False
+    regrows: float = 0.0  # health a second that it gets back by itself
     gives_back: int = 0  # percent of a blow
 
     @property
@@ -193,7 +193,7 @@ def _kind(fid: int, level: int | None) -> Kind:
     far: dict[str, float] = {}
     stands: dict[str, int] = {}
     ills: list[str] = []
-    regrows, gives_back = False, 0
+    regrows, gives_back = 0.0, 0
     for spell in sorted(set().union(set(), *(BOOK.known(f, level) for f in known))):
         sort, effects = BOOK.spells[spell]
         if sort == _DISEASE:
@@ -202,7 +202,7 @@ def _kind(fid: int, level: int | None) -> Kind:
             if sort == _ABILITY:
                 if (what := STANDS.get(code[2:])) and code[:2] in ("RS", "WK"):
                     stands[what] = stands.get(what, 0) + (size if code[:2] == "RS" else -size)
-                regrows = regrows or code == "REHE"
+                regrows += size if code == "REHE" else 0
                 gives_back += size if code == "REDG" else 0
             elif reach != SELF:
                 if what := HARM.get(code):
@@ -280,7 +280,7 @@ def tells(base: Any, level: int | None = None) -> str:
     if some := [w for w, n in it.stands.items() if LITTLE <= n < NOTHING and w != "plain weapons"]:
         out.append(f"Feels little of {_list(some)}.")
     if it.regrows:
-        out.append("Its wounds close by themselves: do not leave it half dead.")
+        out.append(f"Heals {it.regrows:g} health a second by itself: stay on it until it falls, or leave it.")
     if it.gives_back:
         out.append(f"{it.gives_back}% of each blow comes back to you.")
     return " ".join(out)

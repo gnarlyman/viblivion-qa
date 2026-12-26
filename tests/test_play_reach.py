@@ -35,6 +35,30 @@ def test_the_scamp_on_the_ledge_is_let_go_after_two_seconds_and_counts_again_wit
     assert skills._hostiles(again, 1500.0)  # the two seconds start over
 
 
+def test_one_shut_away_does_not_end_every_walk_past_its_door(monkeypatch):
+    """AI-674: a Skeleton in a secret room saw her for a moment on each pass, and forgot her again."""
+    monkeypatch.setattr(reach.levers, "barred", lambda s, spot: "a hidden door")
+    s = SimpleNamespace(cur=_obs(990))
+    first = _obs(1000)
+    reach.observe(s, first)
+    assert reach.away(first, "FF00186E") == reach.NO_WAY and not skills._hostiles(first, 1500.0)
+    beside = _obs(1010, pos=(0.0, 200.0, 0.0))  # whatever the map says: it stands before her
+    reach.observe(s, beside)
+    assert skills._hostiles(beside, 1500.0)
+
+
+@pytest.mark.parametrize(("frame", "pos", "counts"), [
+    (1500, (0.0, 900.0, 750.0), False), (1500, (0.0, 500.0, 750.0), True),  # it has come nearer
+    (1200 + reach.KEPT, (0.0, 900.0, 750.0), True)])  # too long ago
+def test_that_it_had_no_way_is_remembered_when_it_loses_sight_of_her(frame, pos, counts):
+    s = SimpleNamespace()
+    for obs in (_obs(1000), _obs(1000 + reach.SETTLE), _obs(1130, hostile=0)):
+        reach.observe(s, obs)
+    again = _obs(frame, pos=pos)
+    reach.observe(s, again)
+    assert bool(skills._hostiles(again, 1500.0)) == counts
+
+
 @pytest.mark.parametrize("way, door, counts", [
     ([[400.0, 400.0, 0.0], [0.0, 800.0, 0.0]], None, True),  # around a pillar
     ([[2000.0, 400.0, 0.0], [0.0, 800.0, 0.0]], None, False),  # through half the cave
@@ -117,9 +141,19 @@ def test_an_enemy_and_we_who_get_no_nearer_part_after_eight_seconds():
 @pytest.mark.parametrize("pos,more", [
     ((0.0, 700.0, 0.0), {}),  # on our level it can come at any time
     ((0.0, 700.0, 200.0), dict(los=1)),  # a little above: a ramp, a few steps
-    ((0.0, 100.0, 280.0), {})])  # near enough to matter
+    ((0.0, 210.0, 205.0), {}), ((0.0, 100.0, 190.0), {})])  # near enough to matter
 def test_on_our_level_or_near_it_stays_a_fight(pos, more):
     assert not reach.away(_stand(SimpleNamespace(), 1000, 3 * reach.STAND_OFF, pos=pos, **more), "FF00186E")
+
+
+def test_one_right_above_her_is_left_until_it_comes_down():
+    """rt_life_47: a Mud Crab on a rock, 240 above her: two fights of 45 seconds without a blow (AI-720)."""
+    s = SimpleNamespace()
+    above = _stand(s, 1000, reach.STAND_OFF, pos=(0.0, 40.0, 240.0))
+    assert reach.away(above, "FF00186E") == reach.STANDS_OFF
+    aside = _stand(s, 1490, 60, pos=(0.0, 260.0, 240.0))  # her way leads on from under it
+    assert reach.away(aside, "FF00186E") == reach.STANDS_OFF
+    assert not reach.away(_stand(s, 1560, 10, pos=(0.0, 230.0, 20.0)), "FF00186E")
 
 
 def test_one_that_sees_us_from_high_up_is_left_too():

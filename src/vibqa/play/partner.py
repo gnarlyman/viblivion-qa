@@ -209,7 +209,7 @@ def unfit(session: Any, obs: dict[str, Any], mine: str | None = None) -> str | N
     """Why not here and now."""
     if obs.get("mode") != 1:
         return "menu_opened"
-    if skills.swimming(obs):
+    if skills.swims(obs):
         return "in_water"
     if skills._hostiles(obs, skills.HOSTILE_NEAR) - {mine}:
         return "hostile_near"

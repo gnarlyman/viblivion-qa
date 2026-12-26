@@ -158,6 +158,7 @@ def test_fast_travel_action_is_map_only_and_rejects_marker_or_coordinates():
 @pytest.mark.parametrize("query,name", [
     ("Chorrol", ["Chorrol North Gate", "Chorrol South Gate", "Chorrol - Castle"]),
     ("Imperial City, Market District", ["Imperial City Market District"]),
+    ("Imperial City, Green Emperor Way", ["Imperial City Market District"]), ("Skingrad, Castle", []),
     ("weynon priory", ["Weynon Priory"]), ("Skingrad", []), ("Fort Ash", [])])  # known but never visited
 def test_a_town_is_found_by_its_gate_and_only_visited_places_count(query, name):
     def place(label, row):

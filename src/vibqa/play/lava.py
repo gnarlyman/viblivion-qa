@@ -13,7 +13,16 @@ And whoever swims in it goes to the nearest shore that she can climb.
 Where it is follows from the height of the land and of the lava. Rocks, walls and bridges are not in there,
 but they have paths: with a path within PATH_NEAR, not above her, a step is safe. Of 48,000 places in these
 planes where somebody once stood dry this is wrong for 17. Indoors the land has no height: there only the last
-two rules hold."""
+two rules hold.
+
+The way to a shore comes from the shapes of the rocks (`solid`, AI-671). The land alone does not know them:
+rt_shara_44 swam against the same rock in three tries, 60 units beside the place where one can walk out, and
+then against one that leans over. It pushed her under, and she swam on for five seconds, 156 -> 0. Whoever is
+pushed under turns back at once to where she was afloat.
+
+Where it is shallow she wades, and nothing happens to her (AI-699). Of 8,400 recorded moments in water less
+than 90 units deep she swam in 61, and in all 4,150 at 100 and more. The pit of the Anguish Keep is 69 deep.
+The map had no floor there, and rt_shara_47 and rt_shara_49 found no way out of it."""
 
 from __future__ import annotations
 
@@ -23,6 +32,7 @@ from typing import Any
 from vibqa.play import ground
 from vibqa.play import protocol as P
 
+WADE = 85.0  # units below the surface to which she walks on the bottom
 UNDER = 104.0  # units below the surface at which her head goes under: a swimmer's feet are 102 below it
 PATH_NEAR = 130.0
 PATH_ABOVE = 150.0  # a path higher above her than this is no help
@@ -36,12 +46,18 @@ SHORE_FAR = 3000.0
 SHORES_FOUND = 6
 RECENT = 3 * P.SHIM_FPS
 TURNS = 4  # shores she swims to before she gives up
+AFLOAT = 102.0  # a swimmer's feet are so far below the surface
+AROUND = (1000.0, 2000.0, 3500.0)  # units to each side: the last takes four seconds to look through
+LOOKS = 5  # ways she tries, each round what stopped her
+CLOSE, STILL, SPARE = 24.0, 6.0, 3
+UP_STEPS = 8
+TRIES = 3  # then somebody has to think
 NAME = "in_lava"
 HINT = "You are in lava. It burns only who has the head under. Swim to a shore, and look level."
 SUNK = "it lies in the lava, and nobody gets it out again"
 SUNK_HINT = "That lies in the lava. Nobody gets it out again: do without it, and go on."
 AHEAD = "Lava lies that way, and no path leads over it."
-_ARROWS = {P.KEY_DIK[key]: turn for key, turn in (("forward", 0.0), ("right", 90.0), ("back", 180.0),
+ARROWS = {P.KEY_DIK[key]: turn for key, turn in (("forward", 0.0), ("right", 90.0), ("back", 180.0),
                                                  ("left", -90.0))}
 
 
@@ -54,7 +70,7 @@ def level(session: Any, obs: dict[str, Any]) -> float | None:
 def inside(session: Any, obs: dict[str, Any]) -> bool:
     """Whether she swims in it."""
     return bool((obs.get("body") or {}).get("in_water") == 1 and obs.get("pos")
-                and (top := level(session, obs)) is not None and obs["pos"][2] < top + ground.DEEP)
+                and (top := level(session, obs)) is not None and obs["pos"][2] < top - WADE)
 
 
 def sunk(session: Any, obs: dict[str, Any], pos: Any) -> bool:
@@ -67,7 +83,7 @@ def sunk(session: Any, obs: dict[str, Any], pos: Any) -> bool:
     if top is None or pos[2] >= top or P.is_interior(obs) or not isinstance(land, ground.Ground):
         return False
     floor = land.height(P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"])))), *pos[:2])
-    return floor is not None and floor < top + ground.DEEP
+    return floor is not None and floor < top - WADE
 
 
 def under(session: Any, obs: dict[str, Any]) -> bool:
@@ -76,10 +92,14 @@ def under(session: Any, obs: dict[str, Any]) -> bool:
 
 
 def observe(session: Any, obs: dict[str, Any]) -> None:
-    """Called with every new observation: the last place where she stood dry."""
-    if obs.get("mode") == 1 and obs.get("pos") and level(session, obs) is not None and not (
-            inside(session, obs)):
-        session._dry, session._lava_tries = [float(v) for v in obs["pos"][:3]], 0
+    """Called with every new observation: the last place where she stood dry, and where she was afloat."""
+    if obs.get("mode") != 1 or not obs.get("pos") or level(session, obs) is None:
+        return
+    at = [float(v) for v in obs["pos"][:3]]
+    if not inside(session, obs):
+        session._dry, session._lava_tries, session._floated = at, 0, None
+    elif not under(session, obs):
+        session._floated = at
 
 
 class _Map:
@@ -98,7 +118,7 @@ class _Map:
 
     def deep(self, x: float, y: float) -> bool:
         floor = self.land.height(self.world, x, y) if self.world else None
-        return floor is not None and floor < self.top + ground.DEEP
+        return floor is not None and floor < self.top - WADE
 
     def path(self, x: float, y: float, z: float) -> bool:
         """Whether a path runs near this spot, not above her."""
@@ -139,21 +159,30 @@ def _map(session: Any, obs: dict[str, Any]) -> _Map | None:
     return here if here.world else None
 
 
-def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
-    """The same step without the keys that lead into lava."""
-    pressed = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line} & set(_ARROWS)
-    if not pressed or not (here := _map(session, obs)) or inside(session, obs):
-        return turn
-    yaw = (P.yaw_deg_of(obs) or 0.0) + math.degrees(sum(
+def facing(obs: dict[str, Any], turn: P.TurnFile) -> float:
+    """Where she looks once she has turned as this step says, in degrees."""
+    return (P.yaw_deg_of(obs) or 0.0) + math.degrees(sum(
         int(line.split()[2]) for line in turn.lines if " mouse_move " in line) / P.COUNTS_PER_RAD)
-    reach = MARGIN + PACE * turn.frames
-    shut = {key for key in pressed if here.into(obs["pos"], yaw + _ARROWS[key], reach)}
-    if not shut:
-        return turn
-    session._lava_ahead = obs.get("world_frame")
+
+
+def without(turn: P.TurnFile, shut: set[int]) -> P.TurnFile:
+    """The same step without these keys."""
     turn.lines = [line for line in turn.lines
                   if " key_" not in line or int(line.split()[2], 16) not in shut]
     return turn
+
+
+def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
+    """The same step without the keys that lead into lava."""
+    pressed = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line} & set(ARROWS)
+    if not pressed or not (here := _map(session, obs)) or inside(session, obs):
+        return turn
+    yaw, reach = facing(obs, turn), MARGIN + PACE * turn.frames
+    shut = {key for key in pressed if here.into(obs["pos"], yaw + ARROWS[key], reach)}
+    if not shut:
+        return turn
+    session._lava_ahead = obs.get("world_frame")
+    return without(turn, shut)
 
 
 def stopped(session: Any) -> bool:
@@ -166,7 +195,7 @@ def stopped(session: Any) -> bool:
 def swims(session: Any, obs: dict[str, Any], foe: dict[str, Any]) -> bool:
     """Whether that one is in it. The Dremora do not mind."""
     top, pos = level(session, obs), foe.get("pos")
-    return top is not None and bool(pos) and pos[2] < top + ground.DEEP
+    return top is not None and bool(pos) and pos[2] < top - WADE
 
 
 def between(session: Any, obs: dict[str, Any], goal: list[float], start: list[float] | None = None) -> bool:
@@ -201,12 +230,138 @@ def shores(session: Any, obs: dict[str, Any]) -> list[list[list[float]]]:
     return [points for _, points in sorted(out, key=lambda row: row[0])]
 
 
+def _way_out(session: Any, obs: dict[str, Any], held: list[list[float]]) -> list[list[float]] | None:
+    """The shortest way out by the shapes around her: over the surface to where she can walk up, and on to a
+    path. None when they are not known, or no way is."""
+    from vibqa.play import footing, skills, solid
+
+    top, grid, placed = level(session, obs), skills.nav_for(session, obs), footing._placed(session)
+    if placed is None or top is None or not hasattr(grid, "near"):
+        return None
+    at = [*(float(v) for v in obs["pos"][:2]), top - AFLOAT]
+    space = None if P.is_interior(obs) else P.parse_hex_id(
+        session.world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"]))))
+    for reach in AROUND:
+        dry = [([float(v) for v in grid.pts[i][:3]], 0.0) for _, i in grid.near(at[0], at[1], reach)
+               if grid.pts[i][2] > top]
+        kept = session.__dict__.get("_lava_map")
+        if not kept or kept[0] != (space or obs["cell_id"], reach) or math.dist(kept[1], at[:2]) > reach / 4:
+            kept = session._lava_map = (space or obs["cell_id"], reach), at[:2], solid.surfaces(
+                placed, getattr(session, "ground", None), space, P.parse_hex_id(obs["cell_id"]), at, reach,
+                top - AFLOAT, top - AFLOAT)
+        if dry and (found := kept[2].way(at, dry, avoid=held)):
+            return found[1]
+    return None
+
+
+def _over(obs: dict[str, Any], cell: Any) -> bool:
+    return obs.get("mode") != 1 or not obs.get("pos") or obs.get("cell_id") != cell and P.is_interior(obs)
+
+
+def _back_up(session: Any, afloat: list[float], out: dict[str, Any]) -> None:
+    """Under a rock that leans over her there is no way up. Back to where she was on the surface."""
+    from vibqa.play import skills
+
+    cell = session.cur.get("cell_id")
+    for _ in range(UP_STEPS):
+        obs = session.cur
+        if _over(obs, cell) or not under(session, obs):
+            return
+        pos = obs["pos"]
+        rise = math.degrees(math.atan2(afloat[2] - pos[2], max(math.dist(pos[:2], afloat[:2]), 1.0)))
+        turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, afloat)
+        up = -max(rise, 20.0) - (P.pitch_deg_of(obs) or 0.0)
+        obs = session.step(skills.walk_step(session.seq, turn, up), "surface")
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run") or 0)
+
+
+def _swim(session: Any, way: list[list[float]], out: dict[str, Any]) -> list[float] | None:
+    """Swim that way until she stands. The spot that she did not get past, or None."""
+    from vibqa.play import skills
+
+    cell, afloat = session.cur.get("cell_id"), [float(v) for v in session.cur["pos"][:3]]
+    for to in way:
+        still = 0
+        for _ in range(int(math.dist(session.cur["pos"][:2], to[:2]) / 30.0) + 10):
+            obs = session.cur
+            if _over(obs, cell) or not inside(session, obs):
+                return None
+            pos, far = obs["pos"], math.dist(obs["pos"][:2], to[:2])
+            if under(session, obs):
+                _back_up(session, afloat, out)
+                return [pos[k] + (to[k] - pos[k]) / max(far, 1.0) * min(far, 24.0) for k in (0, 1)] + [
+                    afloat[2]]
+            afloat = [float(v) for v in pos[:3]]
+            if far <= CLOSE:
+                break
+            turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, to)
+            after = session.step(skills.walk_step(
+                session.seq, turn, -(P.pitch_deg_of(obs) or 0.0),
+                frames=max(4, min(skills.STEP_FRAMES, round(far / PACE)))), "walk")
+            out["steps"] += 1
+            out["frames"] += int(after.get("frames_run") or 0)
+            still = still + 1 if after.get("pos") and abs(turn) <= skills.WALK_MAX_BEARING and math.dist(
+                after["pos"][:2], pos[:2]) < STILL else 0
+            if still >= SPARE:
+                return [pos[k] + (to[k] - pos[k]) / far * min(far, 24.0) for k in (0, 1)] + [afloat[2]]
+    return None
+
+
+def _by_shapes(session: Any, out: dict[str, Any]) -> None:
+    """Out of it the way the shapes around her lead."""
+    from vibqa.play import footing
+
+    begin, held = session.cur, []
+    for _ in range(LOOKS):
+        obs = session.cur
+        if _over(obs, begin.get("cell_id")) or not inside(session, obs):
+            return
+        if not (way := _way_out(session, obs, held)):
+            return
+        out["by"] = [[round(v) for v in p] for p in way]
+        first = [float(v) for v in obs["pos"][:3]]
+        stop = _swim(session, way, out)
+        now = session.cur
+        if write := getattr(session, "_append", None):
+            write("footings.jsonl", {"seq": session.seq, "cell": begin.get("cell_id"), NAME: True, "at": [
+                round(v) for v in first], "by": out["by"], "held": stop and [round(v) for v in stop], "pos": [
+                round(v) for v in now.get("pos") or []]})
+        if stop is not None:
+            held.append(stop)
+            continue
+        if _over(now, begin.get("cell_id")) or inside(session, now):
+            return
+        # She stands. The way goes on up the shore to a path, or over a bar and in again.
+        at = [float(v) for v in now["pos"][:3]]
+        k = min(range(len(way)), key=lambda n: math.dist(way[n], at))
+        if (stop := footing._follow(session, at, way[k:], out, now)) is not None:
+            held.append(stop)
+
+
+def first(session: Any) -> dict[str, Any] | None:
+    """A walk that begins in it begins with the way out. What came of it, when she is still in there.
+
+    rt_shara_44 swam towards a door for 90 steps, along a rock that pushed her under again and again: 162
+    health."""
+    if not inside(session, getattr(session, "cur", None) or {}) or (
+            tries := getattr(session, "_lava_tries", 0)) >= TRIES:
+        return None
+    session._lava_tries = tries + 1
+    out = leave(session)
+    return out if out[NAME] or session.cur.get("mode") != 1 else None
+
+
 def leave(session: Any) -> dict[str, Any]:
     """Up, and to a shore."""
     from vibqa.play import navguide, skills
 
-    steps = frames = 0
+    gone: dict[str, Any] = {"steps": 0, "frames": 0}
     hp, tried = session.cur.get("hp"), []
+    if under(session, session.cur) and getattr(session, "_floated", None):
+        _back_up(session, session._floated, gone)
+    _by_shapes(session, gone)
+    steps, frames = gone["steps"], gone["frames"]
     for _ in range(TURNS):
         obs = session.cur
         if obs.get("mode") != 1 or not inside(session, obs):

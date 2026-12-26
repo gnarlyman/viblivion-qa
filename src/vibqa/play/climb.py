@@ -25,6 +25,8 @@ STRIDE = 31.0  # what she steps up onto, in the air too
 ONTO = 45.0  # units forward once she is over the edge
 TRIES = ((8, None), (0, None), (8, "left"), (8, "right"))  # frames back for a run-up, and a step to the side
 SIDE = 24
+LANDS, LAND = 12, 8  # looks until she is down, and frames between them
+THERE, DOWN = 8.0, 1.5  # units: over the spot, and what she sinks between two looks when she stands
 SERIES = 2  # at one place
 KIND = "climb"
 STEP_FROM, STEP_NEAR, STEEP = 45.0, 110.0, 0.7  # a step in the path: how high, how near, and rise by distance
@@ -69,11 +71,40 @@ def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
         obs = session.step(_hop(session, session.cur, top, back, None, run=round(there + ONTO / PACE)), KIND)
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
+        obs = _land(session, top, out)
         if obs.get("mode") != 1 or not obs.get("pos"):
             break
         if obs["pos"][2] >= top[2] - LOW:
             return {**out, "outcome": "climbed"}
     return out
+
+
+def _land(session: Any, top: list[float], out: dict[str, Any]) -> dict[str, Any]:
+    """Go on toward that spot until she is down. In the air she makes 2 to 5 units a frame, by the hill she
+    leaves and what she carries. Eight of 14 jumps ended in the air, and rt_life_47 was 50 above a bank with
+    the key let go: down she came on the steep side, three times (AI-719)."""
+    from vibqa.play import skills
+
+    obs, level = session.cur, 0
+    for _ in range(LANDS):
+        pos = obs.get("pos")
+        if obs.get("mode") != 1 or not pos:
+            break
+        frames = LAND
+        if (far := math.dist(pos[:2], top[:2])) > THERE:
+            frames = max(3, min(LAND, round(far / PACE)))
+            turn = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0.0, top)
+            step = skills.walk_step(session.seq, turn, -(P.pitch_deg_of(obs) or 0.0), frames=frames)
+        else:
+            step = P.TurnFile(seq=session.seq, frames=frames, stop_on_target=False, lines=[])
+        obs = session.step(step, KIND)
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run") or 0)
+        if obs.get("pos") and frames == LAND:
+            level = level + 1 if abs(obs["pos"][2] - pos[2]) < DOWN else 0
+        if level > 1:  # at the top of a jump it is so for one look only
+            break
+    return obs
 
 
 def spots(grid: Any, pos: list[float], reach: float) -> list[tuple[float, list[float]]]:
@@ -182,6 +213,7 @@ def up(session: Any) -> dict[str, Any] | None:
         obs = session.step(_hop(session, obs, top, back, side), KIND)
         out["steps"] += 1
         out["frames"] += int(obs.get("frames_run") or 0)
+        obs = _land(session, top, out)
         if obs.get("mode") != 1 or not obs.get("pos") or skills._hostiles(obs, skills.HOSTILE_NEAR):
             break
         if obs["pos"][2] >= top[2] - LOW and any(

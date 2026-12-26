@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import care, companions, reach, skills, truce
 from vibqa.play import protocol as P
 
@@ -70,6 +72,21 @@ def test_a_summoned_creature_an_enemy_or_a_body_is_no_companion():
         s = _session()
         _see(s, _obs(100, her=her))
         assert companions.view(s, s.cur) is None and not companions.fighting(s, s.cur)
+
+
+@pytest.mark.parametrize("foe,hers", [
+    ({}, False),  # a person with rights: to strike him is a crime
+    ({"base": "0x0008521A"}, True), ({"ft": 36}, True),
+    ({"base": "0x0008521A", "after": f"0x{GUARD:08X}"}, False), ({"ft": 36, "dead": 1}, False)])
+def test_who_attacks_a_friend_is_an_enemy_though_the_game_does_not_say_so(foe, hers):
+    """rt_shara_53: two of Mogens' gang killed Mazoga beside Shara, and to her they were nobody (AI-717)."""
+    s, obs = _session(), _obs(100)
+    s.outlaws = {"0008521A": frozenset({1})}
+    obs["nearby"][1].update(hostile=0, **foe)
+    _see(s, obs)
+    row = obs["nearby"][1]
+    assert (row["hostile"] == 1) is hers and ("at_companion" in row) is hers
+    assert bool(skills._hostiles(obs, 1500.0)) is hers
 
 
 def test_she_lets_them_catch_up_before_she_speaks():

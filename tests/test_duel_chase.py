@@ -2221,6 +2221,8 @@ def test_a_foe_hovering_on_the_engage_line_is_guarded_into_a_power_blow(monkeypa
     # AI-363 sig_c65 seq 3520-3627: Caitiff 2093 hovered 139-145 about the engage line (142); each tick
     # flipped guard -> close_in -> guard, close_in zeroed idle_frames, and no power or bash came in 100 ticks.
     monkeypatch.setattr(duel, "GUARD_HYST", on)
+    if not on:
+        monkeypatch.setattr(duel, "HELD", 10**9)  # nor does she strike because she stands still (AI-723)
     monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
     line = duel.OUR_REACH0 - duel.ENGAGE_SLACK
 
@@ -2875,3 +2877,28 @@ def test_a_swimmer_does_not_turn_back_for_the_point_that_is_less_deep():
     from vibqa.play import skills
     assert skills._over_path(grid, obs) == [200.0, 0.0, -118.0]
     assert skills._over_path(grid, {**obs, "body": {"swimming": 0}}) == at
+
+
+@pytest.mark.parametrize("gives", [True, False])
+def test_held_up_by_a_solid_thing_she_goes_round_it_to_the_foe(monkeypatch, gives):
+    """AI-696: rt_life_41 ran against one side of a bridge for 40 s, 302 units from Kathutet on the other."""
+    monkeypatch.setattr(duel, "HIDE", False)
+    foe, looks, seen = [302.0, 0.0, 0.0], [], []
+
+    def round_to(session, obs, ppos, goal):
+        looks.append(list(goal))
+        return [[0.0, 400.0, 0.0], [302.0, 400.0, 0.0]] if gives else []
+
+    monkeypatch.setattr(duel, "_round_to", round_to)
+    monkeypatch.setattr(duel, "_route_to", lambda *a: [])  # the paths of the game lead nowhere
+    s = _session(_grid(), pos=foe, strat=0, los=1, act=duel.ACT_NONE)
+
+    def advance(turn, kind):
+        seen.append(kind)
+        s.cur = _obs(pos=foe, strat=0, los=1, act=duel.ACT_NONE)
+        return s.cur
+
+    s.step = advance
+    assert duel.duel(s, REF)["outcome"] == "stuck"  # nothing moves her here
+    assert looks and all(goal == foe for goal in looks) and len(looks) <= 3
+    assert ("duel_chase" in seen) is gives and seen[0] == "duel_close_in"

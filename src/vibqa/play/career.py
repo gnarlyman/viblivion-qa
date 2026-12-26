@@ -179,11 +179,17 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
     places = {n["node_id"]: _cell(n.get("cell_id")) for n in new}
     # Each save is tried once. From the second loss in one place on, not from a save inside it. Shara went
     # back and forth between two halls of the shrine, and died in each of them twice from saves in the other.
-    cells = [r.get("cell") for r in mine]
+    cells = [r.get("cell") for r in mine if not r.get("alive")]
     deadly = {c for c in cells if c and cells.count(c) >= AGAIN}
     takers = [r["keeper"].get("name") for r in mine if r.get("keeper")]
     robbed = {who for who in takers if takers.count(who) >= state.get("again", AGAIN)}
     row = [*places, *([*lineage(start)] if start else [])]
+    if loss.get("alive"):
+        # Time ran out, or somebody had to live: the newest save has the least time left. So the first save of
+        # that session, and after a second loss like it one from before (AI-692).
+        before = state["losses"][-2:-1]
+        again = bool(before and before[0].get("alive") and before[0].get("part") == part)
+        row = [*([] if again else reversed(places)), *([*lineage(start)] if start else [])]
     pick = next((n for n in row if not state["tries"].get(n)
                  and (places.get(n) or about(n).get("cell")) not in deadly
                  and (about(n).get("keeper") or {}).get("name", "") not in robbed), "")
@@ -230,8 +236,14 @@ def describe(state: dict[str, Any], result: dict[str, Any], last: dict[str, Any]
     ended = (result.get("outcome") or {}).get("ended") or {}
     levels = ((n.get("advancement") or {}).get("level") for n in _saves(result))
     level = next((n for n in levels if n), None)
+    # The game itself may end it: "Martin has been slain ... All hope is now lost."
+    alive = result.get("stop_reason") == "load_menu" and (_number(ended.get("hp")) or 0) > 0
     return {"cell": _cell(last.get("cell_id")), "place": ended.get("place"), "foes": foes,
-            "since": state["began"], "level": level}
+            "since": state["began"], "level": level, **({"alive": True} if alive else {})}
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) else None
 
 
 def about(root: Path, nid: str) -> dict[str, Any]:
@@ -272,8 +284,14 @@ def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None,
     row = last if turn < 3 else next((r for r in reversed(losses) if here and r.get("cell") == here), None)
     if not row or type(level) is int and type(row.get("level")) is int and level > row["level"] + 1:
         return None
-    times = sum(1 for r in losses if r.get("cell") == row.get("cell"))
     where = row.get("place") or "the wilds"
+    if row.get("alive"):
+        if turn >= 3:
+            return None  # the place is not to blame
+        return (f"The game was lost while you lived ({where}): the time ran out, or somebody who must live "
+                "was killed. This is an earlier save. Do what is urgent at once and nothing on the way that "
+                "can wait.")
+    times = sum(1 for r in losses if r.get("cell") == row.get("cell") and not r.get("alive"))
     foes = " and ".join(f"{n} {name}" for name, n in (row.get("foes") or {}).items())
     if (kept := row.get("keeper")) and not stripped:
         return (f"You died {times} times: {where}" + (f", with {foes} near you" if foes else "")

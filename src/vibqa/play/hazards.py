@@ -11,6 +11,7 @@ import re
 
 from vibqa.play import pits
 from vibqa.play import protocol as P
+from vibqa.play import zones as Z
 
 UNDERFOOT = 80  # units: what goes off at that distance is trodden on
 
@@ -54,8 +55,9 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None) -> d
     return risk
 
 
-def catalog(placements, parents, forms, scripts) -> dict[str, dict]:
-    """Associate trigger volumes only when they activate a known hazardous parent."""
+def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
+    """Associate trigger volumes only when they activate a known hazardous parent. `boxes`: the model, the
+    scale and the turn of those whose size is known."""
     out = {}
     for ref, placed in placements.items():
         spec = forms.get(placed.base)
@@ -77,6 +79,10 @@ def catalog(placements, parents, forms, scripts) -> dict[str, dict]:
                 effect=target["effect"],
                 linked_trap=P.fmt_id(parent),
             )
+            model, scale, turn = (boxes or {}).get(ref, ("", 1.0, 0.0))
+            if box := Z.zone(model, placements[ref].pos, scale, turn) if model else None:
+                out[P.fmt_id(ref)]["zone"] = [[round(v, 3) for v in box.pos], [round(v, 1) for v in box.half],
+                                              round(turn, 4)]
     return out
 
 
@@ -131,7 +137,10 @@ def prepare(session, obs: dict, grid) -> None:
     activation volume can be mandatory, so this is a price on the ways past them, never a ban."""
     if not getattr(session, "new_game", False) or not hasattr(grid, "mark_risk"):
         return
-    for hit in nearby(session, obs, limit=2200):
+    for hit in nearby(session, obs, limit=TRAPS):
+        if hit.get("zone"):
+            grid.mark_zone(Z.read(hit["zone"]), SPRUNG)
+            continue
         if burns(hit):
             grid.mark_risk(hit["pos"], _FLAME)
             continue
@@ -141,6 +150,71 @@ def prepare(session, obs: dict, grid) -> None:
             grid.mark_risk(hit["pos"], radius + 50)
 
 
+def trapped(session, obs: dict, rows: list[dict]) -> set[str]:
+    """Those of these things that she gets to only through a trap that waits for her. rt_life_53 went into a
+    dead end of Hrota Cave for a mushroom. The rocks took 125 of 327 health there, and lay before the way out
+    (AI-756). Whoever needs one of them names it, and goes."""
+    from vibqa.play import skills
+
+    zones = [Z.read(hit["zone"]) for hit in nearby(session, obs, limit=TRAPS) if hit.get("zone")]
+    grid = skills.nav_for(session, obs) if zones and rows else None
+    if grid is None or not hasattr(grid, "through"):
+        return set()
+    shut, start = set().union(*map(grid.through, zones)), _beside(grid, zones, obs["pos"])
+    drops, free = getattr(grid, "drops", None) or {}, [] if start is None else [start]
+    got = set(free)
+    for i in free:
+        for j in (*grid.adj[i], *([drops[i]] if i in drops else ())):
+            if j not in got and (i, j) not in shut:
+                got.add(j)
+                free.append(j)
+    kept, out = session.__dict__.setdefault("_trapped", {}), set()
+    side = start if start is not None else tuple(round(v / BESIDE) for v in obs["pos"][:3])
+    for row in rows:
+        if not row.get("pos") or math.dist(row["pos"], obs["pos"]) <= BESIDE and not any(
+                z.crossed(obs["pos"], row["pos"]) for z in zones):
+            continue
+        at = _beside(grid, zones, row["pos"])
+        if at is None and min(math.dist(z.pos, row["pos"]) for z in zones) <= DEAD_END:
+            key = row["ref"], side, tuple(z.pos for z in zones)
+            if key not in kept:
+                kept[key] = _past(session, obs, grid, zones, got, row["pos"])
+            behind = kept[key]
+        else:
+            behind = at is not None and start is not None and at not in got
+        if behind:
+            out.add(row["ref"])
+    return out
+
+
+def _beside(grid, zones: list[Z.Zone], pos) -> int | None:
+    """The nearest point of the paths on this floor that no trap parts from there."""
+    near = [(math.dist(grid.pts[i], pos), i) for _, i in grid.near(pos[0], pos[1], BESIDE)
+            if abs(grid.pts[i][2] - pos[2]) <= FLOOR]
+    return next((i for _, i in sorted(near) if not any(z.crossed(grid.pts[i], pos) for z in zones)), None)
+
+
+def _past(session, obs: dict, grid, zones: list[Z.Zone], got: set[int], pos) -> bool:
+    """The same for a thing that lies off the paths, by the floors and walls themselves."""
+    from vibqa.play import footing
+
+    floors = footing._surfaces(session, {**obs, "pos": list(pos)}, DEAD_END, keep=False)
+    if floors is None:
+        return False
+    ends = [list(obs["pos"][:3]), *(
+        list(grid.pts[i][:3]) for _, i in grid.near(pos[0], pos[1], DEAD_END) if i in got)]
+    found = floors.ways(list(pos[:3]), ends, 2 * DEAD_END, fall=footing.BACK_UP, leaps=False)
+    if not found:
+        return False
+    _, way = min(found.values(), key=lambda row: row[0])
+    points = [p for p, _ in way]
+    return any(z.crossed(a, b) for a, b in zip(points, points[1:], strict=False) for z in zones)
+
+
+TRAPS = 2200.0  # units: traps this near are thought of
+SPRUNG = 1200.0  # units that a way round a trap may be longer than the one through it
+BESIDE, FLOOR = 260.0, 170.0  # from a point of the path grid to a thing beside it, and in height
+DEAD_END = 1200.0  # units from the trap to a thing off the paths
 _CONTACT_MARGIN = 192
 _FLAME = 110.0  # how far from the origin of a flame a route keeps
 

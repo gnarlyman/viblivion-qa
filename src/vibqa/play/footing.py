@@ -34,6 +34,13 @@ LOOKS = 3  # and each time so many ways, when she does not get through
 AHEAD = 24.0  # what holds her up is this far in front of her
 FAR = 160.0  # over the ground: with a run she is still 75 up there
 FIRST_LEG = 150.0  # a shorter one to the path is left to the walk
+LEG, ROOM, SHORT = 650.0, 200.0, 60.0  # so much of a stretch is looked at, so far to its sides
+ASIDE, MORE = 1.6, 200.0  # a way round may be so much longer
+AGAIN, WITHIN = 4, 300  # and she looks so often at one stretch within so many steps
+AROUND, BESIDE, BACK_UP = 2500.0, 500.0, 90.0  # round to a foe: so far, so far to the sides, no deeper drop
+OVER, GOT_ON = 130.0, 45.0  # over what lies in the way: down so far on, and it has to bring this much
+RUN_UPS: tuple[tuple[tuple[int, str | None], ...], ...] = (
+    ((8, None),), ((8, "left"), (8, "right")))  # frames back and a step aside, by the look
 KIND = "footing"
 
 
@@ -55,7 +62,7 @@ def _placed(session: Any) -> solid.Placed | None:
     return session._solid
 
 
-def _surfaces(session: Any, obs: dict[str, Any], reach: float) -> solid.Surfaces | None:
+def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True) -> solid.Surfaces | None:
     """The map of what is around her. One is kept while she is near its middle."""
     placed, world = _placed(session), getattr(session, "world", None)
     if placed is None:
@@ -65,13 +72,86 @@ def _surfaces(session: Any, obs: dict[str, Any], reach: float) -> solid.Surfaces
     hot = lava.level(session, obs)
     place, pos = (space or obs["cell_id"], reach, hot), obs["pos"]
     kept = session.__dict__.get("_ground_map")
-    if kept and kept[0] == place and math.dist(kept[1][:2], pos[:2]) < reach / 4 and abs(
+    if keep and kept and kept[0] == place and math.dist(kept[1][:2], pos[:2]) < reach / 4 and abs(
             kept[1][2] - pos[2]) < 500.0:
         return kept[2]
     ground = solid.surfaces(placed, getattr(session, "ground", None), space, P.parse_hex_id(obs["cell_id"]),
-                            pos, reach, -math.inf if hot is None else hot + 10.0)
-    session._ground_map = place, [float(v) for v in pos[:3]], ground
+                            pos, reach, -math.inf if hot is None else hot - lava.WADE)
+    if keep:
+        session._ground_map = place, [float(v) for v in pos[:3]], ground
     return ground
+
+
+def ahead(session: Any, obs: dict[str, Any], wps: list[list[float]]) -> list[list[float]]:
+    """The points round what stands in the next stretch of her path, before she walks it (AI-689).
+
+    The path cuts a corner now and then, and she does so at each point of it, from 120 units away. At the
+    World Breaker that led `rt_life_36` along the wrong side of the rail of the stairs, twenty times."""
+    from vibqa.play import skills
+
+    pos = obs.get("pos")
+    if not wps or not pos or not obs.get("cell_id") or len(wps[0]) < 3 or _placed(session) is None or (
+            not skills._can_walk_path(obs)):
+        return []
+    at, to = [float(v) for v in pos[:3]], [float(v) for v in wps[0][:3]]
+    far = math.dist(at[:2], to[:2])
+    kept = session.__dict__.get("_stretch")
+    same = kept and kept[0] == (obs["cell_id"], to)
+    if far < SHORT or same and (kept[2] or math.dist(kept[1], at[:2]) < LEG - ROOM):
+        return []
+    session._stretch = (obs["cell_id"], to), at[:2], far <= LEG
+    share = min(1.0, LEG / far)
+    middle = [at[k] + (to[k] - at[k]) * share / 2 for k in range(3)]
+    ground = _surfaces(session, {**obs, "pos": middle}, far * share / 2 + ROOM, keep=False)
+    if ground is None:
+        return []
+    if share < 1.0:
+        to = [at[k] + (to[k] - at[k]) * share for k in range(3)]
+        to[2] = min(ground.heights(*to[:2]), key=lambda h: abs(h - to[2]), default=math.inf)
+    if ground.clear(at, to) is not False:
+        return []
+    looks = session.__dict__.setdefault("_looks", {})
+    first, n = looks.get((obs["cell_id"], *to), (session.seq, 0))
+    if session.seq - first > WITHIN:
+        first, n = session.seq, 0
+    looks[obs["cell_id"], *to] = first, n + 1
+    found = ground.ways(at, [to], ASIDE * far * share + MORE) if n < AGAIN else {}
+    if not found or any(hop for _, hop in found[0][1]):
+        return []
+    way = [p for p, _ in found[0][1] if math.dist(p[:2], at[:2]) > CLOSE]
+    way = way[:-1] if share == 1.0 else way
+    long = sum(math.dist(a[:2], b[:2]) for a, b in zip([at, *way], [*way, to], strict=True))
+    if not way or long > ASIDE * far * share + MORE:
+        return []
+    cell, points = session.__dict__.get("_round") or (None, ())
+    session._round = obs["cell_id"], {*(points if cell == obs["cell_id"] else ()), *map(tuple, way)}
+    session._stretch = (obs["cell_id"], way[0]), at[:2], True
+    trip.because(session, "goes round what stands in the way")
+    return way
+
+
+def around(session: Any, obs: dict[str, Any], goal: list[float], most: float = AROUND) -> list[list[float]]:
+    """The points to walk by to somebody behind what stands between them (AI-696), without a jump or a drop
+    she can't come back up. Empty when nothing solid is between, or no such way is known."""
+    pos = obs.get("pos")
+    if not pos or not goal or not obs.get("cell_id") or _placed(session) is None:
+        return []
+    at, to = [float(v) for v in pos[:3]], [float(v) for v in goal[:3]]
+    far = math.dist(at[:2], to[:2])
+    if far > most:
+        return []
+    ground = _surfaces(session, {**obs, "pos": [(a + b) / 2 for a, b in zip(at, to, strict=True)]},
+                       far / 2 + BESIDE, keep=False)
+    if ground is None or ground.clear(at, to) is not False:
+        return []
+    found = ground.ways(at, [to], most, fall=BACK_UP, leaps=False)
+    return [p for p, _ in found[0][1] if math.dist(p[:2], at[:2]) > CLOSE] if found else []
+
+
+def exact(session: Any, wps: list[list[float]]) -> bool:
+    """The next point leads round something: she has to come near it."""
+    points = (session.__dict__.get("_round") or (None, ()))[1]
+    return bool(wps) and tuple(wps[0]) in points
 
 
 def _on_path(grid: Any, pos: list[float]) -> bool:
@@ -92,7 +172,8 @@ def astray(session: Any, grid: Any, obs: dict[str, Any], wps: list[list[float]],
     seen = session.__dict__.setdefault("_strayed", [])
     if any(cell == obs["cell_id"] and math.dist(p, pos[:3]) < SAME for cell, p in seen):
         return False
-    if math.dist(pos[:2], to[:2]) < FIRST_LEG or _on_path(grid, pos) or skills.swimming(obs):
+    if math.dist(pos[:2], to[:2]) < FIRST_LEG or _on_path(grid, pos) or (
+            not skills._can_walk_path(obs)):
         return False
     seen.append((obs["cell_id"], [float(v) for v in pos[:3]]))
     if _over(session, obs, obs) or (ground := _surfaces(session, obs, REACH[0])) is None:
@@ -183,6 +264,38 @@ def _follow(session: Any, at: list[float], way: list[list[float]], out: dict[str
     return None
 
 
+def _over_it(session: Any, ground: Any, stop: list[float], look: int, out: dict[str, Any],
+             begin: dict[str, Any]) -> bool:
+    """Jump over what holds her up where the map has free floor: rubble, a barrel, a body. No map shows what
+    lies about loose. Three looks at the ground in a row ended at the same spot in 75 of 105 such cases.
+    rt_life_51 pushed against a boulder of a cave-in until it gave up, with the way out before its eyes
+    (AI-752)."""
+    pos = session.cur["pos"]
+    wide = math.dist(pos[:2], stop[:2])
+    if look >= len(RUN_UPS) or abs(stop[2] - pos[2]) > ON_GROUND or not wide:
+        return False
+    ux, uy = (stop[0] - pos[0]) / wide, (stop[1] - pos[1]) / wide
+    if any(all(abs(h - pos[2]) > BACK_UP for h in ground.heights(pos[0] + ux * far, pos[1] + uy * far))
+           for far in (0.5 * OVER, OVER, 1.3 * OVER)):
+        return False  # a wall, or nothing to come down on
+    spot, got = [pos[0] + ux * OVER, pos[1] + uy * OVER, pos[2]], False
+    for back, side in RUN_UPS[look]:
+        session.step(climb._hop(session, session.cur, spot, back, side), KIND)
+        out["steps"] += 1
+        out["frames"] += int(session.cur.get("frames_run") or 0)
+        if not _over(session, session.cur, begin):
+            climb._land(session, spot, out)
+        if _over(session, session.cur, begin):
+            out["over"] = True
+            break
+        now = session.cur["pos"]
+        if got := (now[0] - pos[0]) * ux + (now[1] - pos[1]) * uy >= GOT_ON:
+            break
+    _note(session, begin, at=pos, held=stop, look=look, jumped=got, over=out.get("over"),
+          pos=session.cur.get("pos"))
+    return got
+
+
 def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref: str | None = None
          ) -> dict[str, Any] | None:
     """Over, round or down from what stops her. None when nothing is known of this place, no way was found, or
@@ -227,7 +340,13 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             out["outcome"] = "past"
         if not found or stop is None or out.get("over") or not obs.get("pos"):
             break
-        held.append(stop)
+        if _over_it(session, ground, stop, look, out, begin):
+            trip.because(session, "jumped over something that lies in the way", ref)
+        else:
+            held.append(stop)
+        if out.get("over") or not session.cur.get("pos"):
+            break
+        obs = session.cur
         at = [float(v) for v in obs["pos"][:3]]
     if "by" not in out:
         return None

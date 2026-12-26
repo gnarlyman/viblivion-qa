@@ -114,6 +114,19 @@ def test_both_rings_are_joined_by_way_of_the_plate():
     assert LOW not in [tuple(p) for p in grid.route(FOOT[0], FOOT[1])]  # not across the plate
 
 
+@pytest.mark.parametrize("ring, start, door", [(FOOT, FOOT[0], [300.0, 0.0, 1010.0]),
+                                               (TOP, TOP[0], [300.0, 0.0, 20.0])])
+def test_a_lift_with_paths_on_one_level_only_leads_to_the_other(ring, start, door):
+    """AI-668: the way out of Blood Well is a door beside the plate, and no path is drawn up there."""
+    room = navgrid.NavGrid(pts=[tuple(p) for p in ring], adj=[[1], [0]], z_tol=navgrid.START_Z_TOL)
+    whole = navgrid.NavGrid(pts=[], adj=[], interiors={1: room})
+    grid = navgrid._add_lifts(whole, {1: (LIFT,)}).for_cell(1)
+    assert floorroute.part_at(grid, start) == floorroute.part_at(grid, door)
+    way = grid.route(start, door)
+    ends = [LOW, HIGH] if ring is FOOT else [HIGH, LOW]
+    assert [tuple(p) for p in way if tuple(p) in (LOW, HIGH)] == ends and list(way[-1]) == door
+
+
 def test_two_trigger_zones_above_each_other_are_a_lift():
     zone = "scn Zone\nref me\nbegin ontrigger\nset me to getparentref\nme.activate\nend\n"
     call = "scn Call\nref me\nbegin onactivate\nset me to getparentref\nme.activate\nend\n"

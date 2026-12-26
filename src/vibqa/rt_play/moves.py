@@ -17,7 +17,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from vibqa.play import onward
+from vibqa.play import onward, potions
 from vibqa.play.skills import KEY_NOTE
 
 MOST = 60  # of one list
@@ -85,7 +85,7 @@ def listed(
     rows += _menu(seen, wanted.casefold(), lost) if seen.get("menu") else _world(
         seen, quests, unasked, wanted.casefold(), emptied)
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
-        rows = [r for r in rows if r.action["type"] not in WALKS]
+        rows = [r for r in rows if r.action["type"] not in WALKS | {"evade"}]
     out: list[Move] = []
     known: set[str] = set()
     keys: set[str] = set()
@@ -158,7 +158,8 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
            emptied: Container[str]) -> list[Move]:
     # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
     pick = _lock(seen)
-    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row),
+    bleak = {r["ref"]: r["outlook"] for r in seen.get("nearby") or () if r.get("outlook")}
+    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row, bleak),
                 {"type": "heal"} if "drink" in str(row["id"]) else row["action"], "situation")
            for row in (seen.get("situation") or {}).get("options") or ()
            if pick != "" or row["id"] != "activate_target"]
@@ -166,10 +167,18 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     if hurt.get("missing_hp") and not hurt.get("heals_as_you_go"):
         out.append(Move("heal", f"Heal yourself: {seen['injury']['missing_hp']} health is missing",
                         {"type": "heal"}, "here"))
+    ill = seen.get("conditions") or {}
+    if ill.get("cure_carried"):
+        out.append(Move("cure", f"Cure your {' and '.join(ill['diseases'])}: drink one of the "
+                                f"{ill['cure_carried']} potions against it that you carry",
+                        {"type": "drink", "query": potions.CURE}, "here"))
     out += [Move(f"quest_{n}", f"Go on with the quest \"{title}\": travel to where it goes on",
                  {"type": "travel", "query": title}, "quest") for n, title in enumerate(quests, 1)]
-    out += [row for thing in seen.get("nearby") or () for row in _thing(thing, unasked, wanted)
-            if row.action["type"] != "loot" or thing["ref"] not in emptied]
+    at_hand = "" if pick is not None or (seen.get("target") or {}).get("crime_warning") else (
+        seen.get("target") or {}).get("ref") or ""
+    out += _one_leave(out, [
+        row for thing in seen.get("nearby") or () for row in _thing(thing, unasked, wanted, at_hand)
+        if row.action["type"] != "loot" or thing["ref"] not in emptied])
     if seen.get("locked_door") or (seen.get("target") or {}).get("lock_note"):
         out.append(Move("wait_until_9", "This is locked. If it is a shop, wait until it opens at 9",
                         {"type": "wait_hour", "until": 9}, "here"))
@@ -184,6 +193,10 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
                         "survey"))
     if not (seen.get("situation") or {}).get("hostiles"):
         out += _chores(seen)
+    elif heavy := seen.get("over_encumbered"):
+        wears = f" The spell wears off in {heavy['burden_ends_s']} s." if heavy.get("burden_ends_s") else ""
+        out.insert(0, Move("lighten", f"{LIGHTEN}. You cannot walk, only fight where you stand. The pack "
+                           f"stops the clock: nobody hits you meanwhile.{wears}", {"type": "drop"}, "here"))
     if ((seen.get("last") or {}).get("result") or {}).get("outcome") in WEDGED:
         out += [Move(f"step_{way}", f"You are wedged: step {way} for a second",
                      {"type": "move", "dir": way, "ms": 900.0, "stop_on_target": False}, "here")
@@ -209,7 +222,6 @@ def _chores(seen: dict[str, Any]) -> list[Move]:
         for what in dict.fromkeys(CHORES.findall(str((row or {}).get("how") or ""))):
             out.append(Move(f"{what}_now", f"{what.capitalize()} now, in one action, for the goal "
                             f"\"{row['goal']}\"", {"type": what}, "goal"))
-    off = [g["name"] for g in (seen.get("readiness") or {}).get("bonus_gear") or () if g.get("on") is False]
     if seen.get("over_encumbered"):  # first, because she cannot take a step
         text = f"{LIGHTEN}. You carry too much and cannot walk"
         return [Move("lighten", text, {"type": "drop"}, "here"),
@@ -218,9 +230,9 @@ def _chores(seen: dict[str, Any]) -> list[Move]:
     if useless := (seen.get("ballast") or {}).get("items"):
         out.append(Move("lighten", f"Drop what is heavy and of no use any more, in one action: "
                         f"{', '.join(useless)}", {"type": "drop"}, "here"))
-    if why := ("something you wear is broken" if seen.get("broken_gear")
-               else f"put on {off[0]}" if off else None):
-        out.append(Move("open_pack", f"Open your pack: {why}", {"type": "press", "key": "inventory"}, "here"))
+    if seen.get("broken_gear"):
+        out.append(Move("open_pack", "Open your pack: something you wear is broken",
+                        {"type": "press", "key": "inventory"}, "here"))
     return out
 
 
@@ -241,7 +253,10 @@ def _lock(seen: dict[str, Any]) -> str | None:
     return f"Pick the lock of {door.get('name') or 'this'}, only if the way leads through it. {note}".rstrip()
 
 
-def _card(row: dict[str, Any]) -> str:
+def _card(row: dict[str, Any], bleak: dict[str, str]) -> str:
+    """`bleak`: who cannot be brought down, and why."""
+    if (row.get("action") or {}).get("type") == "attack" and (why := bleak.get(row["action"].get("ref"))):
+        return f"{row.get('summary') or ''} (it {why})"
     text, death, lost = str(row.get("summary") or ""), row.get("p_death_10s") or 0, row.get(
         "expected_hp_delta") or 0
     risks = [f"{death:.0%} risk of death"] if death >= RISKY else []
@@ -255,7 +270,18 @@ def _far(row: dict[str, Any]) -> str:
     return f"{units / 21.3:.0f} m away" if isinstance(units, (int, float)) else "somewhere"
 
 
-def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "") -> list[Move]:
+def _one_leave(cards: list[Move], rows: list[Move]) -> list[Move]:
+    """To get away is one idea, whoever it is from. Mazgra stood against Mankar Camoran, his two children and
+    an atronach. Four moves said "Get away from" one of them, and each ended within a second under the blows
+    of the other three. The next name was a new move: 25 choices in 35 seconds (AI-709). A card that has
+    weighed a retreat goes before them all, else the nearest one's is left."""
+    flees = [row for row in rows if row.action["type"] == "retreat"]
+    kept = [] if any(card.action["type"] == "retreat" for card in cards) else flees[:1]
+    return [row for row in rows if row.action["type"] != "retreat" or row in kept]
+
+
+def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_hand: str = "") -> list[Move]:
+    """`at_hand`: what one press would use or take now."""
     ref, kind, name = row.get("ref"), row.get("type"), row.get("name")
     if not ref or any(row.get(k) for k in ("destroyed", "unreachable", "signpost", "locked", "no_way")):
         return []
@@ -267,6 +293,7 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "") -> l
         if row.get("hostile") or row.get("enemy") or row.get("attacks"):
             health = f" with {row['health_pct']}% health" if "health_pct" in row else ""
             note = f" ({row['enemy']})" if isinstance(row.get("enemy"), str) else ""
+            note += f" (it {row['outlook']})" if row.get("outlook") else ""
             return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
                     Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]
@@ -285,6 +312,11 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "") -> l
                      "here")]
     if kind == "CONT":
         return [Move(f"open_{key}", f"Search {called}, {_far(row)}", {"type": "loot", "ref": ref}, "here")]
+    if ref == at_hand and (row.get("quest_item") or kind == "ACTI" and name and not row.get("used")
+                           and not any(row.get(k) for k in GATE)):
+        opens = f": it opens the {row['opens']}" if row.get("opens") else ""
+        return [Move(f"use_{key}", f"Use {called} now, it is right before her{opens}", {"type": "activate"},
+                     "here")]
     if row.get("quest_item"):
         return [Move(f"take_{key}", f"Walk to {called}, {_far(row)}: a quest needs it",
                      {"type": "go_to", "ref": ref}, "here")]

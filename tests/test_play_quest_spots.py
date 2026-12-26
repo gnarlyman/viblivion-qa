@@ -185,6 +185,40 @@ def test_a_zone_that_a_quest_points_at_is_a_spot_to_stand_in(tmp_path):
     assert bare.pos[2] == 76.0  # no path tells how high the floor is
 
 
+def _marks(path, *asks, name=b""):
+    """"Ulterior Motives": the quest points at a mark on the ground, and only at one stage."""
+    aim, mark = struct.pack("<II", 0x3567E, 0), 0x34
+    conditions = [_sub(b"CTDA", struct.pack("<B3xfIII", 0, n, quest_spots.GET_STAGE, 0x3564F, 0))
+                  for n in asks]
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"STAT", 0, _rec(b"STAT", mark, _sub(b"EDID", b"XMarkerHeading\0"), *(
+            [_sub(b"FULL", name + b"\0")] if name else [])))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x3564F, _sub(b"EDID", b"MG09Motives\0"),
+                                  _sub(b"FULL", b"Ulterior Motives\0"), _sub(b"QSTA", aim), *conditions))
+        + _group(struct.pack("<I", PERSISTENT), 6, _rec(
+            b"REFR", 0x3567E, _sub(b"NAME", struct.pack("<I", mark)),
+            _sub(b"DATA", struct.pack("<6f", *AT, 0, 0, 0)))))
+    return path
+
+
+def test_a_place_without_a_name_that_a_quest_points_at_is_found_by_its_title(tmp_path):
+    """Mercator said "north of the Cursed Mine, after 2 AM". rt_shara_52 waited at its door (AI-705)."""
+    spots = quest_spots.load(_marks(tmp_path / "a.esm", 30.0))[0x3564F]
+    assert [(s.ref, s.pos, s.cell, s.aim, s.asks) for s in spots] == [
+        ("0003567E", AT, PERSISTENT, True, (("==", 30),))]
+    assert not quest_spots.load(_marks(tmp_path / "b.esm")).get(0x3564F)  # one of several: which is not known
+    assert not quest_spots.load(_marks(tmp_path / "c.esm", 30.0, name=b"Statue")).get(0x3564F)
+    s = _session(30, spots=spots)
+    hit, = vision.survey(s, "Legacy Lost")
+    assert tuple(hit["pos"]) == AT and hit["type"] == "SPOT"
+    assert quest_spots.how(s, "Legacy Lost") is None and quest_spots.aim(s, "Legacy Lost") == (
+        'It points at a spot now (Near Weatherleah). travel with query "Legacy Lost" goes to that spot.')
+    s.cur["pos"] = list(AT)
+    assert quest_spots.told(s, s.cur) is None and quest_spots.aiming(s)  # it stays: she comes back at 2 AM
+    assert not quest_spots.aiming(_session(20, spots=spots))
+
+
 def test_a_walk_to_a_zone_ends_inside_it(monkeypatch):
     zone = Spot("000749DE", (-754.0, 4244.0, -16.0), HOUSE, 72.0, 21, (("==", 20),), zone=True)
     trap = SimpleNamespace(title="Baiting the Trap")

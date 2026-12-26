@@ -78,6 +78,9 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
         return [NAMES[i["id"]] for i in s.cur["possessions"]["items"] if i["id"] != "0000000F"]
 
     def menu_of(session):
+        if shop.get("notice"):
+            return {"kind": "generic", "text": ["You are now an Apprentice of Mercantile."],
+                    "options": [dict(i=0, label="Ok")]}
         if shop["screen"] == "list":
             opts = [dict(i=n, label=x, stats={"value": 1}) for n, x in enumerate([*rows()])]
             opts.append(dict(i=99, label="Weapons tab"))
@@ -91,7 +94,7 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
                 "options": [dict(i=0, label="Yes"), dict(i=1, label="No")]}
 
     def menu_select(session, i):
-        if i == 99:
+        if i == 99 or shop.pop("notice", False):
             return {"outcome": "clicked", "steps": 1, "frames": 1}
         if shop["screen"] == "list":
             shop["item"] = rows()[i]
@@ -103,6 +106,7 @@ def test_sell_answers_the_shop_and_leaves_what_it_does_not_buy(monkeypatch):
         else:
             assert i == 0
             shop["gold"] += buys[shop["item"]]
+            shop["notice"] = shop["item"] == "Iron Arrow"  # a new rank does not end the sale (AI-748)
             s.cur["possessions"]["items"] = [
                 {**r, "count": 1} if shop["item"] == NAMES[r["id"]] == "Club" else r
                 for r in s.cur["possessions"]["items"]
@@ -292,6 +296,12 @@ def test_a_far_place_is_reached_on_the_map(monkeypatch):
     s.map_stops = stops
     assert preparation.by_map(s, cave)
     assert not preparation.by_map(s, {"cell": "1", "pos": [13000, 0, 0]})  # no stop near that
+    # "On foot" is meant for a road away. rt_shara_52 set out across the whole land with it (AI-706).
+    assert preparation.by_map(s, cave, on_foot=True)
+    near = {"cell": "1", "pos": [30000, 0, 0]}
+    s.map_stops = None
+    assert preparation.by_map(s, near) and not preparation.by_map(s, near, on_foot=True)
+    s.map_stops = stops
     foes.append({"hostile": 1, "dead": 0})
     assert not preparation.by_map(s, cave)
     foes.clear()

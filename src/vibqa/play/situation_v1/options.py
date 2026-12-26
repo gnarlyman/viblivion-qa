@@ -343,7 +343,9 @@ def generate_options(
             )
 
         # Pull-and-isolate option when outnumbered (>= 2 hostiles): drag the leader away into a 1v1
-        if len(hostiles) >= 2 and not spatially_isolated:
+        # Not one that heals as fast as she hurts it: alone it would not fall either (AI-753).
+        stays = {r.get("ref") for r in model_obs.get("nearby") or () if r.get("outlook")}
+        if len(hostiles) >= 2 and not spatially_isolated and hostiles[0].ref_id not in stays:
             leader = hostiles[0]
             door_spot = next(
                 (

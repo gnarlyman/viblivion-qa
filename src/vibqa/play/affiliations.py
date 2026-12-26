@@ -15,7 +15,24 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.compare.ess_diff import SKILL_NAMES, _parse_npc_change_record, parse_ess, resolve_iref
+from vibqa.play import esm_names
 from vibqa.play.advancement import _PLAYER_BASE, _PLAYER_REFERENCE, _class_id, _custom_class, _record
+
+EVIL = 0x02  # in the DATA of a faction
+
+
+@lru_cache(maxsize=2)
+def _evil(master: Path, _size: int, _mtime: int) -> frozenset[int]:
+    data = memoryview(master.read_bytes())
+    return frozenset(form for _, form, record in esm_names.group_records({b"FACT"}, data, 0, len(data))
+                     if (dict(esm_names._subrecords(record)).get(b"DATA") or b"\0")[0] & EVIL)
+
+
+def evil(master: Path) -> frozenset[int]:
+    """The factions that the game itself calls evil."""
+    stat = master.stat()
+    return _evil(master, stat.st_size, stat.st_mtime_ns)
+
 
 # Form IDs: https://morroblivion.com/files/morroblivionobjectids.pdf
 # Rank lists from Oblivion 1.2.0416: https://oblivion-db.elderscrolls.top/factions/

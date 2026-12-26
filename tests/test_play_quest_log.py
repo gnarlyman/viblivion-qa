@@ -164,6 +164,23 @@ def test_history_requires_an_exact_saved_title_and_does_not_cross_a_pending_upda
     assert cleared["quests"][0]["entries"] == ["Second choice.", "Check in at the guild."]
 
 
+def test_a_quest_whose_notice_she_never_saw_has_moved_all_the_same(master):
+    """AI-714: the notice of the closed gate came up while the game was saving."""
+    old = quest_log.SavedJournal(((0x401, 5, 0),), 0)
+    new = quest_log.SavedJournal(((0x401, 20, 3), (0x401, 5, 0)), 0)
+    updates = quest_log.Updates()
+    updates.saved(old, new, master)
+    assert (updates.moves, updates.moved, updates.pending) == (1, "unfinished business", set())
+    updates.saved(new, new, master)
+    updates.saved(None, new, master)  # nothing to compare with
+    updates.saved(quest_log.SavedJournal((), 0), new, master)  # new to her: that is no further step
+    assert updates.moves == 1
+    updates = quest_log.Updates()
+    updates.observe({"hud_since": ["Quest updated: Unfinished Business"]})
+    updates.saved(old, new, master)
+    assert updates.moves == 1  # seen, and counted once
+
+
 def test_history_omits_unproved_older_items_on_every_page(master):
     saved = quest_log.SavedJournal(
         ((0x401, 20, 3), (0x401, 5, 0), (0x401, 20, 2), (0x401, 15, 4), (0x401, 40, 500), (0x401, 10, 1)), 0,

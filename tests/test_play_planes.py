@@ -3,6 +3,7 @@
 
 import math
 import struct
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -257,6 +258,105 @@ def test_the_gate_near_a_town_is_the_nearest_to_that_town(tmp_path):
     _, hits = _search(tmp_path, 40, "Oblivion Gate near Chorrol")
     town = (5000, 200)
     assert math.dist(hits[0]["pos"][:2], town) == min(math.dist(hit["pos"][:2], town) for hit in hits)
+
+
+def test_the_gate_of_her_quest_comes_first_in_sight_too_and_a_closed_one_not_at_all(tmp_path, monkeypatch):
+    """rt_shara_55 stood before the gate of Skingrad and took the map to a closed one at Bruma (AI-728)."""
+    s, _ = _search(tmp_path, 20, "Oblivion Gate")
+
+    def gate(ref, x):
+        return {"ref": f"{ref:08X}", "type": "DOOR", "name": "Oblivion Gate", "static": False,
+                "pos": [x, 100.0, 0.0], "dist": x}
+
+    live = [gate(0x701, 2000.0), gate(0x703, 6000.0)]
+    monkeypatch.setattr(vision, "_live", lambda session, term: [
+        dict(hit) for hit in live if term == "oblivion gate"])
+    s.quest_aims = {ALLIES: ((0x703, ()), (0x702, ()))}
+
+    def found(what):
+        return list(dict.fromkeys((h["ref"], h.get(what)) for h in vision.survey(s, "Oblivion Gate")))
+
+    assert found("for_quest") == [
+        ("00000703", "Allies for Bruma"), ("00000702", "Allies for Bruma"), ("00000701", None)]
+    s.world._town_at = lambda name: (9000.0, 200.0)
+    assert vision.survey(s, "Oblivion Gate near Chorrol")[0]["ref"] == "00000702"
+    s.world._town_at = lambda name: (5000.0, 200.0)
+    assert vision.survey(s, "Oblivion Gate near Chorrol")[0]["ref"] == "00000703"
+    s.saved_journal = replace(s.saved_journal, closed=frozenset({0x702, 0x703}))
+    assert found("note") == [("00000701", None), ("00000703", vision.GATE_OVER)]
+
+
+def test_the_way_back_from_a_plane_ends_at_the_gate_she_went_in_by():
+    """rt_shara_56 went in at Skingrad and was sent to the smith of Cheydinhal (AI-729)."""
+    s = _shara(FIELD, (0.0, 0.0, 0.0))
+    s.world, s._stash = _atlas(), {}
+    out = s.world._by_ref[OUT]
+    vision.went_in(s, s.cur, {"cell_id": f"{CAVE:08X}"})
+    assert s._stash == {}  # a cave of this world
+    vision.went_in(s, {**s.cur, "pos": [5000.0, 0.0, 0.0]}, {"cell_id": f"{LOW:08X}"})
+    assert s._stash == {}  # no gate where she was
+    vision.went_in(s, s.cur, {"cell_id": f"{LOW:08X}"})
+    assert s._stash == {"gate_in": 0xA0} and s.world._landing(out).ref == 0xA0
+    vision.went_in(s, {"cell_id": f"{LOW:08X}", "pos": [0.0, 0.0, 0.0]}, {"cell_id": f"{HIGH:08X}"})
+    assert s._stash == {"gate_in": 0xA0}
+    s.world = _atlas()  # the next session starts from the save
+    vision._came_by_plane(s)
+    assert s.world._landing(out).ref == 0xA0
+
+
+def test_the_next_search_from_a_spot_goes_on_where_the_last_one_stopped():
+    """The list of goals asked the way anew for each quest in the log (AI-751)."""
+    atlas, fresh = _atlas(), _atlas
+    here, at = atlas._space(FIELD), [0.0, 0.0, 0.0]
+    spaces = [atlas._space(cell) for cell in atlas._cells]
+    for to in spaces:
+        got, seen = atlas._spread_doors(here, at, {to}, True, lots=True)
+        want, _ = fresh()._spread_doors(here, at, {to}, True, lots=True)
+        assert (to in seen) == (to == here or to in want) and got.get(to) == want.get(to)
+    assert len(atlas._spreads) == 1
+    atlas.came_by = PLANE  # another way in: what was found before may not hold
+    atlas._spread_doors(here, at, set(spaces), True, lots=True)
+    assert len(atlas._spreads) == 2
+    for x in range(2 * world._SPREADS):
+        atlas._spread_doors(here, [float(x), 0.0, 0.0], set(spaces), True, lots=True)
+    assert len(atlas._spreads) == world._SPREADS
+
+
+def test_a_merchant_of_an_evil_guild_serves_its_members_only():
+    """The card named M'raaj-Dar, in the hideout of the Dark Brotherhood, for hammers (AI-729)."""
+    atlas = _atlas()
+    atlas._owners = {f"{KEEP:08X}": [0x2F872, 0], f"{CAVE:08X}": [0x22296, 0]}
+    his = world._Record(0x700, KEEP, "NPC_", "M'raaj-Dar", (0.0, 0.0, 0.0))
+    others = [his._replace(ref=ref, cell=cell) for ref, cell in ((0x701, CAVE), (0x702, FIELD))]
+    atlas._providers = [his, *others]
+    atlas.evil = frozenset({0x2F872})
+    assert [atlas._serves_her(r) for r in atlas._providers] == [False, True, True]
+    atlas.ranks = lambda: {"0002F872": 0}
+    assert atlas._serves_her(his)
+
+
+def test_the_save_tells_which_gates_are_closed(tmp_path):
+    script, other = 0x26EAF, 0x77
+    esm = tmp_path / "b.esm"
+    esm.write_bytes(_rec(b"TES4", 0) + _group(0, b"SCPT", *(
+        _rec(b"SCPT", form, b"".join(
+            _sub(b"SLSD", struct.pack("<I", i) + bytes(20)) + _sub(b"SCVR", name)
+            for i, name in ((1, b"timer\0"), (6, b"Closed\0")))) for form in (script, other)))
+        + _group(0, b"DOOR", _rec(b"DOOR", GATE_BASE, _full("Oblivion Gate")
+                                  + _sub(b"SCRI", struct.pack("<I", script)))))
+    ends = quest_spots.gate_ends(esm)
+    assert ends == {script: 6}
+
+    def rec(ref, var, value, kind=49, of=1):
+        return SimpleNamespace(form_id=ref, form_type=kind, data=bytes(9) + b"\x12" + struct.pack(
+            "<IHId", of, 1, var, value) + b"\0" + bytes(4))
+
+    save = SimpleNamespace(form_ids=(0x14, script, other), change_records=[
+        rec(0x701, 6, 1.0), rec(0x702, 6, 0.0), rec(0x703, 1, 1.0), rec(0x704, 6, 1.0, kind=50),
+        rec(0x705, 6, 1.0, of=2)])
+    assert quest_log._closed(save, ends) == {0x701}
+    assert quest_log._closed(save, {}) == quest_log._closed(SimpleNamespace(
+        form_ids=(0x14,), change_records=save.change_records), ends) == frozenset()
 
 
 def test_a_tower_of_a_burning_plane_is_behind_a_gate():

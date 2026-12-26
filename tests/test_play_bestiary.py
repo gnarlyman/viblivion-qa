@@ -35,7 +35,7 @@ def test_who_summons_what_and_for_how_long():
 def test_what_it_tells():
     ghost, troll, caitiff = (bestiary.tells(b, 13) for b in (GHOST, TROLL, CAITIFF))
     assert "strike, do not block" in ghost and "Feels no" in ghost and "frost" in ghost
-    assert "Weak to fire" in troll and "do not leave it half dead" in troll
+    assert "Weak to fire" in troll and "Heals 2 health a second by itself" in troll
     assert "Summons" in caitiff and "strike it first" in caitiff
     assert bestiary.tells("0x00ABCDEF") == ""
 

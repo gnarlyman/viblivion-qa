@@ -51,6 +51,7 @@ ACTION_TYPES_CLEAN = (
     "name_character",
     "listen",
     "heal",
+    "drink",
     "protect",
     "charm",
     "recover_magicka",
@@ -105,6 +106,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "name_character": {"type": True, "name": True},
     "listen": {"type": True},
     "heal": {"type": True},
+    "drink": {"type": True, "query": True},
     "protect": {"type": True},
     "charm": {"type": True, "ref": True},
     "recover_magicka": {"type": True},
@@ -116,7 +118,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "yield": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
-    "travel": {"type": True, "option": False, "query": False, "on_foot": False},
+    "travel": {"type": True, "option": False, "query": False, "on_foot": False, "past_enemies": False},
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
@@ -224,10 +226,20 @@ def resolve_survey_door(reply: Any, view: dict, manifest: dict) -> Any:
     return reply
 
 
+WALKS = ("on_foot", "past_enemies")  # how she goes: not by the map, and with no stop for a fight
+
+
+def _walks(action: dict[str, Any]) -> dict[str, bool]:
+    for k in WALKS:
+        if type(action.get(k, False)) is not bool:
+            raise P.ActionError(f"{action['type']} {k} must be true or false")
+    return {k: True for k in WALKS if action.get(k)}
+
+
 def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
     """Required and optional fields shared by validation and structured-output drivers."""
     if clean and kind == "go_to":
-        return P._ACTION_KEYS[kind]
+        return {**P._ACTION_KEYS[kind], "past_enemies": False}
     if clean and kind == "attack":
         return {**_KEYS_V3[kind], "style": False}
     if clean and kind == "retreat":
@@ -372,6 +384,7 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
         else:
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
+        out.update(_walks(action))
     elif typ in ("attack", "retreat", "follow", "charm", "yield"):
         out["ref"] = _ref(action["ref"], nearby_refs)
         if "heal" in action:
@@ -422,18 +435,16 @@ def validate_reply_v3(
         if type(action["until"]) is not int or not 0 <= action["until"] <= 23:
             raise P.ActionError("wait_hour until must be an hour of the day, 0 to 23")
         out["until"] = action["until"]
-    elif typ in ("listen", "survey", "travel", "heal", "protect", "recover_magicka", "wait_hour"):
+    elif typ in ("listen", "survey", "travel", "heal", "drink", "protect", "recover_magicka", "wait_hour"):
         if menu_kind and not (typ == "listen" and menu_kind == "dialogue"):
             raise P.ActionError(f"{typ} requires game mode")
-        if typ == "survey":
+        if typ in ("survey", "drink"):
             query = action["query"]
             if not isinstance(query, str) or not query.strip() or len(query) > 90:
-                raise P.ActionError("survey requires 1 to 90 characters")
+                raise P.ActionError(f"{typ} requires a query of 1 to 90 characters")
             out["query"] = query.strip()
         elif typ == "travel":
-            if "on_foot" in action and type(action["on_foot"]) is not bool:
-                raise P.ActionError("travel on_foot must be true or false")
-            foot = {"on_foot": True} if action.get("on_foot") else {}
+            foot = _walks(action)
             if clean and (query := action.get("query")) and "option" not in action:
                 if not isinstance(query, str) or not query.strip() or len(query) > 90:
                     raise P.ActionError("travel by name takes a query of 1 to 90 characters")
@@ -589,7 +600,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
             "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
         }
         act["heal"] = {"type": "boolean"}
-        act["on_foot"] = {"type": "boolean"}
+        act.update({k: {"type": "boolean"} for k in WALKS})
         act["until"] = {"type": "integer", "minimum": 0, "maximum": 23}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
@@ -1197,7 +1208,8 @@ def menu_of(
         gear_stat_names = {f"{gear}_item_{column}": label for column, label in columns.items()}
         # AI-347: a plain container (a body, a chest) scrolls the same list as a shop. DeepSeek 4b24
         # (t160-t165) chose a clipped Steel Helmet six times on a Vampire Knight with no Scroll down offered.
-        if (top == 1002 or "barter" in out or gear == "cont") and (
+        # AI-669: and the list of spells, of which the sample holds the first nine.
+        if (top == 1002 or "barter" in out or gear in ("cont", "magic")) and (
             track := visible.get(f"{gear}_scroll_bar")
         ):
             markers = [

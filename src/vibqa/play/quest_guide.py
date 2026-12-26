@@ -19,7 +19,7 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import esm_names, quest_log
+from vibqa.play import esm_names, quest_log, quest_targets
 
 FOLDER = Path(__file__).with_name("walkthroughs") / "quests"
 LIMIT = 1700  # characters of JSON of one answer. The pilot cuts at 2,400
@@ -267,7 +267,8 @@ def _so_far(session: Any, form: int, entry: dict[str, Any], stage: int) -> str:
         getattr(session, "saved_journal", None), "entries", None) or ()
         if f == form and _span(step)[0] < at <= _span(step)[1] and 0 <= item < len(quest.entries)]
     said = [_cut(" ".join(text.split()), PART) for text in dict.fromkeys(rows) if text][:PARTS]
-    return f"Done of it: {' / '.join(said)} " if said else ""
+    over = quest_targets.given(session, quest.title)
+    return (f"{over} " if over else "") + (f"Done of it: {' / '.join(said)} " if said else "")
 
 
 def packed(session: Any, text: str) -> dict[str, int]:
@@ -317,6 +318,8 @@ def consult(session: Any, query: str) -> dict[str, Any] | None:
     if len(found) == 1:
         entry = found[0]
         answer = told(entry, *_standing(session, entry), _journal(session, entry["title"]))
+        if over := quest_targets.given(session, entry["title"]):
+            answer["walkthrough_entry"]["over_with"] = over  # its text names all of them, for ever
     elif found:
         answer = _listed(session, query, found)
     else:

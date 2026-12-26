@@ -85,6 +85,22 @@ def test_only_a_merchant_who_may_have_it_is_searched_for_a_quest():
     assert market.errand_goods(s, "Rasheda") == {"Yarn": 1}  # she says so herself
 
 
+def test_what_the_plan_buys_and_what_is_still_missing():
+    """rt_life_50 needed five Ectoplasm and wrote down that it had four (AI-744)."""
+    from vibqa.play import market
+
+    s = _asked_for("Bring me five yarns.")
+    errands.take(s, "Two Yarn confirmed, seek one more from Claudette")
+    assert errands.things(s) == {"Yarn": 5}
+    s = _asked_for("Nothing.")
+    s.plan_buys = {"yarn": 2}
+    assert market.errand_goods(s, "Ogier") == {"Yarn": 2}
+    s._sold_out = {("Ogier", "Yarn"): 0.0}
+    assert market.errand_goods(s, "Ogier") == {} and market.errand_goods(s, "Rasheda") == {"Yarn": 2}
+    s._stash["hours"] = 80.0  # the shelves have been filled again
+    assert market.errand_goods(s, "Ogier") == {"Yarn": 2}
+
+
 def test_an_old_one_is_questioned_and_a_long_one_is_cut():
     s = SimpleNamespace(_stash={})
     errands.take(s, "word " * 200)

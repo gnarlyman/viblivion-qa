@@ -25,6 +25,7 @@ from __future__ import annotations
 import heapq
 import json
 import math
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -38,9 +39,12 @@ POCKET = 600.0  # units around a place without paths that she could not walk out
 DEAD_ENDS = ("_places", "dead_ends.jsonl")  # beside the sessions
 DOOR_COST = 400.0  # a door costs as much as this much walking: prefer fewer transitions
 MAX_DOORS = 8
-MAX_DOORS_PLANE = 14  # two caves, a tower's keep and all its floors lie between a gate and its Sigil Stone
+# Two caves, a tower's keep and all its floors lie between a gate and its Sigil Stone. Where bridges have to
+# be brought first, it is three towers (AI-732).
+MAX_DOORS_PLANE = 26
 PRIVATE_COST = 8000.0  # somebody's rooms, or a locked door: only when the way round is this much longer
 DROP_COST = 20000.0  # nobody has tried this ledge, and there is no way back up: only when no door will do
+HOP_COST = 1500.0  # such a one in a plane has been looked at, but there may be no way back up
 LAND_XY = 1200.0  # open land has its nodes farther apart than a room
 LAND_DZ = 300.0
 FALL_COST, FALL_DZ = 8000.0, 1100.0  # there is no way back up. How deep the game's own ones are
@@ -52,6 +56,7 @@ AIR = 800.0  # a door this high above all paths near it opens onto a bridge
 SPAN, LEVEL = 3000.0, 60.0  # how long a bridge gets, and how level it is
 PLANK = 250.0  # units between the points on it
 WING, UNDER = 1300.0, 1200.0  # so far to each side a great gate and its walls shut the way, and so high
+BELOW = 300.0  # it may stand on a bridge: what is so far down leads through under it
 PULL_COST = 1000.0
 NOWHERE = -1e6
 BY_CHANCE = "a place drawn by lot: look again from there"
@@ -64,7 +69,13 @@ def _cached(kind: str, obj: Any) -> Any:
 
 
 def _parts(grid: Any) -> list[int]:
-    """The part (lowest node index reached) of each node, cached on the grid."""
+    """The part (lowest node index reached) of each node, cached on the grid. A shut gate parts them too."""
+    made = levers.split(grid)
+    return made.part if made else _whole(grid)
+
+
+def _whole(grid: Any) -> list[int]:
+    """The same, as if every gate stood open."""
     kind = f"parts{len(getattr(grid, 'gaps', ()))}"  # a supposed passage that was none splits a part
     cached = _cached(kind, grid)
     if cached is not None and len(cached) == len(grid.pts):
@@ -109,15 +120,53 @@ def gated(nav: Any, gates: Any) -> None:
 def _pulls(nav: Any, opened: frozenset[str]) -> list[_Pull]:
     shut: dict[Any, list[Any]] = {}
     for gate in _cached("gates", nav) or ():
-        for switch in gate.switches if gate.ref not in opened else ():
-            shut.setdefault(switch, []).append(gate)
+        for switch in gate.switches if gate.ref not in opened or gate.locks else ():
+            if switch.ref not in opened:
+                shut.setdefault(switch, []).append(gate)
     return [_Pull(parse_hex_id(s.ref), s.cell, s.pos, tuple(gates), s.name) for s, gates in shut.items()]
+
+
+def _after(pull: _Pull, free: frozenset[str]) -> frozenset[str]:
+    """What stands open once this switch is used too. Two levers bring some bridges, and one of these goes
+    again with the second (AI-732)."""
+    if not any(gate.locks for gate in pull.opens):
+        return free | {gate.ref for gate in pull.opens}
+    free |= {fmt_id(pull.ref)}
+    for gate in pull.opens:
+        there = gate.locks <= sum(s.ref in free for s in gate.switches) < gate.until
+        free = free | {gate.ref} if there else free - {gate.ref}
+    return free
+
+
+def _hung(grid: Any) -> dict[str, list[tuple[int, int]]]:
+    """The links of the paths over each bridge that can be drawn back."""
+    if (cached := _cached("hung", grid)) is None and walls(grid):
+        cached = {gate.ref: [(i, j) for i, row in enumerate(grid.adj) for j in row
+                             if i < j and _through(gate, grid.pts[i], grid.pts[j])]
+                  for gate in walls(grid) if gate.locks}
+        _CACHE[("hung", id(grid))] = (grid, cached)
+    return cached or {}
+
+
+def _draw(grid: Any, opened: frozenset[str]) -> None:
+    """Take the ways over the bridges that are drawn back out of the paths, and put the others back in."""
+    changed = False
+    for ref, links in _hung(grid).items():
+        for i, j in links:
+            if (j in grid.adj[i]) != (ref in opened):
+                changed = True
+                for a, b in ((i, j), (j, i)):
+                    grid.adj[a].append(b) if ref in opened else grid.adj[a].remove(b)
+    if changed:
+        for kind in ("parts", "land"):
+            _CACHE.pop((f"{kind}{len(getattr(grid, 'gaps', ()))}", id(grid)), None)
+        _CACHE.pop(("passes", id(grid)), None)
 
 
 def _through(gate: Any, a: Any, b: Any) -> bool:
     """Whether the straight way from a to b leads through this gate."""
     (x, y, z), cos, sin = gate.points[0], math.cos(gate.facing), math.sin(gate.facing)
-    if min(a[2], b[2]) - z > UNDER:
+    if min(a[2], b[2]) - z > UNDER or z - max(a[2], b[2]) > BELOW:
         return False
     (ax, ay), (bx, by) = (((p[0] - x) * cos - (p[1] - y) * sin, (p[0] - x) * sin + (p[1] - y) * cos)
                           for p in (a, b))
@@ -134,7 +183,8 @@ def let_through(grid: Any, opened: frozenset[str]) -> None:
     """Join the paths on both sides of each great gate that stands open, by a point in the gateway. The path
     grid ends before and behind it. rt_shara_14 opened one, walked straight at the door that lies beyond it,
     and went over a ledge (AI-588)."""
-    walls = _cached("walls", grid) or ()
+    _draw(grid, opened)
+    walls = [gate for gate in _cached("walls", grid) or () if not gate.locks]
     done = _cached("open", grid) or {}
     want = {gate.ref for gate in walls} & opened
     if want == {ref for ref, (_, ends) in done.items() if ends}:
@@ -178,7 +228,8 @@ def _passes(grid: Any) -> list[tuple[Any, int, int]]:
     """The shortest way through each great gate, from terrace to terrace."""
     if (cached := _cached("passes", grid)) is None:
         land, best = _terraces(grid), {}
-        for gate in _cached("walls", grid) or ():
+        hung = [(gate, i, j) for gate in walls(grid) for i, j in _hung(grid).get(gate.ref, ())]
+        for gate in (gate for gate in walls(grid) if not gate.locks):
             around = [i for _, i in grid.near(*gate.points[0][:2], GAP_XY)]
             for i in around:
                 for j in around:
@@ -186,25 +237,91 @@ def _passes(grid: Any) -> list[tuple[Any, int, int]]:
                         key = gate, land[i], land[j]
                         best[key] = min(best.get(key, (math.inf, 0, 0)),
                                         (math.dist(grid.pts[i], grid.pts[j]), i, j))
-        cached = [(gate, i, j) for (gate, _, _), (far, i, j) in best.items() if far <= GAP_XY]
+        cached = hung + [(gate, i, j) for (gate, _, _), (far, i, j) in best.items() if far <= GAP_XY]
         _CACHE[("passes", id(grid))] = (grid, cached)
     return cached
 
 
+def walls(grid: Any) -> tuple[Any, ...]:
+    """The great gates of this land."""
+    return _cached("walls", grid) or ()
+
+
+def pieces(grid: Any) -> list[int]:
+    """The parts of an open land by its paths alone, parted by its great gates, shut or not."""
+    gates = walls(grid)
+    return _parts(grid) if not gates else _parts_of(
+        [[j for j in row if not any(_through(gate, grid.pts[i], grid.pts[j]) for gate in gates)]
+         for i, row in enumerate(grid.adj)])
+
+
+def cross(grid: Any, rows: list[Any]) -> None:
+    """Put the ways between the paths of a land that were found on its ground into them, once (see
+    `crossings`). Where she jumps or falls it is a way for this direction only."""
+    if _cached("crossed", grid) is not None:
+        return
+    between: set[int] = set()
+    _CACHE[("crossed", id(grid))] = (grid, between)
+    for start, end, cost, way in rows:
+        i, last = (next((n for _, n in grid.near(p[0], p[1], 2.0) if abs(grid.pts[n][2] - p[2]) <= 2.0), None)
+                   for p in (start, end))
+        if i is None or last is None:
+            continue
+        long = sum(math.dist(a, b) for a, b in zip(
+            [start, *(p for p, _ in way)], [*(p for p, _ in way), end], strict=True))
+        hops = sum(hop for _, hop in way)
+        extra, met = max(0.0, cost - long), 0
+        for p, hop in [*way, (None, False)]:
+            if hop and i in grid.drops:  # one point leads down one ledge
+                i = _linked(grid, i, grid.pts[i], extra)
+            j = _linked(grid, i, p, extra) if p and not hop else last if p is None else _point(grid, p)
+            if p is None:
+                _link(grid, i, j, extra)
+            elif hop:
+                grid.drops[i] = j
+                met += 1
+            if p and 0 < met < hops:
+                between.add(j)
+            i, extra = j, 0.0
+    grid._index()
+
+
+def _point(grid: Any, p: Any) -> int:
+    grid.pts.append(tuple(float(v) for v in p))
+    grid.adj.append([])
+    return len(grid.pts) - 1
+
+
+def _link(grid: Any, i: int, j: int, extra: float) -> None:
+    for a, b in ((i, j), (j, i)):
+        grid.adj[a].append(b)
+        grid.gaps.add((a, b))
+        if extra:
+            grid.risk[a, b] = extra
+
+
+def _linked(grid: Any, i: int, p: Any, extra: float) -> int:
+    j = _point(grid, p)
+    _link(grid, i, j, extra)
+    return j
+
+
 def _terraces(grid: Any) -> list[int]:
-    """The parts of an open land: those that a short and gentle gap parts are one. A great gate parts them,
-    also when it stands open: `_spread` leads through that one."""
+    """The parts of an open land. A great gate parts them, also when it stands open: `_spread` leads through
+    that one. Where nobody has looked at the ground between them (`cross`), those that a short and gentle gap
+    parts are one."""
     kind = f"land{len(getattr(grid, 'gaps', ()))}"
     cached = _cached(kind, grid)
     if cached is not None and len(cached) == len(grid.pts):
         return cached
-    walls = _cached("walls", grid) or ()
+    parts, gates = pieces(grid), walls(grid)
+    if _cached("crossed", grid) is not None:
+        _CACHE[(kind, id(grid))] = (grid, parts)
+        return parts
 
     def apart_by_gate(i: int, j: int) -> bool:
-        return any(_through(gate, grid.pts[i], grid.pts[j]) for gate in walls)
+        return any(_through(gate, grid.pts[i], grid.pts[j]) for gate in gates)
 
-    parts = _parts(grid) if not walls else _parts_of(
-        [[j for j in row if not apart_by_gate(i, j)] for i, row in enumerate(grid.adj)])
     joined = {part: part for part in parts}
 
     def root(part: int) -> int:
@@ -224,7 +341,9 @@ def _terraces(grid: Any) -> list[int]:
 
 
 def _on_land(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
-    near = (i for _, i in grid.near(p[0], p[1], LAND_XY) if abs(grid.pts[i][2] - p[2]) <= LAND_DZ)
+    between = _cached("crossed", grid) or ()
+    near = (i for _, i in grid.near(p[0], p[1], LAND_XY)
+            if abs(grid.pts[i][2] - p[2]) <= LAND_DZ and i not in between)
     i = min(near, key=lambda i: math.dist(grid.pts[i], p[:3]), default=None)
     return None if i is None else _terraces(grid)[i]
 
@@ -261,7 +380,8 @@ def close_gaps(grid: Any, space: int, land: Any, dry: bool = False) -> None:
     Cheydinhal the path from the gate ends 200 units before the one to the cave that leads on. rt_life_16 to
     rt_life_18 turned round there, looked for a way over the rocks and got wedged (AI-645). `block` takes a
     link away when she is stopped on it."""
-    if not hasattr(land, "clear") or getattr(grid, "gaps", None) is None or _cached("closed", grid):
+    if not hasattr(land, "clear") or getattr(grid, "gaps", None) is None or _cached("closed", grid) or (
+            _cached("crossed", grid) is not None):
         return
     _CACHE[("closed", id(grid))] = (grid, True)
     parts, walls, best = _parts(grid), _cached("walls", grid) or (), {}
@@ -303,9 +423,19 @@ def _spans(grid: Any, world: Any, doors: list[Any]) -> list[tuple[Any, Any]]:
 
 
 def _space(world: Any, cell: int | None) -> int | None:
-    """What hangs together on foot: a room, or the whole land of a plane."""
+    """What hangs together on foot: a room, or the whole land of a plane, or of a town in pieces (AI-697)."""
     plane = getattr(world, "plane", None)
-    return (plane(cell) if plane else None) or cell
+    if plane and (land := plane(cell)):
+        return land
+    lands = getattr(world, "in_pieces", None)
+    row = world._cells.get(cell) if lands else None
+    return row.world if row is not None and row.world in lands else cell
+
+
+def in_pieces(world: Any, lands: Iterable[int]) -> None:
+    """The small lands of which it is known what hangs together there."""
+    world.in_pieces = frozenset(lands)
+    _CACHE.pop(("doors", id(world)), None)
 
 
 def stand(nav: Any, world: Any, cell: int | None, p: list[float] | tuple[float, ...] | None
@@ -329,20 +459,22 @@ def apart(session: Any, obs: dict[str, Any]) -> bool:
     return bool(is_interior(obs)) or _space(getattr(session, "world", None), cell) != cell
 
 
-def part_at(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
-    """The part `p` stands on, or None when no node is near it at its level."""
+def part_at(grid: Any, p: list[float] | tuple[float, ...], whole: bool = False) -> int | None:
+    """The part `p` stands on, or None when no node is near it at its level. `whole`: shut gates or not."""
     if grid is None or not grid.pts or len(p) < 3:
         return None
     best, best_d = None, math.inf
+    # Beside the gate to Sel Vanua the nearest point is one behind it, and rt_life_26 counted as through.
+    beyond = set() if whole else levers.behind(grid, p)
     for i, q in enumerate(grid.pts):
-        if abs(q[2] - p[2]) > PART_DZ:
+        if abs(q[2] - p[2]) > PART_DZ or i in beyond:
             continue
         d = math.hypot(q[0] - p[0], q[1] - p[1])
         if d < best_d:
             best, best_d = i, d
     if best is None or best_d > PART_XY:
         return None
-    return _parts(grid)[best]
+    return (_whole if whole else _parts)(grid)[best]
 
 
 def _beside(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
@@ -376,6 +508,14 @@ def _doors_by_cell(world: Any) -> dict[int, list[Any]]:
 
 
 def _front(rec: Any) -> tuple[float, float, float] | None:
+    """Where to stand to go through it."""
+    if stand := getattr(rec, "stand", None):
+        return tuple(stand[:3])
+    return landing(rec)
+
+
+def landing(rec: Any) -> tuple[float, float, float] | None:
+    """Where one comes out who arrives by it."""
     if rec.approach is not None:
         return tuple(rec.approach[:3])
     return tuple(rec.pos[:3]) if rec.pos is not None else None
@@ -422,10 +562,11 @@ def _drawn(rec: Any) -> bool:
     return bool(getattr(rec, "leads", ()))
 
 
-def _before(nav: Any, world: Any, rec: Any) -> tuple[int | None, int | None]:
-    """The part of its place this door stands on. Where one comes out is known of linked doors only: of the
-    others it is the middle of the door, 290 units above the floor in a citadel."""
-    front = _front(rec)
+def _before(nav: Any, world: Any, rec: Any, out: bool = False) -> tuple[int | None, int | None]:
+    """The part of its place this door stands on, or with `out` the one that one comes out on. Where that is
+    is known of linked doors only: of the others it is the middle of the door, 290 units above the floor in a
+    citadel."""
+    front = landing(rec) if out else _front(rec)
     if front is None:
         return _space(world, rec.cell), None
     drops = (0.0,) if rec.approach is not None else (0.0, 150.0, 300.0)
@@ -470,15 +611,17 @@ def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear:
                     if _terraces(land)[i] == node[1]:
                         add(cost + math.dist(at, land.pts[i]) + math.dist(land.pts[i], land.pts[j]),
                             (node[0], _terraces(land)[j]), tuple(land.pts[j]), path, free)
+            for i, j in getattr(land, "drops", {}).items():
+                if _terraces(land)[i] == node[1] != _terraces(land)[j]:
+                    add(cost + math.dist(at, land.pts[i]) + math.dist(land.pts[i], land.pts[j]) + HOP_COST,
+                        (node[0], _terraces(land)[j]), tuple(land.pts[j]), path, free)
         for pull in pulls:
-            new = {gate.ref for gate in pull.opens} - free
-            if new and pull.cell == node[0] and (front := _on(nav, world, node, pull)) is not None:
-                add(cost + math.dist(at, front) + PULL_COST, node, front, (*path, (pull, at)), free | new)
+            new = _after(pull, free)
+            if new != free and pull.cell == node[0] and (front := _on(nav, world, node, pull)) is not None:
+                add(cost + math.dist(at, front) + PULL_COST, node, front, (*path, (pull, at)), new)
         grid = nav.for_cell(node[0])
-        for i, j in (getattr(grid, "drops", None) or {}).items():  # off a ledge, see navgrid._add_drops
-            if (parts := _parts(grid))[i] == node[1]:
-                add(cost + math.dist(at, grid.pts[i]) + DROP_COST, (node[0], parts[j]), tuple(grid.pts[j]),
-                    path, free)
+        for part, (i, price) in _on_foot(grid, node[1]).items():
+            add(cost + math.dist(at, grid.pts[i]) + price, (node[0], part), tuple(grid.pts[i]), path, free)
         if len(path) >= (MAX_DOORS_PLANE if lands else MAX_DOORS):
             continue
         for fall in falls:
@@ -494,10 +637,27 @@ def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear:
             if front is None or extra is None:
                 continue
             other = world._by_ref[rec.link]
-            landing, nxt = _front(other), _before(nav, world, other)
+            out, nxt = landing(other), _before(nav, world, other, out=True)
             if nxt[1] is None or nxt[0] != other.cell and nxt[0] not in lands:
                 continue  # an exterior or an unmapped cell: not a floor of this building
-            add(cost + math.dist(at, front) + DOOR_COST + extra, nxt, landing, (*path, (rec, at)), free)
+            add(cost + math.dist(at, front) + DOOR_COST + extra, nxt, out, (*path, (rec, at)), free)
+
+
+def _on_foot(grid: Any, part: int | None) -> dict[int, tuple[int, float]]:
+    """The other parts of this place one gets to from `part` without a door: where one comes in, and what
+    that costs. Through gates that can be opened from here, and off a ledge (_add_drops)."""
+    if part is None:
+        return {}
+    walked = levers.beyond(grid, part, falls=False) if part >= 0 else {}
+    out = {to: (i, PULL_COST) for to, i in walked.items()}
+    if getattr(grid, "drops", None):
+        parts = _parts(grid)
+        for to, i in levers.beyond(grid, part, falls=True).items() if part >= 0 else ():
+            out.setdefault(to, (i, DROP_COST))
+        for i, j in grid.drops.items():
+            if parts[i] == part != parts[j]:
+                out.setdefault(parts[j], (j, DROP_COST))
+    return out
 
 
 def _below(grid: Any, floor: tuple[float, float, float]) -> int | None:
@@ -646,12 +806,13 @@ def cut_off(session: Any, obs: dict[str, Any], goal: Any) -> bool:
         return False
     if not apart(session, obs):
         return False
+    shut = levers.doors_off(session)
     here, there = (stand(nav, world, cell, p) for p in (obs["pos"], goal))
     if here[1] is None or there[1] is None or here == there:
         return False
-    shut = levers.doors_off(session)
-    opened = levers.stand_open(session)
-    key, known = (here, there, opened, *sorted(shut)), session.__dict__.setdefault("_cut_off", {})
+    opened, made = levers.stand_open(session), levers.split(nav.for_cell(cell))
+    key = here, there, opened, made and made.walls, *sorted(shut)
+    known = session.__dict__.setdefault("_cut_off", {})
     if key not in known:
         known[key] = chain(nav, world, cell, obs["pos"], cell, goal, shut=shut,
                            falls=levers.drops(session).values(), opened=opened) is None

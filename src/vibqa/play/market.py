@@ -413,7 +413,7 @@ def _purchase(run: Any, label: str, count: int) -> str:
                 if answer is None:
                     return "stuck"
                 run.pick(answer)
-            else:
+            elif not run.past(asked):
                 break
         after = loot.belongings_counts(session)
         if any(n > before.get(f, 0) for f, n in after.items()):
@@ -501,6 +501,10 @@ def _fed(session: Any) -> dict[str, float]:
     return (state if isinstance(state, dict) else session.__dict__).setdefault("fed", {})
 
 
+def _refilled(session: Any, seen: dict[str, float], merchant: str) -> bool:
+    return loot._hours(session) - seen.get(merchant, -math.inf) >= loot.REFILL_HOURS
+
+
 def _looked(session: Any) -> dict[str, float]:
     """Merchant to the hour their armor was looked through. Saved with the storage state."""
     state = getattr(session, "_stash", None)
@@ -537,10 +541,14 @@ def hammer_shop(session: Any) -> tuple[str, str, str]:
     """(who sells repair hammers, where, the hour at which they do so again when it is not now): the nearest
     who is at work. Thirty merchants do. Every card said Sabine Laul, and rt_shara_16 went after her for five
     minutes, past the open shop of Rasheda (AI-605)."""
+    return _open_shop(session, _have_hammers(session)) or (HAMMER_SELLERS[1], "Chorrol", "")
+
+
+def _open_shop(session: Any, refs: set[str]) -> tuple[str, str, str] | None:
+    """The nearest of these merchants who is at work, else the nearest, with the hour they are back."""
     world, obs = getattr(session, "world", None), getattr(session, "cur", None) or {}
-    refs = _have_hammers(session)
     if not refs or not hasattr(world, "provider_rows") or not obs.get("cell_id") or not obs.get("pos"):
-        return HAMMER_SELLERS[1], "Chorrol", ""
+        return None
     idle, now = _off_duty(session), loot._hours(session)
     rows = []
     for row in world.provider_rows({ref: {} for ref in refs}, obs["cell_id"], obs["pos"][:3], SHOPS_SEEN):
@@ -551,7 +559,7 @@ def hammer_shop(session: Any) -> tuple[str, str, str]:
             opens = -1
         rows.append((row.get("estimated_walk", math.inf), opens, row))
     if not rows:
-        return HAMMER_SELLERS[1], "Chorrol", ""
+        return None
     near = min(walk for walk, _, _ in rows) + SAME_TOWN
     _, opens, best = min(rows, key=lambda r: (r[0] > near, r[1] is not None, r[0]))
     return best["name"], _town(best), "" if opens is None or opens < 0 else f"{opens:02d}:00"
@@ -561,8 +569,35 @@ SHOPS_SEEN = 6
 
 
 def hammer_shop_text(session: Any) -> str:
-    name, town, opens = hammer_shop(session)
+    return _shop_text(*hammer_shop(session))
+
+
+def _shop_text(name: str, town: str, opens: str) -> str:
     return f"{name}{f' in {town}' if town else ''}{f' (sells again from {opens})' if opens else ''}"
+
+
+FOOD_KINDS = 5  # kinds of food on a shelf that make a visit for them worth it
+
+
+def food_shop_text(session: Any, heals: bool = False) -> str:
+    """The nearest innkeeper whose food she has not just bought, or nothing. `heals`: for healing potions.
+
+    Every goal said Emfrid. rt_life_48 went to her four times in ten game hours, three times to a shelf it had
+    emptied itself, with the Oak and Crosier in the same town (AI-727)."""
+    stock, world = getattr(session, "shelves", None), getattr(session, "world", None)
+    if not stock:
+        return ""
+    level = (getattr(session, "saved_stats", None) or {}).get("level") or 1
+    kinds: dict[str, float] = {}
+    seen, least = (_looked(session), 1) if heals else (_fed(session), FOOD_KINDS)
+    for name in (healing_food if heals else mind_food)(session)[0]:
+        for ref, odds in stock.sellers(stock.item(name) or name, level).items():
+            kinds[ref] = kinds.get(ref, 0.0) + odds
+    names = {P.fmt_id(row.ref): row.name for row in getattr(world, "_providers", None) or ()}
+    shop = _open_shop(session, {
+        ref for ref, n in kinds.items()
+        if n >= least and _refilled(session, seen, names.get(ref, ""))})
+    return _shop_text(*shop) if shop else ""
 
 
 def _off_duty(session: Any) -> dict[str, float]:
@@ -639,24 +674,44 @@ def mind_food(session: Any) -> tuple[set[str], int]:
 
 
 FAIR = 0.5  # of the purse, the most for a thing the errand names. Above that the driver decides
+DECIDED = 0.9  # and for one that the plan says to buy
 
 
 def errand_goods(session: Any, merchant: str) -> dict[str, int]:
     """What the errand names and she has not got, unless this shop's shelves were searched for it before."""
     seen = errands.asked(session).get(merchant) or ()
-    return {name: n for name, n in errands.short(session).items()
-            if name not in seen and errands.sold_here(session, merchant, name)}
+    out = {name: n for name, n in errands.short(session).items()
+           if name not in seen and errands.sold_here(session, merchant, name)}
+    for name, n in errands.planned(session).items():
+        if not sold_out(session, merchant, name):
+            out[name] = max(n, out.get(name, 0))
+    return out
+
+
+def sold_out(session: Any, merchant: str, name: str) -> bool:
+    """Whether she has looked for it on their shelves, and nothing has come in since."""
+    seen = session.__dict__.get("_sold_out", {}).get((merchant, name))
+    return seen is not None and loot._hours(session) - seen < loot.REFILL_HOURS
+
+
+def sellers(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
+    """Merchants near who are at work at this hour, nearest first."""
+    world, obs = getattr(session, "world", None), session.cur
+    return [{"ref": r["ref"], "name": session.name_of(r["ref"], r.get("base")), "dist": r["dist"]}
+            for r in sorted(P.nearby_raw(obs), key=lambda r: r["dist"]) if world and r["dist"] <= reach
+            and not r.get("dead") and not r.get("hostile")
+            and (world.providers.get(r["ref"]) or {}).get("offers")
+            and world.sells_again(r["ref"], obs.get("game_hour")) is None]
 
 
 def business(session: Any, merchant: str) -> tuple[bool, bool, int, dict[str, int]]:
     """(something to sell to them, their armor still to look through, hammers to buy, things the errand
-    names). Healing food counts as a reason to look, once in three days."""
+    names). Food counts as a reason to look, once in three days: that is how long a shelf stays empty."""
     said_no = set(refusals(session).get(merchant) or ())
-    seen = _looked(session).get(merchant)
     missing = ((readiness.report(session, session.cur)["needs"].get("gear") or {}).get("missing"))
-    fresh = seen is None or loot._hours(session) - seen >= loot.REFILL_HOURS
-    look = fresh and (bool(missing) or healing_food(session)[1] > 0) or (
-        mind_food(session)[1] > 0 and loot._hours(session) - _fed(session).get(merchant, -99.0) >= 24)
+    look = (bool(missing) or healing_food(session)[1] > 0) and _refilled(
+        session, _looked(session), merchant) or (
+        mind_food(session)[1] > 0 and _refilled(session, _fed(session), merchant))
     return (bool(set(unused(session)) - said_no), look, hammers_short(session, merchant),
             errand_goods(session, merchant))
 
@@ -752,7 +807,10 @@ def visit(session: Any, option: int) -> dict[str, Any]:
             out.update({k: seen[k] for k in ("better_than_yours", "armor_for_sale", "your_gold", "hint")
                         if seen.get(k) is not None})
     for name, n in named.items() if out["outcome"] == "done" else ():  # before food takes the gold
-        parts.append(got := buy(session, name, n, stay=True, share=FAIR))
+        parts.append(got := buy(session, name, n, stay=True, share=(
+            DECIDED if name in errands.planned(session) else FAIR)))
+        if got["outcome"] == "not_for_sale" or got["outcome"] == "bought" and got["count"] < n:
+            session.__dict__.setdefault("_sold_out", {})[merchant, name] = loot._hours(session)
         out.setdefault("errand", {})[name] = (
             f"bought {got['count']}" if got["outcome"] == "bought" else
             f"they have it for {got['price']} gold, more than half of yours. To buy it: Barter, then "
@@ -878,7 +936,7 @@ def sell(session: Any) -> dict[str, Any]:
             if tab is None or run.pick(_option(menu, tab)) not in ("clicked", "scrolled"):
                 break
             scrolled = 0
-        else:
+        elif not run.past(menu):
             outcome = "menu_changed"
             break
     after = loot.belongings_counts(session)

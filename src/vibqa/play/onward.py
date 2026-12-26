@@ -41,6 +41,7 @@ from vibqa.play import (
     leveling,
     levers,
     loot,
+    potions,
     quest_log,
     skills,
     sought,
@@ -48,6 +49,7 @@ from vibqa.play import (
     told,
     trip,
     truce,
+    v3,
     vision,
     whereabouts,
 )
@@ -56,11 +58,12 @@ from vibqa.play.drivers import PLAYED_BY_MODEL
 
 ON = os.environ.get("VIBQA_ONWARD", "1") == "1"
 STEPS = 24  # steps for one request
+ON_THE_WAY = ("walk", "through", "pick", "unlock", "climb", "climbed")  # not there yet, with one of these
 HURT = 0.1  # share of full health lost since she asked, after which she decides anew
 WEAK = 0.5  # of her health or magicka: resting first is her choice
 CLICKS = 45  # of one persuasion: Olav took four rounds and two bribes
 MEETING = 3  # waits of five seconds among the people of a place that the journal names (see `_linger`)
-SCENE_WAITS = 20  # of three seconds each, while the game itself holds the controls
+SCENE_WAITS = 60  # of three seconds each, while the game itself holds the controls
 LISTENS = 4  # times she hears someone out by herself, after which something else is going on
 THERE = ("arrived", "at_door")
 NOTICES = belongings.NOTICES
@@ -77,6 +80,8 @@ TAKEN = "take"  # the thing of a quest that lies there
 AT_IT = 400.0  # units from there. `loot` goes up to it and looks at it
 PEOPLE = ("NPC_", "SPAWN")
 PLACES = ("CELL", "PLACE")
+NAMESAKES = 3  # more than this with one name, and it is what they are, not who
+AT_HAND = 8000.0  # units
 AGAIN = 3.0  # hours of the game within which she decides whether to speak to the same person once more
 MOVED = 100.0  # units from one floor to the next at the least
 BEDS = frozenset({"bed", "beds", "bedroll", "bedrolls", "a bed"})
@@ -89,7 +94,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
     session._onward, session._onward_told = None, {}
     to: dict[str, Any] = {}
     door, beyond, following, then, whom = None, False, "walk", None, None
-    foot = {"on_foot": True} if action.get("on_foot") else {}
+    foot = {k: True for k in v3.WALKS if action.get(k)}
     if action["type"] in ("travel", "survey") and talk.not_given(session, action.get("query")):
         return {"type": "survey", "query": action["query"]}  # where it begins is hers to read first
     if action["type"] == "follow":
@@ -129,7 +134,7 @@ def asked(session: Any, action: dict[str, Any], obs: dict[str, Any]) -> dict[str
         session._onward = {"to": to, "door": door, "beyond": beyond, "next": following, "then": then,
                            "asked": action, "floors": [], "foot": foot,
                            "whom": whom and whom["ref"], "ask": following == "ask",
-                           "steps": 0, "cells": [obs.get("cell_id")], "quest": trip._quest(obs),
+                           "steps": 0, "cells": [obs.get("cell_id")], "passed": [], "quest": trip._quest(obs),
                            "hp": obs.get("hp") or 0.0}
     return action
 
@@ -172,13 +177,16 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)
-               or _win_over(seen) or _trusted(session, seen) or _goodbye(session, seen)
+               or _win_over(seen) or _trusted(session, seen) or _ask_on(session, seen)
+               or _goodbye(session, seen)
                or _take_along(seen) or sought.step(session, seen) or _wait(seen) or _pick(session, seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
     out = _goes_on(session, session.cur, plan, seen) if plan else None
     if out is None or plan["steps"] >= STEPS:
+        if plan and (goal := _short_of(session, session.cur, plan, seen)):
+            session._onward_told["not_there_yet"] = seen["not_there_yet"] = goal
         session._onward = None
         return _locked(session, seen) or _linger(session, seen)
     plan["steps"] += 1
@@ -218,7 +226,7 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     what for."""
     ended = ((seen.get("last") or {}).get("result") or {}).get("outcome")
     if getattr(session, "cur", None) and lava.inside(session, session.cur) and (
-            tries := getattr(session, "_lava_tries", 0)) < 3:
+            tries := getattr(session, "_lava_tries", 0)) < lava.TRIES:
         session._onward, session._lava_tries = None, tries + 1
         return {"action": {"type": "rejoin_path"}, "why": "she is in lava: up, and to a shore"}
     if not getattr(session, "cur", None) or not (
@@ -321,7 +329,7 @@ def _rest(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     """She is at a bed with a level earned. One hour of sleep brings the level-up screen."""
     menu = seen.get("menu") or {}
     row = next((r for r in menu.get("options") or () if r.get("label") in RESTS), None)
-    if (not at_bed(menu) or not row or seen.get("stalled")
+    if (not at_bed(menu) or not row or seen.get("stalled") or potions.infected(session.cur)
             or leveling.plan(leveling.current(session)).get("state") != "waiting"):
         return None
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": "the level is earned: sleep"}
@@ -369,6 +377,16 @@ def _trusted(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if not row or why in session._onward_told.get("went_on", ()):
         return None
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
+
+
+def _ask_on(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """On with the asking that a question of theirs broke off."""
+    menu, why = seen.get("menu") or {}, "answered: on with what she came to ask"
+    if (menu.get("kind") != "dialogue" or seen.get("stalled")
+            or why in session._onward_told.get("went_on", ())
+            or not talk.on_with_it(session, menu, getattr(talk._memory(session), "_speaker", None))):
+        return None
+    return {"action": {"type": "ask"}, "why": why}
 
 
 def _goodbye(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -456,12 +474,35 @@ def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why} if row else None
 
 
+def _short_of(session: Any, obs: dict[str, Any], plan: dict[str, Any], seen: dict[str, Any]) -> str | None:
+    """What she set out for, when she stops on the way there, behind a door or before one. The last leg said
+    "arrived", and "travel to the Sigil Stone" passed for done with half of the tower to go (AI-731)."""
+    query, cell = plan["to"].get("query"), plan["to"].get("cell")
+    end = ((seen.get("last") or {}).get("result") or {}).get("outcome")
+    if not query or query == EXITS or not plan["beyond"] or plan["next"] not in ON_THE_WAY or (
+            end == "travelled" or _leads_back(session, plan) or is_here(session, query, obs, seen)):
+        return None
+    there = plan["to"].get("type") == "CELL" and P.parse_hex_id(cell) == P.parse_hex_id(obs["cell_id"])
+    return None if there else query
+
+
+def _both_sides(session: Any, door: str) -> list[str]:
+    """A door has a number on each side of it."""
+    record = getattr(getattr(session, "world", None), "_by_ref", {}).get(int(door, 16))
+    link = getattr(record, "link", None)
+    return [door, f"{link:08X}"] if link else [door]
+
+
 def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
              seen: dict[str, Any]) -> dict[str, Any] | None:
     held = obs.get("possessions") or {}
     hp, full = obs.get("hp") or 0.0, held.get("max_hp") or 0.0
-    if (seen.get("mode") != "game" or seen.get("stalled") or seen.get("pursuit")
-            or trip._quest(obs) != plan["quest"] or hp < WEAK * full or hp < plan["hp"] - HURT * full
+    if seen.get("mode") != "game" or seen.get("stalled") or trip._quest(obs) != plan["quest"]:
+        return None
+    if use := _press(session, obs, plan, seen):
+        return use
+    if hp < trip.PRESSED * full if plan["foot"].get("past_enemies") else (
+            seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
     cell, last = obs.get("cell_id"), (seen.get("last") or {}).get("result") or {}
@@ -497,9 +538,14 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return {"action": {"type": "loot", "ref": plan["to"]["ref"]}, "why": f"for the {plan['to'][TAKEN]}"}
     if plan["next"] == "take":
         return None  # she has it, or cannot get it. She went there six times for a locked one (AI-589)
-    if plan["next"] == "walk" and last.get("outcome") == "arrived" and plan["to"].get("sleep") and _free(
-            session, obs, plan["to"]["ref"]) and (
+    if (plan["next"], last.get("outcome")) in (("walk", "arrived"), ("cure", "drunk")) and plan["to"].get(
+            "sleep") and _free(session, obs, plan["to"]["ref"]) and (
             leveling.plan(leveling.current(session)).get("state") == "waiting"):
+        if potions.infected(obs):
+            if plan["next"] == "cure" or not potions.find(obs, getattr(session, "magic", None), potions.CURE):
+                return None
+            plan["next"] = "cure"
+            return {"action": {"type": "drink", "query": potions.CURE}, "why": "not to bed with this disease"}
         plan["next"] = "lie down"  # `_rest` says for how long
         return {"action": {"type": "activate"}, "why": "the level is earned: to bed"}
     if plan["next"] == "walk" and last.get("outcome") == "arrived" and (whom := _to_ask(session, obs, plan)):
@@ -547,6 +593,14 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return _look(plan) if plan["to"] else {"action": plan["asked"], "why": "on, from the other floor"}
     if plan["next"] == "walk":
         ref = plan["door"]
+        if ref and last.get("outcome") in THERE and (other := vision.stand_in(session, obs, ref)):
+            if skills._target_ref(obs) == other and _free(session, obs, other):
+                plan.update(next="through", at=obs["pos"])
+                return {"action": {"type": "activate"}, "why": "through the door that is there now"}
+            if plan.get("other") == other:
+                return None
+            plan["other"] = other
+            return {"action": {"type": "go_to", "ref": other}, "why": "another door stands there now"}
         if not ref or last.get("outcome") not in THERE or skills._target_ref(obs) != ref:
             return None
         if ref != plan.get("tried") and (key := skills.key_held(session, obs, ref)):
@@ -576,6 +630,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     if plan["next"] == "through":
         if plan["to"] and plan["beyond"] and levers.needless(session, plan["door"]):
             plan["floors"].append(plan["door"])
+            plan["passed"], plan["cells"] = [], [cell]  # the way back from there is no ring
             return _look(plan)  # that was the switch of a gate on the way
         if cell == plan["cells"][-1] and plan["to"] and plan["beyond"] and (
                 math.dist(plan["at"], obs["pos"]) >= MOVED):
@@ -587,8 +642,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             # "Door opened with Mages Guild Key." The door leads on as soon as she has read it (AI-547).
             plan["opens"] = True
             return {"action": {"type": "wait", "ms": 500}, "why": "the door opens"}
-        if cell in plan["cells"] or not plan["beyond"]:
+        if cell == plan["cells"][-1] or not plan["beyond"] or plan["door"] in plan["passed"]:
             return None  # it did not open, the way leads in a ring, or this was all she asked for
+        # The way up a tower can lead through one hall twice, on two floors of it. That is no ring, and
+        # rt_shara_56 stopped there, with half of the way to the Sigil Stone to go (AI-731).
+        plan["passed"] += _both_sides(session, plan["door"])
         if plan["then"]:
             herbs = plan["then"]["type"] == "gather"  # the plants grow outside the town wall too
             door = _way_out(session, obs, land=herbs) if herbs or P.is_interior(obs) else None
@@ -617,14 +675,27 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     hit = session.survey[i]
     if plan["to"].get("only_named") and (hit.get("failed_approaches") or hit.get("no_route") or not (
-            _by_name(hit, plan["to"]["query"]))):
+            _by_name(hit, plan["to"]["query"])) or _some_other(session, hit, obs)):
         return None  # she was looking round
     plan["to"] = {"query": plan["to"]["query"], **_kept(hit)}
-    if _leads_back(session, plan) or _door(session, hit) in plan["floors"]:
+    if _leads_back(session, plan) or _door(session, hit) in (*plan["floors"], *plan["passed"]):
         return None  # from inside she asked for the street side of a door: she wanted to be outside
     plan.update(door=_door(session, hit), beyond=bool(hit.get("getting_there") or plan["then"]), next="walk")
     return {"action": {"type": "travel", "option": i, **plan["foot"]},
             "why": f"on to {hit.get('name') or 'it'}"}
+
+
+def _press(session: Any, obs: dict[str, Any], plan: dict[str, Any],
+           seen: dict[str, Any]) -> dict[str, Any] | None:
+    """What she went up to is before her and works at a press: use it, whoever is about. Mazgra walked up to
+    the Great Sigil Stone twice with two enemies coming, had no word of using it, and left again (AI-693)."""
+    last, ref = (seen.get("last") or {}).get("result") or {}, plan["door"]
+    if (plan["next"] != "walk" or not ref or last.get("outcome") not in THERE
+            or P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) != "ACTI"
+            or not _free(session, obs, ref) or skills.key_held(session, obs, ref)):
+        return None
+    plan.update(next="through", at=obs["pos"])
+    return {"action": {"type": "activate"}, "why": f"using {(seen.get('target') or {}).get('name') or 'it'}"}
 
 
 def _drawn(session: Any, plan: dict[str, Any], door: str) -> None:
@@ -641,7 +712,8 @@ def _free(session: Any, obs: dict[str, Any], ref: str) -> bool:
     return skills._target_ref(obs) == ref and not (
         obs.get("crime_warning") or skills.locked_target(obs) == ref
         or ref in vision.access_warnings(session, obs)
-        or skills.is_load_door(session, ref) and companions.fighting(session, obs))
+        or skills.is_load_door(session, ref) and companions.fighting(session, obs) and not (
+            ((session._onward or {}).get("foot") or {}).get("past_enemies")))
 
 
 def _may_pick(session: Any, obs: dict[str, Any], seen: dict[str, Any], ref: str) -> bool:
@@ -668,6 +740,17 @@ def _pick(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if row is None or ((seen.get("last") or {}).get("result") or {}).get("tries"):
         return None  # she has tried as often as it is worth
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": "picking the lock on her way"}
+
+
+def _some_other(session: Any, hit: dict[str, Any], obs: dict[str, Any]) -> bool:
+    """One of many with this name, somewhere else. rt_shara_52 looked round for the necromancers who lay in
+    wait near Skingrad. The nearest one known sat in a cave near Bravil, and she took the map there, twice
+    (AI-707)."""
+    world, cell = getattr(session, "world", None), hit.get("cell")
+    return hit.get("type") in PEOPLE and hasattr(world, "how_many") and world.how_many(
+        str(hit.get("name") or "")) > NAMESAKES and not (
+        cell and world.same_space(obs["cell_id"], cell) and hit.get("pos")
+        and math.dist(obs["pos"], hit["pos"]) <= AT_HAND)
 
 
 def _by_name(hit: dict[str, Any], query: str) -> bool:
@@ -774,8 +857,8 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
         fits = [i for i in fits if not hits[i].get("beyond_gate")] or fits
         # Of two shamans the one still alive. The other lay dead behind her (AI-572).
         fits = [i for i in fits if not hits[i].get("dead")] or fits
-        # "Jauffre" is the person, not Jauffre's Chest.
-        fits = [i for i in fits if not hits[i].get("signpost")]
+        # "Jauffre" is the person, not Jauffre's Chest. And a gate that is closed for good leads nowhere.
+        fits = [i for i in fits if not hits[i].get("signpost") and not hits[i].get("over")]
         town = not there and want.split(",")[0] in TOWNS  # "Imperial City, Market District" is one too
         gates = [] if not town else [i for i in fits if hits[i].get("type") == "DOOR" and str(
             hits[i].get("name")).casefold().endswith(f" to {want}")][:1]
@@ -833,10 +916,13 @@ def _in_town(hits: list[dict[str, Any]], those: list[int]) -> list[int]:
 
 def shut_in(hits: Iterable[dict[str, Any]], query: Any) -> str | None:
     """What keeps her from the one she asked for by name, when a shut gate does. Nothing else will do then:
-    rt_life_05 asked for Sheogorath, and was sent to the book Myths of Sheogorath six times (AI-584)."""
-    want = str(query).casefold().removeprefix("path to ").strip()
-    named = [hit for hit in hits if _called(hit) == want]
-    return named[0]["shut_off"] if named and all(hit.get("shut_off") for hit in named) else None
+    rt_life_05 asked for Sheogorath, and was sent to the book Myths of Sheogorath six times (AI-584). Another
+    way in that nobody knows how to get to is none either (AI-697)."""
+    want = str(query).casefold().removeprefix("path to ").strip().removeprefix("the ")
+    named = [hit for hit in hits if _called(hit).removeprefix("the ") == want]
+    if not all(hit.get("shut_off") or hit.get("no_way") for hit in named):
+        return None
+    return next((hit["shut_off"] for hit in named if hit.get("shut_off")), None)
 
 
 def _in_here(hit: dict[str, Any], here: Any) -> bool:

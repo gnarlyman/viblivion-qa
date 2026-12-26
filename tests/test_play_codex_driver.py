@@ -59,7 +59,43 @@ def _process(monkeypatch):
     child.communicate.return_value = ("\n".join(map(json.dumps, _events())), None)
     launch = MagicMock(return_value=child)
     monkeypatch.setattr(subprocess, "Popen", launch)
+    monkeypatch.setattr(codex_driver, "lean_catalog", lambda *a: None)
     return launch, child
+
+
+ENTRY = {"slug": "my-model", "shell_type": "unified_exec", "tool_mode": "code_mode_only", "context_window": 9,
+         "base_instructions": "You are Codex."}
+
+
+def test_the_tools_of_the_cli_are_left_out_of_the_call(tmp_path, monkeypatch):
+    """5,488 tokens for a call that says "ok", 1,564 with this (AI-722)."""
+    known = MagicMock(return_value=SimpleNamespace(stdout=json.dumps(
+        {"models": [{"slug": "other"}, ENTRY]}).encode()))
+    monkeypatch.setattr(subprocess, "run", known)
+    lean = codex_driver.lean_catalog("codex", "my-model")
+    assert lean == {"models": [{"slug": "my-model", "shell_type": "disabled", "tool_mode": "direct",
+                                "context_window": 9, "base_instructions": ""}]}
+    assert codex_driver.lean_catalog("codex", "unknown") is None
+    known.return_value.stdout = b"error: unrecognized subcommand"
+    assert codex_driver.lean_catalog("codex", "my-model") is None
+
+
+@pytest.mark.parametrize("answers, calls, lean", [
+    ([True, True], 2, True), ([False, True, True], 3, False),  # an entry that the CLI does not take
+    ([True, False], 2, True)])  # it did take it: a later fault has another reason
+def test_a_cli_that_does_not_take_the_short_entry_gets_its_usual_call(
+        tmp_path, monkeypatch, answers, calls, lean):
+    launch, child = _process(monkeypatch)
+    monkeypatch.setattr(codex_driver, "lean_catalog", lambda *a: {"models": [ENTRY]})
+    good = child.communicate.return_value
+    child.communicate.side_effect = [good if ok else ("", None) for ok in answers]
+    driver = _driver(tmp_path)
+    req = DecisionRequest("Explore", "rules", [], "Walk", {"mode": "game"}, 0)
+    first, second = driver.decide(req), driver.decide(req)
+    assert first.error is None and (second.error is None) is answers[-1] and launch.call_count == calls
+    sent = [any(str(a).startswith("model_catalog_json=") for a in c.args[0]) for c in launch.call_args_list]
+    assert sent[0] is True and sent[-1] is lean
+    assert json.loads(driver.catalog_file.read_text(encoding="utf-8")) == {"models": [ENTRY]}
 
 
 def test_codex_uses_fresh_restricted_turn_and_preserves_usage(tmp_path, monkeypatch):

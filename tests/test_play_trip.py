@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hazards, loot, navgrid, reach, skills, trip, wayside
+from vibqa.play import care, hazards, loot, navgrid, reach, skills, trip, wayside
 from vibqa.play import protocol as P
 
 GOAL = [0.0, 6000.0, 0.0]
@@ -133,6 +133,55 @@ def test_an_enemy_ends_the_trip_when_it_is_one_that_comes(foe, goes_on):
     game = _Game(("hostile_near", _at(2000, nearby=[foe])), ("arrived", _at(5950, nearby=[])))
     out = game.run()
     assert out["outcome"] == ("arrived" if goes_on else "hostile_near")
+
+
+def _errand(game, past, bottles=0):
+    """How the errand ends, and what she drank on it."""
+    drunk = []
+
+    def drink(session):
+        if len(drunk) < bottles:
+            drunk.append(session.cur["hp"])
+            session.cur = {**session.cur, "hp": session.cur["hp"] + 60.0}
+            return {"outcome": "partial", "steps": 2, "frames": 0, "uses": [{}]}
+        return {"outcome": "unsafe", "steps": 0, "frames": 0, "uses": []}
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(care, "drink_under_fire", drink)
+        return trip.errand(game, game.run, past_enemies=past), drunk
+
+
+def test_past_enemies_she_runs_on_and_drinks_on_the_way():
+    """The Great Gate stood open, and each walk to it ended after a few steps (AI-682)."""
+    near = {"nearby": [_foe((0.0, 2300.0, 0.0))]}
+
+    def game():
+        return _Game(("hostile_near", _at(2000, **near)), ("hp_drop", _at(3000, hp=40.0, **near)),
+                     ("hp_drop", _at(4000, hp=36.0, **near)), ("arrived", _at(5950, hp=80.0, **near)))
+
+    out, drunk = _errand(game(), False, 2)
+    assert out["outcome"] == "hostile_near" and not drunk
+    out, drunk = _errand(run := game(), True, 2)
+    assert out["outcome"] == "arrived" and drunk == [40.0, 36.0] and out["went_on_after"].count("drank") == 2
+    assert not trip.rushing(run)  # the next walk stops for enemies again
+    out, _ = _errand(game(), True)  # nothing to drink: she runs on while there is some health left
+    assert out["outcome"] == "arrived"
+    out, _ = _errand(_Game(("hp_drop", _at(3000, hp=20.0, **near))), True)
+    assert out["outcome"] == "hp_drop"
+
+
+def test_past_enemies_no_step_of_a_walk_ends_for_one():
+    game, seen = _Game(), []
+
+    def leg():
+        for hp in (200.0, 100.0, 40.0):
+            seen.append(trip.heed(game, {**game.cur, "hp": hp, "nearby": [_foe((0.0, 300.0, 0.0))]}))
+        game.cur = {**game.cur, "hp": 40.0}
+        seen.append(trip.heed(game, game.cur))
+        return {"outcome": "arrived", "steps": 1, "frames": 10}
+
+    trip.errand(game, lambda: trip.run(game, leg, lambda: GOAL), past_enemies=True)
+    assert seen == [None, None, None, {"outcome": "hp_drop"}]  # time for a potion
 
 
 @pytest.mark.parametrize("end", ["timeout", "hazard_near"])

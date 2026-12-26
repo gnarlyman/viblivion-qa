@@ -42,10 +42,11 @@ PLAN_TOKENS = 3000  # for a planner that is asked through an API
 KEY = "next"
 MOST_STEPS = 8
 OFFLINE = "heuristic-soak"  # the provider without a model: always the first move
-# What a step of the plan may be. Clicks, turns and everything else that needs the live view is left out.
+# What a step of the plan may be. Clicks, turns and everything else that needs the live view is left out. So
+# is "protect": it needs an enemy close by, and then it is a move at hand. 18 of 26 did nothing (AI-678).
 STEPS = ("travel", "survey", "fast_travel", "ask", "wait_hour", "loot", "gather", "brew", "repair",
          "practice", "spar", "sell", "buy", "heal", "attack", "follow", "sit", "listen", "charm", "go_to",
-         "recover_magicka", "protect", "stash")
+         "recover_magicka", "stash", "drink")
 
 
 @dataclass(slots=True)
@@ -175,8 +176,8 @@ or menu that is coming, what to leave alone, and when to break off.
 A step that waits for a menu, such as `sell`, comes after the step that opens it.
 `needs`, with a step: the name of the one thing she must carry for it to make sense, such as the stone that
 she is to bring to somebody. Without that thing the step is left out.
-`look_up`: at most 3 things to read before you plan again, when you lack a fact. They cost her no time. The
-answers come back in `looked_up`. Leave it out once you know enough.
+`look_up`: at most 3 things to read, when you lack a fact. The answers are in `looked_up` when you plan again:
+after your steps, or at once when you leave `steps` empty because she can begin nothing before you know.
 `who`: in your first answer, at most 45 words that the decision model reads before every choice, in place of
 her goals: who she is, how she fights and heals, what she never does.
 `errand` and `goal`: see below.
@@ -186,7 +187,9 @@ Actions for `steps`:
   the map, and asks a person once there. Ask for the last place, not for the first door. There is no quest
   marker to follow: name what the journal says the quest is after now ("Focus Crystal", not the title). The
   title of a quest works only where its log says `travel with query`. With
-  `"on_foot": true` she walks all the way, for a quest that sends her along a road. A bed, rented or free:
+  `"on_foot": true` she walks, for a quest that sends her along a road, unless it is very far. With
+  `"past_enemies": true` she runs on past enemies and drinks healing potions on the way, for when time presses
+  or a fight cannot be won. They may come after her. A bed, rented or free:
   `"query": "bed"`. To rent one, ask the innkeeper by name first and take the topic Bed.
 - `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
 - `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
@@ -195,9 +198,11 @@ Actions for `steps`:
   `charm {"ref"}`, `sit {"ref"}`, `attack {"ref", "style": "tactical"}`, `go_to {"ref"}` also take a ref
   from there.
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
-- `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal`, `recover_magicka` and `protect` take no
+- `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
 - `sell` and `buy` work in an open Barter menu.
+- `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is
+  ill, "Water Breathing" right before a dive. For health use `heal`.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away.
 `guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
@@ -228,7 +233,7 @@ PLAN_SCHEMA: dict[str, Any] = {
                         **{k: {"type": "string"} for k in ("query", "ref", "style", "item")},
                         "until": {"type": "integer"},
                         "count": {"type": "integer"},
-                        "on_foot": {"type": "boolean"},
+                        **{k: {"type": "boolean"} for k in V3.WALKS},
                     },
                     "required": ["type"],
                     "additionalProperties": False,
@@ -256,9 +261,10 @@ PLAN_SCHEMA: dict[str, Any] = {
 # Which fields go together in a step, for a planner whose reply is held to a closed schema.
 SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     ((), ("ask", "listen", "loot", "gather", "brew", "repair", "practice", "spar", "sell", "heal",
-          "recover_magicka", "protect", "stash")),
-    (("query",), ("travel", "fast_travel", "survey", "ask")),
+          "recover_magicka", "stash")),
+    (("query",), ("travel", "fast_travel", "survey", "ask", "drink")),
     (("query", "on_foot"), ("travel",)),
+    (("query", "past_enemies"), ("travel",)),
     (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
     (("ref", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
