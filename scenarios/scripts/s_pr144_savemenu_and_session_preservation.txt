@@ -1,0 +1,100 @@
+# PR #144 SaveMenu & session preservation (ea1a7177): stays in Weye interior with Clear+noon, iSaveGameBackupCount=2, +111 gold, and a placed Silver Spoon (00023C1B); opens PauseMenu -> SaveMenu -> [New Save] (SaveNewGame / GenerateSaveGameFileName / OpenPendingSave / CommitSave), adds +222 gold, reopens SaveMenu -> hovers newest numbered save (UpdatePictureText / ReadSaveGameData) -> confirms overwrite Yes (ConfirmSaveOver pSavePicture save/restore, PrepForLoadSave SaveLeafName fresh-name + .snapshot/.rollback staging + DeleteSavegame), presses F5 quicksave, runs failing console load pr144_missing_corrupt (reject(true) -> DisplayCorruptSaveGameMessage modal dismissed via Down + Enter), verifies live session integrity (+444 gold + GetItemCount) and F9 quickload rollback, ending in mode=1.
+# Menu navigation clicks Save (320, -260) in PauseMenu and parks cursor at bottom-left (0, 480) so hover never steals focus, then uses keyboard keys (SaveMenu Down -> Up -> [New Save] 0x65 or Down -> newest numbered save 0x66; MessageMenu 2-button Down x2 -> Yes, 1-button Down -> OK).
+# shot: weye_setup_ready @1230
+# shot: savemenu_new_save_focus @1438
+# shot: savemenu_existing_preview @1891
+# shot: savemenu_overwrite_confirm @1992
+# shot: after_overwrite_world @2142
+# shot: rejected_load_corrupt_modal @2460
+# shot: post_reject_gold_console @2686
+# shot: post_quickload_gold_console @3133
+# shot: end @3187
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+812 paste tgm\ntai\nfw 00038EEE 1\nset gamehour to 12\nSetNumericINISetting "iSaveGameBackupCount:General" 2\nplayer.additem 0000000F 111\nplayer.placeatme 00023C1B 1 90 0
+1186 key_down 0x29
+1190 key_up 0x29
+1245 key_down 0x01
+1249 key_up 0x01
+1294 mouse_move -400 400
+1297 mouse_move -400 400
+1300 mouse_move -400 400
+1306 mouse_move 320 -260
+1316 mouse_button 0 down
+1320 mouse_button 0 up
+1326 mouse_move -400 400
+1329 mouse_move -400 400
+1388 key_down 0xD0
+1392 key_up 0xD0
+1410 key_down 0xC8
+1414 key_up 0xC8
+1450 key_down 0x1C
+1454 key_up 0x1C
+1539 key_down 0x01
+1543 key_up 0x01
+1588 key_down 0x29
+1592 key_up 0x29
+1600 paste player.additem 0000000F 222
+1670 key_down 0x29
+1674 key_up 0x29
+1709 key_down 0x01
+1713 key_up 0x01
+1758 mouse_move -400 400
+1761 mouse_move -400 400
+1764 mouse_move -400 400
+1770 mouse_move 320 -260
+1780 mouse_button 0 down
+1784 mouse_button 0 up
+1790 mouse_move -400 400
+1793 mouse_move -400 400
+1852 key_down 0xD0
+1856 key_up 0xD0
+1870 key_down 0xD0
+1874 key_up 0xD0
+1903 key_down 0x1C
+1907 key_up 0x1C
+1942 key_down 0xD0
+1946 key_up 0xD0
+1964 key_down 0xD0
+1968 key_up 0xD0
+2004 key_down 0x1C
+2008 key_up 0x1C
+2093 key_down 0x01
+2097 key_up 0x01
+2157 key_down 0x3F
+2161 key_up 0x3F
+2341 key_down 0x29
+2345 key_up 0x29
+2353 paste load pr144_missing_corrupt
+2421 key_down 0x29
+2425 key_up 0x29
+2472 key_down 0xD0
+2476 key_up 0xD0
+2494 key_down 0x1C
+2498 key_up 0x1C
+2538 key_down 0x29
+2542 key_up 0x29
+2550 paste player.additem 0000000F 444\nplayer.GetItemCount 0000000F
+2686 key_down 0x29
+2690 key_up 0x29
+2725 key_down 0x43
+2729 key_up 0x43
+3049 key_down 0x29
+3053 key_up 0x29
+3061 paste player.GetItemCount 0000000F
+3133 key_down 0x29
+3137 key_up 0x29

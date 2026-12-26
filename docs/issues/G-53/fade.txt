@@ -1,0 +1,23 @@
+@repro G-53 Scamp shutdown
+@keep
+@fps 60
+@view first
+player.PositionWorld 6500 63424 1030 4.7124 Tamriel
+@wait load
+set gamehour to 12
+fw 00038eee 1
+@wait 60f
+@expect player.GetPos X == 6500 +- 100
+player.setav conjuration 100
+tgm
+player.cast 000AA05E player
+@wait 180f
+@expect player.IsSpellTarget 000AA05E == 1
+@screenshot summoned
+SetGS fActorTeleportFadeSeconds 120
+player.dispel 000AA05E
+@wait 15f
+@expect player.IsSpellTarget 000AA05E == 0
+@screenshot dismissed
+@echo Quit to desktop now
+@wait 6000f
