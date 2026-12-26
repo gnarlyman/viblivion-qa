@@ -1,0 +1,349 @@
+# s_mod_c_ift_exnem_clothing: IFT Improved Facial Textures 2.1 + Clothing and Armor Replacer for Exnems Complete 1.0 (StockClothingArmor-forExnems.esp 0B) + SkyBSA: first-person close-ups of 4 vanilla NPCs (Valen Dreth, Arriana Valga, Athragar, Baurus) in Weye with horizontal sweep + step, then switches cleanly to 3rd person on flat midday ChorrolExterior14 cobblestones to orbit female NPCs Carahil and Jensine wearing Exnem-replaced stock outfits; ends mode=1.
+# shot: valen_dreth_face_sweep @2650
+# shot: arriana_valga_face_sweep @3636
+# shot: athragar_face_sweep @4622
+# shot: baurus_face_sweep @5608
+# shot: carahil_dress_front @7444
+# shot: carahil_dress_strafe @7479
+# shot: jensine_shirt_front @8347
+# shot: jensine_shirt_strafe @8382
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text fw 00038EEE 1
+1004 key_down 0x1C
+1008 key_up 0x1C
+1020 text set gamehour to 12
+1112 key_down 0x1C
+1116 key_up 0x1C
+1128 text prid 00185fe1
+1200 key_down 0x1C
+1204 key_up 0x1C
+1216 text disable
+1264 key_down 0x1C
+1268 key_up 0x1C
+1280 text player.SetPos X -2.23
+1384 key_down 0x1C
+1388 key_up 0x1C
+1400 text player.SetPos Y -147
+1500 key_down 0x1C
+1504 key_up 0x1C
+1516 text player.SetPos Z -79.28
+1624 key_down 0x1C
+1628 key_up 0x1C
+1640 text player.SetAngle X -4
+1740 key_down 0x1C
+1744 key_up 0x1C
+1756 text player.SetAngle Z 0
+1852 key_down 0x1C
+1856 key_up 0x1C
+1868 text prid 0001FC43
+1940 key_down 0x1C
+1944 key_up 0x1C
+1956 text enable
+2000 key_down 0x1C
+2004 key_up 0x1C
+2016 text moveto player 0 54 0
+2116 key_down 0x1C
+2120 key_up 0x1C
+2132 text SetPos X -2.23
+2208 key_down 0x1C
+2212 key_up 0x1C
+2224 text SetPos Y -93
+2292 key_down 0x1C
+2296 key_up 0x1C
+2308 text SetPos Z -79.28
+2388 key_down 0x1C
+2392 key_up 0x1C
+2404 text SetAngle Z 180
+2480 key_down 0x1C
+2484 key_up 0x1C
+2496 key_down 0x29
+2500 key_up 0x29
+2566 mouse_move -4 0
+2569 mouse_move -4 0
+2572 mouse_move -4 0
+2575 mouse_move -4 0
+2578 mouse_move -4 0
+2581 mouse_move -4 0
+2584 mouse_move -4 0
+2587 mouse_move 4 0
+2590 mouse_move 4 0
+2593 mouse_move 4 0
+2596 mouse_move 4 0
+2599 mouse_move 4 0
+2602 mouse_move 4 0
+2605 mouse_move 4 0
+2612 key_down 0x1F
+2622 key_up 0x1F
+2632 key_down 0x11
+2642 key_up 0x11
+2666 key_down 0x29
+2670 key_up 0x29
+2702 text prid 0001FC43
+2774 key_down 0x1C
+2778 key_up 0x1C
+2790 text disable
+2838 key_down 0x1C
+2842 key_up 0x1C
+2854 text prid 0002BA83
+2926 key_down 0x1C
+2930 key_up 0x1C
+2942 text enable
+2986 key_down 0x1C
+2990 key_up 0x1C
+3002 text moveto player 0 54 0
+3102 key_down 0x1C
+3106 key_up 0x1C
+3118 text SetPos X -2.23
+3194 key_down 0x1C
+3198 key_up 0x1C
+3210 text SetPos Y -93
+3278 key_down 0x1C
+3282 key_up 0x1C
+3294 text SetPos Z -79.28
+3374 key_down 0x1C
+3378 key_up 0x1C
+3390 text SetAngle Z 180
+3466 key_down 0x1C
+3470 key_up 0x1C
+3482 key_down 0x29
+3486 key_up 0x29
+3552 mouse_move -4 0
+3555 mouse_move -4 0
+3558 mouse_move -4 0
+3561 mouse_move -4 0
+3564 mouse_move -4 0
+3567 mouse_move -4 0
+3570 mouse_move -4 0
+3573 mouse_move 4 0
+3576 mouse_move 4 0
+3579 mouse_move 4 0
+3582 mouse_move 4 0
+3585 mouse_move 4 0
+3588 mouse_move 4 0
+3591 mouse_move 4 0
+3598 key_down 0x1F
+3608 key_up 0x1F
+3618 key_down 0x11
+3628 key_up 0x11
+3652 key_down 0x29
+3656 key_up 0x29
+3688 text prid 0002BA83
+3760 key_down 0x1C
+3764 key_up 0x1C
+3776 text disable
+3824 key_down 0x1C
+3828 key_up 0x1C
+3840 text prid 00023506
+3912 key_down 0x1C
+3916 key_up 0x1C
+3928 text enable
+3972 key_down 0x1C
+3976 key_up 0x1C
+3988 text moveto player 0 54 0
+4088 key_down 0x1C
+4092 key_up 0x1C
+4104 text SetPos X -2.23
+4180 key_down 0x1C
+4184 key_up 0x1C
+4196 text SetPos Y -93
+4264 key_down 0x1C
+4268 key_up 0x1C
+4280 text SetPos Z -79.28
+4360 key_down 0x1C
+4364 key_up 0x1C
+4376 text SetAngle Z 180
+4452 key_down 0x1C
+4456 key_up 0x1C
+4468 key_down 0x29
+4472 key_up 0x29
+4538 mouse_move -4 0
+4541 mouse_move -4 0
+4544 mouse_move -4 0
+4547 mouse_move -4 0
+4550 mouse_move -4 0
+4553 mouse_move -4 0
+4556 mouse_move -4 0
+4559 mouse_move 4 0
+4562 mouse_move 4 0
+4565 mouse_move 4 0
+4568 mouse_move 4 0
+4571 mouse_move 4 0
+4574 mouse_move 4 0
+4577 mouse_move 4 0
+4584 key_down 0x1F
+4594 key_up 0x1F
+4604 key_down 0x11
+4614 key_up 0x11
+4638 key_down 0x29
+4642 key_up 0x29
+4674 text prid 00023506
+4746 key_down 0x1C
+4750 key_up 0x1C
+4762 text disable
+4810 key_down 0x1C
+4814 key_up 0x1C
+4826 text prid 00032A17
+4898 key_down 0x1C
+4902 key_up 0x1C
+4914 text enable
+4958 key_down 0x1C
+4962 key_up 0x1C
+4974 text moveto player 0 54 0
+5074 key_down 0x1C
+5078 key_up 0x1C
+5090 text SetPos X -2.23
+5166 key_down 0x1C
+5170 key_up 0x1C
+5182 text SetPos Y -93
+5250 key_down 0x1C
+5254 key_up 0x1C
+5266 text SetPos Z -79.28
+5346 key_down 0x1C
+5350 key_up 0x1C
+5362 text SetAngle Z 180
+5438 key_down 0x1C
+5442 key_up 0x1C
+5454 key_down 0x29
+5458 key_up 0x29
+5524 mouse_move -4 0
+5527 mouse_move -4 0
+5530 mouse_move -4 0
+5533 mouse_move -4 0
+5536 mouse_move -4 0
+5539 mouse_move -4 0
+5542 mouse_move -4 0
+5545 mouse_move 4 0
+5548 mouse_move 4 0
+5551 mouse_move 4 0
+5554 mouse_move 4 0
+5557 mouse_move 4 0
+5560 mouse_move 4 0
+5563 mouse_move 4 0
+5570 key_down 0x1F
+5580 key_up 0x1F
+5590 key_down 0x11
+5600 key_up 0x11
+5624 key_down 0x29
+5628 key_up 0x29
+5660 text prid 00032A17
+5732 key_down 0x1C
+5736 key_up 0x1C
+5748 text disable
+5796 key_down 0x1C
+5800 key_up 0x1C
+5812 key_down 0x29
+5816 key_up 0x29
+5862 key_down 0x13
+5866 key_up 0x13
+5902 key_down 0x29
+5906 key_up 0x29
+5938 text coc ChorrolExterior14
+6042 key_down 0x1C
+6046 key_up 0x1C
+6538 key_down 0x29
+6542 key_up 0x29
+6584 text fw 00038EEE 1
+6656 key_down 0x1C
+6660 key_up 0x1C
+6672 text set gamehour to 12
+6764 key_down 0x1C
+6768 key_up 0x1C
+6780 text player.SetAngle X 0
+6876 key_down 0x1C
+6880 key_up 0x1C
+6892 text player.SetAngle Z 0
+6988 key_down 0x1C
+6992 key_up 0x1C
+7004 text prid 0002D06A
+7076 key_down 0x1C
+7080 key_up 0x1C
+7092 text enable
+7136 key_down 0x1C
+7140 key_up 0x1C
+7152 text moveto player 0 110 0
+7256 key_down 0x1C
+7260 key_up 0x1C
+7272 text SetAngle Z 180
+7348 key_down 0x1C
+7352 key_up 0x1C
+7364 key_down 0x29
+7368 key_up 0x29
+7444 key_down 0x1E
+7444 mouse_move 4 0
+7450 mouse_move 4 0
+7456 mouse_move 4 0
+7462 mouse_move 4 0
+7468 mouse_move 4 0
+7474 mouse_move 4 0
+7480 mouse_move 4 0
+7486 mouse_move 4 0
+7489 key_up 0x1E
+7495 key_down 0x29
+7499 key_up 0x29
+7531 text prid 0002D06A
+7603 key_down 0x1C
+7607 key_up 0x1C
+7619 text disable
+7667 key_down 0x1C
+7671 key_up 0x1C
+7683 text player.SetAngle X 0
+7779 key_down 0x1C
+7783 key_up 0x1C
+7795 text player.SetAngle Z 0
+7891 key_down 0x1C
+7895 key_up 0x1C
+7907 text prid 0001D20B
+7979 key_down 0x1C
+7983 key_up 0x1C
+7995 text enable
+8039 key_down 0x1C
+8043 key_up 0x1C
+8055 text moveto player 0 110 0
+8159 key_down 0x1C
+8163 key_up 0x1C
+8175 text SetAngle Z 180
+8251 key_down 0x1C
+8255 key_up 0x1C
+8267 key_down 0x29
+8271 key_up 0x29
+8347 key_down 0x1E
+8347 mouse_move 4 0
+8353 mouse_move 4 0
+8359 mouse_move 4 0
+8365 mouse_move 4 0
+8371 mouse_move 4 0
+8377 mouse_move 4 0
+8383 mouse_move 4 0
+8389 mouse_move 4 0
+8392 key_up 0x1E
+8398 key_down 0x29
+8402 key_up 0x29
+8434 text prid 0001D20B
+8506 key_down 0x1C
+8510 key_up 0x1C
+8522 text disable
+8570 key_down 0x1C
+8574 key_up 0x1C
+8586 key_down 0x29
+8590 key_up 0x29

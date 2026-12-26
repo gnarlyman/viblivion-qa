@@ -1,0 +1,123 @@
+# s_mod_c_awls_window_lighting: Animated Window Lighting System and Chimneys - AWLS 5.6.3 (WindowLightingSystem.esp 0B + Orange window textures + SkyBSA): at night (gamehour 22, Clear weather) walks/pans within ICMarketDistrict01, ChorrolExterior14 (glowing orange church/house windows), and WeyeExterior (glowing orange Wawnet Inn farmhouse windows + chimneys) with zero cell-boundary crossing drift; ends mode=1.
+# shot: market_night_windows_idle @2068
+# shot: market_night_walk @2108
+# shot: chorrol_night_windows @3292
+# shot: chorrol_night_walk_a @3327
+# shot: chorrol_night_walk_b @3362
+# shot: weye_night_farmhouse @4526
+# shot: weye_night_strafe @4571
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc ICMarketDistrict01
+1040 key_down 0x1C
+1044 key_up 0x1C
+1556 key_down 0x29
+1560 key_up 0x29
+1602 text fw 00038EEE 1
+1674 key_down 0x1C
+1678 key_up 0x1C
+1690 text set gamehour to 22
+1782 key_down 0x1C
+1786 key_up 0x1C
+1798 text player.SetAngle X -10
+1902 key_down 0x1C
+1906 key_up 0x1C
+1918 key_down 0x29
+1922 key_up 0x29
+2068 key_down 0x11
+2068 mouse_move 6 0
+2074 mouse_move 6 0
+2080 mouse_move 6 0
+2086 mouse_move 6 0
+2092 mouse_move 6 0
+2098 mouse_move 6 0
+2104 mouse_move 6 0
+2110 mouse_move 6 0
+2116 mouse_move 6 0
+2118 key_up 0x11
+2124 key_down 0x29
+2128 key_up 0x29
+2160 text coc ChorrolExterior14
+2264 key_down 0x1C
+2268 key_up 0x1C
+2780 key_down 0x29
+2784 key_up 0x29
+2826 text fw 00038EEE 1
+2898 key_down 0x1C
+2902 key_up 0x1C
+2914 text set gamehour to 22
+3006 key_down 0x1C
+3010 key_up 0x1C
+3022 text player.SetAngle X -10
+3126 key_down 0x1C
+3130 key_up 0x1C
+3142 key_down 0x29
+3146 key_up 0x29
+3292 key_down 0x11
+3292 mouse_move -6 0
+3298 mouse_move -6 0
+3304 mouse_move -6 0
+3310 mouse_move -6 0
+3316 mouse_move -6 0
+3322 mouse_move -6 0
+3328 mouse_move -6 0
+3334 mouse_move -6 0
+3340 mouse_move -6 0
+3346 mouse_move -6 0
+3352 mouse_move -6 0
+3358 mouse_move -6 0
+3364 mouse_move -6 0
+3370 mouse_move -6 0
+3372 key_up 0x11
+3378 key_down 0x29
+3382 key_up 0x29
+3414 text coc WeyeExterior
+3498 key_down 0x1C
+3502 key_up 0x1C
+4014 key_down 0x29
+4018 key_up 0x29
+4060 text fw 00038EEE 1
+4132 key_down 0x1C
+4136 key_up 0x1C
+4148 text set gamehour to 22
+4240 key_down 0x1C
+4244 key_up 0x1C
+4256 text player.SetAngle X -10
+4360 key_down 0x1C
+4364 key_up 0x1C
+4376 key_down 0x29
+4380 key_up 0x29
+4526 key_down 0x20
+4526 mouse_move 5 0
+4532 mouse_move 5 0
+4538 mouse_move 5 0
+4544 mouse_move 5 0
+4550 mouse_move 5 0
+4556 mouse_move 5 0
+4562 mouse_move 5 0
+4568 mouse_move 5 0
+4574 mouse_move 5 0
+4580 mouse_move 5 0
+4586 mouse_move 5 0
+4592 mouse_move 5 0
+4598 mouse_move 5 0
+4604 mouse_move 5 0
+4606 key_up 0x20

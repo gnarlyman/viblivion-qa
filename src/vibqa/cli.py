@@ -91,6 +91,7 @@ from vibqa.sandbox import (
     normalize_scenario_plugins,
 )
 from vibqa.scenarios import (
+    effective_ini_overrides,
     import_confirmed_scenarios,
     load_scenario_index,
     resolve_scenario_mod_config,
@@ -669,6 +670,16 @@ def _compare_builds_impl(
         return 1
 
     ini_ov_dict = ini_overrides_dict(eff_ini_ov)
+
+    def _sc_ini(sc_name: str) -> tuple[list[tuple[str, str, str]], dict[str, str]]:
+        """Scenario `ini_overrides` (index.json) under CLI `--ini`: (as run, as matched in DB)."""
+        s_ini = effective_ini_overrides(cfg.scenarios_dir, sc_name, args.ini)
+        s_eff = (
+            [(s, k, v) for s, k, v in s_ini if (s.lower(), k.lower()) != ("display", "imaxfps")]
+            if mode_norm == "shim"
+            else s_ini
+        )
+        return s_ini, ini_overrides_dict(s_eff)
     weather_sync = bool(args.weather_sync)
     allow_weather_sync_mismatch = bool(getattr(args, "allow_weather_sync_mismatch", False))
     force_high_va = bool(args.high_va)
@@ -734,7 +745,7 @@ def _compare_builds_impl(
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
                 parity_fps=eff_parity_fps,
-                ini_ov_dict=ini_ov_dict,
+                ini_ov_dict=_sc_ini(sc_name)[1],
                 weather_sync=weather_sync,
                 force_high_va=force_high_va,
                 load_pause=load_pause,
@@ -755,7 +766,7 @@ def _compare_builds_impl(
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
                 parity_fps=eff_parity_fps,
-                ini_ov_dict=ini_ov_dict,
+                ini_ov_dict=_sc_ini(sc_name)[1],
                 weather_sync=weather_sync,
                 force_high_va=force_high_va,
                 load_pause=load_pause,
@@ -884,7 +895,7 @@ def _compare_builds_impl(
                     harness_mode=mode_norm,
                     shim_fps=shim_fps_i,
                     shim_jitter=shim_jitter_norm,
-                    ini_overrides=ini_ov or None,
+                    ini_overrides=_sc_ini(sc_name)[0] or None,
                     weather_sync=weather_sync,
                     allow_weather_sync_mismatch=allow_weather_sync_mismatch,
                     force_high_va=force_high_va,
@@ -904,7 +915,7 @@ def _compare_builds_impl(
                     harness_mode=mode_norm,
                     shim_fps=shim_fps_i,
                     parity_fps=eff_parity_fps,
-                    ini_ov_dict=ini_ov_dict,
+                    ini_ov_dict=_sc_ini(sc_name)[1],
                     weather_sync=weather_sync,
                     force_high_va=force_high_va,
                     load_pause=load_pause,
@@ -968,26 +979,28 @@ def _compare_builds_impl(
     # Without this, runs started by --rerun were never compared to Retail: the report's "vs Retail"
     # columns silently showed the latest stored score of an older run of the build, and the Board
     # listed the new runs as pending.
-    retail_fp = compute_retail_oracle_fingerprint(
-        cfg.sandbox_config_dir,
-        width=640,
-        height=480,
-        ffdup=0,
-        state_every=1,
-        ini_overrides=filter_retail_ini_overrides(ini_ov) or None,
-        weather_sync=weather_sync,
-    )
-    retail_jobs = retail_comparisons_needed(
-        db,
-        cfg,
-        [
-            (str(sc["name"]), run)
-            for sc in scenarios
-            for run in (runs_a.get(str(sc["name"])), runs_b.get(str(sc["name"])))
-            if run is not None
-        ],
-        retail_fp,
-    )
+    # Scenarios whose index.json `ini_overrides` differ need a golden captured with them.
+    _fp_groups: dict[str, tuple[dict[str, object], list[tuple[str, dict[str, object]]]]] = {}
+    for sc in scenarios:
+        _n = str(sc["name"])
+        _ov = filter_retail_ini_overrides(_sc_ini(_n)[0])
+        _fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+            ini_overrides=_ov or None,
+            weather_sync=weather_sync,
+        )
+        _key = json.dumps(_fp, sort_keys=True, default=str)
+        _grp = _fp_groups.setdefault(_key, (_fp, []))[1]
+        _grp.extend((_n, run) for run in (runs_a.get(_n), runs_b.get(_n)) if run is not None)
+    retail_jobs = [
+        job
+        for _fp, _runs in _fp_groups.values()
+        for job in retail_comparisons_needed(db, cfg, _runs, _fp)
+    ]
     if retail_jobs:
         with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as ret_pool:
             ret_futs = {
@@ -1302,6 +1315,46 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         weather_sync=weather_sync,
     )
 
+    _sc_ini_cache: dict[
+        str,
+        tuple[
+            list[tuple[str, str, str]],
+            list[tuple[str, str, str]],
+            dict[str, str],
+            dict[str, object],
+        ],
+    ] = {}
+
+    def _sc_ini(
+        sc_name: str,
+    ) -> tuple[
+        list[tuple[str, str, str]],
+        list[tuple[str, str, str]],
+        dict[str, str],
+        dict[str, object],
+    ]:
+        """Per scenario: (as run, Retail-filtered, dict, Retail fp) incl. index.json."""
+        hit = _sc_ini_cache.get(sc_name)
+        if hit is None:
+            s_ini = effective_ini_overrides(cfg.scenarios_dir, sc_name, args.ini)
+            s_retail = filter_retail_ini_overrides(s_ini)
+            s_fp = (
+                expected_fp
+                if s_ini == ini_ov
+                else compute_retail_oracle_fingerprint(
+                    cfg.sandbox_config_dir,
+                    width=640,
+                    height=480,
+                    ffdup=0,
+                    state_every=1,
+                    ini_overrides=s_retail or None,
+                    weather_sync=weather_sync,
+                )
+            )
+            hit = (s_ini, s_retail, ini_ov_dict if s_ini == ini_ov else ini_overrides_dict(s_ini), s_fp)
+            _sc_ini_cache[sc_name] = hit
+        return hit
+
     all_confirmed = db.list_scenarios(status="confirmed")
     by_name = {s["name"]: s for s in all_confirmed}
     if args.scenarios.strip():
@@ -1339,7 +1392,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 cfg,
                 sc_name,
                 golden_pins[sc_name],
-                expected_fp,
+                _sc_ini(sc_name)[3],
                 reuse_any_retail=bool(args.reuse_any_retail),
             )
             if pinned is not None:
@@ -1362,8 +1415,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
                 parity_fps=int(args.fps),
-                ini_ov_dict=ini_ov_dict,
-                expected_fp=expected_fp,
+                ini_ov_dict=_sc_ini(sc_name)[2],
+                expected_fp=_sc_ini(sc_name)[3],
                 refresh_retail=bool(args.refresh_retail),
                 reuse_any_retail=bool(args.reuse_any_retail),
                 weather_sync=weather_sync,
@@ -1392,7 +1445,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 (
                     r
                     for r in retail_runs
-                    if _retail_oracle_matches(r, expected_fp, reuse_any_retail=False, cfg=cfg)
+                    if _retail_oracle_matches(r, _sc_ini(sc_name)[3], reuse_any_retail=False, cfg=cfg)
                 ),
                 None,
             )
@@ -1401,7 +1454,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                     (
                     r
                     for r in retail_runs
-                    if _retail_oracle_matches(r, expected_fp, reuse_any_retail=True, cfg=cfg)
+                    if _retail_oracle_matches(r, _sc_ini(sc_name)[3], reuse_any_retail=True, cfg=cfg)
                 ),
                     None,
                 )
@@ -1519,7 +1572,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 sc_name,
                 capture=run_retail_capture,
                 timeout_s=r_timeout,
-                ini_overrides=retail_ov or None,
+                ini_overrides=_sc_ini(sc_name)[1] or None,
                 weather_sync=weather_sync,
             )
             return sc_obj, run, ""
@@ -1559,7 +1612,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
                 shim_jitter=shim_jitter_norm,
-                ini_overrides=ini_ov or None,
+                ini_overrides=_sc_ini(sc_name)[0] or None,
                 validation_mode=args.validation,
                 weather_sync=weather_sync,
                 allow_weather_sync_mismatch=bool(getattr(args, "allow_weather_sync_mismatch", False)),
@@ -2673,7 +2726,9 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "capture-retail":
         db = _sync_db(cfg)
-        retail_ov = filter_retail_ini_overrides(normalize_ini_overrides(args.ini))
+        retail_ov = filter_retail_ini_overrides(
+            effective_ini_overrides(cfg.scenarios_dir, args.scenario, args.ini)
+        )
         run = run_retail_capture(
             cfg,
             db,
@@ -2688,7 +2743,7 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "run-viblivion":
         db = _sync_db(cfg)
-        ini_ov = normalize_ini_overrides(args.ini)
+        ini_ov = effective_ini_overrides(cfg.scenarios_dir, args.scenario, args.ini)
         try:
             run = run_viblivion_scenario(
                 cfg,
@@ -2732,7 +2787,7 @@ def _main(argv: list[str] | None = None) -> int:
             print(json.dumps({"error": drain_err}))
             return 1
         db = _sync_db(cfg)
-        ini_ov = normalize_ini_overrides(args.ini)
+        ini_ov = effective_ini_overrides(cfg.scenarios_dir, args.scenario, args.ini)
         retail_ov = filter_retail_ini_overrides(ini_ov)
         weather_sync = bool(args.weather_sync)
         force_high_va = bool(args.high_va)

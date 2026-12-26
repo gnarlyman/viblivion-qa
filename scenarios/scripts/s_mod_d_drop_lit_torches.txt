@@ -1,0 +1,69 @@
+# s_mod_d_drop_lit_torches: Drop Lit Torches OBSE (16282) + MenuQue (32200) in dark CrackedWoodCave interior; sheathes 2H Daedric Claymore (00035E78), lights Torch02 via OBSE hotkey '0' (0x0B), then draws claymore via F (0x21) triggering live Havok lit-torch drop onto the cave floor across a motion burst (+16/+34/+56/+84 frames), steps back to frame the burning floor torch, sheathes, and ends cleanly in mode=1.
+# shot: dlt_lit_torch_held_sheathed @2493
+# shot: dlt_torch_drop_tumble_1 @2534
+# shot: dlt_torch_drop_tumble_2 @2552
+# shot: dlt_torch_drop_tumble_3 @2574
+# shot: dlt_torch_drop_settled @2602
+# shot: dlt_burning_floor_torch_framed @2689
+# shot: dlt_clean_end_mode1 @2764
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text tdetect
+984 key_down 0x1C
+988 key_up 0x1C
+1000 text coc CrackedWoodCave
+1100 key_down 0x1C
+1104 key_up 0x1C
+1556 key_down 0x29
+1560 key_up 0x29
+1584 text fw 00038EEE 1
+1660 key_down 0x1C
+1664 key_up 0x1C
+1676 text set gamehour to 12
+1772 key_down 0x1C
+1776 key_up 0x1C
+1788 text player.additem 0002CF9F 3
+1912 key_down 0x1C
+1916 key_up 0x1C
+1928 text player.additem 00035E78 1
+2052 key_down 0x1C
+2056 key_up 0x1C
+2068 text player.equipitem 00035E78
+2192 key_down 0x1C
+2196 key_up 0x1C
+2208 text player.SetAngle X 22
+2312 key_down 0x1C
+2316 key_up 0x1C
+2328 key_down 0x29
+2332 key_up 0x29
+2378 key_down 0x21
+2383 key_up 0x21
+2448 key_down 0x0B
+2453 key_up 0x0B
+2518 key_down 0x21
+2523 key_up 0x21
+2614 key_down 0x1F
+2654 key_up 0x1F
+2664 mouse_move 0 55
+2709 key_down 0x21
+2714 key_up 0x21

@@ -1,0 +1,302 @@
+# s_mod_b_eve_assorted_female_armor: EVE HGEC Eyecandy (Stock Equipment Replacer: steel set) + Assorted Protective Female Armors (glass/iron/chainmail female cuirass+greaves replacers, SkyBSA) in open ChorrolExterior14 plaza past the signpost: pins 4 female NPCs (Augusta Calidia, Bronsila Kvinchal, Agata, Clesa) via exact SetPos unobstructed side-by-side ahead of the player equipped with Glass, Iron, Chainmail and EVE Steel sets, then pans and walks/strafes past them.
+# shot: fem_row_start @8294
+# shot: fem_pan_right @8414
+# shot: fem_walk_closer @8524
+# shot: fem_strafe_pan @8604
+# shot: fem_end @8674
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+876 text tai
+908 key_down 0x1C
+911 key_up 0x1C
+924 text coc ChorrolExterior14
+1028 key_down 0x1C
+1031 key_up 0x1C
+1604 key_down 0x29
+1608 key_up 0x29
+1632 text fw 00038EEE 1
+1704 key_down 0x1C
+1707 key_up 0x1C
+1720 text set gamehour to 12
+1812 key_down 0x1C
+1815 key_up 0x1C
+1828 text player.SetPos X -70050
+1936 key_down 0x1C
+1939 key_up 0x1C
+1952 text player.SetPos Y 94060
+2056 key_down 0x1C
+2059 key_up 0x1C
+2072 text player.SetPos Z 14460
+2176 key_down 0x1C
+2179 key_up 0x1C
+2192 text player.SetAngle X 4
+2288 key_down 0x1C
+2291 key_up 0x1C
+2304 text player.SetAngle Z 0
+2400 key_down 0x1C
+2403 key_up 0x1C
+2416 text prid 0002F878
+2488 key_down 0x1C
+2491 key_up 0x1C
+2504 text enable
+2548 key_down 0x1C
+2551 key_up 0x1C
+2564 text moveto player
+2636 key_down 0x1C
+2639 key_up 0x1C
+2652 text SetPos X -70185
+2732 key_down 0x1C
+2735 key_up 0x1C
+2748 text SetPos Y 94310
+2824 key_down 0x1C
+2827 key_up 0x1C
+2840 text SetPos Z 14460
+2916 key_down 0x1C
+2919 key_up 0x1C
+2932 text additem 00036343 1
+3024 key_down 0x1C
+3027 key_up 0x1C
+3040 text additem 00036342 1
+3132 key_down 0x1C
+3135 key_up 0x1C
+3148 text additem 00036341 1
+3240 key_down 0x1C
+3243 key_up 0x1C
+3256 text additem 00036340 1
+3348 key_down 0x1C
+3351 key_up 0x1C
+3364 text equipitem 00036343
+3456 key_down 0x1C
+3459 key_up 0x1C
+3472 text equipitem 00036342
+3564 key_down 0x1C
+3567 key_up 0x1C
+3580 text equipitem 00036341
+3672 key_down 0x1C
+3675 key_up 0x1C
+3688 text equipitem 00036340
+3780 key_down 0x1C
+3783 key_up 0x1C
+3796 text SetAngle Z 180
+3872 key_down 0x1C
+3875 key_up 0x1C
+3888 text prid 000477E0
+3960 key_down 0x1C
+3963 key_up 0x1C
+3976 text enable
+4020 key_down 0x1C
+4023 key_up 0x1C
+4036 text moveto player
+4108 key_down 0x1C
+4111 key_up 0x1C
+4124 text SetPos X -70095
+4204 key_down 0x1C
+4207 key_up 0x1C
+4220 text SetPos Y 94310
+4296 key_down 0x1C
+4299 key_up 0x1C
+4312 text SetPos Z 14460
+4388 key_down 0x1C
+4391 key_up 0x1C
+4404 text additem 0001C6D1 1
+4496 key_down 0x1C
+4499 key_up 0x1C
+4512 text additem 0001C6D0 1
+4604 key_down 0x1C
+4607 key_up 0x1C
+4620 text additem 0001C6CF 1
+4712 key_down 0x1C
+4715 key_up 0x1C
+4728 text additem 0001C6D2 1
+4820 key_down 0x1C
+4823 key_up 0x1C
+4836 text equipitem 0001C6D1
+4928 key_down 0x1C
+4931 key_up 0x1C
+4944 text equipitem 0001C6D0
+5036 key_down 0x1C
+5039 key_up 0x1C
+5052 text equipitem 0001C6CF
+5144 key_down 0x1C
+5147 key_up 0x1C
+5160 text equipitem 0001C6D2
+5252 key_down 0x1C
+5255 key_up 0x1C
+5268 text SetAngle Z 180
+5344 key_down 0x1C
+5347 key_up 0x1C
+5360 text prid 000314E6
+5432 key_down 0x1C
+5435 key_up 0x1C
+5448 text enable
+5492 key_down 0x1C
+5495 key_up 0x1C
+5508 text moveto player
+5580 key_down 0x1C
+5583 key_up 0x1C
+5596 text SetPos X -70005
+5676 key_down 0x1C
+5679 key_up 0x1C
+5692 text SetPos Y 94310
+5768 key_down 0x1C
+5771 key_up 0x1C
+5784 text SetPos Z 14460
+5860 key_down 0x1C
+5863 key_up 0x1C
+5876 text additem 0001C6D3 1
+5968 key_down 0x1C
+5971 key_up 0x1C
+5984 text additem 0001C6D5 1
+6076 key_down 0x1C
+6079 key_up 0x1C
+6092 text additem 0001C6D4 1
+6184 key_down 0x1C
+6187 key_up 0x1C
+6200 text additem 0001C6D6 1
+6292 key_down 0x1C
+6295 key_up 0x1C
+6308 text equipitem 0001C6D3
+6400 key_down 0x1C
+6403 key_up 0x1C
+6416 text equipitem 0001C6D5
+6508 key_down 0x1C
+6511 key_up 0x1C
+6524 text equipitem 0001C6D4
+6616 key_down 0x1C
+6619 key_up 0x1C
+6632 text equipitem 0001C6D6
+6724 key_down 0x1C
+6727 key_up 0x1C
+6740 text SetAngle Z 180
+6816 key_down 0x1C
+6819 key_up 0x1C
+6832 text prid 0004E9A4
+6904 key_down 0x1C
+6907 key_up 0x1C
+6920 text enable
+6964 key_down 0x1C
+6967 key_up 0x1C
+6980 text moveto player
+7052 key_down 0x1C
+7055 key_up 0x1C
+7068 text SetPos X -69915
+7148 key_down 0x1C
+7151 key_up 0x1C
+7164 text SetPos Y 94310
+7240 key_down 0x1C
+7243 key_up 0x1C
+7256 text SetPos Z 14460
+7332 key_down 0x1C
+7335 key_up 0x1C
+7348 text additem 000229A2 1
+7440 key_down 0x1C
+7443 key_up 0x1C
+7456 text additem 000229A3 1
+7548 key_down 0x1C
+7551 key_up 0x1C
+7564 text additem 000229A5 1
+7656 key_down 0x1C
+7659 key_up 0x1C
+7672 text equipitem 000229A2
+7764 key_down 0x1C
+7767 key_up 0x1C
+7780 text equipitem 000229A3
+7872 key_down 0x1C
+7875 key_up 0x1C
+7888 text equipitem 000229A5
+7980 key_down 0x1C
+7983 key_up 0x1C
+7996 text SetAngle Z 180
+8072 key_down 0x1C
+8075 key_up 0x1C
+8088 text prid 00000014
+8160 key_down 0x1C
+8163 key_up 0x1C
+8176 key_down 0x29
+8180 key_up 0x29
+8304 mouse_move -8 0
+8307 mouse_move -8 0
+8310 mouse_move -8 0
+8313 mouse_move -8 0
+8316 mouse_move -8 0
+8319 mouse_move -8 0
+8322 mouse_move -8 0
+8325 mouse_move -8 0
+8328 mouse_move -8 0
+8331 mouse_move -8 0
+8334 mouse_move -8 0
+8337 mouse_move -8 0
+8340 mouse_move -8 0
+8343 mouse_move -8 0
+8346 mouse_move -8 0
+8359 mouse_move 16 0
+8362 mouse_move 16 0
+8365 mouse_move 16 0
+8368 mouse_move 16 0
+8371 mouse_move 16 0
+8374 mouse_move 16 0
+8377 mouse_move 16 0
+8380 mouse_move 16 0
+8383 mouse_move 16 0
+8386 mouse_move 16 0
+8389 mouse_move 16 0
+8392 mouse_move 16 0
+8395 mouse_move 16 0
+8398 mouse_move 16 0
+8401 mouse_move 16 0
+8429 mouse_move -8 0
+8432 mouse_move -8 0
+8435 mouse_move -8 0
+8438 mouse_move -8 0
+8441 mouse_move -8 0
+8444 mouse_move -8 0
+8447 mouse_move -8 0
+8450 mouse_move -8 0
+8453 mouse_move -8 0
+8456 mouse_move -8 0
+8459 mouse_move -8 0
+8462 mouse_move -8 0
+8465 mouse_move -8 0
+8468 mouse_move -8 0
+8471 mouse_move -8 0
+8484 key_down 0x11
+8544 key_up 0x11
+8564 key_down 0x20
+8564 mouse_move -5 0
+8567 mouse_move -5 0
+8570 mouse_move -5 0
+8573 mouse_move -5 0
+8576 mouse_move -5 0
+8579 mouse_move -5 0
+8582 mouse_move -5 0
+8585 mouse_move -5 0
+8588 mouse_move -5 0
+8591 mouse_move -5 0
+8594 mouse_move -5 0
+8597 mouse_move -5 0
+8600 mouse_move -5 0
+8603 mouse_move -5 0
+8606 mouse_move -5 0
+8609 mouse_move -5 0
+8612 mouse_move -5 0
+8615 mouse_move -5 0
+8618 mouse_move -5 0
+8621 mouse_move -5 0
+8624 key_up 0x20

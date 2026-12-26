@@ -1,0 +1,133 @@
+# s_mod_c_combat_ragdolls_symphony: Symphony of Violence 0.5 (Symphony of Violence.esp 0B; combat hit/bow audio) + Realistic Ragdolls and Force v3 (RealisticForceHigh.esp 0C; fDeathForceForceMin/Max): at WeyeExterior (first-person) spawns two non-essential Skingrad Guards (0002937E) 110 units ahead, draws & fires Iron Bow (00025231 + Iron Arrows 00017829), then selects the guard in console at screen center and kills it to capture Havok ragdoll collapse over closely-spaced motion frames (25f apart) while panning; ends mode=1.
+# shot: guard1_bow_draw @2874
+# shot: guard1_ragdoll_a @3218
+# shot: guard1_ragdoll_b @3242
+# shot: guard2_bow_draw @3794
+# shot: guard2_ragdoll_a @4138
+# shot: guard2_ragdoll_b @4162
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc WeyeExterior
+1016 key_down 0x1C
+1020 key_up 0x1C
+1512 key_down 0x29
+1516 key_up 0x29
+1558 text fw 00038EEE 1
+1630 key_down 0x1C
+1634 key_up 0x1C
+1646 text set gamehour to 12
+1738 key_down 0x1C
+1742 key_up 0x1C
+1754 text player.SetAngle X 5
+1850 key_down 0x1C
+1854 key_up 0x1C
+1866 text player.SetAngle Z 0
+1962 key_down 0x1C
+1966 key_up 0x1C
+1978 text player.additem 00025231 1
+2098 key_down 0x1C
+2102 key_up 0x1C
+2114 text player.additem 00017829 20
+2238 key_down 0x1C
+2242 key_up 0x1C
+2254 text player.equipitem 00025231
+2374 key_down 0x1C
+2378 key_up 0x1C
+2390 text player.equipitem 00017829
+2510 key_down 0x1C
+2514 key_up 0x1C
+2526 text player.placeatme 0002937E 1 110 0
+2678 key_down 0x1C
+2682 key_up 0x1C
+2694 key_down 0x29
+2698 key_up 0x29
+2844 mouse_button 0 down
+2889 mouse_button 0 up
+2914 key_down 0x29
+2918 key_up 0x29
+2960 mouse_move -400 400
+2963 mouse_move -400 400
+2966 mouse_move -400 400
+2972 mouse_move 320 -240
+2982 mouse_button 0 down
+2986 mouse_button 0 up
+3002 text kill
+3038 key_down 0x1C
+3042 key_up 0x1C
+3054 text player.SetAngle X 28
+3154 key_down 0x1C
+3158 key_up 0x1C
+3170 key_down 0x29
+3174 key_up 0x29
+3200 mouse_move 2 2
+3205 mouse_move 2 2
+3210 mouse_move 2 2
+3215 mouse_move 2 2
+3220 mouse_move 2 2
+3225 mouse_move 2 2
+3230 mouse_move 2 2
+3235 mouse_move 2 2
+3240 mouse_move 2 2
+3245 mouse_move 2 2
+3280 key_down 0x29
+3284 key_up 0x29
+3316 text disable
+3364 key_down 0x1C
+3368 key_up 0x1C
+3380 key_down 0x29
+3384 key_up 0x29
+3410 key_down 0x29
+3414 key_up 0x29
+3446 text player.placeatme 0002937E 1 110 0
+3598 key_down 0x1C
+3602 key_up 0x1C
+3614 key_down 0x29
+3618 key_up 0x29
+3764 mouse_button 0 down
+3809 mouse_button 0 up
+3834 key_down 0x29
+3838 key_up 0x29
+3880 mouse_move -400 400
+3883 mouse_move -400 400
+3886 mouse_move -400 400
+3892 mouse_move 320 -240
+3902 mouse_button 0 down
+3906 mouse_button 0 up
+3922 text kill
+3958 key_down 0x1C
+3962 key_up 0x1C
+3974 text player.SetAngle X 28
+4074 key_down 0x1C
+4078 key_up 0x1C
+4090 key_down 0x29
+4094 key_up 0x29
+4120 mouse_move 2 2
+4125 mouse_move 2 2
+4130 mouse_move 2 2
+4135 mouse_move 2 2
+4140 mouse_move 2 2
+4145 mouse_move 2 2
+4150 mouse_move 2 2
+4155 mouse_move 2 2
+4160 mouse_move 2 2
+4165 mouse_move 2 2

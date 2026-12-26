@@ -30,8 +30,8 @@ from vibqa.runners.viblivion_runner import (
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     filter_retail_ini_overrides,
-    normalize_ini_overrides,
 )
+from vibqa.scenarios import effective_ini_overrides
 
 
 def _retail_timeout_for_scenario(sc_row: dict[str, Any]) -> int:
@@ -79,7 +79,9 @@ def execute_job(
         scenario = str(payload["scenario"])
         sc_row = db.get_scenario(scenario) or {}
         timeout_s = int(payload.get("timeout_s") or _retail_timeout_for_scenario(sc_row))
-        ini_overrides = filter_retail_ini_overrides(normalize_ini_overrides(payload.get("ini_overrides")))
+        ini_overrides = filter_retail_ini_overrides(
+            effective_ini_overrides(cfg.scenarios_dir, scenario, payload.get("ini_overrides"))
+        )
         weather_sync = bool(payload.get("weather_sync", False))
         _set_phase("Retail Golden")
         run_retail_capture(
@@ -110,7 +112,7 @@ def execute_job(
         load_pause = bool(payload.get("load_pause", DEFAULT_LOAD_PAUSE))
         guard_heap = int(payload.get("guard_heap") or 0)
         gpu_profile = str(payload.get("gpu_profile") or "default")
-        ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
+        ini_overrides = effective_ini_overrides(cfg.scenarios_dir, scenario, payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
         expected_fp = compute_retail_oracle_fingerprint(
             cfg.sandbox_config_dir,
@@ -224,7 +226,7 @@ def execute_job(
         load_pause = bool(payload.get("load_pause", DEFAULT_LOAD_PAUSE))
         guard_heap = int(payload.get("guard_heap") or 0)
         gpu_profile = str(payload.get("gpu_profile") or "default")
-        ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
+        ini_overrides = effective_ini_overrides(cfg.scenarios_dir, scenario, payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
 
         expected_fp = compute_retail_oracle_fingerprint(

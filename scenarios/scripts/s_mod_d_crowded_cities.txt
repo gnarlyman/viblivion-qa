@@ -1,0 +1,49 @@
+# s_mod_d_crowded_cities: Crowded Cities 12 (6665, Crowded Cities 15.esp) live busy city street NPC motion in ICMarketDistrict01 with AI enabled; sets Clear midday weather, waits for city crowds to begin strolling, walks down the central Market District avenue capturing a 5-frame NPC motion burst (+35 frames apart) plus a plaza look-around pan; ends cleanly in mode=1.
+# shot: cc_ic_market_crowd_initial @1916
+# shot: cc_crowd_walk_burst_1 @1961
+# shot: cc_crowd_walk_burst_2 @1996
+# shot: cc_crowd_walk_burst_3 @2031
+# shot: cc_crowd_walk_burst_4 @2066
+# shot: cc_crowd_pan_right @2121
+# shot: cc_crowd_pan_left_end @2161
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+864 key_down 0x1C
+868 key_up 0x1C
+880 text coc ICMarketDistrict01
+992 key_down 0x1C
+996 key_up 0x1C
+1488 key_down 0x29
+1492 key_up 0x29
+1516 text fw 00038EEE 1
+1592 key_down 0x1C
+1596 key_up 0x1C
+1608 text set gamehour to 12
+1704 key_down 0x1C
+1708 key_up 0x1C
+1720 text player.SetAngle X 0
+1820 key_down 0x1C
+1824 key_up 0x1C
+1836 key_down 0x29
+1840 key_up 0x29
+1846 key_down 0x21
+1850 key_up 0x21
+1926 key_down 0x11
+2081 key_up 0x11
+2096 mouse_move 90 0
+2136 mouse_move -180 0

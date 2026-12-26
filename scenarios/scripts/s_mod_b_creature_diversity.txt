@@ -1,0 +1,183 @@
+# s_mod_b_creature_diversity: Creature Diversity 1.14b (Creature Diversity.esp + 247MB BSA) in ChorrolExterior14 flat plaza: spawns Dread Orc Zombie, Albino Wolf, Elder Boar, Goblin Warlord, Green Ogre, Brown Troll, Fox and Argonian Skeleton in a radius-240 ring around the player (AI off), then pans 360 and walks through the ring.
+# shot: cd_ring_front @4478
+# shot: cd_pan_a @4538
+# shot: cd_pan_b @4588
+# shot: cd_pan_c @4688
+# shot: cd_walk_through @4813
+# shot: cd_end @4888
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+828 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+876 text tai
+908 key_down 0x1C
+911 key_up 0x1C
+924 text coc ChorrolExterior14
+1028 key_down 0x1C
+1031 key_up 0x1C
+1604 key_down 0x29
+1608 key_up 0x29
+1632 text fw 00038EEE 1
+1704 key_down 0x1C
+1707 key_up 0x1C
+1720 text set gamehour to 12
+1812 key_down 0x1C
+1815 key_up 0x1C
+1828 text player.SetAngle Z 0
+1924 key_down 0x1C
+1927 key_up 0x1C
+1940 text player.placeatme 0B0046AB 1 240 0
+2092 key_down 0x1C
+2095 key_up 0x1C
+2108 text player.SetAngle Z 45
+2208 key_down 0x1C
+2211 key_up 0x1C
+2224 text player.placeatme 0B00547E 1 240 0
+2376 key_down 0x1C
+2379 key_up 0x1C
+2392 text player.SetAngle Z 90
+2492 key_down 0x1C
+2495 key_up 0x1C
+2508 text player.placeatme 0B00548A 1 240 0
+2660 key_down 0x1C
+2663 key_up 0x1C
+2676 text player.SetAngle Z 135
+2780 key_down 0x1C
+2783 key_up 0x1C
+2796 text player.placeatme 0B006FF2 1 240 0
+2948 key_down 0x1C
+2951 key_up 0x1C
+2964 text player.SetAngle Z 180
+3068 key_down 0x1C
+3071 key_up 0x1C
+3084 text player.placeatme 0B006238 1 240 0
+3236 key_down 0x1C
+3239 key_up 0x1C
+3252 text player.SetAngle Z 225
+3356 key_down 0x1C
+3359 key_up 0x1C
+3372 text player.placeatme 0B007BE1 1 240 0
+3524 key_down 0x1C
+3527 key_up 0x1C
+3540 text player.SetAngle Z 270
+3644 key_down 0x1C
+3647 key_up 0x1C
+3660 text player.placeatme 0B004DA9 1 240 0
+3812 key_down 0x1C
+3815 key_up 0x1C
+3828 text player.SetAngle Z 315
+3932 key_down 0x1C
+3935 key_up 0x1C
+3948 text player.placeatme 0B004DA1 1 240 0
+4100 key_down 0x1C
+4103 key_up 0x1C
+4116 text player.SetAngle Z 0
+4212 key_down 0x1C
+4215 key_up 0x1C
+4228 text player.SetAngle X 4
+4324 key_down 0x1C
+4327 key_up 0x1C
+4340 key_down 0x29
+4344 key_up 0x29
+4488 mouse_move 8 0
+4491 mouse_move 8 0
+4494 mouse_move 8 0
+4497 mouse_move 8 0
+4500 mouse_move 8 0
+4503 mouse_move 8 0
+4506 mouse_move 8 0
+4509 mouse_move 8 0
+4512 mouse_move 8 0
+4515 mouse_move 8 0
+4518 mouse_move 8 0
+4521 mouse_move 8 0
+4524 mouse_move 8 0
+4527 mouse_move 8 0
+4530 mouse_move 8 0
+4533 mouse_move 8 0
+4536 mouse_move 8 0
+4539 mouse_move 8 0
+4542 mouse_move 8 0
+4545 mouse_move 8 0
+4548 mouse_move 8 0
+4551 mouse_move 8 0
+4554 mouse_move 8 0
+4557 mouse_move 8 0
+4560 mouse_move 8 0
+4563 mouse_move 8 0
+4566 mouse_move 8 0
+4569 mouse_move 8 0
+4572 mouse_move 8 0
+4575 mouse_move 8 0
+4578 mouse_move 8 0
+4581 mouse_move 8 0
+4584 mouse_move 8 0
+4587 mouse_move 8 0
+4590 mouse_move 8 0
+4593 mouse_move 8 0
+4596 mouse_move 8 0
+4599 mouse_move 8 0
+4602 mouse_move 8 0
+4605 mouse_move 8 0
+4608 mouse_move 8 0
+4611 mouse_move 8 0
+4614 mouse_move 8 0
+4617 mouse_move 8 0
+4620 mouse_move 8 0
+4633 mouse_move 12 0
+4636 mouse_move 12 0
+4639 mouse_move 12 0
+4642 mouse_move 12 0
+4645 mouse_move 12 0
+4648 mouse_move 12 0
+4651 mouse_move 12 0
+4654 mouse_move 12 0
+4657 mouse_move 12 0
+4660 mouse_move 12 0
+4663 mouse_move 12 0
+4666 mouse_move 12 0
+4669 mouse_move 12 0
+4672 mouse_move 12 0
+4675 mouse_move 12 0
+4678 mouse_move 12 0
+4681 mouse_move 12 0
+4684 mouse_move 12 0
+4687 mouse_move 12 0
+4690 mouse_move 12 0
+4693 mouse_move 12 0
+4696 mouse_move 12 0
+4699 mouse_move 12 0
+4702 mouse_move 12 0
+4705 mouse_move 12 0
+4708 mouse_move 12 0
+4711 mouse_move 12 0
+4714 mouse_move 12 0
+4717 mouse_move 12 0
+4720 mouse_move 12 0
+4723 mouse_move 12 0
+4726 mouse_move 12 0
+4729 mouse_move 12 0
+4732 mouse_move 12 0
+4735 mouse_move 12 0
+4738 mouse_move 12 0
+4741 mouse_move 12 0
+4744 mouse_move 12 0
+4747 mouse_move 12 0
+4750 mouse_move 12 0
+4768 key_down 0x11
+4828 key_up 0x11

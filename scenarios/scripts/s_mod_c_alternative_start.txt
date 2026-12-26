@@ -1,0 +1,141 @@
+# s_mod_c_alternative_start: Alternative Start - Arrive by Ship 1.66 (Alternative Start by Robert Evrae.esp, index 0B): enters aaaPlayerStartCell ship cabin, dismisses Orrery popup, activates aaaImmigrationForms (0B002C7F) with activate player 1, completes the full aaaCharGen messagebox chain (Personal Details -> Social Status -> Warrior -> Combat Experience -> Financial -> Point of Entry -> Diseases -> None) back to mode=1, then walks and pans around the cabin; ends mode=1 with end-save.
+# shot: ship_cabin_idle @1890
+# shot: ship_cabin_pan @1944
+# shot: personal_details_box @2308
+# shot: social_status_box @2370
+# shot: combat_experience_box @2452
+# shot: financial_situation_box @2534
+# shot: point_of_entry_box @2616
+# shot: diseases_box @2698
+# shot: after_forms_walk_a @2840
+# shot: after_forms_walk_b @2875
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+884 text tai
+916 key_down 0x1C
+920 key_up 0x1C
+932 text coc aaaPlayerStartCell
+1040 key_down 0x1C
+1044 key_up 0x1C
+1496 mouse_move -400 400
+1499 mouse_move -400 400
+1502 mouse_move -400 400
+1508 mouse_move 320 -175
+1518 mouse_button 0 down
+1522 mouse_button 0 up
+1568 key_down 0x29
+1572 key_up 0x29
+1614 text fw 00038EEE 1
+1686 key_down 0x1C
+1690 key_up 0x1C
+1702 text set gamehour to 12
+1794 key_down 0x1C
+1798 key_up 0x1C
+1810 key_down 0x29
+1814 key_up 0x29
+1890 mouse_move 7 0
+1893 mouse_move 7 0
+1896 mouse_move 7 0
+1899 mouse_move 7 0
+1902 mouse_move 7 0
+1905 mouse_move 7 0
+1908 mouse_move 7 0
+1911 mouse_move 7 0
+1914 mouse_move 7 0
+1917 mouse_move 7 0
+1920 mouse_move 7 0
+1923 mouse_move 7 0
+1926 mouse_move 7 0
+1929 mouse_move 7 0
+1932 mouse_move 7 0
+1935 mouse_move 7 0
+1938 mouse_move 7 0
+1941 mouse_move 7 0
+1944 key_down 0x11
+1944 mouse_move -5 0
+1950 mouse_move -5 0
+1956 mouse_move -5 0
+1962 mouse_move -5 0
+1968 mouse_move -5 0
+1974 mouse_move -5 0
+1980 mouse_move -5 0
+1986 mouse_move -5 0
+1992 mouse_move -5 0
+1994 key_up 0x11
+2000 key_down 0x29
+2004 key_up 0x29
+2036 text prid 0B002C7F
+2108 key_down 0x1C
+2112 key_up 0x1C
+2124 text activate player 1
+2212 key_down 0x1C
+2216 key_up 0x1C
+2228 key_down 0x29
+2232 key_up 0x29
+2308 mouse_move -400 400
+2311 mouse_move -400 400
+2314 mouse_move -400 400
+2320 mouse_move 320 -193
+2330 mouse_button 0 down
+2334 mouse_button 0 up
+2390 mouse_move -400 400
+2393 mouse_move -400 400
+2396 mouse_move -400 400
+2402 mouse_move 320 -226
+2412 mouse_button 0 down
+2416 mouse_button 0 up
+2472 mouse_move -400 400
+2475 mouse_move -400 400
+2478 mouse_move -400 400
+2484 mouse_move 320 -230
+2494 mouse_button 0 down
+2498 mouse_button 0 up
+2554 mouse_move -400 400
+2557 mouse_move -400 400
+2560 mouse_move -400 400
+2566 mouse_move 320 -226
+2576 mouse_button 0 down
+2580 mouse_button 0 up
+2636 mouse_move -400 400
+2639 mouse_move -400 400
+2642 mouse_move -400 400
+2648 mouse_move 320 -235
+2658 mouse_button 0 down
+2662 mouse_button 0 up
+2718 mouse_move -400 400
+2721 mouse_move -400 400
+2724 mouse_move -400 400
+2730 mouse_move 320 -160
+2740 mouse_button 0 down
+2744 mouse_button 0 up
+2810 key_down 0x11
+2810 mouse_move 5 0
+2816 mouse_move 5 0
+2822 mouse_move 5 0
+2828 mouse_move 5 0
+2834 mouse_move 5 0
+2840 mouse_move 5 0
+2846 mouse_move 5 0
+2852 mouse_move 5 0
+2858 mouse_move 5 0
+2864 mouse_move 5 0
+2870 mouse_move 5 0
+2876 mouse_move 5 0
+2882 mouse_move 5 0
+2888 mouse_move 5 0
+2890 key_up 0x11

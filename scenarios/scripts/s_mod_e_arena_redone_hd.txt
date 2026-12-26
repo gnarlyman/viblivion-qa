@@ -1,0 +1,89 @@
+# s_mod_e_arena_redone_hd: Arena Redone HD v1.2 2K Core (47156) + SkyBSA; walks and pans ICArenaBloodworks stone hall then ICArena pit in midday Clear sunlight.
+# shot: arena_bloodworks_start @1906
+# shot: arena_bloodworks_walk @1942
+# shot: arena_bloodworks_pan @2033
+# shot: arena_pit_start @3010
+# shot: arena_pit_walk_1 @3040
+# shot: arena_pit_walk_2 @3070
+# shot: arena_pit_pan @3155
+# shot: arena_end_mode1 @3195
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+832 text tgm
+868 key_down 0x1C
+872 key_up 0x1C
+882 text tai
+918 key_down 0x1C
+922 key_up 0x1C
+932 text stopquest Tutorials
+1032 key_down 0x1C
+1036 key_up 0x1C
+1046 text coc ICArenaBloodworks
+1154 key_down 0x1C
+1158 key_up 0x1C
+1628 key_down 0x29
+1632 key_up 0x29
+1652 text fw 00038EEE 1
+1728 key_down 0x1C
+1732 key_up 0x1C
+1742 text set gamehour to 12
+1838 key_down 0x1C
+1842 key_up 0x1C
+1852 key_down 0x29
+1856 key_up 0x29
+1906 key_down 0x11
+1978 key_up 0x11
+1986 mouse_move 55 0
+1991 mouse_move 55 0
+1996 mouse_move 55 0
+2001 mouse_move 55 0
+2006 mouse_move 55 0
+2011 mouse_move 55 0
+2016 mouse_move 55 0
+2021 mouse_move 55 0
+2026 mouse_move 55 0
+2031 mouse_move 55 0
+2048 key_down 0x29
+2052 key_up 0x29
+2072 text coc ICArena
+2140 key_down 0x1C
+2144 key_up 0x1C
+2614 key_down 0x29
+2618 key_up 0x29
+2638 text fw 00038EEE 1
+2714 key_down 0x1C
+2718 key_up 0x1C
+2728 text set gamehour to 12
+2824 key_down 0x1C
+2828 key_up 0x1C
+2838 text player.SetAngle X -5
+2942 key_down 0x1C
+2946 key_up 0x1C
+2956 key_down 0x29
+2960 key_up 0x29
+3010 key_down 0x11
+3100 key_up 0x11
+3108 mouse_move -55 0
+3113 mouse_move -55 0
+3118 mouse_move -55 0
+3123 mouse_move -55 0
+3128 mouse_move -55 0
+3133 mouse_move -55 0
+3138 mouse_move -55 0
+3143 mouse_move -55 0
+3148 mouse_move -55 0
+3153 mouse_move -55 0

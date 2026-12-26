@@ -1,0 +1,58 @@
+# s_mod_f_gecko_ayleid_ruins: Gecko's Ayleid Ruins Textures V2 - Parallax (Nexus 46579) + SkyBSA.dll loose texture/mesh override differential parity inside Vilverin Ayleid ruin; equips Torch (0002CF9F), walks down entry corridor into pillared hall, and runs wall/column/arch camera pan + walk motion burst (25-35f apart), ending cleanly in mode=1.
+# shot: gecko_vilverin_entry @1853
+# shot: gecko_corridor_walk_1 @1908
+# shot: gecko_corridor_walk_2 @1943
+# shot: gecko_wall_pillar_left @1985
+# shot: gecko_wall_pillar_right @2015
+# shot: gecko_hall_floor_end @2098
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+826 text tgm
+866 key_down 0x1C
+869 key_up 0x1C
+881 text tai
+921 key_down 0x1C
+924 key_up 0x1C
+936 text coc Vilverin
+1012 key_down 0x1C
+1015 key_up 0x1C
+1487 key_down 0x29
+1491 key_up 0x29
+1513 text player.additem 0002CF9F 1
+1641 key_down 0x1C
+1644 key_up 0x1C
+1656 text player.equipitem 0002CF9F
+1784 key_down 0x1C
+1787 key_up 0x1C
+1799 key_down 0x29
+1803 key_up 0x29
+1853 key_down 0x11
+1945 key_up 0x11
+1961 mouse_move -95 -25
+1967 mouse_move -95 -25
+1973 mouse_move -95 -25
+1979 mouse_move -95 -25
+1985 mouse_move 130 15
+1991 mouse_move 130 15
+1997 mouse_move 130 15
+2003 mouse_move 130 15
+2009 mouse_move 130 15
+2015 key_down 0x11
+2065 key_up 0x11
+2080 mouse_move -70 20
+2086 mouse_move -70 20
+2092 mouse_move -70 20

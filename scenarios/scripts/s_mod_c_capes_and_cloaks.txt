@@ -1,0 +1,161 @@
+# s_mod_c_capes_and_cloaks: Capes and Cloaks 1.2 (CapesandCloaks.esp, load index 0B): outdoors at WeyeExterior in third person, gives and equips Red Cape (0B000CEE), Large Blue Cloak (0B0020A3), Very Large Black Cloak (0B00209D) and Thin Green Cape (0B0020B3); each is shown idle, then walked forward / strafed with the camera panned around the player so the cape/cloak mesh, texture and skinning are captured over consecutive motion frames; ends mode=1.
+# shot: red_cape_idle @2086
+# shot: red_cape_walk @2161
+# shot: red_cape_strafe_left @2292
+# shot: large_blue_cloak_walk @2702
+# shot: vlarge_black_cloak_strafe_right @3122
+# shot: thin_green_cape_walk_a @3527
+# shot: thin_green_cape_walk_b @3567
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text tai
+900 key_down 0x1C
+904 key_up 0x1C
+916 text coc WeyeExterior
+979 key_down 0x1C
+983 key_up 0x1C
+1295 key_down 0x29
+1299 key_up 0x29
+1341 text fw 00038EEE 1
+1395 key_down 0x1C
+1399 key_up 0x1C
+1411 text set gamehour to 12
+1480 key_down 0x1C
+1484 key_up 0x1C
+1496 text player.additem 0B000CEE 1
+1586 key_down 0x1C
+1590 key_up 0x1C
+1602 text player.additem 0B0020A3 1
+1692 key_down 0x1C
+1696 key_up 0x1C
+1708 text player.additem 0B00209D 1
+1798 key_down 0x1C
+1802 key_up 0x1C
+1814 text player.additem 0B0020B3 1
+1904 key_down 0x1C
+1908 key_up 0x1C
+1920 text player.equipitem 0B000CEE
+2010 key_down 0x1C
+2014 key_up 0x1C
+2026 key_down 0x29
+2030 key_up 0x29
+2086 key_down 0x11
+2086 mouse_move 6 0
+2092 mouse_move 6 0
+2098 mouse_move 6 0
+2104 mouse_move 6 0
+2110 mouse_move 6 0
+2116 mouse_move 6 0
+2122 mouse_move 6 0
+2128 mouse_move 6 0
+2134 mouse_move 6 0
+2140 mouse_move 6 0
+2146 mouse_move 6 0
+2152 mouse_move 6 0
+2158 mouse_move 6 0
+2164 mouse_move 6 0
+2170 mouse_move 6 0
+2176 mouse_move 6 0
+2182 mouse_move 6 0
+2188 mouse_move 6 0
+2194 mouse_move 6 0
+2200 mouse_move 6 0
+2206 mouse_move 6 0
+2212 mouse_move 6 0
+2218 mouse_move 6 0
+2224 mouse_move 6 0
+2230 mouse_move 6 0
+2236 key_up 0x11
+2242 key_down 0x1E
+2332 key_up 0x1E
+2338 key_down 0x29
+2342 key_up 0x29
+2374 text player.unequipitem 0B000CEE
+2470 key_down 0x1C
+2474 key_up 0x1C
+2486 text player.equipitem 0B0020A3
+2576 key_down 0x1C
+2580 key_up 0x1C
+2592 key_down 0x29
+2596 key_up 0x29
+2642 key_down 0x11
+2642 mouse_move -6 0
+2648 mouse_move -6 0
+2654 mouse_move -6 0
+2660 mouse_move -6 0
+2666 mouse_move -6 0
+2672 mouse_move -6 0
+2678 mouse_move -6 0
+2684 mouse_move -6 0
+2690 mouse_move -6 0
+2696 mouse_move -6 0
+2702 mouse_move -6 0
+2708 mouse_move -6 0
+2714 mouse_move -6 0
+2720 mouse_move -6 0
+2726 mouse_move -6 0
+2732 mouse_move -6 0
+2738 mouse_move -6 0
+2744 mouse_move -6 0
+2750 mouse_move -6 0
+2756 mouse_move -6 0
+2762 key_up 0x11
+2768 key_down 0x29
+2772 key_up 0x29
+2804 text player.unequipitem 0B0020A3
+2900 key_down 0x1C
+2904 key_up 0x1C
+2916 text player.equipitem 0B00209D
+3006 key_down 0x1C
+3010 key_up 0x1C
+3022 key_down 0x29
+3026 key_up 0x29
+3072 key_down 0x20
+3172 key_up 0x20
+3178 key_down 0x29
+3182 key_up 0x29
+3214 text player.unequipitem 0B00209D
+3310 key_down 0x1C
+3314 key_up 0x1C
+3326 text player.equipitem 0B0020B3
+3416 key_down 0x1C
+3420 key_up 0x1C
+3432 key_down 0x29
+3436 key_up 0x29
+3482 key_down 0x11
+3482 mouse_move 5 0
+3488 mouse_move 5 0
+3494 mouse_move 5 0
+3500 mouse_move 5 0
+3506 mouse_move 5 0
+3512 mouse_move 5 0
+3518 mouse_move 5 0
+3524 mouse_move 5 0
+3530 mouse_move 5 0
+3536 mouse_move 5 0
+3542 mouse_move 5 0
+3548 mouse_move 5 0
+3554 mouse_move 5 0
+3560 mouse_move 5 0
+3566 mouse_move 5 0
+3572 mouse_move 5 0
+3578 mouse_move 5 0
+3584 mouse_move 5 0
+3590 mouse_move 5 0
+3596 mouse_move 5 0
+3602 key_up 0x11

@@ -1,0 +1,257 @@
+# s_mod_c_armor_trio: BlackLuster Weapons and Armor for Exnems Body 315e (BlackLuster.esp, 0B) + Lost Paladins of the Divines 1.0 (Lost Paladins of the Divines.esp, 0C) + Dread Knight Armor and Weapons 1.1 (Dread Knight Armor.esp, 0D): outdoors at WeyeExterior in third person (high strength so never over-encumbered) the player equips the BlackLuster set, then Heaven's Fury plate, then Dread Knight enchanted armor with Longsword 0D007C4B drawn, walking, panning and swinging over motion frames; ends mode=1.
+# shot: blackluster_idle @2842
+# shot: blackluster_walk @2907
+# shot: heavens_fury_idle @4896
+# shot: heavens_fury_strafe @4956
+# shot: dread_knight_idle @7052
+# shot: dread_knight_swing @7151
+# shot: dread_knight_walk @7277
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text tai
+900 key_down 0x1C
+904 key_up 0x1C
+916 text player.setav strength 500
+1006 key_down 0x1C
+1010 key_up 0x1C
+1022 text coc WeyeExterior
+1085 key_down 0x1C
+1089 key_up 0x1C
+1521 key_down 0x29
+1525 key_up 0x29
+1567 text fw 00038EEE 1
+1621 key_down 0x1C
+1625 key_up 0x1C
+1637 text set gamehour to 12
+1706 key_down 0x1C
+1710 key_up 0x1C
+1722 text player.additem 0B000CEA 1
+1812 key_down 0x1C
+1816 key_up 0x1C
+1828 text player.equipitem 0B000CEA
+1918 key_down 0x1C
+1922 key_up 0x1C
+1934 text player.additem 0B000CEC 1
+2024 key_down 0x1C
+2028 key_up 0x1C
+2040 text player.equipitem 0B000CEC
+2130 key_down 0x1C
+2134 key_up 0x1C
+2146 text player.additem 0B000CEB 1
+2236 key_down 0x1C
+2240 key_up 0x1C
+2252 text player.equipitem 0B000CEB
+2342 key_down 0x1C
+2346 key_up 0x1C
+2358 text player.additem 0B000CE9 1
+2448 key_down 0x1C
+2452 key_up 0x1C
+2464 text player.equipitem 0B000CE9
+2554 key_down 0x1C
+2558 key_up 0x1C
+2570 text player.additem 0B000CEE 1
+2660 key_down 0x1C
+2664 key_up 0x1C
+2676 text player.equipitem 0B000CEE
+2766 key_down 0x1C
+2770 key_up 0x1C
+2782 key_down 0x29
+2786 key_up 0x29
+2842 key_down 0x11
+2842 mouse_move 6 0
+2848 mouse_move 6 0
+2854 mouse_move 6 0
+2860 mouse_move 6 0
+2866 mouse_move 6 0
+2872 mouse_move 6 0
+2878 mouse_move 6 0
+2884 mouse_move 6 0
+2890 mouse_move 6 0
+2896 mouse_move 6 0
+2902 mouse_move 6 0
+2908 mouse_move 6 0
+2914 mouse_move 6 0
+2920 mouse_move 6 0
+2926 mouse_move 6 0
+2932 mouse_move 6 0
+2938 mouse_move 6 0
+2944 mouse_move 6 0
+2950 mouse_move 6 0
+2956 mouse_move 6 0
+2962 key_up 0x11
+2968 key_down 0x29
+2972 key_up 0x29
+3004 text player.unequipitem 0B000CEA
+3100 key_down 0x1C
+3104 key_up 0x1C
+3116 text player.unequipitem 0B000CEC
+3212 key_down 0x1C
+3216 key_up 0x1C
+3228 text player.unequipitem 0B000CEB
+3324 key_down 0x1C
+3328 key_up 0x1C
+3340 text player.unequipitem 0B000CE9
+3436 key_down 0x1C
+3440 key_up 0x1C
+3452 text player.unequipitem 0B000CEE
+3548 key_down 0x1C
+3552 key_up 0x1C
+3564 text player.additem 0C03193F 1
+3654 key_down 0x1C
+3658 key_up 0x1C
+3670 text player.equipitem 0C03193F
+3760 key_down 0x1C
+3764 key_up 0x1C
+3776 text player.additem 0C03193E 1
+3866 key_down 0x1C
+3870 key_up 0x1C
+3882 text player.equipitem 0C03193E
+3972 key_down 0x1C
+3976 key_up 0x1C
+3988 text player.additem 0C031940 1
+4078 key_down 0x1C
+4082 key_up 0x1C
+4094 text player.equipitem 0C031940
+4184 key_down 0x1C
+4188 key_up 0x1C
+4200 text player.additem 0C031941 1
+4290 key_down 0x1C
+4294 key_up 0x1C
+4306 text player.equipitem 0C031941
+4396 key_down 0x1C
+4400 key_up 0x1C
+4412 text player.additem 0C031942 1
+4502 key_down 0x1C
+4506 key_up 0x1C
+4518 text player.equipitem 0C031942
+4608 key_down 0x1C
+4612 key_up 0x1C
+4624 text player.additem 0C031944 1
+4714 key_down 0x1C
+4718 key_up 0x1C
+4730 text player.equipitem 0C031944
+4820 key_down 0x1C
+4824 key_up 0x1C
+4836 key_down 0x29
+4840 key_up 0x29
+4896 key_down 0x20
+4896 mouse_move -6 0
+4902 mouse_move -6 0
+4908 mouse_move -6 0
+4914 mouse_move -6 0
+4920 mouse_move -6 0
+4926 mouse_move -6 0
+4932 mouse_move -6 0
+4938 mouse_move -6 0
+4944 mouse_move -6 0
+4950 mouse_move -6 0
+4956 mouse_move -6 0
+4962 mouse_move -6 0
+4968 mouse_move -6 0
+4974 mouse_move -6 0
+4980 mouse_move -6 0
+4986 mouse_move -6 0
+4992 mouse_move -6 0
+4998 mouse_move -6 0
+5004 mouse_move -6 0
+5006 key_up 0x20
+5012 key_down 0x29
+5016 key_up 0x29
+5048 text player.unequipitem 0C03193F
+5144 key_down 0x1C
+5148 key_up 0x1C
+5160 text player.unequipitem 0C03193E
+5256 key_down 0x1C
+5260 key_up 0x1C
+5272 text player.unequipitem 0C031940
+5368 key_down 0x1C
+5372 key_up 0x1C
+5384 text player.unequipitem 0C031941
+5480 key_down 0x1C
+5484 key_up 0x1C
+5496 text player.unequipitem 0C031942
+5592 key_down 0x1C
+5596 key_up 0x1C
+5608 text player.unequipitem 0C031944
+5704 key_down 0x1C
+5708 key_up 0x1C
+5720 text player.additem 0D002A32 1
+5810 key_down 0x1C
+5814 key_up 0x1C
+5826 text player.equipitem 0D002A32
+5916 key_down 0x1C
+5920 key_up 0x1C
+5932 text player.additem 0D002A31 1
+6022 key_down 0x1C
+6026 key_up 0x1C
+6038 text player.equipitem 0D002A31
+6128 key_down 0x1C
+6132 key_up 0x1C
+6144 text player.additem 0D002A33 1
+6234 key_down 0x1C
+6238 key_up 0x1C
+6250 text player.equipitem 0D002A33
+6340 key_down 0x1C
+6344 key_up 0x1C
+6356 text player.additem 0D002A34 1
+6446 key_down 0x1C
+6450 key_up 0x1C
+6462 text player.equipitem 0D002A34
+6552 key_down 0x1C
+6556 key_up 0x1C
+6568 text player.additem 0D002A35 1
+6658 key_down 0x1C
+6662 key_up 0x1C
+6674 text player.equipitem 0D002A35
+6764 key_down 0x1C
+6768 key_up 0x1C
+6780 text player.additem 0D007C4B 1
+6870 key_down 0x1C
+6874 key_up 0x1C
+6886 text player.equipitem 0D007C4B
+6976 key_down 0x1C
+6980 key_up 0x1C
+6992 key_down 0x29
+6996 key_up 0x29
+7052 key_down 0x13
+7056 key_up 0x13
+7092 mouse_button 0 down
+7096 mouse_button 0 up
+7137 mouse_button 0 down
+7141 mouse_button 0 up
+7182 mouse_button 0 down
+7186 mouse_button 0 up
+7227 key_down 0x11
+7227 mouse_move 5 0
+7233 mouse_move 5 0
+7239 mouse_move 5 0
+7245 mouse_move 5 0
+7251 mouse_move 5 0
+7257 mouse_move 5 0
+7263 mouse_move 5 0
+7269 mouse_move 5 0
+7275 mouse_move 5 0
+7281 mouse_move 5 0
+7287 mouse_move 5 0
+7293 mouse_move 5 0
+7299 mouse_move 5 0
+7305 mouse_move 5 0
+7311 mouse_move 5 0
+7317 mouse_move 5 0
+7323 mouse_move 5 0
+7327 key_up 0x11

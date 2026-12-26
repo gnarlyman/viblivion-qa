@@ -297,6 +297,31 @@ def resolve_scenario_mod_config(
     return plugins, overlays
 
 
+def resolve_scenario_ini_overrides(scenarios_dir: Path, name: str) -> list[tuple[str, str, str]]:
+    """Read a scenario's shared `ini_overrides` (applied to Retail AND Viblivion) from scenarios/index.json.
+
+    Use it for settings both engines need to see the same, e.g. `Display:iSize W` / `iSize H` for UI
+    mods or the `[Fonts]` `SFontFile_1..5` a font/UI mod requires. Viblivion-only keys go in
+    `viblivion_ini_overrides` instead.
+    """
+    from vibqa.sandbox import normalize_ini_overrides
+
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    raw = entry.get("ini_overrides") if isinstance(entry, dict) else None
+    return normalize_ini_overrides(raw) if raw else []
+
+
+def effective_ini_overrides(
+    scenarios_dir: Path, name: str, user_raw: Any
+) -> list[tuple[str, str, str]]:
+    """Scenario `ini_overrides` merged under caller overrides (`--ini` / payload wins)."""
+    from vibqa.sandbox import normalize_ini_overrides
+
+    base = resolve_scenario_ini_overrides(scenarios_dir, name)
+    user = normalize_ini_overrides(user_raw)
+    return normalize_ini_overrides([*base, *user]) if base else user
+
+
 def resolve_scenario_mods(scenarios_dir: Path, name: str) -> list[str]:
     """Read a scenario's `mods` (names from scenarios/mods.json) from scenarios/index.json."""
     entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)

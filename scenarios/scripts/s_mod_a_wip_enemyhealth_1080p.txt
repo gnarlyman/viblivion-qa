@@ -1,0 +1,186 @@
+# s_mod_a_wip_enemyhealth_1080p: Weapon Improvement Project 1.9 (43852) + Coloured Enemy Health (3774) + No Psychic Guards (11911) + SkyBSA (49568) at 1920x1080: logs getgs iCrimeAlarmRecDistance, equips Fine/Rusty iron weapons, fights a spawned zombie with swings so the coloured enemy health bar shows.
+# shot: wip_longsword_drawn @2929
+# shot: wip_longsword_swing_0 @2965
+# shot: wip_longsword_swing_1 @3013
+# shot: wip_longsword_swing_2 @3061
+# shot: wip_longsword_swing_3 @3109
+# shot: wip_axe_swing_0 @3354
+# shot: wip_axe_swing_1 @3409
+# shot: wip_axe_swing_2 @3464
+# shot: wip_mace_swing_0 @3710
+# shot: wip_mace_swing_1 @3763
+# shot: wip_mace_swing_2 @3816
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 505 -228
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 455 -294
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+785 key_down 0x21
+789 key_up 0x21
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+852 key_down 0x1C
+855 key_up 0x1C
+865 text fw 00038EEE 1
+919 key_down 0x1C
+922 key_up 0x1C
+932 text set gamehour to 12
+1001 key_down 0x1C
+1004 key_up 0x1C
+1014 text stopquest Tutorials
+1086 key_down 0x1C
+1089 key_up 0x1C
+1099 text getgs iCrimeAlarmRecDistance
+1198 key_down 0x1C
+1201 key_up 0x1C
+1211 text coc ChorrolChapelHall
+1289 key_down 0x1C
+1292 key_up 0x1C
+1822 key_down 0x29
+1826 key_up 0x29
+1842 text fw 00038EEE 1
+1896 key_down 0x1C
+1899 key_up 0x1C
+1909 text set gamehour to 12
+1978 key_down 0x1C
+1981 key_up 0x1C
+1991 text player.SetAngle Z 0
+2063 key_down 0x1C
+2066 key_up 0x1C
+2076 text player.SetAngle X 0
+2148 key_down 0x1C
+2151 key_up 0x1C
+2161 text player.additem 0003A863 1
+2251 key_down 0x1C
+2254 key_up 0x1C
+2264 text player.additem 0003A85F 1
+2354 key_down 0x1C
+2357 key_up 0x1C
+2367 text player.additem 00090614 1
+2457 key_down 0x1C
+2460 key_up 0x1C
+2470 text player.equipitem 0003A863
+2560 key_down 0x1C
+2563 key_up 0x1C
+2573 text player.placeatme 00051445 1
+2669 key_down 0x1C
+2672 key_up 0x1C
+2682 text tai
+2706 key_down 0x1C
+2709 key_up 0x1C
+2719 key_down 0x29
+2723 key_up 0x29
+2739 key_down 0x11
+2769 key_up 0x11
+2771 mouse_move 40 0
+2774 mouse_move 40 0
+2777 mouse_move 40 0
+2780 mouse_move 40 0
+2783 mouse_move 40 0
+2786 mouse_move 40 0
+2789 mouse_move 40 0
+2792 mouse_move 40 0
+2795 mouse_move 40 0
+2798 mouse_move 40 0
+2801 mouse_move 40 0
+2804 mouse_move 40 0
+2807 mouse_move 40 0
+2810 mouse_move 40 0
+2813 mouse_move 40 0
+2816 mouse_move 40 0
+2819 mouse_move 40 0
+2822 mouse_move 40 0
+2825 mouse_move 40 0
+2828 mouse_move 40 0
+2861 key_down 0x13
+2864 key_up 0x13
+2929 mouse_button 0 down
+2949 mouse_button 0 up
+2965 mouse_move 10 0
+2968 mouse_move 10 0
+2971 mouse_move 10 0
+2974 mouse_move 10 0
+2977 mouse_button 0 down
+2997 mouse_button 0 up
+3013 mouse_move 10 0
+3016 mouse_move 10 0
+3019 mouse_move 10 0
+3022 mouse_move 10 0
+3025 mouse_button 0 down
+3045 mouse_button 0 up
+3061 mouse_move 10 0
+3064 mouse_move 10 0
+3067 mouse_move 10 0
+3070 mouse_move 10 0
+3073 mouse_button 0 down
+3093 mouse_button 0 up
+3109 mouse_move 10 0
+3112 mouse_move 10 0
+3115 mouse_move 10 0
+3118 mouse_move 10 0
+3121 key_down 0x29
+3125 key_up 0x29
+3141 text player.equipitem 0003A85F
+3231 key_down 0x1C
+3234 key_up 0x1C
+3244 key_down 0x29
+3248 key_up 0x29
+3314 mouse_button 0 down
+3338 mouse_button 0 up
+3354 mouse_move -10 0
+3357 mouse_move -10 0
+3360 mouse_move -10 0
+3363 mouse_move -10 0
+3366 mouse_move -10 0
+3369 mouse_button 0 down
+3393 mouse_button 0 up
+3409 mouse_move -10 0
+3412 mouse_move -10 0
+3415 mouse_move -10 0
+3418 mouse_move -10 0
+3421 mouse_move -10 0
+3424 mouse_button 0 down
+3448 mouse_button 0 up
+3464 mouse_move -10 0
+3467 mouse_move -10 0
+3470 mouse_move -10 0
+3473 mouse_move -10 0
+3476 mouse_move -10 0
+3479 key_down 0x29
+3483 key_up 0x29
+3499 text player.equipitem 00090614
+3589 key_down 0x1C
+3592 key_up 0x1C
+3602 key_down 0x29
+3606 key_up 0x29
+3672 mouse_button 0 down
+3694 mouse_button 0 up
+3710 mouse_move 6 2
+3713 mouse_move 6 2
+3716 mouse_move 6 2
+3719 mouse_move 6 2
+3722 mouse_move 6 2
+3725 mouse_button 0 down
+3747 mouse_button 0 up
+3763 mouse_move 6 2
+3766 mouse_move 6 2
+3769 mouse_move 6 2
+3772 mouse_move 6 2
+3775 mouse_move 6 2
+3778 mouse_button 0 down
+3800 mouse_button 0 up
+3816 mouse_move 6 2
+3819 mouse_move 6 2
+3822 mouse_move 6 2
+3825 mouse_move 6 2
+3828 mouse_move 6 2
