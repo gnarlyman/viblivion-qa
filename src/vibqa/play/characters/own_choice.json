@@ -1,0 +1,9 @@
+{
+ "id": "own_choice",
+ "alignment": "true_neutral",
+ "who": "A character of your own making: race, sex, birthsign and class are already chosen, never edit them. Your class and skills are in what you see: play to them.",
+ "parts": {
+  "new_game": "Make a character of your own: name, race, sex, birthsign and class are your choice, and they are for life. Choose what you want to play a whole life with. Two limits of your controls: you fight with weapons in the hand, for there is no way to aim a bow, and magic is for healing, protection and the odd spell. CREATION: use name_character once. The row that shows the race (it starts as Imperial) opens the race page, and selecting the row there again goes to the next race. Check race and sex before Done. CLASS: when asked for it, take one from the list, or choose Custom Class and pick specialization, two attributes and seven major skills. BIRTHSIGN: read the confirmation and answer No if it names another sign than yours. At the sewer exit check race, class and birthsign, and correct them there if wrong.",
+  "story": "Leave the sewers with Finished if asked. Live as this character would."
+ }
+}

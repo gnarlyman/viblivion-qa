@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vibqa.play import career, cli, readiness
+from vibqa.play import alignment, career, cli, readiness
 from vibqa.play.judge import load_goal
 
 
@@ -236,6 +236,26 @@ def test_the_command_starts_new_and_goes_on_from_a_save(tmp_path):
     assert "--from-node" not in new and new[new.index("--decision-mode") + 1] == "classic"
     on = career.command(life(), knight, "a_002", tmp_path / "c.json", ["--driver", "mock"])
     assert on[on.index("--from-node") + 1] == "a_t1" and on[-1] == "mock"
+
+
+def test_in_rt_play_the_model_that_was_asked_for_makes_the_plans(tmp_path):
+    knight = json.loads((career.CHARACTERS / "knight.json").read_text(encoding="utf-8"))
+    player = {"--driver": "codex-cli", "--model": "m", "--reasoning-effort": "low",
+              "--decision-mode": "rt-play"}
+    begin = career.command({**career.fresh("a", "knight", 7), "player": player}, knight, "a_001",
+                           tmp_path / "c")
+    assert begin[begin.index("--driver") + 1] == "codex-cli" and "--planner-provider" not in begin
+    on = career.command({**life(), "player": player}, knight, "a_002", tmp_path / "c")
+    assert on[on.index("--decision-mode") + 1] == "rt-play" and "--driver" not in on
+    assert [on[on.index(f"--planner-{k}") + 1] for k in ("provider", "model", "effort")] == [
+        "codex-cli", "m", "low"]
+
+
+@pytest.mark.parametrize("path", sorted(career.CHARACTERS.glob("*.json")), ids=lambda path: path.stem)
+def test_every_character_has_words_for_every_part(path):
+    character = json.loads(path.read_text(encoding="utf-8"))
+    assert character["id"] == path.stem and alignment.parse(character["alignment"])
+    assert all(career.words(character, part) for part in (*career.PARTS, career.LIFE))
 
 
 def test_the_settings_belong_to_the_code_copy(tmp_path, monkeypatch):

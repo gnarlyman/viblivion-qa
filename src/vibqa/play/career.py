@@ -36,6 +36,8 @@ PREPARE = "prepare_kvatch"
 PARTS = ("new_game", "deliver_amulet", PREPARE, "kvatch_sigil", "find_heir", "weynon_priory")
 LIFE = "own_life"  # after the story parts there are guides for. It never runs out
 CLASSIC = ("new_game",)  # the situation model has nothing to say about character creation
+PLANNER = {"--driver": "--planner-provider", "--model": "--planner-model",
+           "--reasoning-effort": "--planner-effort"}
 LOST = ("dead", "load_menu", "stalled", "give_up", "loop_guard")
 SPENT = ("max_turns", "max_active_ms", "wall_limit")
 HALTED = ("stopped", "interrupted", "disk_low", "disk_full")
@@ -364,6 +366,8 @@ def command(state: dict[str, Any], character: dict[str, Any], sid: str, context:
             extra: Iterable[str] = ()) -> list[str]:
     part, player = state["part"], dict(state.get("player") or {})
     mode = player.pop("--decision-mode", None) or "situation-v1"
+    if mode == "rt-play" and part not in CLASSIC:  # there the model that was asked for makes the plans
+        player = {PLANNER.get(option, option): value for option, value in player.items()}
     argv = ["play", "start", "--build-id", str(state["build_id"]), "--goal", part, "--senses", "3",
             "--decision-mode", "classic" if part in CLASSIC else mode, "--recoveries", "0",
             "--limit-mode", "combined", "--max-turns", "900", "--wall-limit-s", "28800",
