@@ -1,0 +1,15 @@
+== 2006-04-20 03:48:46  G-53 Scamp shutdown  (clipboard)
+   G-53 Scamp shutdown: 19 steps from clipboard
+   fixed step 1/60 s
+   PASS  player.GetPos X = 6499.9995  (expected == 6500 +- 100)
+   PASS  player.IsSpellTarget 000AA05E = 1.0000  (expected == 1)
+   screenshot Repro_summoned.png
+   PASS  player.IsSpellTarget 000AA05E = 0.0000  (expected == 0)
+   screenshot Repro_dismissed.png
+   G-53 Scamp shutdown: PASS (3 passed, 0 failed, 0 errors)
+FadeAndDelete id=FF0008FE extra=000C8924
+Detach tracked actor, cell/flags id=00005ECE extra=0020000B
+ClearRefList SAME actor live, cell/flags id=00005ECE extra=0020000B
+ClearRefList SAME actor live, cell/flags id=00023777 extra=0000040B
+Persistent owner deleting actor id=FF0008FE extra=00000000
+Persistent owner delete returned id=00000000 extra=00000000
