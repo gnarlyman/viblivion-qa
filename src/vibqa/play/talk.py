@@ -163,10 +163,11 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
             return True
         return (moved or (ref, key) not in at) and _stirs(session, menu, key)
 
-    # What ended in a choice of hers comes last, because that ends the asking.
+    # What ended in a choice of hers comes last, because that ends the asking. So does what she came for:
+    # her plan named "Accuse", and she was asked four times whether she accuses Chanel (AI-770).
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
     return sorted(filter(news, out), key=lambda r: (
-        r["i"] not in named, " ".join(r["label"].split()).casefold() in choices, r["i"] not in work,
+        " ".join(r["label"].split()).casefold() in choices, r["i"] not in named, r["i"] not in work,
         r["label"].casefold() not in _RUMORS))
 
 

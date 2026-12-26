@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from vibqa.play import care, session, skills
 
 BOAR = "FF00118E"
@@ -92,6 +94,37 @@ def test_e819_troll_that_regenerates_between_swings_is_hopeless_and_running_is_a
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
     s.too_strong = {}
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"})["outcome"] == "refused"
+
+
+def test_one_that_healed_too_fast_is_spoken_of_without_numbers():
+    """batch1_neutral saw the door to such a place, and four sessions ended with an error (AI-772)."""
+    foe = {"ref": "FF000921", "base": "0003DC45", "ft": 35, "dead": 0, "hostile": 1, "hp": 16, "hp_base": 16,
+           "pos": [100, 0, 0]}
+    strong = {"0003DC45": {"name": "Bandit Bowman", "regenerates": True, "level": 1, "cells": ["0005F488"]}}
+    s = SimpleNamespace(too_strong=strong, beaten={}, cfg=None, driver=None,
+                        cur={"hp": 100, "pos": [0, 0, 0], "nearby": [foe]},
+                        world=SimpleNamespace(door_destination=lambda ref: "0x0005F488"),
+                        name_of=lambda ref, base: "Bandit Bowman")
+    seen = {"nearby": [{"ref": "FF000921", "hostile": True}, {"ref": "0x0003EC70", "type": "DOOR"}]}
+    session.PlaySession._flag_dangerous_places(s, seen)
+    session.PlaySession._compare_to_beaten(s, seen, {**s.cur, "cell_id": "0x0005F488"})
+    assert "healed back" in seen["nearby"][1]["danger"]
+    assert "healed back" in seen["nearby"][0]["beat_you_before"]
+    foe["hostile"] = 0
+    s.cur["possessions"] = {}
+    assert "healed back" in session.PlaySession._known_too_strong(s, "FF000921")["hint"]
+
+
+@pytest.mark.parametrize(("form_type", "hopeless"), [(36, True), (35, False)])
+def test_people_drink_potions_and_that_runs_out(form_type, hopeless):
+    foe = {"ref": "FF000921", "base": "000908B5", "ft": form_type, "dead": 0, "hostile": 1, "hp": 16,
+           "hp_base": 16, "pos": [100, 0, 0]}
+    s = SimpleNamespace(cfg=None, driver=None, name_of=lambda ref, base: "Black Bow Bandit",
+                        cur={"hp": 64.2, "pos": [0, 0, 0], "nearby": [foe]})
+    run = session.PlaySession._watch_fight(s, foe["ref"], lambda: {
+        "outcome": "timeout", "swings": 5, "exchange": {"opponent_recovered_hp": 12.7}})
+    assert ("fight_odds" in run) is hopeless
+    assert bool(s.__dict__.get("too_strong")) is hopeless
 
 
 def test_c88a_standoff_lets_the_agent_run_after_three_trapped_refusals_without_an_attack():

@@ -643,14 +643,15 @@ class RtPilot(SituationController):
         """The step that goes where the journal has just sent her. What is left of a fight before it is over.
         "The Great Gate has opened! I must enter it at once." The plan had that as its fourth step, two were
         on the list, and a new plan takes ten seconds. In them rt_life_30 turned to flee to Chorrol, and
-        Martin was slain (AI-683)."""
+        Martin was slain (AI-683). Only what the entry says counts. Its title is no place: batch1_knight_003
+        ran on into the fort with "Leyawiin Recommendation", hurt and with two mages behind her (AI-771)."""
         if (plan := self.plan) is None:
             return None
         now, before = self._journal(), dict(plan.journal or ())
         if now != self._sent[0]:
             if now != plan.journal:
                 self._sent = now, " ".join(
-                    f"{title} {text}" for title, text in now if before.get(title) != text).casefold()
+                    str(text) for title, text in now if before.get(title) != text).casefold()
             elif self._sent[0] is None:
                 self._sent = now, ""
         for n, x in enumerate(steps := plan.open):

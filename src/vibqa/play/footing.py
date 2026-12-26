@@ -211,8 +211,10 @@ def _over(session: Any, obs: dict[str, Any], begin: dict[str, Any]) -> bool:
         or skills._hostiles(obs, skills.HOSTILE_NEAR))
 
 
-def _reach(session: Any, to: list[float], last: list[float], out: dict[str, Any]) -> bool:
-    """Walk to that point from the last one, over an edge too. False when she does not get there."""
+def _reach(session: Any, to: list[float], last: list[float], out: dict[str, Any],
+           track: list[list[float]]) -> bool:
+    """Walk to that point from the last one, over an edge too. False when she does not get there. `track` gets
+    the spots she was at."""
     from vibqa.play import skills
 
     begin, still = session.cur, 0
@@ -233,6 +235,7 @@ def _reach(session: Any, to: list[float], last: list[float], out: dict[str, Any]
         after = session.step(skills.walk_step(session.seq, turn, level, frames=frames), KIND)
         out["steps"] += 1
         out["frames"] += int(after.get("frames_run") or 0)
+        track.append(after.get("pos") or pos)
         if _over(session, after, begin):
             out["over"] = True
             return False
@@ -245,9 +248,28 @@ def _reach(session: Any, to: list[float], last: list[float], out: dict[str, Any]
     return False
 
 
+def _slid_off(ground: solid.Surfaces, last: list[float], to: list[float], track: list[list[float]]
+              ) -> list[list[float]]:
+    """The spots of a leg she was pushed off, from where she left it to beside where she ended.
+
+    She slides along a rock, or falls off a slope. Where she ends up tells nothing about the leg:
+    batch1_good_009 went back to the same one five times. In 61 of 257 second looks it was the same leg
+    again, and she had ended 40 units beside it (AI-774)."""
+    leg = ground.along(last, to)
+    beside = [min(range(len(leg)), key=lambda k: math.dist(leg[k][:2], p[:2])) for p in track]
+    on = [math.dist(leg[k][:2], p[:2]) <= solid.GRAIN and abs(leg[k][2] - p[2]) <= LEVEL
+          for k, p in zip(beside, track, strict=True)]
+    if on[-1]:
+        return []  # what holds her up is in front of her
+    left = max((k for k, still in zip(beside, on, strict=True) if still), default=0)
+    return leg[left + 1:max(left, beside[-1]) + 1 + math.ceil(AHEAD / solid.GRAIN)]
+
+
 def _follow(session: Any, at: list[float], way: list[list[float]], out: dict[str, Any],
-            begin: dict[str, Any]) -> list[float] | None:
-    """Go that way. None when she is there, else the spot she did not get past."""
+            begin: dict[str, Any], ground: solid.Surfaces | None = None,
+            off: list[list[float]] | None = None) -> list[float] | None:
+    """Go that way. None when she is there, else the spot she did not get past. `off` gets the spots of the
+    way she was pushed off, as `ground` shows them."""
     for last, to in zip([at, *way], way, strict=False):
         pos = session.cur["pos"]
         if to[2] - pos[2] > HOP and math.dist(pos[:2], to[:2]) <= FAR:
@@ -258,7 +280,9 @@ def _follow(session: Any, at: list[float], way: list[list[float]], out: dict[str
                 out["over"] = True
             if hop is None or hop["outcome"] != "climbed" or out.get("over"):
                 return to
-        elif not _reach(session, to, last, out):
+        elif not _reach(session, to, last, out, track := [pos]):
+            if off is not None and ground is not None:
+                off += _slid_off(ground, last, to, track)
             now, far = session.cur.get("pos") or pos, math.dist(pos[:2], to[:2]) or 1.0
             return [now[k] + (to[k] - now[k]) / far * min(far, AHEAD) for k in (0, 1)] + [now[2]]
     return None
@@ -308,7 +332,9 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
     if sum(cell == obs["cell_id"] and math.dist(p, at) < SAME for cell, p in tried) >= SERIES:
         return None
     out: dict[str, Any] = {"outcome": "no_way", "steps": 0, "frames": 0}
-    held: list[list[float]] = []
+    kept = session.__dict__.setdefault("_held_up", [])  # what held her up a while ago still does
+    kept[:] = [row for row in kept if session.seq - row[0] <= WITHIN]
+    held = [spot for _, cell, spot in kept if cell == obs["cell_id"]]
     for look in range(LOOKS):
         clock, found = time.perf_counter(), None
         for reach in REACH:
@@ -327,14 +353,15 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             tried.append((begin["cell_id"], first))
         took = round(time.perf_counter() - clock, 2)
         stood = [round(float(h)) for h in ground.heights(at[0], at[1])]
-        stop = None
+        stop, off = None, []
         if found:
             out["by"] = [[round(v) for v in p] for p in found[1]]
             trip.because(session, "looks at the ground: goes over or round what is in the way", ref)
-            stop = _follow(session, at, found[1], out, begin)
+            stop = _follow(session, at, found[1], out, begin, ground, off)
         obs = session.cur
         _note(session, begin, at=at, floors=stood, to=wps[0] if wps else goal, goal=goal, look=look,
-              took_s=took, by=out.get("by") if found else None, held=stop, over=out.get("over"),
+              took_s=took, by=out.get("by") if found else None, held=stop, off=len(off) or None,
+              over=out.get("over"),
               pos=obs.get("pos"))
         if found and stop is None:
             out["outcome"] = "past"
@@ -342,8 +369,8 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
             break
         if _over_it(session, ground, stop, look, out, begin):
             trip.because(session, "jumped over something that lies in the way", ref)
-        else:
-            held.append(stop)
+        held += [stop, *off]
+        kept += [(session.seq, begin["cell_id"], spot) for spot in (stop, *off)]
         if out.get("over") or not session.cur.get("pos"):
             break
         obs = session.cur

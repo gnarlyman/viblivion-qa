@@ -593,8 +593,18 @@ def day_of(session: Any, name: str) -> dict[str, Any] | None:
     now = [p for p in seen.get("possible_places") or () if p.get("now")]
     if not now:
         return None
-    until = int(min(now, key=lambda p: bool(p["conditional"]))["hours"][-5:-3])
-    return {"where": routine(session, f"living {name}"),
+    where, hours = routine(session, f"living {name}"), min(now, key=lambda p: bool(p["conditional"]))["hours"]
+    if hours[-5:-3].isdigit():
+        until = int(hours[-5:-3])
+    else:  # "all other hours", till they go elsewhere. It ended batch1_good_005 (AI-773)
+        clock = session.cur.get("game_hour") or 0.0
+        begins = [int(p["hours"][:2]) for p in seen["possible_places"] if p["hours"][:2].isdigit()]
+        if not begins:
+            return {"where": where,
+                    "hint": "They are there at all hours, so waiting does not bring them out. Find a key, "
+                            "another way in, or somebody who lets you in."}
+        until = min(begins, key=lambda h: (h - clock) % 24)
+    return {"where": where,
             "hint": f"They keep to that place until {until}:00 or so. Do something else until then, or use "
                     f"wait_hour with until {until}, and look for them again."}
 

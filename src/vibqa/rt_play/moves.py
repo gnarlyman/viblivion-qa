@@ -84,6 +84,8 @@ def listed(
     rows = [Move(key, text, action, "plan") for key, text, action in plan]
     rows += _menu(seen, wanted.casefold(), lost) if seen.get("menu") else _world(
         seen, quests, unasked, wanted.casefold(), emptied)
+    if question(seen.get("menu") or {}):
+        rows = [r for r in rows if r.action["type"] == "menu_select"]
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
         rows = [r for r in rows if r.action["type"] not in WALKS | {"evade"}]
     out: list[Move] = []
@@ -104,6 +106,13 @@ def listed(
 
 # --- in a menu ---
 
+def question(menu: dict[str, Any]) -> bool:
+    """They want an answer first. Tab and more asking did nothing there, 48 times out of 48. batch1_good_003
+    ended as stalled in front of Chanel (AI-770)."""
+    rows = menu.get("options") or ()
+    return menu.get("kind") == "dialogue" and bool(rows) and all(r.get("label") != "Goodbye" for r in rows)
+
+
 def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
     menu = seen["menu"]
     kind = menu.get("kind")
@@ -113,8 +122,8 @@ def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
         if isinstance(row := menu.get(chore), dict) and isinstance(row.get("action"), dict):
             out.append(Move(f"{chore}_all", _CHORES[chore] + _more(row, {"action"}), row["action"], "menu"))
     if kind == "dialogue" and any(not row.get("already_heard") for row in menu.get("options") or ()):
-        out.append(Move("ask_all", "Ask about everything new here, in one action, and then take leave. "
-                        "Not while they wait for a yes or no", {"type": "ask"}, "menu"))
+        out.append(Move("ask_all", "Ask about everything new here, in one action, and then take leave",
+                        {"type": "ask"}, "menu"))
     for row in menu.get("options") or ():
         i, label = row.get("i"), str(row.get("label") or "")
         # `sell` and `buy` go through a whole shop. By hand only what the plan names: left alone with the

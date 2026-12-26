@@ -2791,7 +2791,10 @@ class PlaySession:
         rule (AI-317) had refused every escape before that fight."""
         recovered = (result.get("exchange") or {}).get("opponent_recovered_hp")
         if (
-            actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
+            # People drink a potion or cast, and that runs out. A bowman with 16 health drank one, and no
+            # Bandit Bowman was to be fought after that (AI-772).
+            actor.get("type") == "NPC_"
+            or actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
             or (result.get("swings") or 0) < PlaySession.REGEN_SWINGS or result.get("casts")
             or net > PlaySession.REGEN_NET and result.get("outcome") != "hopeless"
         ):
@@ -2974,9 +2977,8 @@ class PlaySession:
                 continue
             worst = max(found, key=lambda e: e.get("you_lost", 0))
             row["danger"] = (
-                f"{worst['name']}s beat you here before (one took {worst['you_lost']} HP while losing "
-                f"{worst['it_lost_pct']}% of its health). Pick another job or place until you are "
-                "much stronger."
+                f"{worst['name']}s beat you here before (one {PlaySession._how_it_went(worst)}). Pick "
+                "another job or place until you are much stronger."
             )
 
     ROAD_WALK_RUN = 6
@@ -3032,8 +3034,8 @@ class PlaySession:
             if base and (seen := strong.get(base)):
                 PlaySession._note_danger_cell(self, base, PlaySession._cell_key(obs.get("cell_id")))
                 item["beat_you_before"] = (
-                    f"A {seen['name']} like this one took {seen['you_lost']} HP from you while losing "
-                    f"{seen['it_lost_pct']}% of its health. Keep your distance and leave the area; "
+                    f"A {seen['name']} like this one {PlaySession._how_it_went(seen)}. Keep your distance "
+                    "and leave the area; "
                     "fight only if cornered, at full health, with a way to heal."
                 )
             if best is None:
@@ -3142,6 +3144,14 @@ class PlaySession:
                 if ("armor" not in seen or on < seen["armor"] + PlaySession.ARMOR_BACK)
                 and (seen.get("regenerates") or seen.get("you_lost", scratch) >= scratch)}
 
+    @staticmethod
+    def _how_it_went(seen: dict[str, Any]) -> str:
+        """One that healed too fast has no numbers with it. batch1_neutral saw the door to such a place, and
+        four sessions ended with an error (AI-772)."""
+        if "you_lost" not in seen or "it_lost_pct" not in seen:
+            return "healed back as fast as you could hurt it"
+        return f"took {seen['you_lost']} HP from you while losing only {seen['it_lost_pct']}% of its health"
+
     def _too_many(self, actor: dict[str, Any], strong: dict[str, dict]) -> dict | None:
         """Refuse a first blow that brings more of them than she can stand, by what one of them cost before.
 
@@ -3183,8 +3193,8 @@ class PlaySession:
                 return None
         return {
             "outcome": "refused", "frames": 0, "steps": 0,
-            "hint": f"Not attacking: a {seen['name']} took {seen['you_lost']} HP from you while losing only "
-                    f"{seen['it_lost_pct']}% of its health. It is too strong for you now. "
+            "hint": f"Not attacking: a {seen['name']} {PlaySession._how_it_went(seen)}. It is too strong for "
+                    "you now. "
                     "Leave it be and look for weaker creatures to practice on.",
         }
 

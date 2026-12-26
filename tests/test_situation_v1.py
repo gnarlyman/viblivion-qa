@@ -1561,3 +1561,19 @@ def test_an_old_enemy_is_left_alone_while_it_may_not_be_attacked():
     assert seen(90, hostile=0)  # the game forgot the fight: still an enemy, as before
     assert not seen(120, hostile=0, hostile_game=1, away="after_someone_else")
     assert seen(150, hostile=0, hostile_game=1, away="after_a_friend")  # she may help
+
+
+def test_a_door_between_two_decisions_is_no_fall_through_the_floor(tmp_path: Path) -> None:
+    """batch1_good_009 went into a house. No decision came of the first look there, and the next one took the
+    way from the town to the hall for a drop of 13,900 units (AI-776)."""
+    session = type("S", (), {"dir": tmp_path, "opt": PlayOptions(decision_mode="situation-v1"), "goal": {}})()
+    ctrl = SituationController(session)
+    _, ctrl.prev_state = ctrl.prepare_observation(
+        _raw_obs(world_frame=600, cell_id="0x000008FE", pos=[-60278.7, 91908.0, 14277.9]), _model_obs())
+    inside = {"cell_id": "0x00015C2D", "pos": [-1549.4, -310.0, 377.7]}
+    ctrl.prepare_observation(_raw_obs(world_frame=647, **inside), _model_obs())  # `prev_state` stays
+    ctrl.prepare_observation(_raw_obs(world_frame=1227, **inside), _model_obs())
+    assert ctrl.recent_anomalies == []
+    ctrl.prepare_observation(_raw_obs(world_frame=1257, cell_id="0x00015C2D", pos=[-1549.4, -310.0, -900.0]),
+                             _model_obs())
+    assert [a["kind"] for a in ctrl.recent_anomalies] == ["fall_through"]
