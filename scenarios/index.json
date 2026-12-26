@@ -11918,6 +11918,110 @@
         "Display:bFull Screen=1"
       ],
       "source_sha256": "a2a89c41bc3f96de5ce8927fa39cc1a85aa1c76b5f63a9e7f21067e7982b62cb"
+    },
+    {
+      "name": "s_usecase_parity_falling_leaves",
+      "subsystem": "World & Cells",
+      "intent": "Isolated Falling Leaves (44257) NiMeshParticleSystem steady-state leaf-density probe on ChorrolExterior14 cobblestones + Clear sky (ZERO procedural grass); spawns 6 FLQuakingAspenMedium (0B001D66) emitters, rises +800u into the emission cylinder looking up at pure clear sky (X -25), waits 12.5s (750 unpaused frames) for full 11.5s lifespan + 2.875s alpha fade-in equilibrium, captures a 6-shot burst (+30f apart), and returns cleanly to cobblestones in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4080,
+      "shot_frames": [
+        3430,
+        3460,
+        3490,
+        3520,
+        3550,
+        3580,
+        4020
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "parity-analyst: Falling Leaves NiMeshParticleSystem steady-state density probe (60Hz A/B + 240Hz)",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "falling_leaves",
+        "skybsa"
+      ],
+      "plugins": [
+        "Falling Leaves.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "source_sha256": "c5fd51a6629979875ddd1655d0b636e7b357cab0f445f37f1e5e4636f7f12f3f"
+    },
+    {
+      "name": "s_usecase_parity_grass_flowers",
+      "subsystem": "World & Cells",
+      "intent": "Controlled procedural grass & wildflower coverage/PRNG probe combining LowPoly Grass (5434) + Let there be Flowers (49616) + SkyBSA.dll + Grass:iMaxGrassTypesPerTexure=5; captures top-down (X 55) and oblique (X 20) WeyeExterior low-poly grass meadow (no Harvest Flora plants), then teleports to Colovian Highlands (cow Tamriel -34 3 at -136832, 14848, 6805) for top-down (X 55) and oblique (X 18) wildflower+grass meadow coverage and a short walk, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 4580,
+      "shot_frames": [
+        2510,
+        2750,
+        4220,
+        4460,
+        4520
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "parity-analyst: LowPoly Grass + Let There Be Flowers coverage & PRNG scatter probe",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "lowpoly_grass",
+        "let_there_be_flowers",
+        "skybsa"
+      ],
+      "plugins": [
+        "lLet there be Flowers.esp"
+      ],
+      "obse_plugins": [
+        "SkyBSA.dll"
+      ],
+      "ini_overrides": [
+        "Grass:iMaxGrassTypesPerTexure=5"
+      ],
+      "source_sha256": "0275746c08ef88e42e3b9c019a545dcefef405fa94fe87286c789f31df783a31"
+    },
+    {
+      "name": "s_usecase_parity_qal_levelup",
+      "subsystem": "Mods (Gameplay/OBSE)",
+      "intent": "Controlled Quest Award Leveller (5701) + AULIAS (39635) + Basic Primary Needs (37088) + MenuQue quest-scheduler timing probe; gives Lv1 Chillrend (00068BFC) and raises level to 15, dismisses AULIAS UOPS popup cleanly, then waits a full 15 seconds (900 unpaused GameMode frames) before opening F2 Inventory so both AULIAS (10s fQuestDelayTime) and QAL (5s/0.1s) are guaranteed to tick on Retail and Viblivion regardless of Main Menu phase offset, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3540,
+      "shot_frames": [
+        2420,
+        3020,
+        3260,
+        3350,
+        3395,
+        3480
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "parity-analyst: QAL + AULIAS 15s GameMode quest-scheduler timing probe",
+      "source": "viblivion-qa",
+      "save_checkpoints": [
+        "end"
+      ],
+      "mods": [
+        "quest_award_leveller",
+        "auto_update_leveled_items_and_sp",
+        "basic_primary_needs",
+        "menuque"
+      ],
+      "obse_plugins": [
+        "MenuQue.dll"
+      ],
+      "plugins": [
+        "Quest Award Leveller.esp",
+        "Auto Update Leveled Items And Spells.esp",
+        "Basic Primary Needs.esp"
+      ],
+      "source_sha256": "955dae66d56107af66484e2da8587d63401eea387372f4d956f4f7a286095131"
     }
   ]
 }
