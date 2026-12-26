@@ -11,7 +11,8 @@ guild's officers, so taking it is theft.
 ## Fix
 
 The scripts of the quests and of the things say what a quest waits for, and the game data where it lies. A survey for the quest then leads
-there. If the only way on is a theft, she is told so, and the quest stays in the log.
+there. If the only way on is a theft, she is told so, and the quest stays in the log. Since 25 December her moral compass decides
+whether she takes it ([AI-553](../AI-553/README.md)).
 
 A first version named the Armor of Tiber Septim to Shara while the last cursed Blade, which comes before it, was still to find. It sent her
 out of Sancre Tor (`shara_after_064`, decisions 1 to 8). Now a thing is not named while an earlier step of the quest is open to her. That

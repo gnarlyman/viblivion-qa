@@ -33,6 +33,44 @@ Choose **Limit type** before starting. Only the visible limits apply. A recovery
 
 All modes retain normal goal completion, recovery counts, stall detection, per-call timeouts and game safety checks. Unlimited can keep consuming model usage and disk space. It does not automatically restart a finished session. A time limit can interrupt a turn, so resume from the latest committed checkpoint.
 
+## Play without pauses: `rt-play`
+
+`situation-v1` stops the game for each decision and asks one large model. `rt-play` never stops it. It has the same journal, goals,
+places and actions, and two models share the work:
+
+- A **decision model** (Gemini Decision 2) picks the next action from a ready list. It answers in 0.15 to 0.6 seconds, and the game runs
+  on meanwhile. With an enemy close, her shield is up while she thinks. It is asked only when there is something to decide: the next step
+  of a new plan is taken without a question when no enemy, no injury and nothing new at hand speaks against it.
+- A **planner** (Astra 6.3 through `codex-cli`, low effort; Sonnet 5.6 until 2026-12-25) writes the larger plan in the background: a strategy, up to eight steps and what
+  to look up. Its steps join the list, the next one first.
+
+A new plan is asked for when the journal moves on, a step fails, the steps run out, the plan gets old, or the decision model is unsure or
+says that the plan no longer fits. In doubt she does only what can be done on the spot, for 12 seconds at most, until the plan is there.
+
+```powershell
+.\.venv\Scripts\python.exe -m vibqa.cli rt-play start --build-id 359 --goal own_life --from-node <save> `
+  --decision-provider gemini-decision --planner-provider claude-cli --planner-effort low --wall-limit-s 900
+```
+
+In the WebUI choose the mode **rt-play** and the goal **Own Life**. It needs a save: it cannot create a character yet. The Gemini key
+comes from the saved keys or from `GEMINI_API_KEY`. The goal `soak_explore` is a different thing: a test drive through the world without
+quests, for finding crashes and broken pictures.
+
+`--alignment` ("Moral compass" on the page) gives a character one of the nine alignments, or a `random` one. It is chosen once and stays with all
+her saves. It decides which quests she takes and when she may steal ([AI-553](issues/AI-553/README.md)). Older saves are Lawful Good.
+
+The **AI Sessions** page counts the calls to the decision model, their tokens and their price: for all sessions, for today, by purpose and
+for each session. Each call is one line in `ai_sessions/_usage/decision_calls.jsonl`, tests included.
+
+A session keeps its record under `situation/`: `choices.jsonl` has each choice with its certainty, `plans.jsonl` each plan with the
+reason it was asked for, and `overtaken.jsonl` the answers that the game had overtaken.
+
+To see where a session lost its time and what looks wrong in it ([AI-578](issues/AI-578/README.md)):
+
+```powershell
+.\.venv\Scripts\python.exe -m vibqa.cli rt-play review <session>
+```
+
 ## Reproduce the matched tutorial setup
 
 Run one command at a time after checking host capacity. Use a new session ID for every start. The default for New Game is one automatic recovery from an eligible checkpoint, sharing the original limits.
