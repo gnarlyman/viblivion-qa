@@ -1,0 +1,87 @@
+# Exterior Invisibility and Chameleon depth-occlusion test in WeyeExterior: teleports to WeyeExterior, pins Clear weather (00038eee) and noon sunlight facing Lake Rumare and Imperial City (heading 65), freezes AI (tai), equips The Fork of Horripilation (00079c0d), and places an opaque foreground Spider Daedra (ff0008fd) partially overlapping a background Spider Daedra (ff0008fe). Captures a 3rd-person opaque reference, casts true Invisibility (Shadow Shape 00027354) on the player and sets 0.85 refraction on the background creature to test 3rd-person Invisibility + foreground depth occlusion with exterior sun shadows and water active, switches to 1st person (R) to test 1st-person Invisible weapon/hand refraction, then dispels Invisibility and equips the Grand Ring of Shadows (00091ab2) to test 1st-person Chameleon weapon/hand refraction in exterior daylight, ending cleanly in mode=1.
+# shot: exterior_opaque_3p_reference @2695
+# shot: exterior_invisibility_3p_and_occlusion @3047
+# shot: exterior_invisibility_1p_weapon_and_occlusion @3114
+# shot: exterior_chameleon_1p_weapon_and_occlusion @3420
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+795 key_down 0x29
+799 key_up 0x29
+819 text tgm
+849 key_down 0x1C
+853 key_up 0x1C
+865 text coc weyeexterior
+927 key_down 0x1C
+931 key_up 0x1C
+1520 key_down 0x29
+1524 key_up 0x29
+1544 text fw 00038eee 1
+1597 key_down 0x1C
+1601 key_up 0x1C
+1613 text set gamehour to 12
+1681 key_down 0x1C
+1685 key_up 0x1C
+1697 text tai
+1727 key_down 0x1C
+1731 key_up 0x1C
+1743 text tg
+1773 key_down 0x1C
+1777 key_up 0x1C
+1789 text player.setangle z 65
+1863 key_down 0x1C
+1867 key_up 0x1C
+1879 text player.setangle x 4
+1950 key_down 0x1C
+1954 key_up 0x1C
+1966 text player.additem 00079c0d 1
+2055 key_down 0x1C
+2059 key_up 0x1C
+2071 text player.equipitem 00079c0d
+2160 key_down 0x1C
+2164 key_up 0x1C
+2176 text player.additem 00091ab2 1
+2265 key_down 0x1C
+2269 key_up 0x1C
+2281 text player.addspell 00027354
+2367 key_down 0x1C
+2371 key_up 0x1C
+2383 text player.placeatme 0009db09 1 150 0
+2496 key_down 0x1C
+2500 key_up 0x1C
+2512 text player.placeatme 0009db09 1 230 1
+2625 key_down 0x1C
+2629 key_up 0x1C
+2641 key_down 0x29
+2645 key_up 0x29
+2707 key_down 0x29
+2711 key_up 0x29
+2731 text ff0008fe.setactorrefraction 0.85
+2841 key_down 0x1C
+2845 key_up 0x1C
+2857 text player.cast 00027354 player
+2952 key_down 0x1C
+2956 key_up 0x1C
+2968 key_down 0x29
+2972 key_up 0x29
+3059 key_down 0x13
+3063 key_up 0x13
+3126 key_down 0x29
+3130 key_up 0x29
+3150 text player.dispel 00027354
+3230 key_down 0x1C
+3234 key_up 0x1C
+3246 text player.equipitem 00091ab2
+3335 key_down 0x1C
+3339 key_up 0x1C
+3351 key_down 0x29
+3355 key_up 0x29

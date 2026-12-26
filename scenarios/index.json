@@ -12110,6 +12110,204 @@
       "viblivion_ini_overrides": [
         "Display:bFull Screen=1"
       ]
+    },
+    {
+      "name": "s_pr144_disposition_and_headtrack_reload",
+      "subsystem": "AI & NPCs",
+      "intent": "PR #144 regression test for ExtraDataList::SetHeadTrackTargetExtra(nullptr) empty 0x4F head-track extra-data churn across 4 F5/F9 cycles with live NPC Tertullian Verus (0001D20A) plus disposition checkpoint rollback and recovery; ends in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 4799,
+      "shot_frames": [
+        1508,
+        3679,
+        3849,
+        4167,
+        4665,
+        4729
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "d9bcc938793ad3693860cc8544e1f74c0c600ccf19d0974361e43c2acc009e26"
+    },
+    {
+      "name": "s_pr144_dropped_weapon_inventory_count",
+      "subsystem": "Items & Inventory",
+      "intent": "PR #144 regression test for InventoryChanges::GetObjectCount zero-base + zero-delta ExtraLeveledItem tombstone after death weapon drop on Jalbert (000C80FE -> 00019171) in Vilverin04 across kill and F5/F9 reload, plus player Silver Spoon (00023C1B) drop counts; ends in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 3422,
+      "shot_frames": [
+        1956,
+        2020,
+        2198,
+        2344,
+        2776,
+        3288,
+        3352
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "332802a0e2672774982327172236d4c6bb797744b963c55668219450f84c9803"
+    },
+    {
+      "name": "s_pr144_moved_npc_cross_load",
+      "subsystem": "World & Cells",
+      "intent": "PR #144 regression test (cross-save moved-NPC outgoing numeric ID table resolution): in Tamriel (-7, 19) with tgm/tai/Clear/noon, save pr144_here after querying Highwayman 000C5362; move 000C5362 across the cell boundary into (-10, 19), teleport to (-1, 19) + PurgeCellBuffers, save pr144_west; load pr144_here, touch lettuce 00033681, nudge 000C5362 to X -36336.0, save pr144_dest and F5 quicksave; run load pr144_west -> load pr144_dest (LoadGame incoming pass) and load pr144_west -> load pr144_here (RevertCurrentChanges pass), querying 000C5362 GetDead/GetPos X after each, then F9 quickload to end cleanly in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 5250,
+      "shot_frames": [
+        1318,
+        1490,
+        1540,
+        2262,
+        3016,
+        3884,
+        3924,
+        4792,
+        4832,
+        5190
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "PR #144 cross-save moved-NPC outgoing ID table resolution scenario; inspect console-history shots for 000C5362 GetDead/GetPos X.",
+      "source": "viblivion-qa",
+      "source_sha256": "ecc86dcd14844064d716eda484dd72d7b0b3d89025c02bff0ff9aa61766f0745"
+    },
+    {
+      "name": "s_pr144_runtime_id_reuse_combat_checkpoints",
+      "subsystem": "World & Cells",
+      "intent": "PR #144 regression test for runtime FFxxxxxx dynamic form ID slot reuse across divergent multi-checkpoint saves (dropped 00023C1B spoons vs spawned 00069AD1/00069AD5/0006E912 actors) in WeyeExterior across console load and F9 transitions; ends in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 4840,
+      "shot_frames": [
+        1466,
+        2208,
+        2252,
+        3148,
+        3668,
+        4188,
+        4706,
+        4770
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "a12b2d8021948b784f027025a2e24f06d0c7d4d53e662d1cae06b50ef418cc08"
+    },
+    {
+      "name": "s_pr144_save_overwrite_backup_quickload",
+      "subsystem": "Menus & UI",
+      "intent": "Verify PR #144 save/quickload paths: first press F9 in a fresh sandbox before any quicksave exists and capture HUD sFileNotFound toast with no corrupt-save modal; then configure tgm/tai/clear weather/noon/iSaveGameBackupCount=2 and coc WeyeExterior, perform 3 consecutive overwrites of save pr144_slot across distinct gold deltas (+137, +251, +409), quicksave with F5, add 999 gold and snapshot console count, quickload with F9, confirm rollback via console player.GetItemCount 0000000F, and return to mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 3142,
+      "shot_frames": [
+        805,
+        1458,
+        2202,
+        2420,
+        2586,
+        2942,
+        3044,
+        3082
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "PR #144 wave 3: staged overwrite/backup rotation and missing-file F9 HUD check",
+      "source": "viblivion-qa",
+      "source_sha256": "f68c80db72cf39898a75074fc8b1a725445e7a3bd3ce346baf81e7fb01297ede"
+    },
+    {
+      "name": "s_pr144_savemenu_and_session_preservation",
+      "subsystem": "Menus & UI",
+      "intent": "PR #144 SaveMenu & session preservation (ea1a7177): stays in Weye interior with Clear+noon, iSaveGameBackupCount=2, +111 gold, and a placed Silver Spoon (00023C1B); opens PauseMenu -> SaveMenu -> [New Save] (SaveNewGame / GenerateSaveGameFileName / OpenPendingSave / CommitSave), adds +222 gold, reopens SaveMenu -> hovers newest numbered save (UpdatePictureText / ReadSaveGameData) -> confirms overwrite Yes (ConfirmSaveOver pSavePicture save/restore, PrepForLoadSave SaveLeafName fresh-name + .snapshot/.rollback staging + DeleteSavegame), presses F5 quicksave, runs failing console load pr144_missing_corrupt (reject(true) -> DisplayCorruptSaveGameMessage modal dismissed via Down + Enter), verifies live session integrity (+444 gold + GetItemCount) and F9 quickload rollback, ending in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 3237,
+      "shot_frames": [
+        1230,
+        1438,
+        1891,
+        1992,
+        2142,
+        2460,
+        2686,
+        3133,
+        3187
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "PR #144 Round-2 (ea1a7177) SaveMenu new/overwrite + rejected-load live-session preservation coverage",
+      "source": "viblivion-qa",
+      "source_sha256": "5de98c1e384110909390e1d9384345531fa313c17958fb80dc2d84bbfb107d37"
+    },
+    {
+      "name": "s_chameleon_refraction_depth",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Chameleon and refraction depth-occlusion test in Weye: starts in 3rd person with fists already drawn; freezes AI (tai) and spawns two pinned Spider Daedras in front of the player -- an opaque foreground occluder (ff0008fd at X=4, Y=-10, Z=-79) and a background target (ff0008fe at X=-26, Y=55, Z=-79, half behind the opaque foreground creature and half in front of the candlelit brick wall and tapestry) -- captures an opaque reference shot, then applies 0.8 refraction to the background Spider Daedra and equips the Grand Ring of Shadows (00091ab2, 30% Chameleon) on the player. Captures 3rd-person player Chameleon shimmer + foreground-occluded refractive creature, switches to 1st person (R, keeping raised Chameleon fists up) to test 1st-person fist refraction + foreground depth occlusion, and shifts the camera (X=-18) across a second overlap angle, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2614,
+      "shot_frames": [
+        780,
+        1992,
+        2325,
+        2392,
+        2564
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Regression test for Vulkan depth StretchRect (single-sample copy, MSAA sample-0 resolve, and scaled-scene shared depth preservation) on 1st-person raised fists, 3rd-person Chameleon, and foreground depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "matrix_variants": [
+        {
+          "label": "640x480_msaa4_bloom",
+          "ini_overrides": [
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=0",
+            "BlurShader:bUseBlurShader=1"
+          ]
+        },
+        {
+          "label": "640x480_msaa0_hdr",
+          "ini_overrides": [
+            "Display:iMultiSample=0",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        },
+        {
+          "label": "1280x720_msaa4_scale75_viblivion",
+          "ini_overrides": [
+            "Display:iSize W=1280",
+            "Display:iSize H=720",
+            "Display:iMultiSample=4",
+            "Display:iSceneScale=75",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        }
+      ],
+      "source_sha256": "2bbe90dfeffdc8e7ddac1a0c6907f7a87000c77fa9530d06d25d91f904a0d0bd"
+    },
+    {
+      "name": "s_exterior_invisibility_chameleon_occlusion",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Exterior Invisibility and Chameleon depth-occlusion test in WeyeExterior: teleports to WeyeExterior, pins Clear weather (00038eee) and noon sunlight facing Lake Rumare and Imperial City (heading 65), freezes AI (tai), equips The Fork of Horripilation (00079c0d), and places an opaque foreground Spider Daedra (ff0008fd) partially overlapping a background Spider Daedra (ff0008fe). Captures a 3rd-person opaque reference, casts true Invisibility (Shadow Shape 00027354) on the player and sets 0.85 refraction on the background creature to test 3rd-person Invisibility + foreground depth occlusion with exterior sun shadows and water active, switches to 1st person (R) to test 1st-person Invisible weapon/hand refraction, then dispels Invisibility and equips the Grand Ring of Shadows (00091ab2) to test 1st-person Chameleon weapon/hand refraction in exterior daylight, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3470,
+      "shot_frames": [
+        2695,
+        3047,
+        3114,
+        3420
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Exterior daylight + water + sun-shadow regression test for 3rd/1st-person Invisibility (Shadow Shape 00027354), Chameleon (Grand Ring of Shadows 00091ab2), drawn Fork of Horripilation, and foreground creature depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "source_sha256": "f26d6c499ce99914981b8e4cb22b9e603c28a0b7d80f4a4b8ed090c1c1dfe636"
     }
   ]
 }
