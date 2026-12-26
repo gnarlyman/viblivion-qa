@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import io
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,13 @@ from PIL import Image
 
 
 def bmp_to_png(bmp: Path, png: Path) -> bool:
-    """Convert a shim capture to PNG (opaque RGB). False when the BMP is missing or unreadable."""
+    """Convert a shim capture to PNG (opaque RGB). False when the BMP is missing or unreadable. The file is
+    written in one go at the end: a page may be waiting for it (AI-640)."""
+    whole = io.BytesIO()
     try:
         with Image.open(bmp) as im:
-            im.convert("RGB").save(png, format="PNG", optimize=False)
+            im.convert("RGB").save(whole, format="PNG", optimize=False)
+        png.write_bytes(whole.getbuffer())
         return True
     except (OSError, ValueError):
         return False

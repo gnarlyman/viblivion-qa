@@ -1,0 +1,378 @@
+"""One walkthrough entry per quest (walkthroughs/quests/<line>.json), told from where she stands (AI-585).
+
+The prose guides are searched by words: "Manual of Spellcraft" found a passage called "Opportunities", and
+17 of the game's quest titles had a passage of their own. An entry is found by its quest's title, or by the
+name of a person, place or thing in it, and says nothing about a quest it does not name.
+
+An entry: title, form, start, steps of {"at": [first, last] journal stage, "do", "branch"?}, watch (text, or
+{"at", "do"} to drop it after those stages), reward?, people, places, things.
+`python -m vibqa.play.quest_guide` lists the quests that have none.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from difflib import SequenceMatcher
+from functools import cache
+from itertools import takewhile
+from pathlib import Path
+from typing import Any
+
+from vibqa.play import esm_names, quest_log
+
+FOLDER = Path(__file__).with_name("walkthroughs") / "quests"
+LIMIT = 1700  # characters of JSON of one answer. The pilot cuts at 2,400
+BRIEF = 2000  # and of what all open quests want now
+_JOURNAL = 280
+PARTS, PART = 8, 90  # of what is done of a step with several parts, and characters of each
+LABEL, _FORK = 40, 140  # a way called "take" or "spare" needs its first step beside it
+_PLAIN = frozenset(
+    "a an the of to in at on is are am be i my me do does did how what where who when why which quest "
+    "about for and or with from guide walkthrough help find get go next now can should need it this that "
+    "s".split())
+
+# Editor IDs that start a quest line, longest first. Everything else counts as "Other".
+LINES = (
+    ("Dark", "Dark Brotherhood"), ("Arena", "Arena"), ("House", "Houses"), ("Training", "Training"),
+    ("MQ", "Main Quest"), ("MG", "Mages Guild"), ("Mg", "Mages Guild"), ("FG", "Fighters Guild"),
+    ("TG", "Thieves Guild"), ("SE", "Shivering Isles"), ("SQ", "Freeform"), ("DA", "Daedric"),
+    ("MS", "Side Quests"),
+)
+# Quests with a name that are no quest to play. Those whose journal has no text are not counted at all.
+EXCLUDED = {
+    "TestToddQuest": "test quest (Todd's Test Adventure)",
+    "E3": "demo left in the file (E3 Demo quest)",
+    "MS46FIN": "leftover epilogue record (MS46 FIN)",
+    "MS47FIN": "leftover epilogue record",
+    "MS22Fin": "leftover epilogue record",
+    "Mg09Test": "test quest",
+    "TestQA": "test quest",
+    "MarkTestCase": "test quest",
+    "EmfridDEMO": "demo left in the file",
+    "ArenaICGrandChampion": "control script of the last arena match",
+    "ArenaSpectator": "control script of the arena crowd",
+    "ArenaIC": "control script of arena matches",
+}
+
+
+@cache
+def entries() -> tuple[dict[str, Any], ...]:
+    out = []
+    for path in sorted(FOLDER.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        out += [{**entry, "line": data["line"]} for entry in data["quests"]]
+    return tuple(out)
+
+
+def _norm(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold().replace("'", "").replace("’", "")))
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in _norm(text).split() if w != "the"]
+
+
+def _meant(text: str) -> set[str]:
+    return {w for w in _norm(text).split() if w not in _PLAIN}
+
+
+def _close(a: str, b: str) -> bool:
+    return a.rstrip("s") == b.rstrip("s") or min(len(a), len(b)) >= 5 and SequenceMatcher(
+        None, a, b).ratio() >= 0.8
+
+
+def titled(query: str) -> list[dict[str, Any]]:
+    """The entries whose title is asked for: whole, inside a longer question, or a little differently. Ten
+    quests are called "Blood Price"."""
+    asked = _words(query)
+    exact, near = [], []
+    for entry in entries():
+        title = _words(entry["title"])
+        size = len(title)
+        if any(asked[i:i + size] == title for i in range(len(asked) - size + 1)):
+            exact.append((size, entry))
+        elif size > 1 and any(all(map(_close, asked[i:i + size], title))
+                              for i in range(len(asked) - size + 1)):
+            near.append((size, entry))
+    for found in (exact, near):
+        if found:
+            longest = max(size for size, _ in found)
+            best = [e for size, e in found if size == longest]
+            return best if len({e["title"] for e in best}) == 1 else []
+    meant = _meant(query)
+    if len(meant) < 2:
+        return []
+    part = [e for e in entries() if meant <= set(_words(e["title"]))]
+    return part if len({e["title"] for e in part}) == 1 else []
+
+
+def _names(entry: dict[str, Any]) -> list[str]:
+    return [*entry.get("people", ()), *entry.get("places", ()), *entry.get("things", ())]
+
+
+def naming(query: str) -> list[dict[str, Any]]:
+    """Entries that name what is asked for. Every word of the question has to be part of a name there."""
+    asked, meant = f" {_norm(query)} ", _meant(query)
+    if not meant:
+        return []
+    out = []
+    for entry in entries():
+        names = [_norm(n) for n in _names(entry)]
+        known = {w for name in names for w in name.split()}
+        if meant <= known and any(f" {name} " in asked or asked in f" {name} " for name in names):
+            out.append(entry)
+    return out
+
+
+def relates(query: str, passage: dict[str, Any]) -> bool:
+    """Whether a prose passage is about what was asked, and not only shares a common word with it."""
+    meant = {w.rstrip("s") for w in _meant(query) if len(w) > 2}
+    text = _norm(str(passage.get("instruction", "")))
+    found = sum(w in text for w in meant)
+    return bool(meant) and found >= (len(meant) if len(meant) <= 2 else (2 * len(meant) + 2) // 3)
+
+
+def _standing(session: Any, entry: dict[str, Any]) -> tuple[str, int | None]:
+    """("open" | "done" | "not begun", journal stage). A stage of None: begun, and not saved since."""
+    form, title = int(entry["form"], 16), entry["title"].casefold()
+    saved = getattr(session, "saved_journal", None)
+    updates = getattr(session, "quest_updates", None)
+    moved = set(getattr(updates, "pending", ()) or ()) | set(getattr(updates, "live", ()) or ())
+    if form in quest_log.over(session):
+        return "done", None
+    stage = quest_log.stages_now(session).get(form, quest_log.stages(saved).get(form))
+    if stage is None:
+        return ("open" if title in moved else "not begun"), None
+    return "open", stage
+
+
+def _span(step: dict[str, Any]) -> tuple[int, int]:
+    at = step["at"]
+    return at[0], at[-1]
+
+
+def _said(step: dict[str, Any]) -> str:
+    return f"{step['branch']}: {step['do']}" if step.get("branch") else step["do"]
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+
+
+def _cut(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most - 1].rsplit(" ", 1)[0] + "…"
+
+
+def told(entry: dict[str, Any], status: str, stage: int | None, journal: dict | None = None,
+         limit: int = LIMIT) -> dict[str, Any]:
+    """The answer about one quest: what to do now, what to watch out for, what comes after."""
+    at = f"stage {stage}" if stage is not None else (
+        "started since the last save" if status == "open" else status)
+    body: dict[str, Any] = {"quest": entry["title"], "at": at}
+    answer: dict[str, Any] = {"outcome": "read", "walkthrough_entry": body, **(journal or {})}
+    if status == "done":
+        body["finished"] = "This quest is over. Nothing is left to do for it."
+        return answer
+    steps = sorted(entry["steps"], key=_span)
+    if stage is None:
+        now, later = [], steps
+    else:
+        now = [s for s in steps if _span(s)[0] <= stage <= _span(s)[1]]
+        if not now and (past := [s for s in steps if _span(s)[0] <= stage]):
+            now = [s for s in past if _span(s)[0] == _span(past[-1])[0]]
+        later = [s for s in steps if _span(s)[0] > stage]
+    if stage is None:
+        body["start"] = entry["start"]
+    else:
+        body["now"] = [_said(s) for s in now] or [entry["start"]]
+    watch = [w if isinstance(w, str) else w["do"] for w in entry.get("watch", ())
+             if isinstance(w, str) or stage is None or stage <= _span(w)[1]]
+    for key, rows in (("watch", watch), ("then", [_said(s) for s in later])):
+        for row in rows:
+            body.setdefault(key, []).append(row)
+            if _size(answer) > limit:
+                body[key].pop()
+                body["more"] = f"more {key}: ask again at the next stage"
+                break
+        if not body.get(key, True):
+            del body[key]
+    if reward := entry.get("reward"):
+        body["reward"] = reward
+        if _size(answer) > limit:
+            del body["reward"]
+    return answer
+
+
+def _journal(session: Any, title: str) -> dict[str, Any]:
+    master, saved = getattr(session, "quest_catalog", None), getattr(session, "saved_journal", None)
+    if not master or saved is None:
+        return {}
+    read = quest_log.query(master, saved, title, updates=getattr(session, "quest_updates", None))
+    rows = [
+        {k: _cut(v, _JOURNAL) if isinstance(v, str) and k != "title" else v for k, v in row.items()
+         if k in ("title", "entry", "further_on", "finished", "pending_checkpoint")}
+        for row in read.get("quests") or () if row["title"].casefold() == title.casefold()
+    ][:1]
+    return {"journal": read["outcome"], **({"quests": rows} if rows else {})}
+
+
+def _listed(session: Any, query: str, found: list[dict[str, Any]]) -> dict[str, Any]:
+    order = {"open": 0, "not begun": 1, "done": 2}
+    rows = []
+    for entry in found:
+        status, stage = _standing(session, entry)
+        steps = [s for s in entry["steps"] if stage is not None and _span(s)[0] <= stage <= _span(s)[1]]
+        hint = _said(steps[0]) if steps else "" if status == "done" else entry["start"]
+        rows.append((order[status], {
+            "quest": entry["title"], "status": f"open, stage {stage}" if stage is not None else status,
+            **({"hint": _cut(hint, 260 if status == "open" else 130)} if hint else {}),
+        }))
+    # Open quests that have no entry yet, when their journal speaks of it.
+    have = {entry["title"].casefold() for entry in found}
+    name = re.compile(rf"(?<!\w){re.escape(query.strip())}(?!\w)", re.I)
+    for title, text in quest_log.current(session).items():
+        if title.casefold() not in have and name.search(text):
+            rows.append((0, {"quest": title, "status": "open", "journal": _cut(text, _JOURNAL)}))
+    answer: dict[str, Any] = {"outcome": "read", "about": query, "quests_naming_it": []}
+    for n, (_, row) in enumerate(sorted(rows, key=lambda r: r[0])):
+        answer["quests_naming_it"].append(row)
+        if _size(answer) > LIMIT - 60:
+            answer["quests_naming_it"].pop()
+            answer["more"] = f"{len(rows) - n} more. Ask for a quest by its title."
+            break
+    return answer
+
+
+def _fork(entry: dict[str, Any], stage: int) -> list[str]:
+    """The choice that comes next, before she is in it. Mazgra read about refusing Harrow when she had already
+    given him her sword and armor (AI-597)."""
+    if any(s.get("branch") for s in entry["steps"] if _span(s)[0] <= stage <= _span(s)[1]):
+        return []
+    ahead = sorted((s for s in entry["steps"] if _span(s)[0] > stage), key=_span)
+    ways = list(takewhile(lambda s: s.get("branch"), ahead))
+    said = [s["branch"] if len(s["branch"]) > LABEL else _cut(_said(s), _FORK) for s in ways]
+    return ["You choose next. " + " Or: ".join(said)] if len(ways) > 1 else []
+
+
+def _so_far(session: Any, form: int, entry: dict[str, Any], stage: int) -> str:
+    """What the journal says is done of a step that has several parts. She sees only the newest entry of a
+    quest. The Countess of Chorrol had promised her soldiers, and after the next count rt_shara_16 set out to
+    ask the Countess for them (AI-602)."""
+    quest = (getattr(session, "quest_catalog", None) or {}).get(form)
+    step = next((s for s in entry["steps"] if s.get("parts") and _span(s)[0] <= stage <= _span(s)[1]), None)
+    if quest is None or step is None:
+        return ""
+    rows = [quest.entries[item][1] for f, at, item in getattr(
+        getattr(session, "saved_journal", None), "entries", None) or ()
+        if f == form and _span(step)[0] < at <= _span(step)[1] and 0 <= item < len(quest.entries)]
+    said = [_cut(" ".join(text.split()), PART) for text in dict.fromkeys(rows) if text][:PARTS]
+    return f"Done of it: {' / '.join(said)} " if said else ""
+
+
+def packed(session: Any, text: str) -> dict[str, int]:
+    """What the text names and she carries. rt_life_12 read that Meridia takes Bonemeal, went looking for Mort
+    Flesh, Glow Dust and Troll Fat, and found the Bonemeal in her own pack three plans later (AI-610)."""
+    from vibqa.play import belongings
+
+    source = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    text, out = f" {_norm(text)} ", {}
+    for row in belongings._rows(session, source, False) if source else ():
+        name = _norm(row["name"])
+        if name not in ("", "unknown", "gold") and re.search(rf" {re.escape(name.rstrip('s'))}s? ", text):
+            out[row["name"]] = out.get(row["name"], 0) + row["count"]
+    return out
+
+
+def brief(session: Any, wanted: str = "", limit: int = BRIEF) -> dict[str, str]:
+    """{title: what to do now} for the open quests, those named in `wanted` first. Mazgra left Erthor in the
+    cave and went to report: nobody had asked the guide, which says why Erthor stays (AI-587)."""
+    rows, wanted = [], wanted.casefold()
+    at, closed = quest_log.stages_now(session), quest_log.over(session)
+    for entry in entries():
+        title, stage = entry["title"], at.get(form := int(entry["form"], 16))
+        if stage is None or form in closed:
+            continue
+        body = told(entry, "open", stage)["walkthrough_entry"]
+        watch = [w["do"] for w in entry.get("watch", ())
+                 if not isinstance(w, str) and _span(w)[0] <= stage <= _span(w)[1]]
+        fork = _fork(entry, stage)
+        rows.append((title.casefold() not in wanted, title, " ".join((*body["now"], *watch, *fork)),
+                     _so_far(session, form, entry, stage)))
+    out: dict[str, str] = {}
+    for other, title, text, done in sorted(rows, key=lambda row: row[0]):
+        have = ", ".join(packed(session, text))
+        out[title] = done + _cut(text, 260 if other else 600) + (f" In your pack: {have}." if have else "")
+        if _size(out) > limit:
+            del out[title]
+    return out
+
+
+def consult(session: Any, query: str) -> dict[str, Any] | None:
+    """The answer of the entries, or None when none of them is about this."""
+    found = titled(query) or naming(query)
+    begun = [entry for entry in found if _standing(session, entry)[0] == "open"]
+    if len({entry["title"] for entry in found}) == 1 and len(begun) == 1:
+        found = begun
+    if len(found) == 1:
+        entry = found[0]
+        answer = told(entry, *_standing(session, entry), _journal(session, entry["title"]))
+    elif found:
+        answer = _listed(session, query, found)
+    else:
+        return None
+    have = packed(session, json.dumps(
+        answer.get("walkthrough_entry") or answer.get("quests_naming_it"), ensure_ascii=False))
+    return {**answer, **({"in_your_pack": have} if have else {})}
+
+
+def line_of(edid: str) -> str:
+    return next((line for start, line in LINES if edid.startswith(start)), "Other")
+
+
+def quests(master: Path) -> list[tuple[int, str, str]]:
+    """(form, editor ID, title) of every quest that has a name and a journal."""
+    data = memoryview(master.read_bytes())
+    out = []
+    for _, form, record in esm_names.group_records({b"QUST"}, data, 0, len(data)):
+        row = dict(esm_names._subrecords(record))
+        quest = quest_log._read_quest(record)
+        if quest and any(text for _, text in quest.entries):
+            out.append((form, esm_names._zstr(row.get(b"EDID", b"")), quest.title))
+    return out
+
+
+def coverage(master: Path) -> dict[str, dict[str, Any]]:
+    """{line: {"have": n, "missing": [titles]}} for the quests that can be played."""
+    have = {int(entry["form"], 16) for entry in entries()}
+    out: dict[str, dict[str, Any]] = {}
+    for form, edid, title in quests(master):
+        if edid in EXCLUDED:
+            continue
+        row = out.setdefault(line_of(edid), {"have": 0, "missing": []})
+        if form in have:
+            row["have"] += 1
+        else:
+            row["missing"].append(f"{title} ({edid}, {form:X})")
+    return out
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Quests that have no walkthrough entry yet.")
+    parser.add_argument("--master", type=Path, default=Path(
+        "C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm"))
+    args = parser.parse_args()
+    rows = coverage(args.master)
+    for line, row in sorted(rows.items()):
+        print(f"{line}: {row['have']} of {row['have'] + len(row['missing'])}")
+        for name in sorted(row["missing"]):
+            print(f"  {name}")
+    have = sum(r["have"] for r in rows.values())
+    print(f"all: {have} of {have + sum(len(r['missing']) for r in rows.values())}")
+    print("left out:", "; ".join(f"{k}: {v}" for k, v in EXCLUDED.items()))
+
+
+if __name__ == "__main__":
+    main()

@@ -12,7 +12,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from vibqa.play import belongings, dialogue_gates, loot, opportunities, quest_log, skills, sought, whereabouts
+from vibqa.play import (
+    alignment,
+    belongings,
+    companions,
+    dialogue_gates,
+    hearsay,
+    loot,
+    opportunities,
+    quest_log,
+    skills,
+    sought,
+    whereabouts,
+)
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -83,6 +95,23 @@ def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
         if speaker == ref and t.casefold() in carries and answers[ref, t].count < dialogue_gates.SAME}
 
 
+def _moves(session: Any) -> int:
+    return getattr(getattr(session, "quest_updates", None), "moves", 0)
+
+
+def spoken(session: Any, ref: str | None) -> None:
+    """She has just spoken to them, and what that brought to the journal is in it."""
+    if ref:
+        session.__dict__.setdefault("_asked_moves", {})[ref] = _moves(session)
+
+
+def has_news(session: Any, ref: str | None) -> bool:
+    """Whether a quest has moved on since she spoke to them. Agata sent rt_shara_16 back to Dagail with a
+    question. She had seen Dagail half a minute before, so she stood there and said nothing (AI-607)."""
+    now = _moves(session)
+    return session.__dict__.get("_asked_moves", {}).get(ref, now) != now
+
+
 def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str]) -> list[dict[str, Any]]:
     """Options worth asking about: work first, rumors next. Never a service or a town.
 
@@ -91,6 +120,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand."""
     own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
     own -= opened(session, menu, ref)
+    moved = has_news(session, ref)
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
@@ -107,7 +137,7 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
 
     def news(row: dict[str, Any]) -> bool:
         key = " ".join(row["label"].split()).casefold()
-        return key not in own or row["i"] in work and now - at.get((ref, key), -AGAIN) >= AGAIN
+        return key not in own or row["i"] in work and (moved or now - at.get((ref, key), -AGAIN) >= AGAIN)
 
     # What ended in a choice of hers comes last, because that ends the asking.
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
@@ -200,6 +230,9 @@ def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
     offers = ((getattr(world, "providers", None) or {}).get(ref) or {}).get("offers")
     if not offers or not labels or any(label in SERVICES for label in labels):
         return None
+    from vibqa.play import market
+
+    market.note_off_duty(session, ref)
     again = world.serves_again(ref, session.cur.get("game_hour"))
     return ("They do business, but offered none now."
             + (f" By their schedule they do again from {again:02d}:00. Come back then, or use wait_hour with "
@@ -238,6 +271,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            if companions.wait_for(session, lambda: run.step({"type": "wait", "ms": 1000}, "talk_wait")):
+                continue  # the one she wants to speak to may have moved on meanwhile
             # Crouched, she reaches into their pockets instead. life_01_038 wanted to talk to Quill-Weave, had
             # the pickpocket window open and a bounty of 25 gold (AI-481).
             if (session.cur.get("body") or {}).get("sneaking"):
@@ -312,7 +347,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             run.pick(bye["i"])
             _settle(run)
     news = sorted(_pending(session) - before)
-    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in SERVICES]
+    offers = [o["label"] for o in menu.get("options") or () if o.get("label") in (*SERVICES, "Bed")]
     shut = _off_duty(session, ref, labels)
     # shara_after_048 had to be let in to the prisoner again, and "Visit a prisoner" was not even mentioned.
     heard = set() if asked else _heard(session, ref)
@@ -320,6 +355,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     shown = _to_show(session, menu, ref) if labels else {}
     sought.note(session, menu if labels else None)
     lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
+    if outcome == "done" and opened and not held:
+        hearsay.note(session, ref)
     # Rosentia's ring took life_01_035 five decisions to put on (AI-459).
     worn = [] if skills._hostiles(session.cur, skills.HOSTILE_NEAR) else run.dress()
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
@@ -384,7 +421,8 @@ def leads(session: Any) -> list[dict[str, Any]]:
     known |= {t.casefold() for t in getattr(session, "completed_quests", None) or ()}
     updates = getattr(session, "quest_updates", None)  # begun since the last save
     known |= {*(getattr(updates, "pending", None) or ()), *(getattr(updates, "live", None) or ())}
-    rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known]
+    rows = [c for c in opportunities._job_reference()[0] if c["title"].casefold() not in known
+            and not alignment.refuses(session, c["title"])]
     return sorted(rows, key=lambda c: c["area"].casefold() != here)
 
 

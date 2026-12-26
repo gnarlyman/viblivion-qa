@@ -453,8 +453,10 @@ def test_self_directed_campaign_only_delivers_quest_walkthroughs_on_request(fres
     shown = s._model_obs({}, 0, None)
     assert "walkthrough" not in shown and "choose" in shown["your_plan"]
     lookup = s._skill_for(dict(type="consult", topic="guide", query="Anvil Fighters Guild"))()
+    assert "Azzan" in json.dumps(lookup["walkthrough_entry"])  # an entry of the quest guide (AI-585)
+    lookup = s._skill_for(dict(type="consult", topic="guide", query="Opportunities"))()
     requested = s._model_obs({}, 1, dict(action="consult", result=lookup))
-    assert "Azzan" in requested["walkthrough"]["instruction"]
+    assert "Opportunities" in requested["walkthrough"]["instruction"]
     assert "walkthrough" not in s._model_obs({}, 2, None)
     s.goal.pop("self_directed")
     assert s._model_obs({}, 0, None)["walkthrough"]["reason"] == "start"
@@ -556,10 +558,10 @@ def test_newly_discovered_quest_with_no_chapter_uses_the_journal_instead_of_a_co
     assert "possible_entries" not in pending
     assert pending["outcome"] == "pending_checkpoint" and not pending["quests"]
     assert s._skill_for(dict(type="consult", topic="guide", page=1))()["passage"]["page"] == 1
-    # An exact reviewed chapter still takes precedence.
+    # A quest that has an entry of its own is told from there (AI-585).
     s.quest_catalog[2] = S.quest_log.Quest("Canvas the Castle", ((10, "A portrait."),))
     chapter = s._skill_for(dict(type="consult", topic="guide", query="Canvas the Castle"))()
-    assert chapter["passage"]["instruction"].startswith("Canvas the Castle.")
+    assert chapter["walkthrough_entry"]["quest"] == "Canvas the Castle"
 
 
 def test_newer_quest_notice_hides_old_assignment_until_safe_save(fresh_launch):

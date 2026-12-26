@@ -1,0 +1,180 @@
+"""AI-638: she runs through behind a blade that swings across the way, and not into it."""
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import hazards, swings
+
+PIVOT, REF = [6442.0, 2095.0, 15488.0], "00070720"
+U = (-0.905, 0.426)
+WAY = [[6313, 1922, 15164], [6399, 2081, 15184], [6259, 2236, 15184], [6229, 2401, 15184]]
+CODE = "begin onActivate\nset fTrapDamage to 20\nplaygroup forward 0\nend\n{}"
+
+
+def _angle(frame, rest):
+    """The real thing: a sweep, a rest at the side, and back."""
+    turn = swings.SWEEP + rest
+    n, t = divmod(frame, turn)
+    return 0.70 * math.cos(math.pi * min(t, swings.SWEEP) / swings.SWEEP) * (1 if n % 2 == 0 else -1)
+
+
+def _session():
+    world = SimpleNamespace(hazards={
+        REF: {"swings": True, "effect": "impact"}, "0000AAAA": {"effect": "impact"}})
+    return SimpleNamespace(world=world)
+
+
+def _obs(frame, pos, rest):
+    a = _angle(frame, rest)
+    mid = [PIVOT[0] + U[0] * 149 * math.sin(a), PIVOT[1] + U[1] * 149 * math.sin(a),
+           PIVOT[2] - 149 * math.cos(a)]
+    return {"mode": 1, "world_frame": frame, "pos": list(pos),
+            "nearby": [{"ref": "0x" + REF, "pos": PIVOT, "mid": mid, "rad": 154.6}]}
+
+
+def _run(start, rest, heed=True):
+    """She runs along the way from its first corner. (whether it hit her, frames it took)"""
+    s, frame, gone, pace = _session(), start, 0.0, 6.3
+    path = [[6130, 1700, 15166], *WAY]
+    size = sum(math.dist(a[:2], b[:2]) for a, b in zip(path, path[1:], strict=False))
+    while gone < size - 40:
+        pos = swings._along(path, gone)
+        ahead = [p for p in path if p[1] > pos[1] + 5]
+        hold = swings.pause(s, _obs(frame, pos, rest), ahead) if heed else 0
+        for _ in range(hold or 10):
+            frame += 1
+            gone += 0 if hold else pace
+            now = max(-1, min(1, _angle(frame, rest) / 0.70))
+            a = swings.Blade(REF, PIVOT, U, 298.0, 0.70, math.acos(now))
+            at = swings._along(path, gone)
+            along, off = a.of(at)
+            tip = 298 * math.sin(a.angle(0))
+            if abs(off) < 40 and abs(along - tip) < 45:
+                return True, frame - start
+    return False, frame - start
+
+
+@pytest.mark.parametrize("rest", [7, 127])  # the fast one and the slow one
+def test_she_gets_past_whenever_she_comes(rest) -> None:
+    starts = range(0, int(2 * (swings.SWEEP + rest)), 9)
+    assert sum(_run(k, rest, heed=False)[0] for k in starts) >= 2  # what used to happen
+    runs = [_run(k, rest) for k in starts]
+    assert not any(hit for hit, _ in runs), [k for k, (hit, _) in zip(starts, runs, strict=True) if hit]
+    assert max(took for _, took in runs) < 480
+
+
+def test_no_wait_far_from_it_or_when_the_way_leads_elsewhere() -> None:
+    s = _session()
+    assert swings.pause(s, _obs(60, [5880, 1493, 15189], 7), WAY) == 0
+    assert swings.pause(s, _obs(70, [6317, 1930, 15166], 7), [[6100, 1700, 15166]]) == 0
+    assert swings.pause(SimpleNamespace(world=None), _obs(60, [6317, 1930, 15166], 7), WAY) == 0
+
+
+def test_the_game_data_tells_which_traps_swing() -> None:
+    assert hazards.classify(CODE.format("playgroup backward 0")) == {"effect": "impact", "swings": True}
+    assert hazards.classify(CODE.format("")) == {"effect": "impact"}
+
+
+# ---- blades that fall across a walkway and are drawn up again (rt_shara_28) ----
+
+BRIDGE, BAR = [4482.0, 2700.0, 15431.0], "0004BC70"
+FLOOR, CYCLE = 15236.0, 600
+
+
+def _height(frame, starts):
+    """How far it hangs above its lowest point: at the top, down at once, up from the sixth second on."""
+    t = frame - starts
+    if t < 0:
+        return 264.0
+    t %= CYCLE
+    return 264.0 * (1 - t / 40) if t < 40 else 0.0 if t < 360 else 264.0 * min(1.0, (t - 360) / 206)
+
+
+def _cross(come, starts):
+    """She runs along the walkway from 600 before it. (whether it was in her way, frames it took)"""
+    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: {"swings": True, "name": "ARTrapBridgeBlade01"}}))
+    frame, x = come, BRIDGE[0] - 600.0
+    while x < BRIDGE[0] + 200.0:
+        up = _height(frame, starts)
+        obs = {"mode": 1, "world_frame": frame, "pos": [x, BRIDGE[1], FLOOR], "nearby": [
+            {"ref": "0x" + BAR, "pos": BRIDGE, "mid": [*BRIDGE[:2], BRIDGE[2] + 358.0 + up], "rad": 150.0}]}
+        hold = swings.pause(s, obs, [[BRIDGE[0] + 900.0, BRIDGE[1], FLOOR]])
+        for _ in range(hold or 10):
+            frame += 1
+            x += 0 if hold else 6.3
+            if abs(x - BRIDGE[0]) < 30 and _height(frame, starts) < 125:
+                return True, frame - come
+        if frame - come > 3000:
+            return False, 3000
+    return False, frame - come
+
+
+def test_she_waits_for_a_fallen_blade_to_be_drawn_up():
+    runs = {come: _cross(come, 0) for come in range(0, CYCLE, 23)}
+    assert not [come for come, (hit, _) in runs.items() if hit]
+    assert max(took for _, took in runs.values()) < 2 * CYCLE
+
+
+def test_one_that_does_not_run_yet_does_not_keep_her_long():
+    hit, took = _cross(0, 10**6)
+    assert not hit and took < 250
+
+
+def test_a_blade_over_another_walkway_is_none_of_her_business():
+    s = SimpleNamespace(world=SimpleNamespace(hazards={BAR: {"swings": True, "name": "ARTrapBridgeBlade01"}}))
+    obs = {"mode": 1, "world_frame": 50, "pos": [BRIDGE[0] - 100, BRIDGE[1] + 300, FLOOR], "nearby": [
+        {"ref": "0x" + BAR, "pos": BRIDGE, "mid": [*BRIDGE[:2], BRIDGE[2] + 358.0], "rad": 150.0}]}
+    assert swings.pause(s, obs, [[BRIDGE[0] + 900.0, BRIDGE[1] + 300, FLOOR]]) == 0
+
+
+# ---- rocks that come down when somebody steps below them (rt_shara_31) ----
+
+ROCKS, HEAP = [5988.0, 1607.0, 15462.0], "0007137E"
+UNDER_IT = [[4693, 660, 15157], [5824, 1454, 15200], [5956, 1548, 15166], [6050, 1617, 15166],
+            [6313, 1922, 15164]]
+
+
+def _rocks(frame):
+    """As recorded: 300 above their point, down in 65 frames."""
+    return 299.0 - 509.0 * min(1.0, max(0, frame) / 65) ** 2
+
+
+def test_she_stops_when_rocks_begin_to_fall_and_goes_on_when_they_lie():
+    s = SimpleNamespace(world=SimpleNamespace(hazards={HEAP: {"effect": "impact", "name": "CTrapCaveIn01"}}))
+    gone, frame, began, near = 1200.0, 0, None, []
+    size = sum(math.dist(a[:2], b[:2]) for a, b in zip(UNDER_IT, UNDER_IT[1:], strict=False))
+    while gone < size - 30 and frame < 2000:
+        pos = swings._along(UNDER_IT, gone)
+        if began is None and math.dist(pos[:2], ROCKS[:2]) < 260:
+            began = frame  # her step sets it off
+        up = _rocks(frame - began) if began is not None else 299.0
+        obs = {"mode": 1, "world_frame": frame, "pos": pos, "nearby": [
+            {"ref": "0x" + HEAP, "pos": ROCKS, "mid": [5996.0, 1624.0, ROCKS[2] + up], "rad": 247.5}]}
+        hold = swings.pause(s, obs, [p for p in UNDER_IT if p[0] > pos[0] + 5])
+        if began is not None and frame - began < 75:
+            near.append(math.dist(pos[:2], ROCKS[:2]))
+        frame += hold or 11
+        gone += 0 if hold else 11 * 6.0
+    assert min(near) > 110 and frame < 500  # not below them while they fall, and then on her way
+
+
+def test_rocks_that_hang_beside_the_place_they_were_put_at():
+    """rt_shara_35: turned round, they hang 300 units from it, over the walkway."""
+    s = SimpleNamespace(world=SimpleNamespace(hazards={HEAP: {"effect": "impact", "name": "CTrapCaveIn01"}}))
+    held = []
+    for frame, x, up in ((3507, 3399, 16234), (3518, 3343, 16190), (3529, 3300, 16129), (3584, 3100, 15496)):
+        obs = {"mode": 1, "world_frame": frame, "pos": [x, 4598, 15260], "nearby": [
+            {"ref": "0x" + HEAP, "pos": [3149, 4908, 16257], "mid": [3164, 4608, up], "rad": 247.5}]}
+        held.append(swings.pause(s, obs, [[2900, 4600, 15239]]))
+    assert not held[0] and held[1] and held[2] and not held[3]  # and out from under them
+
+
+def test_a_mace_that_hangs_still_does_not_stop_her():
+    mace = {"effect": "impact", "name": "CTrapSwingMaceShort01"}
+    s = SimpleNamespace(world=SimpleNamespace(hazards={HEAP: mace}))
+    for frame in range(0, 200, 11):
+        obs = {"mode": 1, "world_frame": frame, "pos": [5824, 1454, 15200], "nearby": [
+            {"ref": "0x" + HEAP, "pos": ROCKS, "mid": [5996.0, 1624.0, 15400.0], "rad": 60.0}]}
+        assert swings.pause(s, obs, [[5956, 1548, 15166], [6050, 1617, 15166]]) == 0

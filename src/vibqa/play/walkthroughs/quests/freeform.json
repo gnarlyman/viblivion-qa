@@ -1,0 +1,381 @@
+{"line": "Freeform", "quests": [
+{
+ "title": "The Potato Snatcher",
+ "form": "177A31",
+ "start": "Ask S'jirra at Faregyl Inn about Jumbo Potatoes.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You hold a Jumbo Potato. S'jirra at Faregyl Inn can tell you whose they are: ask about Jumbo Potatoes."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "An ogre west of the inn, toward Nenyond Twyll, carries six Jumbo Potatoes. Kill it and take all six."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bring all six to S'jirra and use the topic Jumbo Potatoes to hand them over."
+  }
+ ],
+ "watch": [
+  "If S'jirra dies the quest fails."
+ ],
+ "reward": "Famous Potato Bread and a further item.",
+ "people": [
+  "S'jirra"
+ ],
+ "places": [
+  "Faregyl Inn",
+  "Nenyond Twyll"
+ ],
+ "things": [
+  "Jumbo Potato"
+ ]
+},
+{
+ "title": "Raid on Greyland",
+ "form": "181C6B",
+ "start": "Talk to Lerexus Callidus outside the Leyawiin walls, near Five Riders Stables, about Skooma Dealers.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go into the Greyland house, kill Kylius Lonavo and take Kylius Lonavo's Ring from the body."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the ring back to Lerexus Callidus and report on the Skooma Dealers."
+  }
+ ],
+ "watch": [
+  "If Lerexus dies before you report, the quest fails.",
+  "This is a killing for hire; Lerexus gives it as justice against a dealer."
+ ],
+ "reward": "A reward that depends on your level.",
+ "people": [
+  "Lerexus Callidus",
+  "Kylius Lonavo"
+ ],
+ "places": [
+  "Greyland",
+  "Five Riders Stables"
+ ],
+ "things": [
+  "Kylius Lonavo's Ring"
+ ]
+},
+{
+ "title": "Revenge Served Cold",
+ "form": "185FE8",
+ "start": "Talk to Corrick Northwode at Harm's Folly and offer to help.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You found the Jade Amulet first. Take it to Corrick Northwode at Harm's Folly and ask about Avenge."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "A goblin boss in the bottom section of Exhausted Mine wears the Jade Amulet. Kill it and take the amulet."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Return to Corrick Northwode, use the topic Avenge and give the amulet."
+  }
+ ],
+ "watch": [
+  "After you finish, the grave at the farm gives a blessing when you use it."
+ ],
+ "reward": "Money.",
+ "people": [
+  "Corrick Northwode"
+ ],
+ "places": [
+  "Harm's Folly",
+  "Exhausted Mine"
+ ],
+ "things": [
+  "Jade Amulet"
+ ]
+},
+{
+ "title": "No Stone Unturned",
+ "form": "185FE9",
+ "start": "Talk to Lithnilian at Imperial Bridge Inn and ask what their research was about.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You found the research notes first. Bring them to Lithnilian at Imperial Bridge Inn."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Search a chest in Deep Bramblepoint Cave for Lithnilian's Research Notes."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Hand the notes to Lithnilian with the topic Research Notes."
+  }
+ ],
+ "watch": [
+  "If Lithnilian dies the quest fails."
+ ],
+ "reward": "Three potions.",
+ "people": [
+  "Lithnilian"
+ ],
+ "places": [
+  "Imperial Bridge Inn",
+  "Deep Bramblepoint Cave"
+ ],
+ "things": [
+  "Lithnilian's Research Notes"
+ ]
+},
+{
+ "title": "The Gravefinder's Repose",
+ "form": "185FEA",
+ "start": "Ask Malene at Roxey Inn about Raelynn the Gravefinder.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Moss Rock Cavern, north of the inn, and kill Raelynn the Gravefinder."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go back to Malene at Roxey Inn and use the same topic."
+  }
+ ],
+ "watch": [
+  "The cavern is a fight: go ready."
+ ],
+ "reward": "Money.",
+ "people": [
+  "Malene",
+  "Raelynn the Gravefinder"
+ ],
+ "places": [
+  "Roxey Inn",
+  "Moss Rock Cavern"
+ ],
+ "things": []
+},
+{
+ "title": "Bear Season",
+ "form": "185FEB",
+ "start": "Ask Thorley Aethelred at Shardrock farm about Bears.",
+ "steps": [
+  {
+   "at": [
+    10,
+    60
+   ],
+   "do": "Kill the bears that threaten the farm and take a West Weald Bear Fang from each. You need six."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "With six fangs, go back to Thorley Aethelred and use the topic Bears."
+  }
+ ],
+ "watch": [
+  "If Thorley dies the quest fails."
+ ],
+ "reward": "A combat skill book.",
+ "people": [
+  "Thorley Aethelred"
+ ],
+ "places": [
+  "Shardrock"
+ ],
+ "things": [
+  "West Weald Bear Fang"
+ ]
+},
+{
+ "title": "The Sunken One",
+ "form": "185FEC",
+ "start": "Nobody gives it. Walk into the abandoned farmhouse Shetcombe Farm near Kvatch.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Read Slythe's Journal, page 1, inside Shetcombe Farm."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go to Sandstone Cavern and read Slythe's Journal, page 2."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go deeper and find the body of Slythe Seringi in the big rooms."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Take Slythe's Journal, page 3. A strong creature appears when you do: be healthy and ready first."
+  }
+ ],
+ "watch": [
+  "The last page starts a hard fight."
+ ],
+ "people": [
+  "Slythe Seringi"
+ ],
+ "places": [
+  "Shetcombe Farm",
+  "Sandstone Cavern"
+ ],
+ "things": [
+  "Slythe's Journal, page 1",
+  "Slythe's Journal, page 2",
+  "Slythe's Journal, page 3"
+ ]
+},
+{
+ "title": "A Venerable Vintage",
+ "form": "185FED",
+ "start": "Ask Nerussa at Wawnet Inn about Wine.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You hold a bottle of Shadowbanish Wine. Ask Nerussa at Wawnet Inn about Wine."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Collect six bottles of Shadowbanish Wine from old fort ruins; one lies in a wooden chest at Fort Irony."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bring six bottles to Nerussa and use the topic Wine."
+  }
+ ],
+ "watch": [
+  "Nerussa pays for extra bottles afterwards, so keep any you find."
+ ],
+ "reward": "1000 gold, and more for extra bottles.",
+ "people": [
+  "Nerussa"
+ ],
+ "places": [
+  "Wawnet Inn",
+  "Fort Irony"
+ ],
+ "things": [
+  "Shadowbanish Wine"
+ ]
+},
+{
+ "title": "Go Fish",
+ "form": "185FEE",
+ "start": "Ask Aelwin Merowald in Weye about those scales.",
+ "steps": [
+  {
+   "at": [
+    10,
+    65
+   ],
+   "do": "Kill Rumare Slaughterfish in Lake Rumare and take their Rumare Slaughterfish Scales until you have twelve."
+  },
+  {
+   "at": [
+    90
+   ],
+   "do": "With twelve scales, go back to Aelwin Merowald in Weye and ask about the scales again."
+  }
+ ],
+ "watch": [
+  "Do not laugh at Aelwin: their liking drops a lot.",
+  "If Aelwin likes you very well, a question about their savings gets a key to a box in the house. Taking what is inside is likely theft.",
+  "If Aelwin dies the quest fails."
+ ],
+ "reward": "Jewel of the Rumare.",
+ "people": [
+  "Aelwin Merowald"
+ ],
+ "places": [
+  "Weye"
+ ],
+ "things": [
+  "Rumare Slaughterfish Scales",
+  "Aelwin's Key"
+ ]
+},
+{
+ "title": "When the Vow Breaks",
+ "form": "185FEF",
+ "start": "Near Anvil, find Maeva the Buxom on Whitmond farm and use the topic Husband.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You found the mace Rockshatter first. Take it to Maeva the Buxom at Whitmond farm."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go to Fort Strand, kill Bjalfi the Contemptible among the marauders in the great dome and take Rockshatter."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Return to Maeva, ask about Husband, and tell them what happened to their spouse."
+  }
+ ],
+ "watch": [
+  "If Maeva dies the quest fails.",
+  "Maeva takes the mace back."
+ ],
+ "reward": "Money.",
+ "people": [
+  "Maeva the Buxom",
+  "Bjalfi the Contemptible"
+ ],
+ "places": [
+  "Whitmond Farm",
+  "Fort Strand"
+ ],
+ "things": [
+  "Rockshatter"
+ ]
+}
+]}

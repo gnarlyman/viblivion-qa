@@ -57,7 +57,7 @@ def test_a_heavy_mace_is_no_practice_weapon_and_a_ring_always_fits(monkeypatch):
     pack.update(carry_weight=100.0, carry_capacity=260.0)
     row = {"category": "Weapons", "label": "Dremora Mace", "stats": dict(weight=43, value=40, condition=100)}
     s.magic, held = None, loot._Pack(s)
-    assert held.blunt == 0 and loot.wanted(s, row, held) is None
+    assert held.best["Blunt"] == 0 and loot.wanted(s, row, held) is None
     club = {**row, "label": "Club", "stats": dict(weight=8, value=3, condition=100)}
     assert loot.wanted(s, club, held) == "better weapon"
     pack["carry_weight"] = 253.25
@@ -182,6 +182,19 @@ def test_brews_nobody_drinks_are_packed_away_last(monkeypatch):
     out = market.to_pack(s)
     assert list(out)[-1] == "Fortify Health" and out["Fortify Health"] == ("FF000F51", 6)
     assert "Restore Health" not in out and "Restore Fatigue" not in out  # drunk, and two rows of one name
+
+
+@pytest.mark.parametrize("carried, declined", [({}, []), ({"Fur Boots": {"count": 1}}, ["Fur Boots"])])
+def test_with_nothing_to_sell_she_does_not_page_through_the_shop(monkeypatch, carried, declined):
+    """AI-540: 40 clicks at Borba's, twice."""
+    s = _session(monkeypatch)
+    monkeypatch.setattr(loot, "_menu", lambda session: {
+        "kind": "container", "barter": {"your_gold": 34, "merchant_gold": 500}, "options": [],
+        "text": ["Sell All", "500", "Seed-Neeus", "34"]})
+    monkeypatch.setattr(market, "unused", lambda session: carried)
+    market.refusals(s)["Seed-Neeus"] = declined
+    out = market.sell(s)
+    assert (out["outcome"], out["steps"]) == ("nothing_to_sell", 0)
 
 
 def test_sell_needs_an_open_shop(monkeypatch):
@@ -399,6 +412,11 @@ def test_quest_items_are_neither_sold_nor_stored(monkeypatch, tmp_path):
     esm = tmp_path / "a.esm"
     esm.write_bytes(rec(b"TES4", 0, 0) + struct.pack("<4sI4sI4x", b"GRUP", 20 + len(body), b"WEAP", 0) + body)
     assert commerce.quest_items(esm) == {"00000005"}
+    # rt_life_03 went back for the crystal she had just set into its nexus: it cannot be picked up (AI-577).
+    fixed = "begin onActivate\n if isActionRef player == 1 ; hers\n  message \"It is fixed.\"\n endif\nend"
+    assert commerce._fixed(fixed) and commerce._fixed('Begin OnActivate\n\tMessageBox "No."\nEnd')
+    assert not commerce._fixed(fixed.replace("endif", " activate\n endif"))
+    assert not commerce._fixed("begin onadd\n message \"Yours.\"\nend")
     s = _session(monkeypatch)
     before = set(market.unused(s)), {n for _, n in market.spare(s)}
     s.quest_items = {"00000006", *(i["id"] for i in s.cur["possessions"]["items"] if i["ft"] == 33)}
@@ -438,3 +456,22 @@ def test_what_a_quest_is_after_is_known_by_its_name(tmp_path):
     ))
     assert commerce.quest_names(esm) == {"list of candidates", "commentaries 3"}
     assert commerce.goods_names(esm) == {"List of Candidates", "Commentaries 3", "A Dull Book"}
+
+
+def test_who_near_her_buys_what_she_has_to_sell(monkeypatch):
+    """Not the one who said no to it, not a shop that is shut, and not a smith for a potion (AI-541)."""
+    people = {"0000000A": ("Smith", ["Weapon merchant", "Armor merchant"], None, 100),
+              "0000000B": ("Refuser", ["General merchant"], None, 200),
+              "0000000C": ("Asleep", ["General merchant"], 9, 300),
+              "0000000D": ("Borba", ["General merchant"], None, 400),
+              "0000000E": ("Far", ["General merchant"], None, 9000)}
+    monkeypatch.setattr(market, "unused", lambda s: {"Ruby": {"buyer": "general merchant"}})
+    s = SimpleNamespace(
+        _stash={"declined": {"Refuser": ["Ruby"]}}, name_of=lambda ref, base: people[ref][0],
+        world=SimpleNamespace(providers={r: {"offers": p[1]} for r, p in people.items()},
+                              sells_again=lambda ref, hour: people[ref][2]),
+        cur={"pos": [0, 0, 0], "game_hour": 12.0, "nearby": [
+            {"ref": f"0x{r}", "base": "0x1", "ft": 35, "pos": [p[3], 0, 0]} for r, p in people.items()]})
+    assert [r["name"] for r in market.takers(s)] == ["Borba"]
+    monkeypatch.setattr(market, "unused", lambda s: {})
+    assert market.takers(s) == []

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 
+from vibqa.play import pits
 from vibqa.play import protocol as P
 
 UNDERFOOT = 80  # units: what goes off at that distance is trodden on
@@ -18,9 +19,13 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None) -> d
     """Recognize damage and restorative activations. Ignore comments and disarm-only assignments."""
     code = re.sub(r";[^\r\n]*", "", source.casefold())
     risk = {}
+    if pits.kills(source):
+        return {"pit": True}  # AI-635
     # The broken spike trap at Kvatch sets 1, and stopped a walk six times in nine runs.
     if any(int(n) > 1 for n in re.findall(r"\bset\s+ftrapdamage\s+to\s*(\d+)\b", code)):
         risk["effect"] = "impact"
+        if "playgroup forward" in code and "playgroup backward" in code:
+            risk["swings"] = True  # AI-638: back and forth, for as long as it runs
     elif casts := re.findall(r"\bcast\s+(\w+)(?:[ \t,]+(\w+))?", code):
         # A script can use the trap mechanism to restore a player's health.
         # Require every cast to be understood before suppressing a warning.
@@ -58,7 +63,7 @@ def catalog(placements, parents, forms, scripts) -> dict[str, dict]:
             continue
         name, kind, script = spec
         risk = scripts.get(script)
-        if not risk or risk.get("trigger") or risk.get("plate"):
+        if not risk or risk.keys() & {"trigger", "plate", "pit"}:
             continue
         out[P.fmt_id(ref)] = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
     for ref, parent in parents.items():

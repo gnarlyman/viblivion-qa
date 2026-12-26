@@ -13,9 +13,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from vibqa.play import alignment, quest_spots
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
-from vibqa.play import quest_spots
 
 GOODS = {b"MISC", b"BOOK", b"WEAP", b"ARMO", b"CLOT", b"KEYM", b"ALCH", b"INGR", b"SLGM", b"APPA", b"LIGH"}
 PEOPLE = {b"NPC_", b"CREA"}
@@ -23,10 +23,13 @@ HOLDERS = {b"CONT"} | PEOPLE
 KNOWN = 3  # places of one thing she can get to. With more of them it lies about everywhere
 MOST = 12  # placed ones of a thing worth looking at. The rooms with everything in them, for tests, count too
 GET_STAGE = 58  # the condition of a line of dialogue
+COUNTERS = (53, 79)  # and those on a variable that a script or a quest keeps
 OFF = 0x800  # the flag of a placed thing that is not there at first
+UNSEEN = "It is somebody else's. This quest is worth the theft to you, but only while nobody sees it."
 _IS = ("==", "!=", ">", ">=", "<", "<=")
 _HAS = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*(==|>=|>)\s*(\d+)")
 _SETS = re.compile(r"setstage\s+\"?(\w+)\"?[\s,]+(\d+)")
+_PUTS = re.compile(r"(\w+)\"?\s*\.\s*additem\s+\"?(\w+)")
 
 
 class Place(NamedTuple):
@@ -43,6 +46,7 @@ class Way(NamedTuple):
     stage: int
     asks: tuple[tuple[str, int], ...]
     form: str = ""  # the thing it needs
+    hidden: bool = False  # it waits for more, which only a script keeps count of
 
     def waits(self, stage: int | None) -> bool:
         return quest_spots.holds(self.asks, self.stage, stage)
@@ -141,6 +145,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
     scripts: dict[int, str] = {}
     quests: dict[str, tuple[int, int]] = {}
     goods: dict[str, tuple[int, str, int]] = {}
+    puts: dict[str, set[str]] = {}  # chests a quest puts something into, by their name in the scripts
     has: dict[int, tuple[str, set[int], bool]] = {}
     for tag, form, record in E.group_records({b"SCPT", b"QUST"} | GOODS | HOLDERS, buf, 0, len(buf)):
         rows = list(E._subrecords(record))
@@ -152,6 +157,10 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
         elif tag == b"QUST":
             if row.get(b"FULL"):
                 quests[name] = form, script
+            for kind, data in rows:
+                for chest, thing in _PUTS.findall("\n".join(quest_spots._lines(E._zstr(data)))
+                                                  ) if kind == b"SCTX" else ():
+                    puts.setdefault(chest, set()).add(thing)
         elif tag in GOODS:
             goods[name] = form, E._zstr(row.get(b"FULL", b"")).strip(), script
         else:
@@ -175,20 +184,24 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
             if quest in quests:
                 form = P.fmt_id(goods[thing][0]) if thing in goods else own.get(ident, "")
                 open_ways.setdefault(quests[quest][0], set()).add(Way(stage, asks, form))
-    for quest, stage, asks in _said(buf):
+    for quest, stage, asks, hidden in _said(buf):
         if quest in quests:
-            open_ways.setdefault(quests[quest][0], set()).add(Way(stage, asks))
+            open_ways.setdefault(quests[quest][0], set()).add(Way(stage, asks, hidden=hidden))
     places = _places(buf, forms, {base: (name, mine, person) for base, (name, items, person) in has.items()
-                                  if (mine := items & forms)})
+                                  if (mine := items & forms)},
+                     {chest: mine for chest, things in puts.items()
+                      if (mine := {goods[thing][0] for thing in things if thing in goods} & forms)},
+                     {base: name for base, (name, _, person) in has.items() if not person})
     return {quest: Needs(tuple(Thing(P.fmt_id(form), name, count, stage, asks, tuple(places.get(form, ())))
                                for form, name, count, stage, asks in dict.fromkeys(rows) if name),
                          tuple(sorted(open_ways.get(quest, ()))))
             for quest, rows in wanted.items()}
 
 
-def _said(buf: memoryview) -> set[tuple[str, int, tuple[tuple[str, int], ...]]]:
-    """(quest, stage it sets, conditions on a stage) for the lines of dialogue that take a quest on. The
-    condition can be about any quest: it counts for each, which finds more ways on, not fewer."""
+def _said(buf: memoryview) -> set[tuple[str, int, tuple[tuple[str, int], ...], bool]]:
+    """(quest, stage it sets, conditions on a stage, whether it waits for more) for the lines of dialogue that
+    take a quest on. The condition can be about any quest: it counts for each, which finds more ways on, not
+    fewer. J'skar speaks up without the manual only to someone who has cast Dispel on him (AI-569)."""
     found = set()
 
     def walk(off: int, end: int) -> None:
@@ -211,17 +224,23 @@ def _said(buf: memoryview) -> set[tuple[str, int, tuple[tuple[str, int], ...]]]:
                 (_IS[data[0] >> 5], int(struct.unpack_from("<f", data, 4)[0])) for kind, data in rows
                 if kind == b"CTDA" and len(data) >= 16 and data[0] >> 5 < len(_IS) and not data[0] & 1
                 and struct.unpack_from("<H", data, 8)[0] == GET_STAGE)
-            found.update((quest, int(stage), asks if len({q for q, _ in sets}) == 1 else ())
+            hidden = any(data[0] >> 5 == 0 and struct.unpack_from("<f", data, 4)[0] and (
+                struct.unpack_from("<H", data, 8)[0] in COUNTERS)
+                for kind, data in rows if kind == b"CTDA" and len(data) >= 16)
+            found.update((quest, int(stage), asks if len({q for q, _ in sets}) == 1 else (), hidden)
                          for quest, stage in sets)
 
     walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf))
     return found
 
 
-def _places(buf: memoryview, forms: set[int],
-            holders: dict[int, tuple[str, set[int], bool]]) -> dict[int, list[Place]]:
-    """Where these things lie, and the placed chests and people that have one."""
+def _places(buf: memoryview, forms: set[int], holders: dict[int, tuple[str, set[int], bool]],
+            puts: dict[str, set[int]], chests: dict[int, str]) -> dict[int, list[Place]]:
+    """Where these things lie, and the placed chests and people that have one. A quest can put its thing into
+    a chest itself: Jeanne's Manual of Spellcraft is a book of its own, and the data has it only in a room for
+    tests. rt_shara_09 took the map to another copy, at Cloud Ruler Temple (AI-569)."""
     out: dict[int, list[Place]] = {}
+    shops: set[int] = set()  # what lies in a merchant's chest is for sale, and nobody gets at the chest
 
     def walk(off: int, end: int, cell: int) -> None:
         while off + 20 <= end:
@@ -235,17 +254,22 @@ def _places(buf: memoryview, forms: set[int],
             if tag not in (b"REFR", b"ACHR", b"ACRE") or flags & 0x20:
                 continue
             row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
+            if len(row.get(b"XMRC", b"")) == 4:
+                shops.add(struct.unpack("<I", row[b"XMRC"])[0])
             if len(row.get(b"NAME", b"")) != 4 or len(row.get(b"DATA", b"")) < 12:
                 continue
             base = struct.unpack("<I", row[b"NAME"])[0]
-            name, mine, person = holders.get(base) or ("", {base} & forms, False)
+            name, mine, person = holders.get(base) or (chests.get(base, ""), {base} & forms, False)
+            if base in chests and b"EDID" in row:
+                mine = mine | puts.get(E._zstr(row[b"EDID"]).lower(), set())
             for form in mine:
                 out.setdefault(form, []).append(
                     Place(P.fmt_id(fid), name, struct.unpack_from("<3f", row[b"DATA"]), cell, person,
                           bool(flags & OFF)))
 
     walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
-    return out
+    return {form: [place for place in places if int(place.ref, 16) not in shops]
+            for form, places in out.items()}
 
 
 # --- What she still has to get ---
@@ -308,17 +332,56 @@ def _look(session: Any, title: str, places: Any) -> list[dict[str, Any]]:
                                session.cur["cell_id"], session.cur["pos"])
 
 
-def theft(session: Any, title: str) -> str | None:
-    """What it says when the quest goes on with a theft and with nothing else. The user: no stealing."""
-    known = _known(session, title) if _ready(session) else []
-    if not known or any(_hers(session, place) for _, place in known):
-        return None
+def _other_way(session: Any, title: str) -> bool:
+    """Whether the quest goes on without the things it waits for, too, as far as she can tell."""
     needs, stage = _stands(session, title)
     taken = {thing.form for thing in waiting(session, title)}
-    if any(way.waits(stage) and way.form not in taken for way in needs.ways):
+    return any(way.waits(stage) and way.form not in taken and not way.hidden for way in needs.ways)
+
+
+def steals(session: Any, title: str) -> bool:
+    """Whether this quest is worth a theft to someone of her alignment. The user: if good defeats evil by it,
+    or evil good, it is allowed (AI-553)."""
+    return alignment.of(session).may_steal_for(
+        alignment.quest_side(session, title), _other_way(session, title))
+
+
+def theft(session: Any, title: str) -> str | None:
+    """What it says when the quest goes on with a theft and with nothing else, and she would not do that."""
+    known = _known(session, title) if _ready(session) else []
+    if not known or any(_hers(session, place) for _, place in known) or _other_way(session, title) or (
+            steals(session, title)):
         return None
     return (f"It goes on only with {_what(session, *known[0])}, and that belongs to somebody else: taking it "
             "is theft. Leave this quest in the log.")
+
+
+def kept_in(session: Any, ref: str) -> tuple[str, str] | None:
+    """(the thing, its quest) that this chest or shelf holds for her."""
+    if not _ready(session):
+        return None
+    return next(((thing.name, title) for _, title, _ in quest_spots.open_stages(session)
+                 for thing, place in _known(session, title) if place.ref == ref and not place.person), None)
+
+
+def to_take(session: Any, ref: str) -> tuple[str, str] | None:
+    """The same for somebody else's chest or shelf, if she would steal it."""
+    kept = kept_in(session, ref)
+    return kept if kept and steals(session, kept[1]) else None
+
+
+def _shut(session: Any, row: dict[str, Any]) -> str | None:
+    from vibqa.play import locks
+
+    return locks.still_shut(session, row["ref"])
+
+
+def locked_away(session: Any, title: str) -> str | None:
+    """What it says when all she could take for this quest lies behind locks she has given up on."""
+    if not getattr(session, "_left_locked", None):
+        return None
+    shut = [_shut(session, row) for row in rows(session, title)]
+    return shut[0] if shut and all(shut) else None
 
 
 def _what(session: Any, thing: Thing, place: Place) -> str:
@@ -332,13 +395,23 @@ def _ready(session: Any) -> bool:
 
 
 def rows(session: Any, title: str) -> list[dict[str, Any]]:
-    """The places as rows of a survey, but none where it would be theft. People walk about: `how` has them."""
-    known = {place.ref: (thing, place) for thing, place in (_known(session, title) if _ready(session) else ())
-             if _hers(session, place) and not place.person}
-    return [{**row, "take": known[row["ref"]][0].name,
+    """The places as rows of a survey, but none for a theft she would not do. People walk about: `how` has
+    them."""
+    around = [(thing, place) for thing, place in (_known(session, title) if _ready(session) else ())
+              if not place.person]
+    hers = {place.ref: (thing, place) for thing, place in around if _hers(session, place)}
+    known = hers or ({place.ref: (thing, place) for thing, place in around}
+                     if around and steals(session, title) else {})
+    return [{**row, "take": known[row["ref"]][0].name, **({} if hers else {"theft": UNSEEN}),
              **({"from": holder} if (holder := known[row["ref"]][1].holder) else {}),
              **({"there": "only once its quest has got that far"} if known[row["ref"]][1].later else {})}
             for row in (_look(session, title, [p for _, p in known.values()]) if known else ())]
+
+
+def named(session: Any, name: str) -> str:
+    """The quest in her log that waits for a thing of this name, or "". She gets that one, not any copy."""
+    return next((title for _, title, _ in quest_spots.open_stages(session)
+                 if any(thing.name.casefold() == name for thing in waiting(session, title))), "")
 
 
 def how(session: Any, title: str) -> str | None:
@@ -346,10 +419,13 @@ def how(session: Any, title: str) -> str | None:
     if no := theft(session, title):
         return no
     if hits := rows(session, title):
+        hits.sort(key=lambda row: bool(_shut(session, row)))
         where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
         source = f" from the {hits[0]['from']}" if hits[0].get("from") else ""
         return (f"It goes on once you have the {hits[0]['take']}{source} ({where}). "
-                f"travel with query \"{title}\" goes there.")
+                + (_shut(session, hits[0]) or
+                   f"travel with query \"{title}\" goes there and takes it."
+                   f"{' ' if 'theft' in hits[0] else ''}{hits[0].get('theft', '')}"))
     known = _known(session, title) if _ready(session) else []
     if who := [(thing.name, place.holder) for thing, place in known if place.person and place.holder]:
         return f"It goes on once you have the {who[0][0]}. By the game data {who[0][1]} has it."

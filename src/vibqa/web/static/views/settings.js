@@ -33,9 +33,154 @@ async function busy(button, label, work) {
 }
 
 export async function renderSettings(root) {
-  root.innerHTML = `${pageHeader({ title: "Settings" })}<section class="card"></section><section class="card"></section>`;
-  const [video, mods] = root.querySelectorAll("section");
-  await Promise.all([videoCard(video), modsCard(mods)]);
+  root.innerHTML = `${pageHeader({ title: "Settings" })}<section class="card"></section><section class="card"></section><section class="card"></section>`;
+  const [providersCardEl, video, mods] = root.querySelectorAll("section");
+  await Promise.all([providersCard(providersCardEl), videoCard(video), modsCard(mods)]);
+}
+
+async function providersCard(card) {
+  let state;
+  try {
+    state = await apiGet("/api/settings/providers");
+  } catch (err) {
+    card.innerHTML = `${cardHead("AI Providers, Subscriptions & API Tokens")}<div class="settings-hint">${bad(err.message)}</div>`;
+    return;
+  }
+
+  const paint = (data) => {
+    const remote = location.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    const harnessRows = (data.harnesses || []).map((h) => `
+      <div class="settings-line" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border, #2a2d35);">
+        <div>
+          <b>${esc(h.label)}</b> <span class="muted small mono">(${esc(h.id)})</span>
+          <div class="settings-hint">${esc(h.description || "")}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="ai-key-status ${h.ready ? "is-ready" : "is-missing"}">${h.ready ? "Ready · Installed CLI" : esc(h.reason || "Missing")}</span>
+          <button type="button" class="btn btn-sm" data-test-provider="${esc(h.id)}" ${h.ready ? "" : "disabled"}>Test</button>
+        </div>
+      </div>`).join("");
+
+    const tokenRows = (data.tokens || []).map((t) => {
+      const badge = t.saved ? "Saved on server" : t.environment ? "From server env" : "Not set";
+      const linkHtml = t.key_url
+        ? ` · <a href="${esc(t.key_url)}" target="_blank" rel="noopener noreferrer">${esc(t.key_url_label || "Get API key")} ↗</a>`
+        : "";
+      return `
+      <form class="settings-token-form" data-env="${esc(t.id)}" style="padding:8px 0;border-bottom:1px solid var(--border, #2a2d35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
+          <span><b>${esc(t.label)}</b> <code class="small">${esc(t.id)}</code></span>
+          <span class="ai-key-status ${t.available ? "is-ready" : "is-missing"}">${esc(badge)}</span>
+        </div>
+        <div class="settings-hint" style="margin-bottom:6px;">${esc(t.description)}${linkHtml}</div>
+        <div class="ai-key-row">
+          <input class="input mono" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096"
+            placeholder="${t.saved ? "Paste replacement key" : "Paste API key"}">
+          <button type="submit" class="btn btn-sm btn-primary">Save</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-clear="${esc(t.id)}" ${t.saved ? "" : "disabled"}>Clear</button>
+        </div>
+      </form>`;
+    }).join("");
+
+    const urls = data.custom_urls || {};
+    card.innerHTML = `${cardHead("AI Providers, Subscriptions & API Tokens", {
+      sub: "Installed CLI harnesses use your existing subscriptions ($0 API spend). Optional API tokens are stored owner-only on the server and never sent to the game.",
+    })}
+      ${remote ? '<div class="settings-hint"><span class="ai-launch-warning">Unencrypted non-local connection: enter API tokens directly on the QA host.</span></div>' : ""}
+      <div style="margin-bottom:14px;">
+        <div class="settings-label" style="font-weight:600;margin-bottom:4px;">Subscription Harnesses (Auto-detected)</div>
+        ${harnessRows}
+      </div>
+      <div style="margin-bottom:14px;">
+        <div class="settings-label" style="font-weight:600;margin-bottom:4px;">API Token Vault (Decision & LLM APIs)</div>
+        ${tokenRows}
+      </div>
+      <form id="provider-urls-form" class="settings-form">
+        <label for="oa-compat-url">Local / Custom OpenAI URL</label>
+        <div>
+          <input id="oa-compat-url" class="input mono" type="text" spellcheck="false" maxlength="300" value="${esc(urls.openai_compatible_url || "")}">
+          <div class="settings-hint">Used by <code>openai-compatible</code> (e.g. Ollama <code>http://127.0.0.1:11434/v1</code> or vLLM).</div>
+        </div>
+        <label for="jev-base-url">TypeSafe Jev Base URL</label>
+        <div>
+          <input id="jev-base-url" class="input mono" type="text" spellcheck="false" maxlength="300" value="${esc(urls.jev_api_url || "")}">
+          <div class="settings-hint">Default <code>https://api.typesafe.ai/v1</code> (falls back to OpenRouter if only <code>OPENROUTER_API_KEY</code> is set).</div>
+        </div>
+        <span></span>
+        <div><button type="submit" class="btn">Save endpoints</button></div>
+      </form>
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border, #2a2d35);">
+        <div class="settings-label" style="font-weight:600;margin-bottom:6px;">Live Provider Connectivity Probe</div>
+        <div class="ai-key-row">
+          <select id="provider-probe-select" class="select" style="max-width:340px;">
+            ${(data.providers || []).map((p) => `<option value="${esc(p.id)}">${esc(p.label)}${p.ready ? " (ready)" : " (not configured)"}</option>`).join("")}
+          </select>
+          <button type="button" class="btn" id="provider-probe-btn">Run decision probe</button>
+        </div>
+        <div class="settings-hint" id="provider-probe-out" aria-live="polite">Sends a 2-option synthetic QA intent choice to verify authentication and latency.</div>
+      </div>`;
+
+    for (const f of card.querySelectorAll(".settings-token-form")) {
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const envName = f.dataset.env;
+        const inp = f.querySelector("input");
+        if (!inp.value.trim()) return;
+        busy(f.querySelector('button[type="submit"]'), "Saving…", async () => {
+          const next = await playRequest(`/api/settings/providers/tokens/${encodeURIComponent(envName)}`, { api_key: inp.value }, "PUT");
+          paint(next);
+          showToast(`${envName} saved`);
+        }).catch((err) => showToast(err.message, "error"));
+      });
+    }
+    for (const btn of card.querySelectorAll("[data-clear]")) {
+      btn.addEventListener("click", () => {
+        const envName = btn.dataset.clear;
+        busy(btn, "Clearing…", async () => {
+          const next = await playRequest(`/api/settings/providers/tokens/${encodeURIComponent(envName)}`, {}, "DELETE");
+          paint(next);
+          showToast(`${envName} cleared`);
+        }).catch((err) => showToast(err.message, "error"));
+      });
+    }
+    const urlForm = card.querySelector("#provider-urls-form");
+    urlForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      busy(urlForm.querySelector("button"), "Saving…", async () => {
+        const next = await playRequest("/api/settings/providers/urls", {
+          openai_compatible_url: urlForm.querySelector("#oa-compat-url").value,
+          jev_api_url: urlForm.querySelector("#jev-base-url").value,
+        }, "PUT");
+        paint(next);
+        showToast("Provider endpoints saved");
+      }).catch((err) => showToast(err.message, "error"));
+    });
+
+    const probeOut = card.querySelector("#provider-probe-out");
+    const runProbe = (btn, pid) => {
+      busy(btn, "Testing…", async () => {
+        const res = await playRequest(`/api/settings/providers/test/${encodeURIComponent(pid)}`, {});
+        const msg = `${res.provider_id} (${res.model || "default"}) · ${res.latency_ms} ms — ${res.detail}`;
+        if (probeOut) {
+          probeOut.innerHTML = res.ok ? `<span class="ai-folder-ok">${esc(msg)}</span>` : bad(msg);
+        }
+        showToast(msg, res.ok ? "info" : "error");
+      }).catch((err) => {
+        if (probeOut) probeOut.innerHTML = bad(err.message);
+        showToast(err.message, "error");
+      });
+    };
+    for (const btn of card.querySelectorAll("[data-test-provider]")) {
+      btn.addEventListener("click", () => runProbe(btn, btn.dataset.testProvider));
+    }
+    const probeBtn = card.querySelector("#provider-probe-btn");
+    const probeSel = card.querySelector("#provider-probe-select");
+    probeBtn?.addEventListener("click", () => {
+      if (probeSel?.value) runProbe(probeBtn, probeSel.value);
+    });
+  };
+
+  paint(state);
 }
 
 async function videoCard(card) {

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import loot, shed, skills
+from vibqa.play import chores, loot, shed, skills
 
 AXE, KATANA, BOOTS, WORN, BOOK, STAFF = "00035E6E", "000977C9", "00000B01", "00000B02", "00000B03", "00000B04"
 NAMES = {AXE: "Steel War Axe", KATANA: "Akaviri Katana", BOOTS: "Leather Boots", WORN: "Silver Shortsword",
@@ -45,7 +45,7 @@ def test_she_is_over_the_limit_only_when_the_game_says_so():
 def _bag(monkeypatch, s):
     done = []
     run = SimpleNamespace(steps=0, frames=0, step=lambda action, kind, frames=6: done.append(kind),
-                          show=lambda name, tab: {"i": name}, close=lambda: done.append("close"))
+                          show=lambda name, tab, **how: {"i": name}, close=lambda: done.append("close"))
     monkeypatch.setattr(loot, "_Search", lambda session: run)
     monkeypatch.setattr(loot, "belongings_counts", lambda session: {
         i["id"][2:]: i["count"] for i in session.cur["possessions"]["items"]})
@@ -108,3 +108,95 @@ def test_what_better_armor_replaced_is_left_only_when_it_is_too_much(monkeypatch
 
     monkeypatch.setattr(skills, "menu_select", select)
     assert shed.let_go(s, ["Leather Boots"]) == gone and not getattr(s, "_put_down", [])
+
+
+def _spare_goods(monkeypatch, s, goods):
+    from vibqa.play import market
+
+    monkeypatch.setattr(market, "unused", lambda session: goods)
+    s.commerce = {AXE: {"base_value": 35}, KATANA: {"base_value": 900}, BOOTS: {"base_value": 6}}
+
+
+@pytest.mark.parametrize("over, stack, gone", [
+    (2.0, 1, {"Leather Boots": 1}),  # the least gold for the weight she is over
+    (12.0, 1, {"Steel War Axe": 1}),  # the boots are kept: the axe alone is enough
+    (8.0, 5, {"Leather Boots": 3}),  # of a pile only as many as it takes
+    (60.0, 1, None),  # not enough: nothing is thrown away for it
+])
+def test_she_drops_what_is_worth_least_until_she_can_walk(monkeypatch, over, stack, gone):
+    """AI-529: 75 decisions for this, page by page, with the best things let go first."""
+    s = _her(280.0 + over)
+    items = s.cur["possessions"]["items"]
+    next(i for i in items if i["id"][2:] == BOOTS)["count"] = stack
+    _bag(monkeypatch, s)
+    _spare_goods(monkeypatch, s, {"Leather Boots": {"count": stack}, "Steel War Axe": {"count": 1}})
+
+    def select(session, i, drop=False):
+        row = next(x for x in items if NAMES[x["id"][2:]] == i)
+        row["count"] -= 1
+        s.cur["possessions"]["carry_weight"] -= WEIGHTS[row["id"][2:]]
+        if not row["count"]:
+            items.remove(row)
+        return {"steps": 1, "frames": 6, "outcome": "clicked"}
+
+    monkeypatch.setattr(skills, "menu_select", select)
+    monkeypatch.setattr(loot, "_menu", lambda session: {})
+    out = shed.lighten(s)
+    assert out["outcome"] == ("lightened" if gone else "not_enough") and out.get("dropped") == gone
+
+
+def test_what_goes_when_her_spare_gear_is_not_enough_to_walk():
+    """rt_shara_04: 81 over with the Ring of Burden in the well, and all her spare gear was one short.
+    rt_shara_05 then threw away 25 kinds of plants, one by one, for two minutes."""
+    names = {**NAMES, "0000000C": "Repair Hammer", "00084471": "Fly Amanita Cap", "0001EBFE": "Ectoplasm",
+             "0006E311": "Apprentice Calcinator", "0001057D": "Novice Calcinator",
+             "00010604": "Novice Alembic", "000105E3": "Novice Mortar & Pestle"}
+    more = [(27, 13, 1.0), (25, 20, 0.1), (25, 3, 0.2), (19, 1, 5.25), (19, 1, 5.0), (19, 1, 7.0),
+            (19, 1, 1.0)]
+    ids = [f for f in names if f not in NAMES]
+    s = _her()
+    s.name_of = lambda ref, base: names.get(base)
+    s.weights = {**WEIGHTS, **{f: w for f, (_, _, w) in zip(ids, more, strict=True)}}
+    s.cur["possessions"]["items"] += [
+        dict(id=f"0x{f}", ft=ft, count=n) for f, (ft, n, _) in zip(ids, more, strict=True)]
+    gear, hammers = [(1, "Steel War Axe"), (1, "Leather Boots")], (13 - chores.KEEP_HAMMERS, "Repair Hammer")
+
+    def gone(need):
+        return sorted(row[:2] for row in shed.least(s, s.cur, need))
+
+    assert gone(18.5) == sorted(gear)  # 19 in all
+    assert gone(24.0) == sorted([*gear, (5, "Repair Hammer")])
+    assert gone(33.0) == sorted([*gear, hammers, (1, "Novice Calcinator")])  # she has a better one
+    assert gone(35.5) == sorted([*gear, hammers, (1, "Novice Calcinator"), (15, "Fly Amanita Cap")])
+    assert (1, "Apprentice Calcinator") in gone(41.0) and (3, "Ectoplasm") not in gone(41.0)  # no trifles
+    assert (1, "Novice Mortar & Pestle") not in gone(48.0) and gone(60.0) == []
+
+
+def test_a_heavy_thing_that_nothing_asks_for_any_more_is_left(monkeypatch):
+    """AI-539: "Oh, just drop it anywhere", said Deetsan of the Ring of Burden."""
+    from vibqa.play import errands
+
+    ring, wanted = "0002E5AC", {"Ring of Burden"}
+    s = _her(280.0)
+    s.weights = {**WEIGHTS, ring: 150.0}
+    s.name_of = lambda ref, base: {**NAMES, ring: "Ring of Burden"}.get(base)
+    s.apparel.by_id[ring] = 1
+    s.cur["possessions"]["items"].append(dict(id=f"0x{ring}", count=1))
+    monkeypatch.setattr(errands, "at_stake", lambda session: wanted)
+    assert shed.ballast(s, s.cur) == [] and shed.lighten(s)["outcome"] == "not_over_encumbered"
+    wanted.clear()
+    assert [row[1] for row in shed.ballast(s, s.cur)] == ["Ring of Burden"]
+    assert [row[1] for row in shed.least(s, s.cur, 2.5)] == ["Ring of Burden"]  # before any gear
+    s.commerce = {ring: {"base_value": 400}}
+    assert shed.ballast(s, s.cur) == []  # worth the way to a shop
+
+
+def test_what_a_quest_speaks_of_stays_also_when_the_quest_has_just_moved_on(monkeypatch):
+    """AI-530: the Ring of Burden for Falcar."""
+    from vibqa.play import errands, quest_log
+
+    s = _her(goods_names=["Steel War Axe", "Leather Boots"], _stash=None)
+    said = {"Recommendation": "I need to retrieve a Steel War Axe for Falcar."}
+    monkeypatch.setattr(quest_log, "current", lambda session, moved_on=False: said if moved_on else {})
+    assert errands.at_stake(s) == {"Steel War Axe"}
+    assert "Steel War Axe" not in [r[2] for r in shed.spare(s, s.cur)]

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.compare.ess_diff import (
+    CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE,
     CHANGE_REFR_INVENTORY_ONLY,
     ChangeRecord,
     EssSaveData,
@@ -36,6 +37,10 @@ _PLAYER_CRIME_CHANGE = 0x00000080
 # The gate and return position are in extra tag 0x3E, after the inventory.
 _PLAYER_OBLIVION_ENTRY = 0x00004000
 _PLAYER_INVENTORY_OFFSET = 905
+# These come with a longer life: people whose opinion of her changed, and a trespass. Both are written after
+# the inventory. 379 of 400 AI-play saves have it at 905 whichever of the two is set, and the pack read from
+# rt_shara_04 was the pack in the game, 132 of 132 (AI-535).
+_PLAYER_LATER = 0x00048000
 
 
 def _form_id(text: str) -> int:
@@ -80,7 +85,7 @@ def player_inventory(save: EssSaveData, record: ChangeRecord) -> tuple[dict[str,
 
 def inventory_and_wear(path: Path) -> tuple[dict[str, int], dict[str, float | None]]:
     """Read counts and single worn copies together. None means full health, absent means unknown."""
-    items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
+    items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
     result: dict[str, float | None] = {}
     for base, count, stacks in items:
         if count != 1 or len(stacks) != 1:
@@ -117,7 +122,7 @@ def broken_gear(path: Path) -> set[str]:
     """Carried items whose saved health is zero: the game takes them off; useless until repaired. One that
     still has a sound copy beside it is not among them (onward_try_015 carried two practice daggers)."""
     try:
-        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
+        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
     except (OSError, ValueError, IndexError, struct.error):
         return set()
     gone = {base: sum(any(tag == 0x2B and value <= 0 for tag, value in stack) for stack in stacks)
@@ -125,12 +130,15 @@ def broken_gear(path: Path) -> set[str]:
     return {f"{base:08X}" for base, count, _ in items if gone[base] and gone[base] >= count}
 
 
-def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tuple]:
+def _player_contents(save: EssSaveData, record: ChangeRecord, extras: bool = True) -> tuple[list, tuple]:
+    """`extras`: what follows the inventory is needed too. Without it, data there in a form nobody has decoded
+    yet (the package of a trespass) does no harm."""
     path = save.path
     if (
         record.form_id != _PLAYER_REF or record.form_type != 50 or record.version != _SAVE_VERSION
         or record.flags & ~(
-            _ARMOR_HASH | _PLAYER_CRIME_CHANGE | _PLAYER_OBLIVION_ENTRY | CHANGE_REFR_INVENTORY_ONLY
+            _ARMOR_HASH | _PLAYER_CRIME_CHANGE | _PLAYER_OBLIVION_ENTRY | _PLAYER_LATER
+            | CHANGE_REFR_INVENTORY_ONLY
         ) != _PLAYER_INVENTORY_LAYOUT
         or len(record.data) < _PLAYER_INVENTORY_OFFSET + 2
         or _read_iref(record.data, 0, save.form_ids)[0] != save.pc_cell_id
@@ -145,6 +153,8 @@ def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tup
         items, end = parsed
     extra = _parse_extra_data_list(record.data, end, save.form_ids, _SAVE_VERSION)
     ids = {base for base, _, _ in items}
+    if extra is None and not extras and record.flags & CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE:
+        extra = (), end
     if extra is None or extra[1] >= len(record.data) or 0 in ids or len(ids) != len(items):
         raise ValueError(f"Invalid or ambiguous player inventory changes in {path}")
     return items, extra[0]

@@ -1,0 +1,299 @@
+"""What she could do next, as one list that a fast decision model chooses from (AI-526).
+
+`situation-v1` asks Sonnet to write each action and stops the game for it: 1,192 of 2,867 seconds in
+life_01_050. A decision model writes nothing. It picks from a list in a fifth of a second, so the list has to
+hold every sensible action, ready to run. In four v1 sessions Sonnet's choices were menu rows, people to ask,
+doors, bodies, jobs from `readiness` and places from the journal, and all of those are in the observation.
+What is not, such as the name of a far town, comes from the plan that Sonnet writes in the background.
+
+This module only reads the observation. What may be done at this moment is decided by `allowed`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Container, Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from vibqa.play import onward
+from vibqa.play.skills import KEY_NOTE
+
+MOST = 60  # of one list
+SURVEYED = 6
+DETAIL = 170  # letters about one menu row
+RISKY = 0.02  # a chance of death within ten seconds that is worth a word
+FAR = 2500.0  # units: nobody walks farther to talk
+CHORES = re.compile(r"\bUse (repair|practice|spar|brew|gather)\b")  # in the `how` of a goal
+LIGHTEN = "Drop the spare things worth least until you can walk again, in one action"
+PAGES = {"inventory", "container", "item_selection", "magic"}
+WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
+         "spar"}
+WEDGED = {"stuck", "blocked", "no_path", "motion_blocked", "wrong_floor"}
+
+Allowed = Callable[[dict[str, Any]], dict[str, Any] | None]
+
+
+@dataclass(frozen=True, slots=True)
+class Move:
+    key: str  # what the decision model answers with
+    text: str
+    action: dict[str, Any]
+    source: str  # plan | situation | menu | here | goal | quest | survey | idle
+
+    @property
+    def same(self) -> str:
+        return same(self.action)
+
+
+def on_the_way(rows: list[Move], doors: list[dict[str, Any]] | None) -> list[Move]:
+    """Of the doors of this place, which one the way she is on leads through. Two in the Rending Halls lead to
+    the Chaos Stronghold, one of them down to where she started (AI-623)."""
+    if not doors:
+        return rows
+    route = [door["ref"] for door in doors]
+
+    def said(ref: str) -> str:
+        return ": the next door on her way" if ref == route[0] else (
+            ": on her way, later" if ref in route else ", not on her way")
+
+    return [Move(row.key, row.text + said(row.action["ref"]), row.action, row.source)
+            if row.source == "here" and row.key.startswith("door_") else row for row in rows]
+
+
+def same(action: dict[str, Any]) -> str:
+    return json.dumps(action, sort_keys=True, separators=(",", ":"))
+
+
+def listed(
+    seen: dict[str, Any],
+    *,
+    plan: Iterable[tuple[str, str, dict[str, Any]]] = (),
+    quests: Iterable[str] = (),
+    unasked: set[str] | None = None,
+    allowed: Allowed = lambda action: action,
+    wanted: str = "",
+    lost: bool = False,
+    emptied: Container[str] = (),
+    most: int = MOST,
+) -> list[Move]:
+    """Each action once, the plan's first. `plan` holds (key, text, action), `quests` the titles that `travel`
+    finds the way for, `unasked` the people she has not asked everything yet, `wanted` the words of the plan.
+    `lost`: she has turned pages for a while and nothing came of it. `emptied`: what she has searched."""
+    rows = [Move(key, text, action, "plan") for key, text, action in plan]
+    rows += _menu(seen, wanted.casefold(), lost) if seen.get("menu") else _world(
+        seen, quests, unasked, wanted.casefold(), emptied)
+    if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
+        rows = [r for r in rows if r.action["type"] not in WALKS]
+    out: list[Move] = []
+    known: set[str] = set()
+    keys: set[str] = set()
+    for row in rows:
+        action = allowed(row.action)
+        if action is None or (what := same(action)) in known:
+            continue
+        key, n = row.key, 2
+        while key in keys:
+            key, n = f"{row.key}_{n}", n + 1
+        known.add(what)
+        keys.add(key)
+        out.append(Move(key, row.text, action, row.source))
+    return out[:most]
+
+
+# --- in a menu ---
+
+def _menu(seen: dict[str, Any], wanted: str, lost: bool) -> list[Move]:
+    menu = seen["menu"]
+    kind = menu.get("kind")
+    heavy = seen.get("over_encumbered") and kind == "inventory"
+    out = [Move("lighten", LIGHTEN, {"type": "drop"}, "menu")] if heavy else []
+    for chore in ("sell", "buy", "repair"):  # one action for a whole page of clicks
+        if isinstance(row := menu.get(chore), dict) and isinstance(row.get("action"), dict):
+            out.append(Move(f"{chore}_all", _CHORES[chore] + _more(row, {"action"}), row["action"], "menu"))
+    if kind == "dialogue" and any(not row.get("already_heard") for row in menu.get("options") or ()):
+        out.append(Move("ask_all", "Ask about everything new here, in one action, and then take leave. "
+                        "Not while they wait for a yes or no", {"type": "ask"}, "menu"))
+    for row in menu.get("options") or ():
+        i, label = row.get("i"), str(row.get("label") or "")
+        # `sell` and `buy` go through a whole shop. By hand only what the plan names: left alone with the
+        # list, the decision model sold the best sword she had, one unsure click after the other.
+        goods = menu.get("barter") and isinstance(row.get("stats"), dict)
+        if kind in PAGES and (lost or goods) and label.casefold() not in wanted:
+            continue
+        out.append(Move(f"pick_{i}", f"Choose \"{label}\"{_more(row, {'i', 'label'})}",
+                        {"type": "menu_select", "option": i}, "menu"))
+        if heavy and isinstance(row.get("stats"), dict):
+            out.append(Move(f"drop_{i}", f"Drop {label} on the ground: you carry too much to walk"
+                            f"{_more(row['stats'], ())}", {"type": "drop", "option": i}, "menu"))
+    if kind == "sleep_wait":
+        out += [Move(f"hours_{n}", f"Set the time to {n} hour{'s' if n > 1 else ''}",
+                     {"type": "set_hours", "hours": n}, "menu") for n in (1, 4, 8)]
+    bye = kind == "dialogue" and any(row.get("label") == "Goodbye" for row in menu.get("options") or ())
+    if kind not in ("message", "generic", "level_up") and not bye:  # one way to leave is enough
+        out.append(Move("close", "Close this menu and go on in the world: nothing here is needed",
+                        {"type": "press", "key": "tab"}, "menu"))
+    return out
+
+
+_CHORES = {
+    "sell": "Sell everything she never uses, in one action",
+    "buy": "Look through all their armor for something better than hers, in one action",
+    "repair": "Pay the smith for the repairs that are cheap, in one action",
+}
+
+
+def _more(row: dict[str, Any], but: Iterable[str]) -> str:
+    left = {k: v for k, v in row.items() if k not in but and v not in (None, "", [], {})}
+    if not left:
+        return ""
+    text = json.dumps(left, separators=(", ", ": "), ensure_ascii=False).replace('"', "")[1:-1]
+    return f" ({text[:DETAIL]})"
+
+
+# --- in the world ---
+
+def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None, wanted: str,
+           emptied: Container[str]) -> list[Move]:
+    # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
+    pick = _lock(seen)
+    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row),
+                {"type": "heal"} if "drink" in str(row["id"]) else row["action"], "situation")
+           for row in (seen.get("situation") or {}).get("options") or ()
+           if pick != "" or row["id"] != "activate_target"]
+    hurt = seen.get("injury") or {}
+    if hurt.get("missing_hp") and not hurt.get("heals_as_you_go"):
+        out.append(Move("heal", f"Heal yourself: {seen['injury']['missing_hp']} health is missing",
+                        {"type": "heal"}, "here"))
+    out += [Move(f"quest_{n}", f"Go on with the quest \"{title}\": travel to where it goes on",
+                 {"type": "travel", "query": title}, "quest") for n, title in enumerate(quests, 1)]
+    out += [row for thing in seen.get("nearby") or () for row in _thing(thing, unasked, wanted)
+            if row.action["type"] != "loot" or thing["ref"] not in emptied]
+    if seen.get("locked_door") or (seen.get("target") or {}).get("lock_note"):
+        out.append(Move("wait_until_9", "This is locked. If it is a shop, wait until it opens at 9",
+                        {"type": "wait_hour", "until": 9}, "here"))
+    for row in found(seen):
+        where = row.get("place") or row.get("leads_to") or ""
+        quest = f"what the quest \"{row['for_quest']}\" is about, " if row.get("for_quest") else ""
+        but = ", who is dead" if row.get("dead") else ""
+        but += f" ({row['no_way']})" if row.get("no_way") else ""
+        out.append(Move(f"found_{row.get('i')}", f"Travel to {row.get('name')}{but}"
+                        + (f" in {where}" if where else "") + f", {_far(row)}: {quest}found when she looked "
+                        f"for \"{seen.get('survey_query')}\"", {"type": "travel", "option": row.get("i")},
+                        "survey"))
+    if not (seen.get("situation") or {}).get("hostiles"):
+        out += _chores(seen)
+    if ((seen.get("last") or {}).get("result") or {}).get("outcome") in WEDGED:
+        out += [Move(f"step_{way}", f"You are wedged: step {way} for a second",
+                     {"type": "move", "dir": way, "ms": 900.0, "stop_on_target": False}, "here")
+                for way in ("back", "left", "right")]
+    if (seen.get("pathgrid") or {}).get("on_pathgrid") is False:
+        out.append(Move("back_on_path", "Step back onto walkable ground", {"type": "rejoin_path"}, "here"))
+    return out
+
+
+def found(seen: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the last search found and no shut gate keeps from her. Nothing, when one keeps her from the very
+    one she asked for: what only sounds like it is no help (AI-584)."""
+    rows = seen.get("survey") or ()
+    return [] if onward.shut_in(rows, seen.get("survey_query")) else [
+        row for row in rows if not row.get("shut_off")][:SURVEYED]
+
+
+def _chores(seen: dict[str, Any]) -> list[Move]:
+    """What an open goal says to do, and the pack when something in it needs a hand."""
+    goals = seen.get("your_goals") or {}
+    out = []
+    for row in [goals.get("working_on"), *(goals.get("open") or ())]:
+        for what in dict.fromkeys(CHORES.findall(str((row or {}).get("how") or ""))):
+            out.append(Move(f"{what}_now", f"{what.capitalize()} now, in one action, for the goal "
+                            f"\"{row['goal']}\"", {"type": what}, "goal"))
+    off = [g["name"] for g in (seen.get("readiness") or {}).get("bonus_gear") or () if g.get("on") is False]
+    if seen.get("over_encumbered"):  # first, because she cannot take a step
+        text = f"{LIGHTEN}. You carry too much and cannot walk"
+        return [Move("lighten", text, {"type": "drop"}, "here"),
+                Move("open_pack", "Open your pack and choose yourself what to give up, only if the action "
+                     "above was not enough", {"type": "press", "key": "inventory"}, "here"), *out]
+    if useless := (seen.get("ballast") or {}).get("items"):
+        out.append(Move("lighten", f"Drop what is heavy and of no use any more, in one action: "
+                        f"{', '.join(useless)}", {"type": "drop"}, "here"))
+    if why := ("something you wear is broken" if seen.get("broken_gear")
+               else f"put on {off[0]}" if off else None):
+        out.append(Move("open_pack", f"Open your pack: {why}", {"type": "press", "key": "inventory"}, "here"))
+    return out
+
+
+GATE = ("opened_by", "stands_open", "no_switch")  # what `levers.row_note` says of one
+
+
+def _lock(seen: dict[str, Any]) -> str | None:
+    """What it means to open the locked door before her, "" when it would be burglary, None when it is not
+    locked or she has the key. "" too for a gate, which only its switch moves, and for a switch that has
+    done its work (AI-571)."""
+    if any((seen.get("target") or {}).get(k) for k in ("used", *GATE)):
+        return ""
+    door, note = seen.get("target") or {}, str((seen.get("target") or {}).get("lock_note") or "")
+    if not door.get("lock_prompt") or note.startswith(KEY_NOTE.split("(")[0]):
+        return None
+    if door.get("crime_warning"):
+        return ""
+    return f"Pick the lock of {door.get('name') or 'this'}, only if the way leads through it. {note}".rstrip()
+
+
+def _card(row: dict[str, Any]) -> str:
+    text, death, lost = str(row.get("summary") or ""), row.get("p_death_10s") or 0, row.get(
+        "expected_hp_delta") or 0
+    risks = [f"{death:.0%} risk of death"] if death >= RISKY else []
+    if lost <= -5:
+        risks.append(f"costs about {-lost:.0f} health")
+    return text + (f" ({', '.join(risks)})" if risks else "")
+
+
+def _far(row: dict[str, Any]) -> str:
+    units = row.get("estimated_walk") or row.get("dist")
+    return f"{units / 21.3:.0f} m away" if isinstance(units, (int, float)) else "somewhere"
+
+
+def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "") -> list[Move]:
+    ref, kind, name = row.get("ref"), row.get("type"), row.get("name")
+    if not ref or any(row.get(k) for k in ("destroyed", "unreachable", "signpost", "locked", "no_way")):
+        return []
+    called, key = name or "something without a name", f"{name or kind}_{ref}".replace(" ", "_")
+    if kind in ("NPC_", "CREA"):
+        if row.get("dead"):
+            return [Move(f"loot_{key}", f"Search the body of {called}, {_far(row)}",
+                         {"type": "loot", "ref": ref}, "here")]
+        if row.get("hostile") or row.get("enemy") or row.get("attacks"):
+            health = f" with {row['health_pct']}% health" if "health_pct" in row else ""
+            note = f" ({row['enemy']})" if isinstance(row.get("enemy"), str) else ""
+            return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
+                         {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
+                    Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]
+        if kind == "NPC_" and (row.get("dist") or 0) <= FAR:
+            new = unasked is None or ref in unasked
+            if not new and wanted and not any(w in wanted for w in called.casefold().split() if len(w) > 3):
+                return []  # they told all they had, and the plan has nothing for them
+            return [Move(f"ask_{key}", f"Walk to {called}, {_far(row)}, and "
+                         + ("ask about everything" if new else "talk again: they told all they had before"),
+                         {"type": "ask", "ref": ref}, "here")]
+        return []
+    if kind == "DOOR":
+        to, back = row.get("leads_to"), row.get("back_to_previous")
+        return [Move(f"door_{key}", f"Go through {called}" + (f" to {to}" if to else "") + f", {_far(row)}"
+                     + (", back to where she came from" if back else ""), {"type": "go_to", "ref": ref},
+                     "here")]
+    if kind == "CONT":
+        return [Move(f"open_{key}", f"Search {called}, {_far(row)}", {"type": "loot", "ref": ref}, "here")]
+    if row.get("quest_item"):
+        return [Move(f"take_{key}", f"Walk to {called}, {_far(row)}: a quest needs it",
+                     {"type": "go_to", "ref": ref}, "here")]
+    if kind == "ACTI" and (row.get("opens") or any(row.get(k) for k in GATE)):
+        # A closed gate is no place to go, its lever is. A lever used once would shut it again (AI-546). And
+        # an open one is no place either: "Walk to Metal Gate" found nothing there to use, twice (AI-571).
+        return [] if row.get("used") or not row.get("opens") else [
+            Move(f"use_{key}", f"Walk to {called}, {_far(row)}, and use it: it opens the {row['opens']}",
+                 {"type": "go_to", "ref": ref}, "here")]
+    if kind == "ACTI" and name:
+        return [Move(f"use_{key}", f"Walk to {called}, {_far(row)}", {"type": "go_to", "ref": ref}, "here")]
+    return []

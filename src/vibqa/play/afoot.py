@@ -17,8 +17,8 @@ HERE = {"quests", "finish_level"}  # goals that need no trip. Repairs too, with 
 AT_ONCE = {"loot", "ask", "brew", "repair", "mend_practice_blade", "forage", "finish_level",
            "arm_yourself", "own_things"}  # of `do_now`
 AFTER = "After this quest step. It would mean a trip to a town and back."
-LEVEL = ("A quest is under way. Fight as it needs, with your best weapon and in your armor. The plan for "
-         "this level waits.")
+LEVEL = ("A quest is under way and comes first. Fight as it needs, in your armor. For this level do only "
+         "what costs no detour: brew what you carry.")
 
 
 def in_city(session: Any, obs: dict[str, Any]) -> bool | None:

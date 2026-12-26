@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import struct
+from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -19,6 +20,13 @@ from vibqa.play import protocol as P
 
 CLOSE = 6000.0  # units from which on she is told of a spot
 KIND = "SPOT"  # of a row in a survey
+ZONE = "trigzone01.nif"  # a box that nobody sees. Its script runs when she walks into it
+THIN, LONG = 97.0 / 309.2, 207.5 / 309.2  # half its sides, as shares of the radius the model gives. A zone
+# stands on any of them.
+BODY = 100.0  # units above the floor that somebody reaches up into a zone with
+NODE = 600.0  # units from a zone to a path point that tells how high the floor is
+LEVEL = 125.0  # units in height that are still the same floor
+INSIDE, STEP = 0.6, 40.0  # how far into a spot she walks, as a share of its radius, and as well as she can
 _IF = re.compile(r"(if|elseif)\b\s*(.*)")
 _NEAR = re.compile(r"player\s*\.\s*getdistance\s+\"?(\w+)\"?\s*(?:<=?)\s*(\d+)")
 _SET = re.compile(r"setstage\s+\"?(\w+)\"?[\s,]+(\d+)")
@@ -26,9 +34,14 @@ _STAGE = re.compile(r"getstage\s+\"?(\w+)\"?\s*(==|>=|<=|<|>|!=)\s*(\d+)")
 _DONE = re.compile(r"getstagedone\s+\"?(\w+)\"?[\s,]+(\d+)\s*==\s*([01])")
 _ONCE = re.compile(r"(\w+)\s*==\s*([01])")
 _FLAG = re.compile(r"set\s+(\w+)\s+to\s+(-?\d+)\s*$")
+_OWN = re.compile(r"(\w+)\s*==\s*\d+")
+_IS = ("==", "!=", ">", ">=", "<", "<=")
+GET_STAGE = 58  # the function of a condition
+_TREAD = re.compile(r"^begin\s+ontrigger(\s+player(ref)?)?$", re.M)
+_PACE = "fquestdelaytime"  # how often a script looks, and nothing that happens
 
 
-def holds(asks: tuple[tuple[str, int], ...], ahead: int, stage: int | None) -> bool:
+def holds(asks: tuple[tuple[str, int], ...], ahead: float, stage: int | None) -> bool:
     """Whether these conditions are met at this stage, and the stage they lead to is still ahead."""
     if stage is None or stage >= ahead:
         return False
@@ -43,6 +56,8 @@ class Spot(NamedTuple):
     radius: float
     stage: int  # the stage that being there sets
     asks: tuple[tuple[str, int], ...]  # conditions on the stage before that, as (operator, stage)
+    scene: bool = False  # it sets none, and only something begins: `stage` is then its place in the order
+    zone: bool = False  # she has to stand in it, and `radius` is half its shorter side
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -58,13 +73,14 @@ def _lines(script: str) -> list[str]:
     return [re.sub(r";.*", "", line).strip().lower() for line in script.splitlines()]
 
 
-def _held(stack: list[str], quest: str, flags: dict[str, Any]) -> tuple[Any, ...] | None:
+def _held(stack: list[str], quest: str, flags: dict[str, Any], own: str = "") -> tuple[Any, ...] | None:
     """(place, radius, conditions on the stage) of the lines under these conditions. None when something else
-    has to be so too: somebody at her side, a thing she carries, an earlier talk."""
+    has to be so too: somebody at her side, a thing she carries, an earlier talk. `own`: a variable that may
+    say anything, because these lines count on in it."""
     near, asks = None, ()
     for part in " && ".join(stack).split("&&"):
         part = part.strip().strip("()").strip()
-        if not part:
+        if not part or own and (match := _OWN.fullmatch(part)) and match[1] == own:
             continue
         if match := _NEAR.fullmatch(part):
             near = match[1], float(match[2])
@@ -85,29 +101,49 @@ def _held(stack: list[str], quest: str, flags: dict[str, Any]) -> tuple[Any, ...
     return (*near, asks) if near else None
 
 
+def _under(script: str) -> Iterator[tuple[list[str], str]]:
+    """Each line that does something, and the conditions it stands under."""
+    stack: list[str] = []
+    for line in _lines(script):
+        if match := _IF.match(line):
+            if match[1] == "if":
+                stack.append(match[2])
+            elif stack:
+                stack[-1] = match[2]
+        elif line.startswith("else") and stack:
+            stack[-1] = "else"  # which says nothing she could go by
+        elif line.startswith("endif"):
+            stack = stack[:-1]
+        elif line.startswith("begin"):
+            stack = []
+        else:
+            yield stack, line
+
+
+def scenes(script: str, quest: str) -> list[tuple[str, float, int, tuple[tuple[str, int], ...]]]:
+    """The same for spots where only a scene begins, at one stage of the quest, in the order of the script.
+
+    Two rogue mages wait on the Gold Road for a merchant who has slept at Brina Cross. They set out when she
+    comes to a mark on the road, and no stage says so. rt_shara_08 rode past them to Kvatch (AI-557)."""
+    found: list[tuple[str, float, int, tuple[tuple[str, int], ...]]] = []
+    for stack, line in _under(script):
+        flag = _FLAG.match(line)
+        if not flag or flag[1] == _PACE or not (held := _held(stack, quest, {}, flag[1])):
+            continue
+        place, radius, asks = held
+        at = [n for op, n in asks if op == "=="]
+        if at and all(place != p or at[0] != a[0][1] for p, _, _, a in found):
+            before = sum(1 for *_, a in found if a[0][1] == at[0])
+            found.append((place, radius, at[0] + 1 + before, (("==", at[0]),)))
+    return found
+
+
 def read(script: str, quest: str) -> list[tuple[str, float, int, tuple[tuple[str, int], ...]]]:
     """(place, radius, stage it sets, conditions on the stage) for every spot this script waits for."""
     found: list[tuple[str, float, int, tuple[tuple[str, int], ...]]] = []
     flags: dict[str, tuple[str, float, tuple[tuple[str, int], ...]]] = {}  # set by coming near
-    lines = _lines(script)
     for final in (False, True):  # a flag can be read above the line that sets it
-        stack: list[str] = []
-        for line in lines:
-            if match := _IF.match(line):
-                if match[1] == "if":
-                    stack.append(match[2])
-                elif stack:
-                    stack[-1] = match[2]
-                continue
-            if line.startswith("else") and stack:
-                stack[-1] = "else"  # which says nothing she could go by
-                continue
-            if line.startswith("endif"):
-                stack = stack[:-1]
-                continue
-            if line.startswith("begin"):
-                stack = []
-                continue
+        for stack, line in _under(script):
             if not (held := _held(stack, quest, flags)):
                 continue
             place, radius, asks = held
@@ -123,29 +159,49 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
     buf = memoryview(master.read_bytes())
     scripts: dict[int, str] = {}
     quests: dict[int, tuple[str, int]] = {}
-    for tag, form, record in E.group_records({b"SCPT", b"QUST"}, buf, 0, len(buf)):
+    boxes: dict[int, tuple[float, int]] = {}
+    for tag, form, record in E.group_records({b"SCPT", b"QUST", b"ACTI"}, buf, 0, len(buf)):
         row = dict(E._subrecords(record))
         if tag == b"SCPT":
             scripts[form] = E._zstr(row.get(b"SCTX", b""))
+        elif tag == b"ACTI":
+            if not row.get(b"FULL") and len(row.get(b"SCRI", b"")) == len(row.get(b"MODB", b"")) == 4 and (
+                    E._zstr(row.get(b"MODL", b"")).lower().endswith(ZONE)):
+                boxes[form] = struct.unpack("<f", row[b"MODB"])[0], struct.unpack("<I", row[b"SCRI"])[0]
         elif row.get(b"FULL") and len(row.get(b"SCRI", b"")) == 4:
             quests[form] = E._zstr(row.get(b"EDID", b"")).lower(), struct.unpack("<I", row[b"SCRI"])[0]
     wanted: dict[int, list[Any]] = {}
     for form, (name, script) in quests.items():
-        if rows := read(scripts.get(script, ""), name):
+        text = scripts.get(script, "")
+        if rows := [(*r, False) for r in read(text, name)] + [(*r, True) for r in scenes(text, name)]:
             wanted[form] = rows
-    places = _places(buf, {row[0] for rows in wanted.values() for row in rows})
+    boxes = {form: box for form, box in boxes.items()
+             if _TREAD.search("\n".join(_lines(scripts.get(box[1], ""))))}
+    # A zone counts for a quest while the quest points at it, at one stage.
+    pointed = {ref: (form, asks) for form, rows in _aims(master, size, mtime_ns).items() for ref, asks in rows
+               if any(op == "==" for op, _ in asks)}
+    places, zones = _places(buf, {row[0] for rows in wanted.values() for row in rows}, set(pointed), boxes)
     out = {}
     for form, rows in wanted.items():
-        spots = [Spot(P.fmt_id(places[place][0]), places[place][1], places[place][2], radius, stage, asks)
-                 for place, radius, stage, asks in rows if place in places]
+        spots = [Spot(P.fmt_id(places[place][0]), places[place][1], places[place][2], radius, *rest)
+                 for place, radius, *rest in rows if place in places]
         if spots:
             out[form] = tuple(spots)
+    for ref, (pos, cell, radius) in zones.items():
+        form, asks = pointed[ref]
+        stage = next(n for op, n in asks if op == "==") + 1
+        out[form] = (*out.get(form, ()), Spot(P.fmt_id(ref), pos, cell, radius, stage, asks, zone=True))
     return out
 
 
-def _places(buf: memoryview, names: set[str]) -> dict[str, tuple[int, tuple[float, float, float], int]]:
-    """Where the things with these names stand. People and beasts walk about, and are left out."""
+def _places(buf: memoryview, names: set[str], refs: set[int], boxes: dict[int, tuple[float, int]]) -> tuple[
+        dict[str, tuple[int, tuple[float, float, float], int]],
+        dict[int, tuple[tuple[float, float, float], int, float]]]:
+    """Where the things with these names stand. People and beasts walk about, and are left out. And the zones
+    among `refs`, as (place on the floor, cell, half the shorter side)."""
     out: dict[str, tuple[int, tuple[float, float, float], int]] = {}
+    zones: dict[int, tuple[tuple[float, float, float], int, float]] = {}
+    paths: dict[int, tuple[int, int, int]] = {}
 
     def walk(off: int, end: int, cell: int) -> None:
         while off + 20 <= end:
@@ -156,27 +212,43 @@ def _places(buf: memoryview, names: set[str]) -> dict[str, tuple[int, tuple[floa
                 continue
             tag, length, flags, fid = E._REC.unpack_from(buf, off)
             body, off = off + 20, off + 20 + length
+            if tag == b"PGRD":
+                paths[cell] = body, length, flags
             if tag != b"REFR":
                 continue
             row = dict(E._subrecords(E._record_data(buf, body, length, flags)))
             name = E._zstr(row.get(b"EDID", b"")).lower()
             if name in names and len(row.get(b"DATA", b"")) >= 12:
                 out[name] = fid, struct.unpack_from("<3f", row[b"DATA"]), cell
+            if fid in refs and len(row.get(b"NAME", b"")) == 4 and len(row.get(b"DATA", b"")) >= 12 and (
+                    box := boxes.get(struct.unpack("<I", row[b"NAME"])[0])):
+                size = struct.unpack("<f", row[b"XSCL"])[0] if len(row.get(b"XSCL", b"")) == 4 else 1.0
+                zones[fid] = struct.unpack_from("<3f", row[b"DATA"]), cell, box[0] * size
 
     walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf), 0)
-    return out
+    for ref, (pos, cell, size) in zones.items():
+        raw = b""
+        if cell in paths:
+            body, length, flags = paths[cell]
+            raw = dict(E._subrecords(E._record_data(buf, body, length, flags))).get(b"PGRP", b"")
+        near = [(math.dist(p, pos), p[2]) for at in range(0, len(raw) - 15, 16)
+                if (p := struct.unpack_from("<3f", raw, at)) and math.dist(p, pos) <= NODE
+                and pos[2] - size * LONG - BODY <= p[2] <= pos[2]]
+        zones[ref] = (*pos[:2], min(near)[1] if near else pos[2]), cell, size * THIN
+    return out, zones
 
 
 # --- What she still has to go to ---
 
-def stage_of(session: Any, form: int) -> int | None:
-    """Where a quest stands: on the screen for the active one, in the last save for the rest."""
+def _stages(session: Any) -> dict[int, int]:
+    """Where each quest stands: on the screen for the active one, in the last save for the rest."""
     from vibqa.play import quest_log
 
-    obs = getattr(session, "cur", None) or {}
-    if P.parse_hex_id(obs.get("active_quest")) == form and isinstance(obs.get("active_quest_stage"), int):
-        return obs["active_quest_stage"]
-    return quest_log.stages(getattr(session, "saved_journal", None)).get(form)
+    obs, out = getattr(session, "cur", None) or {}, quest_log.stages(getattr(session, "saved_journal", None))
+    active = P.parse_hex_id(obs.get("active_quest"))
+    if active is not None and isinstance(obs.get("active_quest_stage"), int):
+        out[active] = obs["active_quest_stage"]
+    return out
 
 
 def _been(session: Any) -> dict[str, int]:
@@ -190,10 +262,10 @@ def open_stages(session: Any) -> list[tuple[int, str, int]]:
     """(quest, its title, where it stands) for those that have begun and are not over."""
     master = getattr(session, "quest_catalog", None)
     done = {str(t).casefold() for t in getattr(session, "completed_quests", None) or ()}
-    over = getattr(getattr(session, "saved_journal", None), "done", ())
-    return [(form, quest.title, stage) for form, quest in (master if isinstance(master, dict) else {}).items()
-            if form not in over and quest.title.casefold() not in done
-            and (stage := stage_of(session, form)) is not None]
+    over, stages = getattr(getattr(session, "saved_journal", None), "done", ()), _stages(session)
+    return [(form, quest.title, stages[form])
+            for form, quest in (master if isinstance(master, dict) else {}).items()
+            if form in stages and form not in over and quest.title.casefold() not in done]
 
 
 def waiting(session: Any) -> list[tuple[str, Spot]]:
@@ -204,7 +276,44 @@ def waiting(session: Any) -> list[tuple[str, Spot]]:
     been, out = _been(session), []
     for form, title, stage in open_stages(session):
         ahead = [s for s in known.get(form, ()) if s.waits(stage) and been.get(s.ref) != s.stage]
+        ahead = [s for s in ahead if not s.scene] or ahead
         out += [(title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]
+    return out
+
+
+def aims(master: Path) -> dict[int, tuple[tuple[int, tuple[tuple[str, int], ...]], ...]]:
+    """What each quest is about, as (reference, conditions on its stage)."""
+    stat = master.stat()
+    return _aims(master, stat.st_size, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=2)
+def _aims(master: Path, _size: int, _mtime: int) -> dict[int, tuple[Any, ...]]:
+    data = memoryview(master.read_bytes())
+    out: dict[int, tuple[Any, ...]] = {}
+    for _, form, quest in E.group_records({b"QUST"}, data, 0, len(data)):
+        found: list[tuple[int, list[tuple[str, int]]]] = []
+        for tag, raw in E._subrecords(quest):
+            if tag == b"QSTA" and len(raw) >= 4:
+                found.append((struct.unpack_from("<I", raw)[0], []))
+            elif tag == b"CTDA" and found and len(raw) >= 16:
+                kind, limit, asks, whose = struct.unpack_from("<B3xfII", raw)
+                # Its variables are not read, and "or" is left out: then it counts as something she is after.
+                if asks == GET_STAGE and whose == form and not kind & 1 and kind >> 5 < len(_IS):
+                    found[-1][1].append((_IS[kind >> 5], int(limit)))
+        if found:
+            out[form] = tuple((ref, tuple(asks)) for ref, asks in found)
+    return out
+
+
+def aimed_at(session: Any) -> dict[int, str]:
+    """What the quests in her log are about as they stand now: reference to title. "Close the gate outside
+    Chorrol" is one gate, and eight others of the same name lie around that town (AI-567)."""
+    known, out = getattr(session, "quest_aims", None), {}
+    for form, title, stage in open_stages(session) if isinstance(known, dict) else ():
+        for ref, asks in known.get(form, ()):
+            if holds(asks, math.inf, stage):
+                out.setdefault(ref, title)
     return out
 
 
@@ -228,6 +337,18 @@ def how(session: Any, title: str) -> str | None:
     return f"It goes on once you get to a spot ({where}). travel with query \"{title}\" goes to that spot."
 
 
+def _off(spot: Spot, pos: Any) -> float:
+    """How far she is from its middle. In a zone it does not matter how high the floor is, on the same one."""
+    level = spot.zone and abs(spot.pos[2] - pos[2]) <= LEVEL
+    return math.dist(spot.pos[:2], pos[:2]) if level else math.dist(spot.pos, pos[:3])
+
+
+def within(session: Any, ref: str | None) -> float | None:
+    """How near to its middle a walk to this spot has to come. A walk ends 110 units short of its goal, and
+    the zone in the third chamber of Xedilian is 72 deep (AI-584)."""
+    return next((max(STEP, INSIDE * spot.radius) for _, spot in waiting(session) if spot.ref == ref), None)
+
+
 def told(session: Any, obs: dict[str, Any]) -> str | None:
     """She is close to such a spot. Notes those she stands at: what waited for her there has seen her."""
     cell, pos = obs.get("cell_id"), obs.get("pos")
@@ -239,7 +360,7 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
         spot = ahead.get((hit["name"], hit["ref"]))
         if spot is None or hit.get("getting_there") or not session.world.same_space(cell, hit["cell"]):
             continue
-        left = math.dist(spot.pos, pos[:3]) - spot.radius
+        left = _off(spot, pos) - spot.radius
         if left < 0:
             _been(session)[spot.ref] = spot.stage
         elif left < CLOSE:

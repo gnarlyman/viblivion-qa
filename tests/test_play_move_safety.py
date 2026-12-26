@@ -29,6 +29,7 @@ def fake_session(mailbox: Path, *, wet=True, clean=True, replies=()):
         cur=first,
         new_game=clean,
         opt=SimpleNamespace(hold_delays_s=[], obs_timeout_s=1),
+        flows=lambda: False,
         mailbox=mailbox,
         seq=0,
         model_world0=None,

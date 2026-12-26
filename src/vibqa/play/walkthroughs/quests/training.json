@@ -1,0 +1,817 @@
+{
+ "line": "Training",
+ "quests": [
+  {
+   "title": "Acrobatics Training",
+   "form": "18BA2B",
+   "start": "With Acrobatics at 70 or more, ask Ganredhel or Tsrava about Training.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Go to Aerin's Camp in the northeastern mountains and ask Torbern about Training."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Torbern trains Acrobatics."
+    }
+   ],
+   "watch": [],
+   "reward": "Torbern trains Acrobatics from 70 to 100 for gold.",
+   "people": [
+    "Torbern",
+    "Ganredhel",
+    "Tsrava"
+   ],
+   "places": [
+    "Aerin's Camp"
+   ],
+   "things": []
+  },
+  {
+   "title": "Alchemy Training",
+   "form": "18BA2A",
+   "start": "With Alchemy at 70 or more, ask Brotch Calus or Ardaline about Training; they name Sinderion.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Sinderion in Sinderion's Cellar, under the West Weald Inn in Skingrad, about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring Sinderion one Tamika Vintage 399 and one Surilie Brothers Vintage 399, then ask about Training. The bottles are taken."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Sinderion trains Alchemy."
+    }
+   ],
+   "watch": [
+    "Killing Sinderion, or their death, ends this training for good.",
+    "Wine in Castle Skingrad's cellar is the count's: taking it is theft. Buy or find the bottles."
+   ],
+   "reward": "Sinderion trains Alchemy from 70 to 100 for gold.",
+   "people": [
+    "Sinderion",
+    "Brotch Calus",
+    "Ardaline"
+   ],
+   "places": [
+    "Skingrad",
+    "Sinderion's Cellar",
+    "West Weald Inn"
+   ],
+   "things": [
+    "Tamika Vintage 399",
+    "Surilie Brothers Vintage 399"
+   ]
+  },
+  {
+   "title": "Alteration Training",
+   "form": "18BA2C",
+   "start": "With Alteration at 70 or more, ask Abhuki or Athragar about Training; they name Tooth-in-the-Sea.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Find Tooth-in-the-Sea north of Bravil on Niben Bay and ask about Training before 1pm. An Argonian is taught at once."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Follow Tooth-in-the-Sea out into the bay, ask again and stay close to them underwater for three game hours."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Tooth-in-the-Sea trains Alteration."
+    }
+   ],
+   "watch": [
+    "Killing Tooth-in-the-Sea, or their death, ends this training for good.",
+    "The test lasts about six real minutes under water: bring water breathing. Swimming off fails it; try again another day."
+   ],
+   "reward": "Tooth-in-the-Sea trains Alteration from 70 to 100 for gold.",
+   "people": [
+    "Tooth-in-the-Sea",
+    "Abhuki",
+    "Athragar"
+   ],
+   "places": [
+    "Bravil"
+   ],
+   "things": []
+  },
+  {
+   "title": "Armorer Training",
+   "form": "18BA2D",
+   "start": "With Armorer at 70 or more, ask Rohssan or Rasheda about Training; they name Gin-Wulm.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Gin-Wulm at The Best Defense (Market District) about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Get The Armorer's Challenge (the shop First Edition sells it), then tell Gin-Wulm Hazadir won the Armorer's Challenge."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Gin-Wulm trains Armorer."
+    }
+   ],
+   "watch": [
+    "Killing Gin-Wulm, or their death, ends this training for good.",
+    "The book has to have been in your pack before the answer is offered."
+   ],
+   "reward": "Gin-Wulm trains Armorer from 70 to 100 for gold.",
+   "people": [
+    "Gin-Wulm",
+    "Rohssan",
+    "Rasheda"
+   ],
+   "places": [
+    "The Best Defense",
+    "First Edition"
+   ],
+   "things": [
+    "The Armorer's Challenge"
+   ]
+  },
+  {
+   "title": "Athletics Training",
+   "form": "18BA2E",
+   "start": "With Athletics at 70 or more, ask Honditar or Hauls-Ropes-Faster about Training; they name Rusia Bradus.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Rusia Bradus at Silgor Bradus' House in Anvil about Training. They want 30 places discovered; go and find more, then ask again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Rusia Bradus trains Athletics."
+    }
+   ],
+   "watch": [
+    "Killing Rusia Bradus, or their death, ends this training for good."
+   ],
+   "reward": "Rusia Bradus trains Athletics from 70 to 100 for gold.",
+   "people": [
+    "Rusia Bradus",
+    "Honditar",
+    "Hauls-Ropes-Faster"
+   ],
+   "places": [
+    "Anvil",
+    "Silgor Bradus' House"
+   ],
+   "things": []
+  },
+  {
+   "title": "Blade Training",
+   "form": "18BA2F",
+   "start": "With Blade at 70 or more, ask Rhano or Sherina about Training; they name Alix Lencolia.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Alix Lencolia at Faregyl Inn about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Alix Lencolia needs to have heard of you: reach 20 fame (or 20 infamy), then ask again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Alix Lencolia trains Blade."
+    }
+   ],
+   "watch": [
+    "Killing Alix Lencolia, or their death, ends this training for good.",
+    "Fame is the honest way; infamy comes only from crimes."
+   ],
+   "reward": "Alix Lencolia trains Blade from 70 to 100 for gold.",
+   "people": [
+    "Alix Lencolia",
+    "Rhano",
+    "Sherina"
+   ],
+   "places": [
+    "Faregyl's Interior"
+   ],
+   "things": []
+  },
+  {
+   "title": "Block Training",
+   "form": "18BA30",
+   "start": "With Block at 70 or more, ask Lum gro-Baroth or Ambroise Canne about Training; they name Andragil.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Andragil at Andragil's House in Bravil about Training, then about the Test."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Say you are ready and block Andragil's attacks with a shield for about forty seconds."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Andragil trains Block."
+    }
+   ],
+   "watch": [
+    "Killing Andragil, or their death, ends this training for good.",
+    "Draw no weapon and keep the shield on, or the test ends."
+   ],
+   "reward": "Andragil trains Block from 70 to 100 for gold.",
+   "people": [
+    "Andragil",
+    "Lum gro-Baroth",
+    "Ambroise Canne"
+   ],
+   "places": [
+    "Bravil",
+    "Andragil's House"
+   ],
+   "things": []
+  },
+  {
+   "title": "Blunt Training",
+   "form": "18BA31",
+   "start": "With Blunt at 70 or more, ask Christophe Marane or Azzan about Training; they name Irene Metrick.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Irene Metrick at Irene Metrick's House in the Imperial City about Training. They want 50 people killed; ask again when you have."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Irene Metrick trains Blunt."
+    }
+   ],
+   "watch": [
+    "Killing Irene Metrick, or their death, ends this training for good.",
+    "Bandits and other hostile people count. Never murder to reach the number."
+   ],
+   "reward": "Irene Metrick trains Blunt from 70 to 100 for gold.",
+   "people": [
+    "Irene Metrick",
+    "Christophe Marane",
+    "Azzan"
+   ],
+   "places": [
+    "Irene Metrick's House"
+   ],
+   "things": []
+  },
+  {
+   "title": "Conjuration Training",
+   "form": "18BA32",
+   "start": "With Conjuration at 70 or more, ask Arentus Falvius or Alberic Litte about Training; they name Olyn Seran.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Find Olyn Seran, a Daedra worshipper in the Great Forest near Molag Bal's Shrine, and ask about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Summon a Faded Wraith close to Olyn Seran, then ask about Training again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Olyn Seran trains Conjuration."
+    }
+   ],
+   "watch": [
+    "Killing Olyn Seran, or their death, ends this training for good.",
+    "You need the Faded Wraith summoning spell or an item that casts it."
+   ],
+   "reward": "Olyn Seran trains Conjuration from 70 to 100 for gold.",
+   "people": [
+    "Olyn Seran",
+    "Arentus Falvius",
+    "Alberic Litte"
+   ],
+   "places": [],
+   "things": []
+  },
+  {
+   "title": "Destruction Training",
+   "form": "18B197",
+   "start": "With Destruction at 70 or more, ask Delphine Jend or Marc Gulitte about Training. They need disposition 80.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Find Bralsa Andaren at the wild shrine of Kynareth and ask about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring Bralsa Andaren twenty Bear Pelt and ask about Training. The pelts are taken."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Bralsa Andaren trains Destruction."
+    }
+   ],
+   "watch": [
+    "Killing Bralsa Andaren, or their death, ends this training for good."
+   ],
+   "reward": "Bralsa Andaren trains Destruction from 70 to 100 for gold.",
+   "people": [
+    "Bralsa Andaren",
+    "Delphine Jend",
+    "Marc Gulitte"
+   ],
+   "places": [],
+   "things": [
+    "Bear Pelt"
+   ]
+  },
+  {
+   "title": "Hand to Hand Training",
+   "form": "18BA33",
+   "start": "With Hand to Hand at 70 or more, ask Davela Hlaren or Ra'qanar about Training; they name Helvius Cecia.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Helvius Cecia at Helvius Cecia's House in Bruma to Fight."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Agree to the sparring and hurt Helvius Cecia with bare fists before they lose interest."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Helvius Cecia trains Hand to Hand."
+    }
+   ],
+   "watch": [
+    "Killing Helvius Cecia, or their death, ends this training for good.",
+    "Draw no weapon during the sparring, or it is called off."
+   ],
+   "reward": "Helvius Cecia trains Hand to Hand from 70 to 100 for gold.",
+   "people": [
+    "Helvius Cecia",
+    "Davela Hlaren",
+    "Ra'qanar"
+   ],
+   "places": [
+    "Bruma",
+    "Helvius Cecia's House"
+   ],
+   "things": []
+  },
+  {
+   "title": "Heavy Armor Training",
+   "form": "18B2F9",
+   "start": "With Heavy Armor at 70 or more, ask Varnado or Valus Odiil about Training; they name Pranal.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Pranal at the Roxey Inn about Training, then about Malene."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring Pranal one Silver Pitcher and four Silver Glass and ask about the Gift."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Give the Gift to Malene, the owner of the Roxey Inn."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Tell Pranal the Gift is delivered."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Pranal trains Heavy Armor."
+    }
+   ],
+   "watch": [
+    "Killing Pranal, or their death, ends this training for good.",
+    "Buy or find the silver: much of it in houses and inns is owned, and taking that is theft."
+   ],
+   "reward": "Pranal trains Heavy Armor from 70 to 100 for gold.",
+   "people": [
+    "Pranal",
+    "Malene",
+    "Varnado",
+    "Valus Odiil"
+   ],
+   "places": [
+    "Roxey Inn"
+   ],
+   "things": [
+    "Silver Pitcher",
+    "Silver Glass"
+   ]
+  },
+  {
+   "title": "Illusion Training",
+   "form": "18BA34",
+   "start": "With Illusion at 70 or more, ask Carahil or Kud-Ei about Training; they name Martina Floria.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Martina Floria at the Chironasium of the Arcane University about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring Martina Floria ten Welkynd Stone (from Ayleid ruins) and ask about Training."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Martina Floria trains Illusion."
+    }
+   ],
+   "watch": [
+    "Killing Martina Floria, or their death, ends this training for good.",
+    "The Arcane University admits Mages Guild members who have all their recommendations."
+   ],
+   "reward": "Martina Floria trains Illusion from 70 to 100 for gold.",
+   "people": [
+    "Martina Floria",
+    "Carahil",
+    "Kud-Ei"
+   ],
+   "places": [
+    "Arcane University",
+    "Chironasium"
+   ],
+   "things": [
+    "Welkynd Stone"
+   ]
+  },
+  {
+   "title": "Light Armor Training",
+   "form": "18BA35",
+   "start": "With Light Armor at 70 or more, ask Luciana Galena or Ahdarji about Training; they name J'bari.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask J'bari at J'Bari's House in Leyawiin about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring J'bari a plain Elven Cuirass, carried and not worn, and ask about Training."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: J'bari trains Light Armor."
+    }
+   ],
+   "watch": [
+    "Killing J'bari, or their death, ends this training for good."
+   ],
+   "reward": "J'bari trains Light Armor from 70 to 100 for gold.",
+   "people": [
+    "J'bari",
+    "Luciana Galena",
+    "Ahdarji"
+   ],
+   "places": [
+    "Leyawiin",
+    "J'Bari's House"
+   ],
+   "things": [
+    "Elven Cuirass"
+   ]
+  },
+  {
+   "title": "Marksman Training",
+   "form": "3C168",
+   "start": "With Marksman at 70 or more, ask Reman Broder or Pinarus Inventius about Training; they name Alawen.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Find Alawen near Troll Candle Camp, ask about Training, then bring one plain Elven Bow (not enchanted) and ask again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Alawen trains Marksman."
+    }
+   ],
+   "watch": [
+    "Killing Alawen, or their death, ends this training for good."
+   ],
+   "reward": "Alawen trains Marksman from 70 to 100 for gold.",
+   "people": [
+    "Alawen",
+    "Reman Broder",
+    "Pinarus Inventius"
+   ],
+   "places": [
+    "Troll Candle Camp"
+   ],
+   "things": [
+    "Elven Bow"
+   ]
+  },
+  {
+   "title": "Mercantile Training",
+   "form": "18BA36",
+   "start": "With Mercantile at 70 or more, ask Seed-Neeus or Margarte about Training; they name Palonirya.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Palonirya at Divine Elegance in the Imperial City about Training. Carry at least 10000 gold and ask; the gold stays yours."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Palonirya trains Mercantile."
+    }
+   ],
+   "watch": [
+    "Killing Palonirya, or their death, ends this training for good."
+   ],
+   "reward": "Palonirya trains Mercantile from 70 to 100 for gold.",
+   "people": [
+    "Palonirya",
+    "Seed-Neeus",
+    "Margarte"
+   ],
+   "places": [
+    "Divine Elegance"
+   ],
+   "things": []
+  },
+  {
+   "title": "Mysticism Training",
+   "form": "18BA37",
+   "start": "With Mysticism at 70 or more, ask Boderi Farano or Ita Rienus about Training; they name Dagail.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Dagail at the Leyawiin Mages' Guild about Training. They want three Oblivion gates closed; close them, then ask again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Dagail trains Mysticism."
+    }
+   ],
+   "watch": [
+    "Killing Dagail, or their death, ends this training for good."
+   ],
+   "reward": "Dagail trains Mysticism from 70 to 100 for gold.",
+   "people": [
+    "Dagail",
+    "Boderi Farano",
+    "Ita Rienus"
+   ],
+   "places": [
+    "Leyawiin Mages' Guild"
+   ],
+   "things": []
+  },
+  {
+   "title": "Restoration Training",
+   "form": "18BA38",
+   "start": "With Restoration at 70 or more, ask Marz or Ohtesse about Training; they name Oleta.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "In Kvatch, ask Oleta (Chapel of Akatosh) about Training. They teach only once Kvatch is saved (The Battle for Castle Kvatch); then ask again."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Oleta trains Restoration."
+    }
+   ],
+   "watch": [
+    "Killing Oleta, or their death, ends this training for good."
+   ],
+   "reward": "Oleta trains Restoration from 70 to 100 for gold.",
+   "people": [
+    "Oleta",
+    "Marz",
+    "Ohtesse"
+   ],
+   "places": [
+    "Chapel of Akatosh",
+    "Kvatch"
+   ],
+   "things": []
+  },
+  {
+   "title": "Security Training",
+   "form": "18BA39",
+   "start": "With Security at 70 or more, ask Mandil or Dro'shanji about Training; they name J'baana.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask J'baana in the Imperial City Prison District about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask S'Krivva in Bravil about a Message for J'baana."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Take S'Krivva's Handwritten Note to J'baana and ask about the Message for J'baana."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: J'baana trains Security."
+    }
+   ],
+   "watch": [
+    "Killing J'baana, or their death, ends this training for good."
+   ],
+   "reward": "J'baana trains Security from 70 to 100 for gold.",
+   "people": [
+    "J'baana",
+    "S'Krivva",
+    "Mandil",
+    "Dro'shanji"
+   ],
+   "places": [
+    "Bravil",
+    "S'krivva's House"
+   ],
+   "things": [
+    "Handwritten Note"
+   ]
+  },
+  {
+   "title": "Sneak Training",
+   "form": "18BA3A",
+   "start": "With Sneak at 70 or more, ask Othrelos or Mirabelle Monet about Training; they name Marana Rian.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Marana Rian at Marana Rian's House in the Imperial City about Training."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Sneak and pickpocket Marana Rian's Coin from them unseen, then show it by asking about Training."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Marana Rian trains Sneak."
+    }
+   ],
+   "watch": [
+    "Killing Marana Rian, or their death, ends this training for good.",
+    "This pickpocketing is the test they set, not robbery. Take only the coin."
+   ],
+   "reward": "Marana Rian trains Sneak from 70 to 100 for gold.",
+   "people": [
+    "Marana Rian",
+    "Othrelos",
+    "Mirabelle Monet"
+   ],
+   "places": [
+    "Marana Rian's House"
+   ],
+   "things": [
+    "Marana Rian's Coin"
+   ]
+  },
+  {
+   "title": "Speechcraft Training",
+   "form": "18BA3B",
+   "start": "With Speechcraft at 70 or more, ask Varon Vamori or Gruiand Garrana about Training; they name Tandilwe.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Tandilwe about Training (Temple of the One)."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Speak with every beggar in every city, then ask Tandilwe about Training."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: Tandilwe trains Speechcraft."
+    }
+   ],
+   "watch": [
+    "Killing Tandilwe, or their death, ends this training for good.",
+    "If any beggar is killed while you are on this, Tandilwe refuses forever."
+   ],
+   "reward": "Tandilwe trains Speechcraft from 70 to 100 for gold.",
+   "people": [
+    "Tandilwe",
+    "Varon Vamori",
+    "Gruiand Garrana"
+   ],
+   "places": [
+    "The Temple of the One"
+   ],
+   "things": []
+  }
+ ]
+}

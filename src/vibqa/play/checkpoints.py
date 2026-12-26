@@ -18,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import pickle
 import re
 import shutil
 import time
@@ -38,6 +40,10 @@ QUIET_HOSTILE_RANGE = 1500.0
 ARRIVAL_WAITS = 6  # one initial fade check and up to five half-second motion checks
 DIALOGUE_CLEARANCE = 500
 SAVE_WAIT_S = 20.0
+SAVE_BEGINS_S = 4.0  # in a game that runs on: no file by then, and the game has refused to save
+# rt_shara_16 saved at 36 doors, five of them in one guild house. She stands still for a second each time, and
+# that was 80 of 1,150 seconds (AI-606).
+DOORS_APART_S = 60.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
 _ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -223,7 +229,9 @@ def commit(
     turn = session.turn_index
     clean = _clean_snapshot(session) if is_new_game_lineage(session.opt.goal) else None
     session.execute({"type": "press", "key": "quicksave"}, actor="harness", phase="checkpoint")
-    deadline = time.monotonic() + SAVE_WAIT_S
+    began = time.monotonic()
+    deadline = began + SAVE_WAIT_S
+    refused = began + (SAVE_BEGINS_S if getattr(session.opt, "real_time", False) else SAVE_WAIT_S)
     last: tuple[int, int] | None = None
     torn = False
     while True:
@@ -237,7 +245,7 @@ def commit(
                 break
             torn = True
         last = sig
-        if time.monotonic() > deadline:
+        if time.monotonic() > (deadline if st is not None and st.st_mtime_ns > before else refused):
             return {"error": "quicksave incomplete" if torn else "quicksave not written", "turn": turn}
         session.execute({"type": "wait", "ms": SAVE_WAIT_MS}, actor="harness", phase="checkpoint")
     nid = node_id(session.id, turn)
@@ -255,6 +263,7 @@ def commit(
         "turn": turn,
         "goal": session.opt.goal,
         "archetype": session.opt.archetype,
+        "alignment": session.opt.alignment,
         "build": {k: session.build.get(k) for k in ("id", "label", "git_sha")},
         "senses": session.opt.senses,
         "pov": "first" if session.opt.senses >= 3 else "save",
@@ -581,18 +590,79 @@ def _legacy_match_count(steps: list[dict[str, Any]], row: dict[str, Any], matche
     return matched
 
 
+# What the check below runs. A change in one of these makes every remembered result void.
+_CHECKED_BY = ("compare/ess_diff.py", "probe_saves.py", *(f"play/{name}.py" for name in (
+    "advancement", "agenda", "belongings", "care", "checkpoints", "curiosity", "danger", "judge", "journal",
+    "practice", "progress", "protocol", "v3", "walkthrough")))
+REMEMBERED = 48  # results
+
+
+def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
+    """One key for each run of whole sessions from New Game on: the code, and the size and time of every file
+    that was read. A file that changed gives another key, so what is remembered about it is not used."""
+    digest = hashlib.sha256()
+    package = Path(__file__).resolve().parents[1]
+    for name in _CHECKED_BY:
+        digest.update((package / name).read_bytes())
+    keys = []
+    for sid, saved in groups:
+        paths = [root / sid / name for name in ("manifest.json", "turns.jsonl", "result.json")]
+        paths += [Path(n["dir"]) / name for n in saved for name in ("node.json", "save.ess")]
+        for path in paths:
+            try:
+                stat = path.stat()
+                digest.update(f"{path.name} {stat.st_size} {stat.st_mtime_ns}\n".encode())
+            except OSError:
+                digest.update(f"{path.name} -\n".encode())
+        digest.update(" ".join([sid, str(_same_code(root / sid)), *(n["node_id"] for n in saved)]).encode())
+        keys.append(digest.hexdigest())
+    return keys
+
+
+def _recall(home: Path, key: str) -> dict[str, Any] | None:
+    try:
+        return pickle.loads((home / f"{key}.pkl").read_bytes())
+    except (OSError, pickle.PickleError, EOFError, AttributeError, ImportError, IndexError):
+        return None
+
+
+def _remember(home: Path, key: str, state: dict[str, Any]) -> None:
+    """Never in the way of a start: without it the next one only takes longer."""
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        fresh = home / f"{key}.{os.getpid()}.tmp"
+        fresh.write_bytes(pickle.dumps(state))
+        fresh.replace(home / f"{key}.pkl")
+        kept = sorted(home.glob("*.pkl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in kept[REMEMBERED:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None = None) -> dict[str, Any]:
-    """Verify a branch rooted in New Game and return its guide prefix and human/mock attribution."""
+    """Verify a branch rooted in New Game and return its guide prefix and human/mock attribution.
+
+    With `visits`, the start of a session, the state after each whole session is remembered. Shara's 132
+    sessions are 15 GB of turns, and reading all of them took two minutes of every start (AI-528)."""
     parent: dict[str, Any] | None = None
     plan: dict[str, Any] | None = None
     matched: list[str] = []
     assisted = False
     skipped: list[str] = []
     completed: list[str] = []
-    for sid, linked in groupby(
-        _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"]
-    ):
-        saved_nodes = list(linked)
+    groups = [(sid, list(rows)) for sid, rows in groupby(
+        _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"])]
+    home, begin = root / "_cache" / "clean_progress", 0
+    keys = _prefix_keys(root, groups) if visits is not None else []
+    for known in range(len(keys), 0, -1):
+        if state := _recall(home, keys[known - 1]):
+            parent, plan, matched, assisted, skipped, completed = (state[k] for k in (
+                "parent", "plan", "matched", "assisted", "skipped", "completed"))
+            visits.__dict__.update(state["visits"])
+            begin = known
+            break
+    for number, (sid, saved_nodes) in enumerate(groups[begin:], begin + 1):
         session_dir = root / sid
         manifest = _read_json(session_dir / "manifest.json")
         if not isinstance(manifest, dict) or manifest.get("session_id") != sid:
@@ -648,6 +718,10 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
             matched, plan, parent = saved_matches, saved_plan, saved
             if visits is not None:
                 visits.practice.checkpoint(Path(saved["save"]))
+        if visits is not None and number >= len(groups) - 1:  # the next start goes on from one of the two
+            _remember(home, keys[number - 1], {
+                "parent": parent, "plan": plan, "matched": matched, "assisted": assisted, "skipped": skipped,
+                "completed": completed, "visits": visits.__dict__})
     return {
         "matched": matched,
         "assisted": assisted,

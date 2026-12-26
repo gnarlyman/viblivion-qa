@@ -76,17 +76,20 @@ def test_the_master_file_gives_the_chest_and_what_the_merchant_carries(tmp_path)
                                 sub(b"DATA", struct.pack("<i", 8))))
         + group(0, b"INGR", named(b"INGR", DUST, b"Glow Dust"), named(b"INGR", APPLE, b"Apple"))
         + group(0, b"CLOT", named(b"CLOT", BOWL, b"Tan Linens"))
-        + group(0, b"CONT", rec(b"CONT", 0x30, has(APPLE, 3)))
+        + group(0, b"CONT", rec(b"CONT", 0x30, has(APPLE, 3)), rec(b"CONT", 0x32, has(DUST, 1), has(BOWL, 0)))
         + group(0, b"NPC_", rec(b"NPC_", 0x31, sub(b"AIDT", struct.pack("<4xIbBH", 1 << 4 | 1 << 2, 0, 0, 0)),
                                 sub(b"FULL", b"Ogier Georick\0"), has(DUST, -1), has(BOWL, 1)))
         + group(0, b"CELL", rec(b"CELL", 0x40) + group(6, 0x40, group(
-            8, 0x40, placed(b"REFR", 0xA0, 0x30),
+            8, 0x40, placed(b"REFR", 0xA0, 0x30), placed(b"REFR", 0xA2, 0x32),
             placed(b"ACHR", 0xA01, 0x31, sub(b"XMRC", struct.pack("<I", 0xA0)))))))
     s = shelves.load(path)
     assert s.span == 8 and s.sellers("apple", 1) == {OGIER: 1.0}
     assert s.sellers("glow dust", 1) == {OGIER: 1.0}  # his own
     assert s.sellers("tan linens", 1) == {}  # he wears them
     assert s.holders("glow dust") == ["Ogier Georick"] and s.holders("apple") == []
+    s = shelves.load(path, {0xA0, 0xA2})
+    assert s.kept_in("glow dust") == ["000000A2"]
+    assert s.kept_in("apple") == s.kept_in("tan linens") == []  # a merchant's stock, and none at all
 
 
 def looker(level, monkeypatch, live=()):
@@ -188,3 +191,23 @@ def test_what_was_handed_over_is_not_bought_again():
     assert errands.short(s) == {}
     errands.take(s, "Buy Glow Dust once more.")
     assert errands.short(s) == {"Glow Dust": 1}
+
+
+def test_a_rare_thing_is_looked_for_in_the_chest_it_was_put_in(monkeypatch):
+    """rt_shara_15 asked for the Black Soul Gem one floor above it, and was told of Necromancers 174,000 units
+    away (AI-594)."""
+    drawers = {"type": "CONT", "name": "Drawers", "static": True, "getting_there": {"ref": "D"},
+               "can_approach": True, "estimated_walk": 1876, "cell": "00006917"}
+    far = {"type": "SPAWN", "name": "Necromancer", "static": True, "estimated_walk": 174015}
+    monkeypatch.setattr(vision, "_survey", lambda session, term: {
+        "000000b1": [drawers], "000000b2": [{**drawers, "getting_there": None, "can_approach": False}],
+        "Necromancer": [far]}.get(term, []))
+    s = looker(9, monkeypatch)
+    s.goods_names = {"Silver Bowl"}
+    s.shelves = store(people={"Necromancer": frozenset({f"{BOWL:08X}"})},
+                      kept={BOWL: ["000000B1", "000000B2"]})
+    s.shelves.chests = {}
+    assert shelves.on_somebody(s, "silver bowl", []) == [
+        {**drawers, "has": "Silver Bowl", "note": shelves.THEFT}, {**far, "has": "Silver Bowl"}]
+    s.shelves.kept[BOWL] = [f"000000{i:02X}" for i in range(9)]
+    assert s.shelves.kept_in("silver bowl") == []  # a common thing

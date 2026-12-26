@@ -416,3 +416,20 @@ def test_a_cross_build_start_continues_a_checkpoint_from_another_build(launch):
     no_node = {k: v for k, v in body.items() if k != "from_node"}
     refused = c.post("/api/ai/sessions", headers=HEADERS, json=dict(no_node, cross_build=True))
     assert refused.status_code == 422
+
+
+def test_a_moral_compass_is_chosen_once(launch):
+    c = launch.client
+    options = c.get("/api/ai/start-options", params={"from_node": NODE}).json()
+    assert len(options["alignments"]) == 9 and options["usual_alignment"] == "lawful_good"
+    assert all(a["label"] and "for life" in a["creed"] for a in options["alignments"])
+    assert options["source"]["alignment"] is None  # a save from before there were any
+    assert "steal" not in json.dumps(options["goals"]).lower()
+    assert c.post(
+        "/api/ai/sessions", headers=HEADERS, json=dict(launch.body, alignment="nice")).status_code == 422
+    res = c.post("/api/ai/sessions", headers=HEADERS, json=dict(launch.body, alignment="chaotic_good"))
+    assert res.status_code == 201, res.text
+    argv, _ = launch.captured[-1]
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers())
+    assert parser.parse_args(argv[5:]).alignment == "chaotic_good"

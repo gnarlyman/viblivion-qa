@@ -10,7 +10,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, RECENT_URL, ago, chipHtml, getIfChanged, lastBodies, liveWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, chipHtml, count, getIfChanged, lastBodies, liveWords, money, pace, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -20,13 +20,20 @@ const MOST_VIDEOS = 4; // each watched game is encoded on this host: more tiles 
 
 // ---- a live game ----
 function tileWords(s, view) {
-  if (s.state === "waiting_slot") return ["Waiting for a free game slot", s.waiting_reason || ""];
-  if (["admitted", "starting", "booting"].includes(s.state)) return ["Starting the game", ""];
-  if (s.state === "stopping") return ["Stopping the run", ""];
-  if (s.now && !s.now.thinking) return [actionWords(s.now.action, s.now.target).now || "Playing", ""];
-  if (s.now?.thinking || view.game?.held) return ["Choosing the next move", ""];
+  const isRt = s.soak;
+  const rtSub = isRt
+    ? [
+        "60 Hz zero-pause",
+        s.incidents_count > 0 ? `${s.incidents_count} issue${s.incidents_count === 1 ? "" : "s"} caught` : "",
+      ].filter(Boolean).join(" · ")
+    : "";
+  if (s.state === "waiting_slot") return ["Waiting for a free game slot", s.waiting_reason || rtSub];
+  if (["admitted", "starting", "booting"].includes(s.state)) return ["Starting the game", rtSub];
+  if (s.state === "stopping") return ["Stopping the run", rtSub];
+  if (s.now && !s.now.thinking) return [actionWords(s.now.action, s.now.target).now || "Playing", rtSub];
+  if (s.now?.thinking || view.game?.held) return ["Choosing the next move", rtSub];
   const last = actionWords(s.last_action).turn;
-  return last ? [last, `Last turn: ${outcomeWords(s.last_outcome, s.last_action).text}`] : ["Playing", ""];
+  return last ? [last, rtSub || `Last turn: ${outcomeWords(s.last_outcome, s.last_action).text}`] : ["Playing", rtSub];
 }
 
 function tileHtml(s) {
@@ -70,7 +77,14 @@ function liveTiles(grid) {
     setText(el.querySelector(".ai-card-note"), note);
     const place = s.location ? `, ${placeWords(s.location).replace(/^(Near|Last) /, (word) => word.toLowerCase())}` : "";
     setText(el.querySelector(".ai-location"), `${sessionName(s)}${place}`);
-    const [text, tone] = view.state === "live" ? liveWords(view) : s.state === "playing" ? ["Playing", "live"] : [plain(s.state), "dim"];
+    const isRt = s.soak;
+    const [text, tone] = s.incidents_count > 0
+      ? [`${s.incidents_count} issue${s.incidents_count === 1 ? "" : "s"}`, "warn"]
+      : view.state === "live"
+        ? liveWords(view)
+        : s.state === "playing"
+          ? [isRt ? "60 Hz Live" : "Playing", "live"]
+          : [plain(s.state), "dim"];
     setHtml(el.querySelector(".ai-chip:not(.ai-rec-chip)"), chipHtml(text, tone));
     el.querySelector(".ai-rec-chip").classList.toggle("hidden", !s.recording && !view.recording);
     el.querySelector(".is-empty").classList.toggle("hidden", !!s.frame || view.state === "live");
@@ -109,20 +123,42 @@ function liveTiles(grid) {
   };
 }
 
+// ---- what the decision model was asked ----
+const USAGE_URL = "/api/ai/usage";
+
+function usageTables(u) {
+  if (!u.all.calls) return emptyState("The decision model has not been asked yet");
+  const cells = (v) => `<td>${count(v.calls)}</td><td>${count(v.tokens)}</td><td>${v.calls ? count(Math.round(v.tokens / v.calls)) : "–"}</td><td>${money(v.usd)}</td>`;
+  const table = (title, rows) => `<table><thead><tr><th scope="col">${title}</th><th scope="col">Calls</th><th scope="col">Tokens</th><th scope="col">Per call</th><th scope="col">Cost</th></tr></thead>
+    <tbody>${rows.map(([name, v]) => `<tr><th scope="row">${esc(name)}</th>${cells(v)}</tr>`).join("")}</tbody></table>`;
+  return `<div class="ai-usage">${table("When", [["Last minute", u.minute], ["Last hour", u.hour], ["Today", u.today], ["All time", u.all]])}
+    ${table("What for, all time", Object.entries(u.for).map(([key, v]) => [PURPOSES[key] || key, v]))}</div>`;
+}
+
+function callsCell(c) {
+  if (!c) return "–";
+  const what = Object.entries(c.for).map(([key, n]) => `${PURPOSES[key] || key}: ${count(n)}`);
+  const hint = [...what, `${count(c.per_call)} tokens per call`, c.busiest_minute ? `busiest minute: ${c.busiest_minute} calls` : ""].filter(Boolean).join("\n");
+  return `<span title="${esc(hint)}">${count(c.calls)} calls${pace(c) ? `, ${pace(c)}` : ""}<small>${count(c.tokens)} tokens, ${money(c.usd)}</small></span>`;
+}
+
 // ---- finished ones ----
-function finishedTable(rows) {
-  if (!rows.length) return emptyState("No finished sessions yet");
+function finishedTable(rows, words = "") {
+  if (!rows.length) return emptyState(words ? `No session has "${words}" in its name` : "No finished sessions yet");
   return `<div class="ai-table"><table><thead><tr>
-    <th scope="col">Session</th><th scope="col">Result</th><th scope="col">What it did</th><th scope="col">Where it ended</th><th scope="col">Level</th><th scope="col">Ended</th>
+    <th scope="col">Session</th><th scope="col">Result</th><th scope="col">What it did</th><th scope="col">Where it ended</th><th scope="col">Level</th><th scope="col">Decision model</th><th scope="col">Ended</th>
   </tr></thead><tbody>${rows.map((s) => {
     const result = resultWords(s);
-    const why = [s.goal && `Goal: ${s.goal}`, s.verdict, s.stop_reason && `stopped: ${s.stop_reason}`, s.build_id != null && `build ${s.build_id}`].filter(Boolean).join(", ");
+    const isRt = s.soak;
+    const why = [isRt && "60 Hz rt-play", s.goal && `Goal: ${s.goal}`, s.verdict, s.stop_reason && `stopped: ${s.stop_reason}`, s.build_id != null && `build ${s.build_id}`].filter(Boolean).join(", ");
+    const tagHtml = isRt ? ' <span class="ai-rt-tag">60 Hz</span>' : "";
     return `<tr>
-      <th scope="row"><a href="${esc(sessionHref(s.session_id))}">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : "<i></i>"}<span>${esc(sessionName(s))}</span></a></th>
+      <th scope="row"><a href="${esc(sessionHref(s.session_id))}">${s.frame ? `<img loading="lazy" src="${esc(thumb(s.frame, 160))}" alt="">` : "<i></i>"}<span>${esc(sessionName(s))}${tagHtml}</span></a></th>
       <td><b${result.tone ? ` class="tone-text-${result.tone}"` : ""} title="${esc(why)}">${esc(result.text)}</b></td>
       <td>${esc(didWords(s.outcome_headline) || "–")}</td>
       <td class="ai-recent-place">${esc(placeWords(s.location) || "–")}</td>
       <td>${esc(s.level ?? "–")}</td>
+      <td class="ai-recent-calls">${callsCell(s.decisions)}</td>
       <td class="ai-recent-when">${esc(ago(s.finished_at || s.updated_at))}</td></tr>`;
   }).join("")}</tbody></table></div>`;
 }
@@ -139,7 +175,8 @@ async function renderAll(root, first) {
   root.innerHTML = `<div class="ai-all">
     <header>${menuButton()}<h1 class="page-title">AI Sessions</h1><span class="ai-all-sub"></span><a class="btn btn-primary" href="#ai?start=1">Start run</a></header>
     <section aria-label="Playing now"><div class="ai-grid"></div><div class="ai-none"></div></section>
-    <section aria-label="Finished"><h2>Finished</h2><div class="ai-recent"></div></section>
+    <section aria-label="Decision model"><h2>Decision model</h2><div class="ai-usage-box"></div></section>
+    <section aria-label="Finished"><div class="ai-find"><h2>Finished</h2><input class="input" type="search" maxlength="96" placeholder="Find any session by name" aria-label="Find a session by name" autocomplete="off"><span class="ai-found muted" role="status"></span></div><div class="ai-recent"></div></section>
   </div>`;
   root.addEventListener("click", (event) => {
     if (event.target.closest("[data-do=menu]")) window.dispatchEvent(new CustomEvent("vibqa:menu"));
@@ -149,6 +186,31 @@ async function renderAll(root, first) {
   const updateVitals = watchVitals(root);
   const updateTiles = liveTiles(grid);
   let data = null;
+  // The list has the newest ones only. A search looks through all of them.
+  const find = root.querySelector(".ai-find input");
+  const found = root.querySelector(".ai-found");
+  let asked = 0, timer;
+  const search = async () => {
+    const words = find.value.trim();
+    const id = ++asked;
+    if (!words) {
+      setText(found, "");
+      if (data) setHtml(root.querySelector(".ai-recent"), finishedTable(data.recent));
+      return;
+    }
+    setText(found, "Searching…");
+    try {
+      const response = await fetch(`/api/ai/find?q=${encodeURIComponent(words)}`);
+      if (!response.ok) throw new Error();
+      const rows = (await response.json()).recent;
+      if (id !== asked || !root.isConnected) return;
+      setText(found, rows.length ? `${rows.length} found` : "");
+      setHtml(root.querySelector(".ai-recent"), finishedTable(rows, words));
+    } catch {
+      if (id === asked) setText(found, "The search did not work. Try again.");
+    }
+  };
+  find.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 250); });
   const apply = (next) => {
     data = next;
     setText(sub, headline(data));
@@ -156,14 +218,17 @@ async function renderAll(root, first) {
     updateTiles(data.active);
     updateVitals(data.active);
     setHtml(root.querySelector(".ai-none"), data.active.length ? "" : emptyState("No AI session is running", "Start a run, or continue from a saved session."));
-    setHtml(root.querySelector(".ai-recent"), finishedTable(data.recent));
+    if (!find.value.trim()) setHtml(root.querySelector(".ai-recent"), finishedTable(data.recent));
   };
+  const applyUsage = (u) => u && setHtml(root.querySelector(".ai-usage-box"), usageTables(u));
+  getIfChanged(USAGE_URL).then((u) => applyUsage(u || lastBodies.get(USAGE_URL))).catch(() => { /* the next poll */ });
   first ||= (await getIfChanged(RECENT_URL)) || lastBodies.get(RECENT_URL);
   if (first) apply(first);
   poll(root, LIST_MS, async () => {
     const next = await getIfChanged(RECENT_URL);
     if (next) apply(next);
     else if (data) updateTiles(data.active); // a restarted game has a new video
+    applyUsage(await getIfChanged(USAGE_URL));
   });
 }
 

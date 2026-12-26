@@ -57,8 +57,19 @@ export function swapImage(img, url) {
   if (!img || !url || img.dataset.want === url) return;
   img.dataset.want = url;
   const pre = new Image();
-  pre.onload = () => { if (img.dataset.want === url) img.src = url; };
+  pre.onload = () => { if (img.dataset.want === url) img.src = pre.getAttribute("src"); };
+  pre.onerror = () => { if (img.dataset.want === url) askAgain(pre); };
   pre.src = url;
+}
+
+/** A picture that did not come is asked for again a few times: it may still be in the making (AI-640). */
+export function askAgain(img) {
+  const n = Number(img.dataset.again || 0) + 1;
+  if (n > 5) return;
+  img.dataset.again = n;
+  const url = new URL(img.src);
+  url.searchParams.set("again", n);
+  setTimeout(() => { img.src = url.pathname + url.search; }, 500 * 2 ** n);
 }
 
 /** Replace only what changed: focus, scrolling and playing pictures elsewhere stay as they are. */
@@ -94,6 +105,16 @@ export function ago(iso) {
   const d = Math.floor(m / 1440);
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
+
+// ---- calls of the decision model ----
+export const PURPOSES = {
+  choice: "Choosing the next move", picture: "Checking the picture for faults", dropped: "Answers that came too late",
+  soak: "Old rt-play mode", test: "Tests outside a session",
+};
+export const count = (n) => Number(n || 0).toLocaleString();
+/** Decision calls cost hundredths of a cent. */
+export const money = (usd) => (usd ? `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}` : "$0");
+export const pace = (c) => (c?.per_minute == null ? "" : `${c.per_minute < 10 ? c.per_minute : Math.round(c.per_minute)} a minute`);
 
 export const sessionHref = (sid) => `#ai?s=${encodeURIComponent(sid)}`;
 export const sessionName = (s) => s.label || s.session_id;

@@ -34,21 +34,24 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
 from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_and_wear
+from vibqa.rt_play import ledger
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+FRAME_WAIT_S = 3.0  # for a picture that a turn has already named
 _FRAME_LIMIT = 4 * 1024 * 1024
 _THUMB_WIDTHS = (160, 320, 640)
 _THUMB_CACHE_MAX = 384
 _SLOTS_TTL_S = 10.0  # tasklist is a process launch: at most one per 10 s for every viewer together
 _LIST_TTL_S = 0.75
 _RECENT_DEFAULT = 24
+FOUND = 60  # sessions shown for one search
 _TIMELINE_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": (
@@ -58,6 +61,33 @@ _TIMELINE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
+
+
+_labels: dict[str, str] = {}  # by folder. A manifest keeps the label it was started with
+
+
+def _label(d: Path) -> str:
+    if (known := _labels.get(str(d))) is None:
+        try:
+            text = (d / "manifest.json").read_text(encoding="utf-8")
+            known = str((json.loads(text).get("options") or {}).get("label") or "")
+        except (OSError, ValueError, AttributeError):
+            return ""  # not written yet
+        _labels[str(d)] = known
+    return known
+
+
+def matching(dirs: list[Path], words: str) -> list[Path]:
+    """The folders, newest first, whose names or labels have any of these words. The page shows the label, and
+    the folder of "lab-backpedal-1797659324" is only a date. A word that few of them have counts for more:
+    "lab-backpedal" is about the back-pedal fights and not about every lab."""
+    if not (wanted := set(re.findall(r"[a-z0-9]+", words.casefold()))):
+        return []
+    names = {d: re.sub(r"[^a-z0-9 ]", "", f"{d.name} {_label(d)}".casefold()) for d in dirs}
+    worth = {w: 1 / n for w in wanted if (n := sum(w in name for name in names.values()))}
+    marks = {d: sum(v for w, v in worth.items() if w in name) for d, name in names.items()}
+    best = max(marks.values(), default=0)
+    return [d for d in sorted(dirs, key=lambda d: -marks[d]) if best and marks[d] >= best / 2]
 
 
 def _local_file(root: Path, *parts: str) -> Path | None:
@@ -107,6 +137,11 @@ def _frame_url(sid: str, frame: str | None, width: int | None = None) -> str | N
     return f"/api/ai/sessions/{sid}/frames/{name}" + (f"?w={width}" if width else "")
 
 
+def _pictures(d: Path) -> bool:
+    """Whether it still has any. The clean-up takes the pictures of old sessions and leaves the rest."""
+    return (d / "frames").is_dir()
+
+
 def _written(p: Path) -> bool:
     """Whether a picture is complete: the shim names it before the last byte is on disk (AI-395)."""
     try:
@@ -115,6 +150,21 @@ def _written(p: Path) -> bool:
             return fh.read() == b"IEND\xaeB`\x82"
     except OSError:
         return False
+
+
+def _awaited(d: Path, name: str) -> Path | None:
+    """The file of this picture. In real time a turn names its picture before it is converted: the page asks
+    for it at once, and got nothing for 211 of the 258 turns of rt_life_15 (AI-640)."""
+    until = time.monotonic() + FRAME_WAIT_S
+    while True:
+        p = _local_file(d.parent, d.name, "frames", name)
+        if p is None and name.endswith(".png"):
+            # Old journal links keep the logical PNG name after skill-frame compaction.
+            p = _local_file(d.parent, d.name, "frames", name[:-3] + "webp")
+        if (p and (p.suffix != ".png" or _written(p)) or time.monotonic() >= until
+                or not store.is_active(d)):
+            return p
+        time.sleep(0.05)
 
 
 def _newest_frame(d: Path, frame: Any) -> Any:
@@ -472,16 +522,134 @@ def _now(d: Path) -> dict[str, Any] | None:
     """The turn a live session is in: the action being played, or that the model is choosing one. None when
     the session does not log its decisions (Classic): then only the finished turns are known."""
     decision = journal.last_line(d / "situation" / "decisions.jsonl")
-    if not isinstance(decision, dict):
+    if isinstance(decision, dict):
+        last = store.last_event(d) or {}
+        done = _turn(last)
+        if _turn(decision) <= done:
+            return {"turn": done + 1, "thinking": True}
+        now = {key: decision.get(key) for key in ("turn", "source", "action", "why", "note")}
+        if target := _action_target(decision.get("action"), last.get("model_obs")):
+            now["target"] = target
+        return now
+
+    rt_dec = journal.last_line(d / "flight_log" / "decisions.jsonl")
+    if isinstance(rt_dec, dict):
+        intent = rt_dec.get("intent") if isinstance(rt_dec.get("intent"), dict) else {}
+        return {
+            "turn": rt_dec.get("turn", 0),
+            "source": "model",
+            "action": {"type": intent.get("type") or intent.get("intent") or "playing", **intent},
+            "why": rt_dec.get("why") or intent.get("summary") or "",
+            "note": "",
+            "latency_ms": rt_dec.get("latency_ms"),
+            "world_frame": rt_dec.get("world_frame"),
+        }
+    return None
+
+
+_INCIDENT_ID_RE = re.compile(r"^inc_[0-9]{3,6}_[a-z0-9_]{1,64}$")
+_INCIDENT_FILES: dict[str, tuple[str, bool]] = {
+    "clip_60s.mp4": ("video/mp4", False),
+    "incident_frame.jpg": ("image/jpeg", False),
+    "standalone_repro.md": ("text/markdown; charset=utf-8", False),
+    "repro_inputs.txt": ("text/plain; charset=utf-8", True),
+    "pre_incident.ess": ("application/octet-stream", True),
+    "incident.json": ("application/json; charset=utf-8", False),
+}
+
+
+def _incident_dirs(root: Path, sid: str) -> list[Path]:
+    inc_root = root / sid / "incidents"
+    try:
+        info = inc_root.lstat()
+        if not stat.S_ISDIR(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return []
+        found = []
+        for child in sorted(inc_root.iterdir()):
+            if not _INCIDENT_ID_RE.fullmatch(child.name):
+                continue
+            cinfo = child.lstat()
+            if stat.S_ISDIR(cinfo.st_mode) and not (
+                getattr(cinfo, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                found.append(child)
+        return found
+    except OSError:
+        return []
+
+
+def _incidents_list(root: Path, sid: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for child in _incident_dirs(root, sid):
+        inc_id = child.name
+        meta_p = _local_file(root, sid, "incidents", inc_id, "incident.json")
+        meta = store.read_json_cached(meta_p) if meta_p else None
+        if not isinstance(meta, dict):
+            continue
+        base_url = f"/api/ai/sessions/{sid}/incidents/{inc_id}"
+        urls: dict[str, str] = {}
+        for fname in _INCIDENT_FILES:
+            if _local_file(root, sid, "incidents", inc_id, fname) is not None:
+                urls[fname] = f"{base_url}/{fname}"
+        repro_md = ""
+        md_p = _local_file(root, sid, "incidents", inc_id, "standalone_repro.md")
+        if md_p is not None:
+            try:
+                repro_md = md_p.read_text(encoding="utf-8", errors="replace")[:16384]
+            except OSError:
+                repro_md = ""
+        rows.append({**meta, "urls": urls, "repro_markdown": repro_md})
+    return rows
+
+
+def _rt_snapshot(d: Path) -> dict[str, Any] | None:
+    fdir = d / "flight_log"
+    if not fdir.is_dir():
         return None
-    last = store.last_event(d) or {}
-    done = _turn(last)
-    if _turn(decision) <= done:
-        return {"turn": done + 1, "thinking": True}
-    now = {key: decision.get(key) for key in ("turn", "source", "action", "why", "note")}
-    if target := _action_target(decision.get("action"), last.get("model_obs")):
-        now["target"] = target
-    return now
+    telem = journal.last_line(fdir / "telemetry_10hz.jsonl")
+    recent_decs = (
+        journal.read_lines(fdir / "decisions.jsonl")[-12:]
+        if (fdir / "decisions.jsonl").is_file()
+        else []
+    )
+    s1_dec = next(
+        (r for r in reversed(recent_decs) if isinstance(r, dict) and r.get("role") == "decision"),
+        None,
+    )
+    s2_dec = next(
+        (r for r in reversed(recent_decs) if isinstance(r, dict) and r.get("role") == "planner"),
+        None,
+    )
+    ckpt_dir = fdir / "checkpoints"
+    ckpts = 0
+    if ckpt_dir.is_dir():
+        try:
+            ckpts = sum(1 for p in ckpt_dir.glob("ring_*.ess") if p.is_file())
+        except OSError:
+            ckpts = 0
+    if not any((telem, s1_dec, s2_dec, ckpts)):
+        return None
+    return {
+        "mode": "rt-play",
+        "telemetry": telem if isinstance(telem, dict) else None,
+        "decision": s1_dec,
+        "planner_decision": s2_dec,
+        "checkpoints_count": ckpts,
+    }
+
+
+def _rt_outcome_headline(res: dict[str, Any]) -> str:
+    inc_n = int(res.get("incidents_count") or 0)
+    wf = int(res.get("world_frames") or 0)
+    decs = int(res.get("records") or 0)
+    parts = [
+        f"{inc_n} issue{'s' if inc_n != 1 else ''} caught" if inc_n > 0 else "Clean 60 Hz soak",
+        f"{wf:,} frames" if wf > 0 else "",
+        f"{decs:,} decisions" if decs > 0 else "",
+    ]
+    return " · ".join(p for p in parts if p)
 
 
 def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[str, Any] | None:
@@ -509,11 +677,31 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     if not isinstance(build, dict):
         build = {"id": st.get("build_id") or opts.get("build_id"), "label": build}
     frame = st.get("latest_frame")
+    man_dict = man if isinstance(man, dict) else {}
+    decision_mode = (
+        man_dict.get("mode")
+        or man_dict.get("decision_mode")
+        or opts.get("decision_mode")
+        or st.get("mode")
+        or "classic"
+    )
+    # The rt-play soak writes its own kind of session. rt-play with a character is a play session (AI-526).
+    soak = "rt-play" in (man_dict.get("mode"), st.get("mode"))
+    inc_count = (
+        int(res["incidents_count"])
+        if isinstance(res, dict) and isinstance(res.get("incidents_count"), int)
+        else int(st["incidents"])
+        if isinstance(st.get("incidents"), int)
+        else len(_incident_dirs(d.parent, sid))
+    )
     card: dict[str, Any] = {
         "session_id": sid,
         "active": active,
         "state": state,
-        "label": opts.get("label") or None,
+        "label": opts.get("label") or man_dict.get("label") or None,
+        "alignment": opts.get("alignment") or None,
+        "decision_mode": decision_mode,
+        "soak": soak,
         "build_id": build.get("id"),
         "build_label": build.get("label"),
         "build_sha": (build.get("git_sha") or "")[:10] or None,
@@ -521,7 +709,17 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "senses": opts.get("senses"),
         "driver": st.get("driver"),
         "model": st.get("model"),
+        "planner_driver": man_dict.get("planner_driver") or st.get("planner_driver"),
+        "planner_model": man_dict.get("planner_model") or st.get("planner_model"),
+        "vision_mode": man_dict.get("vision_mode"),
+        "cadence_mode": man_dict.get("cadence_mode"),
         "turn": st.get("turn"),
+        "world_frames": (
+            res.get("world_frames")
+            if isinstance(res, dict) and "world_frames" in res
+            else (st.get("seq") if soak else None)
+        ),
+        "incidents_count": inc_count,
         "max_turns": opts.get("max_turns"),
         "max_active_ms": opts.get("max_active_ms"),
         "wall_limit_s": opts.get("wall_limit_s"),
@@ -531,9 +729,9 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         ),
         "cost_usd": st.get("cost_usd"),
         "t_ms": st.get("t_ms"),
-        "updated_at": st.get("updated_at"),
+        "updated_at": st.get("updated_at") or st.get("at"),
         "waiting_reason": st.get("waiting_reason"),
-        "frame": _frame_url(sid, _newest_frame(d, frame) if active else frame),
+        "frame": _frame_url(sid, _newest_frame(d, frame) if active else frame) if _pictures(d) else None,
         "mode": mo.get("mode"),
         "hp": vitals.get("hp"),
         "vitals": vitals,
@@ -547,19 +745,23 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         card["now"] = _now(d)
     if isinstance(res, dict):
         checks = res.get("judge_checks") if isinstance(res.get("judge_checks"), dict) else {}
+        outcome_doc = res.get("outcome") if isinstance(res.get("outcome"), dict) else None
+        headline = outcome_doc.get("headline") if outcome_doc else None
+        if not headline and soak:
+            headline = _rt_outcome_headline(res)
         card.update(
             {
                 "verdict": res.get("verdict"),
                 # AI-340: how the run went, from game data; the verdict only says whether the goal was met.
-                "outcome": (res.get("outcome") or {}).get("label") if isinstance(res.get("outcome"), dict)
-                else None,
-                "outcome_headline": (res.get("outcome") or {}).get("headline")
-                if isinstance(res.get("outcome"), dict) else None,
+                "outcome": outcome_doc.get("label") if outcome_doc else None,
+                "outcome_headline": headline,
                 "stop_reason": res.get("stop_reason"),
                 "finished_at": res.get("finished_at"),
                 "wall_s": res.get("wall_s"),
                 "gate": checks.get("gate"),
-                "model_turns": res.get("model_turns"),
+                "model_turns": (
+                    res.get("model_turns") if res.get("model_turns") is not None else res.get("records")
+                ),
                 "cost_usd": res.get("cost_usd", card["cost_usd"]),
             }
         )
@@ -796,6 +998,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     lock = threading.Lock()
     index = store.SessionIndex(root)
     app.state.ai_index = index
+    calls = ledger.Reader(root / ledger.NAME)
 
     def count_slots() -> dict[str, Any]:
         v = {**store.slots_in_use(root, db_path, plays=index.active()), "cap": max_total_games}
@@ -847,7 +1050,13 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             done: list[dict[str, Any]] = []
             sig: list[Any] = []
             for d in index.dirs(recent):
-                st_sig = (_status_sig(d), _sig(d / "events.jsonl"), _sig(d / "situation" / "decisions.jsonl"))
+                st_sig = (
+                    _status_sig(d),
+                    _sig(d / "events.jsonl"),
+                    _sig(d / "situation" / "decisions.jsonl"),
+                    _sig(d / "flight_log" / "decisions.jsonl"),
+                    _sig(d / "incidents"),
+                )
                 card = _card(d, active_only=len(done) >= recent)
                 if card is None:
                     continue
@@ -859,9 +1068,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     continue
                 if card["active"]:
                     card.update(live_state.video_state(artifacts_root, d.name, store.current_status(d) or {}))
+                card["decisions"] = calls.of(d.name)
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
                     card["vitals"], card["frame"], card.get("video"), card.get("recording"),
+                    card["decisions"],
                 ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
@@ -870,6 +1081,14 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         body = {"active": hit["active"], "recent": hit["recent"], "slots": sl}
         tag = _etag(hit["_sig"], sl.get("in_use"), sl.get("processes"), sl.get("sweep_reserved"))
         return _json(request, body, tag)
+
+    @app.get("/api/ai/find")
+    def ai_find(q: str = Query("", max_length=96)) -> dict[str, Any]:
+        """Finished sessions by the words in their names and labels, however old. The list above has the
+        newest 24 of three thousand, so last week's back-pedal fights were nowhere to be found (AI-554)."""
+        cards = [_card(d) for d in matching(index.everything(), q)[:FOUND]]
+        return {"recent": [{**card, "decisions": calls.of(card["session_id"])} for card in cards
+                           if card and not card["active"]]}
 
     @app.get("/api/ai/sessions/{sid}")
     def ai_session(request: Request, sid: str, since: int = -1, limit: int = 60) -> Response:
@@ -891,6 +1110,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         review = store.read_json_cached(review_path) if review_path else None
         since = int(since)
         events = store.tail_events(d, since=since - 1 if since >= 0 else since, limit=limit + 1)
+        kept = _pictures(d)
         seen = None  # what the model saw before the turn: the observation after the previous one
         for ev in events:
             after = ev.pop("model_obs", None)  # shown once, in the observation panel
@@ -900,7 +1120,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             if "guidance" not in ev and isinstance(after, dict) and after.get("walkthrough"):
                 # Legacy events only contain the post-action observation. Never label it as delivered.
                 ev["after_hint"] = after["walkthrough"]
-            ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160)
+            ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160) if kept else None
         # The one before the first is only there for its observation.
         events = [ev for ev in events if _turn(ev) > since][-limit:]
         mo = _model_obs(d, st)
@@ -908,16 +1128,26 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         wear = character.pop("_wear", {}) if character else {}
         plan = card.pop("_plan")
         sit_sig = _sig(d / "situation" / "beliefs.jsonl"), _sig(d / "situation" / "decisions.jsonl")
+        rt_sig = (
+            _sig(d / "flight_log" / "telemetry_10hz.jsonl"),
+            _sig(d / "flight_log" / "decisions.jsonl"),
+            _sig(d / "incidents"),
+        )
         turns_sig = _sig(d / "turns.jsonl")
         if card["active"]:
             card.update(live_state.video_state(artifacts_root, sid, st))
+        card["decisions"] = calls.of(sid)
         recordings = live_state.recordings(artifacts_root, sid)
+        incidents = _incidents_list(root, sid)
+        rt_snap = _rt_snapshot(d)
         body = {
             "session": card,
             "recordings": recordings,
-            "decision_mode": man.get("decision_mode") or "classic",
+            "decision_mode": card["decision_mode"],
             "equipment": _live_equipment(d, wear),
             "situation": _situation_snapshot(d),
+            "rt": rt_snap,
+            "incidents": incidents,
             "character": character,
             "plan": plan,
             "goal_text": man.get("goal_text") or st.get("goal_text"),
@@ -949,6 +1179,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     "stalled",
                     "hud",
                     "heard",
+                    "visited_cells",
+                    "top_menu",
                 )
                 if k in mo
             },
@@ -965,8 +1197,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         }
         tag = _etag(
             sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            turns_sig, body["character"], plan, card["vitals"], card["frame"], card.get("video"),
-            card.get("recording"), recordings, since, limit
+            rt_sig, len(incidents), turns_sig, body["character"], plan, card["vitals"], card["frame"],
+            card.get("video"), card.get("recording"), recordings, since, limit, card["decisions"]
         )
         return _json(request, body, tag)
 
@@ -974,11 +1206,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_frame(sid: str, name: str, w: int | None = None) -> Response:
         if not re.fullmatch(r"t[0-9]{4,6}\.(?:png|webp)", name):
             raise HTTPException(404, "Frame not found")
-        session_dir(sid)
-        p = _local_file(root, sid, "frames", name)
-        if p is None and name.endswith(".png"):
-            # Old journal links keep the logical PNG name after skill-frame compaction.
-            p = _local_file(root, sid, "frames", name[:-3] + "webp")
+        p = _awaited(session_dir(sid), name)
         if p is None:
             raise HTTPException(404, "Frame not found")
         # A frame file is written once and never changes: the browser may keep it.
@@ -1030,6 +1258,34 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         except OSError as exc:
             raise HTTPException(404, "Timeline not found") from exc
         return HTMLResponse(body, headers=_TIMELINE_HEADERS)
+
+    @app.get("/api/ai/sessions/{sid}/incidents/{inc_id}/{filename}")
+    def ai_incident_file(
+        sid: str,
+        inc_id: str,
+        filename: str,
+        download: bool = False,
+    ) -> FileResponse:
+        if not _INCIDENT_ID_RE.fullmatch(inc_id) or filename not in _INCIDENT_FILES:
+            raise HTTPException(404, "Incident artifact not found")
+        session_dir(sid)
+        p = _local_file(root, sid, "incidents", inc_id, filename)
+        if p is None:
+            raise HTTPException(404, "Incident artifact not found")
+        media_type, default_attach = _INCIDENT_FILES[filename]
+        dl_name = f"{sid}_{inc_id}_{filename}" if (download or default_attach) else None
+        return FileResponse(
+            p,
+            media_type=media_type,
+            filename=dl_name,
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"},
+        )
+
+    @app.get("/api/ai/usage")
+    def ai_usage(request: Request) -> Response:
+        """Every call of a decision model, also those of no session (AI-549)."""
+        body = calls.summary()
+        return _json(request, body, _etag(body))
 
     @app.get("/api/ai/slots")
     def ai_slots() -> dict[str, Any]:

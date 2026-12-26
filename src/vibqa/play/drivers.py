@@ -23,6 +23,8 @@ from vibqa.play.protocol import REPLY_SCHEMA
 
 RECENT_TURNS = 8
 MODEL_DRIVERS = ("claude-cli", "codex-cli", "openai-compatible", "deepseek")
+# Those, and the two models of `rt-play` (rt_play.minds), which are no driver anybody can choose by itself.
+PLAYED_BY_MODEL = (*MODEL_DRIVERS, "rt-play")
 # Drivers backed by ChatDriver and its OpenAI/DeepSeek-compatible Chat Completions evidence format.
 CHAT_DRIVERS = ("openai-compatible", "deepseek")
 

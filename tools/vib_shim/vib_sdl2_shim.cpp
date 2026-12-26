@@ -1604,6 +1604,16 @@ static void RtShotSync() {
             Sleep(1);
     }
 }
+// Startup movies need wall time between presents. Still run the input gate above.
+static bool g_rtStream = false;
+static bool g_rtNewGame = false;
+static bool g_rtEnteredWorld = false;
+static int  g_rtLastMenu = 0;
+static LONG64 g_rtLastTickFrame = -1;
+static LONG64 g_rtIntroSkipFrame = -1;
+static void RtStreamUpdateBeat();
+static void RtStreamOnHarnessTick();
+
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_enabled && IsSchedWorkerThread()) {
         if (lpPerfCount)
@@ -1614,7 +1624,17 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         return g_realQPC(lpPerfCount);
     }
     ++g_mainBeat;
+    if (g_rtStream)
+        RtStreamUpdateBeat();
     LONG64 f = g_frame;
+    if (g_rtStream && g_harnessTickLo) {
+        static LONG64 s_rtFrame = -1;
+        uintptr_t ret = (uintptr_t)_ReturnAddress();
+        if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_rtFrame != f) {
+            s_rtFrame = f;
+            RtStreamOnHarnessTick();
+        }
+    }
     if (g_drain && g_harnessTickLo) {
         // H-170: drain once per frame at FpsUnlock::HarnessTick (Main.cpp: just before Controls::Poll and
         // IOManager::UpdateQueue), where the main thread holds no RHI lock.
@@ -1645,7 +1665,7 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         }
     }
     // Startup movies need wall time between presents. Still run the input gate above.
-    if (g_turnNewGame && !g_turnEnteredWorld)
+    if ((g_turnNewGame && !g_turnEnteredWorld) || (g_rtStream && g_rtNewGame && !g_rtEnteredWorld))
         return g_realQPC(lpPerfCount);
     if (g_flowClock) {
         if (lpPerfCount)
@@ -2263,6 +2283,7 @@ struct PdbTelemetryConfig {
     uint32_t offAvBound;       // NiAVObject::m_kWorldBound (centre, then radius), AI-370
     uint64_t rvaVtMidHighProc; // MiddleHighProcess::`vftable'
     uint64_t rvaVtHighProc;    // HighProcess::`vftable'
+    uint64_t rvaSneakLevel;    // HUDReticle::iDetectionLevel (optional)
 };
 
 struct PdbSamplePod {
@@ -2554,6 +2575,7 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_av_bound") == 0) { g_pdb.offAvBound = (uint32_t)val; return true; }
     if (_stricmp(key, "vt_mid_high_proc") == 0) { g_pdb.rvaVtMidHighProc = val; return true; }
     if (_stricmp(key, "vt_high_proc") == 0) { g_pdb.rvaVtHighProc = val; return true; }
+    if (_stricmp(key, "sneak_level") == 0) { g_pdb.rvaSneakLevel = val; return true; }
     if (_stricmp(key, "pers_tile_menu") == 0) { g_persuasion.tileMenu = (uint32_t)val; return true; }
     if (_stricmp(key, "pers_menu_root") == 0) { g_persuasion.menuRoot = (uint32_t)val; return true; }
     if (_stricmp(key, "pers_menu_class") == 0) { g_persuasion.menuClass = (uint32_t)val; return true; }
@@ -4786,6 +4808,16 @@ static void TurnAddMarkers(const TurnSample& t) {
 // ---- senses v3: body state, watch list, menu tiles (docs/AI_PLAY_POC_SPEC.md section 16) ----
 // Body: what the player feels and the HUD shows (breath meter, weapon in hand), from the player's
 // HighProcess. Read at the hold only, inside an SEH guard.
+// AI-553: HUDReticle::iDetectionLevel, 0 lost to 3 seen, or -1 when it cannot be read.
+static int ReadSneakLevel() {
+    __try {
+        int level = *(volatile int*)((uintptr_t)GetModuleHandleA(nullptr) + (uintptr_t)g_pdb.rvaSneakLevel);
+        return level >= 0 && level <= 3 ? level : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 static void TurnAddBody(const TurnSample& t) {
     if (!g_pdb.offActorProcess || !g_pdb.offActorInWater || !t.s.hasPlayer)
         return;
@@ -4834,6 +4866,9 @@ static void TurnAddBody(const TurnSample& t) {
                inWater, under, swim, (double)breath, weapon);
     if (moveMode >= 0)
         TurnObsAdd(",\"sneaking\":%d", (moveMode & 0x400u) ? 1 : 0);
+    // AI-553: what the sneak eye on the screen says. The game updates it only while the player sneaks.
+    if (moveMode >= 0 && (moveMode & 0x400u) && g_pdb.rvaSneakLevel)
+        TurnObsAdd(",\"detected\":%d", ReadSneakLevel());
     if (act >= -1 && act < 13)
         TurnObsAdd(",\"act\":%d", act);
     if (sit >= 0)
@@ -6521,6 +6556,592 @@ static void InitTurnGate() {
     }
 }
 
+// ---- Zero-Pause Real-Time Stream Mode (VIBQA_RT_STREAM=1; src/vibqa/rt_play/shm_bridge.py) ----
+// Exposes a 256 KB shared-memory seqlock state page + 60 Hz virtual controller (`Local\vibqa_rt_<pid>`)
+// alongside `live_video.inl` (`Local\vibqa_live_<pid>`), running on the real FlowQpc clock with natural
+// multithreaded worker/render overlap (no per-turn DrainWorkers or hold pauses).
+namespace rtstream {
+
+static const uint32_t kMagic = 0x54525156u; // 'VQRT'
+static const uint32_t kVersion = 1u;
+static const DWORD    kShmBytes = 262144u;
+static const size_t   kObsOffset = 1024u;
+static const size_t   kObsCap = kShmBytes - kObsOffset;
+
+enum TapKind : uint8_t {
+    TAP_NONE = 0,
+    TAP_KEY = 1,            // arg0 = dik (0..127), arg1 = hold_frames (1..120)
+    TAP_MOUSE_BTN = 2,      // arg0 = script btn (0=left, 1=right, 2=mid), arg1 = hold_frames (1..120)
+    TAP_REQUEST_QUIT = 3,   // clean SDL_QUIT
+    TAP_SET_PACE = 4,       // arg0 = FlowSetPace (1..8)
+    TAP_FORCE_FULL_OBS = 5  // force immediate full possessions + JSON obs on next tick
+};
+
+#pragma pack(push, 8)
+struct TapCmd {
+    uint32_t seq;
+    uint8_t  kind;
+    uint8_t  pad0[3];
+    int32_t  arg0;
+    int32_t  arg1;
+};
+
+struct Header {
+    // Shim -> Python binary telemetry (0..255)
+    uint32_t        magic;                 // 0
+    uint32_t        version;               // 4
+    uint32_t        pid;                   // 8
+    volatile LONG   flags;                 // 12  bit0=anchored, bit1=entered_world, bit2=quit_sent, bit3=valid
+    volatile LONG64 main_beat;             // 16
+    volatile LONG64 tick_count;            // 24
+    volatile LONG64 frame;                 // 32
+    volatile LONG64 world_frame;           // 40
+    volatile LONG64 qpc;                   // 48
+    LONG64          qpc_freq;              // 56
+    volatile LONG64 frame_dt_us;           // 64
+    volatile LONG64 obs_gen;               // 72  seqlock (odd = writing, even = consistent)
+    volatile uint32_t obs_len;             // 80
+    volatile int32_t  mode;                // 84
+    volatile int32_t  top_menu;            // 88
+    volatile int32_t  fade_lock;           // 92
+    volatile uint32_t cell_id;             // 96
+    volatile float    pos[3];              // 100..111
+    volatile float    rot[2];              // 112..119
+    volatile float    hp;                  // 120
+    volatile float    mp;                  // 124
+    volatile float    fatigue;             // 128
+    volatile float    max_hp;              // 132
+    volatile float    max_mp;              // 136
+    volatile float    max_fatigue;         // 140
+    volatile LONG64   last_tap_seq_ack;    // 144
+    volatile LONG64   inputs_applied;      // 152
+    volatile uint32_t target_ref;          // 160
+    volatile int32_t  target_form_type;    // 164
+    uint8_t           reserved_s[88];      // 168..255
+
+    // Python -> Shim virtual controller (256..1023)
+    volatile LONG64   ctrl_seq;              // 256
+    volatile LONG64   watchdog_deadline_qpc; // 264
+    volatile uint64_t held_dik_lo;           // 272 (DIK 0x00..0x3F)
+    volatile uint64_t held_dik_hi;           // 280 (DIK 0x40..0x7F)
+    volatile uint32_t held_mouse_mask;       // 288 (bit0=L, bit1=R, bit2=M)
+    volatile LONG     accum_mouse_dx;        // 292
+    volatile LONG     accum_mouse_dy;        // 296
+    volatile uint32_t tap_write_seq;         // 300
+    volatile uint32_t want_obs_hz;           // 304 (default 20 Hz; 0 = 60 Hz)
+    uint8_t           reserved_c[204];       // 308..511
+    TapCmd            taps[32];              // 512..1023
+};
+#pragma pack(pop)
+
+static_assert(sizeof(TapCmd) == 16, "TapCmd size");
+static_assert(offsetof(Header, obs_gen) == 72, "obs_gen offset");
+static_assert(offsetof(Header, ctrl_seq) == 256, "ctrl_seq offset");
+static_assert(offsetof(Header, taps) == 512, "taps offset");
+static_assert(sizeof(Header) == 1024, "Header size");
+
+struct ActiveTap {
+    uint8_t kind;
+    int32_t code;
+    int32_t framesLeft;
+};
+
+static HANDLE    g_map = nullptr;
+static uint8_t*  g_view = nullptr;
+static Header*   g_hdr = nullptr;
+static HANDLE    g_obsEvent = nullptr;
+static HANDLE    g_owner = nullptr;
+static DWORD     g_ownerPid = 0;
+
+static uint64_t  g_appliedDikLo = 0;
+static uint64_t  g_appliedDikHi = 0;
+static uint32_t  g_appliedMouse = 0;
+static uint32_t  g_lastTapSeq = 0;
+static ActiveTap g_activeTaps[16] = {};
+static LONG64    g_prevTickQpc = 0;
+static LONG64    g_lastObsTick = -1000;
+static LONG64    g_lastPossTick = -1000;
+static bool      g_forceFullObs = true;
+static int32_t   g_prevMode = -1;
+static int32_t   g_prevMenu = -1;
+static int32_t   g_prevFade = -1;
+static uint32_t  g_prevCell = 0xFFFFFFFFu;
+static uint32_t  g_prevTarget = 0xFFFFFFFFu;
+static bool      g_quitSent = false;
+
+static void EmitKeyEdge(int dik, bool down, Uint32 ts) {
+    if (dik <= 0 || dik >= 128)
+        return;
+    uint16_t sc = g_dikToScancode[dik];
+    if (sc == 0 || sc >= SDL_NUM_SCANCODES_VAL)
+        return;
+    if ((g_keyState[sc] != 0) == down)
+        return;
+    g_keyState[sc] = down ? 1 : 0;
+    SDL_Event_Abi sev = {};
+    sev.key.type = down ? SDL_KEYDOWN_EVENT : SDL_KEYUP_EVENT;
+    sev.key.timestamp = ts;
+    sev.key.windowID = 1;
+    sev.key.state = down ? 1 : 0;
+    sev.key.repeat = 0;
+    sev.key.keysym.scancode = (int32_t)sc;
+    PushSynthEvent(sev);
+    if (g_hdr)
+        InterlockedIncrement64(&g_hdr->inputs_applied);
+}
+
+static void EmitMouseBtnEdge(int scriptBtn, bool down, Uint32 ts) {
+    Uint8 sdlBtn = ScriptBtnToSdlBtn(scriptBtn);
+    if (sdlBtn < 1 || sdlBtn > 5)
+        return;
+    Uint32 bit = 1u << (sdlBtn - 1);
+    bool wasDown = (g_mouseBtnMask & bit) != 0;
+    if (wasDown == down)
+        return;
+    if (down)
+        g_mouseBtnMask |= bit;
+    else
+        g_mouseBtnMask &= ~bit;
+    SDL_Event_Abi sev = {};
+    sev.button.type = down ? SDL_MOUSEBUTTONDOWN_EVENT : SDL_MOUSEBUTTONUP_EVENT;
+    sev.button.timestamp = ts;
+    sev.button.windowID = 1;
+    sev.button.button = sdlBtn;
+    sev.button.state = down ? 1 : 0;
+    sev.button.clicks = 1;
+    PushSynthEvent(sev);
+    if (g_hdr)
+        InterlockedIncrement64(&g_hdr->inputs_applied);
+}
+
+static void AddOrRefreshTap(uint8_t kind, int32_t code, int32_t holdFrames) {
+    int32_t hf = holdFrames < 1 ? 1 : (holdFrames > 120 ? 120 : holdFrames);
+    int emptySlot = -1;
+    for (int i = 0; i < 16; ++i) {
+        if (g_activeTaps[i].framesLeft > 0 && g_activeTaps[i].kind == kind && g_activeTaps[i].code == code) {
+            if (hf > g_activeTaps[i].framesLeft)
+                g_activeTaps[i].framesLeft = hf;
+            return;
+        }
+        if (g_activeTaps[i].framesLeft <= 0 && emptySlot < 0)
+            emptySlot = i;
+    }
+    if (emptySlot >= 0) {
+        g_activeTaps[emptySlot].kind = kind;
+        g_activeTaps[emptySlot].code = code;
+        g_activeTaps[emptySlot].framesLeft = hf;
+    }
+}
+
+static void RequestCleanQuit(const char* reason) {
+    if (g_quitSent)
+        return;
+    g_quitSent = true;
+    for (int i = 0; i < 16; ++i)
+        g_activeTaps[i].framesLeft = 0;
+    Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
+    for (int d = 1; d < 128; ++d) {
+        uint64_t mask = 1ULL << (d & 63);
+        bool was = (d < 64) ? ((g_appliedDikLo & mask) != 0) : ((g_appliedDikHi & mask) != 0);
+        if (was)
+            EmitKeyEdge(d, false, ts);
+    }
+    g_appliedDikLo = g_appliedDikHi = 0;
+    for (int b = 0; b < 3; ++b) {
+        if (g_appliedMouse & (1u << b))
+            EmitMouseBtnEdge(b, false, ts);
+    }
+    g_appliedMouse = 0;
+    g_mouseDx = g_mouseDy = 0;
+    if (g_hdr)
+        InterlockedOr(&g_hdr->flags, 4);
+    ShimLog("RTSTREAM quit reason=%s f=%lld", reason, (long long)g_frame);
+    if (!g_exitSent && g_realSdlPushEvent) {
+        g_exitSent = true;
+        SDL_Event_Abi qe = {};
+        qe.type = SDL_QUIT_EVENT;
+        g_realSdlPushEvent(&qe);
+    }
+}
+
+static void ApplyControllerInputs(LONGLONG nowQpc) {
+    if (!g_hdr || g_quitSent)
+        return;
+    // Drain new tap ring entries
+    uint32_t writeSeq = g_hdr->tap_write_seq;
+    MemoryBarrier();
+    if (writeSeq > g_lastTapSeq) {
+        uint32_t startSeq = (writeSeq - g_lastTapSeq > 32u) ? (writeSeq - 32u + 1u) : (g_lastTapSeq + 1u);
+        for (uint32_t s = startSeq; s <= writeSeq; ++s) {
+            const TapCmd& cmd = g_hdr->taps[s & 31u];
+            if (cmd.seq != s)
+                continue;
+            switch (cmd.kind) {
+            case TAP_KEY:
+                AddOrRefreshTap(TAP_KEY, cmd.arg0 & 0x7F, cmd.arg1);
+                break;
+            case TAP_MOUSE_BTN:
+                AddOrRefreshTap(TAP_MOUSE_BTN, cmd.arg0 & 0x03, cmd.arg1);
+                break;
+            case TAP_REQUEST_QUIT:
+                g_lastTapSeq = s;
+                g_hdr->last_tap_seq_ack = (LONG64)s;
+                RequestCleanQuit("controller_request");
+                return;
+            case TAP_SET_PACE: {
+                long p = cmd.arg0 < 1 ? 1 : (cmd.arg0 > kFlowPaceMax ? kFlowPaceMax : cmd.arg0);
+                FlowSetPace(p);
+                break;
+            }
+            case TAP_FORCE_FULL_OBS:
+                g_forceFullObs = true;
+                break;
+            default:
+                break;
+            }
+        }
+        g_lastTapSeq = writeSeq;
+        g_hdr->last_tap_seq_ack = (LONG64)writeSeq;
+    }
+
+    // Watchdog check: drop continuous held inputs if controller stopped heartbeating
+    LONGLONG deadline = g_hdr->watchdog_deadline_qpc;
+    bool watchdogOk = (deadline == 0) || (nowQpc <= deadline);
+    uint64_t wantLo = watchdogOk ? g_hdr->held_dik_lo : 0ULL;
+    uint64_t wantHi = watchdogOk ? g_hdr->held_dik_hi : 0ULL;
+    uint32_t wantMouse = watchdogOk ? (g_hdr->held_mouse_mask & 0x07u) : 0u;
+
+    // Overlay active multi-frame taps
+    for (int i = 0; i < 16; ++i) {
+        if (g_activeTaps[i].framesLeft <= 0)
+            continue;
+        if (g_activeTaps[i].kind == TAP_KEY) {
+            int d = g_activeTaps[i].code;
+            if (d > 0 && d < 64)
+                wantLo |= (1ULL << d);
+            else if (d >= 64 && d < 128)
+                wantHi |= (1ULL << (d - 64));
+        } else if (g_activeTaps[i].kind == TAP_MOUSE_BTN) {
+            int b = g_activeTaps[i].code;
+            if (b >= 0 && b < 3)
+                wantMouse |= (1u << b);
+        }
+        --g_activeTaps[i].framesLeft;
+    }
+
+    Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
+    uint64_t diffLo = wantLo ^ g_appliedDikLo;
+    while (diffLo) {
+        unsigned long bit = 0;
+        _BitScanForward64(&bit, diffLo);
+        uint64_t m = 1ULL << bit;
+        EmitKeyEdge((int)bit, (wantLo & m) != 0, ts);
+        diffLo &= ~m;
+    }
+    uint64_t diffHi = wantHi ^ g_appliedDikHi;
+    while (diffHi) {
+        unsigned long bit = 0;
+        _BitScanForward64(&bit, diffHi);
+        uint64_t m = 1ULL << bit;
+        EmitKeyEdge(64 + (int)bit, (wantHi & m) != 0, ts);
+        diffHi &= ~m;
+    }
+    g_appliedDikLo = wantLo;
+    g_appliedDikHi = wantHi;
+
+    uint32_t diffM = wantMouse ^ g_appliedMouse;
+    for (int b = 0; b < 3; ++b) {
+        uint32_t m = 1u << b;
+        if (diffM & m)
+            EmitMouseBtnEdge(b, (wantMouse & m) != 0, ts);
+    }
+    g_appliedMouse = wantMouse;
+
+    LONG dx = InterlockedExchange(&g_hdr->accum_mouse_dx, 0);
+    LONG dy = InterlockedExchange(&g_hdr->accum_mouse_dy, 0);
+    if (dx != 0 || dy != 0) {
+        if (watchdogOk) {
+            g_mouseDx += (int)dx;
+            g_mouseDy += (int)dy;
+            InterlockedIncrement64(&g_hdr->inputs_applied);
+        }
+    }
+}
+
+static void SampleMaxVitals(float outMax[3], float* ioHp) {
+    outMax[0] = outMax[1] = outMax[2] = 0.0f;
+    if (!g_possessions.baseAvFn || !g_pdb.offPcMagicMod)
+        return;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = PossessionPtr(exeBase + (uintptr_t)g_pdb.rvaPlayer, 0);
+        if (!IsValidUserPtr(pl))
+            return;
+        uintptr_t npc = PossessionPtr(pl, g_pdb.offRefBase);
+        if (!IsValidUserPtr(npc) || *(volatile uint8_t*)(npc + g_pdb.offFormType) != 35)
+            return;
+        SamplePlayerMaximum(exeBase, pl, 8, &outMax[0]);
+        SamplePlayerMaximum(exeBase, pl, 9, &outMax[1]);
+        SamplePlayerMaximum(exeBase, pl, 10, &outMax[2]);
+        if (ioHp && g_pdb.offActorLife) {
+            int32_t life = *(volatile int32_t*)(pl + g_pdb.offActorLife);
+            if (life == 1 || life == 2)
+                *ioHp = 0.0f;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+static void WriteJsonObs(const TurnSample& t, LONG64 tick, bool includePossessions) {
+    g_turnObsLen = 0;
+#define add TurnObsAdd
+    LONG64 world = g_worldAnchored ? (g_frame - g_worldAnchorFrame) : 0;
+    add("{\"v\":1,\"rt\":1,\"seq\":%lld,\"frame\":%lld,\"world_frame\":%lld",
+        (long long)tick, (long long)g_frame, (long long)world);
+    if (t.im.hasIm)
+        add(",\"mode\":%d,\"fade_lock\":%d,\"top_menu\":%d", t.im.mode, t.im.fade ? 1 : 0, t.im.top);
+    if (ReadControlsOff())
+        add(",\"controls_off\":1");
+    if (t.s.hasCell)
+        add(",\"cell_id\":\"0x%08X\",\"cflags\":%u", (unsigned)t.s.cellId, (unsigned)t.s.cflags);
+    if (t.s.hasGameHour && t.s.gameHour >= 0.f && t.s.gameHour < 24.f)
+        add(",\"game_hour\":%.7f", (double)t.s.gameHour);
+    if (t.s.hasPlayer)
+        add(",\"pos\":[%.4f,%.4f,%.4f],\"rot\":[%.6f,%.6f]", (double)t.s.pos[0], (double)t.s.pos[1],
+            (double)t.s.pos[2], (double)t.s.rot[0], (double)t.s.rot[1]);
+    if (t.im.hasIm && t.im.targetPtrValid) {
+        if (TurnTargetId(t) == 0) {
+            add(",\"target\":null");
+        } else if (t.im.hasBase) {
+            add(",\"target\":{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"form_type\":%d}", (unsigned)t.im.ref,
+                (unsigned)t.im.base, t.im.formType);
+        } else {
+            add(",\"target\":{\"ref\":\"0x%08X\"}", (unsigned)t.im.ref);
+        }
+    }
+    if (t.s.hasHp)
+        add(",\"hp\":%.3f", (double)t.s.hp);
+    if (t.s.hasMp)
+        add(",\"mp\":%.3f", (double)t.s.mp);
+    if (t.s.hasFatigue)
+        add(",\"fatigue\":%.3f", (double)t.s.fatigue);
+    TurnAddNearby(t);
+    TurnAddMarkers(t);
+    TurnAddBody(t);
+    TurnAddWatch(t);
+    TurnAddHud(t);
+    TurnAddMenu(t);
+    if (includePossessions) {
+        TurnAddPossessions(t);
+    } else {
+        add(",\"possessions_cached\":true");
+    }
+    g_hudSinceN = 0;
+    if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 512)
+        add(",\"obs_truncated\":1");
+    add(",\"buttons\":%u", (unsigned)g_mouseBtnMask);
+    add(",\"valid\":{\"player\":%s,\"cell\":%s,\"im\":%s,\"target\":%s}}\n",
+        (t.podOk && t.s.hasPlayer) ? "true" : "false", (t.podOk && t.s.hasCell) ? "true" : "false",
+        (t.imOk && t.im.hasIm) ? "true" : "false", (t.imOk && t.im.targetPtrValid) ? "true" : "false");
+#undef add
+
+    if (g_turnObsLen <= 0)
+        return;
+    size_t copyLen = (size_t)g_turnObsLen < (kObsCap - 1) ? (size_t)g_turnObsLen : (kObsCap - 1);
+    InterlockedIncrement64(&g_hdr->obs_gen); // odd: writer active
+    MemoryBarrier();
+    memcpy(g_view + kObsOffset, g_turnObsBuf, copyLen);
+    g_view[kObsOffset + copyLen] = 0;
+    g_hdr->obs_len = (uint32_t)copyLen;
+    MemoryBarrier();
+    InterlockedIncrement64(&g_hdr->obs_gen); // even: snapshot complete
+    if (g_obsEvent)
+        SetEvent(g_obsEvent);
+}
+
+static void Init() {
+    char buf[64] = {};
+    if (GetEnvironmentVariableA("VIBQA_RT_STREAM", buf, sizeof(buf)) != 1 || buf[0] != '1')
+        return;
+    if (g_turn || g_numEvents > 0) {
+        ShimLog("RTSTREAM refused: mutually exclusive with VIBQA_TURN_DIR and VIBQA_INPUT_SCRIPT");
+        return;
+    }
+    vkcap::g_turnHooks = true;
+    livevid::Init();
+    if (!g_harnessTickLo && g_rvaHarnessTick && g_harnessTickSize) {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+        g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+    }
+    g_rtNewGame = GetEnvironmentVariableA("VIBQA_TURN_NEW_GAME", buf, sizeof(buf)) == 1 && buf[0] == '1';
+    g_turnVision = true;
+    g_rtEnteredWorld = !g_rtNewGame;
+
+    DWORD pid = GetCurrentProcessId();
+    char name[96];
+    _snprintf_s(name, sizeof(name), _TRUNCATE, "Local\\vibqa_rt_%lu", (unsigned long)pid);
+    g_map = CreateFileMappingA(INVALID_HANDLE_VALUE, livevid::g_pSa, PAGE_READWRITE, 0, kShmBytes, name);
+    g_view = g_map ? (uint8_t*)MapViewOfFile(g_map, FILE_MAP_ALL_ACCESS, 0, 0, kShmBytes) : nullptr;
+    _snprintf_s(name, sizeof(name), _TRUNCATE, "Local\\vibqa_rt_%lu_obs", (unsigned long)pid);
+    g_obsEvent = CreateEventA(livevid::g_pSa, FALSE, FALSE, name);
+    if (!g_view || !g_obsEvent) {
+        ShimLog("RTSTREAM init failed: CreateFileMapping/Event error=%lu", (unsigned long)GetLastError());
+        return;
+    }
+    memset(g_view, 0, kShmBytes);
+    g_hdr = (Header*)g_view;
+    g_hdr->version = kVersion;
+    g_hdr->pid = pid;
+    g_hdr->qpc_freq = g_realQpf;
+    g_hdr->want_obs_hz = 20;
+
+    memset(buf, 0, sizeof(buf));
+    if ((GetEnvironmentVariableA("VIBQA_RT_OWNER_PID", buf, sizeof(buf)) > 0 ||
+         GetEnvironmentVariableA("VIBQA_TURN_OWNER_PID", buf, sizeof(buf)) > 0) && buf[0]) {
+        g_ownerPid = (DWORD)strtoul(buf, nullptr, 10);
+        g_owner = OpenProcess(SYNCHRONIZE, FALSE, g_ownerPid);
+    }
+
+    MemoryBarrier();
+    g_hdr->magic = kMagic;
+    g_rtStream = true;
+    ShimLog("RTSTREAM ready shm='Local\\vibqa_rt_%lu' owner_pid=%lu new_game=%d",
+            (unsigned long)pid, (unsigned long)g_ownerPid, (int)g_rtNewGame);
+}
+
+static void Shutdown() {
+    if (g_owner) {
+        CloseHandle(g_owner);
+        g_owner = nullptr;
+    }
+    if (g_obsEvent) {
+        CloseHandle(g_obsEvent);
+        g_obsEvent = nullptr;
+    }
+    if (g_view) {
+        UnmapViewOfFile(g_view);
+        g_view = nullptr;
+        g_hdr = nullptr;
+    }
+    if (g_map) {
+        CloseHandle(g_map);
+        g_map = nullptr;
+    }
+    g_rtStream = false;
+}
+
+} // namespace rtstream
+
+static void RtStreamUpdateBeat() {
+    if (rtstream::g_hdr)
+        InterlockedExchange64(&rtstream::g_hdr->main_beat, g_mainBeat);
+}
+
+static void RtStreamOnHarnessTick() {
+    if (!rtstream::g_hdr)
+        return;
+    if (rtstream::g_owner && WaitForSingleObject(rtstream::g_owner, 0) == WAIT_OBJECT_0) {
+        rtstream::RequestCleanQuit("owner_died");
+        return;
+    }
+    CheckWorldAnchor();
+    LARGE_INTEGER now;
+    g_realQPC(&now);
+    LONG64 dtUs = (rtstream::g_prevTickQpc > 0 && g_realQpf > 0)
+                      ? ((now.QuadPart - rtstream::g_prevTickQpc) * 1000000LL / g_realQpf)
+                      : 16667LL;
+    rtstream::g_prevTickQpc = now.QuadPart;
+
+    TurnSample t;
+    SampleTurn(&t);
+    g_rtLastTickFrame = g_frame;
+    if (t.imOk && t.im.hasIm)
+        g_rtLastMenu = t.im.top;
+
+    if (g_rtNewGame && !g_rtEnteredWorld) {
+        const bool menu = t.imOk && t.im.hasIm && t.im.mode == 2 && t.im.top > 0 && t.im.top != 1007;
+        if (menu) {
+            t.valid = true;
+        } else if (t.valid && t.im.mode == 1) {
+            g_baseQpc += now.QuadPart - VirtualQpcForFrame(g_frame);
+            g_rtEnteredWorld = true;
+        }
+    }
+    if (g_worldAnchored && (!g_rtNewGame || g_rtEnteredWorld) && !g_flowClock) {
+        g_flowSkew = now.QuadPart - GameQpcForFrame(g_frame);
+        g_flowClock = true;
+        ShimLog("RTSTREAM flow clock active from f=%lld", (long long)g_frame);
+    }
+
+    if (g_rtEnteredWorld && t.valid)
+        SampleTurnHud(t);
+
+    float hpVal = t.s.hasHp ? t.s.hp : 0.0f;
+    float maxVitals[3] = {};
+    if (t.valid && t.s.hasPlayer)
+        rtstream::SampleMaxVitals(maxVitals, &hpVal);
+    t.s.hp = hpVal;
+
+    LONG64 tick = InterlockedIncrement64(&rtstream::g_hdr->tick_count);
+    rtstream::g_hdr->frame = g_frame;
+    rtstream::g_hdr->world_frame = g_worldAnchored ? (g_frame - g_worldAnchorFrame) : 0;
+    rtstream::g_hdr->qpc = now.QuadPart;
+    rtstream::g_hdr->frame_dt_us = dtUs;
+    int32_t curMode = t.im.hasIm ? t.im.mode : 0;
+    int32_t curMenu = t.im.hasIm ? t.im.top : 0;
+    int32_t curFade = (t.im.hasIm && t.im.fade) ? 1 : 0;
+    uint32_t curCell = t.s.hasCell ? t.s.cellId : 0u;
+    uint32_t curTarget = TurnTargetId(t);
+
+    rtstream::g_hdr->mode = curMode;
+    rtstream::g_hdr->top_menu = curMenu;
+    rtstream::g_hdr->fade_lock = curFade;
+    rtstream::g_hdr->cell_id = curCell;
+    if (t.s.hasPlayer) {
+        for (int i = 0; i < 3; ++i)
+            rtstream::g_hdr->pos[i] = t.s.pos[i];
+        rtstream::g_hdr->rot[0] = t.s.rot[0];
+        rtstream::g_hdr->rot[1] = t.s.rot[1];
+    }
+    rtstream::g_hdr->hp = hpVal;
+    rtstream::g_hdr->mp = t.s.hasMp ? t.s.mp : 0.0f;
+    rtstream::g_hdr->fatigue = t.s.hasFatigue ? t.s.fatigue : 0.0f;
+    if (maxVitals[0] > 0.0f) rtstream::g_hdr->max_hp = maxVitals[0];
+    if (maxVitals[1] > 0.0f) rtstream::g_hdr->max_mp = maxVitals[1];
+    if (maxVitals[2] > 0.0f) rtstream::g_hdr->max_fatigue = maxVitals[2];
+    rtstream::g_hdr->target_ref = curTarget;
+    rtstream::g_hdr->target_form_type = (curTarget && t.im.hasBase) ? t.im.formType : 0;
+
+    LONG fl = (g_worldAnchored ? 1 : 0) | (g_rtEnteredWorld ? 2 : 0) |
+              (rtstream::g_quitSent ? 4 : 0) | (t.valid ? 8 : 0);
+    InterlockedExchange(&rtstream::g_hdr->flags, fl);
+
+    uint32_t hz = rtstream::g_hdr->want_obs_hz;
+    LONG64 interval = (hz == 0 || hz >= 60) ? 1 : (LONG64)(60u / hz);
+    if (interval < 1)
+        interval = 1;
+    bool stateEdge = (curMode != rtstream::g_prevMode) || (curMenu != rtstream::g_prevMenu) ||
+                     (curFade != rtstream::g_prevFade) || (curCell != rtstream::g_prevCell) ||
+                     (curTarget != rtstream::g_prevTarget);
+    if (t.valid && (stateEdge || rtstream::g_forceFullObs || (tick - rtstream::g_lastObsTick) >= interval)) {
+        bool wantPoss = rtstream::g_forceFullObs || (curMode != 1) || (rtstream::g_prevMode != 1) ||
+                        ((tick - rtstream::g_lastPossTick) >= 60);
+        rtstream::WriteJsonObs(t, tick, wantPoss);
+        rtstream::g_lastObsTick = tick;
+        if (wantPoss)
+            rtstream::g_lastPossTick = tick;
+        rtstream::g_forceFullObs = false;
+        rtstream::g_prevMode = curMode;
+        rtstream::g_prevMenu = curMenu;
+        rtstream::g_prevFade = curFade;
+        rtstream::g_prevCell = curCell;
+        rtstream::g_prevTarget = curTarget;
+    }
+
+    rtstream::ApplyControllerInputs(now.QuadPart);
+}
+
 // H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
 // REAL time has passed since the previous one (a real frame-time floor; the virtual clock is untouched), to
 // imitate a loaded host. VIBQA_REAL_FRAME_FROM/TO limit it to world-relative frames [from, to) (default:
@@ -7405,6 +8026,13 @@ void Shim_SDL_PumpEvents(void) {
         // H-280: end the previous frame here, before this frame's input, as a main-thread present would have.
         if (nCallers && IsMainLoopPump(callers, nCallers))
             MainLoopPump();
+        if (g_rtStream) {
+            static LONG64 s_rtPumpFrame = -1;
+            if (!g_harnessTickLo && s_rtPumpFrame != g_frame) {
+                s_rtPumpFrame = g_frame;
+                RtStreamOnHarnessTick();
+            }
+        }
         AdvanceInputScript();
         if (!g_sawVkPresent)
             EmitStateTelemetry();
@@ -7489,14 +8117,22 @@ const Uint8* Shim_SDL_GetKeyboardState(int* numkeys) {
     // After the title confirmation the movie polls controls and presents without
     // HarnessTick. Offer Activate for a single poll, never during normal input or
     // character creation. Leave the actual key state released for the next poll.
-    if (g_turnNewGame && !g_turnEnteredWorld && g_introSkipSeq < 0 &&
-        GetCurrentThreadId() == g_mainTid && g_turnStartMenu == 1001 && !g_turnStartCell &&
-        g_turnLastTick >= 0 && g_frame - g_turnLastTick >= 10) {
+    if ((g_turnNewGame && !g_turnEnteredWorld && g_introSkipSeq < 0 &&
+         GetCurrentThreadId() == g_mainTid && g_turnStartMenu == 1001 && !g_turnStartCell &&
+         g_turnLastTick >= 0 && g_frame - g_turnLastTick >= 10) ||
+        (g_rtStream && g_rtNewGame && !g_rtEnteredWorld && g_rtIntroSkipFrame < 0 &&
+         GetCurrentThreadId() == g_mainTid && g_rtLastMenu == 1001 &&
+         g_rtLastTickFrame >= 0 && g_frame - g_rtLastTickFrame >= 10)) {
         static Uint8 skip[SDL_NUM_SCANCODES_VAL];
         memcpy(skip, g_keyState, sizeof(skip));
         skip[g_dikToScancode[0x39]] = 1;
-        g_introSkipSeq = g_turnSeq;
-        ShimLog("TURN opening skip requested via Activate f=%lld seq=%lld", g_frame, g_turnSeq);
+        if (g_rtStream) {
+            g_rtIntroSkipFrame = g_frame;
+            ShimLog("RTSTREAM opening skip requested via Activate f=%lld", (long long)g_frame);
+        } else {
+            g_introSkipSeq = g_turnSeq;
+            ShimLog("TURN opening skip requested via Activate f=%lld seq=%lld", g_frame, g_turnSeq);
+        }
         return skip;
     }
     return g_keyState;
@@ -7848,6 +8484,7 @@ static void InitShim() {
     }
 
     InitTurnGate();   // AI play; returns at once unless VIBQA_TURN_DIR is set
+    rtstream::Init(); // Zero-pause RT stream; returns at once unless VIBQA_RT_STREAM=1
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
@@ -7888,6 +8525,7 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
             CloseHandle(g_turnVitalsFile);
             g_turnVitalsFile = INVALID_HANDLE_VALUE;
         }
+        rtstream::Shutdown();
         if (g_events) {
             free(g_events);
             g_events = nullptr;

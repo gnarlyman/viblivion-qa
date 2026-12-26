@@ -18,6 +18,7 @@ from vibqa.play import (
     combat_magic,
     field_repair,
     foes,
+    kit,
     leveling,
     loot,
     protocol,
@@ -37,6 +38,7 @@ CAST_FRAMES = 115  # a heal's animation, 111 to 120 (cast_test_002); its magicka
 CAST_SHOWN = 70  # her hand and the light of the spell are in view from about 55 to 95 (cast_test_002)
 CAST_SLOWER, CAST_MOST = 5, 150  # a press during the animation is lost: then wait longer between casts
 PRACTICE_HOURS = 12  # per action
+SLOW = 90  # casts for one point, over a minute of real time. Early points take 15 to 30 (AI-579)
 SPAR_FRAMES = 3600  # a minute behind the shield per action
 SPAR_TICK = 15
 SPAR_FLOOR = 0.5  # share of full health at which the foe is finished instead
@@ -52,6 +54,7 @@ RETRY_CLEAR = 350.0  # a foe nearer than this leaves no time to try the change o
 LIGHT_HEALTH = 0.6  # share of full health needed to fight a weak foe without the heavy pieces
 MEND_FRAMES = 18000  # five minutes of healing by magic
 PRACTICE_FOE_HP = 90.0  # a ringleader of 44 took 22 blows of a club and gave back 60 health of 130
+WEAK = 0.5  # share of her own full health: a foe with less is weak too (practice_over ends what is dear)
 TRAIN_HEALTH = 0.4  # below this share of full health a practice fight turns into a real one
 COMPANY = 1200.0  # so does another enemy this near
 JOINS = 2000.0  # one this near comes to the fight before there is much practice in it
@@ -262,28 +265,49 @@ def mend_worn(session: Any) -> dict[str, Any]:
 
 
 def better_carried(session: Any) -> list[str]:
-    """Whole heavy pieces in the pack that beat what is worn in their slot.
+    """Whole pieces of her kind of armor in the pack that beat what is worn in their slots.
 
     nat_01_zn had its Iron Shield mended and left it in the pack, a Fur Shield on its arm. The goals went on
-    asking for a shield, and it went in and out of that shop five times."""
+    asking for a shield, and it went in and out of that shop five times.
+
+    One set: with everything taken from her, rt_shara_35 put on a Dwarven Helmet and then an Iron one, which
+    fills one slot less and beat nothing at all in it."""
     gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
     if gear is None:
         return []
     worn: dict[int, float] = {}
-    spare: dict[int, Any] = {}
+    spare: list[Any] = []
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         piece = gear.by_id.get(fid)
         if piece is None or not piece.base:
             continue
         if item.get("equipped") is True:
-            worn[piece.mask] = piece.base if piece.heavy else 0.0
-        elif piece.heavy and fid not in gone and "Ceremonial" not in piece.name and (
-                piece.mask not in spare or piece.base > spare[piece.mask].base):
-            spare[piece.mask] = piece
-    # A set that fills several slots is left to the player.
-    return [s.name for m, s in spare.items() if s.base > worn.get(m, 0.0)
-            and not any(m & w and m != w for w in worn)]
+            worn[piece.mask] = piece.base if kit.suits(session, piece) else 0.0
+        elif kit.suits(session, piece) and fid not in gone and "Ceremonial" not in piece.name:
+            spare.append(piece)
+    out, filled = [], 0
+    for piece in sorted(spare, key=lambda p: -p.base):
+        under = [w for w in worn if w & piece.mask]
+        # What she wears over more slots than this one is left to the player.
+        if piece.mask & filled or any(w & ~piece.mask for w in under):
+            continue
+        if piece.base > sum(worn[w] for w in under):
+            out.append(piece.name)
+            filled |= piece.mask
+    return out
+
+
+def empty_hand(session: Any) -> str | None:
+    """The best weapon of the pack when she holds none: hers broke, or all she had was taken and given back.
+
+    rt_shara_35 came out of a dream with her armor back on and the sword in the pack, four decisions away."""
+    from vibqa.play import immunity
+
+    if getattr(session, "apparel", None) is None or immunity.in_hand(session.cur):
+        return None
+    rows = [(immunity._worth(session, w), w.name) for _, w, _ in immunity._held(session)]
+    return max(rows)[1] if rows else None
 
 
 def practice_blade(session: Any) -> tuple[str, str] | None:
@@ -297,7 +321,7 @@ def practice_blade(session: Any) -> tuple[str, str] | None:
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         arm = catalog.weapons.get(fid)
-        if arm and arm.skill == "Blade" and not arm.two_handed:
+        if arm and arm.skill == kit.weapon(session) and not arm.two_handed:
             found.append((arm.rating, fid, arm.name))
     return min(found)[1:] if len({r for r, _, _ in found}) > 1 else None
 
@@ -334,6 +358,8 @@ def repair(session: Any) -> dict[str, Any]:
         else:
             result["hint"] = (f"Everything you wear is at {WORN_DOWN} percent or better. Not worth a hammer: "
                               "ask again after several hard fights, not after each one.")
+    field_repair.mended(session, {r["label"] for r in result.get("repairs") or ()
+                                  if r.get("left_list") or r.get("after") == 100})
     # shara_after_069 heard "Everything you wear is at 90 percent" with its enchanted katana in pieces.
     items = (session.cur.get("possessions") or {}).get("items") or ()
     carried = {session.name_of(None, i.get("id")) for i in items}
@@ -443,7 +469,8 @@ def smith(session: Any, stay: bool = False) -> dict[str, Any]:
     cheap, dear = preparation.mending(session, sound=100)
     names, shield = {n for _, n in cheap + dear}, preparation.mendable_shield(session)
     purse = loot._menu(session)["repair_service"].get("gold") or 0
-    most = preparation.smith_most(session, purse)
+    most = {magic: preparation.smith_most(session, purse, magic) for magic in (False, True)}
+    magic = preparation.enchanted(session)
     paid: list[dict[str, Any]] = []
     left: dict[str, int] = {}
     outcome, tried = "done", set()
@@ -459,7 +486,8 @@ def smith(session: Any, stay: bool = False) -> dict[str, Any]:
         rows = [(cost, o) for cost, o in rows if cost is not None]
         left = {o["label"]: cost for cost, o in rows}
         rows = [(cost, o) for cost, o in rows
-                if preparation.worth_paying(cost, (o["stats"].get("condition") or 0) / 100, most)
+                if preparation.worth_paying(cost, (o["stats"].get("condition") or 0) / 100,
+                                            most[o["label"] in magic])
                 and cost <= gold - preparation.SMITH_KEEPS]
         if not rows:
             break
@@ -479,6 +507,7 @@ def smith(session: Any, stay: bool = False) -> dict[str, Any]:
         if (now.get("gold") if now.get("gold") is not None else gold) < gold:
             paid.append({"label": row["label"], "gold": gold - now["gold"]})
             left.pop(row["label"], None)
+    field_repair.mended(session, {r["label"] for r in paid})
     put_on: list[str] = []
     if not stay and shield and any(r["label"] == shield for r in paid) and _leave_smith(run):
         put_on = run.wear([shield])  # the game took it off when it broke
@@ -512,6 +541,24 @@ def _leave_smith(run: _Brew) -> bool:
     return run.s.cur.get("mode") == 1
 
 
+TOO_SLOW = ("A point of {} takes well over {} casts by now, minutes for one point: not worth standing here "
+            "for. It rises by itself when you use it. A trainer teaches five points a level for gold.")
+
+
+def slow(session: Any) -> list[str]:
+    """The skills that practice hardly raises any more. It never gets faster again, so the list is kept with
+    the storage state. rt_shara_11 cast 513 times for two points of Restoration: seven minutes of its first
+    fourteen (AI-579)."""
+    state = getattr(session, "_stash", None)
+    home = state if isinstance(state, dict) else session.__dict__
+    return home.setdefault("slow_practice", [])
+
+
+def _too_slow(session: Any, skill: str) -> dict[str, Any] | None:
+    return {"outcome": "too_slow", "steps": 0, "frames": 0, "casts": 0, "hours": 0, "skill": skill,
+            "hint": TOO_SLOW.format(skill, SLOW)} if skill in slow(session) else None
+
+
 def practice(session: Any) -> dict[str, Any]:
     """Cast one spell and wait out the hours. The self heal until Restoration rises once, or, when all bonuses
     of the level are ready, a spell of an unused major skill until the level is earned.
@@ -541,6 +588,8 @@ def practice(session: Any) -> dict[str, Any]:
         session._will_spell_failed = True  # the heal does it too
     from vibqa.play import preparation
 
+    if stop := _too_slow(session, "Restoration"):
+        return stop
     worker = care._Recovery(session)
     selected = preparation._heal_selected(session, session.cur.get("possessions") or {})
     if not selected and not worker.pick(False):
@@ -552,6 +601,8 @@ def practice(session: Any) -> dict[str, Any]:
 
 def _cast_spell(session: Any, spell: tuple[str, str], enough: Any) -> dict[str, Any]:
     """`_cast` with this (spell, skill), which is chosen in the Magic menu first."""
+    if stop := _too_slow(session, spell[1]):
+        return stop
     ok, steps, frames = combat_magic.select(session, spell[0])
     out = _cast(session, spell[1], enough) if ok else {
         "outcome": "cast_failed", "steps": 0, "frames": 0, "casts": 0, "hours": 0}
@@ -585,7 +636,7 @@ def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             result[key] += int(part.get(key) or 0)
 
     cost = None
-    failed, gap = 0, CAST_FRAMES
+    failed, gap, since = 0, CAST_FRAMES, 0  # casts since the last point
     seen: dict[str, int] = {}
     while True:
         obs = session.cur
@@ -604,14 +655,18 @@ def _cast_on(session: Any, skill: str, enough: Any) -> dict[str, Any]:
             if rose:
                 result["casts"] += 1
                 result["gains"] += 1
+                since = 0
                 if enough():
                     return end("gained")
                 cost = max(cost or 0.0, spent + 2.0) if spent > 1.0 else cost
                 continue
             if spent > 1.0:
                 result["casts"] += 1
-                failed = 0
+                failed, since = 0, since + 1
                 cost = max(cost or 0.0, spent + 2.0)  # what came back during the cast
+                if since >= SLOW:
+                    slow(session).append(skill)
+                    return end("too_slow", hint=TOO_SLOW.format(skill, SLOW))
                 continue
             if cost is not None and gap < CAST_MOST and not poor:
                 gap += CAST_SLOWER
@@ -662,10 +717,11 @@ def _fresh(obs: dict[str, Any], skill: str, seen: dict[str, int]) -> bool:
     return type(obs.get("world_frame")) is not int or skill in advancement.fresh_gains(obs, seen)
 
 
-def spar_foe(obs: dict[str, Any]) -> dict[str, Any] | None:
-    """The one weak live foe around, if there is exactly one: safe enough to train Block on."""
+def spar_foe(obs: dict[str, Any], most: float = SPAR_FOE_HP) -> dict[str, Any] | None:
+    """The one weak live foe around, if there is exactly one: safe enough to train Block on. `most`: its
+    health at most."""
     foes = [r for r in protocol.nearby_raw(obs) if r["hostile"] and not r["dead"] and r["dist"] <= 1500]
-    if len(foes) != 1 or not isinstance(foes[0]["hp_base"], (int, float)) or foes[0]["hp_base"] > SPAR_FOE_HP:
+    if len(foes) != 1 or not isinstance(foes[0]["hp_base"], (int, float)) or foes[0]["hp_base"] > most:
         return None
     return foes[0]
 
@@ -796,12 +852,14 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
     another enemy within JOINS, noticed or not, gave 6 and cost 14."""
     from vibqa.play import immunity, preparation
 
-    full, foe = (session.cur.get("possessions") or {}).get("max_hp") or 0, spar_foe(session.cur) or {}
+    full = (session.cur.get("possessions") or {}).get("max_hp") or 0
+    foe = spar_foe(session.cur, max(PRACTICE_FOE_HP, WEAK * full)) or {}
     if foe and (foe["base"] in session.__dict__.get("_dear_foes", ())
                 or immunity.proof(session, foe["base"])):
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
-                and foe.get("ref") == ref and foe["hp_base"] <= PRACTICE_FOE_HP
+                and foe.get("ref") == ref
+                and not session.__dict__.get("_companions")  # who goes with her can die meanwhile
                 and not in_battle(session.cur, ref) and not foes.company(session, ref, JOINS)
                 # Another enemy in the last minute matters before the armor comes off. With it on, the sword
                 # is drawn as soon as one is near (practice_over).
@@ -824,6 +882,7 @@ def duel_instead(session: Any, ref: str) -> bool:
         type(blade) is int and blade < leveling.BLADE_GOAL) and practice_fight(session, ref)
 
 
+PRACTICE_S = 45.0  # some twenty blows. Then the foe is finished with the good weapon
 DEAR = 0.15  # share of health lost before a practice fight is judged by what it costs
 
 
@@ -832,18 +891,24 @@ def practice_start(obs: dict[str, Any], ref: str) -> tuple[Any, Any]:
     return obs.get("hp"), next((r["hp"] for r in protocol.nearby_raw(obs) if r["ref"] == ref), None)
 
 
-def practice_over(obs: dict[str, Any], ref: str, start: tuple[Any, Any] = (None, None)) -> str | None:
+def practice_over(obs: dict[str, Any], ref: str, start: tuple[Any, Any] = (None, None),
+                  began: Any = None) -> str | None:
     """Why a practice fight has to turn into a real one. nat_01_x was at 40% health without its armor when two
     more bandits came.
 
     nat_01_zzzc practiced on a Timber Wolf: 9 health a bite against 1.2 a blow. At 40% it had 34 of its 60
-    left, and she ended at 30 of 200. So go by the cost so far of what is left."""
+    left, and she ended at 30 of 200. So go by the cost so far of what is left.
+
+    `began`: the frame it began at. rt_life_23 went on for four minutes with a rusty mace, 1.2 a blow, at a
+    Dremora of 120 health, thirty steps from the Sigil Stone (AI-658)."""
     full, hp = (obs.get("possessions") or {}).get("max_hp") or 0, obs.get("hp") or 0
     if any(r["hostile"] and not r["dead"] and r["ref"] != ref and r["dist"] <= COMPANY
            for r in protocol.nearby_raw(obs)):
         return "another enemy came"
     if full and hp < TRAIN_HEALTH * full:
         return "hurt"
+    if isinstance(began, int) and (obs.get("world_frame") or 0) - began > PRACTICE_S * protocol.SHIM_FPS:
+        return "long enough"
     left = practice_start(obs, ref)[1]
     if full and all(isinstance(v, (int, float)) for v in (*start, left)) and start[0] - hp >= DEAR * full:
         lost, dealt = start[0] - hp, max(start[1] - left, 0.1)
@@ -872,7 +937,7 @@ def outfit(session: Any) -> list[str]:
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         arm = gear.weapons.get(fid) if gear else None
-        if arm and arm.skill == "Blade" and not arm.two_handed and fid not in broken:
+        if arm and arm.skill == kit.weapon(session) and not arm.two_handed and fid not in broken:
             swords.append((arm.rating, arm.name))
     return worn_names(session, "armor") + ([max(swords)[1]] if swords else [])
 
@@ -912,7 +977,7 @@ def spares_the_level(session: Any, ref: str) -> bool:
     swings for one of them, and he hit her 67 times. So only against one enemy, in good health, and with a
     rank within reach of this fight."""
     training = getattr(session, "training", None)
-    left = training.points_left(session.saved_stats or {}, "Blade") if training else None
+    left = training.points_left(session.saved_stats or {}, kit.weapon(session)) if training else None
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
     fit = (session.cur.get("hp") or 0) >= LIGHT_HEALTH * full
     return fit and (left is None or left <= REAL_BLOWS * BLOW) and not foes.company(session, ref, JOINS)
@@ -938,7 +1003,9 @@ def ready_weapon(session: Any, ref: str) -> str | None:
     level = level.get("open") or level  # with a level waiting for a bed, gains go to the next one
     training = practice_fight(session, ref)  # not in a crowd: nat_01_s fought five with a club, to 29 HP
     lesser = training or level.get("hold") and spares_the_level(session, ref)
-    skill = level.get("weapon", "Blade") if lesser else "Blade"
+    skill = kit.weapon(session)
+    if lesser:
+        skill = level.get("weapon", skill)
     catalog, broken = session.apparel, getattr(session, "broken_items", None) or ()
     best: tuple[float, str, bool] | None = None
     for item in (session.cur.get("possessions") or {}).get("items") or ():
@@ -962,14 +1029,14 @@ ARMOR_HIT, SWAP_HITS = 1.25, 8  # points a hit gives (SKIL data), and hits to ex
 
 
 def armor_rank_near(session: Any) -> bool:
-    """Whether the hits of one practice fight could raise Heavy Armor.
+    """Whether the hits of one practice fight could raise the armor skill of her kind.
 
     The user asked why Shara kept changing between chainmail and steel. In 17 such fights at most five blows
     landed on her, and in ten of them the next rank was ten to 37 hits away."""
-    if "Heavy Armor" in (getattr(session, "_unsaved_gains", None) or ()):
+    if kit.armor(session) in (getattr(session, "_unsaved_gains", None) or ()):
         return False  # it has just risen
     training = getattr(session, "training", None)
-    left = training.points_left(session.saved_stats or {}, "Heavy Armor") if training else None
+    left = training.points_left(session.saved_stats or {}, kit.armor(session)) if training else None
     return left is None or left <= SWAP_HITS * ARMOR_HIT
 
 
@@ -995,22 +1062,26 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
              and armor_rank_near(session) and practice_fight(session, ref, strict=True))
     gone = getattr(session, "broken_items", None) or ()
     worn: dict[int, Any] = {}
-    spare: dict[tuple[int, bool], Any] = {}  # by slots and weight class: a heavy one hides no light one
+    spare: dict[tuple[int, bool], Any] = {}  # by slots and kind: a heavy one hides no light one
+    suited: set[int] = set()  # the pieces of her kind of armor: "heavy" below, for whoever wears that
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         piece = gear.by_id.get(fid)
         if piece is None or not piece.base or fid in gone:
             continue
-        side, key = spare, (piece.mask, piece.heavy)
+        hers = kit.suits(session, piece)
+        side, key = spare, (piece.mask, hers)
         if item.get("equipped") is True:
             side, key = worn, piece.mask
         if key not in side or piece.base > side[key].base:
             side[key] = piece
+        if hers:
+            suited.add(id(piece))
     run = loot._Search(session)
     out: dict[str, Any] = {}
     if light:
-        heavy = {m: p for m, p in worn.items() if p.heavy}
-        swap = [p.name for (m, _), p in spare.items() if not p.heavy and m in heavy]
+        heavy = {m: p for m, p in worn.items() if id(p) in suited}
+        swap = [p.name for (m, hers), p in spare.items() if not hers and m in heavy]
         bare = [p.name for m, p in heavy.items() if (m, False) not in spare]
         if on := run.wear(swap) if swap else []:
             out["put_on"] = on
@@ -1030,8 +1101,8 @@ def ready_armor(session: Any, ref: str) -> dict[str, Any]:
     else:
         covered = 0
         for mask, piece in worn.items():
-            covered |= mask if piece.heavy else 0
-        back = [p.name for (m, _), p in spare.items() if p.heavy and not m & covered]
+            covered |= mask if id(piece) in suited else 0
+        back = [p.name for (m, hers), p in spare.items() if hers and not m & covered]
         if on := run.wear(back) if back else []:
             out["put_on"] = on
     return out
@@ -1152,6 +1223,8 @@ def charge(session: Any, ref: str) -> dict[str, Any]:
 
     nat_01_n stood in a pit under a bowman with 12 health left on the ramp above. Six path nodes led to him,
     and the duel hid from his arrows instead."""
+    from vibqa.play import duel
+
     out: dict[str, Any] = {"outcome": "timeout", "steps": 0, "frames": 0}
     full = (session.cur.get("possessions") or {}).get("max_hp") or session.cur.get("hp") or 1.0
     stuck, last = 0, None
@@ -1168,7 +1241,10 @@ def charge(session: Any, ref: str) -> dict[str, Any]:
         if foe["dist"] <= STRIKE and abs(foe["pos"][2] - pos[2]) <= 100.0:
             return {**out, "outcome": "reached"}
         grid = skills.nav_for(session, obs)
-        route = skills._route(grid, list(pos), foe["pos"], []) if grid is not None else []
+        # A new way at every step begins at the nearest node, and that may lie behind. rt_shara_20 ran to and
+        # fro for 11 s beside one while two Dremora beat her friends (AI-619).
+        route = duel._ahead([*skills._route(grid, list(pos), foe["pos"], []), list(foe["pos"])],
+                            list(pos)) if grid is not None else []
         while route and math.dist(route[0][:2], pos[:2]) < 60.0:
             route.pop(0)
         turn = protocol.bearing_deg(pos, protocol.yaw_deg_of(obs) or 0.0, route[0] if route else foe["pos"])

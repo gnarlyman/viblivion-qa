@@ -43,6 +43,38 @@ def strict_schema(schema: dict) -> dict:
     }
 
 
+def closed_schema(schema: dict, *, root: bool = True) -> dict:
+    """The same for a reply with several actions, such as a plan. Strict output wants every key named. At the
+    top, one that may be left out may be null (`without_nulls` drops it again). Further down each choice of
+    keys is a shape of its own: with nulls to write after a name, Astra could not close the action where it
+    meant to and wrote on inside the name, as in "survey containerarchetype=" (AI-647)."""
+    if "anyOf" in schema:
+        return {"anyOf": [closed_schema(x, root=False) for x in schema["anyOf"]]}
+    if "items" in schema:
+        return {**schema, "items": closed_schema(schema["items"], root=False)}
+    if "properties" not in schema:
+        return schema
+    props = {k: closed_schema(v, root=False) for k, v in schema["properties"].items()}
+    needed = [k for k in props if k in (schema.get("required") or ())]
+    spare = [k for k in props if k not in needed]
+
+    def shape(fields: dict) -> dict:
+        return {"type": "object", "properties": fields, "required": list(fields),
+                "additionalProperties": False}
+
+    if root:
+        return shape({k: {"anyOf": [v, {"type": "null"}]} if k in spare else v for k, v in props.items()})
+    shapes = [shape({k: props[k] for k in props if k in needed or k in extra})
+              for n in range(len(spare) + 1) for extra in combinations(spare, n)]
+    return shapes[0] if len(shapes) == 1 else {"anyOf": shapes}
+
+
+def without_nulls(value: object) -> object:
+    if isinstance(value, dict):
+        return {k: without_nulls(v) for k, v in value.items() if v is not None}
+    return [without_nulls(v) for v in value] if isinstance(value, list) else value
+
+
 def parse_codex_response(raw: str) -> tuple[str, str, str, dict]:
     """Require one fresh thread, one model message, no tools, and a completed turn."""
     try:
@@ -107,7 +139,8 @@ class CodexCliDriver:
         self.rules_file = self.workdir / "rules.txt"
         self.schema_file = self.workdir / "reply.schema.json"
         self.rules = rules_text
-        self.schema = strict_schema(schema)
+        self.one_action = "action" in schema["properties"]
+        self.schema = strict_schema(schema) if self.one_action else closed_schema(schema)
         self._prepared = False
 
     def _prepare(self) -> None:
@@ -217,6 +250,7 @@ class CodexCliDriver:
             text, _, model_id, usage = parse_codex_response(raw)
             if proc.returncode or len(raw) > 20000:
                 raise ValueError("incomplete response")
+            reply = text if self.one_action else without_nulls(json.loads(text))
         except (ValueError, RecursionError):
             # Do not save arbitrary tool payloads, echoed prompts or provider error messages.
             kinds = []
@@ -228,7 +262,7 @@ class CodexCliDriver:
                         kinds.append(kind[:32])
             return failed(f"codex_error: unexpected events {kinds} rc={proc.returncode}")
         return Decision(
-            text,
+            reply,
             raw=raw,
             prompt=prompt,
             model_id=model_id,

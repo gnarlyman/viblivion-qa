@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from vibqa.play import store
+from vibqa.play import store, viewer
 from vibqa.web import ai as ai_web
 
 DEAD_PID = 2_000_000_000
@@ -410,14 +412,50 @@ def test_frames_and_thumbnails(tmp_path: Path) -> None:
         "/api/ai/sessions/s/timeline.html",
     ],
 )
-def test_rejects_outside_or_missing(tmp_path: Path, url: str) -> None:
+def test_rejects_outside_or_missing(tmp_path: Path, url: str, monkeypatch) -> None:
+    monkeypatch.setattr(ai_web, "FRAME_WAIT_S", 0.0)
     _session(tmp_path, "s")
     (tmp_path / "ai_sessions" / "_tmp").mkdir()
     (tmp_path / "ai_sessions" / "_tmp" / "status.json").write_text("{}", encoding="utf-8")
     assert _client(tmp_path).get(url).status_code == 404
 
 
-def test_non_png_frame_not_served(tmp_path: Path) -> None:
+@pytest.mark.parametrize("query", ["", "?w=160"])
+def test_a_picture_named_before_it_is_ready_is_waited_for(tmp_path: Path, query: str) -> None:
+    """AI-640: in real time a turn names its picture before it is converted, and the page asks at once."""
+    d = _session(tmp_path, "s")
+    c, whole = _client(tmp_path), (d / "frames" / "t0007.png").read_bytes()
+    (d / "frames" / "t0008.png").write_bytes(whole[:-40])  # half of it is on disk
+    later = threading.Timer(0.3, (d / "frames" / "t0008.png").write_bytes, [whole])
+    later.start()
+    got = c.get(f"/api/ai/sessions/s/frames/t0008.png{query}")
+    later.join()
+    assert got.status_code == 200
+    assert got.content == c.get(f"/api/ai/sessions/s/frames/t0007.png{query}").content
+    (d / "result.json").write_text("{}", encoding="utf-8")  # it is over: nothing more will come
+    began = time.monotonic()
+    assert c.get(f"/api/ai/sessions/s/frames/t0009.png{query}").status_code == 404
+    assert time.monotonic() - began < 1.0
+
+
+def test_a_picture_is_written_when_all_of_it_is_there(tmp_path: Path, monkeypatch) -> None:
+    bmp, png = tmp_path / "f.bmp", tmp_path / "t0001.png"
+    Image.new("RGB", (64, 48), (1, 2, 3)).save(bmp)
+    there, real = [], Image.Image.save
+
+    def save(im, at, *a, **kw):
+        real(im, at, *a, **kw)
+        there.append(png.exists())
+
+    monkeypatch.setattr(Image.Image, "save", save)
+    assert viewer.bmp_to_png(bmp, png) and there == [False] and ai_web._written(png)
+    bmp.write_bytes(b"BM")
+    assert not viewer.bmp_to_png(bmp, tmp_path / "t0002.png")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["f.bmp", "t0001.png"]
+
+
+def test_non_png_frame_not_served(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(ai_web, "FRAME_WAIT_S", 0.0)
     d = _session(tmp_path, "s")
     (d / "frames" / "t0008.png").write_bytes(b"<script>alert(1)</script>")
     c = _client(tmp_path)
@@ -648,3 +686,44 @@ def test_a_picture_still_being_written_is_not_named(tmp_path: Path, monkeypatch:
     assert shown() == ["t0007.png"] * 2  # half of it
     (frames / "t0008.png").write_bytes(whole)
     assert shown() == ["t0008.png"] * 2
+
+
+def test_old_sessions_are_found_by_the_words_in_their_names(tmp_path: Path) -> None:
+    for i, sid in enumerate(("lab_gate", "gauntlet_boar_backpedal", "lab_night", "gauntlet_troll_backpedal")):
+        d = _session(tmp_path, sid, result=True)
+        os.utime(d, (1_000 + i, 1_000 + i))
+    _session(tmp_path, "lab_backpedal_live")
+    client = _client(tmp_path)
+
+    def found(words: str) -> list[str]:
+        return [r["session_id"] for r in client.get("/api/ai/find", params={"q": words}).json()["recent"]]
+
+    both = {"gauntlet_troll_backpedal", "gauntlet_boar_backpedal"}
+    assert set(found("back-pedal")) == set(found("BACKPEDAL")) == both
+    assert found("troll")[0] == "gauntlet_troll_backpedal"
+    assert set(found("lab")) == {"lab_gate", "lab_night"}
+    assert found("") == found("dragon") == found("-") == []
+    # The page shows the label. The folders of the lab fights are only dates.
+    d = _session(tmp_path, "20261218_225058_46bf", result=True)
+    (d / "manifest.json").write_text(json.dumps({"options": {"label": "lab-backpedal-17"}}), encoding="utf-8")
+    for words in ("lab-backpedal", "lab backpedal", "lab-backpedal-17"):
+        assert found(words)[0] == "20261218_225058_46bf"
+    assert both < set(found("lab-backpedal"))
+
+
+def test_a_session_whose_pictures_were_cleaned_up_names_none(tmp_path: Path) -> None:
+    d = _session(tmp_path, "old", result=True)
+    client = _client(tmp_path)
+    assert client.get("/api/ai/find", params={"q": "old"}).json()["recent"][0]["frame"]
+    (d / "frames" / "t0007.png").unlink()
+    (d / "frames").rmdir()
+    assert client.get("/api/ai/find", params={"q": "old"}).json()["recent"][0]["frame"] is None
+    detail = client.get("/api/ai/sessions/old").json()
+    assert detail["events"] and all(e["frame_url"] is None for e in detail["events"])
+
+
+def test_the_rarer_word_of_a_search_counts_for_more() -> None:
+    names = [Path(n) for n in ("lab_a", "lab_b", "lab_c", "lab_d", "boar_backpedal", "troll_backpedal")]
+    assert [d.name for d in ai_web.matching(names, "lab backpedal")] == [
+        "boar_backpedal", "troll_backpedal", "lab_a", "lab_b", "lab_c", "lab_d"]
+    assert ai_web.matching([], "lab") == []

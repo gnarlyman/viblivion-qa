@@ -42,6 +42,15 @@ def test_separate_platform_is_not_a_chase_even_with_direct_fallback():
     assert result["steps"] == result["swings"] == 0
 
 
+def test_a_shut_gate_between_them_ends_the_fight(monkeypatch):
+    here = [1200.0, 0.0, 0.0]
+    s = _session(navgrid.NavGrid(pts=[tuple(START), (1200.0, 0.0, 0.0)], adj=[[1], [0]]), pos=here)
+    said = {"blocked_by": "000958E9", "hint": "The Gate between you is shut."}
+    monkeypatch.setattr(duel.levers, "between", lambda session, foe, still: (True, said))
+    result = duel.duel(s, REF)
+    assert (result["outcome"], result["steps"]) == ("stuck", 0) and result["blocked_by"] == "000958E9"
+
+
 def test_approach_damage_does_not_poison_fight_memory():
     s = _session(_grid(), los=1)
 
@@ -1153,6 +1162,31 @@ def test_we_stop_hiding_from_a_caster_that_never_comes_round(monkeypatch, cycles
     s.step = advance
     duel.duel(s, REF)
     assert (sent[0] == "duel_ambush") is ambush
+
+
+def test_she_learns_it_once_for_a_kind_and_not_anew_for_each(monkeypatch):
+    # AI-625: rt_life_13 waited 154 seconds in Sancre Tor, for one ghost after the other. None came round.
+    waited = []
+    for seen in range(duel.HIDE_KIND + 1):
+        s = _hidden_caster(monkeypatch, 0)
+        s._duel_reach = {"0002D802": duel.Reach()}
+        s._duel_reach["0002D802"].waits = [False] * seen
+        sent = []
+
+        def advance(turn, kind, s=s, sent=sent):
+            sent.append((kind, turn.frames))
+            if kind != "duel_ambush" or len(sent) > 200:
+                s.cur = _obs(dead=1, hp=0)
+            else:
+                s.cur = dict(s.cur, frames_run=turn.frames)
+            return s.cur
+
+        s.step = advance
+        duel.duel(s, REF)
+        waited.append(sum(n for kind, n in sent if kind == "duel_ambush") / duel.P.SHIM_FPS)
+        if waited[-1]:
+            assert s._duel_reach["0002D802"].waits == [False] * (seen + 1)
+    assert all(2.5 <= w <= 3.5 for w in waited[:-1]) and waited[-1] == 0
 
 
 def test_no_waiting_round_the_corner_for_an_archer(monkeypatch):
@@ -2409,6 +2443,39 @@ def test_a_dire_duel_with_no_heal_ready_still_takes_the_last_hit(monkeypatch, on
     assert (sent[0] == "duel_last_hit") is on
 
 
+@pytest.mark.parametrize("hangs", [True, False])
+def test_an_arm_that_hangs_in_a_cut_off_blow_puts_the_weapon_away_once(hangs):
+    """rt_shara_40 tapped 48 times at a Clannfear with 3 health left. No blow began, and she died (AI-660)."""
+    s = _session(None)
+
+    def at(act=duel.ACT_NONE, **foe):
+        o = _obs(pos=[0.0, 106.0, 0.0], strat=0, los=1, act=duel.ACT_NONE, base="00047389", hp=2.8,
+                 hp_base=180.0, **foe)
+        o["body"]["act"] = act
+        return o
+
+    s.cur, sent = at(), []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        if hangs:  # it lets go once the weapon is out again, and the next blow ends it
+            over = [k for k, _ in sent].count("duel_rearm") == 2 and kind == "duel_last_hit"
+        else:
+            over = len(sent) > 12
+        s.cur = at(dead=1) if over else at(duel.ACT_NONE if hangs or len(sent) % 3 else duel.ACT_ATTACK)
+        return s.cur
+
+    s.step = advance
+    assert duel.duel(s, REF)["outcome"] == "killed"
+    kinds = [kind for kind, _ in sent]
+    if hangs:
+        assert kinds[:9] == ["duel_last_hit"] * duel.DEAD_TAPS + ["duel_rearm"] * 2 + ["duel_last_hit"]
+        ready = f"0 key_down 0x{duel.P.KEY_DIK['ready']:02X}"
+        assert all(ready in lines for kind, lines in sent if kind == "duel_rearm")
+    else:
+        assert "duel_rearm" not in kinds
+
+
 @pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
 def test_a_kite_that_cannot_move_ends(monkeypatch, on):
     # AI-363 sig_c71 seq 7308-7404: one point short of the ring's tower door, forward refused by the ledge
@@ -2741,3 +2808,70 @@ def test_a_shield_that_is_not_really_up_is_raised_again(buttons, pressed):
     s.step = step
     duel.duel(s, REF)
     assert sum(sent) == pressed
+
+
+def _standoff(monkeypatch, acts, ledger=None, ticks=140):
+    """A foe in reach that goes through `acts` over and over and loses nothing. Returns the kinds of step."""
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+
+    def at(i, dead=0):
+        o = _obs(pos=[0.0, 120.0, 0.0], strat=1, los=1, act=acts[i % len(acts)], base="000696B4", hp=65.0,
+                 hp_base=160.0, dead=dead)
+        o.update(fatigue=270.0)
+        return o
+
+    s = _session(_grid())
+    s.cur = at(0)
+    frames = iter([at(i) for i in range(1, ticks)] + [at(ticks, dead=1)] * 3)
+    sent = []
+    if ledger:
+        plain = duel.Reach.__init__
+
+        def known(self, *a, **k):
+            plain(self, *a, **k)
+            self.ledger = {cls: list(row) for cls, row in ledger.items()}
+
+        monkeypatch.setattr(duel.Reach, "__init__", known)
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    return sent
+
+
+STRIKES = {"duel_power", "duel_lunge", "duel_bash"}
+SHAMAN = [duel.ACT_BLOCK] * 3 + [duel.ACT_NONE] * 6 + [duel.ACT_ATTACK] * 4 + [duel.ACT_FOLLOW] * 8
+
+
+def test_a_foe_that_raised_its_guard_now_and_then_is_still_struck(monkeypatch):
+    # AI-582, rt_life_03 turns 5349-6900: three ticks behind a guard, and no blow for 150 s.
+    shaman = {"lunge_idle": [3, 44.9, 20.0], "lunge_follow": [5, 88.8, 50.0], "power_idle": [2, 37.5, 23.0],
+              "bash": [2, 9.7, 0.0]}
+    sent = _standoff(monkeypatch, SHAMAN, shaman)
+    assert sum(k in STRIKES for k in sent) >= 3
+
+
+def test_with_every_blow_ruled_out_one_comes_now_and_then(monkeypatch):
+    lost = {cls: [8, 8.0, 80.0] for cls in duel.STRIKE_PRIOR}
+    sent = _standoff(monkeypatch, SHAMAN, lost, ticks=400)
+    first = next(i for i, k in enumerate(sent) if k in STRIKES)
+    assert first * duel.TICK >= duel.DRY_FRAMES * 0.6  # not at once: the ledger still says no
+    assert 1 < sum(k in STRIKES for k in sent) <= 400 * 2 * duel.TICK / duel.DRY_FRAMES
+
+
+def test_a_swimmer_does_not_turn_back_for_the_point_that_is_less_deep():
+    """rt_life_09 swam in circles for 90 s in Wellspring Cave: the point behind her was 92 below, near enough
+    to count, and the one before her 118 (AI-592)."""
+    grid = navgrid.NavGrid(pts=[(0.0, 0.0, -92.0), (300.0, 0.0, -118.0), (900.0, 0.0, -118.0)],
+                           adj=[[1], [0, 2], [1]], z_tol=100.0)
+    at = [200.0, 0.0, 0.0]
+    obs = dict(pos=at, cell_id="000352A9", body={"swimming": 1})
+    s = SimpleNamespace(cur=obs, nav=grid)
+    assert duel._route_to(s, obs, at, [900.0, 0.0, -118.0])[0][:2] == [300.0, 0.0]
+    from vibqa.play import skills
+    assert skills._over_path(grid, obs) == [200.0, 0.0, -118.0]
+    assert skills._over_path(grid, {**obs, "body": {"swimming": 0}}) == at

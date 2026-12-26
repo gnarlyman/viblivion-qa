@@ -1,0 +1,190 @@
+"""Up onto a walkway she has slid off: to its foot, then a run and a jump (AI-620).
+
+`rt_shara_20` went over the edge of a walkway in Oblivion and stood below it for ten minutes. The land rises
+to 78 units under it, and the paths know no way there. The walk's own ways out of a corner step back before
+they jump, and the step back took her down the slope again.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from vibqa.play import protocol as P
+
+LOW = 30.0  # less than this above her feet she walks up
+HIGH = 110.0  # more is no jump: of 135 recorded ones the best rose 96, and she gets hold of a little more
+NEAR = 350.0  # a path farther away than this over the ground does not end at the ledge in front of her
+LEVEL = 40.0
+FOOT = 45.0  # units between the places that are tried for the highest ground
+AROUND = 4  # of them to each side
+RUN = 50  # frames, landing included
+PACE = 5.0  # units a frame in the air
+LEAVES, PULL = 8.0, 0.356  # units a frame she leaves the ground with, and what each frame takes from it
+STRIDE = 31.0  # what she steps up onto, in the air too
+ONTO = 45.0  # units forward once she is over the edge
+TRIES = ((8, None), (0, None), (8, "left"), (8, "right"))  # frames back for a run-up, and a step to the side
+SIDE = 24
+SERIES = 2  # at one place
+KIND = "climb"
+STEP_FROM, STEP_NEAR, STEEP = 45.0, 110.0, 0.7  # a step in the path: how high, how near, and rise by distance
+FLAT = 8.0  # units: on a stair the last few paces would have brought her higher
+FRESH = 30  # frames between the two looks that tell this
+
+
+def step_ahead(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
+    """Whether a step too high to walk up lies before the next point of her path. Asked at every pace.
+
+    The way into the Test of Perception goes down such a step, 72 units. On the way back rt_shara_28 ran
+    against it, slid along it and off the walkway, into the pit."""
+    now, pos = obs.get("world_frame"), obs.get("pos")
+    if not isinstance(now, int) or not pos or len(to) < 3:
+        return False
+    then, was = session.__dict__.get("_paced") or (now, None)
+    session._paced = now, list(pos[:3])
+    up, far = to[2] - pos[2], math.dist(pos[:2], to[:2])
+    return bool(was and 0 < now - then <= FRESH and STEP_FROM < up <= HIGH and far <= STEP_NEAR
+                and up >= STEEP * far and pos[2] - was[2] < FLAT and math.dist(pos[:2], was[:2]) < STEP_NEAR)
+
+
+def _rise(up: float) -> float:
+    """Frames until she is high enough in a jump to step onto something that much higher."""
+    return (LEAVES - math.sqrt(max(0.0, LEAVES ** 2 - 2.0 * PULL * max(0.0, up - STRIDE)))) / PULL
+
+
+def onto(session: Any, top: list[float]) -> dict[str, Any] | None:
+    """Jump up that step. None after a few tries at it."""
+    from vibqa.play import skills
+
+    spot = tuple(round(v) for v in top[:3])
+    tried = session.__dict__.setdefault("_steps_up", {})
+    if tried.get(spot, 0) >= len(TRIES) or skills._submerged(session.cur):
+        return None
+    out: dict[str, Any] = {"outcome": "no_hold", "steps": 0, "frames": 0}
+    for back in (0, 8):
+        tried[spot] = tried.get(spot, 0) + 1
+        pos = session.cur["pos"]
+        # Right against the wall she has to press on until she is over its edge.
+        there = max(math.dist(pos[:2], top[:2]) / PACE, 1.0 + _rise(top[2] - pos[2]))
+        obs = session.step(_hop(session, session.cur, top, back, None, run=round(there + ONTO / PACE)), KIND)
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run") or 0)
+        if obs.get("mode") != 1 or not obs.get("pos"):
+            break
+        if obs["pos"][2] >= top[2] - LOW:
+            return {**out, "outcome": "climbed"}
+    return out
+
+
+def spots(grid: Any, pos: list[float], reach: float) -> list[tuple[float, list[float]]]:
+    """The nearest point of each path around, with how far it is over the ground."""
+    out, x, y = [], float(pos[0]), float(pos[1])
+    adj = getattr(grid, "adj", None) or []
+    for _, i in grid.near(x, y, reach + 250.0):
+        a = [float(v) for v in grid.pts[i][:3]]
+        ends = [[float(v) for v in grid.pts[j][:3]] for j in (adj[i] if i < len(adj) else ())] or [a]
+        for b in ends:
+            vx, vy = b[0] - a[0], b[1] - a[1]
+            n2 = vx * vx + vy * vy
+            t = 0.0 if n2 <= 0.0 else max(0.0, min(1.0, ((x - a[0]) * vx + (y - a[1]) * vy) / n2))
+            p = [a[k] + t * (b[k] - a[k]) for k in range(3)]
+            if (d := math.hypot(p[0] - x, p[1] - y)) <= reach:
+                out.append((d, p))
+    return sorted(out)
+
+
+def ledge(grid: Any, pos: list[float]) -> list[float] | None:
+    """The point of a path above her that a jump may reach. None where a path runs at her own height."""
+    if grid is None or not hasattr(grid, "near"):
+        return None
+    found = None
+    for _, p in spots(grid, pos, NEAR):
+        up = p[2] - float(pos[2])
+        if abs(up) <= LOW:
+            return None
+        if found is None and LOW < up <= HIGH:
+            found = p
+    return found
+
+
+def foot(session: Any, obs: dict[str, Any], top: list[float]) -> list[float] | None:
+    """The highest ground beside her on the way to it: she can jump no higher than she can."""
+    land, world, pos = getattr(session, "ground", None), getattr(session, "world", None), obs["pos"]
+    if P.is_interior(obs) or not hasattr(land, "height") or not hasattr(world, "worldspace"):
+        return None
+    space = P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
+    here = land.height(space, *pos[:2])
+    if here is None or abs(here - pos[2]) > LEVEL:
+        return None
+    best, high = None, here + 6.0
+    for i in range(-AROUND, AROUND + 1):
+        for j in range(-AROUND, AROUND + 1):
+            p = [pos[0] + i * FOOT, pos[1] + j * FOOT]
+            h = land.height(space, *p)
+            if h is None or not high < h < top[2] or math.dist(p, top[:2]) > NEAR:
+                continue
+            if land.clear(space, list(pos[:3]), [*p, h]):
+                best, high = [*p, h], h
+    return best
+
+
+def _hop(session: Any, obs: dict[str, Any], top: list[float], back: int, side: str | None,
+         run: int = RUN) -> P.TurnFile:
+    """`run`: frames forward. She is in the air for longer, and the step may be narrow."""
+    from vibqa.play import skills
+
+    turn = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, top)
+    lines, at = skills._mouse_lines(*P.look_counts(turn, -(P.pitch_deg_of(obs) or 0.0)))
+
+    def hold(key: str, start: int, frames: int) -> int:
+        lines.extend([f"{start} key_down 0x{P.KEY_DIK[key]:02X}",
+                      f"{start + frames - 1} key_up 0x{P.KEY_DIK[key]:02X}"])
+        return start + frames
+
+    at += 1
+    if side:
+        at = hold(side, at, SIDE)
+    if back:
+        at = hold("back", at, back)
+    hold("jump", at + (back - 2 if back else 1), 4)
+    hold("forward", at, min(run, RUN))
+    at += RUN
+    return P.TurnFile(seq=session.seq, frames=at, stop_on_target=False,
+                      lines=sorted(lines, key=lambda line: int(line.split()[0])))
+
+
+def up(session: Any) -> dict[str, Any] | None:
+    """Jump onto the walkway above her. None when there is none in reach, or it has been tried here."""
+    from vibqa.play import navguide, skills
+
+    obs = session.cur
+    pos = obs.get("pos")
+    if obs.get("mode") != 1 or not pos or skills._submerged(obs):
+        return None
+    if skills._hostiles(obs, skills.HOSTILE_NEAR):
+        return None
+    grid = skills.nav_for(session, obs)
+    if (top := ledge(grid, pos)) is None:
+        return None
+    tried = session.__dict__.setdefault("_climbs", [])
+    if sum(cell == obs.get("cell_id") and math.dist(p, pos[:3]) < 150.0 for cell, p in tried) >= SERIES:
+        return None
+    tried.append((obs.get("cell_id"), [float(v) for v in pos[:3]]))
+    out: dict[str, Any] = {"outcome": "no_hold", "steps": 0, "frames": 0}
+    for back, side in TRIES:
+        if (stand := foot(session, session.cur, top)) is not None:
+            walked = navguide._walk_points(session, grid, [stand])
+            out["steps"] += walked.get("steps", 0)
+            out["frames"] += walked.get("frames", 0)
+        obs = session.cur
+        if obs.get("mode") != 1 or not obs.get("pos"):
+            break
+        obs = session.step(_hop(session, obs, top, back, side), KIND)
+        out["steps"] += 1
+        out["frames"] += int(obs.get("frames_run") or 0)
+        if obs.get("mode") != 1 or not obs.get("pos") or skills._hostiles(obs, skills.HOSTILE_NEAR):
+            break
+        if obs["pos"][2] >= top[2] - LOW and any(
+                abs(p[2] - obs["pos"][2]) <= LOW for _, p in spots(grid, obs["pos"], NEAR)):
+            return {**out, "outcome": "climbed"}
+    return out

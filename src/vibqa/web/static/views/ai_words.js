@@ -94,6 +94,7 @@ const ACTIONS = {
   drop: (a, t) => [`Dropping ${t?.name || "an item"}`, `Drop ${t?.name || "an item"}`],
   ask: (a, t) => [`Talking to ${named(t) || "somebody"}`, `Talk to ${named(t) || "somebody"}`],
   charm: (a, t) => [`Charming ${named(t) || "somebody"}`, `Charm ${named(t) || "somebody"}`],
+  yield: (a, t) => [`Making peace with ${named(t) || "a friend"}`, `Make peace with ${named(t) || "a friend"}`],
   follow: (a, t) => [`Following ${named(t) || "somebody"}`, `Follow ${named(t) || "somebody"}`],
   listen: () => ["Listening", "Listen"],
   sit: () => ["Sitting down", "Sit down"],
@@ -126,24 +127,75 @@ const ACTIONS = {
   console: () => ["Running a console command", "Run a console command"],
   done: () => ["Reporting the goal as done", "Report the goal as done"],
   give_up: () => ["Giving up", "Give up"],
+  // Zero-pause 60 Hz rt-play intents
+  roam_heading: (a) => {
+    const yaw = Number(a.rel_yaw_deg ?? 0);
+    if (Math.abs(yaw) > 120) return ["Turning back to explore", "Turn back to explore"];
+    if (yaw < -15) return ["Veering left to explore", "Veer left to explore"];
+    if (yaw > 15) return ["Veering right to explore", "Veer right to explore"];
+    return ["Exploring straight ahead", "Explore straight ahead"];
+  },
+  approach_interact: (a, t) => {
+    const who = a.label || named(t) || a.ref || "a nearby object";
+    const ft = Number(a.form_type ?? 0);
+    if (ft === 24) return [`Going through door ${who}`, `Open door ${who}`];
+    if (ft === 18) return [`Pulling switch ${who}`, `Use switch ${who}`];
+    if (ft === 35) return [`Walking up to ${who}`, `Talk to or search ${who}`];
+    if (ft === 23) return [`Approaching ${who} to search`, `Search ${who}`];
+    if (ft === 21) return [`Reading ${who}`, `Read ${who}`];
+    return [`Approaching ${who}`, `Interact with ${who}`];
+  },
+  activate_now: (a, t) => {
+    const who = a.label || named(t) || a.ref || "what is ahead";
+    return [`Activating ${who}`, `Activate ${who}`];
+  },
+  combat_engage: (a, t) => {
+    const foe = a.label || named(t) || "an enemy";
+    return [`Fighting ${foe}`, `Fight ${foe}`];
+  },
+  combat_kite: (a, t) => {
+    const foe = a.label || named(t) || "nearby enemies";
+    return [`Kiting back from ${foe}`, `Kite away from ${foe}`];
+  },
+  cast_heal: () => ["Casting a healing spell", "Cast a healing spell"],
+  menu_click: (a, t) => {
+    const lbl = a.label || t?.name;
+    return lbl ? [`Choosing “${lbl}”`, `Choose “${lbl}”`] : ["Choosing in the menu", "Choose in the menu"];
+  },
+  close_menu: () => ["Closing the menu", "Close the menu"],
+  dialogue_advance: () => ["Advancing spoken dialogue", "Advance spoken dialogue"],
+  type_text: (a) => [`Typing “${a.text || ""}”`, `Type “${a.text || ""}”`],
+  tap_hotkey: (a) => {
+    const tag = String(a.menu_tag || "");
+    if (tag.startsWith("inv")) return ["Opening the inventory", "Open the inventory"];
+    if (tag.startsWith("map")) return ["Opening the map & journal", "Open the map & journal"];
+    if (tag.startsWith("magic")) return ["Opening the magic menu", "Open the magic menu"];
+    return ["Pressing a menu hotkey", "Press a menu hotkey"];
+  },
+  idle_wait: () => ["Waiting for transition", "Wait for transition"],
+  blackboard_update: (a) => [`Updating errand: ${a.errand || "new focus"}`, `Update errand: ${a.errand || "new focus"}`],
 };
 
 /** `now` for the turn being played, `turn` for the list of turns. */
 export function actionWords(action, target) {
   if (typeof action === "string") action = { type: action };
-  if (!action?.type) return { now: "", turn: "" };
+  const kind = action?.type || action?.intent;
+  if (!kind) return { now: "", turn: "" };
   // Own keys only: an action type comes from a file, and "constructor" is not a wording.
-  const words = Object.hasOwn(ACTIONS, action.type) ? ACTIONS[action.type](action, target || null) : null;
+  const words = Object.hasOwn(ACTIONS, kind) ? ACTIONS[kind](action, target || null) : null;
   if (words) return { now: words[0].trim(), turn: words[1].trim() };
-  const text = plain(action.type) + (target?.name ? `: ${target.name}` : "");
+  const text = plain(kind) + (target?.name ? `: ${target.name}` : "");
   return { now: text, turn: text };
 }
 
 /** The exact action, as logged. */
 export function actionCode(a) {
   if (!a || typeof a !== "object") return typeof a === "string" ? a : "";
-  const extra = Object.entries(a).filter(([k]) => k !== "type").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
-  return [a.type, ...extra].join(" ");
+  const kind = a.type || a.intent || "";
+  const extra = Object.entries(a)
+    .filter(([k]) => k !== "type" && k !== "intent" && k !== "summary")
+    .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  return [kind, ...extra].filter(Boolean).join(" ");
 }
 
 const OUTCOMES = {
@@ -167,7 +219,8 @@ const OUTCOMES = {
   refused: ["Not possible", "warn"], refused_by_game: ["The game said no", "warn"], unavailable: ["Not available", "warn"], no_effect: ["No effect", "warn"], no_change: ["Nothing changed", "warn"],
   unconfirmed: ["Not confirmed", "warn"], travel_unconfirmed: ["Travel not confirmed", "warn"], cast_unconfirmed: ["Cast not confirmed", "warn"],
   no_match: ["Nothing found", "warn"], not_in_saved_log: ["Not in the journal", "warn"], nothing_here: ["Nothing here", ""], none_left: ["None left", ""], no_plants: ["No plants here", ""],
-  no_batch: ["Nothing to brew", ""], mixture_failed: ["The mix failed", "warn"], no_eligible_gear: ["Nothing to repair", ""], no_hammers: ["No repair hammers", "warn"], hammers_depleted: ["Out of repair hammers", "warn"],
+  no_batch: ["Nothing to brew", ""], nothing_to_sell: ["Nothing to sell", ""],
+  lightened: ["Dropped spare weight", ""], still_over_encumbered: ["Still too heavy", "warn"], not_over_encumbered: ["Not too heavy", ""], not_enough: ["Nothing left to drop", "warn"], mixture_failed: ["The mix failed", "warn"], no_eligible_gear: ["Nothing to repair", ""], no_hammers: ["No repair hammers", "warn"], hammers_depleted: ["Out of repair hammers", "warn"],
   lost: ["Lost sight of them", "warn"], foe_gone: ["The enemy is gone", ""], foe_keeps_away: ["The enemy keeps away", "warn"], kited_away: ["The enemy keeps away", "warn"],
   target_given_up: ["Gave up on it", "warn"], give_up: ["Gave up", "warn"], cast_limit: ["Enough casts for now", ""], pending_checkpoint: ["Needs a new save first", ""],
 };
@@ -181,7 +234,7 @@ const BY_ACTION = {
 /** { text, tone }: tone is "ok", "warn", "bad" or "" (neither good nor bad). */
 export function outcomeWords(outcome, action, target) {
   if (!outcome) return { text: "", tone: "" };
-  const type = typeof action === "string" ? action : action?.type;
+  const type = typeof action === "string" ? action : (action?.type || action?.intent);
   if (outcome === "cell_changed" && target?.leads_to === "Tamriel") return { text: "Outside", tone: "ok" };
   const special = Object.hasOwn(BY_ACTION, type) && Object.hasOwn(BY_ACTION[type], outcome) ? BY_ACTION[type][outcome] : null;
   const found = special || (Object.hasOwn(OUTCOMES, outcome) ? OUTCOMES[outcome] : null);
@@ -208,7 +261,15 @@ export const RESULTS = {
   goal_met: ["Goal met", "ok"], progressed: ["Progressed", "ok"], died: ["Died", "bad"], stalled: ["Got stuck", "warn"],
   no_progress: ["No progress", ""], error: ["Error", "bad"], lost: ["Lost", "bad"],
 };
-export const VERDICTS = { passed: ["Passed", "ok"], failed: ["Not reached", ""], refused: ["Refused", "warn"], unverified: ["Not verified", "warn"] };
+export const VERDICTS = {
+  passed: ["Passed", "ok"],
+  failed: ["Not reached", ""],
+  refused: ["Refused", "warn"],
+  unverified: ["Not verified", "warn"],
+  clean_soak: ["Clean soak", "ok"],
+  incident_found: ["Issue caught", "warn"],
+  harness_error: ["Did not run", "bad"],
+};
 
 export function resultWords(session) {
   const known = (map, key) => (Object.hasOwn(map, key ?? "") ? map[key] : null);
@@ -217,16 +278,21 @@ export function resultWords(session) {
 }
 
 const STOPS = {
-  done: "The AI reported it was done", complete: "The goal was complete", stopped: "It was told to stop", dead: "The character died", give_up: "The AI gave up",
-  stalled: "It made no progress", error: "An error", max_turns: "The limit of turns", wall_limit: "The time limit", max_active_ms: "The limit of game time",
+  done: "The AI reported it was done", complete: "The goal was complete", stopped: "It was told to stop", operator_stopped: "It was told to stop",
+  dead: "The character died", give_up: "The AI gave up",
+  stalled: "It made no progress", error: "An error", max_turns: "The limit of turns", max_decisions: "The limit of decisions",
+  wall_limit: "The time limit", max_active_ms: "The limit of game time",
   driver_invalid: "The model's answers could not be used", driver_timeout: "The model did not answer in time", obs_timeout: "The game did not answer in time",
   game_exited: "The game closed", exited: "The game closed", shim_missing: "The game capture was missing",
+  game_crashed: "The game crashed", main_freeze: "The main thread froze", render_hang: "The Vulkan renderer hung",
+  loading_hang: "Stuck on a loading screen", fade_hang: "Stuck on a screen fade",
+  rt_shm_timeout: "Real-time telemetry did not connect in time", game_exited_on_boot: "The game closed during startup",
 };
 export const stopWords = (reason) => (Object.hasOwn(STOPS, reason ?? "") ? STOPS[reason] : plain(reason));
 
 /** The headline repeats the result: keep only what the run did. */
 export function didWords(headline) {
   const parts = String(headline || "").split(" · ");
-  if (/^(Progressed|No progress|Goal met|Error|Died)$/.test(parts[0])) parts.shift();
+  if (parts.length > 1 && /^(Progressed|No progress|Goal met|Error|Died|Clean 60 Hz soak)$/.test(parts[0])) parts.shift();
   return parts.join(", ");
 }

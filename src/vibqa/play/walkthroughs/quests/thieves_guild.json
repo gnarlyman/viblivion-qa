@@ -1,0 +1,1624 @@
+{"line": "Thieves Guild", "quests": [
+{
+ "title": "Finding the Thieves Guild",
+ "form": "355DF",
+ "start": "The Thieves Guild lives by theft. Ask beggars about the Gray Fox, or take the Mysterious Note given after a jail stay.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Serve or settle your time in jail; a Dark Elf may hand you a note afterwards."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Myvryna Arano has a Mysterious Note for you."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Around midnight, look for Armand Christophe in Dareloth's ruined garden on the Waterfront."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "You have met Armand Christophe."
+  }
+ ],
+ "watch": [
+  "Joining means stealing. A character who will not steal should stay away."
+ ],
+ "people": [
+  "Armand Christophe",
+  "Myvryna Arano"
+ ],
+ "places": [],
+ "things": [
+  "Mysterious Note"
+ ]
+},
+{
+ "title": "May the Best Thief Win",
+ "form": "355E1",
+ "start": "At the Garden of Dareloth around midnight, ask Armand Christophe to join. The test is theft.",
+ "steps": [
+  {
+   "at": [
+    0,
+    5
+   ],
+   "do": "Talk to Armand Christophe at the Garden of Dareloth around midnight."
+  },
+  {
+   "at": [
+    10,
+    18
+   ],
+   "do": "Steal Amantius Allectus' Diary from the Desk in Amantius Allectus' House in the Temple District. Beggars sell directions."
+  },
+  {
+   "at": [
+    20,
+    22
+   ],
+   "do": "Methredhel got the diary first. Track them down and take it from Methredhel's Chest in Methredhel's House.",
+   "branch": "behind"
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "Take the diary to Armand Christophe at midnight."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Joined."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Methredhel delivered first. See Armand Christophe for a second chance.",
+   "branch": "second chance"
+  },
+  {
+   "at": [
+    75
+   ],
+   "do": "Steal Rohssan's Antique Cutlass from the Chest in A Fighting Chance's private quarters."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Take the cutlass to Armand Christophe at midnight."
+  },
+  {
+   "at": [
+    90,
+    100
+   ],
+   "do": "Joined."
+  }
+ ],
+ "watch": [
+  "This quest is theft. Kill nobody: a death costs a 500 gold blood price before you are let in.",
+  "Rules once in: no killing on the job, no stealing from members, beggars or the Waterfront poor."
+ ],
+ "reward": "Membership of the Thieves Guild.",
+ "people": [
+  "Armand Christophe",
+  "Methredhel",
+  "Amusei",
+  "Amantius Allectus",
+  "Rohssan"
+ ],
+ "places": [
+  "Amantius Allectus' House",
+  "Methredhel's House",
+  "A Fighting Chance Private Quarters"
+ ],
+ "things": [
+  "Amantius Allectus' Diary",
+  "Rohssan's Antique Cutlass"
+ ]
+},
+{
+ "title": "Untaxing the Poor",
+ "form": "3486D",
+ "start": "Fence about 50 gold of stolen goods, then ask Armand Christophe for a Thieves Guild special job.",
+ "steps": [
+  {
+   "at": [
+    0,
+    10
+   ],
+   "do": "Find where Captain Hieronymus Lex keeps the tax records. Beggars tell, for gold."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Lex's office is in the South Watchtower. Steal the Waterfront Tax Records from the Desk there."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the records to Armand Christophe."
+  },
+  {
+   "at": [
+    30,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft from the Imperial Watch. No killing: 1000 gold blood price per death."
+ ],
+ "reward": "The gold in the desk; rank Footpad.",
+ "people": [
+  "Armand Christophe",
+  "Hieronymus Lex"
+ ],
+ "places": [
+  "South Watch Captain's Quarters"
+ ],
+ "things": [
+  "Waterfront Tax Records"
+ ]
+},
+{
+ "title": "The Elven Maiden",
+ "form": "34EA2",
+ "start": "Fence about 100 gold of stolen goods, then ask Armand Christophe for a special job.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Find the bust of Llathasa Indarys in Cheydinhal. Beggars or a friendly chapel guard tell where."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Steal Llathasa's Bust from the Chapel Undercroft of the Chapel of Arkay."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Go back toward Armand Christophe in the Waterfront."
+  },
+  {
+   "at": [
+    30,
+    40
+   ],
+   "do": "The Watch is hunting. Ask Methredhel where Armand Christophe is."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Plant the bust in Myvryna's Cupboard in Myvryna Arano's House."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Tell Hieronymus Lex the bust is in Myvryna Arano's cupboard."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Let Lex find it."
+  },
+  {
+   "at": [
+    75,
+    76
+   ],
+   "do": "Report to Armand Christophe at midnight."
+  },
+  {
+   "at": [
+    80,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft from a chapel, and it frames Myvryna Arano, an informant. Kill nobody: 1000 gold blood price each."
+ ],
+ "reward": "100 gold; rank Bandit.",
+ "people": [
+  "Armand Christophe",
+  "Methredhel",
+  "Myvryna Arano",
+  "Hieronymus Lex"
+ ],
+ "places": [
+  "Cheydinhal",
+  "Chapel Undercroft",
+  "Myvryna Arano's House"
+ ],
+ "things": [
+  "Llathasa's Bust",
+  "Myvryna's Cupboard"
+ ]
+},
+{
+ "title": "Ahdarji's Heirloom",
+ "form": "35DE0",
+ "start": "Fence about 200 gold, then ask S'krivva in Bravil for a special job.",
+ "steps": [
+  {
+   "at": [
+    0,
+    8
+   ],
+   "do": "See S'krivva, at their house or the Lonely Suitor Lodge in Bravil."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Leyawiin and speak to Ahdarji."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Look for Amusei; beggars know, for 10 gold."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Amusei is in Castle Leyawiin Dungeon. Bribe the Leyawiin Jailor or sneak in."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Give Amusei a Lockpick."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "The ring is Countess Alessia Caro's. Ask beggars and Hlidara Mothril (disposition 70) how to reach it."
+  },
+  {
+   "at": [
+    42,
+    48
+   ],
+   "do": "Hlidara Mothril knows a secret passage from the basement to the Countess's rooms."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "At night, steal Ahdarji's Ring from Alessia's Jewelry Box in the Lords' Manor Private Quarters."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Give the ring to Ahdarji."
+  },
+  {
+   "at": [
+    70
+   ],
+   "do": "Report to S'krivva."
+  },
+  {
+   "at": [
+    80,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft from the Countess. Kill nobody: 1000 gold blood price each.",
+  {
+   "at": [
+    40,
+    50
+   ],
+   "do": "The Countess wears the ring by day and takes it off at night."
+  }
+ ],
+ "reward": "Gold from Ahdarji; a higher rank.",
+ "people": [
+  "S'Krivva",
+  "Ahdarji",
+  "Amusei",
+  "Hlidara Mothril",
+  "Countess Alessia Caro",
+  "Leyawiin Jailor"
+ ],
+ "places": [
+  "Bravil",
+  "Leyawiin",
+  "Castle Leyawiin Dungeon",
+  "Lords' Manor Private Quarters"
+ ],
+ "things": [
+  "Ahdarji's Ring",
+  "Alessia's Jewelry Box",
+  "Lockpick"
+ ]
+},
+{
+ "title": "Misdirection",
+ "form": "36332",
+ "start": "Fence about 300 gold, then ask S'krivva in Bravil for a special job.",
+ "steps": [
+  {
+   "at": [
+    0,
+    9
+   ],
+   "do": "Speak to S'krivva about the Waterfront siege."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet Methredhel at home and agree to help."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Steal Hrormir's Icestaff from the Arch-Mage's Quarters."
+  },
+  {
+   "at": [
+    19
+   ],
+   "do": "Leave the Gray Fox's note in the Archmage's Night Stand."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Give the staff to Methredhel."
+  },
+  {
+   "at": [
+    25,
+    29
+   ],
+   "do": "Watch Hieronymus Lex until a message reaches them."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Report to Methredhel; Lex drops a note."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Read the note and tell Methredhel."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Plant Hrormir's Icestaff in Ontus Vanin's Chest in Ontus Vanin's Private Quarters."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Report to S'krivva."
+  },
+  {
+   "at": [
+    60,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft and framing. No killing, above all at the Arcane University: 1000 gold blood price each."
+ ],
+ "reward": "300 gold; rank Cat Burglar.",
+ "people": [
+  "S'Krivva",
+  "Methredhel",
+  "Hieronymus Lex",
+  "Ontus Vanin"
+ ],
+ "places": [
+  "Arch-Mage's Quarters",
+  "Ontus Vanin's Private Quarters",
+  "Bravil"
+ ],
+ "things": [
+  "Hrormir's Icestaff",
+  "Archmage's Night Stand",
+  "Ontus Vanin's Chest"
+ ]
+},
+{
+ "title": "Lost Histories",
+ "form": "36333",
+ "start": "Fence about 400 gold, then ask S'krivva about a special job.",
+ "steps": [
+  {
+   "at": [
+    0,
+    8
+   ],
+   "do": "Speak to S'krivva at home, the Lonely Suitor Lodge or the arena."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "In Skingrad, ask beggars what happened to the thief Theranis."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "Theranis was jailed in Castle Skingrad. The jailor will not be bribed: look for work there."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "Ask Shum gro-Yarug, the butler in the Castle Skingrad Wine Cellar, for work."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "As a servant, visit the Castle Skingrad Dungeon."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Ask Larthjar the Laggard where the Pale Lady takes prisoners and follow to the hidden chamber."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Free Amusei and get them out of the castle, or ask them about the book."
+  },
+  {
+   "at": [
+    51
+   ],
+   "do": "Ask Amusei about Lost Histories of Tamriel."
+  },
+  {
+   "at": [
+    52
+   ],
+   "do": "Search near the well behind the house of Nerastarel: the book is hidden in a bush."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Return the book to S'krivva."
+  },
+  {
+   "at": [
+    70,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft. Kill none of the people of Castle Skingrad: 1000 gold blood price each."
+ ],
+ "reward": "400 gold.",
+ "people": [
+  "S'Krivva",
+  "Amusei",
+  "Shum gro-Yarug",
+  "Larthjar the Laggard"
+ ],
+ "places": [
+  "Skingrad",
+  "Castle Skingrad Dungeon",
+  "Castle Skingrad Wine Cellar"
+ ],
+ "things": [
+  "Lost Histories of Tamriel"
+ ]
+},
+{
+ "title": "Taking Care of Lex",
+ "form": "36334",
+ "start": "Fence about 500 gold, then ask S'krivva for a special job: get Hieronymus Lex posted to Anvil.",
+ "steps": [
+  {
+   "at": [
+    0,
+    5
+   ],
+   "do": "Speak to S'krivva."
+  },
+  {
+   "at": [
+    6,
+    7
+   ],
+   "do": "Find a way into the steward's office in Castle Anvil."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Steal the List of Candidates from Dairihill's Desk in Castle Anvil. Beggars and the blacksmith Orrin help."
+  },
+  {
+   "at": [
+    12,
+    13
+   ],
+   "do": "Orrin knows a secret passage in Castle Anvil toward the Desk."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "Take the letter to A Stranger, a forger, in the Abandoned House in Anvil. Beggars point them out."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Wait a day, pay A Stranger 500 gold and take the forgery."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Seal it with the Imperial Legion Seal in the Imperial Legion Offices."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Deliver it to Countess Millona Umbranox as a courier."
+  },
+  {
+   "at": [
+    66,
+    67
+   ],
+   "do": "Put the sealed list in Dairihill's Desk as asked."
+  },
+  {
+   "at": [
+    80
+   ],
+   "do": "Carry the reply to Hieronymus Lex."
+  },
+  {
+   "at": [
+    85
+   ],
+   "do": "Report to S'krivva."
+  },
+  {
+   "at": [
+    90,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Forgery and theft. No killing: 1000 gold blood price each.",
+  {
+   "at": [
+    0,
+    30
+   ],
+   "do": "Carry 500 gold for the forger."
+  }
+ ],
+ "reward": "1000 gold and a higher rank.",
+ "people": [
+  "S'Krivva",
+  "Hieronymus Lex",
+  "Dairihill",
+  "Orrin",
+  "A Stranger",
+  "Countess Millona Umbranox"
+ ],
+ "places": [
+  "Anvil",
+  "Imperial Legion Offices"
+ ],
+ "things": [
+  "Dairihill's Desk",
+  "Imperial Legion Seal",
+  "List of Candidates"
+ ]
+},
+{
+ "title": "Turning a Blind Eye",
+ "form": "36335",
+ "start": "Fence about 600 gold, then wait in a city for a messenger from the Gray Fox.",
+ "steps": [
+  {
+   "at": [
+    0,
+    6
+   ],
+   "do": "Hear the Gray Fox's message."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet the Gray Fox at Helvius Cecia's House in Bruma."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Go to the Temple of the Ancestor Moths, north of Cheydinhal in the mountains."
+  },
+  {
+   "at": [
+    26
+   ],
+   "do": "Persuade a monk, Brother Holger, Brother Hjar or Brother Hridi, to help."
+  },
+  {
+   "at": [
+    27,
+    28
+   ],
+   "do": "Follow Brother Holger to the catacombs entrance."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Take Savilla's Stone from the Shrine of The Moth to the Gray Fox."
+  },
+  {
+   "at": [
+    39
+   ],
+   "do": "Pay the blood price to get the fee."
+  },
+  {
+   "at": [
+    40,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft from blind monks. Killing the monks in their quarters costs 1000 gold each; the catacomb guardians do not count."
+ ],
+ "reward": "500 gold.",
+ "people": [
+  "The Gray Fox",
+  "Methredhel",
+  "Helvius Cecia",
+  "Brother Holger",
+  "Brother Hjar",
+  "Brother Hridi"
+ ],
+ "places": [
+  "Bruma",
+  "Helvius Cecia's House",
+  "Monk's Quarters",
+  "Shrine of The Moth"
+ ],
+ "things": [
+  "Savilla's Stone"
+ ]
+},
+{
+ "title": "Arrow of Extrication",
+ "form": "36336",
+ "start": "Fence about 700 gold, then wait in a city for a messenger from the Gray Fox.",
+ "steps": [
+  {
+   "at": [
+    0,
+    5
+   ],
+   "do": "Hear the message Amusei brings."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet the Gray Fox at Malintus Ancrus' House in Chorrol."
+  },
+  {
+   "at": [
+    20,
+    22
+   ],
+   "do": "Look for the arrow with Fathis Aren, Bravil's court wizard. Beggars sell hints."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "Get into Fathis Aren's rooms in Castle Bravil."
+  },
+  {
+   "at": [
+    26,
+    27
+   ],
+   "do": "Search the rooms; the arrow is not in the chests."
+  },
+  {
+   "at": [
+    28
+   ],
+   "do": "Follow the secret passage to the wizard's lair."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Take the Key-Shaped Arrowhead to the Gray Fox."
+  },
+  {
+   "at": [
+    39
+   ],
+   "do": "Pay the blood price, then collect."
+  },
+  {
+   "at": [
+    40,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft. Deaths in Castle Bravil cost 1000 gold each. Fathis Aren does not count if they die outside the castle."
+ ],
+ "reward": "500 gold; rank Master Thief.",
+ "people": [
+  "The Gray Fox",
+  "Amusei",
+  "Fathis Aren",
+  "Malintus Ancrus"
+ ],
+ "places": [
+  "Chorrol",
+  "Bravil",
+  "Malintus Ancrus' House",
+  "Bravil Wizard's Lair"
+ ],
+ "things": [
+  "Key-Shaped Arrowhead"
+ ]
+},
+{
+ "title": "Boots of Springheel Jak",
+ "form": "36337",
+ "start": "Fence about 800 gold, then wait in a city for a messenger from the Gray Fox.",
+ "steps": [
+  {
+   "at": [
+    0,
+    5
+   ],
+   "do": "Hear the message."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet the Gray Fox at Ganredhel's House in Cheydinhal."
+  },
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Visit Jakben Imbel's House in the Imperial City for clues to Springheel Jak's grave. Beggars help."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Ask the Gray Fox about the family book, or press Jakben, Earl of Imbel."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Search Springheel Jak's Coffin in the catacombs under Jakben's house."
+  },
+  {
+   "at": [
+    37
+   ],
+   "do": "Read the diary found there."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Jakben, Earl of Imbel is Springheel Jak and has the boots: take them, which may mean killing the Earl."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Return to the Gray Fox."
+  },
+  {
+   "at": [
+    49
+   ],
+   "do": "Pay the blood price, then collect."
+  },
+  {
+   "at": [
+    50,
+    100
+   ],
+   "do": "Done."
+  }
+ ],
+ "watch": [
+  "Theft, from the Earl too. Gemellus Axius and other people cost 1000 gold each if killed.",
+  {
+   "at": [
+    35,
+    40
+   ],
+   "do": "Jakben is a vampire and may attack; be ready."
+  }
+ ],
+ "reward": "500 gold.",
+ "people": [
+  "The Gray Fox",
+  "Amusei",
+  "Ganredhel",
+  "Jakben, Earl of Imbel",
+  "Gemellus Axius"
+ ],
+ "places": [
+  "Cheydinhal",
+  "Ganredhel's House",
+  "Jakben Imbel's House"
+ ],
+ "things": [
+  "Springheel Jak's Coffin",
+  "Boots of Springheel Jak"
+ ]
+},
+{
+ "title": "The Ultimate Heist",
+ "form": "36338",
+ "start": "Fence about 1000 gold, then wait in a city for a messenger. The job: steal an Elder Scroll from the Imperial Palace.",
+ "steps": [
+  {
+   "at": [
+    0,
+    10
+   ],
+   "do": "Meet the Gray Fox at Othrelos' House in the Elven Gardens District."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "Talk to the Gray Fox again when ready and take the written plan."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Activate the Glass of Time in the Palace Basement."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Enter the Old Way through the Manhole Cover Beneath the Bloodworks."
+  },
+  {
+   "at": [
+    50,
+    55
+   ],
+   "do": "Find the Old Way and the Strange Door; go on through the catacombs to the Hall of Epochs."
+  },
+  {
+   "at": [
+    60,
+    70
+   ],
+   "do": "Work out the Hall of Epochs; you need the Arrow of Extrication for the keyhole."
+  },
+  {
+   "at": [
+    71,
+    72
+   ],
+   "do": "Stand on the Pressure Plate (practise with ordinary arrows), then fire the Arrow of Extrication."
+  },
+  {
+   "at": [
+    73,
+    80
+   ],
+   "do": "Sneak into the Elder Scrolls Library without being heard."
+  },
+  {
+   "at": [
+    85,
+    87
+   ],
+   "do": "Sit in the Reading Chair and speak to nobody until the scroll is brought."
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "Discovered: flee forward."
+  },
+  {
+   "at": [
+    100,
+    105
+   ],
+   "do": "With the Elder Scroll, climb up, jump down the chimney in the Imperial Battlemage's Chambers and go to Othrelos' House."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Take the ring to Countess Millona Umbranox."
+  },
+  {
+   "at": [
+    120,
+    145
+   ],
+   "do": "Hear the Gray Fox out and accept the Gray Cowl of Nocturnal."
+  },
+  {
+   "at": [
+    150,
+    199
+   ],
+   "do": "Visit the new guild hall in the Waterfront."
+  },
+  {
+   "at": [
+    200
+   ],
+   "do": "A fight with the monks ruined the heist."
+  }
+ ],
+ "watch": [
+  "The greatest theft in the game. Blood price is set aside for it, but fighting the monks fails it.",
+  {
+   "at": [
+    0,
+    95
+   ],
+   "do": "Take the Arrow of Extrication; you get one shot. The Boots of Springheel Jak are said to help with the final drop."
+  }
+ ],
+ "reward": "Guildmaster of the Thieves Guild.",
+ "people": [
+  "The Gray Fox",
+  "Amusei",
+  "Othrelos",
+  "Countess Millona Umbranox"
+ ],
+ "places": [
+  "Othrelos' House",
+  "Palace Basement",
+  "Beneath the Bloodworks",
+  "Hall of Epochs",
+  "Elder Scrolls Library",
+  "Imperial Battlemage's Chambers"
+ ],
+ "things": [
+  "Elder Scroll",
+  "Arrow of Extrication",
+  "Glass of Time",
+  "Gray Cowl of Nocturnal",
+  "Boots of Springheel Jak"
+ ]
+},
+{
+ "title": "Independent Thievery",
+ "form": "1EE46",
+ "start": "Between special jobs you must sell stolen goods to guild fences. This counts the gold you fence.",
+ "steps": [
+  {
+   "at": [
+    20,
+    25
+   ],
+   "do": "Fence 50 gold in all, then see Armand Christophe."
+  },
+  {
+   "at": [
+    30,
+    35
+   ],
+   "do": "Fence 100 gold in all, then see Armand Christophe."
+  },
+  {
+   "at": [
+    40,
+    45
+   ],
+   "do": "Fence 200 gold in all, then see S'krivva."
+  },
+  {
+   "at": [
+    50,
+    55
+   ],
+   "do": "Fence 300 gold in all, then see S'krivva."
+  },
+  {
+   "at": [
+    60,
+    65
+   ],
+   "do": "Fence 400 gold in all, then see S'krivva."
+  },
+  {
+   "at": [
+    70,
+    75
+   ],
+   "do": "Fence 500 gold in all, then see S'krivva."
+  },
+  {
+   "at": [
+    80,
+    85
+   ],
+   "do": "Fence 600 gold in all, then wait in a city for a messenger."
+  },
+  {
+   "at": [
+    90,
+    95
+   ],
+   "do": "Fence 700 gold in all, then wait for a messenger."
+  },
+  {
+   "at": [
+    100,
+    105
+   ],
+   "do": "Fence 800 gold in all, then wait for a messenger."
+  },
+  {
+   "at": [
+    110,
+    115
+   ],
+   "do": "Fence 1000 gold in all, then wait for a messenger."
+  },
+  {
+   "at": [
+    120
+   ],
+   "do": "All jobs done."
+  }
+ ],
+ "watch": [
+  "Fences buy stolen goods. Ongar in Bruma serves from the start; better fences open with rank. Ask S'krivva for the amount."
+ ],
+ "people": [
+  "Armand Christophe",
+  "S'Krivva",
+  "Ongar the World-Weary",
+  "Dar Jee",
+  "Luciana Galena",
+  "Orrin",
+  "Fathis Ules"
+ ],
+ "places": [
+  "Bruma",
+  "Leyawiin",
+  "Bravil",
+  "Anvil"
+ ],
+ "things": []
+},
+{
+ "title": "Directions from Beggars",
+ "form": "3FD3F",
+ "start": "Give a beggar 2 gold to learn where the guild fence in that town lives.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Bruma: Ongar the World-Weary, behind the temple."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Leyawiin: Dar Jee, east of the temple."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bravil: Luciana Galena, by the arena."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Anvil: the beggar points to Orrin in the castle."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Imperial City: Fathis Ules, in the Elven Gardens District."
+  }
+ ],
+ "watch": [
+  "A beggar names a fence only once your rank is high enough, otherwise another town."
+ ],
+ "people": [
+  "Ongar the World-Weary",
+  "Dar Jee",
+  "Luciana Galena",
+  "Orrin",
+  "Fathis Ules"
+ ],
+ "places": [
+  "Bruma",
+  "Leyawiin",
+  "Bravil",
+  "Anvil"
+ ],
+ "things": []
+},
+{
+ "title": "Cast out of the Thieves Guild",
+ "form": "1E868",
+ "start": "Starts if a member steals from, attacks or murders another member or a Waterfront resident.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You stole from a member. Pay the fine to Armand Christophe."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "You attacked a member. Pay the fine to Armand Christophe."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "You killed a member. Pay the blood price to Armand Christophe."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Readmitted."
+  }
+ ],
+ "watch": [
+  "Never steal from, strike or kill members or the Waterfront poor."
+ ],
+ "people": [
+  "Armand Christophe"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF021",
+ "start": "Starts when you kill someone during May the Best Thief Win. It costs 500 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "You killed during May the Best Thief Win. Pay Armand Christophe the blood price of 500 gold (at the Garden of Dareloth, midnight)."
+  },
+  {
+   "at": [
+    11
+   ],
+   "do": "Pay Armand Christophe the blood price of 500 gold (at the Garden of Dareloth, midnight); until then you are out."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Pay Armand Christophe the blood price of 500 gold (at the Garden of Dareloth, midnight); until then you are out."
+  },
+  {
+   "at": [
+    16
+   ],
+   "do": "Pay Armand Christophe the blood price of 500 gold (at the Garden of Dareloth, midnight); until then you are out."
+  },
+  {
+   "at": [
+    18
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF01F",
+ "start": "Starts when you kill someone during Untaxing the Poor. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    20
+   ],
+   "do": "You killed during Untaxing the Poor. Pay Armand Christophe the blood price of 1000 gold per death (at the Garden of Dareloth, midnight)."
+  },
+  {
+   "at": [
+    21
+   ],
+   "do": "Pay Armand Christophe the blood price of 1000 gold per death (at the Garden of Dareloth, midnight); until then you are out."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF024",
+ "start": "Starts when you kill someone during The Elven Maiden. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    30
+   ],
+   "do": "You killed during The Elven Maiden. Pay Armand Christophe the blood price of 1000 gold per death (at the Garden of Dareloth, midnight)."
+  },
+  {
+   "at": [
+    31
+   ],
+   "do": "Pay Armand Christophe the blood price of 1000 gold per death (at the Garden of Dareloth, midnight); until then you are out."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF01C",
+ "start": "Starts when you kill someone during Ahdarji's Heirloom. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    40
+   ],
+   "do": "You killed during Ahdarji's Heirloom. Pay S'krivva the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    41
+   ],
+   "do": "Pay S'krivva the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "S'Krivva"
+ ],
+ "places": [
+  "Bravil"
+ ],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF01D",
+ "start": "Starts when you kill someone during Misdirection. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    50
+   ],
+   "do": "You killed during Misdirection. Pay S'krivva the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    51
+   ],
+   "do": "Pay S'krivva the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    55
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "S'Krivva"
+ ],
+ "places": [
+  "Bravil"
+ ],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF01E",
+ "start": "Starts when you kill someone during Lost Histories. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    60
+   ],
+   "do": "You killed during Lost Histories. Pay S'krivva the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    61
+   ],
+   "do": "Pay S'krivva the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    65
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "S'Krivva"
+ ],
+ "places": [
+  "Bravil"
+ ],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF020",
+ "start": "Starts when you kill someone during Taking Care of Lex. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    70
+   ],
+   "do": "You killed during Taking Care of Lex. Pay S'krivva the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    71
+   ],
+   "do": "Pay S'krivva the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    75
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "S'Krivva"
+ ],
+ "places": [
+  "Bravil"
+ ],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF022",
+ "start": "Starts when you kill someone during Turning a Blind Eye. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    80
+   ],
+   "do": "You killed during Turning a Blind Eye. Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    81
+   ],
+   "do": "Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    85
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe",
+  "The Gray Fox"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF023",
+ "start": "Starts when you kill someone during Arrow of Extrication. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    90
+   ],
+   "do": "You killed during Arrow of Extrication. Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    91
+   ],
+   "do": "Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    95
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe",
+  "The Gray Fox"
+ ],
+ "places": [],
+ "things": []
+},
+{
+ "title": "Blood Price",
+ "form": "BF025",
+ "start": "Starts when you kill someone during Boots of Springheel Jak. It costs 1000 gold per death.",
+ "steps": [
+  {
+   "at": [
+    100
+   ],
+   "do": "You killed during Boots of Springheel Jak. Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death."
+  },
+  {
+   "at": [
+    101
+   ],
+   "do": "Pay Armand Christophe or the Gray Fox the blood price of 1000 gold per death; until then you are out."
+  },
+  {
+   "at": [
+    105
+   ],
+   "do": "Paid; you are back in."
+  }
+ ],
+ "watch": [
+  "Killing breaks the guild's rules. Sneak and knock no one dead."
+ ],
+ "people": [
+  "Armand Christophe",
+  "The Gray Fox"
+ ],
+ "places": [],
+ "things": []
+}
+]}

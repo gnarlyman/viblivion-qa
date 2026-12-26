@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play import belongings, gather, loot, preparation, skills
+from vibqa.play import belongings, breath, gather, loot, preparation, skills
 from vibqa.play import protocol as P
 
 ASIDE = 500.0  # units from where she walks: a second and a half each way
@@ -101,6 +101,8 @@ def spot(session: Any, obs: dict[str, Any], tried: set[str],
     from vibqa.play import hazards
 
     pos, yaw = obs.get("pos"), P.yaw_deg_of(obs)
+    if pos and (air := breath.beside(session, obs, tried, goal)):
+        return air
     if not pos or yaw is None or (obs.get("body") or {}).get("swimming"):
         return None
     near = []
@@ -127,7 +129,7 @@ def take(session: Any, row: dict[str, Any]) -> dict[str, Any]:
     stays open for a search that takes its time."""
     budget, missed = getattr(session, "walk_frames", None), loot.unreached(session)
     known = row["ref"] in missed
-    session.walk_frames = WALK
+    session.walk_frames, session.in_passing = WALK, True
     try:
         if row["type"] == "FLOR":
             out = gather.pick(session, row["ref"])
@@ -139,4 +141,4 @@ def take(session: Any, row: dict[str, Any]) -> dict[str, Any]:
             missed.pop(row["ref"], None)
         return out
     finally:
-        session.walk_frames = budget
+        session.walk_frames, session.in_passing = budget, False

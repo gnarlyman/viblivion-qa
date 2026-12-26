@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import combat_magic, leveling
+from vibqa.play import combat_magic, kit, leveling
 from vibqa.play import protocol as P
 
 SKILLS = {"Restoration": 49, "Blade": 46, "Heavy Armor": 50}
@@ -29,6 +29,7 @@ LIFE_HAMMERS = 3
 CONDITION = 85  # percent of a piece's full health
 # The least base armor rating a slot's piece needs: steel's. Iron falls short, dwarven and better pass.
 ARMOR = {"torso": 11.25, "legs": 6.75, "feet": 4.5, "hands": 4.5, "head": 4.5, "shield": 13.5}
+LIGHT = {"torso": 7.5, "legs": 4.0, "feet": 3.0, "hands": 3.0, "head": 3.0, "shield": 7.5}  # chainmail's
 BLADE_RATING = 10.8  # damage times speed: a Steel Shortsword's
 HEAL_PER_CAST = 25  # Heal Major Wounds 000A9822, Restoration 25. The gate runs healed about 7 a cast
 HAMMER = 0x0C
@@ -36,6 +37,12 @@ HAMMER = 0x0C
 # How much of the score each part is worth. What kept the gate runs alive weighs most.
 WEIGHTS = {"health": 15, "skills": 15, "gear": 20, "condition": 5, "potions": 20, "hammers": 5,
            "weight": 5, "heal_spell": 10, "shield_spell": 5}
+
+
+def skills(session: Any) -> dict[str, int]:
+    """The ranks to reach, in the armor and with the weapon that are hers."""
+    return {{"Blade": kit.weapon(session), "Heavy Armor": kit.armor(session)}.get(n, n): t
+            for n, t in SKILLS.items()}
 
 
 def health_needed(session: Any) -> int:
@@ -64,6 +71,7 @@ def gear(session: Any, obs: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
     if items is None or catalog is None:
         return None
     worn: dict[str, dict[str, Any]] = {}
+    least = ARMOR if kit.armor(session) == "Heavy Armor" else LIGHT
     for item in items:
         if item.get("equipped") is not True or not _n(item):
             continue
@@ -73,9 +81,9 @@ def gear(session: Any, obs: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
                 slot = "head" if slot == "hair" else slot
                 if slot in ARMOR:
                     worn[slot] = {"id": fid, "name": piece.name,
-                                  "ok": piece.heavy and piece.base >= ARMOR[slot]}
+                                  "ok": kit.suits(session, piece) and piece.base >= least[slot]}
         elif weapon := catalog.weapons.get(fid):
-            worn["weapon"] = {"id": fid, "name": weapon.name, "ok": weapon.skill == "Blade"
+            worn["weapon"] = {"id": fid, "name": weapon.name, "ok": weapon.skill == kit.weapon(session)
                               and not weapon.two_handed and weapon.rating >= BLADE_RATING}
     return worn
 
@@ -157,11 +165,12 @@ def report(session: Any, obs: dict[str, Any]) -> dict[str, Any]:
     ranks = (getattr(session, "saved_stats", None) or {}).get("skills") or {}
     out: dict[str, dict[str, Any]] = {"health": _row(source.get("max_hp"), health_needed(session))}
 
-    have = {name: ranks.get(name) for name in SKILLS}
-    short = {n: f"{have[n] if have[n] is not None else '?'}/{t}" for n, t in SKILLS.items()
+    asked = skills(session)
+    have = {name: ranks.get(name) for name in asked}
+    short = {n: f"{have[n] if have[n] is not None else '?'}/{t}" for n, t in asked.items()
              if have[n] is None or have[n] < t}
-    out["skills"] = _row(have, SKILLS, met=not short, missing=short,
-                         share=sum(min(1.0, (have[n] or 0) / t) for n, t in SKILLS.items()) / len(SKILLS))
+    out["skills"] = _row(have, asked, met=not short, missing=short,
+                         share=sum(min(1.0, (have[n] or 0) / t) for n, t in asked.items()) / len(asked))
 
     worn = gear(session, obs)
     slots = (*ARMOR, "weapon")
@@ -214,7 +223,10 @@ def level_plan(saved: dict[str, Any]) -> dict[str, Any]:
 
 
 def practice_room(saved: dict[str, Any] | None) -> int | None:
-    """Restoration gains that still add to Willpower's bonus this level. None when unread."""
+    """Restoration gains that still add to Willpower's bonus this level. None when unread. At 100 none does:
+    rt_shara_21 cast a shield spell for five minutes, 149 times, for a Willpower that was full (AI-641)."""
+    if (((saved or {}).get("attributes") or {}).get("Willpower") or 0) >= CAP:
+        return 0
     rows = (saved or {}).get("attribute_skill_counts")  # the row being filled is the first
     have = rows[0].get("Willpower") if rows and isinstance(rows[0], dict) else None
     return max(0, ENDURANCE_GAINS - have) if type(have) is int else None

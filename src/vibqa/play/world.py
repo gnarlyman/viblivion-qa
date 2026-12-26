@@ -15,19 +15,19 @@ import re
 import struct
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterator, Sequence
-from functools import lru_cache
+from collections.abc import Callable, Collection, Container, Iterator, Sequence
+from functools import cached_property, lru_cache
 from heapq import heappop, heappush, nsmallest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, NamedTuple
 
 from vibqa.compare.ess_diff import SKILL_NAMES
-from vibqa.play import advancement, commerce, hazards, magic, plates
+from vibqa.play import advancement, commerce, hazards, magic, pits, plates
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 27
+_VERSION = 34
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -39,7 +39,7 @@ _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
 _ABSENT = "ABSENT"  # a person or a creature that is switched off when the game begins
 _STRUCTURES = {b"CELL", b"WRLD"}
-_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT"}
+_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"QUST", b"PACK", b"STAT", b"WATR"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
     "container": {"CONT"},
@@ -53,7 +53,7 @@ _TYPE_QUERIES = {
 }
 Point = tuple[float, float, float]
 # Walkable spaces distinguish interior cell IDs from exterior worldspace IDs.
-Space = tuple[bool, int]
+Space = tuple[bool, int] | tuple[bool, int, int]  # the last number: a high place in that land
 
 
 _NO_SEAT = re.compile(r"\b(?:beds?|bedrolls?|slab|altar|FURN)\b", re.IGNORECASE)
@@ -64,6 +64,7 @@ class _Cell(NamedTuple):
     world: int | None
     grid: tuple[int, int] | None
     water: float | None = None  # the height of its surface
+    burns: bool = False  # it is lava
 
 
 class _Placement(NamedTuple):
@@ -74,6 +75,30 @@ class _Placement(NamedTuple):
     pos: Point
     teleport: tuple[float, float, float, float] | None
     link: int | None
+
+
+# A high place: at most _HIGH_PART points of the paths, with all others within _HIGH_ROUND of them (xy) at
+# least _HIGH_ABOVE below. There are three in Tamriel. One stands on it within _LEDGE (xy) and _LEVEL (z) of a
+# point.
+_HIGH_PART, _HIGH_ROUND, _HIGH_ABOVE = 100, 900.0, 800.0
+_BALCONY = 150.0  # units above the front door
+_LEDGE, _LEVEL = 400.0, 300.0
+_IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
+
+
+def _lone_part(grid: Any, start: int) -> set[int] | None:
+    """The points that hang together with this one, when they are a high place."""
+    part, todo = {start}, [start]
+    while todo:
+        for j in grid.adj[todo.pop()]:
+            if j not in part:
+                part.add(j)
+                todo.append(j)
+        if len(part) > _HIGH_PART:
+            return None
+    falls = [grid.pts[i][2] - grid.pts[j][2] for i in part
+             for _, j in grid.near(*grid.pts[i][:2], _HIGH_ROUND) if j not in part]
+    return part if falls and min(falls) >= _HIGH_ABOVE else None
 
 
 class _Record(NamedTuple):
@@ -87,6 +112,7 @@ class _Record(NamedTuple):
     mapped_lock: bool = False
     loose_base: str | None = None
     later: bool = False  # a quest's thing that is switched off until the quest gets there
+    leads: Sequence[int] = ()  # of a door that leads to one of these cells or lands: the game draws one
 
 
 class _Arrival(NamedTuple):
@@ -96,6 +122,7 @@ class _Arrival(NamedTuple):
     walk: float
     second_ref: int = 0
     walk_to_second: float = 0
+    by_lot: bool = False  # only through a door that leads wherever the lot falls
 
 
 # The arms of road signs (`CitySigns*` activators) carry the bare name of a city, and one is spelt "SkinGrad".
@@ -230,7 +257,10 @@ class World:
         self.hazards = {ref: info for ref, info in (risks or {}).items() if "effect" in info}
         self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
         self.plates: dict[str, list[plates.Plate]] = defaultdict(list)
+        self.pits: dict[str, list[pits.Pit]] = defaultdict(list)
         for info in (risks or {}).values():
+            if "pit" in info:
+                self.pits[info["cell"]].append(pits.Pit(tuple(info["pos"]), tuple(info["pit"]), info["turn"]))
             if "plate" in info:
                 self.plates[info["cell"]].append(
                     plates.Plate(tuple(info["pos"]), info["plate"], info["trap"]))
@@ -264,11 +294,144 @@ class World:
             self._by_name[_words(self._name(record))].append(record)
             self._by_type[record.kind][record.cell].append(record)
             dest = self._by_ref.get(record.link) if record.link is not None else None
-            if dest is not None and self._space(record.cell) != self._space(dest.cell):
+            if dest is not None and not dest.later and self._space(record.cell) != self._space(dest.cell):
                 self._edges[self._space(record.cell)].append((self._space(dest.cell), record))
-                target_world = self._cells[dest.cell].world
-                if target_world is not None and self._cells[record.cell].world is not None:
-                    self._incoming[target_world].append((record, dest))
+                if self._space(dest.cell)[0] and self._space(record.cell)[0]:
+                    self._incoming[self._space(dest.cell)].append((record, dest))
+
+        self._link_by_chance()
+        self._heights: dict[tuple[int, int], list[tuple[Point, Space]]] = {}  # by square of the land
+        self._hangs: frozenset[int] = frozenset()
+
+    def high_places(self, grid: Any) -> None:
+        """Bridges and roofs of the open world, from its path data: a few points with a door among them, and
+        all paths round about far below. Each is a place of its own, that only its doors lead away from.
+
+        The Arcane University has its gate on the bridge to the Arboretum. rt_life_08 came out there for
+        Wellspring Cave, walked at the parapet twice, went to Cheydinhal, and took the map back to the
+        University, which is the nearest stop in a straight line (AI-590)."""
+        land = (True, _OPEN_WORLDSPACE)
+        if grid is None or self._heights:
+            return
+        self._leave_balconies(grid)
+        above: dict[int, Space] = {}  # a point of the grid: its high place
+        for door in sorted((r for r in self._by_ref.values() if r.link and r.approach), key=lambda r: r.ref):
+            if self._space(door.cell) != land:
+                continue
+            x, y, z = door.approach[:3]
+            foot = next((i for _, i in grid.near(x, y, _LEDGE) if abs(grid.pts[i][2] - z) <= _LEVEL), None)
+            if foot is None or foot in above or (part := _lone_part(grid, foot)) is None:
+                continue
+            place = (*land, len(set(above.values())))
+            for i in part:
+                above[i] = place
+                px, py, _ = grid.pts[i]
+                for square in {(int((px + dx) // _CELL_SIZE), int((py + dy) // _CELL_SIZE))
+                               for dx in (-_LEDGE, _LEDGE) for dy in (-_LEDGE, _LEDGE)}:
+                    self._heights.setdefault(square, []).append((grid.pts[i], place))
+        if not above:
+            return
+        edges, incoming = self._edges, self._incoming
+        self._edges, self._incoming = defaultdict(list), defaultdict(list)
+        for ways in edges.values():
+            for _, door in ways:
+                self._edges[self._place(door)].append((self._place(self._by_ref[door.link]), door))
+        for ways in incoming.values():
+            for door, landing in ways:
+                self._incoming[self._place(landing)].append((door, landing))
+        self.__dict__.pop("_sides", None)
+
+    def _leave_balconies(self, grid: Any) -> None:
+        """Nobody leaves a house by its balcony. The upper door of Benirus Manor leads to Anvil too, and from
+        the balcony rt_life_14 had to go back in and down the stairs (AI-633). A balcony has the front door of
+        the same house below it, and no path at its height."""
+        doors = defaultdict(list)
+        for r in self._by_ref.values():
+            inside = self._by_ref.get(r.link) if r.link else None
+            if inside and r.approach and self._space(r.cell)[0] and not self._space(inside.cell)[0] and (
+                    self.plane(r.cell) is None):  # there bridges start at such doors
+                doors[self._space(r.cell), self._space(inside.cell)].append(r)
+        balconies = set()
+        for (outside, _), rows in doors.items():
+            for r in rows:
+                x, y, z = r.approach[:3]
+                if not any(z - low.approach[2] > _BALCONY and math.dist((x, y), low.approach[:2]) <= _LEDGE
+                           for low in rows):
+                    continue
+                paths = getattr(grid, "for_world", lambda _: None)(outside[1])
+                if paths is not None and not any(
+                        abs(paths.pts[i][2] - z) <= _BALCONY for _, i in paths.near(x, y, _LEDGE)):
+                    balconies.add(r.ref)
+        for space, ways in self._edges.items():
+            self._edges[space] = [(to, door) for to, door in ways if door.link not in balconies]
+        self.__dict__.pop("_sides", None)
+
+    def hanging(self, grid: Any, land: Any) -> None:
+        """Note the things of the open world that hang in the air: far above the land and above every path.
+
+        The siege engine before Bruma has a Sigil Stone, 1,100 units up, long before it comes. In front of the
+        open gate rt_life_12 was sent to it five times, and stood below it (AI-617)."""
+        if grid is None or land is None:
+            return
+        out = set()
+        for kind, cells in self._by_type.items():
+            for r in (r for cell, rows in cells.items() if self._space(cell) == (True, _OPEN_WORLDSPACE)
+                      for r in rows) if kind not in ("DOOR", "PLACE", "CELL") else ():
+                floor = land.height(_OPEN_WORLDSPACE, *r.pos[:2]) if r.pos and r.name else None
+                if floor is not None and r.pos[2] - floor > _IN_THE_AIR and len(self._place(r)) == 2 and all(
+                        abs(grid.pts[i][2] - r.pos[2]) > _IN_THE_AIR
+                        for _, i in grid.near(*r.pos[:2], _UNDER_IT)):
+                    out.add(r.ref)
+        self._hangs = frozenset(out)
+
+    def hangs(self, ref: Any) -> bool:
+        return parse_hex_id(ref) in self._hangs
+
+    def _place(self, record: _Record) -> Space:
+        return self._at(record.cell, record.approach or record.pos)
+
+    def _at(self, cell: int, pos: Sequence[float] | None) -> Space:
+        """What hangs together on foot round this point."""
+        space = self._space(cell)
+        if not self._heights or space != (True, _OPEN_WORLDSPACE) or pos is None or len(pos) < 3:
+            return space
+        near = self._heights.get((int(pos[0] // _CELL_SIZE), int(pos[1] // _CELL_SIZE)), ())
+        return next((place for p, place in near if math.dist(p[:2], pos[:2]) <= _LEDGE
+                     and abs(p[2] - pos[2]) <= _LEVEL), space)
+
+    def _link_by_chance(self) -> None:
+        """The random planes of Oblivion hang together by doors that the game links when they are used
+        (`TESObjectDOOR::FindRandomTeleportTarget`): with a door of a listed place whose own list names this
+        one. The tower with the Sigil Stone is behind "The Tower Portal". rt_shara_09 searched for the stone
+        and read "no route" (AI-568). Gates of Tamriel stay out: they are no way to anywhere she could ask
+        for."""
+        self.by_chance: list[_Record] = []
+        self.came_by: int | None = None  # the plane of Oblivion she is in: its towers lead back to it
+        doors = [r for r in self._by_ref.values() if r.leads and r.link is None]
+        inside: dict[int, list[_Record]] = defaultdict(list)
+        for door in doors:
+            inside[self._space(door.cell)[1]].append(door)
+        for door in doors:
+            here = self._space(door.cell)
+            if here == (True, _OPEN_WORLDSPACE):
+                continue
+            for place in door.leads:
+                back = [other for other in inside.get(place, ()) if here[1] in other.leads]
+                for other in back[:1] if place == _OPEN_WORLDSPACE else back:
+                    self.by_chance.append(door._replace(link=other.ref))
+                    self._edges[here].append((self._space(other.cell), self.by_chance[-1]))
+
+    def drawn_by_lot(self, ref: str) -> bool:
+        """Whether the game draws where this door leads."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        return bool(door and door.leads and door.link is None)
+
+    def plane(self, cell: int | None) -> int | None:
+        """The land of Oblivion this cell is a part of, if it is one."""
+        land, home = self._cells[cell].world if cell in self._cells else None, (True, _OPEN_WORLDSPACE)
+        if land is None or home not in self._sides:
+            return None
+        return land if self._sides.get((True, land), self._sides[home]) != self._sides[home] else None
 
     def placed_name(self, ref: str | int | None) -> str | None:
         """The master file's name for a placed reference. AI-338: Knights of the Nine gives each chapel's
@@ -290,12 +453,48 @@ class World:
         world = self._cells[cell].world
         return (False, cell) if world is None else (True, world)
 
+    @cached_property
+    def _sides(self) -> dict[Space, int]:
+        """Which spaces hang together without an Oblivion Gate: Tamriel with all its rooms, and each plane of
+        Oblivion with its towers."""
+        near: dict[Space, set[Space]] = defaultdict(set)
+        for space, ways in self._edges.items():
+            for dest, door in ways:
+                if _words(door.name) != "oblivion gate":
+                    near[space].add(dest)
+                    near[dest].add(space)
+        sides: dict[Space, int] = {}
+        for start in near:
+            todo = [] if start in sides else [start]
+            while todo:
+                if (space := todo.pop()) not in sides:
+                    sides[space] = len(sides) if space == start else sides[start]
+                    todo.extend(near[space])
+        return sides
+
+    @cached_property
+    def _burning(self) -> frozenset[int]:
+        lands = {(True, info.world) for info in self._cells.values() if info.burns and info.world is not None}
+        return frozenset(self._sides[land] for land in lands if land in self._sides)
+
+    def behind_gate(self, cell_id: Any) -> bool:
+        """Whether this is in a plane of Oblivion with lava, or in one of its caves and towers: she came
+        through an Oblivion Gate. Paradise, the dreams and the Shivering Isles are none."""
+        cell, home = parse_hex_id(cell_id), self._sides.get((True, _OPEN_WORLDSPACE))
+        side = self._sides.get(self._space(cell)) if cell in self._cells else None
+        return side is not None and side != home and side in self._burning
+
     def same_space(self, cell_id: str, other: str) -> bool:
         """Whether both cells share a continuous coordinate space in the index."""
         left, right = parse_hex_id(cell_id), parse_hex_id(other)
         if left is None or right is None or left not in self._cells or right not in self._cells:
             return False
         return self._space(left) == self._space(right)
+
+    def lava(self, cell_id: Any) -> float | None:
+        """The height of the water in this cell, when it burns."""
+        cell = self._cells.get(parse_hex_id(cell_id))
+        return self.water(cell_id) if cell is not None and cell.burns else None
 
     def worldspace(self, cell_id: str) -> str | None:
         """The exterior worldspace ID, or None for interiors and unknown cells."""
@@ -396,8 +595,7 @@ class World:
             if ref in settled or point.pos is None:
                 continue
             settled.add(ref)
-            space = self._cells[point.cell].world
-            assert space is not None
+            space = self._place(point)
             legs[space].append((cost, point.pos))
             for door, landing in self._incoming[space]:
                 if door.ref not in settled and landing.pos:
@@ -407,12 +605,12 @@ class World:
             return min((cost + math.dist(xy[:2], end[:2]) for cost, end in legs.get(origin, ())),
                        default=math.inf)
 
-        here = distance(self._cells[cell].world, pos)
+        here = distance(self._at(cell, pos), pos)
         estimates = {}
         for name in stops:
             points = self._map_points.get(_words(name), ())
             if len(points) == 1 and points[0].pos:
-                d = distance(self._cells[points[0].cell].world, points[0].pos)
+                d = distance(self._place(points[0]), points[0].pos)
                 if math.isfinite(d):
                     estimates[name] = d
         return here, estimates
@@ -422,8 +620,8 @@ class World:
         cell = parse_hex_id(cell_id)
         if cell not in self._cells:
             return []
-        origin = self._space(cell)
-        edges = self._edges.get(origin, ())
+        origin = self._at(cell, pos)
+        edges = {door.ref: (space, door) for space, door in self._edges.get(origin, ())}.values()
         # From a city the nearest eight loading doors may all enter houses. Preserve
         # nearby exits to other exterior spaces, without promoting distant cities
         # across the wilderness. Keep room for local doors and intentional returns.
@@ -460,7 +658,7 @@ class World:
         """From a room or a walled city to the open world: the first door on the way, and the cell and the
         place where she comes out."""
         cell, land = parse_hex_id(cell_id), (True, _OPEN_WORLDSPACE)
-        if cell not in self._cells or self._space(cell) == land or not (
+        if cell not in self._cells or self._at(cell, pos) == land or not (
                 way := self._way(cell, pos, shut, lambda space: space == land)):
             return None
         out = self._by_ref[way[1].link]
@@ -469,7 +667,7 @@ class World:
     def _way(self, cell: int, pos: list[float], shut: set[str] | dict[str, Any],
              there: Callable[[Space], bool]) -> tuple[_Record, _Record] | None:
         """The first and the last door on the way with the fewest doors to a space that is `there`."""
-        reached: dict[Space, _Record | None] = {self._space(cell): None}
+        reached: dict[Space, _Record | None] = {self._at(cell, pos): None}
         frontier = list(reached)
         while frontier:
             found = sorted(
@@ -493,6 +691,13 @@ class World:
             return ""  # a known in-place gate, distinct from a missing record
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
+
+    def entered_by(self, before: str, cell_id: str, pos: list[float]) -> str | None:
+        """The door of this cell she has just come through from the cell before: the one she stands at."""
+        doors = [d for d in self._by_ref.values() if d.cell == parse_hex_id(cell_id) and (
+            other := self._by_ref.get(d.link)) and other.cell == parse_hex_id(before) and d.approach]
+        near = min(doors, key=lambda d: math.dist(d.approach[:3], pos[:3]), default=None)
+        return fmt_id(near.ref) if near else None
 
     def behind(self, ref: str) -> tuple[int, Point] | None:
         """The cell behind a load door, and the place of the door on that side."""
@@ -561,6 +766,22 @@ class World:
                 return "Near " + name
         return "Cyrodiil wilderness"
 
+    def routine(self, ref: int, hour: float | None, stages: dict[int, int]) -> list[tuple[int, Point]]:
+        """The rooms this person keeps to at this hour, each with a door of it. First those that nothing else
+        must be true for."""
+        if type(hour) not in (int, float) or not 0 <= hour < 24:
+            return []
+        rooms = {}
+        for start, duration, cell, _, conditions in sorted(
+                self._schedules.get(fmt_id(ref), ()), key=lambda row: bool(row[3])):
+            if (hour - start) % 24 < duration and not any(
+                    type(stage := stages.get(form)) is int and not _matches(stage, op, limit)
+                    for form, op, limit in conditions):
+                door = next((r for r in self._by_type["DOOR"].get(cell, ()) if r.pos), None)
+                if door:
+                    rooms.setdefault(cell, door.pos)
+        return list(rooms.items())
+
     def schedule(
         self, name: str, hour: float | None, stages: dict[int, int] | None = None,
         script_only: frozenset[int] = frozenset(),
@@ -594,7 +815,9 @@ class World:
                 for form, op, limit in conditions
             )
             window = f"{start:02d}:00-{(start + duration) % 24:02d}:00"
-            active = known_hour and (hour - start) % 24 < duration
+            window = window if duration < 24 else "all other hours"
+            active = known_hour and (hour - start) % 24 < duration and (duration < 24 or not any(
+                on and not hit["conditional"] for _, on, hit in options))
             hit = {"place": place, "hours": window, "conditional": conditional}
             # AI-298: "Fighters Guild" is in every town. Haiku v17bw waited in Skingrad's for Modryn
             # Oreyn, whose guild is Chorrol's. Name the town when the place does not.
@@ -604,7 +827,8 @@ class World:
                 hit["now"] = bool(active)
             if (uncertain, active, hit) not in options:
                 options.append((uncertain, active, hit))
-                starts.append((uncertain, conditional, start))
+                if duration < 24:
+                    starts.append((uncertain, conditional, start))
         if not options:
             return None
         options.sort(key=lambda item: (item[0], not item[1]))
@@ -708,6 +932,8 @@ class World:
         return info.name or self._worlds.get(info.world or 0, "")
 
     def _name(self, record: _Record) -> str:
+        if record.leads:
+            return record.name  # nobody knows where to
         dest = self._by_ref.get(record.link) if record.link is not None else None
         if dest is not None and (place := self._cell_name(dest.cell)):
             return f"{record.name} to {place}"
@@ -730,7 +956,7 @@ class World:
             hit["there"] = "only once its quest has got that far"
         if cell.world is not None:
             hit["worldspace"] = fmt_id(cell.world)
-        dest = self._by_ref.get(record.link) if record.link is not None else None
+        dest = self._by_ref.get(record.link) if record.link is not None and not record.leads else None
         if dest is not None:
             hit["destination"] = fmt_id(dest.cell)
             hit["destination_ref"] = fmt_id(dest.ref)
@@ -750,10 +976,35 @@ class World:
     def _routes(
         self, cell: int, position: list[float], destinations: set[Space], *, nearest_first: bool = False
     ) -> dict[Space, list[_Arrival]]:
-        """Keep each landing at minimum door depth. Compare distances only within one space."""
+        """Keep each landing at minimum door depth. Compare distances only within one space.
+
+        A door drawn by lot counts only for what no other way leads to. rt_shara_39 stood in the tower with
+        the Sigil Stone, and four stones of other towers looked nearer: out through the portal, and in again
+        by the same one (AI-653)."""
         if not destinations:
             return {}
-        origin = self._space(cell)
+        origin = self._at(cell, position)
+        routes, visited = self._spread_doors(origin, position, destinations, nearest_first, lots=False)
+        rest = destinations - visited
+        if rest and any(space in self._lots for space in visited):
+            by_lot, _ = self._spread_doors(origin, position, rest, nearest_first, lots=True)
+            for space in rest & by_lot.keys():
+                routes[space] = [a._replace(by_lot=True) for a in by_lot[space]]
+        return routes
+
+    @cached_property
+    def _lots(self) -> frozenset[Space]:
+        return frozenset(self._space(door.cell) for door in self.by_chance)
+
+    def _drawn_elsewhere(self, door: _Record, dest: Space) -> bool:
+        """Whether that door leads to another plane than the one she came by."""
+        return bool(self.came_by and door.leads and dest[0] and dest[1] not in (
+            self.came_by, _OPEN_WORLDSPACE))
+
+    def _spread_doors(
+        self, origin: Space, position: list[float], destinations: set[Space], nearest_first: bool, *,
+        lots: bool,
+    ) -> tuple[dict[Space, list[_Arrival]], set[Space]]:
         frontier = {origin}
         visited = {origin}
         routes: dict[Space, list[_Arrival]] = defaultdict(list)
@@ -763,7 +1014,8 @@ class World:
             following = set()
             for space in frontier:
                 for dest, door in self._edges.get(space, ()):
-                    if dest in visited or door.link is None:
+                    if dest in visited or door.link is None or door.leads and (
+                            not lots or self._drawn_elsewhere(door, dest)):
                         continue
                     if space == origin:
                         cost, first = self._distance(position, door), door
@@ -787,7 +1039,7 @@ class World:
                     following.add(dest)
             frontier = following
             visited.update(frontier)
-        return routes
+        return routes, visited
 
     def parallel_gates(self, ref: str) -> list[tuple[dict, dict]]:
         """All reciprocal passages between the same two exterior worldspaces."""
@@ -837,7 +1089,7 @@ class World:
         if source not in self._cells or destination not in self._cells:
             return None
         assert source is not None and destination is not None
-        if self._space(source) == self._space(destination):
+        if self._at(source, position) == self._space(destination):
             return None
         target_space = self._space(destination)
         routes = self._routes(source, position, {target_space}, nearest_first=True).get(target_space)
@@ -897,7 +1149,7 @@ class World:
     def service_locations(self, service, cell_id, position, loaded, limit):
         """Search unobserved placements. Never resurrect a loaded actor as a static match."""
         source = parse_hex_id(cell_id)
-        origin = self._space(source) if source is not None and source in self._cells else None
+        origin = self._at(source, position) if source in self._cells else None
         services = {
             r.ref: {**info, "_provider_ref": fmt_id(r.ref)}
             for r in self._providers if fmt_id(r.ref) not in loaded
@@ -906,11 +1158,18 @@ class World:
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
 
+    def smiths(self, cell_id: str, position: list[float]) -> list[dict[str, Any]]:
+        """Who mends gear, the shortest way first. Only those whom a name tells apart: every hall of the
+        Fighters Guild has a "Fighters Guild Porter"."""
+        names = Counter(r.name for r in self._providers)
+        return [r for r in self.service_locations("repair service", cell_id, position, set(), 8)
+                if names[r["name"]] == 1]
+
     def provider_rows(self, about: dict[str, dict], cell_id: str, position: list[float],
                       limit: int) -> list[dict[str, Any]]:
         """These merchants, by reference, with what `about` says of each, the shortest way first."""
         source = parse_hex_id(cell_id)
-        origin = self._space(source) if source is not None and source in self._cells else None
+        origin = self._at(source, position) if source in self._cells else None
         details = {r.ref: {**about[ref], "_provider_ref": ref}
                    for r in self._providers if (ref := fmt_id(r.ref)) in about}
         return self._rank_matches([r for r in self._providers if r.ref in details], source, origin, position,
@@ -947,7 +1206,7 @@ class World:
                 if trade_values is not None:
                     details[r.ref]["base_value"] = trade_values[base]
         ranked = self._rank_matches(
-            matches, source, self._space(source), position, limit,
+            matches, source, self._at(source, position), position, limit,
             details=details, reachable_only=True,
         )
         return [row for row in ranked if row.get("estimated_walk", math.inf) <= 12 * _CELL_SIZE]
@@ -970,7 +1229,8 @@ class World:
                     matches.append(record)
                     details[record.ref] = {"skill": skill, "book_base": base}
         return self._rank_matches(
-            matches, source, self._space(source), position, limit, details=details, reachable_only=True,
+            matches, source, self._at(source, position), position, limit, details=details,
+            reachable_only=True,
         )
 
     def plant_grounds(
@@ -1111,22 +1371,31 @@ class World:
                 break
         return hits
 
+    @cached_property
+    def chests(self) -> dict[int, _Record]:
+        """Every container placed in the world, by its reference."""
+        return {r.ref: r for rows in self._by_type.get("CONT", {}).values() for r in rows}
+
     def search(self, query: str, cell_id: str, position: list[float], limit: int = 6,
-               where: Callable[[int], Any] | None = None) -> list[dict[str, Any]]:
+               where: Callable[[int], Any] | None = None, quests: Container[int] = (),
+               near: str = "") -> list[dict[str, Any]]:
         """Search by name or type, prioritizing local placements and then reachable remote cells. `where`
-        tells the place of a person in the last save."""
+        tells the place of a person in the last save. `quests`: what her quests are about, which comes before
+        its namesakes. `near`: the town it is said to be near."""
         seen: dict[int, dict[str, Any]] = {}
         term = _words(query)
         if not term or limit <= 0:
             return []
         source = parse_hex_id(cell_id)
-        origin = self._space(source) if source is not None and source in self._cells else None
+        origin = self._at(source, position) if source in self._cells else None
         type_query = term if term in _TYPE_QUERIES else term.removesuffix("s")
         # Both raw four-character record types (NPC_, WEAP, …) and readable categories are accepted.
         categories = _TYPE_QUERIES.get(type_query, {term.upper(), f"{term.upper()}_"})
         groups = [self._by_type[kind] for kind in categories if kind in self._by_type]
         if groups:
             matches = self._typed_matches(groups, source, origin, limit)
+        elif re.fullmatch("[0-9a-f]{8}", term) and (chest := self.chests.get(int(term, 16))):
+            matches = [chest]  # `shelves` knows it by its reference: there are hundreds of "Drawers"
         elif type_query not in _TYPE_QUERIES:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records
@@ -1140,8 +1409,21 @@ class World:
         matches = [r for r in matches if r.kind != "ACTI" or not is_road_sign(r.name)] or matches
         # The person of that name before their house. life_01 asked for "Vilena Donton" and read eight doors
         # and rooms of her home, all nearer than her guild. It led to her locked bedroom in 12 decisions.
-        person = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
-        return self._rank_matches(matches, source, origin, position, limit, first=person, seen=seen)
+        first = {r.ref for r in matches if r.kind == "NPC_" and _words(r.name) == term}
+        if not groups and not first:
+            first = {r.ref for r in matches if r.ref in quests}
+            if near and (town := self._town_at(near)):
+                around = [r for r in matches if r.pos and self._cells[r.cell].world == _OPEN_WORLDSPACE]
+                if around:
+                    first = {min(around, key=lambda r: (r.ref not in first, math.dist(r.pos[:2], town))).ref}
+        return self._rank_matches(matches, source, origin, position, limit, first=first, seen=seen)
+
+    def _town_at(self, name: str) -> tuple[float, float] | None:
+        """The middle of its gates and castle on the map."""
+        key = _words(name)
+        at = [r.pos for point, rows in self._map_points.items() if key and (
+            point == key or point.startswith(key + " ")) for r in rows if r.pos]
+        return (sum(p[0] for p in at) / len(at), sum(p[1] for p in at) / len(at)) if at else None
 
     def whole_name(self, query: str) -> str | None:
         """The one person who has these words in their name with others between. The journal says "Countess
@@ -1156,6 +1438,28 @@ class World:
             return None
         whole = {name for name in names if said < set(name.split())}
         return whole.pop() if len(whole) == 1 else None
+
+    def in_town(self, query: str) -> tuple[str, str] | None:
+        """(its name in the game, its cell) of a place that was asked for with its town. The game leaves the
+        town out here and there: there is a Skingrad Mages Guild, and Cheydinhal has a Mages' Guild.
+        rt_shara_06 asked for the "Cheydinhal Mages Guild" three times and was shown the well (AI-544). Of a
+        hall without a name for the whole, the part behind the street door is meant."""
+        def plain(name: str) -> str:
+            return _words(re.sub("['\u2019]", "", name or ""))
+
+        term = plain(query)
+        town = next((t for name in set(self._worlds.values()) if (t := plain(name)) and term.startswith(
+            f"{t} ")), None)
+        if town is None:
+            return None
+        rest = term.removeprefix(f"{town} ")
+        halls = [(plain(info.name), cell) for cell, info in self._cells.items() if info.world is None]
+        whole = [cell for name, cell in halls if name in (term, rest) and plain(self._region(cell)) == town]
+        parts = [] if whole else [
+            cell for name, cell in halls if name.startswith(f"{rest} ") and plain(self._region(cell)) == town
+            and any(dest[0] for dest, _ in self._edges.get(self._space(cell), ()))]
+        cells = whole or parts
+        return (self._cells[cells[0]].name, fmt_id(cells[0])) if len(cells) == 1 else None
 
     def spelled(self, query: str) -> str | None:
         """What the game calls it, when no name has the words as asked. Captain Steffan spoke of the
@@ -1185,7 +1489,7 @@ class World:
                 cell = self._grid_cell(world, tuple(math.floor(v / _CELL_SIZE) for v in pos[:2])) or cell
             if cell in self._cells:
                 records.append(_Record(parse_hex_id(ref) or 0, cell, kind, name, pos))
-        origin = self._space(source) if source is not None and source in self._cells else None
+        origin = self._at(source, position) if source in self._cells else None
         return self._rank_matches(records, source, origin, position, len(records))
 
     def _where_now(self, matches: list[_Record], where: Callable[[int], Any],
@@ -1204,8 +1508,9 @@ class World:
             if cell in self._worlds:
                 cell = self._grid_cell(cell, tuple(math.floor(axis / _CELL_SIZE) for axis in now.pos[:2]))
             if cell in self._cells:
-                seen[record.ref] = {"at_save": True, **({"dead": True} if now.dead else {}),
-                                    **({"left_by": now.door} if now.door else {})}
+                seen[record.ref] = {"at_save": fmt_id(record.ref), **({"dead": True} if now.dead else {}),
+                                    **({"left_by": now.door} if now.door else {}),
+                                    **({"news": now.news} if now.news else {})}
                 out.append(record._replace(kind="NPC_", cell=cell, pos=now.pos))
             elif record.kind != _ABSENT:
                 out.append(record)
@@ -1215,26 +1520,33 @@ class World:
                       first=frozenset(), seen=None):
         if not matches:
             return []
-        spaces = {cell: self._space(cell) for cell in {record.cell for record in matches}}
+        spaces = {record.ref: self._place(record) for record in matches}
         routes = {}
         if origin is not None and source is not None:
-            local = [record for record in matches if spaces[record.cell] == origin]
+            local = [record for record in matches if spaces[record.ref] == origin]
             if len(local) >= limit and not details and not first:
                 matches = local
             else:
                 routes = self._routes(source, position, set(spaces.values()) - {origin})
         if reachable_only:
             reachable = {origin, *routes}
-            matches = [record for record in matches if spaces[record.cell] in reachable]
+            matches = [record for record in matches if spaces[record.ref] in reachable]
+
+        def beyond_gate(space: Space) -> bool:
+            """rt_shara_08 looked for the Sigil Stone of the tower before her, and the stones of Tamriel
+            came first, back through the gate (AI-561)."""
+            return self._sides.get(space, space) != self._sides.get(origin, origin)
 
         def approach(record: _Record) -> tuple[float, _Arrival]:
             return min(
                 (a.walk + self._distance(a.landing.pos or (), record), a)
-                for a in routes[spaces[record.cell]]
+                for a in routes[spaces[record.ref]]
             )
 
-        def rank(record: _Record) -> tuple[int, float, float, str, int]:
-            space = spaces[record.cell]
+        def rank(record: _Record) -> tuple:
+            space = spaces[record.ref]
+            if record.ref in self._hangs:
+                return (4, 0, 0, record.name, record.ref)
             # A short walk across a loading door can beat a long trip in the same space.
             if details:
                 if space == origin:
@@ -1251,9 +1563,29 @@ class World:
                     record.ref,
                 )
             if arrivals := routes.get(space):
-                return (2, arrivals[0].transitions, approach(record)[0], record.name, record.ref)
+                return (2, (beyond_gate(space), arrivals[0].by_lot, arrivals[0].transitions),
+                        approach(record)[0], record.name, record.ref)
             return (3, math.inf, math.inf, record.name, record.ref)
 
+        # Of things with one name, those beyond a gate are no help while there is one on this side. The Sigil
+        # Stone of a siege engine near Bruma led rt_shara_12 out of Oblivion twice (AI-586). Nor are those
+        # that only the lot could lead her to, and things without any way.
+        behind = {space for space, ways in routes.items() if ways and (beyond_gate(space) or ways[0].by_lot)}
+        here = {self._name(r) for r in matches if r.ref not in self._hangs and (
+            (space := spaces[r.ref]) == origin or routes.get(space) and space not in behind)}
+
+        there = here | {self._name(r) for r in matches if spaces[r.ref] in behind}
+
+        def of_use(r: _Record) -> bool:
+            space = spaces[r.ref]
+            if r.ref in first or space == origin:
+                return True
+            if routes.get(space):
+                return space not in behind or self._name(r) not in here
+            return self._name(r) not in there or r.kind in ("NPC_", "CREA", "SPAWN")
+
+        if routes:
+            matches = [r for r in matches if of_use(r)]
         out = []
         for record in nsmallest(limit, matches, key=lambda r: (r.ref not in first, rank(r))):
             hit = {**self._describe(record), **(seen or {}).get(record.ref, {})}
@@ -1261,21 +1593,23 @@ class World:
                 hit.update(details[record.ref])
                 if region := self._region(record.cell):
                     hit["region"] = region
-                if spaces[record.cell] == origin:
+                if spaces[record.ref] == origin:
                     distance = self._distance(position, record)
                     if math.isfinite(distance):
                         hit.update(estimated_walk=round(distance), doors=0)
-            if routes.get(spaces[record.cell]):
+            if routes.get(spaces[record.ref]):
                 distance, arrival = approach(record)
                 hit["getting_there"] = self._describe(arrival.first)
                 hit["doors"] = arrival.transitions
+                if beyond_gate(spaces[record.ref]):
+                    hit["beyond_gate"] = True
                 if math.isfinite(distance):
                     # The route sums straight-line legs within each space and excludes teleports.
                     first_leg = self._distance(position, arrival.first)
                     hit.update(estimated_walk=round(distance), walk_after_gate=round(distance - first_leg))
                 if arrival.second_ref:
                     onward = self._by_ref[arrival.second_ref]
-                    if self._by_ref[onward.link].link == onward.ref:
+                    if onward.link and self._by_ref[onward.link].link == onward.ref:
                         hit["onward"] = self._describe(onward)
                         if math.isfinite(distance):
                             hit["_walk_after_onward"] = max(0.0, distance - arrival.walk_to_second)
@@ -1365,18 +1699,23 @@ def _given(script: str) -> set[str]:
 
 
 def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
-    """Only bounded daily windows with a specific place, never a guessed object-type target."""
+    """A daily window with a specific place, never a guessed object-type target. A package for any hour is the
+    whole day: what they do when nothing before it in their list applies. The Countess of Anvil is in her
+    rooms then, and rt_life_14 looked for her in the empty hall and gave up (AI-632)."""
     schedule, place = subs.get(b"PSDT", b""), subs.get(b"PLDT", b"")
     if len(schedule) != 8 or len(place) != 12:
         return None
     month, day, date, start, duration = struct.unpack("<bbBbi", schedule)
     kind, location, _ = struct.unpack("<iIi", place)
+    conditional = b"CTDA" in subs or b"CTDT" in subs
+    if start == -1 and not conditional:
+        start, duration = 0, 24
     if (
-        (month, day, date) != (-1, -1, 0) or not 0 <= start < 24 or not 0 < duration < 24
+        (month, day, date) != (-1, -1, 0) or not 0 <= start < 24 or not 0 < duration <= 24
         or kind not in (0, 1, 3) or (kind != 3 and not location)
     ):
         return None
-    return start, duration, kind, location, b"CTDA" in subs or b"CTDT" in subs
+    return start, duration, kind, location, conditional
 
 
 class _Plan(NamedTuple):
@@ -1463,13 +1802,20 @@ def _index(
     worlds: dict[int, str] = {}
     placements: dict[int, _Placement] = {}
     parents, scripted, scripts = {}, {}, {}
+    vague, boxes, boxed = set(), {}, {}  # cells without coordinates; models and places of what may kill
     services, providers = {}, {}
     packages, routines, plans = {}, {}, {}
     books = {}
     owners = {}
     editor_names, given = {}, set()
     locks = set()
+    lock_states, scripted_doors = {}, set()
     fetched, later = set(), set()
+    aims = {struct.unpack_from("<I", data)[0] for _, _, quest in E.group_records(
+        {b"QUST"}, buf, E._REC.size + header_size, len(buf))
+        for tag, data in E._subrecords(quest) if tag == b"QSTA" and len(data) >= 4}
+    leads: dict[int, list[int]] = {}
+    waters, fires = {}, set()  # the water of a cell or a world, and the kinds that burn
     catalog = magic.catalog(esm_path)
     restorative_spells = catalog.restorative_spells
     skills = advancement.training(esm_path)
@@ -1490,12 +1836,24 @@ def _index(
             editor_names[E._zstr(subs[b"EDID"]).casefold()] = ref
         if kind == b"QUST":
             continue
+        if kind == b"WATR":
+            if subs.get(b"FNAM", b"\0")[0] & 1:
+                fires.add(ref)
+            continue
+        if len(sort := subs.get(b"XCWT" if kind == b"CELL" else b"NAM2", b"")) == 4 and kind in _STRUCTURES:
+            waters[ref] = struct.unpack("<I", sort)[0]
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
         if flags & _DISABLED and kind == b"REFR" and not (b"XMRK" in subs and b"XESP" in subs):
             # Gelebourne's Journal comes to its room when Bradon's wife has spoken. Left out here, the search
             # knew only the copy in a test cell, "no route", and shara_after_056 gave it up twice (AI-458).
-            if len(base := subs.get(b"NAME", b"")) != 4 or struct.unpack("<I", base)[0] not in fetched:
+            # The gate outside Chorrol comes with "Allies for Bruma". The search knew the eight others around
+            # there, and rt_shara_09 went into one of those (AI-567).
+            # Rythe paints the way out of his picture. rt_shara_15 asked for the "Return Portal" ten times and
+            # was told to look at the scenery. A door with a name of its own is one a script opens (AI-598).
+            base = struct.unpack("<I", subs[b"NAME"])[0] if len(subs.get(b"NAME", b"")) == 4 else None
+            door = b"EDID" in subs and b"XTEL" in subs and forms.get(base, ("",))[0] == "DOOR"
+            if ref not in aims and base not in fetched and not door:
                 continue
             later.add(ref)
         if flags & commerce.QUEST_ITEM and kind in commerce.GOODS:
@@ -1527,8 +1885,15 @@ def _index(
                 if flags & _DISABLED and ref not in later:
                     placed = placed._replace(kind="MAP_STOP" if kind == b"REFR" else _ABSENT)
                 placements[ref] = placed
+                if placed.base in boxes and len(subs[b"DATA"]) >= 24:
+                    grown = subs.get(b"XSCL", b"")
+                    boxed[ref] = (
+                        boxes[placed.base], struct.unpack("<f", grown)[0] if len(grown) == 4 else 1.0,
+                        struct.unpack_from("<f", subs[b"DATA"], 20)[0])
                 if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
                     locks.add(ref)
+                if placed.link is not None:
+                    lock_states[ref] = E.lock_state(subs)
                 if len(parent := subs.get(b"XESP", b"")) >= 4:
                     parents[ref] = struct.unpack_from("<I", parent)[0]
             continue
@@ -1540,19 +1905,38 @@ def _index(
         if kind in (b"ACTI", b"FLOR") and len(script := subs.get(b"SCRI", b"")) == 4:
             label = name or E._zstr(subs.get(b"EDID", b"")) or "Scripted object"
             scripted[ref] = (label[:64], kind.decode("ascii"), struct.unpack("<I", script)[0])
+            if pits.box(model := E._zstr(subs.get(b"MODL", b"")), 1.0):
+                boxes[ref] = model
         if kind == b"CELL":
             grid = subs.get(b"XCLC", b"")
             level = subs.get(b"XCLW", b"")
-            cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None,
+            cells[ref] = _Cell(name, world, E.grid_of(grid, flags) if world is not None else None,
                                struct.unpack("<f", level)[0] if len(level) == 4 else None)
+            if world is not None and not grid:
+                vague.add(ref)
         elif kind == b"WRLD":
+            if name.startswith("Test"):  # the courtyard of Castle Anvil kept its working title, "TestEndGame"
+                own = E._zstr(subs.get(b"EDID", b"")).removesuffix("World")
+                name = " ".join(re.findall("[A-Z][a-z]+", own))
             worlds[ref] = name
         else:
             forms[ref] = (kind.decode("ascii"), name)
+            if kind == b"DOOR" and b"SCRI" in subs:
+                scripted_doors.add(ref)
+            if kind == b"DOOR" and (places := [
+                    struct.unpack("<I", data)[0] for tag, data in E._subrecords(raw)
+                    if tag == b"TNAM" and len(data) == 4]):
+                leads[ref] = places
 
+    cells = {ref: info._replace(burns=waters.get(ref, waters.get(info.world)) in fires)
+             for ref, info in cells.items()}
     # Only a look at the thing itself tells whose it is by now.
     owners.update({fmt_id(editor_names[name]): None for name in given if name in editor_names})
-    grids = {(info.world, *info.grid): cell for cell, info in cells.items() if info.grid is not None}
+    grids = {(info.world, *info.grid): cell for cell, info in sorted(
+        cells.items(), key=lambda row: row[0] not in vague) if info.grid is not None}
+    sealed = E.sealed_doors(lock_states, {ref: placements[ref].link for ref in lock_states},
+                            lambda ref: placements[ref].base, scripted_doors, buf,
+                            Path(esm_path).parent)
     records = []
     scenery = defaultdict(lambda: defaultdict(list))
     location_cells = {}
@@ -1592,7 +1976,7 @@ def _index(
         elif kind_name in _ACTOR_TYPES:
             continue
         if kind_name == "DOOR":
-            if placed.base == E.PRISON_MARKER:
+            if placed.base == E.PRISON_MARKER or ref in sealed:
                 continue
             name = name or "Door"
             door_positions.setdefault(cell, placed.pos)
@@ -1600,7 +1984,7 @@ def _index(
             name = name or "Container"
         if not name or not kind_name:
             continue
-        link = placed.link if kind_name == "DOOR" else None
+        link = placed.link if kind_name == "DOOR" and ref not in later else None
         other = placements.get(link) if link is not None else None
         approach = other.teleport if other and other.link == ref else None
         if kind_name == "NPC_" and placed.base in services:
@@ -1614,6 +1998,7 @@ def _index(
             ref, cell, kind_name, name, placed.pos, link, approach, kind_name == "CONT" and ref in locks,
             fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents.keys() | later
             else None, ref in later,
+            leads.get(placed.base, ()) if kind_name == "DOOR" and link is None else (),
         ))
 
     for cell, info in cells.items():
@@ -1621,7 +2006,8 @@ def _index(
             # An interior has no global origin. Report an actual doorway when one is recorded.
             records.append(_Record(cell, cell, "CELL", info.name, door_positions.get(cell)))
     risks = {**hazards.catalog(placements, parents, scripted, scripts),
-             **plates.catalog(placements, parents, scripted, scripts)}
+             **plates.catalog(placements, parents, scripted, scripts),
+             **pits.catalog(placements, boxed, scripted, scripts)}
     schedules: dict[str, list] = defaultdict(list)
     for record in records:
         if record.kind != "NPC_":

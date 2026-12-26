@@ -223,8 +223,8 @@ def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
     out: dict[str, Any] = {
         "over_by": over,
         "alert": f"You are over-encumbered by {over}: you cannot walk, run, chase or flee until you carry "
-                 f"less. Open the inventory and drop items (not worn gear) weighing at least {over} in all, "
-                 "heaviest spare loot first; then move.",
+                 "less. Use drop without an option: it leaves the spare things worth least, in one action. "
+                 f"Or open the inventory and drop items (not worn gear) weighing at least {over} in all.",
     }
     if burden:
         out["burden"] = sum(abs(int(e.get("magnitude") or 0)) for e in burden)
@@ -403,7 +403,36 @@ AT_ONCE = 4  # potions that work in her at the same time: the game refuses a fif
 FULL = ("Four potions work in you already, and the game allows no fifth. They heal you over the next "
         "seconds: keep out of reach until then.")
 STILL = "What you drank is still at work: about {:.0f} health to come. Keep out of reach until then."
+SILENCED = "You are silenced: no spell works. Only a potion heals you until that is over."
 LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
+LOOKS, LOOK = 9, 10  # looks at her health after a cast, and the frames between two
+WELL = 0.8  # of full health: from here on she heals on the way
+AWAKE = 0.9  # of full magicka: with less, a heal on the way would take what the next fight needs
+
+
+def heals_on_the_go(session: Any, obs: dict[str, Any], *, now: bool = False) -> bool:
+    """Whether the spell she has ready heals her, with nobody about. `now`: and with magicka to spare."""
+    book, magic = obs.get("possessions") or {}, getattr(session, "magic", None)
+    hp, full, mp, most = obs.get("hp"), book.get("max_hp"), obs.get("mp"), book.get("max_mp")
+    if not all(map(_number, (hp, full, mp, most))) or not magic or not 0 < hp < full - 1:
+        return False
+    if now and mp < AWAKE * most:
+        return False
+    if obs.get("fade_lock") or (obs.get("body") or {}).get("sneaking") or risk(obs, UNDER_FIRE) or (
+            combat_magic.silenced(obs)):
+        return False
+    spell = magic.describe(book.get("selected_spell") or "")
+    return spell.get("kind") == "spell" and restores_health(spell.get("effects"))
+
+
+def on_the_go(session: Any, turn: P.TurnFile) -> P.TurnFile:
+    """Hold the cast key through this step of a walk or a wait, if that heals her. The game casts on the run,
+    and takes a key that is held for a new press as soon as the last cast is over. rt_shara_14 stood still for
+    43 seconds after a fight, for 113 health (AI-591)."""
+    if heals_on_the_go(session, session.cur, now=True):
+        key = P.KEY_DIK["cast"]
+        turn.lines += [f"0 key_down 0x{key:02X}", f"{turn.frames - 1} key_up 0x{key:02X}"]
+    return turn
 
 
 class _Recovery:
@@ -428,6 +457,13 @@ class _Recovery:
             else P.compile_action({"type": "press", "key": key}, self.s.seq)
         )
         obs = self.s.step(turn, self.purpose + "_" + key)
+        self.frames += int(obs.get("frames_run", 0))
+        self.steps += 1
+
+    def hold_cast(self) -> None:
+        key = P.KEY_DIK["cast"]
+        obs = self.s.step(P.TurnFile(self.s.seq, P.PRESS_FRAMES, False, [
+            f"0 key_down 0x{key:02X}", f"{P.PRESS_FRAMES - 1} key_up 0x{key:02X}"]), self.purpose + "_cast")
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
 
@@ -565,10 +601,10 @@ class _Recovery:
     def measure(self, row: dict[str, Any], before: dict[str, Any]) -> str | None:
         # Both casting and timed effects can land well after the key is released.
         seconds = max(e["duration"] for e in row["effects"])
-        for _ in range(min(MAX_WAIT_S, seconds + 2)):
+        for _ in range(min(MAX_WAIT_S, seconds + 2) if seconds else LOOKS):
             if self.stop() or self.s.cur["hp"] < before["hp"]:
                 break
-            self.step("settle", P.SHIM_FPS)
+            self.step("settle", P.SHIM_FPS if seconds else LOOK)
             if not seconds and (self.s.cur.get("hp") or 0) > before["hp"]:
                 break
         after = self.s.cur
@@ -807,10 +843,11 @@ class _Recovery:
         self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
         cost = spell["stats"]["magicka_cost"]
         selected = (self.s.cur.get("possessions") or {}).get("selected_spell")
-        lost = 0
+        lost, again = 0, False
         for attempt in range(MAX_CASTS):
-            # The heal can land before the previous cast's animation and cooldown end.
-            if attempt:
+            # The heal can land before the previous cast's animation and cooldown end. A key that is held
+            # waits for that by itself (AI-591). One that was lost, or no magicka, takes a pause.
+            if attempt and (again or not _number(mp := self.s.cur.get("mp")) or mp < cost):
                 hp = self.s.cur["hp"]
                 self.step("recover", P.SHIM_FPS)
                 if reason := self.stop():
@@ -819,12 +856,12 @@ class _Recovery:
                     return "unsafe"
             if reason := self.recover_magicka(cost, selected):
                 return reason
-            before = self.s.cur
-            self.step("cast")
+            before, again = self.s.cur, False
+            self.hold_cast()
             sent_at = self.steps
             if reason := self.measure(spell, before):
                 if reason == "no_gain" and lost < LOST_KEYS and self.not_cast(before):
-                    lost += 1
+                    lost, again = lost + 1, True
                     self.uses.pop()
                     continue
                 # AI-363 c61. A pursuer can arrive on the cast input itself, before the
@@ -909,6 +946,9 @@ class _Recovery:
             for e in (self.s.cur.get("possessions") or {}).get("effects", [])
         ):
             return "effect_active"
+        if combat_magic.silenced(self.s.cur):
+            self.hint = SILENCED
+            return self.drink_potion() or "no_confirmed_spell"
         if surface:
             return self.surface_cast()
         # Allow a previous swing to finish. A key tap during the animation can be lost,
@@ -1350,9 +1390,10 @@ def _standoff(session: Any) -> bool:
     )
 
 
-def heal(session: Any, *, fought: bool = False) -> dict[str, Any]:
+def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str, Any]:
     recovery = _Recovery(session)
     recovery.fought = fought
+    recovery.goal *= enough
     new_game = getattr(session, "new_game", False)
     urgent = new_game and emergency(session.cur, recovery.goal)
     desperate = not urgent and new_game and last_stand(session.cur, recovery.goal)
@@ -1507,8 +1548,9 @@ def _after_kill(session: Any, result: dict[str, Any]) -> None:
                 result[key] += waited[key]
             if waited["outcome"] == "restored" or session.cur.get("mode") != 1:
                 return
-    if session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5 and not risk(session.cur):
-        recovery = heal(session, fought=True)
+    enough = WELL if heals_on_the_go(session, session.cur) else 1.0
+    if session.cur["hp"] < enough * target_hp(session.cur, session.peak_hp) - 0.5 and not risk(session.cur):
+        recovery = heal(session, fought=True, enough=enough)
         result["care"] = recovery
         for key in ("steps", "frames"):
             result[key] += recovery[key]
@@ -1555,7 +1597,7 @@ def _duel_mode(session: Any) -> bool:
 
     opt = getattr(session, "opt", None)
     return (
-        getattr(opt, "decision_mode", "") == "situation-v1"
+        getattr(opt, "decision_mode", "") in P.SITUATIONAL
         and os.environ.get("VIBQA_OBS_EXT") == "1"
         and os.environ.get("VIBQA_DUEL", "1") == "1"
     )

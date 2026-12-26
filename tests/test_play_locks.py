@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import locks, preparation, skills
+from vibqa.play import locks, preparation, quest_things, skills
 
 DOOR, CHEST = {"form_type": 24}, {"form_type": 23}
 PICK = {"type": "menu_select", "option": 0}
@@ -90,6 +90,39 @@ def test_the_end_of_a_level_keeps_her_from_a_chest_but_not_from_a_door(monkeypat
     for faced, refused in ((DOOR, False), (CHEST, True)):
         s = _session(faced, _shown_menu=_menu("Very Easy"))
         assert bool(preparation._ends_the_level(s, PICK)) is refused
+
+
+CHEST_REF, KEY, FALCAR = "0000884D", "0002E99F", "0002CD21"
+
+
+def _drawers(monkeypatch, **more):
+    s = _session(CHEST, **more, holders={FALCAR: frozenset({KEY})}, names_index=SimpleNamespace(
+        names={FALCAR: "Falcar"}, lock_keys={CHEST_REF: KEY}),
+        name_of=lambda ref, base: {FALCAR: "Falcar", KEY: "Falcar's Key"}.get(base))
+    monkeypatch.setattr(quest_things, "rows", lambda session, title: [{"ref": CHEST_REF}])
+    return s
+
+
+def test_a_lock_she_gave_up_on_is_left_until_something_changes(monkeypatch):
+    # rt_life_07 stood at Falcar's drawers with five picks, and went there six times in ten seconds.
+    s = _drawers(monkeypatch, picks=0)
+    assert locks.still_shut(s, CHEST_REF) is None is quest_things.locked_away(s, "Cheydinhal Recommendation")
+    text = locks.leave(s, CHEST_REF, "average")
+    assert text == (
+        "It is locked and stays shut. Average lock at your Security 27: one try in 9 opens it, each other "
+        "one breaks a pick. You carry 0. Its key is Falcar's Key. By the game data Falcar has it. Come back "
+        "with more lockpicks or more Security.")
+    assert locks.still_shut(s, CHEST_REF) == text == quest_things.locked_away(s, "Cheydinhal Recommendation")
+    assert locks.still_shut(s, "00000BAD") is None
+    s.cur["possessions"]["items"][0]["count"] = 3
+    assert locks.still_shut(s, CHEST_REF) is None  # she has found some more
+    s.cur["possessions"]["items"] = [{"id": f"0x{KEY}", "count": 1}]
+    assert locks.still_shut(s, CHEST_REF) is None  # or the key
+
+
+def test_a_lock_without_a_key_or_a_chance(monkeypatch):
+    s = _session(CHEST)
+    assert locks.leave(s, "00000001", "needs a key") == "It is locked and stays shut."
 
 
 def test_the_note_at_a_locked_door_says_who_has_its_key():

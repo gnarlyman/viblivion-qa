@@ -1,0 +1,192 @@
+"""Off a walkway, and up onto it again (AI-619, AI-620)."""
+
+import math
+from types import SimpleNamespace as NS
+
+import pytest
+
+from vibqa.play import career, chores, climb, duel, floorroute, skills, strand
+from vibqa.play import protocol as P
+
+
+class Grid:
+    """A straight walkway at 666, as in the Realm of Oblivion that rt_shara_20 fell out of."""
+
+    pts = [[0.0, 0.0, 666.0], [2000.0, 0.0, 666.0]]
+    adj = [[1], [0]]
+
+    def near(self, x, y, reach):
+        far = [(math.dist(p[:2], (x, y)), i) for i, p in enumerate(self.pts)]
+        return sorted(row for row in far if row[0] <= reach + 2000)
+
+
+def _obs(x, y, z, **more):
+    return {"pos": [x, y, z], "rot": [0.0, 0.0], "mode": 1, "cell_id": "0x00039D67", "cflags": 0, "hp": 100.0,
+            "frames_run": 10, "nearby": [], "body": {}, **more}
+
+
+@pytest.mark.parametrize("pos,above", [
+    ((500, 200, 588), 78),  # a jump of 78
+    ((500, 200, 640), None),  # she walks up that
+    ((500, 200, 400), None),  # too high
+    ((500, 900, 588), None),  # nowhere near
+])
+def test_a_walkway_above_her_is_in_reach_of_a_jump(pos, above):
+    top = climb.ledge(Grid(), list(pos))
+    assert (top and round(top[2] - pos[2])) == above
+    if top:
+        assert top[:2] == [500.0, 0.0]
+
+
+def _session(monkeypatch, lands):
+    s = NS(seq=1, cur=_obs(500.0, 200.0, 588.0), jumps=[])
+    monkeypatch.setattr(skills, "nav_for", lambda *a: Grid())
+
+    def step(turn, kind):
+        s.jumps.append(turn)
+        s.cur = _obs(500.0, 60.0, 666.0) if len(s.jumps) == lands else _obs(500.0, 210.0, 580.0)
+        return s.cur
+
+    s.step = step
+    return s
+
+
+def test_she_jumps_until_she_stands_on_it_and_does_not_try_for_ever(monkeypatch):
+    s = _session(monkeypatch, lands=2)
+    assert climb.up(s)["outcome"] == "climbed" and len(s.jumps) == 2
+    text = s.jumps[0].text()
+    assert f"key_down 0x{P.KEY_DIK['jump']:02X}" in text and f"key_down 0x{P.KEY_DIK['forward']:02X}" in text
+    assert climb.up(s) is None  # nothing above her there
+
+    s = _session(monkeypatch, lands=99)
+    assert climb.up(s)["outcome"] == "no_hold" and len(s.jumps) == len(climb.TRIES)
+    assert climb.up(s)["outcome"] == "no_hold"
+    assert climb.up(s) is None and len(s.jumps) == 2 * len(climb.TRIES)
+
+
+def test_no_jump_beside_an_enemy(monkeypatch):
+    s = _session(monkeypatch, lands=1)
+    monkeypatch.setattr(skills, "_hostiles", lambda *a: {"FF000001"})
+    assert climb.up(s) is None and not s.jumps
+
+
+def _walks(monkeypatch, z, n, frames=2000):
+    monkeypatch.setattr(skills, "nav_for", lambda *a: Grid())
+    k = strand.Stranded()
+    k.see(NS(), {"turn": 7, "actor": "model", "after": _obs(500.0, 0.0, 666.0)})
+    for i in range(n):
+        k.see(NS(), {"turn": 8 + i, "actor": "model", "result": {"stop_reason": "stuck"},
+                     "after": _obs(500.0 + 80 * (i % 2), 200.0, z, frames_run=frames)})
+    return k
+
+
+def test_walk_after_walk_without_a_path_beside_her_is_a_hole(monkeypatch):
+    assert _walks(monkeypatch, 588.0, 8).told() == {"since": 7, "walks": 8}
+    assert not _walks(monkeypatch, 588.0, 7).lost
+    assert not _walks(monkeypatch, 588.0, 8, frames=600).lost  # not for long yet
+
+    k = _walks(monkeypatch, 588.0, 8)
+    k.see(NS(), {"turn": 30, "actor": "harness", "after": _obs(700.0, 50.0, 666.0)})
+    assert not k.lost and k.since == 30
+
+
+def test_she_goes_back_to_a_save_from_before_the_hole():
+    nodes = [{"node_id": f"s_t{t}", "turn": t, "cell_id": "0x00039D67"} for t in (30, 20, 5)]
+    result = {"stop_reason": "stalled", "session_id": "s", "from_node": "r_t1", "nodes": nodes,
+              "stranded": {"since": 7, "walks": 8}}
+    state = {**career.fresh("shara", "knight", 1), "part": career.LIFE, "node": "s_t30"}
+    career.settle(state, result, {"cell": "00039D67"})
+    assert state["node"] == "s_t5"
+
+
+@pytest.mark.parametrize("ledges,down,d,over", [
+    ({"forward"}, 268, 409, True),  # the Dremora on the slope below
+    ({"forward"}, 0, 400, True),  # level with her, across a gap
+    ({"forward"}, 10, 160, False),  # it stands there: a blow needs the step
+    ({"forward"}, -60, 400, False),  # above her: she climbs to it
+    (set(), 268, 409, False),
+])
+def test_no_step_over_the_edge_after_a_foe_below(ledges, down, d, over):
+    foe = NS(e={"pos": [0.0, 0.0, 666.0 - down]}, d=d)
+    assert duel._over_the_edge(frozenset(ledges), foe, [0.0, 0.0, 666.0]) is over
+
+
+def test_a_charge_does_not_turn_back_for_a_point_already_passed(monkeypatch):
+    turns = []
+    foe = {"ref": "FF003515", "pos": [1500.0, 0.0, 666.0], "dist": 1000.0, "dead": False}
+    s = NS(seq=1, cur=_obs(500.0, 20.0, 666.0, rot=[0.0, math.pi / 2], possessions={"max_hp": 100.0}))
+    grid = NS(route=lambda start, goal, avoid=None, **kw: [[400.0, 0.0, 666.0], [1400.0, 0.0, 666.0], goal])
+    monkeypatch.setattr(skills, "nav_for", lambda *a: grid)
+    monkeypatch.setattr(skills, "_find", lambda obs, ref: foe)
+    monkeypatch.setattr(skills, "walk_step", lambda seq, turn: turns.append(turn))
+
+    def step(turn, kind):
+        s.cur = {**s.cur, "mode": 2}
+        return s.cur
+
+    s.step = step
+    chores.charge(s, "FF003515")
+    assert len(turns) == 1 and abs(turns[0]) < 10.0
+
+
+def test_a_door_far_from_the_only_path_of_its_floor_is_on_that_floor():
+    # AI-621. The Chaos Stronghold: both doors of the ground floor are 450 units from its path, and the tower
+    # has two more floors above. She was sent out of the tower again.
+    def grid(*pts):
+        return NS(pts=list(pts), adj=[[1], [0]] + [[] for _ in pts[2:]])
+
+    ground, upper = [[0.0, 0.0, -250.0], [400.0, 400.0, -250.0]], [0.0, 0.0, 700.0]
+    door = (860.0, 860.0, -248.0)
+    tower = grid(*ground, upper)
+    assert floorroute.part_at(tower, door) is None
+    assert floorroute._beside(tower, door) == floorroute.part_at(tower, ground[0])
+    assert floorroute._beside(tower, (3000.0, 0.0, -248.0)) is None  # too far from it
+    assert floorroute._beside(tower, (0.0, 0.0, 2000.0)) is None  # no path on that floor
+    two = grid(*ground, [1800.0, 0.0, -250.0])
+    assert floorroute._beside(two, door) is None  # another path on this floor: behind a wall?
+
+
+# ---- a step in her path that is too high to walk up (rt_shara_28, the Test of Perception) ----
+
+STEP_TOP = [6411.0, 2705.0, 15184.0]
+
+
+def _paces(*ys, z=15112.0, to=STEP_TOP):
+    s, seen = NS(), []
+    for n, y in enumerate(ys):
+        seen.append(climb.step_ahead(s, {"world_frame": 100 + 10 * n, "pos": [6414.0, y, z]}, to))
+    return seen
+
+
+def test_a_step_before_her_is_seen_when_she_is_at_its_foot():
+    assert _paces(2869, 2820, 2790, 2782) == [False, False, True, True]
+    assert not any(_paces(2820, 2790, 2782, to=[6411.0, 2705.0, 15140.0]))  # she walks up that
+    assert not any(_paces(2820, 2790, 2782, to=[6411.0, 2705.0, 15300.0]))  # nobody jumps so high
+
+
+def test_on_a_stair_she_gets_higher_with_each_pace():
+    s, top = NS(), [6414.0, 2700.0, 15184.0]
+    paces = [{"world_frame": 100 + n, "pos": [6414.0, 2800.0 - 2 * n, 15100.0 + 1.2 * n]}
+             for n in range(0, 50, 10)]
+    assert not any(climb.step_ahead(s, pace, top) for pace in paces)
+
+
+@pytest.mark.parametrize("lands,jumps", [(1, 1), (2, 2), (9, 2)])
+def test_she_jumps_up_the_step(monkeypatch, lands, jumps):
+    s = NS(seq=1, cur=_obs(6414.0, 2782.0, 15112.0), jumps=0)
+
+    def step(turn, kind):
+        s.jumps += 1
+        s.cur = _obs(6411.0, 2705.0, 15184.0) if s.jumps == lands else _obs(6414.0, 2782.0, 15112.0)
+        return s.cur
+
+    s.step = step
+    out = climb.onto(s, STEP_TOP)
+    assert (out["outcome"], s.jumps) == ("climbed" if lands <= 2 else "no_hold", jumps)
+
+
+def test_a_point_up_there_is_not_passed_from_below():
+    """She was 75 from it and 72 below, turned for the next point, and slid along the edge into the pit."""
+    path = [STEP_TOP, [6229.0, 2401.0, 15184.0]]
+    assert not skills.waypoint_passed([6414.0, 2779.0, 15112.0], path, interior=True)
+    assert skills.waypoint_passed([6414.0, 2720.0, 15184.0], path, interior=True)

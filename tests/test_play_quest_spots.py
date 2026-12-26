@@ -142,3 +142,109 @@ def test_the_next_spot_only_and_none_of_a_quest_that_is_over():
     session.completed_quests = ["Legacy Lost"]
     assert quest_spots.waiting(session) == []
     assert quest_spots.waiting(SimpleNamespace()) == []
+
+
+ZONE_SCRIPT = """scn SE03ZoneScript
+begin onTrigger Player
+	if getstage SE03 == 20
+		GrommokRef.moveto RoomMarker
+	endif
+end
+"""
+
+
+def _zone(path, *floor):
+    """A box that nobody sees stands on its edge, its middle 92 above the floor."""
+    cell = struct.pack("<I", HOUSE)
+    aim = struct.pack("<II", 0x749DE, 0)
+    condition = struct.pack("<B3xfIII", 0, 20.0, quest_spots.GET_STAGE, 0x17D0F, 0)
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x11, _sub(b"SCTX", ZONE_SCRIPT.encode() + b"\0")))
+        + _group(b"ACTI", 0, _rec(b"ACTI", 0x74928, _sub(b"MODL", b"Dungeons\\Misc\\TrigZone01.NIF\0"),
+                                  _sub(b"MODB", struct.pack("<f", 309.2)), _sub(b"SCRI", b"\x11\0\0\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x17D0F, _sub(b"EDID", b"SE03\0"),
+                                  _sub(b"FULL", b"Baiting the Trap\0"), _sub(b"QSTA", aim),
+                                  _sub(b"CTDA", condition)))
+        + _group(cell, 6, _rec(b"REFR", 0x749DE, _sub(b"NAME", struct.pack("<I", 0x74928)),
+                               _sub(b"XSCL", struct.pack("<f", 0.74)),
+                               _sub(b"DATA", struct.pack("<6f", -754.0, 4244.0, 76.0, 0, 4.71, 0))),
+                 _rec(b"PGRD", 0x30, _sub(b"PGRP", b"".join(struct.pack("<3f4x", *p) for p in floor)))))
+    return path
+
+
+def test_a_zone_that_a_quest_points_at_is_a_spot_to_stand_in(tmp_path):
+    """The third room of "Baiting the Trap" waits for her in a box without a name between two dead switches.
+    rt_life_04 looked for a button for six minutes (AI-584)."""
+    room = [(-467.0, 4151.0, -272.0), (-1151.0, 4244.0, -16.0)]  # the room below is nearer
+    spot, = quest_spots.load(_zone(tmp_path / "a.esm", *room))[0x17D0F]
+    assert (spot.ref, spot.cell, spot.stage, spot.zone) == ("000749DE", HOUSE, 21, True)
+    assert spot.pos == (-754.0, 4244.0, -16.0) and 71 < spot.radius < 73
+    assert [spot.waits(n) for n in (15, 20, 25)] == [False, True, False]
+    bare, = quest_spots.load(_zone(tmp_path / "b.esm"))[0x17D0F]
+    assert bare.pos[2] == 76.0  # no path tells how high the floor is
+
+
+def test_a_walk_to_a_zone_ends_inside_it(monkeypatch):
+    zone = Spot("000749DE", (-754.0, 4244.0, -16.0), HOUSE, 72.0, 21, (("==", 20),), zone=True)
+    trap = SimpleNamespace(title="Baiting the Trap")
+    s = SimpleNamespace(quest_spots={7: (zone,)}, quest_catalog={7: trap},
+                        cur={"active_quest": "00000007", "active_quest_stage": 20, "mode": 1,
+                             "cell_id": f"0x{HOUSE:08X}", "pos": [-860.0, 4244.0, -18.0], "nearby": []},
+                        saved_journal=None, world=_world(), _stash={}, nav=None)
+    seen = {}
+    monkeypatch.setattr(vision.skills, "travel", lambda session, pos, **kw: seen.update(kw) or {
+        "outcome": "arrived"})
+    hit = {"type": "SPOT", "ref": zone.ref, "pos": list(zone.pos), "static": True, "can_approach": True}
+    vision.approach(s, hit)
+    assert 40 <= seen["within"] < 72 and quest_spots.within(s, "00000001") is None
+    # At 106 units, where a walk would have ended, she is not in it. The height of its floor is a guess.
+    assert quest_spots.told(s, s.cur) and quest_spots.waiting(s)
+    s.cur["pos"] = [-800.0, 4244.0, 60.0]
+    assert quest_spots.told(s, s.cur) is None and not quest_spots.waiting(s)
+
+
+ROAD = """begin gamemode
+if getstage mg04 == 40
+	if ( doonce == 2 ) && ( player.getdistance MarkOne < 400 )
+		CaminaldaRef.moveto MarkTwo
+		set doonce to 3
+	endif
+	if ( doonce == 3 ) && ( player.getdistance MarkTwo < 500 )
+		set doonce to 4
+	endif
+	if player.getdistance MarkThree < 500
+		set fquestdelaytime to 0
+	endif
+	if ( helped == 1 ) && ( player.getdistance MarkThree < 500 )
+		set doonce to 9
+	endif
+endif
+if ( getstage mg04 >= 10 ) && ( player.getdistance MarkFour < 90 )
+	set greeted to 1
+endif
+end
+"""
+
+
+def test_a_scene_that_begins_when_she_comes_near_is_a_spot_too():
+    """The ambush on the Gold Road sets a variable and no stage: she took the map past it (AI-557)."""
+    assert quest_spots.read(ROAD, "mg04") == []
+    assert quest_spots.scenes(ROAD, "mg04") == [
+        ("markone", 400.0, 41, (("==", 40),)), ("marktwo", 500.0, 42, (("==", 40),))]
+
+
+def test_scenes_come_in_order_and_after_what_moves_the_quest():
+    near = (0.0, 0.0, 0.0)
+    one, two = (Spot(ref, near, HILL, 400.0, stage, (("==", 40),), True)
+                for ref, stage in (("0000000A", 41), ("0000000B", 42)))
+    s = SimpleNamespace(quest_spots={7: (one, two)}, quest_catalog={7: SimpleNamespace(title="Anvil")},
+                        cur={"active_quest": "00000007", "active_quest_stage": 40}, saved_journal=None)
+    assert quest_spots.waiting(s) == [("Anvil", one)]
+    quest_spots._been(s)[one.ref] = 41
+    assert quest_spots.waiting(s) == [("Anvil", two)]
+    quest_spots._been(s)[two.ref] = 42
+    assert quest_spots.waiting(s) == []
+    s.quest_spots = {7: (one, real := Spot("0000000C", near, HILL, 90.0, 50, (("==", 40),)))}
+    del s.__dict__["quest_spots_seen"]
+    assert quest_spots.waiting(s) == [("Anvil", real)]

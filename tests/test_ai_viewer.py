@@ -142,6 +142,25 @@ def test_the_page_opens_on_a_live_session(page) -> None:
     assert "No AI session is running" in page.locator(".ai-all").inner_text()
 
 
+def test_a_picture_that_did_not_come_is_asked_for_again(page) -> None:
+    """AI-640: shots of rt_life_15 stayed black in the list of turns until the page was loaded anew."""
+    asked = []
+
+    def answer(route):
+        asked.append(route.request.url)
+        if len(asked) == 1:
+            route.fulfill(status=404, content_type="application/json", body="{}")
+        else:
+            route.fulfill(content_type="image/svg+xml", body=PIXEL)
+
+    page.route("**/frames/t0002.png*", answer)
+    _open(page, "/#ai?s=a", _bodies())
+    page.wait_for_function("document.querySelector('.aiw-turn img[data-again]')")
+    page.evaluate("window.tick()")
+    page.wait_for_function("document.querySelector('.aiw-turn img[data-again]').naturalWidth > 0")
+    assert [url.split("?")[1] for url in asked] == ["w=160", "w=160&again=1"]
+
+
 def test_unknown_session_is_said_and_not_run_as_html(page) -> None:
     _open(page, "/#ai?s=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", {})
     assert "There is no session called <img src=x" in page.locator("main").inner_text()
@@ -155,7 +174,7 @@ def test_now_an_earlier_turn_and_back(page) -> None:
     assert now.locator("h1").inner_text() == "Fighting a wolf"
     assert now.locator(".aiw-why").inner_text() == "The wolf blocks the road."
     assert now.locator(".aiw-extra").inner_text() == "Expects to win without a potion."
-    assert now.locator(".aiw-state").inner_text().split("\n")[-1] == "Turn 3 of 900"
+    assert now.locator(".aiw-state span").nth(1).inner_text() == "Turn 3 of 900"
     rows = page.locator(".aiw-turn")
     assert [t.split("\n") for t in rows.all_inner_texts()] == [
         ["Heal", "Healed", "2"], ["Travel to Chorrol", "Stopped, enemy near", "1"]
@@ -183,10 +202,38 @@ def test_now_an_earlier_turn_and_back(page) -> None:
     assert page.locator(".aiw-past").is_hidden() and now.locator(".ai-vitals").is_visible()
 
 
+def test_the_character_stands_at_the_top_and_long_words_move_nothing(page) -> None:
+    """The words at the top change with every move. What did not fit pushed health, place and turns
+    down, and the next move pulled them up again (AI-583)."""
+    who = {"name": "Mazgra", "race": "Orc", "class_name": "Knight", "level": 6}
+    long = "The third crystal is on a shaman further down, so the way there comes first. " * 12
+    turn = {**SESSION["now"], "why": long, "note": long}
+    _open(page, "/#ai?s=a", _bodies({"alignment": "lawful good", "now": turn}, character=who))
+    top = page.locator(".aiw-who")
+    assert top.locator("i").inner_text() == "6" and top.locator("b").inner_text() == "Mazgra"
+    assert "Orc, Knight" in top.inner_text() and top.locator("em").inner_text() == "Lawful Good"
+
+    places = """() => ['.ai-vitals', '.aiw-facts', '.aiw-turns'].map(
+        s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.height]; })"""
+    first, words = page.evaluate(places), page.locator(".aiw-text")
+    page.get_by_role("button", name="More").click()
+    assert page.evaluate(places) == first
+    assert words.evaluate("e => e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY") == "auto"
+    page.keyboard.press("Escape")
+    assert page.get_by_role("button", name="More").is_visible()
+    page.evaluate("""() => {
+        bodies['/api/ai/sessions/a'].session.now = {turn: 4, thinking: true};
+        bodies['/api/ai/sessions/a'].character = null;
+        return tick();
+    }""")
+    assert page.locator(".aiw-now h1").inner_text() == "Choosing the next move"
+    assert page.evaluate(places) == first
+
+
 def test_turns_count_from_zero_and_the_first_one_has_no_past(page) -> None:
     _open(page, "/#ai?s=a", _bodies({"now": {"turn": 0, "thinking": True}}, events=[]))
     assert page.locator(".aiw-now h1").inner_text() == "Choosing the next move"
-    assert page.locator(".aiw-state").inner_text().split("\n")[-1] == "Turn 0 of 900"
+    assert page.locator(".aiw-state span").nth(1).inner_text() == "Turn 0 of 900"
     assert page.locator(".aiw-turns").inner_text() == "The turns appear here."
 
 

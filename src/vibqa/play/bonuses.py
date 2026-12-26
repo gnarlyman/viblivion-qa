@@ -94,8 +94,14 @@ def carried(session: Any) -> list[dict[str, Any]]:
     gear = getattr(session, "apparel", None)
     if gear is None or not getattr(session, "bonus_gear", None):
         return []
-    items = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i.get("equipped") is True)
-             for i in (session.cur.get("possessions") or {}).get("items") or ()]
+    book = session.cur.get("possessions") or {}
+    # What works on her is on her, whatever the list says. In Henantier's dream the Ring of the Vipereye was
+    # neither worn nor in the inventory, and still at work. She opened her pack for it after each of fifteen
+    # flowers, books and bones she picked up (AI-637).
+    at_work = {e.get("source_id") for e in book.get("effects") or ()
+               if isinstance(e, dict) and e.get("active")}
+    items = [(fid := P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i.get("equipped") is True or fid in at_work)
+             for i in book.get("items") or ()]
     worn = [gear.by_id[f].mask for f, on in items if on and f in gear.by_id]
     # Two hands take a ring each, whatever slot the ring names (Actor.cpp 5506, Codex).
     room = {"ring": 2 - sum(bool(m & RINGS) for m in worn), "neck": 1 - sum(bool(m & NECK) for m in worn)}

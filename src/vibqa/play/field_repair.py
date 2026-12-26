@@ -35,6 +35,35 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
     }
 
 
+def worst(session: Any, otherwise: int | None = None) -> int | None:
+    """The worst condition, in percent, of what is worn and hammers can mend, as of the last save.
+    `otherwise`: when no wear was read at all.
+
+    rt_shara_07 began with "repair, the worst at 13 percent" and hammers in the pack. That was Northwind, an
+    enchanted sword. It clicked for 18 seconds, and was sent to do it again later (AI-551)."""
+    catalog = getattr(getattr(session, "training", None), "durability", None) or {}
+    saved, whole = getattr(session, "saved_wear", None) or {}, getattr(session, "saved_whole", None) or ()
+    items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
+    worn = [(i["id"], *catalog[i["id"]]) for i in items if i.get("equipped") is True and i["id"] in catalog]
+    plain = [(fid, top) for fid, kind, _, top, magic in worn if kind in _THRESHOLD and top and not magic]
+    if worn and not plain:
+        return 100
+    return min((int(100 * saved[fid] / top) if fid in saved else 100 for fid, top in plain
+                if fid in saved or fid in whole), default=otherwise)
+
+
+def mended(session: Any, labels: Any) -> None:
+    """These are whole now. The last save says otherwise until the next one."""
+    catalog = getattr(getattr(session, "training", None), "durability", None) or {}
+    saved = getattr(session, "saved_wear", None) or {}
+    whole = set(getattr(session, "saved_whole", None) or ())
+    for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
+        if (fid := item.get("id")) in saved and (catalog.get(fid) or ("", ""))[1] in labels:
+            del saved[fid]
+            whole.add(fid)
+    session.saved_whole = whole
+
+
 def _row(menu: dict, label: str, best: bool = False) -> dict:
     """The one row with this label. Of several, none, or the one in the `best` condition."""
     matches = [row for row in menu.get("options", ()) if row["label"] == label]

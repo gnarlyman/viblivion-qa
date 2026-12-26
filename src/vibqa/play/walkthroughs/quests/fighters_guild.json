@@ -1,0 +1,1364 @@
+{
+ "line": "Fighters Guild",
+ "quests": [
+  {
+   "title": "Join the Fighters Guild",
+   "form": "24298",
+   "start": "Ask Vilena Donton in the Chorrol Fighters Guild, Azzan (Anvil) or Burz gro-Khash (Cheydinhal) about joining. Carry no bounty.",
+   "steps": [
+    {
+     "at": [
+      10,
+      25
+     ],
+     "do": "Tell Vilena Donton, Azzan or Burz gro-Khash you want to join and answer yes."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Joined. Take contracts from Azzan (the first ones) or Burz gro-Khash (later ones)."
+    }
+   ],
+   "watch": [
+    "Killing or stealing from a guild member gets you expelled."
+   ],
+   "reward": "Guild membership and paid contracts.",
+   "people": [
+    "Vilena Donton",
+    "Azzan",
+    "Burz gro-Khash"
+   ],
+   "places": [
+    "Fighters Guild",
+    "Cheydinhal Fighter's Guild",
+    "Chorrol",
+    "Anvil",
+    "Cheydinhal"
+   ],
+   "things": []
+  },
+  {
+   "title": "A Rat Problem",
+   "form": "35713",
+   "start": "As a Fighters Guild member, ask Azzan in Anvil about a contract (Rats).",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Speak to Arvena Thelas in Anvil about Rats."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Go to Arvena Thelas' Basement and kill the mountain lion there. Leave the rats alive."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Tell Arvena Thelas it was a mountain lion."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Ask Pinarus Inventius in Anvil about Mountain Lions."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Hunt with Pinarus Inventius outside town until four mountain lions are dead, then talk to them."
+    },
+    {
+     "at": [
+      55
+     ],
+     "do": "Ask Arvena Thelas about Mountain Lions."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Kill the second lion in Arvena Thelas' Basement."
+    },
+    {
+     "at": [
+      65
+     ],
+     "do": "Ask Arvena Thelas about Quill-Weave."
+    },
+    {
+     "at": [
+      70
+     ],
+     "do": "Watch Quill-Weave's House at night without being seen, stay fairly close, and see Quill-Weave leave meat."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Talk to Quill-Weave about Mountain Lions."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Tell Arvena Thelas that Quill-Weave was behind it. Pays and raises Speechcraft.",
+     "branch": "honest"
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Tell Arvena Thelas that Quill-Weave had nothing to do with it (a lie that keeps the promise).",
+     "branch": "cover"
+    },
+    {
+     "at": [
+      105
+     ],
+     "do": "Speak to Quill-Weave, who trains Acrobatics for keeping the secret."
+    }
+   ],
+   "watch": [
+    "If four of the rats die, the contract fails. Do not hit them."
+   ],
+   "reward": "Gold by level, 1 fame, a point of Speechcraft or Acrobatics.",
+   "people": [
+    "Azzan",
+    "Arvena Thelas",
+    "Pinarus Inventius",
+    "Quill-Weave"
+   ],
+   "places": [
+    "Anvil",
+    "Arvena Thelas' House",
+    "Arvena Thelas' Basement",
+    "Quill-Weave's House",
+    "Pinarus Inventius' House"
+   ],
+   "things": [
+    "Venison"
+   ]
+  },
+  {
+   "title": "The Unfortunate Shopkeeper",
+   "form": "35714",
+   "start": "After A Rat Problem, ask Azzan in Anvil for a contract about Norbert Lelles.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Norbert Lelles about Break-ins at Lelles' Quality Merchandise."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Be inside Lelles' Quality Merchandise at night (about 11pm to 4am) and kill the three thieves who come in."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Ask Norbert Lelles about Break-ins. That pays the contract."
+    }
+   ],
+   "watch": [
+    "The thieves only turn violent inside the shop in those hours. Do not loot the shop: it is theft."
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Azzan",
+    "Norbert Lelles"
+   ],
+   "places": [
+    "Anvil",
+    "Lelles' Quality Merchandise"
+   ],
+   "things": []
+  },
+  {
+   "title": "Den of Thieves",
+   "form": "35715",
+   "start": "After The Unfortunate Shopkeeper, ask Azzan about a contract (Thieves). Maglir comes as partner.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask people in Anvil about Thieves; they need to like you (disposition 60) to point at Newheim the Portly."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Newheim the Portly about Thieves."
+    },
+    {
+     "at": [
+      24
+     ],
+     "do": "Go to Hrota Cave north of Anvil with Maglir and kill the eight Bosmer thieves."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Report to Azzan about Thieves."
+    }
+   ],
+   "watch": [
+    "While in Hrota Cave, take Newheim's flagon for the side task Newheim's Flagon; ask them about their Heirloom before the contract is paid."
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Azzan",
+    "Maglir",
+    "Newheim the Portly"
+   ],
+   "places": [
+    "Anvil",
+    "Hrota Cave"
+   ],
+   "things": [
+    "Newheim's Heirloom"
+   ]
+  },
+  {
+   "title": "Newheim's Flagon",
+   "form": "2E60",
+   "start": "During Den of Thieves, after Newheim the Portly names the cave, ask them about their Heirloom. Ask before Azzan pays the contract.",
+   "steps": [
+    {
+     "at": [
+      22
+     ],
+     "do": "Find Newheim's Heirloom, a flagon, in Hrota Cave."
+    },
+    {
+     "at": [
+      33
+     ],
+     "do": "Give Newheim the Portly the flagon (Heirloom topic)."
+    }
+   ],
+   "watch": [
+    "The offer closes once Den of Thieves is paid."
+   ],
+   "reward": "Three bottles of Newheim's Special Brew.",
+   "people": [
+    "Newheim the Portly"
+   ],
+   "places": [
+    "Hrota Cave",
+    "Newheim the Portly's House"
+   ],
+   "things": [
+    "Newheim's Heirloom",
+    "Newheim's Special Brew"
+   ]
+  },
+  {
+   "title": "The Wandering Scholar",
+   "form": "35716",
+   "start": "Ask Azzan for a contract about Elante of Alinor, once enough earlier contracts are done.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Meet Elante of Alinor in Brittlerock Cave, northeast of Sutch, and talk about the Daedric shrine."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Lead the way safely: stay with Elante of Alinor to the shrine at the bottom and keep them alive."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Escort them on until they say they will stay to study the shrine."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Report to Azzan about the Contract."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Elante died. Tell Azzan about the Contract; no reward."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      10,
+      30
+     ],
+     "do": "Elante of Alinor must survive. Draw enemies off and watch your own swings."
+    }
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Azzan",
+    "Elante of Alinor"
+   ],
+   "places": [
+    "Brittlerock Cave"
+   ],
+   "things": []
+  },
+  {
+   "title": "The Stone of St. Alessia",
+   "form": "35717",
+   "start": "After The Wandering Scholar, ask Azzan about the Stone of St. Alessia. It is their last contract.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Cirroc, priest of the Chapel of Talos (Bruma), about Bandits."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Follow the road east out of Bruma, find the wounded K'Sharr and ask about the Stone of St. Alessia."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Ask K'Sharr about Sedor, then search the Ayleid ruin Sedor and kill the ogres."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Carry the Stone of St. Alessia to Cirroc."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Report to Azzan about the Contract."
+    }
+   ],
+   "watch": [
+    "Keep the Stone until Cirroc takes it.",
+    "Sparing or killing K'Sharr is not part of the contract; killing them unprovoked is murder."
+   ],
+   "reward": "Three strong healing potions and gold by level, 1 fame.",
+   "people": [
+    "Azzan",
+    "Cirroc",
+    "K'Sharr"
+   ],
+   "places": [
+    "Bruma",
+    "Chapel Hall",
+    "Sedor"
+   ],
+   "things": [
+    "Stone of St. Alessia"
+   ]
+  },
+  {
+   "title": "The Desolate Mine",
+   "form": "27F8E",
+   "start": "Ask Burz gro-Khash in the Cheydinhal Fighter's Guild about a Contract. You get a bow, a longsword and a warhammer to deliver.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Go to the Desolate Mine northwest of Cheydinhal and ask Rienna about the Weapons Shipment."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Give Brag gro-Bharg and Elidor their weapons (Weapons Shipment, give sword or hammer). Rienna takes the bow."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Clear the mine of goblins with them (ten). Keep them alive."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Report to Burz gro-Khash about the Contract."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      10,
+      20
+     ],
+     "do": "Bring all three weapons; do not sell or lose them. One wants the sword and one the hammer, or either takes what is left."
+    },
+    "Dead guild members cut the pay."
+   ],
+   "reward": "Gold by level (double if all three live), 1 fame.",
+   "people": [
+    "Burz gro-Khash",
+    "Rienna",
+    "Brag gro-Bharg",
+    "Elidor"
+   ],
+   "places": [
+    "Cheydinhal Fighter's Guild",
+    "Desolate Mine",
+    "Cheydinhal"
+   ],
+   "things": [
+    "Steel Longsword",
+    "Steel Warhammer",
+    "Steel Bow"
+   ]
+  },
+  {
+   "title": "Amelion's Debt",
+   "form": "35718",
+   "start": "After The Desolate Mine, and enough guild rank, ask Burz gro-Khash for a Contract.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Biene Amelion in Water's Edge, near Leyawiin, about the Sword and Armor."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Biene Amelion where the sword and armor are."
+    },
+    {
+     "at": [
+      20,
+      25
+     ],
+     "do": "Go into Amelion Tomb and take Brusef Amelion's Sword and Brusef Amelion's Cuirass from the sarcophagus.",
+     "branch": "fetch"
+    },
+    {
+     "at": [
+      20,
+      30
+     ],
+     "do": "Or give Biene Amelion 1000 gold for the debt instead; then you may keep the heirlooms.",
+     "branch": "pay"
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Give Biene Amelion the sword and cuirass."
+    },
+    {
+     "at": [
+      40,
+      50
+     ],
+     "do": "Report to Burz gro-Khash about Biene Amelion."
+    }
+   ],
+   "watch": [
+    "Taking the heirlooms is allowed for this job; you must still have both when you hand them over."
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Burz gro-Khash",
+    "Biene Amelion"
+   ],
+   "places": [
+    "Water's Edge",
+    "Biene Amelion's House",
+    "Amelion Tomb"
+   ],
+   "things": [
+    "Brusef Amelion's Sword",
+    "Brusef Amelion's Cuirass"
+   ]
+  },
+  {
+   "title": "The Fugitives",
+   "form": "35719",
+   "start": "After Amelion's Debt, ask Burz gro-Khash about the Prison Break.",
+   "steps": [
+    {
+     "at": [
+      10,
+      20
+     ],
+     "do": "Ask Bravil residents about Fugitives. They need disposition 60 or so; bribe or persuade one."
+    },
+    {
+     "at": [
+      30,
+      80
+     ],
+     "parts": true,
+     "do": "Go to Bloodmayne Cave and kill all four: Enrion, Hlofgar, Ashanta and Dreet-Lai, through both levels."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Report to Burz gro-Khash about the Prison Break."
+    }
+   ],
+   "watch": [
+    "They are escaped murderers and this is a contract to kill them. A Thieves Guild contact can also name them."
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Burz gro-Khash",
+    "Enrion",
+    "Hlofgar",
+    "Ashanta",
+    "Dreet-Lai"
+   ],
+   "places": [
+    "Bravil",
+    "Bloodmayne Cave",
+    "Bloodmayne Cave Labyrinth"
+   ],
+   "things": []
+  },
+  {
+   "title": "The Noble's Daughter",
+   "form": "3571A",
+   "start": "After The Fugitives, ask Burz gro-Khash about Lord Rugdumph.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Lord Rugdumph gro-Shurgak about Lady Rogbut at their estate near Lake Arrius."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Go east of the estate, kill the three ogres holding Lady Rogbut gra-Shurgak and keep them safe."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Walk Lady Rogbut back to Lord Rugdumph."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Report to Burz gro-Khash about Lady Rogbut."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      20,
+      30
+     ],
+     "do": "Lady Rogbut has to get home alive; let them keep up."
+    }
+   ],
+   "reward": "Rugdumph's Sword, gold by level, 1 fame.",
+   "people": [
+    "Burz gro-Khash",
+    "Lord Rugdumph gro-Shurgak",
+    "Lady Rogbut gra-Shurgak"
+   ],
+   "places": [
+    "Lords Rugdumph's Estate"
+   ],
+   "things": [
+    "Rugdumph's Sword"
+   ]
+  },
+  {
+   "title": "Mystery at Harlun's Watch",
+   "form": "3571B",
+   "start": "After The Noble's Daughter, ask Burz gro-Khash about Disappearances.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Drarana Thelis at Harlun's Watch, near Cheydinhal, about Disappearances."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Find the lights in the swamp: go near a will-o-the-wisp. Villagers (disposition 30+) can point to Swampy Cave."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Enter Swampy Cave; find the townsfolk's corpses, Eduard Denile among them."
+    },
+    {
+     "at": [
+      35,
+      40
+     ],
+     "do": "Kill every troll in Swampy Cave (about fifteen) and see the corpses, then tell Drarana Thelis about Disappearances."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Report to Burz gro-Khash about Disappearances."
+    }
+   ],
+   "watch": [
+    "Will-o-the-wisps need enchanted or silver weapons, or magic."
+   ],
+   "reward": "Harlun's Watch reward, gold by level, 1 fame.",
+   "people": [
+    "Burz gro-Khash",
+    "Drarana Thelis",
+    "Eduard Denile"
+   ],
+   "places": [
+    "Harlun's Watch",
+    "Swampy Cave"
+   ],
+   "things": []
+  },
+  {
+   "title": "Unfinished Business",
+   "form": "24297",
+   "start": "After a few contracts you are sent to Vilena Donton for duties.",
+   "steps": [
+    {
+     "at": [
+      5
+     ],
+     "do": "Ask Vilena Donton in Chorrol about Duties."
+    },
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Modryn Oreyn about the Defaulted contract."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Skingrad townsfolk about Maglir; they are at the West Weald Inn."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Ask Maglir at the West Weald Inn about Brenus Astis' Journal."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Fetch Brenus Astis' Journal from Fallen Rock Cave."
+    },
+    {
+     "at": [
+      50,
+      60
+     ],
+     "do": "Tell Modryn Oreyn that you completed the task; hand over the journal. Better liked and 1 fame.",
+     "branch": "honest"
+    },
+    {
+     "at": [
+      50,
+      60
+     ],
+     "do": "Or tell Modryn Oreyn that Maglir did not default (a lie for Maglir). Maglir remembers it kindly.",
+     "branch": "cover"
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Done: the journal was reported as your own work."
+    },
+    {
+     "at": [
+      105
+     ],
+     "do": "Done: you covered for Maglir."
+    }
+   ],
+   "watch": [
+    "Carry the journal when you report."
+   ],
+   "reward": "Gold by level.",
+   "people": [
+    "Vilena Donton",
+    "Modryn Oreyn",
+    "Maglir"
+   ],
+   "places": [
+    "Chorrol",
+    "Skingrad",
+    "West Weald Inn",
+    "Fallen Rock Cave"
+   ],
+   "things": [
+    "Brenus Astis' Journal"
+   ]
+  },
+  {
+   "title": "Drunk and Disorderly",
+   "form": "2429C",
+   "start": "After Unfinished Business, ask Modryn Oreyn about members Causing trouble.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Go to the Five Claws Lodge in Leyawiin and ask about the trouble."
+    },
+    {
+     "at": [
+      20,
+      30
+     ],
+     "do": "Find Dubok gro-Shagk, Rellian and Vantus Prelius there. Knock them out with fists or calm them by spell; do not kill."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Ask Vantus Prelius about the Blackwood Company."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Tell Vantus Prelius they need work to keep busy."
+    },
+    {
+     "at": [
+      55,
+      60
+     ],
+     "do": "Ask townsfolk, then Margarte, about Fighters Guild Jobs. Margarte needs disposition 40."
+    },
+    {
+     "at": [
+      70
+     ],
+     "do": "Bring Margarte five Ectoplasm (ghosts drop it, shops may sell it)."
+    },
+    {
+     "at": [
+      75
+     ],
+     "do": "Tell Vantus Prelius about Fighters Guild Jobs."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Report to Modryn Oreyn about Causing trouble."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      10,
+      40
+     ],
+     "do": "These are guild brothers: killing one is murder and expels you. Use no blade."
+    }
+   ],
+   "reward": "Gold by level, 1 fame.",
+   "people": [
+    "Modryn Oreyn",
+    "Dubok gro-Shagk",
+    "Rellian",
+    "Vantus Prelius",
+    "Margarte",
+    "Witseidutsei"
+   ],
+   "places": [
+    "Leyawiin",
+    "Five Claws Lodge",
+    "Margarte's House"
+   ],
+   "things": [
+    "Ectoplasm"
+   ]
+  },
+  {
+   "title": "The Master's Son",
+   "form": "2D154",
+   "start": "After Drunk and Disorderly and more contracts, ask Modryn Oreyn about Duties.",
+   "steps": [
+    {
+     "at": [
+      5
+     ],
+     "do": "Speak to Modryn Oreyn about Duties."
+    },
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Modryn Oreyn about Confidence."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Fetch Viranus Donton at Vilena Donton's House; say their mother is not to know, or that there is no time."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Take Viranus Donton into Nonwyll Cavern, northwest of Chorrol, staying close."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Find Galtus Previa's corpse in the Nonwyll Chamber of the Titans. Keep Viranus alive."
+    },
+    {
+     "at": [
+      70
+     ],
+     "do": "Report to Modryn Oreyn. Show them the Broken Shield lying near the corpse if you took it."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      30,
+      70
+     ],
+     "do": "Viranus Donton must come home alive."
+    },
+    {
+     "at": [
+      50,
+      70
+     ],
+     "do": "Pick up the Broken Shield by the body; it is evidence."
+    }
+   ],
+   "reward": "A magic blade, 1 fame.",
+   "people": [
+    "Modryn Oreyn",
+    "Viranus Donton",
+    "Galtus Previa",
+    "Vilena Donton"
+   ],
+   "places": [
+    "Vilena Donton's House",
+    "Nonwyll Cavern",
+    "Nonwyll Chamber of the Titans",
+    "Chorrol"
+   ],
+   "things": [
+    "Broken Shield"
+   ]
+  },
+  {
+   "title": "More Unfinished Business",
+   "form": "2D71A",
+   "start": "After The Master's Son and more contracts, ask Modryn Oreyn about duties (Defaulted).",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Ask Bravil folk about Maglir; they are at The Lonely Suitor Lodge."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Maglir about the Defaulted contract."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Tell Maglir the job must be done, or ask Modryn Oreyn about Maglir, to learn of Aryarie."
+    },
+    {
+     "at": [
+      35
+     ],
+     "do": "Ask Aryarie at the Bravil Mages Guild about Imp Gall."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Collect ten Imp Gall (Robber's Glen Cave has imps)."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Give Aryarie the Imp Gall."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Report to Modryn Oreyn about Maglir."
+    }
+   ],
+   "watch": [],
+   "reward": "A Ring of Aegis, gold by level, 1 fame.",
+   "people": [
+    "Modryn Oreyn",
+    "Maglir",
+    "Aryarie"
+   ],
+   "places": [
+    "Bravil",
+    "The Lonely Suitor Lodge",
+    "Bravil Mages Guild",
+    "Robber's Glen Cave"
+   ],
+   "things": [
+    "Imp Gall"
+   ]
+  },
+  {
+   "title": "Azani Blackheart",
+   "form": "2D71B",
+   "start": "After More Unfinished Business, when you hold rank and contracts enough, ask Modryn Oreyn about Duties.",
+   "steps": [
+    {
+     "at": [
+      5,
+      10
+     ],
+     "do": "Meet Modryn Oreyn at Modryn Oreyn's House in Chorrol between 7pm and midnight and ask about Duties."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Modryn Oreyn what now and agree to help."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "You refused. Speak to Modryn Oreyn again and say you are in."
+    },
+    {
+     "at": [
+      35
+     ],
+     "do": "Meet Modryn Oreyn at the Leyawiin Fighters Guild and go together into Arpenia."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Ask what to do now, then search Atatar with Modryn Oreyn and kill Azani Blackheart."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Loot Blackheart's Ring and tell Modryn Oreyn about Azani Blackheart."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Give Modryn Oreyn the Blackheart's Ring."
+    }
+   ],
+   "watch": [
+    "Expect a hard fight; Azani Blackheart is strong."
+   ],
+   "reward": "1 fame.",
+   "people": [
+    "Modryn Oreyn",
+    "Azani Blackheart"
+   ],
+   "places": [
+    "Modryn Oreyn's House",
+    "Arpenia",
+    "Atatar",
+    "Leyawiin",
+    "Chorrol"
+   ],
+   "things": [
+    "Blackheart's Ring"
+   ]
+  },
+  {
+   "title": "Trolls of Forsaken Mine",
+   "form": "2D71C",
+   "start": "After Azani Blackheart and more contracts, ask Modryn Oreyn about Duties.",
+   "steps": [
+    {
+     "at": [
+      5,
+      10
+     ],
+     "do": "Ask Modryn Oreyn about Viranus Donton, then go to the Forsaken Mine."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Find Viranus Donton's body, then search the mine for the Bloody Journal as proof."
+    },
+    {
+     "at": [
+      25
+     ],
+     "do": "Go back to the Forsaken Mine and find the journal."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Show Modryn Oreyn the journal (Viranus Donton topic)."
+    }
+   ],
+   "watch": [
+    "Trolls regenerate: fire helps.",
+    "Leave the telling of Vilena Donton to Modryn Oreyn; then take contract work."
+   ],
+   "reward": "1 fame.",
+   "people": [
+    "Modryn Oreyn",
+    "Viranus Donton",
+    "Vilena Donton"
+   ],
+   "places": [
+    "Forsaken Mine"
+   ],
+   "things": [
+    "A Bloody Journal"
+   ]
+  },
+  {
+   "title": "Information Gathering",
+   "form": "356C8",
+   "start": "After more contracts and reaching Champion, ask a guild officer about Advancement, then Modryn Oreyn about the Blackwood Company.",
+   "steps": [
+    {
+     "at": [
+      5
+     ],
+     "do": "Speak to Modryn Oreyn about the Blackwood Company."
+    },
+    {
+     "at": [
+      10,
+      20
+     ],
+     "do": "In Glademist Cave kill the Blackwood Company guards (seven), then tell Ajum-Kajin they are coming with you."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Walk Ajum-Kajin to Modryn Oreyn's House and ask Modryn Oreyn about Ajum Kajin."
+    },
+    {
+     "at": [
+      40,
+      55
+     ],
+     "do": "Question Ajum-Kajin when they are seated and bound: raise their liking to 70 and then 90, or hurt them without killing."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Keep pressing; Ajum-Kajin will kill themselves."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Tell Modryn Oreyn about Ajum Kajin."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      40,
+      60
+     ],
+     "do": "The interrogation allows torture, which is cruelty; persuasion works instead. If Ajum-Kajin dies by your hand early, the information is lost."
+    },
+    {
+     "at": [
+      10,
+      20
+     ],
+     "do": "Ajum-Kajin refuses while any guard lives."
+    }
+   ],
+   "people": [
+    "Modryn Oreyn",
+    "Ajum-Kajin",
+    "Ri'Zakar"
+   ],
+   "places": [
+    "Glademist Cave",
+    "Modryn Oreyn's House",
+    "Chorrol"
+   ],
+   "things": []
+  },
+  {
+   "title": "Infiltration",
+   "form": "356C9",
+   "start": "After Information Gathering, ask Modryn Oreyn about Infiltrate.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Go to the Blackwood Company Hall in Leyawiin and tell Jeetum-Ze there are no jobs with the Guild."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Ask Jeetum-Ze about smuggling Hist Sap."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Go to the training room, drink the Hist Sap and go with the Company."
+    },
+    {
+     "at": [
+      40,
+      50
+     ],
+     "do": "At Water's Edge the Company orders an attack on what look like goblins."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Wake at Modryn Oreyn's House and ask Modryn Oreyn about the Hist Sap."
+    },
+    {
+     "at": [
+      70
+     ],
+     "do": "Return to Water's Edge and ask Marcel Amelion what happened."
+    },
+    {
+     "at": [
+      80
+     ],
+     "do": "Tell Modryn Oreyn about Waters Edge."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      10,
+      50
+     ],
+     "do": "The 'goblins' are villagers seen through the drug. Fighting them is a massacre; the script also lets the player run off."
+    }
+   ],
+   "people": [
+    "Modryn Oreyn",
+    "Jeetum-Ze",
+    "Marcel Amelion"
+   ],
+   "places": [
+    "Leyawiin",
+    "Blackwood Company Hall",
+    "Blackwood Company Training Hall",
+    "Water's Edge"
+   ],
+   "things": [
+    "Hist Sap"
+   ]
+  },
+  {
+   "title": "The Hist",
+   "form": "356CA",
+   "start": "After Infiltration, ask Modryn Oreyn about the Hist Tree.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Enter the Blackwood Company Hall in Leyawiin and kill Ri'Zakar in their room."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Take the Blackwood Co. Basement Key from Ri'Zakar."
+    },
+    {
+     "at": [
+      25
+     ],
+     "do": "Unlock the basement and go to the Hist Tree room."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Take two Loose Pipe in the basement and use one on each sap pump to destroy the machinery."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Tell Modryn Oreyn about the Hist Tree."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Tell Vilena Donton about Advancement."
+    },
+    {
+     "at": [
+      90
+     ],
+     "do": "Ask Vilena Donton about Duties."
+    },
+    {
+     "at": [
+      95
+     ],
+     "do": "Ask Modryn Oreyn to be your second-in-command."
+    }
+   ],
+   "watch": [
+    {
+     "at": [
+      10,
+      30
+     ],
+     "do": "The Company turns hostile inside their hall; Ja'Fazir starts it."
+    }
+   ],
+   "reward": "Helm of Oreyn Bearclaw; Master of the guild.",
+   "people": [
+    "Modryn Oreyn",
+    "Ri'Zakar",
+    "Vilena Donton",
+    "Ja'Fazir",
+    "Maglir"
+   ],
+   "places": [
+    "Blackwood Company Hall",
+    "Ri'Zakar's Room",
+    "Blackwood Company Hall Basement",
+    "Leyawiin"
+   ],
+   "things": [
+    "Blackwood Co. Basement Key",
+    "Loose Pipe",
+    "Helm of Oreyn Bearclaw"
+   ]
+  },
+  {
+   "title": "Expelled from the Fighters Guild",
+   "form": "25E27",
+   "start": "Starts when you murder or steal from a guild member (or attack them) below the top rank.",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Speak to Vilena Donton in Chorrol."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Bring Vilena Donton twenty Bear Pelt."
+    },
+    {
+     "at": [
+      30
+     ],
+     "do": "Reinstated. Do not offend again."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Expelled a second time. Speak to Vilena Donton."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Bring Vilena Donton twenty Minotaur Horn."
+    },
+    {
+     "at": [
+      60
+     ],
+     "do": "Reinstated a last time. A further crime is permanent."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Permanently expelled; nothing undoes it."
+    }
+   ],
+   "watch": [
+    "No contracts or duties are given while expelled."
+   ],
+   "reward": "Membership back.",
+   "people": [
+    "Vilena Donton"
+   ],
+   "places": [
+    "Chorrol",
+    "Fighters Guild"
+   ],
+   "things": [
+    "Bear Pelt",
+    "Minotaur Horn"
+   ]
+  }
+ ]
+}

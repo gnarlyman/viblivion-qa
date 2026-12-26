@@ -126,7 +126,6 @@ def test_reach_learns_landed_blows():
 def test_lethal_power_requires_a_confirmed_death(monkeypatch, tmp_path, case):
     # nat_01_zf t3831: the foe's last 5.3 HP vanished with the live actor stats.
     monkeypatch.setattr(duel, "LEDGER", True)
-    monkeypatch.setattr(duel, "LEDGER_SEED", "")
     other = case.startswith("other")
     foe = dict(ref="FF000EBA", base="0003DC25", ft=35, pos=[0, 80, 0], dead=0, hostile=1,
                act=duel.ACT_RECOIL, hp_base=44, hp=None if case == "unknown_hp" else 8.6)
@@ -304,31 +303,27 @@ def test_a_long_weapon_reaches_farther():
     assert (arm("000229B8"), arm("00000002"), arm("00000003"), arm("00000004")) == (1.3, 0.6, 1.0, 1.0)
 
 
-def test_a_seeded_ledger_starts_from_the_campaign_and_still_learns():
-    # AI-352 one-on-one strikes, c06 and c13-c42 (var/agent-chat/strike_ledger_seed.json).
-    seed = {
-        "0x0002D802": {  # gate Scamp
-            "power_idle": [60, 384.8, 426.2], "bash": [26, 110.7, 171.3], "tap_recoil": [8, 34.6, 51.8],
-            "power_recoil": [64, 1006.2, 84.5], "lunge_follow": [87, 1195.6, 698.3],
-            "spell_open": [89, 1226.8, 163.3],
-            "power_bow": [2, 0.0, 30.0],  # too rare: the prior stays
-            "not_a_class": [50, 1.0, 1.0],
-        },
-        "0x0003E9CC": {"power_idle": [16, 225.5, 102.2]},  # Clannfear Runt: idle power attacks pay
-    }
-    control = duel.Reach()  # unseeded: the lab prior lets the losing classes be tried first
-    assert control.worth("power_idle") and control.worth("bash") and control.worth("tap_recoil")
-    scamp = duel.seeded_reach("0x0002D802", seed)
-    assert not scamp.worth("power_idle") and not scamp.worth("bash") and not scamp.worth("tap_recoil")
-    assert scamp.worth("power_recoil") and scamp.worth("lunge_follow") and scamp.worth("spell_open")
-    assert scamp.power_on_recoil()
-    assert "power_bow" not in scamp.ledger and "not_a_class" not in scamp.ledger
-    assert scamp.ledger["power_idle"][0] == duel.SEED_CAP  # shrunk: this life's strikes still count
-    for _ in range(6):
-        scamp.book("power_idle", 14.0, 0.0)  # this foe does not hit back: it comes back into use
-    assert scamp.worth("power_idle")
-    assert duel.seeded_reach("0x0003E9CC", seed).worth("power_idle")
-    assert duel.seeded_reach("0x00099999", seed).ledger == {}  # an unknown kind starts as before
+def test_one_lucky_lunge_teaches_no_longer_reach_than_the_game_has():
+    # AI-618. rt_life_12 hit a skeleton while she ran in from 225 and then swung 20 times from 205 to 213.
+    r = duel.Reach(ours=163.0, slack=25.0)
+    r.holds(163.0 + duel.REACH_SPARE)
+    r.landed(225.0)
+    assert (r.ours, r.slack) == (171.0, 0.0) and r.our_hits == [225.0]
+    r = duel.Reach(ours=150.0, slack=25.0)
+    r.holds(171.0)
+    assert (r.ours, r.slack) == (150.0, 21.0)
+    r.landed(165.0)
+    assert (r.ours, r.slack) == (165.0, 6.0)
+    # What an earlier fight taught wrongly goes as soon as the rule for this body is known.
+    r = duel.Reach()
+    r.landed(500.0)
+    assert r.ours == duel.REACH_MOST
+    r.holds(171.0)
+    assert r.ours == 171.0
+    big = duel.Reach(ours=163.0)
+    big.holds(240.0)  # an ogre is broader: its own rule
+    big.landed(225.0)
+    assert big.ours == 225.0
 
 
 def test_finish_margin_keeps_a_won_fight():

@@ -142,6 +142,41 @@ def test_inventory_scroll_exposes_other_sections_without_selecting_an_item():
     assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur, clean=True)["options"])
 
 
+def test_a_long_list_is_read_page_by_page_once_its_length_is_known():
+    """Seesaw: a quarter of the track down and most of it back, 24 clicks for sixty books (AI-631)."""
+    rows, row_h, page, travel = 60, 81, 486, 444
+    top, seen, clicks = [0.0], set(), []
+
+    def inventory():
+        at = top[0]
+        seen.update(range(int(at // row_h) + (at % row_h > 0), int((at + page) // row_h)))
+        return dict(mode=2, menu_class=1002, cursor=[280, 200], frames_run=40, menu_tiles=[
+            _tile(0, "inv_list_contents", id=10, a=0, y=221 - at),
+            _tile(3, "inv_scroll_bar", x=717, y=221, w=20, h=page),
+            _tile(4, "vertical_scroll_marker", p=3, tg=1, x=717, w=20, h=42,
+                  y=221 + travel * at / (rows * row_h - page)),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=inventory())
+
+    def step(tf, kind):
+        moves, held = 0, False
+        for line in tf.lines:
+            _, what, *rest = line.split()
+            held = rest[-1] == "down" if what == "mouse_button" else held
+            moves += int(rest[1]) if what == "mouse_move" and held else 0
+        clicks.append(moves)
+        top[0] = min(rows * row_h - page, max(0.0, top[0] + moves * 2 * (rows * row_h - page) / travel))
+        s.cur = inventory()
+        return s.cur
+
+    s.step = step
+    while down := next((o for o in menu_of(s.cur, clean=True)["options"] if o["label"] == "Scroll down"), 0):
+        assert skills.menu_select(s, down["i"])["outcome"] == "scrolled" and len(clicks) < 40
+    assert seen == set(range(rows)) and len(clicks) <= 16
+    assert sum(c < 0 for c in clicks) == 1  # it went too far once, on the first page
+
+
 @pytest.mark.parametrize("selling", [False, True])
 def test_browse_barter_beyond_sample_without_selecting_or_trading(selling):
     def page(marker_y, offset=0):
@@ -559,9 +594,9 @@ def test_merchant_scroll_revalidates_the_offer_before_selection(change, short_dr
             return s.cur
         if len(clicks) == 1 + short_drag_ignored:
             if short_drag_ignored:
-                # Move back to the marker, then drag to the far end of the track.
+                # Move back to the marker, then drag three times as far.
                 dy = sum(int(line.split()[-1]) for line in tf.lines if "mouse_move" in line)
-                assert round(303.5 - 101) <= dy <= round(303.5 - 101) + 1
+                assert 101 + dy == pytest.approx(84.5 + 3 * 16.4, abs=1.5)
             s.cur = menu(390, moved=True)
         else:
             s.cur = {"mode": 2, "top_menu": 1016}
@@ -643,6 +678,59 @@ def test_clipped_power_requires_scroll_and_same_spell_before_click(change):
     result = skills.menu_select(session, 0)
     assert len(actions) == (2 if change == "same" else 1)
     assert result["outcome"] == ("clicked" if change == "same" else "recheck_list")
+
+
+@pytest.mark.parametrize("count", [7, 17, 60])
+def test_any_spell_of_a_list_that_moves_by_whole_rows_is_found(count):
+    """rt_life_23 had 17 spells and Heal Minor Wounds one row below the pane. The first drag snapped back, and
+    the second went to the end of the list (AI-655)."""
+    fits, high = 6, 81.0
+    last = count - fits + 1  # so many rows up stands the list at its end
+    row_of_track = (479 - 42) / last
+
+    def state(at, cursor):
+        tiles = [
+            _tile(0, "magic_list_contents", id=10, a=0, y=213 - high * at),
+            _tile(1, "magic_scroll_bar", x=717, y=221, w=20, h=479),
+            _tile(2, "vertical_scroll_marker", p=1, tg=1, x=717, y=221 + at * row_of_track, w=20, h=42),
+        ]
+        for i in range(max(0, at - 3), min(count, at + fits + 3)):  # the sample ends soon after the pane
+            top = 213 + high * (i - at)
+            tiles += [_tile(10 + 3 * i, f"Spell_{i}", p=0, id=1001 + i, li=i, tg=1, a=0, x=67, y=top, w=650,
+                            h=high),
+                      _tile(11 + 3 * i, "magic_item_name", f"Spell {i}", p=10 + 3 * i, x=147, y=top + 21.5,
+                            w=352, h=38)]
+        return dict(mode=2, top_menu=1, menu_class=1022, cursor=cursor, frames_run=40, menu_tiles=tiles)
+
+    for begin in {0, last // 2, last}:
+        for want in range(max(0, begin - 3), min(count, begin + fits + 3)):
+            s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480),
+                                cur=state(begin, [320, 240]), at=begin, steps=0)
+
+            def step(tf, kind, s=s):
+                s.steps += 1
+                x, y = s.cur["cursor"]
+                pressed = None
+                for line in tf.lines:
+                    _, what, *more = line.split()
+                    if what == "mouse_move":
+                        x, y = x + int(more[0]), y + int(more[1])
+                    elif more[-1] == "down":
+                        pressed = (x, y)
+                if pressed and abs(pressed[0] - 363.5) <= 5:
+                    thumb = 221 + s.at * row_of_track + 2 * (y - pressed[1])
+                    s.at = max(0, min(last, int((thumb - 221) / row_of_track + 0.02)))
+                    s.cur = state(s.at, [x, y])
+                else:
+                    s.hit = s.at + int((2 * y - 213) // high)
+                    s.cur = dict(mode=1, frames_run=37)
+                return s.cur
+
+            s.step = step
+            rows = menu_of(s.cur, clean=True)["options"]
+            out = skills.menu_select(s, next(r["i"] for r in rows if r["label"] == f"Spell {want}"))
+            assert (out["outcome"], s.hit) == ("clicked", want), (begin, want, out, s.at)
+            assert s.steps <= 5
 
 
 def test_clean_magic_reports_spell_costs_and_keeps_the_offscreen_header_out() -> None:

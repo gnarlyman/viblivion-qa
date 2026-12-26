@@ -9,6 +9,7 @@ import re
 import sys
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ def test_load_turns_orders_records_appended_when_complete(tmp_path: Path) -> Non
     assert [r["turn"] for r in store.load_turns(tmp_path)] == [4, 5, 6, 7, 8]
 
 
-def test_current_status_last_line_legacy_and_lost_by_reused_pid(tmp_path: Path) -> None:
+def test_current_status_last_line_legacy_and_lost_by_reused_pid(tmp_path: Path, monkeypatch) -> None:
     d = tmp_path / "s"
     d.mkdir()
     j = journal.Journal(d / "status.jsonl")
@@ -68,6 +69,14 @@ def test_current_status_last_line_legacy_and_lost_by_reused_pid(tmp_path: Path) 
             journal.dumps_line({"state": "playing", "pid": os.getpid(), "pid_started": (started or 0) + 1})
         )
     assert store.current_status(d)["pid_started"] != started and not store.is_active(d)
+
+    # A process that hides when it started is the owner only while the session still writes (AI-555).
+    monkeypatch.setattr(store, "probe_process", lambda pid: ("alive", None))
+    now = datetime.now(UTC)
+    row = {"state": "playing", "pid": 7, "pid_started": 5}
+    for age_h, alive in ((0, True), (2, False)):
+        assert store.owner_alive({**row, "updated_at": (now - timedelta(hours=age_h)).isoformat()}) is alive
+    assert store.owner_alive(row)  # says nothing of when it wrote
 
     legacy = tmp_path / "old"
     legacy.mkdir()
@@ -176,9 +185,11 @@ _ALLOWED = {
         'os.replace(temp, path.parent / "timeline.html")', "temp.unlink(missing_ok=True)", "src.unlink()",
     ],
     "drivers.py": ["os.rename(tmp, p)"],
+    "checkpoints.py": ["old.unlink(missing_ok=True)"],  # remembered history checks, in _cache only
     "esm_names.py": ["tmp.replace(cache)"],
     "ground.py": ["tmp.replace(f)", "tmp.unlink(missing_ok=True)"],  # static map cache only
     "navgrid.py": ["tmp.replace(cache)", "tmp.unlink(missing_ok=True)"],  # static map cache only
+    "solid.py": ["tmp.replace(file)", "tmp.unlink(missing_ok=True)"],  # static map cache only
     "world.py": ["tmp.replace(cache)", "tmp.unlink(missing_ok=True)"],  # static map cache only
 }
 

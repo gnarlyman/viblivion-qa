@@ -94,6 +94,37 @@ def test_a_door_below_a_swimmer_is_looked_for_from_its_own_height(floor, steps) 
     assert skills._to_depth(s, -330.0)[1:] == (0, 0)
 
 
+class Hatch(Flooded):
+    """Her arm is as long as in the game, and starts at her eyes."""
+
+    eye = 121.5
+
+    def obs(self, frames):
+        return {**super().obs(frames), "eye": self.eye}
+
+    def target(self):
+        if not self.refs:
+            return None
+        mid, eye = self.refs[0]["mid"], self.pos[2] + self.eye
+        flat = math.dist(self.pos[:2], mid[:2])
+        gap = math.hypot(flat, eye - mid[2])
+        down = math.degrees(math.atan2(eye - mid[2], flat) - self.pitch)
+        aside = P.bearing_deg(self.pos, math.degrees(self.yaw), mid) if flat > 20 else 0.0
+        return (gap, self.refs[0]["ref"], 24) if gap <= 150 and max(abs(down), abs(aside)) < 25 else None
+
+
+@pytest.mark.parametrize("floor,out", [(-2000, "arrived"), (0, "arrived_no_target")])
+def test_she_swims_on_until_the_door_is_an_arm_from_her_eyes(floor, out) -> None:
+    # rt_shara_26 hung 112 above the hatch, 220 from her eyes, and turned about until she drowned (AI-637).
+    door = dict(ref="000706AF", ft=24, base="0x00003543", pos=at(-85, -26, -67), mid=at(-86, 77, -67),
+                rad=163.8)
+    s = Hatch(level=4700, refs=[door])
+    s.floor = floor
+    result = skills.go_to(s, "000706AF")
+    assert result["outcome"] == out, (result, s.pos)
+    assert s.body["breath"] > 17
+
+
 def test_a_door_in_the_floor_is_looked_for_at_its_middle() -> None:
     # The door at the foot of the shaft of the Test of Courage, and upright doors of the same size (AI-494).
     flat = dict(type="DOOR", pos=[4005.9, 2287.7, 2738.6], mid=[4005.2, 2390.8, 2739.0], rad=163.8)

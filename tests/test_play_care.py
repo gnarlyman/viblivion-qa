@@ -1012,11 +1012,58 @@ def test_recover_magicka_is_passive_and_bounded(monkeypatch, phase):
     assert (result["outcome"] == "restored") == (phase in ("safe", "full"))
 
 
-def test_repeat_cast_waits_after_health_change(monkeypatch):
+def test_the_next_cast_follows_as_soon_as_the_last_has_healed(monkeypatch):
+    """rt_shara_14 stood still for 43 seconds for 113 health, with full magicka (AI-591)."""
     s = _session(monkeypatch)
     care.heal(s)
     casts = [i for i, kind in enumerate(s.log) if kind == "heal_cast"]
-    assert s.log[casts[0] + 1 : casts[1]] == ["heal_settle", "heal_recover"]
+    assert s.log[casts[0] + 1 : casts[1]] == ["heal_settle"]
+    assert [frames for kind, frames in s.frame_log if kind == "heal_settle"][1:] == [care.LOOK] * 3
+
+
+HEAL = {"name": "Heal", "kind": "spell", "effects": [_effect()]}
+
+
+def _walker(spell=HEAL, **now):
+    book = {"max_hp": 200, "max_mp": 100, "selected_spell": "00000136"}
+    return SimpleNamespace(magic=SimpleNamespace(describe=lambda _: spell), cur={
+        "mode": 1, "hp": 120.0, "mp": 95.0, "pos": [0, 0, 0], "nearby": [], "nearby_ok": True, "body": {},
+        "possessions": book, **now})
+
+
+def _held(session):
+    turn = care.on_the_go(session, protocol.TurnFile(1, 10, False, ["0 key_down 0x11", "9 key_up 0x11"]))
+    return turn.lines[2:]
+
+
+def test_a_walk_holds_the_cast_key_while_that_heals():
+    assert _held(_walker()) == ["0 key_down 0x2E", "9 key_up 0x2E"]
+
+
+@pytest.mark.parametrize("now", [
+    {"hp": 199.5}, {"hp": 0.0}, {"mp": 60.0}, {"mp": None}, {"mode": 2}, {"fade_lock": True},
+    {"body": {"sneaking": 1}},
+    {"nearby": [{"ref": "FF000001", "ft": 36, "hostile": True, "dead": False, "pos": [900, 0, 0]}]},
+])
+def test_no_heal_on_the_way_when_it_is_not_the_moment(now):
+    assert _held(_walker(**now)) == []
+
+
+@pytest.mark.parametrize("spell", [
+    {}, {**HEAL, "kind": "power"}, {**HEAL, "effects": [{**_effect(), "effect": "Shield"}]}])
+def test_no_other_spell_is_cast_on_the_way(spell):
+    assert _held(_walker(spell)) == []
+
+
+def test_after_a_fight_the_last_fifth_heals_on_the_way(monkeypatch):
+    s, asked = _walker(), []
+    s.peak_hp, s.new_game = 200, False
+    done = {"steps": 0, "frames": 0}
+    monkeypatch.setattr(care, "heal", lambda s, **how: asked.append(how["enough"]) or done)
+    for hp, spell in ((165.0, HEAL), (120.0, HEAL), (165.0, {})):
+        s.cur["hp"], s.magic.describe = hp, lambda _, spell=spell: spell
+        care._after_kill(s, {"outcome": "killed", "steps": 0, "frames": 0})
+    assert asked == [care.WELL, 1.0]  # not at 165, unless no spell to heal is ready
 
 
 def test_timed_healing_effect_delays_recasting_but_other_effects_do_not(monkeypatch):

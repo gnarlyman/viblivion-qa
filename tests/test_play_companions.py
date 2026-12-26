@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import care, companions, reach, skills
+from vibqa.play import care, companions, reach, skills, truce
 from vibqa.play import protocol as P
 
 DAR_MA, BRETHREN, GUARD = 0x000280FA, 0x0002813E, 0x000222AA
@@ -70,3 +70,93 @@ def test_a_summoned_creature_an_enemy_or_a_body_is_no_companion():
         s = _session()
         _see(s, _obs(100, her=her))
         assert companions.view(s, s.cur) is None and not companions.fighting(s, s.cur)
+
+
+def test_she_lets_them_catch_up_before_she_speaks():
+    """Erthor came through the door 25 seconds after her. The reward had been refused by then (AI-548)."""
+    s = _session()
+    _see(s, _obs(100, after=P.PLAYER_REF))
+    alone = {**_obs(100), "nearby": []}
+    steps = []
+
+    def step():
+        steps.append(1)
+        now = 100 + 60 * len(steps)
+        _see(s, _obs(now, after=P.PLAYER_REF) if len(steps) == 3 else {**alone, "world_frame": now})
+
+    assert not companions.wait_for(s, step)  # here already
+    _see(s, {**alone, "world_frame": 110})
+    assert companions.late(s) == [DAR_MA]
+    s.cur = {**alone, "world_frame": 110, "nearby": [{**_obs(110)["nearby"][1], "hostile": 0}]}
+    assert companions.wait_for(s, step) and len(steps) == 3
+    _see(s, {**alone, "world_frame": 101 + 180 + companions.LAG})
+    assert not companions.wait_for(s, step)  # she has lost them
+
+
+FARWIL, DREMORA = "00031BC6", "FF003512"
+
+
+def _bridge(*, foe=(0.0, 168.0), friend=(-14.0, 207.0), foe_hp=5.8, friend_hp=153.0, turned=0, dead=0):
+    """rt_shara_16 at step 16293: Farwil behind a Dremora with 6 of 84 health, both straight ahead."""
+    row = {"ft": 35, "dead": 0, "hp_base": 153.0}
+    here = {"world_frame": 1, "pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0], "mode": 1, "hp": 294.0}
+    return {**here, "nearby": [
+        {**row, "ref": f"0x{DREMORA}", "base": "0x0003EE71", "pos": [*foe, 0.0], "hostile": 1, "hp": foe_hp,
+         "hp_base": 84.0, "dead": dead},
+        {**row, "ref": f"0x{FARWIL}", "base": "0x00031BC5", "pos": [*friend, 0.0], "hostile": turned,
+         "hp": friend_hp, "follows": 1}]}
+
+
+def test_no_blow_goes_where_a_friend_stands():
+    """Her power attack at the Dremora went on into Farwil, whom she had come to save (AI-614)."""
+    s = SimpleNamespace(outlaws=())
+    assert companions.in_the_way(s, _bridge(), DREMORA) == -1
+    assert companions.in_the_way(s, _bridge(friend=(14.0, 207.0)), DREMORA) == 1
+    assert companions.in_the_way(s, _bridge(friend=(14.0, 100.0)), DREMORA) == -1  # before the foe
+    assert companions.in_the_way(s, _bridge(foe_hp=80.0), DREMORA) == -1  # beside it
+    assert not companions.in_the_way(s, _bridge(foe_hp=80.0, friend=(0.0, 230.0)), DREMORA)  # well behind it
+    assert not companions.in_the_way(s, _bridge(friend=(200.0, 60.0)), DREMORA)  # off to the side
+    assert not companions.in_the_way(SimpleNamespace(outlaws={"00031BC5"}), _bridge(), DREMORA)
+
+
+def _hit(s, strikes_at=DREMORA):
+    s.__dict__["_strikes_at"] = strikes_at
+    for obs in (_bridge(), _bridge(friend_hp=130.0, turned=1, dead=1)):
+        companions.observe(s, obs)
+        s.cur = obs
+    return truce.due(s, s.cur)
+
+
+def test_a_friend_whom_her_blow_hit_is_known_from_a_foe():
+    assert _hit(SimpleNamespace(outlaws=())) == FARWIL
+    assert _hit(SimpleNamespace(outlaws=()), strikes_at=FARWIL) is None  # she meant them
+    assert _hit(SimpleNamespace(outlaws={"00031BC5"})) is None  # a bandit who had not noticed her
+
+
+def test_she_yields_and_they_are_friends_again():
+    s = SimpleNamespace(outlaws=(), seq=1)
+    assert _hit(s) == FARWIL
+    sent = []
+
+    def step(turnfile, kind):
+        sent.append(turnfile.lines)
+        use = any("key_down 0x39" in line for line in turnfile.lines)
+        s.cur = {**_bridge(friend=(0.0, 120.0), friend_hp=130.0, turned=0 if use else 1, dead=1),
+                 "target": {"ref": f"0x{FARWIL}"}, "frames_run": turnfile.frames}
+        return s.cur
+
+    s.step = step
+    assert truce.offer(s, FARWIL)["outcome"] == "accepted" and truce.due(s, s.cur) is None
+    assert all("mouse_button 1 down" in " ".join(lines) for lines in sent)  # behind the shield all the time
+    assert not any("mouse_button 0" in line for lines in sent for line in lines)
+
+    def refuses(turnfile, kind):
+        s.cur = {**_bridge(friend=(0.0, 120.0), friend_hp=130.0, turned=1, dead=1),
+                 "target": {"ref": f"0x{FARWIL}"}, "frames_run": turnfile.frames}
+        return s.cur
+
+    assert _hit(s) == FARWIL
+    s.step = refuses
+    for _ in range(truce.TRIES - 1):
+        assert truce.offer(s, FARWIL)["outcome"] == "refused_peace"
+    assert truce.due(s, s.cur) is None and companions.turned(s, s.cur)

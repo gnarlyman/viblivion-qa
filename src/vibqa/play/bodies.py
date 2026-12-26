@@ -48,6 +48,36 @@ def strike(session: Any, arm: float, base: Any) -> float:
     return REACH * arm + PERSON + (body[1] if body else PERSON)
 
 
+CAMERA = 114.6  # units above the feet of a person of height 1. Fitted to 1,512 crosshair hits of an Orc, 1.06
+
+
+@lru_cache(maxsize=2)
+def _heights(master: Path, size: int, mtime_ns: int) -> dict[str, tuple[float, float]]:
+    out = {}
+    with master.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            for _, fid, data in E.group_records({b"RACE"}, buf, 0, len(buf)):
+                raw = next((raw for tag, raw in E._subrecords(data) if tag == b"DATA"), b"")
+                if len(raw) >= 24:
+                    out[f"{fid:08X}"] = struct.unpack_from("<2f", raw, 16)
+    return out
+
+
+def eyes(master: Path, race: str | None, sex: str | None) -> float | None:
+    """How high above her feet the camera of this character is, or None when that is not known.
+
+    The game looks for what is under the crosshair along a line from there. All aim was taken from 110.
+    Shara's eyes are at 121.5. At a strawberry an arm's length away that is 6 degrees: 44 of 1,512 hits
+    lay on the line she thought she looked along, and 372 on the real one (AI-550)."""
+    try:
+        stat = master.stat()
+        heights = _heights(master, stat.st_size, stat.st_mtime_ns).get(race or "")
+    except (OSError, ValueError, IndexError, struct.error, zlib.error):
+        return None
+    height = heights[sex == "female"] if heights and sex else 0.0
+    return round(CAMERA * height, 1) if 0.5 < height < 2.0 else None
+
+
 def boxes(archive: Path) -> dict[str, tuple[float, float]]:
     """Mesh folder of each creature skeleton to (height of its middle, half its length)."""
     out: dict[str, tuple[float, float]] = {}

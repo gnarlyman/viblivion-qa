@@ -20,6 +20,9 @@ from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.recovery import MAX_RECOVERIES, recovery_node
 
 LimitMode = Literal["combined", "turns", "wall", "active", "unlimited"]
+ALIGNMENT_HELP = ("The character's moral compass, for life: lawful_good, neutral_good, chaotic_good, "
+                  "lawful_neutral, true_neutral, chaotic_neutral, lawful_evil, neutral_evil, chaotic_evil or "
+                  "random. Default: what the save or the character file says")
 
 
 def add_play_parser(sub: Any) -> None:
@@ -64,6 +67,7 @@ def add_play_parser(sub: Any) -> None:
         help="Per-session build preference appended to the model's goal text "
         "(for example a class and birthsign).",
     )
+    st.add_argument("--alignment", default="", help=ALIGNMENT_HELP)
     st.add_argument(
         "--driver",
         choices=(*MODEL_DRIVERS, "mock", "external"),
@@ -72,10 +76,17 @@ def add_play_parser(sub: Any) -> None:
     )
     st.add_argument(
         "--decision-mode",
-        choices=("classic", "situation-v1"),
+        choices=("classic", "situation-v1", "rt-play"),
         default="classic",
-        help="Decision architecture: 'classic' (default) or 'situation-v1' (experimental Situation Model)",
+        help="'classic' (default), 'situation-v1' (the game stops while the driver chooses) or 'rt-play' "
+        "(it never stops: a decision model picks the moves and a planner works in the background)",
     )
+    st.add_argument("--decision-provider", default="gemini-decision", help="rt-play: who picks each move")
+    st.add_argument("--decision-model", default="", help="rt-play: default is the provider's own")
+    st.add_argument("--decision-effort", default="low")
+    st.add_argument("--planner-provider", default="claude-cli", help="rt-play: who plans, or 'off'")
+    st.add_argument("--planner-model", default="", help="rt-play: default is the provider's own")
+    st.add_argument("--planner-effort", default="low")
     st.add_argument("--model", help="Model ID for the selected provider, or [play.roles.driver] model")
     st.add_argument("--reasoning-effort", help="Codex CLI or DeepSeek reasoning effort, e.g. low or high")
     st.add_argument(
@@ -193,9 +204,12 @@ def add_play_parser(sub: Any) -> None:
     life.add_argument("name", help="Session names start with it. An existing career goes on where it was")
     life.add_argument("--build-id", type=int, default=None)
     life.add_argument("--character", default="knight", help="A file in play/characters")
+    life.add_argument("--alignment", default="", help=ALIGNMENT_HELP)
     life.add_argument("--driver", choices=MODEL_DRIVERS, default=None)
     life.add_argument("--model", default=None)
     life.add_argument("--reasoning-effort", default=None)
+    life.add_argument("--decision-mode", choices=("situation-v1", "rt-play"), default=None,
+                      help="After the new game. Default: what this career had before, else situation-v1")
     life.add_argument("--sessions", type=int, default=None, help="Stop after this many sessions")
     life.add_argument("--from-node", default="", help="Go on from this save")
     life.add_argument("--part", default="", help="Go on with this part")
@@ -334,6 +348,15 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     from vibqa.play.drivers import ClaudeCliDriver, ExternalDriver, MockDriver
     from vibqa.play.protocol import reply_schema
 
+    if args.decision_mode == "rt-play":
+        from vibqa.rt_play import minds
+
+        return minds.make(
+            cfg, decision_provider=args.decision_provider, decision_model=args.decision_model,
+            decision_effort=args.decision_effort, planner_provider=args.planner_provider,
+            planner_model=args.planner_model, planner_effort=args.planner_effort,
+            workdir=session_dir / "driver_cwd")
+
     senses = int(getattr(args, "senses", 1) or 1)
     if senses >= 3:
         from vibqa.play.v3 import reply_schema_v3
@@ -460,14 +483,21 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
 
 
 def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
+    from vibqa.play import fight_settings
+
+    fight_settings.apply()
     from vibqa.db import Database
     from vibqa.play.session import PlayOptions, PlaySession, driver_rules, new_session_id, sessions_root
     from vibqa.play.store import SESSION_ID_RE
     from vibqa.runners.viblivion_runner import _pick_viblivion_build
 
     clean = is_new_game_lineage(args.goal)
-    if clean:
+    rt = args.decision_mode == "rt-play"
+    if rt and not args.real_time:
+        raise SystemExit("--decision-mode rt-play requires --real-time")
+    if clean or rt:
         args.senses = 3
+    if clean:
         if args.goal != "new_game" and not args.from_node:
             raise SystemExit(f"{args.goal} requires --from-node from a verified New Game session")
     db = Database(cfg.db_path)
@@ -500,7 +530,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         else (cfg.play.driver_model if provider == cfg.play.driver_provider else "")
     )
     driver_images = cfg.play.driver_images if args.driver_images is None else args.driver_images
-    if provider == "deepseek":
+    if provider == "deepseek" and not rt:
         from vibqa.play.deepseek_driver import deepseek_accepts_images
 
         if not deepseek_accepts_images(selected_model):
@@ -512,6 +542,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     opt = PlayOptions(
         goal=args.goal,
         archetype=args.archetype,
+        alignment=args.alignment,
         breadcrumbs=batch,
         walkthrough=args.walkthrough,
         start_seed=seed,
@@ -545,7 +576,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     ):
         raise SystemExit("Limits must be finite and positive. Use --limit-mode unlimited to omit all.")
     rules = driver_rules(opt)
-    model_new_game = clean and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
+    model_new_game = clean and (rt or provider in MODEL_DRIVERS)
     max_recoveries = (1 if args.recoveries is None else args.recoveries) if model_new_game else 0
     sid = args.session_id or new_session_id()
     # Names starting with "_" are reserved store folders (such as _nodes) and never count as sessions.

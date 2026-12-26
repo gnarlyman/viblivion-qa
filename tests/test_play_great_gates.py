@@ -1,0 +1,181 @@
+"""AI-588: the gates that shut the yards round an Oblivion keep, and the switches up in the towers."""
+
+import math
+from types import SimpleNamespace
+
+import pytest
+from test_play_onward import player, quiet, seen  # noqa: F401
+from test_play_onward import world as at
+
+from vibqa.play import floorroute, levers, navgrid, onward, vision
+from vibqa.play import world as W
+
+TAMRIEL, PLANE = 0x3C, 0x99
+FIELD, YARD, TOWER, KEEP = 0x01, 0x10, 0x20, 0x30
+TOWER_DOOR, KEEP_DOOR = 0xA1, 0xB1
+CONTROL = levers.Switch("00000A0A", "Gate Control", (400.0, 0.0, 90.0), TOWER)
+# It stands across the way along x, with its walls along y.
+WALL = levers.Gate("00000F00", "War Gate", PLANE, ((0.0, 0.0, 0.0),), (CONTROL,), facing=math.pi / 2)
+WEST, EAST, STONE = [-900.0, 0.0, 0.0], [900.0, 0.0, 0.0], [400.0, 0.0, 0.0]
+
+
+def _atlas():
+    """A yard before the gate with a tower, and one behind it with the keep."""
+    cells = {FIELD: W._Cell("", TAMRIEL, (0, 0)), YARD: W._Cell("", PLANE, (0, 0)),
+             TOWER: W._Cell("Tsunami", None, None), KEEP: W._Cell("The Keep", None, None),
+             0x02: W._Cell("House", None, None)}
+
+    def pair(out, x, room):
+        return (W._Record(out, YARD, "DOOR", "Door", (x, 0.0, 0.0), out + 1),
+                W._Record(out + 1, room, "DOOR", "Door", (0.0, 0.0, 0.0), out))
+
+    return W.World(cells, {TAMRIEL: "Tamriel", PLANE: "Wastes of Oblivion"}, [
+        W._Record(0x91, FIELD, "DOOR", "Door", (9.0, 9.0, 0.0), 0x92),
+        W._Record(0x92, 0x02, "DOOR", "Door", (0.0, 0.0, 0.0), 0x91),
+        W._Record(0xA0, FIELD, "DOOR", "Oblivion Gate", (0.0, 0.0, 0.0), leads=(PLANE,)),
+        *pair(TOWER_DOOR, -1000.0, TOWER), *pair(KEEP_DOOR, 1000.0, KEEP),
+        W._Record(0xE1, KEEP, "ACTI", "Sigil Stone", tuple(STONE))])
+
+
+def _path(*points):
+    return navgrid.NavGrid(list(points), [[j for j in (i - 1, i + 1) if 0 <= j < len(points)]
+                                          for i in range(len(points))])
+
+
+def _session(cell=YARD, pos=WEST, walls=(WALL,), **more):
+    land = _path((-1000, 0, 0), (-300, 0, 0), (300, 0, 0), (1000, 0, 0))
+    rooms = {room: _path((0, 0, 0), (400, 0, 0)) for room in (TOWER, KEEP)}
+    nav = SimpleNamespace(for_cell=rooms.get, for_world={PLANE: land}.get)
+    floorroute.gated(nav, walls)
+    return SimpleNamespace(
+        world=_atlas(), nav=nav, name_of=lambda *_: None, new_game=True, area_history=[f"{YARD:08X}"],
+        quest_spots={}, quest_things={}, saved_stats={}, _stash={"hours": 5.0}, completed_quests=[],
+        saved_journal=None, quest_catalog={},
+        levers=levers.Levers({PLANE: walls}, {CONTROL.ref: walls} if walls else {}, walls=walls),
+        cur={"cell_id": f"{cell:08X}", "pos": list(pos), "mode": 1, "nearby": [],
+             "cflags": int(cell in (TOWER, KEEP))}, **more)
+
+
+def _way(session, goal_cell=KEEP, goal=STONE):
+    cell = int(session.cur["cell_id"], 16)
+    steps = floorroute.chain(session.nav, session.world, cell, session.cur["pos"], goal_cell, goal, PLANE,
+                             opened=levers.stand_open(session))
+    return steps and [int(step["ref"], 16) for step in steps]
+
+
+def test_the_way_through_a_shut_gate_begins_at_its_switch():
+    # rt_shara_13 walked into three of them round one keep, and got stuck at each.
+    control, inside = int(CONTROL.ref, 16), TOWER_DOOR + 1
+    assert _way(_session()) == [TOWER_DOOR, control, inside, KEEP_DOOR]
+    assert _way(_session(TOWER, [0.0, 0.0, 0.0])) == [control, inside, KEEP_DOOR]
+    assert _way(_session(pos=EAST)) == [KEEP_DOOR]  # behind it already
+    assert _way(_session(walls=())) == [KEEP_DOOR]
+
+
+def test_an_opened_gate_stays_open():
+    s = _session()
+    for _ in range(2):  # unlike a lever, its switch does not shut it again
+        levers.observe(s, {"mode": 1, "target": {"ref": f"0x{CONTROL.ref}"}}, "key_down 0x39")
+        assert levers.stand_open(s) == {WALL.ref} and levers.needless(s, CONTROL.ref)
+    assert _way(s) == [KEEP_DOOR] and not levers.opens(s, CONTROL.ref)
+
+
+def test_the_paths_meet_in_the_gateway_while_it_stands_open():
+    # The gate of the Tornado yard was open, and she walked straight at the door beyond it, over a ledge.
+    s = _session()
+    land = navgrid.NavGrid(  # the last two are the bridge above it
+        [(-1000, 0, 0), (-300, 0, 0), (300, 0, 0), (1000, 0, 0), (0, -99, 2900), (0, 99, 2900)],
+        [[1], [0], [3], [2], [5], [4]])
+    s.nav.for_world = {PLANE: land}.get
+    floorroute._CACHE.pop(("bridges", id(s.nav)), None)
+    assert vision.skills.nav_for(s, s.cur) is land and land.adj[1] == [0]
+    levers._note(s, WALL.ref, True)
+    for _ in range(2):
+        assert vision.skills.nav_for(s, s.cur).pts[6:] == [(0.0, 0.0, 0.0)] and land.adj[6] == [1, 2]
+    assert [-300, 0, 300] == [round(p[0]) for p in land.route(WEST, EAST)][1:4] and _way(s) == [KEEP_DOOR]
+    levers._note(s, WALL.ref, False)  # she has gone back to an earlier save
+    assert vision.skills.nav_for(s, s.cur).adj == [[1], [0], [3], [2], [5], [4], []]
+    assert _way(s)[0] == TOWER_DOOR
+
+
+@pytest.mark.parametrize("a, b, shut", [
+    ((-300, 0, 0), (300, 0, 0), True), ((-300, 1200, 0), (300, 1200, 0), True),
+    ((-300, 1500, 0), (300, 1500, 0), False),  # past the end of its wall
+    ((300, 0, 0), (900, 0, 0), False), ((-300, 0, 2500), (300, 0, 2500), False)])  # a bridge over it
+def test_the_wall_reaches_from_the_tower_to_the_keep(a, b, shut):
+    assert floorroute._through(WALL, a, b) is shut
+
+
+def test_what_she_looks_for_leads_to_the_switch_first():
+    s = _session(TOWER, [0.0, 0.0, 0.0])
+    hit = vision.survey(s, "sigil stone")[0]
+    leg = hit["getting_there"]
+    assert (leg["ref"], leg["type"], leg["name"], leg["cell_name"]) == (
+        CONTROL.ref, "ACTI", "Gate Control", "Tsunami") and hit["can_approach"]
+    assert [int(ref, 16) for ref in hit["door_chain"]] == [0xA0A, TOWER_DOOR + 1, KEEP_DOOR]
+    assert floorroute.pending(s, s.cur)[0] == {
+        "ref": CONTROL.ref, "leads_to": "nowhere: it opens the War Gate"}
+    levers.observe(s, {"mode": 1, "target": {"ref": f"0x{CONTROL.ref}"}}, "key_down 0x39")
+    assert floorroute.pending(s, s.cur)[0]["ref"] == f"{TOWER_DOOR + 1:08X}"
+
+
+@pytest.mark.parametrize("near", [True, False])
+def test_she_walks_up_to_a_switch_on_the_way(near, monkeypatch):
+    s, went = _session(TOWER, [0.0, 0.0, 0.0]), []
+    hit = vision.survey(s, "sigil stone")[0]
+    row = [{"ref": f"0x{CONTROL.ref}", "ft": 18, "pos": list(CONTROL.pos)}]
+    s.cur["nearby"] = row if near else []
+
+    def walk(what):
+        def go(session, to, **_):
+            went.append((what, to if what == "go_to" else tuple(to)))
+            session.cur["nearby"] = row
+            return {"outcome": "arrived", "frames": 60, "steps": 1}
+        return go
+
+    monkeypatch.setattr(vision.skills, "go_to", walk("go_to"))
+    monkeypatch.setattr(vision.skills, "travel", walk("travel"))
+    out = vision.approach(s, hit)
+    assert out["outcome"] == "arrived" and went[-1] == ("go_to", CONTROL.ref) and len(went) == 2 - near
+    assert out["frames"] == 60 * len(went)
+
+
+@pytest.mark.parametrize("goal, then", [(False, None), (True, {"type": "survey", "query": "Rasheda"})])
+def test_a_switch_she_came_for_is_used(goal, then):
+    # She went up to the gate control, and back down to the shut gate without using it.
+    control = {"ref": CONTROL.ref, "name": "Gate Control", "type": "ACTI", "cell": f"{TOWER:08X}",
+               "can_approach": True}
+    stone = {"ref": "000000E1", "name": "Sigil Stone", "type": "ACTI", "cell": f"{KEEP:08X}",
+             "can_approach": True, "getting_there": control}
+    s = player([stone if goal else control], at(f"0x{TOWER:08X}"), _stash={"hours": 5.0},
+               levers=_session().levers)
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = at(f"0x{TOWER:08X}", CONTROL.ref)
+    s.cur["target"]["form_type"] = 18
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    levers.observe(s, s.cur, "key_down 0x39")
+    out = onward.decide(s, seen("completed"), "")
+    assert (out and out[0]["action"]) == then
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    assert goal or onward.decide(s, seen(), "") is None  # once is enough
+
+
+def test_the_master_file_tells_which_switch_opens_which_gate():
+    gate = "scn G\nbegin onactivate\nif isactionref player\nmessage \"this gate is opened elsewhere.\"\nend\n"
+    zone = "scn Z\nref me\nbegin ontrigger player\nif control.gatesopen == 1\nme.activate\nend\n"
+    scripts = {1: gate, 2: gate, 3: zone, 4: gate, 5: gate}
+    placed = {1: (0, (0.0, 0.0, 0.0), 2), 2: (0, (9.0, 0.0, 0.0), 0), 3: (0, (5.0, 0.0, 0.0), 1),
+              4: (0, (7.0, 0.0, 0.0), 0), 5: (0, (8.0, 0.0, 0.0), 0), 6: (0, (1.0, 2.0, 3.0), 0)}
+    outside = {n: (PLANE, (0.0, 0.0, 1.5)) for n in (1, 2, 4)} | {5: (PLANE, (1.2, 0.0, 0.0))}
+    walls = levers._walls(placed, outside, {6: TOWER}, {"control": 6}, lambda n: f"Gate {n}",
+                          lambda n: scripts.get(n, ""))
+    # The one linked to it opens with it. The fourth has no switch, and the fifth lies on the ground.
+    assert [(w.ref, w.cell, w.facing) for w in walls] == [("00000001", PLANE, 1.5), ("00000002", PLANE, 1.5)]
+    assert {w.switches for w in walls} == {(levers.Switch("00000006", "Gate 6", (1.0, 2.0, 3.0), TOWER),)}
+
+
+def test_a_shut_gate_names_its_switch_and_the_tower():
+    s = _session()
+    assert levers.row_note(s, WALL.ref) == {"opened_by": f"Gate Control {CONTROL.ref} in Tsunami"}
+    assert f"Gate Control {CONTROL.ref} in Tsunami opens it" in levers.at_gate(s, WALL.ref)
+    assert levers.row_note(s, CONTROL.ref) == {"opens": "War Gate"}

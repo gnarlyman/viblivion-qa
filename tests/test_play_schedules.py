@@ -47,6 +47,27 @@ def test_daily_cell_and_reference_schedules_are_conditional_leads(tmp_path):
         assert vision.routine(sample, "Mira") is None
 
 
+def test_a_package_for_any_hour_is_where_they_are_the_rest_of_the_day(tmp_path):
+    # AI-632: the Countess of Anvil has hours for her throne and her dinner. Between them she is in her rooms.
+    path = tmp_path / "Schedule.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"NPC_", _rec(b"NPC_", 51, _full("Mira Vale")
+                 + b"".join(_sub(b"PKID", struct.pack("<I", v)) for v in (101, 102, 103))))
+        + _group(0, b"PACK", _package(101, 1, 31, -1, 0, condition=True), _package(102, 1, 30, 8, 8),
+                 _package(103, 1, 32, -1, 0))
+        + _group(0, b"CELL", _cell(30, "Hall", _placed(88, 51, (1, 2, 3), kind=b"ACHR")
+                 + _placed(60, 15, (10, 20, 0))), _cell(31, "Sewer"),
+                 _cell(32, "Royal Quarters", _placed(61, 15, (10, 20, 0)))))
+    atlas = world.load(path, tmp_path)
+    evening, noon = (atlas.schedule("Mira Vale", h) for h in (18.5, 12.0))
+    assert [(p["place"], p["hours"], p["now"]) for p in evening["possible_places"]] == [
+        ("Royal Quarters", "all other hours", True), ("Hall", "08:00-16:00", False)]
+    assert "not_scheduled_now" not in evening
+    assert [(p["place"], p["now"]) for p in noon["possible_places"]] == [
+        ("Hall", True), ("Royal Quarters", False)]
+
+
 def test_conditional_lead_names_the_unconditional_place_to_try_next():
     # AI-251 v16o: Orgnolf's conditional Great Hall entry came before his unconditional Private Quarters.
     cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Quarters", "Hall"])}

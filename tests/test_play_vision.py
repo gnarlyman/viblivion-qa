@@ -416,6 +416,21 @@ def test_listen_halts_on_danger_quiet_repetition_and_damage():
         assert (result["outcome"], result["steps"], result["frames"]) == (outcome, steps, 240 * steps)
 
 
+def test_small_talk_between_others_is_nothing_to_wait_for():
+    # rt_shara_11 heard two mages out for a minute: news from Morrowind, a cough, "Goodbye" (AI-581).
+    s = _scene()
+    s.cur["nearby"], s.small_talk = [], frozenset({"have you heard any word about the other provinces?"})
+    lines = [["Have you heard any word  about the other provinces?", "[COUGH]"], ["Ahhh...."], ["Great!"]]
+
+    def step(tf, kind):
+        return {**s.cur, "frames_run": tf.frames, "hud_since": lines.pop(0) if lines else []}
+
+    s.step = step
+    assert skills.listen(s, 4.0) == {"outcome": "quiet", "steps": 2, "frames": 240}
+    lines[:] = [["Sir, this property has been seized. Leave immediately."], ["I'll go nowhere with you!"]]
+    assert skills.listen(s, 4.0)["steps"] > 4  # a scene is heard to its end
+
+
 def test_a_long_wait_with_nobody_hostile_near_listens_to_the_scene():
     # life_01_032 sat out the welcome at Cloud Ruler Temple in twelve waits of five seconds.
     s = _scene()
@@ -672,6 +687,17 @@ def test_surface_finishes_level_only_after_reaching_air(after):
         assert skills.surface(s)["outcome"] == "not_underwater" and len(sent) == 2
 
 
+def test_only_the_door_she_came_through_is_the_way_back():
+    # rt_shara_08: the upper door of the Corridors leads up in the same tower, and was called the way back.
+    s = _scene()
+    s.world = SimpleNamespace(door_destination=lambda ref: "000000BB", place=lambda cid: "The Fury Spike")
+    s.area_history, s.came_by = ["000000BB", "000000AA"], "2"
+    view = {"nearby": [{"type": "DOOR", "ref": ref} for ref in ("1", "2")]}
+    vision.orient(s, view)
+    assert [d.get("back_to_previous") for d in view["nearby"]] == [None, True]
+    assert view["nearby"][0]["visited"]
+
+
 def test_return_door_is_visible_and_still_usable():
     s = _scene()
     s.area_history = []
@@ -849,7 +875,7 @@ def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():
     grid = NavGrid([(0, 0, 0), (0, 400, 0), (500, 400, 0)], [[1], [0, 2], [1]], z_tol=100)
     s.nav = NavGrid(interiors={0xAA: grid})
     target = [500, 500, 116]
-    assert grid.route(s.cur["pos"], target) == [target]
+    assert grid.route(s.cur["pos"], target)[-2:] == [[500, 400, 0], target]  # 116 above the floor (AI-563)
     floor = skills.interaction_approach(s, "00000081", "ACTI", target)
     assert floor == [500, 400, 0]
     assert [0, 400, 0] in grid.route(s.cur["pos"], floor, off_factor=skills.OFF_GRID_LAND)
@@ -1217,7 +1243,7 @@ def test_a_body_is_where_it_is_drawn():
     assert person["pos"] == [0.0, 200.0, 0.0] and skills.drawn_at(person)[2] == 65.0
     assert skills.drawn_at(altar) is None  # too large: its middle hangs in the air
     down = skills.aim_pitch_deg(obs, body, body["dist"])
-    assert down == pytest.approx(math.degrees(math.atan2(skills.EYE_HEIGHT - 12.0, 94.9)), abs=0.2)
+    assert down == pytest.approx(math.degrees(math.atan2(skills.eye_z(obs) - 12.0, 94.9)), abs=0.2)
 
 
 def test_a_ladder_is_where_it_is_drawn_and_not_at_its_reference_point():
@@ -1231,3 +1257,24 @@ def test_a_ladder_is_where_it_is_drawn_and_not_at_its_reference_point():
     assert ladder["apart"] and ladder["pos"] == [-3680.1, -256.4, 64.0] and round(ladder["dist"]) == 195
     assert -10.0 < skills.aim_pitch_deg(obs, ladder, ladder["dist"]) < 0.0  # its foot, not its middle
     assert not door["apart"] and door["pos"] == [0.0, 0.0, 0.0]
+
+
+def test_a_short_wait_ends_when_nobody_speaks_and_hears_out_who_does():
+    # rt_shara_08: every wait of five seconds in an empty inn took twelve (AI-558).
+    s = _scene()
+    s.cur["nearby"] = []
+    s.step = lambda tf, kind: {**s.cur, "frames_run": tf.frames}
+    assert skills.listen(s, 5.0) == {"outcome": "quiet", "steps": 2, "frames": 300}
+    said = iter([["Go upstairs."], [], [], [], []])
+    s.step = lambda tf, kind: {**s.cur, "frames_run": tf.frames, "hud_since": next(said)}
+    assert skills.listen(s, 5.0) == {"outcome": "quiet", "steps": 4, "frames": 150 + 3 * 240}
+
+
+def test_a_door_found_locked_is_marked_from_afar_until_she_has_the_key(monkeypatch):
+    from vibqa.play.session import PlaySession
+
+    s = SimpleNamespace(keyed_doors={"00047A11", "000000B2"}, cur={})
+    monkeypatch.setattr(skills, "lock_hint", lambda session, obs, ref: {"carried": ref == "000000B2"})
+    seen = {"nearby": [{"ref": r, "type": "DOOR"} for r in ("00047A11", "000000B2", "000000C3")]}
+    PlaySession._mark_locked_doors(s, seen)
+    assert [r.get("locked") for r in seen["nearby"]] == [True, None, None]

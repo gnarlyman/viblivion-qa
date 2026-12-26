@@ -307,3 +307,92 @@ def test_a_rest_runs_until_the_level_up_menu_and_is_never_cancelled(monkeypatch)
     monkeypatch.setattr(loot._Search, "step", lambda self, *a: steps.append(a[1]))
     assert chores.count_down(s, 0)["outcome"] == "menu_opened"
     assert picked == [0] and steps == ["waiting", "waiting"]
+
+
+SWORD, OLD_SWORD, GREAVES = "000CA155", "00000C01", "000229A8"
+
+
+def _worn(worn, *, broken=(), hammers=4, gold=4203):
+    """Shara in rt_shara_07: an enchanted sword, plain greaves, and hammers in the pack (AI-551)."""
+    gear = {SWORD: ("WEAP", "Northwind", 100.0, True), OLD_SWORD: ("WEAP", "Steel Longsword", 100.0, False),
+            GREAVES: ("ARMO", "Steel Greaves", 100.0, False)}
+    arms = {SWORD: SimpleNamespace(skill="Blade", rating=15.0, name="Northwind", two_handed=False),
+            OLD_SWORD: SimpleNamespace(skill="Blade", rating=9.0, name="Steel Longsword", two_handed=False)}
+    items = [dict(id=f, ft=33, count=1, equipped=f not in broken and f != OLD_SWORD) for f in gear]
+    return SimpleNamespace(
+        apparel=SimpleNamespace(weapons=arms, by_id={}), training=SimpleNamespace(durability=gear),
+        commerce={f: {"name": g[1], "base_value": 179} for f, g in gear.items()}, broken_items=set(broken),
+        saved_wear=dict(worn), saved_whole=set(gear) - set(worn) - {OLD_SWORD}, goal={},
+        cur={"mode": 1, "possessions": {"items": [
+            *items, dict(id="0000000C", count=hammers), dict(id="0000000F", count=gold)],
+            "items_complete": True}})
+
+
+def test_hammers_are_for_plain_gear_and_a_smith_for_an_enchanted_sword():
+    from vibqa.play import field_repair
+
+    s = _worn({SWORD: 13.0, GREAVES: 95.0})
+    assert field_repair.worst(s) == 95  # not 13: she clicked for 18 seconds to find that out
+    assert preparation.mending(s) == ([(140, "Northwind")], [])  # though she carries hammers
+    assert preparation.mending(_worn({SWORD: 13.0, GREAVES: 95.0}, gold=300)) == ([], [])  # too dear
+    assert preparation.enchanted(s) == {"Northwind"}
+    assert field_repair.worst(SimpleNamespace(cur={}), 13) == 13  # nothing was read
+
+
+def test_the_best_sword_in_pieces_is_worth_a_smith():
+    s = _worn({GREAVES: 100.0}, broken=[SWORD])
+    assert preparation.broken_arm(s) == SWORD and preparation.mending(s)[0] == [(161, "Northwind")]
+    assert preparation.broken_arm(_worn({}, broken=[OLD_SWORD])) is None  # she has a better one
+
+
+def test_what_was_mended_counts_before_the_next_save():
+    from vibqa.play import field_repair
+
+    s = _worn({SWORD: 13.0, GREAVES: 40.0})
+    field_repair.mended(s, {"Northwind", "Steel Greaves"})
+    assert field_repair.worst(s) == 100 and preparation.mending(s) == ([], [])
+
+
+def test_a_smith_near_at_work_is_found():
+    row = {"ref": "0x0000BC6E", "base": "0x1", "ft": 35, "pos": [100.0, 0.0, 0.0], "dead": 0, "hostile": 0}
+    asleep = {"0000BC6E": None}
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "game_hour": 9.0, "nearby": [row]},
+                        name_of=lambda ref, base: "Varel Morvayn", world=SimpleNamespace(
+                            providers={"0000BC6E": {"offers": ["Repair service"]}},
+                            sells_again=lambda ref, hour: asleep[ref]))
+    assert [r["name"] for r in market.smiths(s)] == ["Varel Morvayn"]
+    asleep["0000BC6E"] = 8
+    assert market.smiths(s) == []
+
+
+def test_the_card_names_the_nearest_smith():
+    s = SimpleNamespace(cur={"cell_id": "0x0001C31A", "pos": [0.0, 0.0, 0.0]}, world=SimpleNamespace(
+        smiths=lambda cell, pos: [{"name": "Varel Morvayn", "region": "Anvil"}, {"name": "Rasheda"}]))
+    assert market.smith_to_go_to(s) == ("Varel Morvayn", "Anvil")
+    s.world.smiths = lambda cell, pos: []
+    assert market.smith_to_go_to(s) == market.smith_to_go_to(SimpleNamespace()) == ("Rasheda", "Chorrol")
+
+
+def test_hammers_are_bought_where_somebody_sells_them_now():
+    """rt_shara_16 went after Sabine Laul for five minutes, with Rasheda's shop open next door (AI-605)."""
+    walks = {"0002350D": ("Sabine Laul", "Chorrol", 900), "000234FC": ("Rasheda", "Chorrol", 5200),
+             "00028F9A": ("Agnete the Pickled", "Skingrad", 96000)}
+    opens = {}
+    s = SimpleNamespace(
+        cur={"cell_id": "0x000235DE", "pos": [0.0, 0.0, 0.0], "game_hour": 10.3}, _stash={"hours": 1300.0},
+        shelves=SimpleNamespace(sellers=lambda name, level: {**dict.fromkeys(walks, 1.0), "0000A000": 0.4}),
+        world=SimpleNamespace(
+            provider_rows=lambda about, cell, pos, limit: [
+                {"_provider_ref": r, "name": n, "region": t, "estimated_walk": w}
+                for r, (n, t, w) in walks.items() if r in about],
+            sells_again=lambda ref, hour: opens.get(ref), serves_again=lambda ref, hour: opens.get(ref)))
+    assert market.hammer_shop(s) == ("Sabine Laul", "Chorrol", "")
+    market.note_off_duty(s, "0002350D")  # she has just said that she sells nothing
+    assert market.hammer_shop(s) == ("Rasheda", "Chorrol", "")
+    opens["000234FC"] = 8  # nobody here now: no journey to Skingrad for that
+    assert market.hammer_shop(s)[0] == "Sabine Laul"
+    s._stash["hours"] += market.IDLE_HOURS
+    opens["0002350D"] = 14
+    assert market.hammer_shop_text(s) == "Sabine Laul in Chorrol (sells again from 14:00)"
+    s.shelves = None
+    assert market.hammer_shop(s)[0] == "Sabine Laul"  # without the game's data

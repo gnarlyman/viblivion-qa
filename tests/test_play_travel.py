@@ -38,7 +38,7 @@ class Room:
         self.kinds.append(kind)
         self.seq += 1
         assert all("mouse_button" not in line for line in tf.lines)
-        assert kind == "walk" or kind.startswith("unstuck")
+        assert kind in ("walk", "aside") or kind.startswith("unstuck")
         obs = NoCompass(self.cur)
         dx = sum(int(line.split()[2]) for line in tf.lines if line.split()[1] == "mouse_move")
         yaw = obs["rot"][1] + dx / P.COUNTS_PER_RAD

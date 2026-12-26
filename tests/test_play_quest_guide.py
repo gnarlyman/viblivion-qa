@@ -1,0 +1,259 @@
+"""One walkthrough entry per quest: it matches the game, stays short and says nothing unrelated (AI-585)."""
+
+from __future__ import annotations
+
+import json
+import re
+import struct
+from functools import cache
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_play_new_game import _session, fresh_launch  # noqa: F401
+from vibqa.play import esm_names, quest_guide
+from vibqa.play import session as S
+from vibqa.play.drivers import MockDriver
+
+MASTER = Path("C:/Program Files (x86)/Steam/steamapps/common/Oblivion/Data/Oblivion.esm")
+needs_master = pytest.mark.skipif(not MASTER.is_file(), reason="Oblivion.esm is not installed")
+_NAMED = {b"NPC_", b"CREA", b"CELL", b"WRLD", b"REFR", b"DOOR", b"ACTI", b"CONT", b"MISC", b"WEAP", b"ARMO",
+          b"CLOT", b"BOOK", b"KEYM", b"ALCH", b"INGR", b"FURN", b"FLOR", b"SGST", b"SLGM", b"AMMO", b"APPA",
+          b"LIGH", b"SPEL", b"FACT"}
+
+
+def records(data: memoryview, wanted=frozenset(_NAMED | {b"QUST"})):
+    """Every such record, those inside cells too (`group_records` reads the top groups only)."""
+    off, head = 0, esm_names._REC.size
+    while off + head <= len(data):
+        kind, size, flags, form = esm_names._REC.unpack_from(data, off)
+        if kind == b"GRUP":
+            off += head
+            continue
+        if kind in wanted and not flags & 0x20:
+            yield kind, form, esm_names._record_data(data, off + head, size, flags)
+        off += head + size
+
+
+@cache
+def master() -> tuple[set[str], dict[int, tuple[str, set[int]]]]:
+    """(every name in the game, {quest form: (title, stages)})."""
+    data = memoryview(MASTER.read_bytes())
+    names, stages = set(), {}
+    for kind, form, record in records(data):
+        title, found = "", set()
+        for sub, raw in esm_names._subrecords(record):
+            if sub == b"FULL" and not title:
+                title = esm_names._zstr(raw)
+            elif sub == b"INDX":
+                found.add(struct.unpack("<h", raw[:2])[0])
+        if kind == b"QUST":
+            stages[form] = (title, found)
+        else:
+            names.add(title)
+    return names, stages
+
+
+def session(entry: dict, stage: int | None = None) -> SimpleNamespace:
+    form = int(entry["form"], 16)
+    return SimpleNamespace(
+        quest_catalog=None, saved_journal=None,
+        live_stages={form: stage} if stage is not None else {})
+
+
+@pytest.fixture(autouse=True)
+def standing(monkeypatch):
+    monkeypatch.setattr(quest_guide.quest_log, "stages_now", lambda s: s.live_stages)
+    monkeypatch.setattr(quest_guide.quest_log, "stages", lambda saved: {})
+    monkeypatch.setattr(quest_guide.quest_log, "over", lambda s: set())
+    monkeypatch.setattr(quest_guide.quest_log, "current", lambda s: {})
+
+
+def entry_of(title: str) -> dict:
+    return next(e for e in quest_guide.entries() if e["title"] == title)
+
+
+def test_entries_are_whole_and_unique():
+    found = quest_guide.entries()
+    assert len({e["form"] for e in found}) == len(found)
+    for entry in found:
+        assert entry["title"] and entry["start"] and entry["steps"], entry["title"]
+        for step in entry["steps"]:
+            assert step["do"] and step["at"][0] <= step["at"][-1], entry["title"]
+
+
+def test_every_answer_is_short_at_every_stage():
+    for entry in quest_guide.entries():
+        for stage in (None, *(at for step in entry["steps"] for at in step["at"])):
+            status = "not begun" if stage is None else "open"
+            answer = quest_guide.told(entry, status, stage)
+            assert quest_guide._size(answer) <= quest_guide.LIMIT, (entry["title"], stage)
+            body = answer["walkthrough_entry"]
+            assert body.get("now") or body.get("start"), (entry["title"], stage)
+
+
+def test_answer_starts_from_the_current_stage():
+    entry = entry_of("Baiting the Trap")
+    body = quest_guide.consult(session(entry, 20), "Baiting the Trap")["walkthrough_entry"]
+    assert "walk between the two inactive switches" in body["now"][0]
+    assert not any("Kiliban" in row and "first room" in row for row in body.get("then", ()))
+    body = quest_guide.consult(session(entry), "how do I do baiting the trap?")["walkthrough_entry"]
+    assert body["at"] == "not begun" and body["start"] == entry["start"]
+
+
+@pytest.mark.parametrize("query", ["Cheydinhal Recommendation", "cheydinhal recomendation",
+                                   "where is the Cheydinhal recommendation quest"])
+def test_a_title_is_found_in_other_words(query):
+    assert [e["title"] for e in quest_guide.titled(query)] == ["Cheydinhal Recommendation"]
+
+
+@pytest.mark.parametrize("query", ["Zzzzzz", "gold", "Opportunities", "quest", "the"])
+def test_nothing_is_said_about_something_else(query):
+    assert quest_guide.consult(session(quest_guide.entries()[0]), query) is None
+
+
+def test_a_place_lists_the_quests_that_name_it():
+    answer = quest_guide.consult(session(quest_guide.entries()[0]), "Cheydinhal")
+    titles = [row["quest"] for row in answer["quests_naming_it"]]
+    assert "Cheydinhal Recommendation" in titles
+    assert quest_guide._size(answer) <= quest_guide.LIMIT
+
+
+def test_who_is_named_in_one_quest_gets_its_whole_entry():
+    body = quest_guide.consult(session(entry_of("Paranoia")), "Glarthir")["walkthrough_entry"]
+    assert body["quest"] == "Paranoia" and "midnight" in body["start"] and body["then"]
+
+
+def test_of_quests_with_one_name_the_begun_one_is_told():
+    same = [entry for entry in quest_guide.entries() if entry["title"] == "Blood Price"]
+    assert len(same) == 10
+    asked = quest_guide.consult(session(same[3]), "Blood Price")["quests_naming_it"]
+    assert len({row["hint"] for row in asked}) == len(asked) > 5
+    stage = same[3]["steps"][0]["at"][0]
+    body = quest_guide.consult(session(same[3], stage), "blood price")["walkthrough_entry"]
+    assert body["at"] == f"stage {stage}" and body["now"][0].endswith(same[3]["steps"][0]["do"])
+
+
+def test_a_passage_must_speak_of_what_was_asked():
+    passage = {"instruction": "Opportunities. Advancement in the guild opens new work."}
+    assert not quest_guide.relates("Manual of Spellcraft", passage)
+    assert quest_guide.relates("Opportunities", passage)
+
+
+@needs_master
+def test_titles_forms_and_stages_are_the_games():
+    _, quests = master()
+    wrong = []
+    for entry in quest_guide.entries():
+        title, stages = quests.get(int(entry["form"], 16), ("", set()))
+        if title != entry["title"]:
+            wrong.append((entry["title"], "title", title))
+        rows = [*entry["steps"], *(w for w in entry["watch"] if not isinstance(w, str))]
+        wrong += [(entry["title"], at) for row in rows for at in row["at"] if at not in stages]
+    assert not wrong, json.dumps(wrong)
+
+
+@needs_master
+def test_names_are_the_games():
+    names, _ = master()
+    wrong = [(e["title"], n) for e in quest_guide.entries() for n in quest_guide._names(e) if n not in names]
+    assert not wrong, json.dumps(wrong)
+
+
+@needs_master
+def test_every_quest_has_an_entry():
+    rows = quest_guide.coverage(MASTER)
+    assert not {line: row["missing"] for line, row in rows.items() if row["missing"]}
+
+
+@needs_master
+def test_the_words_are_our_own():
+    """No run of eight words of the journal, of what people say or of a book: the repo is public."""
+    size, theirs = 8, set()
+
+    def runs(text):
+        words = re.findall(r"[a-z']+", text.casefold())
+        return (tuple(words[i:i + size]) for i in range(len(words) - size + 1))
+
+    def texts(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, (list, dict)):
+            for row in value.values() if isinstance(value, dict) else value:
+                yield from texts(row)
+
+    for _, _, record in records(memoryview(MASTER.read_bytes()), {b"QUST", b"INFO", b"BOOK"}):
+        for sub, raw in esm_names._subrecords(record):
+            if sub in (b"CNAM", b"NAM1", b"DESC"):
+                theirs.update(runs(bytes(raw).decode("latin1")))
+    assert len(theirs) > 100_000
+    assert not [text for text in texts(list(quest_guide.entries())) if theirs.intersection(runs(text))]
+
+
+def test_the_guide_consult_answers_with_the_entry(fresh_launch):  # noqa: F811
+    s = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    s._senses = lambda *a: {"mode": "game"}
+    s.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    s.guide.reference, s.live_stages = True, {}
+    said = s._skill_for(dict(type="consult", topic="guide", query="Baiting the Trap"))()
+    assert said["walkthrough_entry"]["quest"] == "Baiting the Trap" and "passage" not in said
+    said = s._skill_for(dict(type="consult", topic="guide", query="Zzzzzz"))()
+    assert "walkthrough_entry" not in said
+
+
+def test_the_planner_is_told_what_each_open_quest_wants_now(monkeypatch):
+    """Mazgra left Erthor in the cave and went to report, twice. The guide says why Erthor stays (AI-587)."""
+    rescue, other = entry_of("Skingrad Recommendation"), entry_of("Baiting the Trap")
+    s = session(rescue, 17)
+    s.live_stages[int(other["form"], 16)] = 20
+    told = quest_guide.brief(s, "ask Erthor for the skingrad recommendation")
+    assert list(told) == ["Skingrad Recommendation", "Baiting the Trap"]
+    assert "kill the zombies" in told["Skingrad Recommendation"] and "offers to follow" in told[
+        "Skingrad Recommendation"]
+    assert len(told["Baiting the Trap"]) <= 260
+    assert len(quest_guide.brief(s, "", 400)) == 1  # no room for both
+    monkeypatch.setattr(quest_guide.quest_log, "over", lambda s: set(s.live_stages))
+    assert quest_guide.brief(s) == {}
+
+
+def test_what_is_done_of_a_step_with_several_parts_is_said_first():
+    """The Countess of Chorrol had promised her soldiers. After a talk with the next count rt_shara_16 went to
+    ask the Countess for them (AI-602)."""
+    entry = entry_of("Allies for Bruma")
+    form, s = int(entry["form"], 16), session(entry, 42)
+    promised = "I spoke to the Countess of Chorrol. She promised to send some of her best soldiers."
+    s.quest_catalog = {form: SimpleNamespace(title=entry["title"], entries=(
+        (10, "Jauffre is worried."), (25, promised), (42, "I closed the gate outside of Chorrol.")))}
+    s.saved_journal = SimpleNamespace(entries=(
+        (form, 25, 1), (form, 42, 2), (form, 10, 0), (form + 1, 25, 1)))
+    now = quest_guide.brief(s)["Allies for Bruma"]
+    assert now.startswith(f"Done of it: {promised} / I closed the gate") and "Ask each ruler" in now
+    assert "worried" not in now
+    s.saved_journal = SimpleNamespace(entries=((form, 10, 0),))
+    assert "Done of it" not in quest_guide.brief(s)["Allies for Bruma"]
+
+
+def test_a_choice_is_told_before_she_is_in_it():
+    """rt_life_09 read about refusing Harrow when Harrow already had her sword and armor (AI-597)."""
+    entry = entry_of("Dagon Shrine")
+    now = quest_guide.brief(session(entry, 30), "Dagon Shrine")["Dagon Shrine"]
+    assert "You choose next." in now and "refuse Harrow" in now and "robe" in now
+    assert "You choose next." not in quest_guide.brief(session(entry, 40), "Dagon Shrine")["Dagon Shrine"]
+    assert "Living Quarters" in quest_guide.brief(session(entry, 50), "Dagon Shrine")["Dagon Shrine"]
+    vile = quest_guide.brief(session(entry_of("Clavicus Vile"), 40), "Clavicus Vile")["Clavicus Vile"]
+    assert "take: " in vile and " Or: spare: " in vile  # a bare "take" says nothing
+
+
+def test_what_a_quest_asks_for_and_she_carries_is_said():
+    """rt_life_12 looked for three other offerings with the Bonemeal in her pack (AI-610)."""
+    entry = entry_of("Meridia")
+    s, names = session(entry), {"00000001": "Bonemeal", "00000002": "Steel Cuirass", "0000000F": "Gold"}
+    s.magic, s.name_of = None, lambda ref, fid: names.get(fid)
+    s.cur = {"possessions": {"items": [{"id": f, "ft": 25, "count": 3} for f in names]}}
+    assert quest_guide.consult(s, "Meridia")["in_your_pack"] == {"Bonemeal": 3}
+    s.live_stages = {int(entry["form"], 16): min(quest_guide._span(x)[0] for x in entry["steps"])}
+    assert quest_guide.brief(s)["Meridia"].endswith("In your pack: Bonemeal.")
+    s.cur = {}
+    assert "in_your_pack" not in quest_guide.consult(s, "Meridia")
+    assert "In your pack" not in quest_guide.brief(s)["Meridia"]

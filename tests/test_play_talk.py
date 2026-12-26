@@ -111,7 +111,8 @@ def test_a_ring_for_a_reward_goes_on_after_the_talk(monkeypatch):
     # AI-459: life_01_035 opened the inventory, its tab, the list and the ring, and closed it: five decisions.
     s, put_on = _session(monkeypatch, TOPICS, mode=1), []
     monkeypatch.setattr(loot.bonuses, "to_put_on", lambda session: ["Ring of Eidolon's Edge"])
-    monkeypatch.setattr(loot._Search, "wear", lambda run, names: put_on.append(run.s.cur["mode"]) or names)
+    monkeypatch.setattr(loot._Search, "wear", lambda run, names, arm=None: (
+        put_on.append(run.s.cur["mode"]) or names))
     assert talk.ask(s, REF)["put_on"] == ["Ring of Eidolon's Edge"] and put_on == [1]
 
     s = _session(monkeypatch, TOPICS, mode=1)
@@ -355,9 +356,9 @@ def test_a_search_that_finds_nothing_is_tried_in_plainer_words(monkeypatch, quer
 
     asked = []
     monkeypatch.setattr(vision, "_by_word", lambda session, q: [])
-    monkeypatch.setattr(vision, "_survey", lambda session, q: asked.append(q) or [])
+    monkeypatch.setattr(vision, "_survey", lambda session, q, near="": asked.append(q) or [])
     assert vision.survey(None, query) == [] and asked == tried
-    monkeypatch.setattr(vision, "_survey", lambda session, q: [{"name": q}] if q == tried[-1] else [])
+    monkeypatch.setattr(vision, "_survey", lambda s, q, near="": [{"name": q}] if q == tried[-1] else [])
     assert vision.survey(None, query) == [{"name": tried[-1], "i": 0}]
 
 
@@ -368,7 +369,7 @@ def test_the_last_resort_is_what_is_here_and_has_one_of_the_words(monkeypatch):
     pot = {"ref": "3", "name": "Paint Pot"}
     far = {"ref": "4", "name": "Paint Shop", "static": True}
     here = [pot, carpet, quarters, far]
-    monkeypatch.setattr(vision, "_survey", lambda session, q: [
+    monkeypatch.setattr(vision, "_survey", lambda session, q, near="": [
         h for h in here if q.casefold() in h["name"].casefold()])
     s = SimpleNamespace(world=None, cur={})
     assert vision.survey(s, "paint stains") == [{**carpet, "i": 0}, {**pot, "i": 1}]

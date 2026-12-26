@@ -1,0 +1,1479 @@
+{"line": "Dark Brotherhood", "quests": [
+{
+ "title": "A Knife in the Dark",
+ "form": "224EB",
+ "start": "Needs a murder. After you kill an innocent person, sleep in an ordinary safe place: Lucien Lachance comes and offers a contract to kill Rufio. This line is paid killing.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the Inn of Ill Omen and kill Rufio. This is murder."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Sleep somewhere safe again. Lucien Lachance returns and takes you in."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go to the abandoned house in Cheydinhal, down to the Abandoned Basement, and use the Ancient Black Door. Answer the question with: Sanguine, my Brother."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Speak to Ocheeva inside the Dark Brotherhood Sanctuary."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Joined. Speak to Vicente Valtieri for a contract."
+  },
+  {
+   "at": [
+    115
+   ],
+   "do": "Lucien Lachance is dead. The Brotherhood cannot be joined any more."
+  }
+ ],
+ "watch": [
+  "Murder for hire: a good character must not do this line. Killing Lucien Lachance ends it for good.",
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Lucien will not come while you sleep at the Inn of Ill Omen itself."
+  }
+ ],
+ "reward": "Membership of the Dark Brotherhood.",
+ "people": [
+  "Lucien Lachance",
+  "Rufio",
+  "Ocheeva"
+ ],
+ "places": [
+  "Inn of Ill Omen",
+  "Cheydinhal",
+  "Abandoned Basement",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Ancient Black Door",
+  "Blade of Woe"
+ ]
+},
+{
+ "title": "Welcome to the Family",
+ "form": "23DD6",
+ "start": "After Ocheeva welcomes you, talk to Vicente Valtieri in the Sanctuary about a contract.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Vicente Valtieri, ask about a contract and accept it. The job is a murder."
+  }
+ ],
+ "watch": [
+  "Contracts are paid killings."
+ ],
+ "people": [
+  "Ocheeva",
+  "Vicente Valtieri"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": []
+},
+{
+ "title": "A Watery Grave",
+ "form": "232CF",
+ "start": "Accept Vicente Valtieri's contract: murder Captain Gaston Tussaud on the ship Marie Elena.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the Imperial City waterfront and get aboard the Marie Elena. Either stand by the crate and choose to hide in it, or find your own way in."
+  },
+  {
+   "at": [
+    25
+   ],
+   "do": "You are in the hold. Go up to the Captain's Cabin at the stern and kill Gaston Tussaud."
+  },
+  {
+   "at": [
+    26
+   ],
+   "do": "Kill Gaston Tussaud in the cabin."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Return to Vicente Valtieri."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    26
+   ],
+   "do": "Pirates guard the ship. After the captain dies more of them come to the cabin: leave quickly."
+  }
+ ],
+ "reward": "A ring.",
+ "people": [
+  "Vicente Valtieri",
+  "Gaston Tussaud"
+ ],
+ "places": [
+  "Marie Elena Mid Deck",
+  "Captain's Cabin",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Crate"
+ ]
+},
+{
+ "title": "Blood of the Damned",
+ "form": "232D0",
+ "start": "After the pirate contract, Vicente Valtieri has the next one.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Talk to Vicente Valtieri and accept the next contract."
+  }
+ ],
+ "watch": [
+  "The next contract is the murder of an old man."
+ ],
+ "people": [
+  "Vicente Valtieri"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": []
+},
+{
+ "title": "Accidents Happen",
+ "form": "232D1",
+ "start": "Accept Vicente Valtieri's contract: murder Baenlin in Bruma so that it looks like an accident.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Baenlin's House in Bruma and get inside unseen."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Reach the crawlspace upstairs. Between 8 and 11 PM, while Baenlin sits in their chair below, loosen the Mounted Head Fastenings so the minotaur head falls on them."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Done cleanly. Return to Vicente Valtieri for reward and bonus."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Bonus lost. Return to Vicente Valtieri for the pay."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "The bonus needs the falling head to kill Baenlin and Gromm, the servant, to live. Stabbing Baenlin forfeits it. Do not tell Baenlin why you came: Gromm attacks."
+  }
+ ],
+ "reward": "Pay; a dagger as bonus. A rise in Brotherhood rank.",
+ "people": [
+  "Vicente Valtieri",
+  "Baenlin",
+  "Gromm"
+ ],
+ "places": [
+  "Bruma",
+  "Baenlin's House",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Mounted Head Fastenings"
+ ]
+},
+{
+ "title": "No Rest for the Wicked",
+ "form": "232D4",
+ "start": "After Baenlin, talk to Vicente Valtieri for the next contract.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Accept the contract. Vicente Valtieri gives you the Imperial City Sewers Key."
+  }
+ ],
+ "watch": [
+  "The next contract is a murder inside the Imperial Prison."
+ ],
+ "people": [
+  "Vicente Valtieri"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Imperial City Sewers Key"
+ ]
+},
+{
+ "title": "Scheduled for Execution",
+ "form": "239E1",
+ "start": "Accept Vicente Valtieri's contract: murder the prisoner Valen Dreth in the Imperial Prison.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Use the gate at the Imperial Prison Sewer outside the Imperial City and go through the sewers toward the prison."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Sneak up to Valen Dreth's cell in the Imperial Prison and kill them. Kill no guard."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "No guard died. Return to Vicente Valtieri for reward and bonus."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "A guard died. Return to Vicente Valtieri for the pay only."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Bonus: not one guard may die. Guards attack as soon as they detect you, so sneak."
+  }
+ ],
+ "reward": "Gold; Scales of Pitiless Justice as bonus.",
+ "people": [
+  "Vicente Valtieri",
+  "Valen Dreth"
+ ],
+ "places": [
+  "Imperial Prison",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Imperial City Sewers Key"
+ ]
+},
+{
+ "title": "To Serve Sithis",
+ "form": "23DD7",
+ "start": "After Valen Dreth, talk to Vicente Valtieri about a special contract.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Accept it. Vicente Valtieri gives you the Languorwine Blade and the Languorwine Antidote."
+  }
+ ],
+ "watch": [
+  "The job is to fake a client's death; see The Assassinated Man."
+ ],
+ "people": [
+  "Vicente Valtieri"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Languorwine Blade",
+  "Languorwine Antidote"
+ ]
+},
+{
+ "title": "The Assassinated Man",
+ "form": "253B9",
+ "start": "Accept Vicente Valtieri's contract to stage the death of Francois Motierre in Chorrol.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Break into Francois Motierre's House in Chorrol and talk to Francois Motierre."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Wait for Hides-His-Heart. Once they have come in, hit Francois Motierre once with the Languorwine Blade."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Leave Chorrol. Do not kill Hides-His-Heart."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Wait a day, go to the Chapel Undercroft in the Chorrol chapel and use the antidote on Francois Motierre."
+  },
+  {
+   "at": [
+    45
+   ],
+   "do": "Talk to Francois Motierre."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Zombies rise. Keep Francois Motierre alive and lead them to The Grey Mare."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Return to Vicente Valtieri for the reward."
+  },
+  {
+   "at": [
+    70,
+    80
+   ],
+   "do": "Failed. Report to Vicente Valtieri; there is no reward."
+  }
+ ],
+ "watch": [
+  "No one is meant to die here.",
+  {
+   "at": [
+    10,
+    30
+   ],
+   "do": "Strike only with the Languorwine Blade and only once Hides-His-Heart is there. Killing Hides-His-Heart or really killing Francois Motierre fails it."
+  }
+ ],
+ "reward": "Sanctuary Well Key, a reward and a higher rank.",
+ "people": [
+  "Vicente Valtieri",
+  "Francois Motierre",
+  "Hides-His-Heart"
+ ],
+ "places": [
+  "Chorrol",
+  "Francois Motierre's House",
+  "Chapel Undercroft",
+  "The Grey Mare",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Languorwine Blade",
+  "Languorwine Antidote"
+ ]
+},
+{
+ "title": "My Brother's Keeper",
+ "form": "253BA",
+ "start": "After the Motierre job, talk to Vicente Valtieri.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Vicente Valtieri. They have no more contracts for you."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Speak to Ocheeva for your next orders."
+  }
+ ],
+ "watch": [
+  "If Vicente Valtieri likes you they also offer to make you a vampire (Darkness Eternal). You may ignore that offer."
+ ],
+ "people": [
+  "Vicente Valtieri",
+  "Ocheeva"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": []
+},
+{
+ "title": "Darkness Eternal",
+ "form": "4CE4C",
+ "start": "Optional. Vicente Valtieri offers vampirism, the Dark Gift, to a member they like, when they stop giving contracts.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "To accept, ask Vicente Valtieri about the Dark Gift and say yes. To refuse, do nothing."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Sleep in the Sanctuary. You wake as a vampire."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "You are a vampire. Ask Vicente Valtieri about a cure for vampirism if you want to be rid of it."
+  },
+  {
+   "at": [
+    110
+   ],
+   "do": "Speak to Raminus Polus in the Arch-Mage's Tower Council Chambers about a cure."
+  },
+  {
+   "at": [
+    115,
+    116
+   ],
+   "do": "Vicente Valtieri is dead; this is over."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Vampirism brings sun damage and other lasting trouble. Take it only on purpose."
+  }
+ ],
+ "people": [
+  "Vicente Valtieri",
+  "Raminus Polus"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary",
+  "Arch-Mage's Tower Council Chambers"
+ ],
+ "things": []
+},
+{
+ "title": "The Lonely Wanderer",
+ "form": "253BB",
+ "start": "Ocheeva's contract: murder the High Elf Faelian in the Imperial City.",
+ "steps": [
+  {
+   "at": [
+    10,
+    15
+   ],
+   "do": "Ask about Faelian at The Tiber Septim Hotel and around Talos Plaza. Raise the disposition of anyone who will not say."
+  },
+  {
+   "at": [
+    16,
+    17
+   ],
+   "do": "Ask Augusta Calidia at The Tiber Septim Hotel about Faelian."
+  },
+  {
+   "at": [
+    18
+   ],
+   "do": "Win Atraena's trust (disposition above 50) and ask about Faelian: they name Lorkmir's House."
+  },
+  {
+   "at": [
+    19,
+    25
+   ],
+   "do": "Go to Lorkmir's House between 11 AM and 5 PM and kill Faelian inside."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Faelian wants skooma: buy it from Nordinor at The Fair Deal in Bravil and hand it over to get Lorkmir's House Key."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Killed elsewhere: no bonus. Return to Ocheeva."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Return to Ocheeva for reward and bonus."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    25
+   ],
+   "do": "Bonus: the kill must happen inside Lorkmir's House, ground floor included. Other places lose it."
+  }
+ ],
+ "reward": "Gold, a rise in rank; a bow as bonus.",
+ "people": [
+  "Ocheeva",
+  "Faelian",
+  "Atraena",
+  "Augusta Calidia",
+  "Nordinor"
+ ],
+ "places": [
+  "The Tiber Septim Hotel",
+  "Lorkmir's House",
+  "The Fair Deal",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Lorkmir's House Key"
+ ]
+},
+{
+ "title": "Enter the Eliminator",
+ "form": "253BC",
+ "start": "After Faelian, talk to Ocheeva for the next contract.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Accept Ocheeva's next contract."
+  }
+ ],
+ "watch": [
+  "The next contract is a poisoning."
+ ],
+ "people": [
+  "Ocheeva"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": []
+},
+{
+ "title": "Bad Medicine",
+ "form": "253BD",
+ "start": "Ocheeva's contract: poison the warlord Roderick at Fort Sutch.",
+ "steps": [
+  {
+   "at": [
+    10,
+    12
+   ],
+   "do": "Get into Fort Sutch. A trap door outside is a back way in; Teinaava tells of it if they like you."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "Sneak to the Medicine Cabinet: take Roderick's Medicine out and put Roderick's Poison in. Let nobody detect you."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Leave and report to Ocheeva for reward and bonus."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "You were detected, so the poison will not work. Kill Roderick yourself."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Report to Ocheeva. No bonus."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    20
+   ],
+   "do": "Bonus needs no one inside Fort Sutch to detect you, and Roderick not killed by hand. Mercenaries are hostile."
+  }
+ ],
+ "reward": "Gold; fine clothes as bonus.",
+ "people": [
+  "Ocheeva",
+  "Roderick",
+  "Teinaava"
+ ],
+ "places": [
+  "Fort Sutch",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Roderick's Poison",
+  "Roderick's Medicine",
+  "Medicine Cabinet"
+ ]
+},
+{
+ "title": "The Night Mother's Child",
+ "form": "253BE",
+ "start": "After Roderick, talk to Ocheeva.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Accept Ocheeva's contract."
+  }
+ ],
+ "watch": [
+  "The next contract is the murder of five house guests."
+ ],
+ "people": [
+  "Ocheeva"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": []
+},
+{
+ "title": "Whodunit?",
+ "form": "253BF",
+ "start": "Ocheeva's contract: murder all five guests at Summitmist Manor in Skingrad.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Meet Fafnir outside Summitmist Manor in Skingrad. Fafnir gives the key."
+  },
+  {
+   "at": [
+    15
+   ],
+   "do": "Go into Summitmist Manor and talk to Matilde Petit, saying you were invited too."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Kill Matilde Petit, Dovesi Dran, Primo Antonius, Neville and Nels the Naughty one at a time, when nobody else can see."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Unseen. Return to Ocheeva for reward and bonus."
+  },
+  {
+   "at": [
+    35
+   ],
+   "do": "You were found out. Kill everyone left."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Return to Ocheeva. No bonus."
+  }
+ ],
+ "watch": [
+  "Five murders. The front door stays locked until all are dead.",
+  {
+   "at": [
+    20,
+    20
+   ],
+   "do": "Guests you have befriended can be talked into distrusting and fighting each other. Sleeping or lone guests are safest."
+  }
+ ],
+ "reward": "Bonus: lasting increases to Sneak, Blade, Security, Acrobatics and Marksman.",
+ "people": [
+  "Ocheeva",
+  "Fafnir",
+  "Matilde Petit",
+  "Dovesi Dran",
+  "Primo Antonius",
+  "Neville",
+  "Nels the Naughty"
+ ],
+ "places": [
+  "Skingrad",
+  "Summitmist Manor",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Summitmist Manor Key"
+ ]
+},
+{
+ "title": "The Assassin's Gambit",
+ "form": "253C0",
+ "start": "After Summitmist Manor, talk to Ocheeva.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Accept Ocheeva's contract. They give you the Rose of Sithis, an arrow."
+  }
+ ],
+ "watch": [
+  "The target is a retired Legion officer: a murder."
+ ],
+ "people": [
+  "Ocheeva"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Rose of Sithis"
+ ]
+},
+{
+ "title": "Permanent Retirement",
+ "form": "253C1",
+ "start": "Ocheeva's contract: murder Adamus Phillida in Leyawiin with the Rose of Sithis.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Find Adamus Phillida in Leyawiin (they live at the City Watch Barracks). Shoot them with the Rose of Sithis while they wear no armor, such as when swimming."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "They are dead. For the bonus take the Finger of Adamus Phillida from the body; otherwise return to Ocheeva."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Put the finger in the Desk in the Imperial Legion Offices in the Imperial City."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Return to Ocheeva for reward and bonus."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    10
+   ],
+   "do": "The arrow only kills an unarmored Adamus Phillida. A bodyguard is with them."
+  },
+  {
+   "at": [
+    30,
+    30
+   ],
+   "do": "The Desk is in a Legion office: going in unseen is safest."
+  }
+ ],
+ "reward": "Gold and a higher rank; 500 more gold for the finger.",
+ "people": [
+  "Ocheeva",
+  "Adamus Phillida"
+ ],
+ "places": [
+  "Leyawiin",
+  "City Watch Barracks",
+  "The Bastion",
+  "Imperial Legion Offices",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Rose of Sithis",
+  "Finger of Adamus Phillida"
+ ]
+},
+{
+ "title": "Of Secret And Shadow",
+ "form": "253C2",
+ "start": "After Adamus Phillida, talk to Ocheeva.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Ocheeva. They hand you sealed orders."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Read the Orders From Lucien Lachance."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go to Fort Farragut, in the wilds northeast of the Sanctuary, and speak to Lucien Lachance inside."
+  }
+ ],
+ "watch": [
+  "The orders ask you to murder everyone in your own Sanctuary."
+ ],
+ "people": [
+  "Ocheeva",
+  "Lucien Lachance"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary",
+  "Fort Farragut"
+ ],
+ "things": [
+  "Orders From Lucien Lachance"
+ ]
+},
+{
+ "title": "The Purification",
+ "form": "2FF1C",
+ "start": "Lucien Lachance's order at Fort Farragut: kill every member of the Cheydinhal Sanctuary.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Kill all seven in the Sanctuary: Ocheeva, Teinaava, Vicente Valtieri, Telaendril, Antoinetta Marie, M'raaj-Dar and Gogron gro-Bolmog."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Return to Lucien Lachance at Fort Farragut."
+  }
+ ],
+ "watch": [
+  "Seven murders of people who were your companions. Lucien also gives a poisoned apple and a scroll to help."
+ ],
+ "reward": "Rank of Silencer and the horse Shadowmere.",
+ "people": [
+  "Lucien Lachance",
+  "Ocheeva",
+  "Vicente Valtieri",
+  "Antoinetta Marie",
+  "Gogron gro-Bolmog",
+  "Telaendril",
+  "M'raaj-Dar",
+  "Teinaava"
+ ],
+ "places": [
+  "Dark Brotherhood Sanctuary",
+  "Cheydinhal",
+  "Fort Farragut"
+ ],
+ "things": [
+  "Shadowmere"
+ ]
+},
+{
+ "title": "The Dead Drop",
+ "form": "30203",
+ "start": "After the Purification, contracts come through hidden dead drops.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the Hollowed-Out Rock near Hero Hill and take Dead Drop Orders #1."
+  }
+ ],
+ "watch": [
+  "The orders are murder contracts."
+ ],
+ "people": [
+  "Lucien Lachance"
+ ],
+ "places": [
+  "Fort Farragut"
+ ],
+ "things": [
+  "Hollowed-Out Rock",
+  "Dead Drop Orders #1"
+ ]
+},
+{
+ "title": "Affairs of a Wizard",
+ "form": "7BF2",
+ "start": "Orders from the Hero Hill rock: kill the necromancer Celedaen at Leafrot Cave.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go into Leafrot Cave and find The Path of Transcendence, Celedaen's journal. Do not face them head on yet."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Take the Sands of Resolve from Celedaen, the hourglass that holds their life, then finish them."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go to the Old Sack under the Great Oak in Chorrol for pay and new orders."
+  }
+ ],
+ "watch": [
+  "A contract killing of a necromancer who is turning into a lich."
+ ],
+ "people": [
+  "Celedaen"
+ ],
+ "places": [
+  "Leafrot Cave",
+  "Leafrot Hollow",
+  "Chorrol"
+ ],
+ "things": [
+  "The Path of Transcendence",
+  "Sands of Resolve",
+  "Old Sack"
+ ]
+},
+{
+ "title": "Next of Kin",
+ "form": "3005F",
+ "start": "Orders from the Chorrol sack: murder all five of the Draconis family.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to Applewatch Farmhouse and tell Perennia Draconis you are looking for their children. They give the Draconis Gift List."
+  },
+  {
+   "at": [
+    15,
+    20
+   ],
+   "do": "Kill Matthias Draconis (their house, Talos Plaza), Andreas Draconis (The Drunken Dragon Inn), Sibylla Draconis (Muck Valley Cavern), Caelia Draconis (Castle Leyawiin) and Perennia Draconis."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Collect pay and orders at the Castle Skingrad Courtyard, from its Stone Well."
+  }
+ ],
+ "watch": [
+  "Five murders of one family, one of them an old parent."
+ ],
+ "reward": "500 gold.",
+ "people": [
+  "Perennia Draconis",
+  "Matthias Draconis",
+  "Andreas Draconis",
+  "Sibylla Draconis",
+  "Caelia Draconis"
+ ],
+ "places": [
+  "Applewatch Farmhouse",
+  "Matthias Draconis' House",
+  "The Drunken Dragon Inn",
+  "Muck Valley Cavern",
+  "Castle Leyawiin County Hall",
+  "Castle Skingrad Courtyard"
+ ],
+ "things": [
+  "Draconis Gift List",
+  "Stone Well"
+ ]
+},
+{
+ "title": "Broken Vows",
+ "form": "2FF1E",
+ "start": "Orders from the Castle Skingrad well: murder J'Ghasta in Bruma.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to J'Ghasta's House in Bruma, find the way through the secret door and kill J'Ghasta."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Collect orders from the Rotten Box under the Old Bridge, south of the Imperial City."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    10
+   ],
+   "do": "J'Ghasta is a strong unarmed fighter."
+  }
+ ],
+ "people": [
+  "J'Ghasta"
+ ],
+ "places": [
+  "J'Ghasta's House",
+  "Bruma"
+ ],
+ "things": [
+  "Rotten Box"
+ ]
+},
+{
+ "title": "Final Justice",
+ "form": "2FF20",
+ "start": "Orders from the Old Bridge box: murder the hunter Shaleez.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go into the Flooded Mine and kill Shaleez."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Collect pay and orders from the Coffin outside Fort Redman."
+  }
+ ],
+ "watch": [
+  "Murder contract."
+ ],
+ "reward": "500 gold.",
+ "people": [
+  "Shaleez"
+ ],
+ "places": [
+  "Flooded Mine"
+ ],
+ "things": [
+  "Coffin"
+ ]
+},
+{
+ "title": "A Matter of Honor",
+ "form": "2FF22",
+ "start": "Orders from the Fort Redman coffin: murder the merchant Alval Uvani.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Read Alval Uvani's Schedule to see where they will be, then find and kill them. Alval Uvani's House is one place."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Collect from the Hollowed-Out Tree Stump behind Stonewall Shields in the Imperial City Market District."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    10
+   ],
+   "do": "Alval Uvani is a strong destruction mage. Mead, or Boar Meat among their food, can leave them paralysed."
+  }
+ ],
+ "reward": "500 gold.",
+ "people": [
+  "Alval Uvani"
+ ],
+ "places": [
+  "Alval Uvani's House"
+ ],
+ "things": [
+  "Alval Uvani's Schedule",
+  "Hollowed-Out Tree Stump",
+  "Mead",
+  "Boar Meat"
+ ]
+},
+{
+ "title": "The Coldest Sleep",
+ "form": "2FF24",
+ "start": "Orders from the tree stump: murder Havilstein Hoar-Blood on Gnoll Mountain.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Find Havilstein Hoar-Blood camping up on Gnoll Mountain and kill them."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Collect orders from the Sunken Chest in the pool at Nornal."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    10
+   ],
+   "do": "Havilstein is a fierce fighter and is hostile at once, with a beast beside them."
+  }
+ ],
+ "people": [
+  "Havilstein Hoar-Blood"
+ ],
+ "places": [
+  "Nornal"
+ ],
+ "things": [
+  "Sunken Chest"
+ ]
+},
+{
+ "title": "A Kiss Before Dying",
+ "form": "2FF26",
+ "start": "Orders from Nornal: murder Ungolim near the Lucky Old Lady in Bravil.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Wait by the statue in Bravil between 6 PM and 1 AM (or find Ungolim's House) and kill Ungolim."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Head to the Barrel behind the pond in Anvil. Lucien Lachance stops you; talk to them."
+  }
+ ],
+ "watch": [
+  "Murder contract.",
+  {
+   "at": [
+    10,
+    10
+   ],
+   "do": "Ungolim is already hostile and is a dangerous archer."
+  }
+ ],
+ "people": [
+  "Ungolim",
+  "Lucien Lachance"
+ ],
+ "places": [
+  "Bravil",
+  "Ungolim's House",
+  "Anvil"
+ ],
+ "things": [
+  "The Lucky Old Lady",
+  "Barrel"
+ ]
+},
+{
+ "title": "Following a Lead",
+ "form": "30060",
+ "start": "Lucien Lachance says you were given false orders. Find the traitor, starting at the Anvil barrel.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Wait near the Barrel by the pond in Anvil and question Enilroth, the boy who fills it."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Get the Lighthouse Cellar Key from Ulfgar Fog-Eye in Ulfgar Fog-Eye's House (ask, or insist)."
+  },
+  {
+   "at": [
+    25,
+    26
+   ],
+   "do": "Go down into the Anvil Lighthouse Cellar and read the Traitor's Diary."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Go to Applewatch Farmhouse, where the Black Hand waits."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Talk to Arquen and go with them."
+  }
+ ],
+ "watch": [
+  "Lucien is already doomed when you reach Applewatch. A crazed dog guards the cellar."
+ ],
+ "reward": "Rank of Speaker.",
+ "people": [
+  "Lucien Lachance",
+  "Enilroth",
+  "Ulfgar Fog-Eye",
+  "Arquen"
+ ],
+ "places": [
+  "Anvil",
+  "Ulfgar Fog-Eye's House",
+  "Anvil Lighthouse Cellar",
+  "Applewatch Farmhouse"
+ ],
+ "things": [
+  "Traitor's Diary",
+  "Lighthouse Cellar Key",
+  "Barrel"
+ ]
+},
+{
+ "title": "Honor Thy Mother",
+ "form": "30062",
+ "start": "After Arquen takes the Black Hand to the Night Mother's statue in Bravil.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Speak to Arquen at the statue."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Wait while Arquen speaks the incantation."
+  },
+  {
+   "at": [
+    30
+   ],
+   "do": "Follow the others down into the Crypt Of The Night Mother and kill Mathieu Bellamont when they turn traitor."
+  },
+  {
+   "at": [
+    40
+   ],
+   "do": "Listen to The Night Mother."
+  },
+  {
+   "at": [
+    50
+   ],
+   "do": "Talk to The Night Mother again when ready to go to the Sanctuary."
+  },
+  {
+   "at": [
+    60
+   ],
+   "do": "Speak to Arquen."
+  }
+ ],
+ "watch": [
+  {
+   "at": [
+    30,
+    30
+   ],
+   "do": "Mathieu Bellamont strikes in the crypt: be ready to fight."
+  }
+ ],
+ "reward": "Rank of Listener.",
+ "people": [
+  "Arquen",
+  "The Night Mother",
+  "Mathieu Bellamont"
+ ],
+ "places": [
+  "Bravil",
+  "Crypt Of The Night Mother",
+  "Applewatch Farmhouse",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "The Lucky Old Lady"
+ ]
+},
+{
+ "title": "Whispers of Death",
+ "form": "30064",
+ "start": "Listener's duty, after Honor Thy Mother. It repeats every week and has no end.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Activate the Lucky Old Lady in Bravil and hear the names, then tell Arquen for 200 gold. Come back a week later."
+  }
+ ],
+ "watch": [
+  "Each name is an order for a murder carried out by others."
+ ],
+ "reward": "200 gold each week.",
+ "people": [
+  "Arquen",
+  "The Night Mother"
+ ],
+ "places": [
+  "Bravil",
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "The Lucky Old Lady"
+ ]
+},
+{
+ "title": "A Dark Exile",
+ "form": "26DE0",
+ "start": "Starts if a member steals from or murders another member before the Purification.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Sleep. The Wrath of Sithis comes; kill it to be taken back."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Forgiven."
+  }
+ ],
+ "watch": [
+  "Do not steal in the Sanctuary or harm its members: it breaks the Tenets."
+ ],
+ "people": [],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Wrath of Sithis"
+ ]
+},
+{
+ "title": "Another Dark Exile",
+ "form": "26DE1",
+ "start": "Starts at the second broken Tenet: stealing from or murdering a member again.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Sleep, then kill the Wrath of Sithis to be taken back."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "Forgiven for the last time."
+  }
+ ],
+ "watch": [
+  "A third offence cannot be repaired."
+ ],
+ "people": [],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Wrath of Sithis"
+ ]
+},
+{
+ "title": "Eternal Exile",
+ "form": "26DE4",
+ "start": "Starts at the third broken Tenet against the Brotherhood.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Sleep and fight the Wrath of Sithis. Winning does not get you back."
+  },
+  {
+   "at": [
+    100
+   ],
+   "do": "The Brotherhood is closed to you for good."
+  }
+ ],
+ "watch": [
+  "Stealing from or murdering members a third time ends this line."
+ ],
+ "people": [],
+ "places": [
+  "Dark Brotherhood Sanctuary"
+ ],
+ "things": [
+  "Wrath of Sithis"
+ ]
+}
+]}

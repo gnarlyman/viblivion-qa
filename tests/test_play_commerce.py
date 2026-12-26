@@ -70,7 +70,7 @@ def test_damaged_equipment_matches_only_saved_and_current_single_worn_items(tmp_
             (3, 1, [((0x2B, 2.0),)]), (4, 2, [stack]), (5, 1, [stack, stack]),
             (6, 1, [(*stack, (0x2B, 1.5))]), (7, 1, [((0x1B, True), (0x2B, float("nan")))])]
     monkeypatch.setattr(probe_saves, "_read_record", lambda *_: (None, None))
-    monkeypatch.setattr(probe_saves, "_player_contents", lambda *_: (rows, ()))
+    monkeypatch.setattr(probe_saves, "_player_contents", lambda *_, **__: (rows, ()))
     saved = probe_saves.worn_health(tmp_path)
     assert saved == {"00000001": 4.315, "00000002": 27.9}
     assert probe_saves.worn_whole(tmp_path) == set()

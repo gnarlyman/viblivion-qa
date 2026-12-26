@@ -178,9 +178,9 @@ def stages_now(session: Any) -> dict[int, int]:
     return out
 
 
-def current(session: Any) -> dict[str, str]:
+def current(session: Any, *, moved_on: bool = False) -> dict[str, str]:
     """Title to what the journal says now, for each quest that is still open. One that moved on without a word
-    we have read is left out."""
+    we have read is left out, unless its last known entry will do (`moved_on`)."""
     master, saved = getattr(session, "quest_catalog", None) or {}, getattr(session, "saved_journal", None)
     updates = getattr(session, "quest_updates", None)
     live, moved = getattr(updates, "live", None) or {}, getattr(updates, "pending", None) or ()
@@ -194,7 +194,8 @@ def current(session: Any) -> dict[str, str]:
             continue
         if text := live.get(title):
             out[quest.title] = _uncut(quest, text)
-        elif form in latest and title not in moved and (text := _entry_text(quest, *latest[form])):
+        elif form in latest and (moved_on or title not in moved) and (
+                text := _entry_text(quest, *latest[form])):
             out[quest.title] = text
     return out
 

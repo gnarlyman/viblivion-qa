@@ -1,0 +1,62 @@
+{
+ "line": "Arena",
+ "quests": [
+  {
+   "title": "The Arena",
+   "form": "E0C91",
+   "start": "Ask Owyn in the Arena Bloodworks, Imperial City, to be a combatant (9am to 9pm).",
+   "steps": [
+    {
+     "at": [
+      10
+     ],
+     "do": "Tell Owyn you want to be a combatant and choose the Light Raiment or Heavy Raiment."
+    },
+    {
+     "at": [
+      20
+     ],
+     "do": "Put on the raiment and ask Owyn about Ready for a Match (9am to 9pm), then go up through the Red Room gate. Report to Owyn after each win to be paid. Ranks: Pit Dog, Brawler, Bloodletter, Myrmidon, Warrior, Gladiator, Hero, Champion."
+    },
+    {
+     "at": [
+      40
+     ],
+     "do": "Challenge Agronak gro-Malog, the Gray Prince, in the Arena Bloodworks."
+    },
+    {
+     "at": [
+      50
+     ],
+     "do": "Rest, then speak to Ysabel Andronicus and take the Raiment of Valor."
+    },
+    {
+     "at": [
+      100
+     ],
+     "do": "Optional weekly fights against beasts: tell Ysabel Andronicus you are ready."
+    }
+   ],
+   "watch": [
+    "Fight in the raiment: coming without it disqualifies you, and a second disqualification throws you out.",
+    "You cannot fight with a bet open. Betting is with Hundolin, 9am to 9pm, on the Blue or Yellow Team, even odds.",
+    "Arena deaths are sanctioned combat, not murder; the opponents are people all the same.",
+    "The quest Origin of the Gray Prince, asked for by Agronak, only offers before the title fight."
+   ],
+   "reward": "Gold per win, rank, fame and the title of Grand Champion.",
+   "people": [
+    "Owyn",
+    "Ysabel Andronicus",
+    "Hundolin",
+    "Agronak gro-Malog"
+   ],
+   "places": [
+    "Arena Bloodworks"
+   ],
+   "things": [
+    "Arena Light Raiment",
+    "Arena Heavy Raiment"
+   ]
+  }
+ ]
+}

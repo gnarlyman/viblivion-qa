@@ -3,8 +3,8 @@
 
 import { emptyState, esc } from "../api.js";
 
-import { PANELS, panelParts, turnExtras } from "./ai_panels.js";
-import { ACTIVE_URL, ago, chipHtml, getIfChanged, lastBodies, liveWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
+import { PANELS, panelParts, titled, turnExtras } from "./ai_panels.js";
+import { ACTIVE_URL, ago, askAgain, chipHtml, count, getIfChanged, lastBodies, liveWords, pace, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals, whenGone } from "./ai_shared.js";
 import { clock, liveView, prepareVideo } from "./ai_video.js";
 import { actionCode, actionWords, capital, didWords, noteWords, outcomeWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
@@ -63,13 +63,20 @@ function skeleton(sid) {
         <div class="aiw-cols">
           <div class="aiw-left">
             <section class="aiw-now">
-              <div class="aiw-state"><span></span><span></span></div>
-              <h1 class="page-title"></h1>
-              <p class="aiw-why"></p>
-              <p class="aiw-extra"></p>
-              <div class="ai-vitals" data-vitals-id="${esc(sid)}"></div>
-              <div class="aiw-facts"></div>
-              <div class="aiw-details"></div>
+              <div class="aiw-who"></div>
+              <div class="aiw-state"><span></span><span></span>
+                <button type="button" class="aiw-unfold" data-do="unfold" aria-expanded="false" aria-controls="aiw-text">More</button></div>
+              <div class="aiw-say"><div class="aiw-text" id="aiw-text">
+                <h1 class="page-title"></h1>
+                <p class="aiw-words"><span class="aiw-why"></span> <span class="aiw-extra"></span></p>
+              </div></div>
+              <div class="aiw-below">
+                <div class="aiw-current">
+                  <div class="ai-vitals" data-vitals-id="${esc(sid)}"></div>
+                  <div class="aiw-facts"></div>
+                </div>
+                <div class="aiw-details"></div>
+              </div>
             </section>
             <section class="aiw-turns" aria-label="Turns so far"><p class="aiw-empty"></p></section>
           </div>
@@ -109,41 +116,60 @@ function currentTurn(d) {
 /** What the column beside the picture says. */
 function nowWords(d, past, view) {
   const s = d.session;
+  const isRt = s.soak;
+  const unit = isRt ? "Decision" : "Turn";
+  const units = isRt ? "decisions" : "turns";
   const of = s.max_turns ? ` of ${Number(s.max_turns).toLocaleString()}` : "";
   if (past) {
     const result = outcomeWords(past.outcome, past.action, past.target);
-    return { state: "Earlier turn", tone: "dim", turn: `Turn ${past.model_turn}${of}`, title: actionWords(past.action, past.target).now, why: sentence(past.why),
+    return { state: isRt ? "Earlier decision" : "Earlier turn", tone: "dim", turn: `${unit} ${past.model_turn}${of}`, title: actionWords(past.action, past.target).now, why: sentence(past.why),
       extra: result.text ? ["Result:", sentence(result.text), result.tone] : null };
   }
   const last = d.latest;
   if (!s.active) {
     const result = resultWords(s);
-    return { state: `Ended ${ago(s.finished_at || s.updated_at)}`.trim(), tone: "dim", turn: `${s.model_turns ?? s.turn ?? 0} turns`, title: result.text, titleTone: result.tone,
+    return { state: `Ended ${ago(s.finished_at || s.updated_at)}`.trim(), tone: "dim", turn: `${s.model_turns ?? s.turn ?? 0} ${units}`, title: result.text, titleTone: result.tone,
       why: sentence(didWords(s.outcome_headline)), extra: s.stop_reason ? ["Why it stopped:", sentence(stopWords(s.stop_reason))] : null };
   }
   if (Object.hasOwn(STARTING, s.state ?? "")) {
     const [state, title] = STARTING[s.state];
-    return { state, tone: "warn", turn: "", title, why: sentence(s.waiting_reason) };
+    return { state, tone: "warn", turn: isRt ? "60 Hz RT" : "", title, why: sentence(s.waiting_reason) };
   }
-  const lastWords = last ? `${actionWords(last.action, last.target).turn}: ${outcomeWords(last.outcome, last.action, last.target).text.toLowerCase()}.` : "";
+  const lastWords = last ? `${actionWords(last.action, last.target).turn}${last.outcome ? `: ${outcomeWords(last.outcome, last.action, last.target).text.toLowerCase()}` : ""}.` : "";
   const held = !!view.game?.held;
   let now = currentTurn(d);
   // Classic sessions log a turn only when it is over. The standing game tells that the next one is being chosen.
   if (!now && last && held) now = { turn: Number(last.model_turn) + 1, thinking: true };
   if (now?.thinking) {
-    return { state: "Thinking", tone: "warn", turn: `Turn ${now.turn}${of}`, title: "Choosing the next move",
+    return { state: "Thinking", tone: "warn", turn: `${unit} ${now.turn}${of}`, title: "Choosing the next move",
       why: held ? "The game waits until the AI answers." : "", extra: lastWords ? ["Last turn:", lastWords] : null };
   }
   if (now) {
     // Moves the harness makes on its own carry over the note of the last decision: it is not about them.
     const note = now.source && now.source !== "model" ? null : noteWords(now.note);
-    return { state: "Playing", tone: "live", turn: `Turn ${now.turn}${of}`, title: actionWords(now.action, now.target).now || "Playing", why: sentence(now.why),
-      extra: note ? [note.label, note.label === "Expects" ? sentenceEnd(note.text) : sentence(note.text)] : null };
+    const incCount = d.incidents?.length || s.incidents_count || 0;
+    const rtExtra = isRt && incCount > 0
+      ? ["Watchdog:", `${incCount} QA issue${incCount === 1 ? "" : "s"} captured — open Incidents.`, "warn"]
+      : isRt && Number.isFinite(now.latency_ms)
+        ? ["Zero-pause:", `${Math.round(now.latency_ms)} ms async decision (${s.driver || "rt-play"}).`]
+        : null;
+    return { state: isRt ? "60 Hz Live" : "Playing", tone: "live", turn: `${unit} ${now.turn}${of}`, title: actionWords(now.action, now.target).now || "Playing", why: sentence(now.why),
+      extra: note ? [note.label, note.label === "Expects" ? sentenceEnd(note.text) : sentence(note.text)] : rtExtra };
   }
-  if (!last) return { state: s.state === "paused" ? "Paused" : "Playing", tone: "live", turn: "", title: "Taking the first turn", why: "" };
+  if (!last) return { state: s.state === "paused" ? "Paused" : (isRt ? "60 Hz Live" : "Playing"), tone: "live", turn: "", title: isRt ? "Streaming 60 Hz world state" : "Taking the first turn", why: "" };
   const result = outcomeWords(last.outcome, last.action, last.target);
-  return { state: "Last finished turn", tone: "live", turn: `Turn ${last.model_turn}${of}`,
+  return { state: isRt ? "60 Hz Live" : "Last finished turn", tone: "live", turn: `${unit} ${last.model_turn}${of}`,
     title: actionWords(last.action, last.target).now, why: sentence(last.why), extra: result.text ? ["Result:", sentence(result.text), result.tone] : null };
+}
+
+/** Who is playing: level and name, what kind of character, and the moral compass it keeps for life. */
+function whoHtml(d) {
+  const s = d.session, c = d.character || {};
+  const level = c.level ?? s.level;
+  const known = Number.isFinite(level), words = `Level ${level}${c.ready_to_level_up ? `, ready for ${level + 1}` : ""}`;
+  return `${known ? `<i class="tone-text-gold" title="${esc(words)}" aria-label="${esc(words)}">${esc(level)}</i>` : ""}${
+    c.name ? `<b>${esc(c.name)}</b>` : ""}<span>${esc([c.race, c.class_name].filter(Boolean).join(", "))}</span>
+    ${s.alignment ? `<em title="Moral compass: it decides which quests the character takes and when it may steal">${esc(titled(s.alignment))}</em>` : ""}`;
 }
 
 function sentenceEnd(text) {
@@ -198,6 +224,7 @@ export async function renderWatch(root, sid) {
 
   const updateVitals = watchVitals(root);
   const view = liveView(root, media, sid, () => { if (data) paint(); });
+  turns.addEventListener("error", (e) => { if (e.target.tagName === "IMG") askAgain(e.target); }, true); // it does not bubble
 
   // ---- painting ----
   function paintPicture() {
@@ -211,7 +238,7 @@ export async function renderWatch(root, sid) {
     }
     still.alt = `${s.active ? "Newest" : "Last"} picture of ${sessionName(s)}`;
     pastImg.alt = past ? `Picture after turn ${past.model_turn}` : "";
-    const [text, tone] = past ? [`After turn ${past.model_turn}`, "dim"] : !s.active ? ["Last picture", "dim"]
+    const [text, tone] = past ? [`After turn ${past.model_turn}`, "dim"] : !s.active ? [s.frame ? "Last picture" : "No pictures kept", "dim"]
       : !view.can && view.state === "off" ? [s.frame ? "Latest picture" : "No picture yet", "dim"] : liveWords(view);
     setHtml($(".aiw-pic .ai-chip"), chipHtml(text, tone));
     $(".aiw-pic .ai-chip").title = view.game?.held ? "The game waits for the model's next decision."
@@ -241,11 +268,19 @@ export async function renderWatch(root, sid) {
     button.record.classList.toggle("is-on", !!view.recording);
     button.record.setAttribute("aria-pressed", String(!!view.recording));
     setText(button.record.lastElementChild, view.recording ? `Stop recording ${clock(view.recorded)}` : "Record");
+    const incCount = data.incidents?.length || s.incidents_count || 0;
+    const incBtn = root.querySelector('button[data-panel="Incidents"]');
+    if (incBtn) {
+      setText(incBtn, incCount > 0 ? `Incidents (${incCount})` : "Incidents");
+      incBtn.classList.toggle("has-incidents", incCount > 0);
+    }
     for (const el of root.querySelectorAll("[data-panel]")) el.setAttribute("aria-pressed", String(el.dataset.panel === panel));
   }
 
   function paintNow() {
     const s = data.session;
+    const isRt = s.soak;
+    const incCount = data.incidents?.length || s.incidents_count || 0;
     const words = nowWords(data, past, view);
     const [state, turn] = now.querySelector(".aiw-state").children;
     setText(state, words.state);
@@ -254,16 +289,23 @@ export async function renderWatch(root, sid) {
     const title = now.querySelector("h1");
     setText(title, words.title);
     title.className = `page-title${words.titleTone ? ` tone-text-${words.titleTone}` : ""}`;
+    title.title = words.title || "";
     setText(now.querySelector(".aiw-why"), words.why || "");
     setHtml(now.querySelector(".aiw-extra"), words.extra ? `<b>${esc(words.extra[0])}</b> <span${words.extra[2] ? ` class="tone-text-${words.extra[2]}"` : ""}>${esc(words.extra[1])}</span>` : "");
-    setHtml(now.querySelector(".aiw-facts"), [
-      s.location || data.observation?.place ? `<span class="ai-location">${esc(placeWords(s.location) || data.observation.place)}</span>` : "",
-      `<span>Level ${esc(s.level ?? "–")}${data.character?.ready_to_level_up ? ", ready for the next" : ""}</span>`,
-      Number.isFinite(s.gold) ? `<span class="tone-text-gold">${esc(s.gold.toLocaleString())} gold</span>` : "",
-    ].join(""));
+    // The soak has no character. Everybody else has this line from the start, so nothing moves when the name is known.
+    now.querySelector(".aiw-who").hidden = !!isRt;
+    if (!isRt) setHtml(now.querySelector(".aiw-who"), whoHtml(data));
+    const place = placeWords(s.location) || data.observation?.place || "";
+    setHtml(now.querySelector(".aiw-facts"), `<div><span class="ai-location" title="${esc(place)}">${esc(place)}</span>${
+      Number.isFinite(s.gold) ? `<span class="tone-text-gold">${esc(s.gold.toLocaleString())} gold</span>` : ""}</div><p>${[
+      isRt && Number.isFinite(s.world_frames) ? `<span>${esc(s.world_frames.toLocaleString())} frames</span>` : "",
+      isRt && data.observation?.visited_cells ? `<span>${esc(data.observation.visited_cells)} cells visited</span>` : "",
+      incCount > 0 ? `<span class="tone-text-warn">${esc(incCount)} QA incident${incCount === 1 ? "" : "s"}</span>` : "",
+      s.decisions ? `<span title="How often the decision model was asked, and what it read">${count(s.decisions.calls)} decision calls${pace(s.decisions) ? `, ${pace(s.decisions)}` : ""}, ${count(s.decisions.tokens)} tokens</span>` : "",
+    ].join("")}</p>`);
     setHtml(now.querySelector(".aiw-details"), past ? pastDetails(past) : "");
-    // These are of this moment, not of the earlier turn on show.
-    now.querySelector(".ai-vitals").hidden = now.querySelector(".aiw-facts").hidden = !!past;
+    // Vitals and place are of this moment, not of the earlier turn on show: its details take their room.
+    now.classList.toggle("is-past", !!past);
   }
 
   function paintPanel() {
@@ -341,8 +383,18 @@ export async function renderWatch(root, sid) {
     const next = turn == null ? null : events.get(String(turn));
     past = next && next !== past ? next : null;
     for (const el of turns.querySelectorAll(".aiw-turn")) el.setAttribute("aria-pressed", String(past !== null && el.dataset.turn === String(past.model_turn)));
-    now.scrollTop = 0;
+    now.scrollTop = now.querySelector(".aiw-text").scrollTop = 0;
     paint();
+  }
+
+  /** All of the text, in a box over what is below it: nothing moves. */
+  function unfold(open = !now.classList.contains("is-open")) {
+    const text = now.querySelector(".aiw-text"), el = now.querySelector(".aiw-unfold");
+    now.classList.toggle("is-open", open);
+    el.setAttribute("aria-expanded", String(open));
+    setText(el, open ? "Less" : "More");
+    text.tabIndex = open ? 0 : -1;
+    text.scrollTop = 0;
   }
 
   function openPanel(name) {
@@ -380,6 +432,7 @@ export async function renderWatch(root, sid) {
 
   const actions = {
     menu: () => window.dispatchEvent(new CustomEvent("vibqa:menu")),
+    unfold: () => unfold(),
     back: () => choose(null),
     pause: () => { if (past) choose(null); if (view.state === "paused") view.resume(); else view.pause(); },
     sound: () => view.toggleSound(),
@@ -390,12 +443,33 @@ export async function renderWatch(root, sid) {
     keep: () => { ask.open = false; paintPanel(); panelBody.querySelector("[data-do=ask]")?.focus(); },
     stop: stopRun,
   };
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
+    const copyBtn = event.target.closest("[data-copy-repro]");
+    if (copyBtn) {
+      const incId = copyBtn.dataset.copyRepro;
+      const found = (data?.incidents || []).find((x) => x.incident_id === incId);
+      if (found?.repro_markdown) {
+        try {
+          await navigator.clipboard.writeText(found.repro_markdown);
+          const { showToast } = await import("../api.js");
+          showToast(`Copied standalone repro for ${incId}`);
+        } catch {
+          const { showToast } = await import("../api.js");
+          showToast("Clipboard unavailable — select and copy manually", "error");
+        }
+      }
+      return;
+    }
     const el = event.target.closest("[data-do], button[data-panel], .aiw-turn");
     if (!el) return;
     if (el.dataset.do) actions[el.dataset.do]?.();
     else if (el.dataset.panel !== undefined) { if (el.dataset.panel || panel) openPanel(el.dataset.panel || panel); }
     else choose(el.dataset.turn);
+  });
+  now.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !now.classList.contains("is-open")) return;
+    unfold(false);
+    now.querySelector(".aiw-unfold").focus();
   });
   media.addEventListener("dblclick", (event) => { if (!event.target.closest("button")) fullScreen(); });
   // Starting the video of another session takes a moment: do it when the pointer reaches its tab.

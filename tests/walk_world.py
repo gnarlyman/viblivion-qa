@@ -131,6 +131,8 @@ class World:
                     keys.discard(KEYS.get(int(rest[0], 16)))
                 elif what == "key_down":
                     keys.add(key := KEYS.get(int(rest[0], 16)))
+                    if key == "jump":
+                        self.jump()
                     if key == "activate" and (hit := self.target()) and hit[2] == 24:
                         self.use(self.doors[hit[1]])
             on, side = ("forward" in keys) - ("back" in keys), ("right" in keys) - ("left" in keys)
@@ -144,12 +146,19 @@ class World:
                     d.update(state=1, opens=math.inf)
                 if self.frame >= d.get("shuts", math.inf):
                     d.update(state=3, shuts=math.inf)
+            self.fall()
             self.each(self)
             if tf.stop_on_target and (self.target() or (0, None))[1] != aimed:
                 break
         self.cur = self.obs(ran)
         skills.note_gate_toggle(self, before, self.cur, "\n".join(tf.lines or ()))
         return self.cur
+
+    def jump(self):
+        pass
+
+    def fall(self):
+        pass
 
     def use(self, d):
         if d.get("locked"):
@@ -169,3 +178,54 @@ class World:
                 p = _pushed(p, a, b) or p
         if not any(cross(self.pos, p, a, b) for a, b in self.solid()):
             self.pos[:2] = p
+
+
+class Rocks(World):
+    """The same with ups and downs: `surfaces` (`solid.Surfaces`) are the ground. She steps up 31, walks up 47
+    degrees, jumps 90 high and 255 wide, and falls."""
+
+    def __init__(self, surfaces, pos, **more):
+        super().__init__(**more)
+        self.surfaces, self.pos, self.rising = surfaces, [float(v) for v in pos], None
+        self.cur = self.obs(0)
+
+    def _under(self, x, y):
+        """What carries her there, and whether she can stand on it. None when something is in the way."""
+        s, spot = self.surfaces, self.surfaces.column(x, y)
+        if spot is None:
+            return None
+        c = spot[0] * s.n + spot[1]
+        there = [float(h) for h in s.all[s.first[c]:s.first[c + 1]]]
+        z = self.pos[2]
+        if any(z + 31.0 < h < z + 104.0 for h in there):
+            return None
+        low = max((h for h in there if h <= z + 31.0), default=-math.inf)
+        return low, any(abs(h - low) < 0.5 for h in s.floors.get(c, ()))
+
+    def move(self, dx, dy):
+        for step in ((dx, dy), (dx, 0.0), (0.0, dy)):
+            x, y = self.pos[0] + step[0], self.pos[1] + step[1]
+            to = self._under(x, y)
+            if to is None or not to[1] and to[0] > self.pos[2]:
+                continue
+            self.pos[:2] = x, y
+            if to[0] > self.pos[2] or self.rising is None and self.pos[2] - to[0] <= 31.0:
+                self.pos[2], self.rising = to[0], None
+            return
+
+    def jump(self):
+        if self.rising is None:
+            self.rising = 8.0
+
+    def fall(self):
+        under = self._under(*self.pos[:2])
+        low = under[0] if under else self.pos[2]
+        if self.rising is None:
+            if self.pos[2] - low <= 31.0:
+                self.pos[2] = low
+                return
+            self.rising = 0.0
+        self.pos[2] += self.rising
+        self.rising -= 0.356
+        if self.rising < 0 and self.pos[2] <= low:
+            self.pos[2], self.rising = low, None

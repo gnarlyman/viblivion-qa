@@ -1,0 +1,292 @@
+{"line": "Houses", "quests": [
+{
+ "title": "Buy a house in the Imperial City",
+ "form": "85485",
+ "start": "Ask Vinicia Melissaeia in the Office of Imperial Commerce about buying a house in town. Needs liking of 50 and 2000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: a shack in the Waterfront. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of Three Brothers Trade Goods: Sergius Verus. There are five sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Vinicia Melissaeia",
+  "Sergius Verus"
+ ],
+ "places": [
+  "Office of Imperial Commerce",
+  "Three Brothers Trade Goods"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Bravil",
+ "form": "85480",
+ "start": "Ask Count Regulus Terentius in the Lord's Manor about buying a house in town. Needs liking of 50 and 4000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: a shack on the east side of the canal. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of The Fair Deal: Nilawen. There are six sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Count Regulus Terentius",
+  "Nilawen"
+ ],
+ "places": [
+  "Lord's Manor North Wing",
+  "The Fair Deal"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Bruma",
+ "form": "85481",
+ "start": "Ask Countess Narina Carvain in the Lords Manor about buying a house in town. Needs liking of 60 and 10000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: a house next to the main gate. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of Novaroma: Suurootan. There are nine sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Countess Narina Carvain",
+  "Suurootan"
+ ],
+ "places": [
+  "Lords Manor",
+  "Novaroma"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Cheydinhal",
+ "form": "85483",
+ "start": "Ask Count Andel Indarys in the Count's private quarters about buying a house in town. Needs liking of 60 and 15000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: a house next to the town statue. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of Borba's Goods and Stores: Borba gra-Uzgash. There are ten sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Count Andel Indarys",
+  "Borba gra-Uzgash"
+ ],
+ "places": [
+  "Cheydinhal Lords' Private Quarters",
+  "Borba's Goods and Stores"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Chorrol",
+ "form": "85482",
+ "start": "Ask Countess Arriana Valga in the castle private quarters about buying a house in town. Needs liking of 70, fame 12 and 20000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: Arborwatch, on the main plaza by the chapel. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of Northern Goods and Trade: Seed-Neeus. There are eleven sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Countess Arriana Valga",
+  "Seed-Neeus"
+ ],
+ "places": [
+  "Castle Chorrol Private Quarters",
+  "Northern Goods and Trade"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Leyawiin",
+ "form": "8547F",
+ "start": "Ask Count Marius Caro in the Lords' Manor about buying a house in town. Needs liking of 60 and 7000 gold.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "The house is yours: a house in the middle of town. Use the key and go in."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Furnishings come one set at a time from the keeper of Best Goods and Guarantees: Gundalas. There are seven sets."
+  }
+ ],
+ "watch": [
+  "Carry the full price when you ask. A low liking blocks the offer: raise it first."
+ ],
+ "reward": "A home to sleep in and to store things safely.",
+ "people": [
+  "Count Marius Caro",
+  "Gundalas"
+ ],
+ "places": [
+  "Lords' Manor Private Quarters",
+  "Best Goods and Guarantees"
+ ],
+ "things": []
+},
+{
+ "title": "Buying a house in Skingrad",
+ "form": "85484",
+ "start": "Ask Hal-Liurz or Mercator Hosidus in the County Hall of Castle Skingrad about buying a house. They send you to Shum gro-Yarug.",
+ "steps": [
+  {
+   "at": [
+    5
+   ],
+   "do": "Find Shum gro-Yarug in the castle wine cellar. Needs liking of 70, fame 15 and 25000 gold."
+  },
+  {
+   "at": [
+    10
+   ],
+   "do": "Rosethorn Hall is yours, just inside the main gate by the chapel bridge. Go in with the key."
+  },
+  {
+   "at": [
+    20
+   ],
+   "do": "Buy the furnishings from Gunder at Colovian Traders. There are fifteen sets, including servants' quarters and the kitchen."
+  }
+ ],
+ "watch": [
+  "The servants' quarters and kitchen sets lead to hiring a maid.",
+  "A note upstairs in Rosethorn Hall starts a small hidden cache."
+ ],
+ "reward": "A large home.",
+ "people": [
+  "Hal-Liurz",
+  "Mercator Hosidus",
+  "Shum gro-Yarug",
+  "Gunder"
+ ],
+ "places": [
+  "Castle Skingrad County Hall",
+  "Castle Skingrad Wine Cellar",
+  "Rosethorn Hall",
+  "Colovian Traders"
+ ],
+ "things": []
+},
+{
+ "title": "Helping Hands",
+ "form": "B97DD",
+ "start": "Own Rosethorn Hall and buy its servants' quarters. Eyja at Colovian Traders then offers to work for you.",
+ "steps": [
+  {
+   "at": [
+    100
+   ],
+   "do": "Tell Eyja Sounds good, I accept and pay 150 gold. With the kitchen bought, they serve food and drink at Rosethorn Hall."
+  }
+ ],
+ "watch": [
+  "It needs 150 gold at the moment you accept."
+ ],
+ "reward": "A maid who serves Shepherd's Pie and Rosethorn Mead.",
+ "people": [
+  "Eyja"
+ ],
+ "places": [
+  "Colovian Traders",
+  "Rosethorn Hall"
+ ],
+ "things": [
+  "Shepherd's Pie",
+  "Rosethorn Mead"
+ ]
+},
+{
+ "title": "The Rosethorn Cache",
+ "form": "B6C0C",
+ "start": "Own Rosethorn Hall and read the Long Forgotten Note on the top floor.",
+ "steps": [
+  {
+   "at": [
+    10
+   ],
+   "do": "Go to the basement of Rosethorn Hall and use the Old Hourglass."
+  }
+ ],
+ "watch": [
+  "The note must be read first; before that the hourglass is not there."
+ ],
+ "reward": "Flawless gems, the Ring of the Gray and the hourglass.",
+ "people": [],
+ "places": [
+  "Rosethorn Hall Top Floor",
+  "Rosethorn Hall Basement"
+ ],
+ "things": [
+  "Long Forgotten Note",
+  "Old Hourglass",
+  "Ring of the Gray"
+ ]
+}
+]}

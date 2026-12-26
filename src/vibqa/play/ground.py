@@ -20,10 +20,10 @@ from typing import Any
 import numpy as np
 
 from vibqa.play import protocol as P
-from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords
+from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, grid_of
 
 ON = os.environ.get("VIBQA_GROUND", "1") == "1"
-VERSION = 1
+VERSION = 2
 WORLD = 0x3C  # Tamriel. The walled cities are mostly walls, and the network is dense there
 ON_LAND = 150.0  # higher above the land than this she stands on a bridge, a wall or a rock
 CELL = 4096.0
@@ -72,8 +72,9 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray]:
                 continue
             rec = _record_data(buf, body, size, flags)
             if kind == b"CELL":
-                if grid := next((v for k, v in _subrecords(rec) if k == b"XCLC"), None):
-                    at[ref] = struct.unpack_from("<ii", grid)
+                given = next((v for k, v in _subrecords(rec) if k == b"XCLC"), None)
+                if (grid := grid_of(given, flags)) and (given or (space, *grid) not in keys):
+                    at[ref] = grid
             elif cell in at and (land := _heights(rec)) is not None:
                 keys.append((space, *at[cell]))
                 lands.append(np.clip(land, -32768, 32767).astype(np.int16))
@@ -137,16 +138,18 @@ class Ground:
         around = [self.corner(world, i + a, j + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]
         if None in around:
             return None
+        around = [max(h, AFLOAT) for h in around]
         return math.hypot(around[0] - around[1], around[2] - around[3]) / (2 * STEP)
 
-    def clear(self, world: int, a: list[float], b: list[float]) -> bool:
-        """Whether the straight line from `a` to `b` can be walked, as far as the land goes."""
+    def clear(self, world: int, a: list[float], b: list[float], dry: bool = False) -> bool:
+        """Whether the straight line from `a` to `b` can be walked, as far as the land goes. `dry`: without
+        swimming, for there is lava (AI-616)."""
         far = math.hypot(b[0] - a[0], b[1] - a[1])
         n = max(1, math.ceil(far / SAMPLE))
         before = None
         for k in range(n + 1):
             h = self.height(world, a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
-            if h is None:
+            if h is None or dry and h < DEEP:
                 return False
             if before is not None and not _passable(before, h, far / n):
                 return False
@@ -154,14 +157,15 @@ class Ground:
         return True
 
     def way(self, world: int, starts: list[tuple[list[float], float]], goal: list[float],
-            avoid: list[list[float]] | None = None) -> tuple[int, list[list[float]]] | None:
+            avoid: list[list[float]] | None = None, dry: bool = False
+            ) -> tuple[int, list[list[float]]] | None:
         """The cheapest way to `goal` from one of `starts`, each with what it costs to be there: which one it
         is, and the points to walk by, the goal last. None where the land lets nobody through."""
         gx, gy = goal[0], goal[1]
         ends = {}
         for i, j in _corners(gx, gy, 2):
             at = self._point(world, i, j)
-            if at and (self.clear(world, at, goal) or math.dist(at, goal[:3]) <= TOUCH):
+            if at and (self.clear(world, at, goal, dry) or math.dist(at, goal[:3]) <= TOUCH):
                 ends[i, j] = math.dist(at[:2], (gx, gy))
         if not ends:
             return None
@@ -172,7 +176,7 @@ class Ground:
         for n, (p, spent) in enumerate(starts):
             for spot in _corners(p[0], p[1], 1):
                 at = self._point(world, *spot)
-                if at is None or not (self.clear(world, p, at) or math.dist(at[:2], p[:2]) <= STEP / 2):
+                if at is None or not (self.clear(world, p, at, dry) or math.dist(at[:2], p[:2]) <= STEP / 2):
                     continue
                 g = spent + math.dist(p[:2], at[:2])
                 if g < cost.get(spot, math.inf):
@@ -195,7 +199,7 @@ class Ground:
             for (di, dj), run in MOVES:
                 there = spot[0] + di, spot[1] + dj
                 h = self.corner(world, *there)
-                if h is None or there in shut or not _passable(here, h, run):
+                if h is None or there in shut or dry and h < DEEP or not _passable(here, h, run):
                     continue
                 if (steep := self.slope(world, *there)) is None or steep > STEEP and h > DEEP:
                     continue
@@ -214,7 +218,7 @@ class Ground:
             first, spot = spot, back[spot]
         path.reverse()
         n = origin[first]
-        return n, [*self._pull(world, [list(starts[n][0]), *path, list(goal)])[1:]]
+        return n, [*self._pull(world, [list(starts[n][0]), *path, list(goal)], dry)[1:]]
 
     def _point(self, world: int, i: int, j: int) -> list[float] | None:
         h = self.corner(world, i, j)
@@ -231,13 +235,13 @@ class Ground:
         half = (self.corner(world, *a) + self.corner(world, *b)) / 2
         return _passable(here, half, run / 2) and _passable(half, there, run / 2)
 
-    def _pull(self, world: int, path: list[list[float]]) -> list[list[float]]:
+    def _pull(self, world: int, path: list[list[float]], dry: bool = False) -> list[list[float]]:
         """The same way with fewer corners."""
         out, k = [path[0]], 0
         while k < len(path) - 1:
             far = k + 1
             while far + 1 < len(path) and math.dist(path[k][:2], path[far + 1][:2]) <= LEG and self.clear(
-                    world, path[k], path[far + 1]) and self._mild(world, path[k], path[far + 1]):
+                    world, path[k], path[far + 1], dry) and self._mild(world, path[k], path[far + 1]):
                 far += 1
             out.append(path[far])
             k = far
@@ -258,11 +262,13 @@ DOWN = 1.25  # 51 degrees down, a slide at worst
 STEEP = 1.2  # nobody walks along a face steeper than this either
 SAMPLE = 64.0
 DEEP = -70.0  # she swims where the bottom is lower than this. The water of Tamriel stands at 0
+AFLOAT = -102.0  # the feet of a swimmer: she climbs a shore from there, not from the bottom
 SWIM = 3.0  # what a unit of it costs
 TOUCH = 140.0  # near enough to the goal to use it
 AVOID = 110.0  # round a place where a walk got stuck
 LEG = 1400.0  # the longest straight leg over open ground
 MOST = 40000  # corners looked at
+PATHS = 0.5  # what a unit of the path network costs, where one of open ground is 1
 END = (None, None)
 MOVES = [((i, j), math.hypot(i, j) * STEP) for i in range(-2, 3) for j in range(-2, 3)
          if math.gcd(i, j) == 1 and abs(i) + abs(j) <= 3]
@@ -271,12 +277,28 @@ MOVES = [((i, j), math.hypot(i, j) * STEP) for i in range(-2, 3) for j in range(
 def _passable(a: float, b: float, run: float) -> bool:
     if max(a, b) < DEEP:
         return True
+    a, b = max(a, AFLOAT), max(b, AFLOAT)
     return b - a <= UP * run if b > a else a - b <= DOWN * run
 
 
 def _corners(x: float, y: float, reach: int) -> list[tuple[int, int]]:
     i, j = math.floor(x / STEP), math.floor(y / STEP)
     return [(a, b) for a in range(i - reach + 1, i + reach + 1) for b in range(j - reach + 1, j + reach + 1)]
+
+
+def _leaves(land: Ground, space: int, points: list[list[float]]) -> list[tuple[list[float], float]]:
+    """The points of a way over the network that stand on the land, each with what it costs to be there. The
+    network goes round what the land does not know of, so its units count for less.
+
+    rt_life_16 ran to its end nearest to Farwil Indarys, a ledge high over the lava, and the way over land led
+    all the way back. Stuck on that, it began with the ledge again: two minutes in circles."""
+    out, far = [], 0.0
+    for k, p in enumerate(points):
+        far += PATHS * math.dist(p[:2], points[k - 1][:2]) if k else 0.0
+        h = land.height(space, *p[:2])
+        if h is not None and abs(p[2] - h) < ON_LAND:
+            out.append((p, far))
+    return out
 
 
 def round_cliffs(session: Any, obs: dict[str, Any], way: list[list[float]], goal: list[float],
@@ -286,15 +308,29 @@ def round_cliffs(session: Any, obs: dict[str, Any], way: list[list[float]], goal
     land, world, pos = getattr(session, "ground", None), getattr(session, "world", None), obs.get("pos")
     if not (ON and pos and isinstance(land, Ground) and hasattr(world, "worldspace")) or P.is_interior(obs):
         return way
-    if P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id"))))) != WORLD:
+    space = P.parse_hex_id(world.worldspace(P.fmt_id(P.parse_hex_id(obs.get("cell_id")))))
+    dry = hasattr(world, "lava") and world.lava(obs["cell_id"]) is not None
+    if space != WORLD and not dry:
         return way
     points = [list(pos[:3]), *way, list(goal[:3])]
     legs = [(points[0], points[1])] if len(points) == 2 else [points[:2], points[-2:]]
     rows = []
     for a, b in legs:
-        floors = [land.height(WORLD, *p[:2]) for p in (a, b)]
+        floors = [land.height(space, *p[:2]) for p in (a, b)]
         on_it = None not in floors and all(
             abs(p[2] - h) < ON_LAND for p, h in zip((a, b), floors, strict=True))
-        more = land.way(WORLD, [(a, 0.0)], b, avoid) if on_it and not land.clear(WORLD, a, b) else None
-        rows.append(more[1][:-1] if more else [])
+        if not on_it or land.clear(space, a, b, dry):
+            rows.append([])
+        elif not rows or len(way) < 2:
+            more = land.way(space, [(a, 0.0)], b, avoid, dry)
+            rows.append(more[1][:-1] if more else [])
+        elif more := land.way(space, (starts := _leaves(land, space, points[:-1])), b, avoid, dry):
+            # Off the network where that is best, and not always at its end: that may be a dead end.
+            at = next(k for k, p in enumerate(points) if p is starts[more[0]][0])
+            if at == 0:
+                return more[1][:-1]
+            way = way[:at]
+            rows.append(more[1][:-1])
+        else:
+            rows.append([])
     return [*rows[0], *way, *(rows[1] if len(rows) > 1 else [])]

@@ -87,6 +87,24 @@ def test_points_are_added_only_where_the_line_leads_over_a_cliff():
     assert G.round_cliffs(session, obs, [node], level) == [node]
 
 
+def test_she_leaves_the_network_before_its_dead_end():
+    """rt_life_16: the network's last point is the nearest to the goal, on a ledge high above it. She ran
+    there, turned, got stuck on the way back, and began with the ledge again."""
+    session, obs = _session(_land(_cliff))
+    obs["pos"] = [1500.0, 3000.0, 1000.0]
+    ledge = [[1500.0, 2200.0, 1000.0], [1600.0, 1400.0, 1000.0], [1700.0, 1000.0, 1000.0]]
+    way = G.round_cliffs(session, obs, ledge, FOOT)
+    assert way and ledge[-1] not in way and all(p[1] >= 2900 for p in way[:2])  # north, to the ramp
+    # From the ledge the way is the same one, so being stuck on it leads her nowhere else.
+    obs["pos"] = list(ledge[-1])
+    assert max(p[1] for p in G.round_cliffs(session, obs, [], FOOT)) > 4000
+    # A network that leads to the ramp is walked to the end.
+    obs["pos"] = [1500.0, 1000.0, 1000.0]
+    north = [[1500.0, 2200.0, 1000.0], [1500.0, 3600.0, 1000.0], [1600.0, 5200.0, 960.0]]
+    way = G.round_cliffs(session, obs, north, FOOT)
+    assert way[:2] == north[:2]
+
+
 def test_the_network_keeps_its_word_about_bridges_rooms_and_cities():
     session, obs = _session(_land(_cliff))
     obs["pos"] = [1500.0, 1000.0, 1400.0]  # on a wall

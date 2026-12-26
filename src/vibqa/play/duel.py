@@ -23,7 +23,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import bodies, immunity, poisons, powers
+from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
@@ -50,6 +50,12 @@ FAR_TICK = 10  # frames per decision while closing from afar
 HIT_CONE = 20.0  # fCombatHitConeAngle
 AIM_OK = 9.0  # our own heading error that still lands comfortably inside the cone
 OUR_REACH0 = 150.0  # feet-to-feet distance at which a longsword blow is first assumed to land
+# A blow is learned from where she stood just before it, and she may have run on: rt_life_12 hit a skeleton
+# with a lunge from 225, took that for her reach, and missed it 20 times from 205 to 213 (AI-618). The game's
+# own rule says 163. In 1,100 blows of 14 runs 97 of 100 landed below that, 72 up to 10 beyond, 35 up to 20,
+# and then one in five or fewer.
+REACH_SPARE = 8.0
+REACH_MOST = 230.0  # where the rule is not known
 FOE_REACH0 = 175.0  # assumed until a blow on us is measured
 STEP_IN = 70.0  # a staggered foe this far past a short weapon's reach is stepped up to
 ENGAGE_SLACK = 20.0  # close to this much inside our reach before swinging at a waiting foe
@@ -92,18 +98,11 @@ STRIKE_PRIOR = {
     "tap_bow": (4.0, 1.5),
 }
 PRIOR_WEIGHT = 2.0  # the prior counts as this many strikes
-# Seed each kind's ledger from scored campaign duels instead of relearning it every life (AI-352: c06
-# and c13-c42 one-on-one strikes, var/agent-chat/strike_ledger_seed.json). The lab prior keeps power_idle
-# at 1.31, just over STRIKE_MIN, so every run threw about three at Scamps before its own ledger ruled them
-# out; the campaign has them at 385 dealt for 426 lost, bash 111 for 171, tap_recoil 35 for 52. A seeded
-# class counts as at most SEED_CAP strikes so this life's blows still move it; classes seen fewer than
-# SEED_MIN_N times keep the lab prior. VIBQA_DUEL_LEDGER_SEED=<json path> turns it on
-# ({"one_v_one": {base: {class: [n, dealt, lost]}}}).
-LEDGER_SEED = os.environ.get("VIBQA_DUEL_LEDGER_SEED", "")
-SEED_CAP = 8.0
-SEED_MIN_N = 5
 EXPLORE = 2  # strikes of a class tried against a new kind before its ledger can rule the class out
 STRIKE_MIN = 1.3  # a class must deal this much per health it costs
+# Blow for blow with a foe for this long without a strike of ours, any class will do: guarding alone wins no
+# fight. rt_life_03 stood 150 s before a shaman, healing what it took from her (AI-582).
+DRY_FRAMES = 6 * P.SHIM_FPS
 # What a turn of blows costs besides the strike itself. Over 4,477 recorded strikes she lost 5.2 health for
 # each, 2.2 of it while striking, so a blow that does the work of four saves three such turns. Without it a
 # tap that cost nothing yet ruled every power attack out: 661 of 1,032 taps, with a power attack two to
@@ -153,7 +152,9 @@ DODGE = os.environ.get("VIBQA_DUEL_DODGE", "1") == "1"
 LUNGE = float(os.environ.get("VIBQA_DUEL_LUNGE", "60"))
 # Break a caster's line of sight behind geometry, then wait for it out of sight ("1"; needs shim los/strat).
 HIDE = os.environ.get("VIBQA_DUEL_HIDE", "1") == "1"
-AMBUSH_FRAMES = 8 * P.SHIM_FPS  # wait this long out of sight before going back out
+# Wait this long out of sight before going back out. In 200 recorded waits of up to 27 seconds ten came round,
+# the last of them after 3.8 seconds (AI-625).
+AMBUSH_FRAMES = 3 * P.SHIM_FPS
 # Circle a foe in reach (shield up) and strike when its shield is down or we are off its heading.
 FLANK = os.environ.get("VIBQA_DUEL_FLANK", "0") == "1"
 # Hold a door passage against two or more foes (funnel) instead of meeting them in the open.
@@ -230,6 +231,7 @@ MEND_CAST_FRAMES = 90  # a heal holds us about 1.5 s
 # three duel timeouts, it at full health 300-965 off). After HIDE_CYCLES ambushes run out with no contact,
 # the duel stops hiding from that foe and closes in. Counted per foe across duels; contact resets it.
 HIDE_CYCLES = int(os.environ.get("VIBQA_DUEL_HIDE_CYCLES", "2"))
+HIDE_KIND = 3  # after so many waits in vain for one kind of creature she hides from none of them (AI-625)
 # Under fire (sig_c34 seq 6749-6863, Corridors of Dark Salvation): Scamps 209F and 20A0 kept 560-780 off in
 # sight, and `hold` kept us at the anchor for 8 of their bolts, 80 HP, before the 2v1 that killed us. A hold
 # only works on foes that must come to us. HOLD_UNSEEN: no hold while a shooter sees us; we close in, as the
@@ -376,6 +378,7 @@ DOOR_HOP_R = 200.0  # a trail point this near a hop's landing is where the hop s
 # summon that has not engaged us still has time left, do not walk toward the fight: guard until it expires.
 # On: VIBQA_DUEL_SUMMON_WAIT=1.
 SUMMON_WAIT = os.environ.get("VIBQA_DUEL_SUMMON_WAIT", "0") == "1"
+SUMMON_WAIT_MOST = 45.0  # seconds: one that stays longer is fought
 SUMMON_WAIT_HP = 100.0  # a summon with this much health is waited out; a 16 HP summoned Scamp is fought
 SUMMON_ENGAGED_D = 500.0  # nearer than this it is on us: fight it
 # AI-363 sig_c64 t117-118: summoned Clannfear 20C0 (166.8, blows of 20-29 against our ~11) on us, its
@@ -395,7 +398,13 @@ SUMMON_SHED_DOOR = 1200.0
 # dies with its caster, so with a summon on us strike the caster first. On: VIBQA_DUEL_CASTER_FIRST=1.
 CASTER_FIRST = os.environ.get("VIBQA_DUEL_CASTER_FIRST", "0") == "1"
 CASTER_FIRST_D = 400.0
-SUMMONERS = {"00092D9A"}  # Dremora Caitiff (Dremora1CaitiffMage): LL0DremoraMageSummonLvl100
+# The user, of Mazgra: "it just gets resummoned. Going after the one casting it is more beneficial" (AI-639).
+# So also one farther off, while it is in sight on her floor. She gives up one she cannot get at.
+CASTER_FAR = 1500.0
+CASTER_FLOOR = 100.0  # units up or down that count as her floor
+FRIEND_MOST = 90  # frames of stepping round a friend before a narrower gap will do
+FRIEND_STILL = 12  # frames without getting anywhere: the other way round
+CASTER_RUN = 10 * P.SHIM_FPS  # frames after one without getting at it
 TRAIL_HOP_XY = 150.0  # a rise with level ground this near on both sides is a hop, not a ledge (_trail_back)
 TRAIL_LOOP_R = 100.0  # this near (xy, same level) an earlier trail point is the same place (_trail_back)
 # Frontier (sig_c30 seq 4910-4964, Rending Halls): with 209B hovering at 800-1000 and casting, `chase` ran
@@ -415,6 +424,7 @@ FRONTIER_SLACK = 150.0  # a foe this much further off it is still in reach of th
 CHASE_LEASH_ON = os.environ.get("VIBQA_DUEL_LEASH", "")
 CHASE_LEASH = float(os.environ.get("VIBQA_DUEL_LEASH_D", "2000"))
 CHASE_LEASH_CLEAR = 1500.0
+GATE_LOOK = 60  # frames between two looks for a shut gate on the way to one she cannot see (AI-601)
 # Tether (AI-352 p52/c02/c07: the rockfall in 0x00021083 knocked us off the ramp mid-fight). Near a known
 # rockfall the planner gives a staging point above the trigger on the side we came from
 # (engagement.ramp_anchor). Fight from there: walk back to it, let the foe come, and no lunge, sidestep or
@@ -475,6 +485,9 @@ SILENCE = os.environ.get("VIBQA_DUEL_SILENCE", "1") != "0"
 # is up in front of us), never hidden from, and run down; in sight beyond reach it is finished with a
 # target damage spell (Flare) when there is the magicka. VIBQA_DUEL_LAST_HIT=0 turns it off.
 LAST_HIT = os.environ.get("VIBQA_DUEL_LAST_HIT", "1") != "0"
+DEAD_TAPS = 6  # taps in a row that start no blow: her arm hangs in one that a hit cut off (AI-660)
+REARM_AWAY, REARM_FRAMES = 35, 75  # frames to put the weapon away, and with drawing it again
+REARMS = 2  # times a fight she puts the weapon away for that and draws it again
 LAST_HP = 3.0  # health at or below which one tap kills ...
 LAST_SHARE = 0.5  # ... or this share of our average strike against its kind
 # AI-363 sig_c65 seq 3443-3697: Caitiff 2093 sat at 6.8/84 for 250 ticks. Each of our five landed blows in
@@ -543,6 +556,18 @@ RMB = 1
 LMB = 0
 EYE_HEIGHT = 110.0
 AIM_RISE = {"CREA": 45.0, "NPC_": 90.0}
+
+
+def _over_the_edge(ledges: Any, opp: Any, ppos: list[float]) -> bool:
+    """Whether a step forward leaves the walkway for a foe that is not on it.
+
+    rt_shara_20 healed herself on the way to a Dremora below and walked on during the spell, over the edge and
+    into a hollow by the lava that she never got out of (AI-619)."""
+    down = float(ppos[2]) - float(opp.e["pos"][2])
+    return "forward" in ledges and (down > LEDGE_DZ or (down > -30.0 and opp.d > EDGE_NEAR))
+
+
+EDGE_NEAR = 250.0  # a foe nearer than this, and level with her, stands on something
 
 
 class _Keys:
@@ -938,16 +963,6 @@ def finish_margin(hp: float, foes_hp: float, dealt: float, lost: float, heals: f
     return hp + PROJECT_HEAL_SHARE * heals - foes_hp / max(ratio, 0.2)
 
 
-def _silenced(obs: dict[str, Any]) -> bool:
-    """A Silence (SLNC) on us is active and has time left (see SILENCE)."""
-    for e in (obs.get("possessions") or {}).get("effects") or ():
-        if isinstance(e, dict) and e.get("code") == "SLNC" and e.get("active"):
-            left = e.get("remaining_s")
-            if e.get("state") != "timed" or not isinstance(left, (int, float)) or left > 0:
-                return True
-    return False
-
-
 def _potions(session: Any, obs: dict[str, Any]) -> dict[str, int]:
     """Carried potions by their single restore effect ("Restore Magicka", "Restore Fatigue", ...)."""
     out: dict[str, int] = {}
@@ -1049,9 +1064,10 @@ class Reach:
     """Feet-to-feet distances at which blows landed or missed, per attacker base."""
 
     def __init__(self, ours: float = OUR_REACH0, theirs: float = FOE_REACH0, slack: float = 25.0,
-                 floor: float = 110.0):
-        self.ours = ours
-        self.slack = slack  # how far past our reach a staggered foe is still struck at
+                 floor: float = 110.0, most: float = REACH_MOST):
+        self.most = most  # no hit teaches a longer reach than this
+        self.ours = min(ours, most)
+        self._slack = slack
         self.floor = floor  # misses never teach a shorter reach than this
         self.theirs = theirs
         self.our_hits: list[float] = []
@@ -1062,6 +1078,14 @@ class Reach:
         self.ledger: dict[str, list[float]] = {}  # strike class -> [strikes, damage dealt, health lost]
         self.dodges = 0  # sidesteps from this kind's casts
         self.dodge_hits = 0  # ... that the spell hit anyway
+        self.waits: list[bool] = []  # behind a corner for one of this kind: whether it came
+        self.fresh: list[tuple[str, float, float]] = []  # strikes not yet written down, see kinds
+        self.noted = {name: 0 for name in ("their_hits", "waits", *kinds.FIELDS)}
+
+    @property
+    def slack(self) -> float:
+        """How far past our reach a staggered foe is still struck at."""
+        return max(0.0, min(self._slack, self.most - self.ours))
 
     @property
     def dodge_worth(self) -> bool:
@@ -1075,9 +1099,10 @@ class Reach:
         n, dealt, lost = self.ledger.get(cls, (0, 0.0, 0.0))
         return (PRIOR_WEIGHT * pd + dealt) / (PRIOR_WEIGHT * pl + lost + turn * (PRIOR_WEIGHT + n))
 
-    def worth(self, cls: str) -> bool:
-        """Whether a strike of this class is worth what this kind takes back for it."""
-        if not LEDGER:
+    def worth(self, cls: str, dry: int = 0) -> bool:
+        """Whether a strike of this class is worth what this kind takes back for it. `dry`: frames within its
+        reach since our last strike."""
+        if not LEDGER or dry >= DRY_FRAMES:
             return True
         tried = self.ledger.get(cls, (0, 0.0, 0.0))[0]
         return tried < EXPLORE or self.exchange(cls) >= STRIKE_MIN
@@ -1099,15 +1124,21 @@ class Reach:
         row[0] += 1
         row[1] += dealt
         row[2] += lost
+        self.fresh.append((cls, dealt, lost))
 
     @property
     def blocker(self) -> bool:
-        """It raises a guard: our power attacks meet it (Caitiffs). Runts and Scamps never do."""
+        """It raises a guard at times. That alone rules no strike out: over 3,536 recorded fights a lunge at
+        such a kind dealt 8.6 for 4.7 lost, at one that never guards 10.8 for 6.2. Kept from striking for it,
+        she dealt half as much from then on, 0.56 for each health lost instead of 1.19 (AI-582)."""
         return self.block_ticks >= 3
+
+    def holds(self, most: float) -> None:
+        self.most, self.ours = most, min(self.ours, most)
 
     def landed(self, d: float) -> None:
         self.our_hits.append(d)
-        self.ours = max(self.ours, min(d, 230.0))
+        self.ours = max(self.ours, min(d, self.most))
 
     def missed(self, d: float) -> None:
         self.our_misses.append(d)
@@ -1137,37 +1168,6 @@ class Reach:
         }
 
 
-_SEEDS: dict[str, dict[str, dict[str, list[float]]]] = {}
-
-
-def _ledger_seed(path: str) -> dict[str, dict[str, list[float]]]:
-    """The one-on-one strike ledger per base from `path` (see LEDGER_SEED), read once; {} when unreadable."""
-    if path not in _SEEDS:
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f).get("one_v_one") or {}
-        except (OSError, ValueError, AttributeError):
-            data = {}
-        _SEEDS[path] = data if isinstance(data, dict) else {}
-    return _SEEDS[path]
-
-
-def seeded_reach(base: str, seed: dict[str, dict[str, list[float]]] | None = None) -> Reach:
-    """A Reach for `base` whose ledger starts from the campaign seed, each class shrunk to SEED_CAP."""
-    r = Reach()
-    rows = (seed if seed is not None else (_ledger_seed(LEDGER_SEED) if LEDGER_SEED else {})).get(base) or {}
-    for cls, row in rows.items():
-        try:
-            n, dealt, lost = float(row[0]), float(row[1]), float(row[2])
-        except (TypeError, ValueError, IndexError):
-            continue
-        if cls not in STRIKE_PRIOR or n < SEED_MIN_N:
-            continue
-        k = min(n, SEED_CAP) / n
-        r.ledger[cls] = [min(n, SEED_CAP), dealt * k, lost * k]
-    return r
-
-
 def _reach_memory(session: Any) -> dict[str, Reach]:
     mem = getattr(session, "_duel_reach", None)
     if mem is None:
@@ -1192,7 +1192,7 @@ class _View:
 
     __slots__ = (
         "e", "ref", "d", "b", "ferr", "act", "hp", "frac", "ranged", "ranged_kind", "reach", "type", "mp",
-        "los", "strat",
+        "los", "strat", "base", "magic_only", "magic_blow",
     )
 
     def __init__(
@@ -1221,6 +1221,10 @@ class _View:
         self.strat = e.get("strat") if isinstance(e.get("strat"), int) else None
         if self.strat in (STRAT_RANGED_WEAPON, STRAT_RANGED_MAGIC):
             self.ranged = True
+        self.base = P.fmt_id(P.parse_hex_id(e.get("base"))) or ""
+        # What it does goes through a shield (see bestiary): always, or just now.
+        self.magic_only = bestiary.kind(self.base).magic_only
+        self.magic_blow = bestiary.magic(self.base, self.strat)
 
     @property
     def aimed_at_us(self) -> bool:
@@ -1291,10 +1295,12 @@ def _route_to(session: Any, obs: dict[str, Any], ppos: list[float], goal: list[f
 
     try:
         grid = skills.nav_for(session, obs)
-        path = navguide._path_points(grid, list(ppos), [float(v) for v in goal]) if grid is not None else []
+        if grid is None:
+            return []
+        at = skills._over_path(grid, {**obs, "pos": list(ppos)})
+        return _ahead(navguide._path_points(grid, at, [float(v) for v in goal]), at)
     except Exception:
         return []
-    return path
 
 
 ON_WAY = 60.0  # this near the line between two waypoints she is on it
@@ -1427,6 +1433,31 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
     return close[0]
 
 
+def _who_called(views: list[_View], z: float, given_up: set[str]) -> _View | None:
+    """Who to go for while a summoned creature is on her: the nearest who can summon one of that kind, near or
+    in sight on her floor. What it summoned goes with it, and killed alone it is summoned again."""
+    brought = [v for v in views if bestiary.lasts(v.base) is not None]
+    able = [v for v in views if (v.ref not in given_up or v.d <= v.reach.ours + LUNGE)
+            and any(b is not v and b.base in bestiary.summons(v.base) for b in brought)
+            and (v.d <= CASTER_FIRST_D or v.los == 1 and v.d <= CASTER_FAR
+                 and abs(float(v.e["pos"][2]) - z) < CASTER_FLOOR)]
+    return min(able, default=None, key=lambda v: (bestiary.lasts(v.base) is not None, v.d))
+
+
+def _rearm(session: Any, shield_held: bool) -> dict[str, Any]:
+    """Weapon away and out again: the arm lets go of the blow it hangs in."""
+    obs, dik = session.cur, P.KEY_DIK["ready"]
+    for n, frames in enumerate((REARM_AWAY, REARM_FRAMES - REARM_AWAY)):
+        lines = [f"0 key_down 0x{dik:02X}", f"3 key_up 0x{dik:02X}"]
+        if shield_held and not n:
+            lines.insert(0, "0 mouse_button 1 up")
+        obs = session.step(P.TurnFile(seq=session.seq, frames=frames, stop_on_target=False, lines=lines),
+                           "duel_rearm")
+        if _dead_now(obs) or obs.get("mode") != 1:
+            break
+    return obs
+
+
 def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float = 0.3) -> dict[str, Any]:
     """Fight `ref` (and whoever presses in beside it) in melee until `ref` dies. Ends `killed`, `hp_low`
     (below `hp_floor` of max health while the foe is above `finish_below` of its own), `lost`,
@@ -1474,6 +1505,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     hide_t = -10**9  # frame the hide route was planned
     hide_fail_t = -10**9  # frame no cover was found
     ambush_frames = 0  # frames spent out of sight, waiting for it to come round
+    gate_t, gated = -10**9, False  # when she looked for a shut gate on the way to it, and whether one may be
     hides = 0
     near_ticks, near_foes = 0, 0  # how many were on us, on average: `foes` of the result
     draw_route: list[list[float]] = []  # trail points back the way we came (see DRAW)
@@ -1486,6 +1518,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     chase_t = -10**9
     last_opp_d: float | None = None
     progress_t = 0  # frame a foe last lost health
+    dry = 0  # frames within its reach since our last strike (see DRY_FRAMES)
     foe_hp_seen: dict[str, float] = {}
     act_seen: dict[str, int | None] = {}  # each foe's action last tick
     act_age: dict[str, int] = {}  # ticks it has been in that action
@@ -1525,6 +1558,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     kited = kite_waited = kite_door_waited = 0
     kite_still = 0  # see KITE_STUCK
     own_fight = ""  # see KITE_OWN_SUMMON: the summoner we stay and fight
+    caster_off: set[str] = set()  # summoners she could not get at, see CASTER_FAR
+    caster_run = caster_t = 0
+    friend_side = friend_t = friend_still = 0  # the way round a friend, and frames spent on it
     summon_waited = 0  # frames spent waiting out a summon (SUMMON_WAIT)
     # Not while a lure leads (the plan waits for `not lure_route`), but once it ends: sig_kite10b seq 671-971,
     # the lure for 2098 ended with it 1000 off, Dremora 209C (280 health) came to us, and with the kite off
@@ -1587,7 +1623,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     blocked_scene: tuple | None = None
     blocked_from = 0
     door_since: tuple[str, int] | None = None  # the shut door between us, and since which frame
-    zap: dict[str, Any] | None = None  # the strongest learned touch damage spell (Cold Touch: 15)
+    hurts: list[dict[str, Any]] = []  # the damage spells she knows
+    zap: dict[str, Any] | None = None  # the touch spell that does this enemy the most harm (Cold Touch: 15)
     zap_cost = 15.0
     zap_t = -10**9
     zap_mp: float | None = None
@@ -1601,6 +1638,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     laid_down: list[str] = []  # spare weight, see shed.py
     held, drew = immunity.in_hand(obs), []  # the weapon in hand, and those drawn after one broke
     shed_tries = drink_fails = 0
+    taps = rearms = 0  # see DEAD_TAPS
     smear_fails, smear_t = 0, -10**9
     poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
     from vibqa.play import combat_magic
@@ -1640,21 +1678,20 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     e.get("effect") == "Absorb Fatigue" for e in spell.get("effects") or ()
                 ):
                     star = {"id": sid, "name": spell["name"]}
-                hit = combat_magic._damage(spell.get("effects") or []) if is_spell else 0
-                if ZAP and hit > (zap or {}).get("hit", 0):
-                    zap = {"id": sid, "name": spell["name"], "hit": hit}
-                far = _bolt_damage(spell.get("effects") or []) if is_spell else 0
-                if LAST_HIT and far > (bolt or {}).get("hit", 0):
-                    bolt = {"id": sid, "name": spell["name"], "hit": far}
+                effects = (spell.get("effects") or []) if is_spell else []
+                hit, far = combat_magic._damage(effects) * ZAP, _bolt_damage(effects) * LAST_HIT
+                if hit or far:
+                    hurts.append({"id": sid, "name": spell["name"], "code": effects[0]["code"],
+                                  "touch": hit, "far": far})
             boost = powers.for_a_fight(session, obs) if POWERS else None
         except Exception as exc:
-            mend_spell = zap = bolt = None
+            mend_spell, hurts = None, []
             mend_why = f"error: {exc!r}"[:120]
         else:
             mend_why = "ok" if mend_spell else "no heal spell"
     if getattr(session, "_practice_fight", False):
-        zap = bolt = boost = None  # each blow of the weapon is wanted (chores.practice_fight)
-    spells0 = (mend_spell, zap, bolt, star)  # see SILENCE
+        boost, hurts = None, []  # each blow of the weapon is wanted (chores.practice_fight)
+    spells0 = (mend_spell, star)  # see SILENCE
     silenced_ticks = 0
 
     arm = arm_reach(session, obs)
@@ -1668,10 +1705,13 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             if base not in memory:
                 # The game's own rule, so nothing is left to learn from misses.
                 lands = bodies.strike(session, arm, e.get("base"))
-                memory[base] = Reach(ours=lands, slack=0.0, floor=lands)
+                memory[base] = kinds.seed(session, str(e.get("base") or ""), arm,
+                                          Reach(ours=lands, slack=0.0, floor=lands), STRIKE_PRIOR)
             return memory[base]
         if base not in memory:
-            memory[base] = seeded_reach(base) if LEDGER_SEED else Reach()
+            memory[base] = kinds.seed(session, base, arm, Reach(), STRIKE_PRIOR)
+            if getattr(session, "bodies", None):
+                memory[base].holds(bodies.strike(session, arm, e.get("base")) + REACH_SPARE)
         return memory[base]
 
     def book_strike() -> None:
@@ -1784,6 +1824,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         if left:
             out["hostiles_left"] = left
         out.update(extra)
+        for kind, reach in memory.items():
+            base, _, far = kind.partition("@")
+            kinds.note(session, base, float(far or 1.0), reach)
         if trace:
             trace.write(json.dumps({"end": outcome, "ref": ref, "swings": swings, "frames": frames,
                                     "mend": [mend_why, mends, mended, round(mend_cost, 1)],
@@ -1859,6 +1902,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         ppos = obs.get("pos")
         if not ppos:
             return done("invalid_sample")
+        if companions.turned(session, obs):
+            return done("friend_hit")  # her blow hit a friend, who fights her now (AI-614)
+        if lava.inside(session, obs):
+            return done(lava.NAME, hint=lava.HINT)  # out of it first (AI-616)
         # A post, a crate or a door frame between us: nobody moves and no blow lands. nat_01_zg swung at one
         # for 2,500 steps, 75 units from a bowman. Farther off, standing out of sight is cover.
         # Steps to and fro do not count: nat_01_zzg swung 13 times at a bandit pushed behind a cave's door.
@@ -1897,8 +1944,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         stop = getattr(session, "_practice_over", None)
         if stop is not None and (why := stop(obs)):
             return done("practice_over", why=why)  # armor and sword back on, then go on (session `fight`)
-        silenced = SILENCE and _silenced(obs)
-        mend_spell, zap, bolt, star = (None, None, None, None) if silenced else spells0
+        silenced = SILENCE and combat_magic.silenced(obs)
+        mend_spell, star = (None, None) if silenced else spells0
         silenced_ticks += int(silenced)
         yaw = P.yaw_deg_of(obs) or 0.0
         try:
@@ -1975,6 +2022,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hint=f"The idle foe is {round(dz)} above you on a separate path. Continue toward "
                          "your goal and defend yourself if it reaches you.",
                 )
+        if target.los != 1 and frames - gate_t >= GATE_LOOK and not any(
+                v is not target and v.d < CHASE_LEASH_CLEAR for v in views):
+            gate_t = frames
+            gated, shut = levers.between(session, e["pos"], stuck_frames >= GATE_LOOK)
+            if shut:
+                return done("stuck", foe_dz=round(dz), foe_sees_us=False, **shut)
+        elif target.los == 1:
+            gated = False
         if (
             leash and target.d > CHASE_LEASH and target.los != 1
             and target.act not in (ACT_ATTACK, *ACT_BOW)
@@ -1987,6 +2042,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             )
         by_ref = {v.ref: v for v in views}
         our_act = _body_act(obs)
+        taps = 0 if our_act != ACT_NONE else taps
 
         # ---- learn from what just happened ----
         for v in views:
@@ -2118,15 +2174,18 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             opened = [v for v in views if v.open and v.d <= POWER_NEAR and abs(v.b) < 45.0]
             if opened:
                 opp = min(opened, key=lambda v: v.d)
-        if CASTER_FIRST:
-            # See CASTER_FIRST: its summon on us, the caster near. One kill ends both.
-            on_us = any(navguide.summon_left(session, obs, v.e) is not None and v.d <= v.reach.theirs + 200.0
-                        for v in views)
-            casters = [v for v in views if P.fmt_id(P.parse_hex_id(v.e.get("base"))) in SUMMONERS
-                       and v.d <= CASTER_FIRST_D]
-            if on_us and casters and opp not in casters:
-                opp = min(casters, key=lambda v: v.d)
-        if SUMMON_SHED and eng is not None and not shed_tried and not session.__dict__.get("_kite_nested"):
+        # See CASTER_FIRST: one kill ends both.
+        going = _who_called(views, float(ppos[2]), caster_off) if CASTER_FIRST else None
+        if going is not None:
+            opp = going
+            caster_run = 0 if opp.d <= opp.reach.ours + LUNGE else caster_run + max(1, frames - caster_t)
+            if caster_run > CASTER_RUN:
+                caster_off.add(opp.ref)
+        else:
+            caster_run = 0
+        caster_t = frames
+        if (SUMMON_SHED and eng is not None and not shed_tried and not session.__dict__.get("_kite_nested")
+                and not (going is not None and isinstance(hp, (int, float)) and hp >= 0.5 * max_hp)):
             shed = _summon_to_shed(session, obs, views)
             if shed is not None:
                 shed_tried = True
@@ -2146,7 +2205,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                         return crossed
                     obs = session.cur  # the crossing failed: fight on here
         engaged = opp.ref
-        melee_threats = sorted((v for v in views if v.melee_threat), key=lambda v: v.d)
+        zap, bolt = (None, None) if silenced else (
+            _fitting(hurts, "touch", opp.base), _fitting(hurts, "far", opp.base))
+        # Blows that a shield stops or a step back avoids. Against magic at arm's length neither pays: over
+        # seven fights with ghosts she stood 403 looks behind her shield and lost what she lost without it.
+        melee_threats = sorted((v for v in views if v.melee_threat and not v.magic_blow), key=lambda v: v.d)
         cast_threats = [v for v in views if v.cast_threat]
         shooters = (STRAT_RANGED_MAGIC, STRAT_RANGED_WEAPON)  # casters and archers out-range a sword
         seeing = [v for v in views if v.strat in shooters and v.los == 1
@@ -2255,7 +2318,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # Commit to a swing or a cast only when no other foe can strike us during it (rh22: 59 of 80 HP lost
         # in our own swings came from the second Caitiff).
         others_clear = not CLEAR or all(
-            v is opp or v.d > v.reach.theirs + 60.0 or v.act in (ACT_RECOIL, ACT_STAGGER) for v in views
+            v is opp or v.magic_only or v.d > v.reach.theirs + 60.0 or v.act in (ACT_RECOIL, ACT_STAGGER)
+            for v in views
         )
 
         tick = TICK if min(v.d for v in views) < 600 else FAR_TICK
@@ -2271,12 +2335,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         lines += mlines
         tick = max(tick, n)
         ledges = _ledges(grid, ppos, yaw) if LEDGE else frozenset()
-        # Forward is refused only on the way in (below); a blow and a chase step need it.
-        hold = _Keys(lines, tick, (ledges - {"forward"})
-                     | (_shaft_keys(obs, ppos, yaw) if SHAFT_GUARD else frozenset())
-                     | (_rim_keys(obs, ppos, yaw) if RIM_GUARD else frozenset())
-                     | (_edge_keys(grid, ppos, yaw)
-                        if EDGE_GUARD and P.parse_hex_id(obs.get("cell_id")) in EDGE_CELLS else frozenset()))
+        # Forward is refused on the way in (below). A blow and a chase step need it, but not over the edge
+        # after a foe that is out of reach or down there.
+        on_way = ((ledges - {"forward"})
+                  | (_shaft_keys(obs, ppos, yaw) if SHAFT_GUARD else frozenset())
+                  | (_rim_keys(obs, ppos, yaw) if RIM_GUARD else frozenset())
+                  | (_edge_keys(grid, ppos, yaw)
+                     if EDGE_GUARD and P.parse_hex_id(obs.get("cell_id")) in EDGE_CELLS else frozenset()))
+        hold = _Keys(lines, tick, on_way | ledges if _over_the_edge(ledges, opp, ppos) else on_way)
         # Stay on a caster instead of stepping back (see PRESS): a step back hands it the range it casts from.
         press = PRESS and (opp.reach.casts >= 1 or opp.strat == 4) and opp.d < 600.0
 
@@ -2416,20 +2482,23 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         hide_cycles = session.__dict__.setdefault("_hide_cycles", {})  # see HIDE_CYCLES
         if opp.d < opp.reach.theirs + 60.0:
             hide_cycles.pop(opp.ref, None)  # it came to us: hiding works on this one
+            if last_kind == "ambush":
+                opp.reach.waits.append(True)
         last_one = LAST_HIT and _finishable(opp, landed_dmg.get(id(opp.reach), []))
         # AI-364: a lone weak shooter is run down (chores.charge). Hiding from one only gives it more shots.
         run_down = opp.ref in getattr(session, "_run_down", ())
         # An archer does not come round the corner: in 27 waits of two seconds and more it did twice, while a
         # caster did in nine of 38 (life_01_018 stood behind a post for 24 of 33 seconds with two bowmen).
         hide_ok = (HIDE and hide_cycles.get(opp.ref, 0) < HIDE_CYCLES and not last_one and not run_down
+                   and not kinds.in_vain(opp.reach, HIDE_KIND)
                    and opp.strat != STRAT_RANGED_WEAPON and not shared)
         # See SUMMON_WAIT: a strong summon, not on us yet, with time left.
         summon_hold: tuple[_View, float] | None = None
-        if SUMMON_WAIT:
+        if SUMMON_WAIT and going is None:
             for v in views:
                 left = navguide.summon_left(session, obs, v.e)
                 strong = max(float(v.e.get("hp_base") or 0.0), v.hp or 0.0) >= SUMMON_WAIT_HP
-                if (left is not None and left > 0.5 and strong and v.d > SUMMON_ENGAGED_D
+                if (left is not None and 0.5 < left <= SUMMON_WAIT_MOST and strong and v.d > SUMMON_ENGAGED_D
                         and v.act != ACT_ATTACK and not _attacked_us(session, attackers, v.ref)):
                     summon_hold = (v, left)
                     break
@@ -2624,6 +2693,14 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 obs = session.cur
                 if _dead_now(obs):
                     return done("hp_low", dead=True)
+        if taps >= DEAD_TAPS and rearms < REARMS:
+            # A Clannfear with 3 health left struck rt_shara_40 out of her own blow. After that 48 taps in a
+            # row did nothing, and it killed her in the meantime (AI-660).
+            obs = _rearm(session, shield_held)
+            steps, frames = steps + 2, frames + REARM_FRAMES
+            shield_held, taps, rearms = False, 0, rearms + 1
+            if _dead_now(obs):
+                return done("hp_low", dead=True)
         if our_act in (ACT_RECOIL, ACT_STAGGER):
             # We are knocked off balance: no input lands until it ends (0 of 38 strikes in rh3/rh4/k4), and
             # we cannot block. Back out of its reach instead of standing in its swing.
@@ -2647,6 +2724,20 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hold("run")  # a cast or a missed blow must not let a backing archer open the gap
             if lineup or aside:
                 hold(lineup or aside)
+        elif not mend_urgent and opp.d <= opp.reach.ours + LUNGE and (
+                beside := companions.in_the_way(session, obs, opp.ref, tired=friend_t > FRIEND_MOST)):
+            # A friend is where the blow would go: round to a clear line, behind the shield. One way until it
+            # is clear: rt_life_15 changed sides at each look, 811 units of steps for 71 of ground, and lost
+            # more health at that than at anything else.
+            kind = "friend_near"
+            shield_want = True
+            friend_side = friend_side or beside
+            friend_still = friend_still + tick if moved < 2.0 else 0
+            if friend_still > FRIEND_STILL:
+                friend_side, friend_still = -friend_side, 0
+            friend_t += tick
+            hold("right" if friend_side > 0 else "left")
+            idle_frames = 0
         elif (
             last_one and finish_dire and opp.d <= opp.reach.ours + 25.0 and abs(opp.b) < HIT_CONE - 4
             and face is opp and others_clear and (opp.act != ACT_BLOCK or opp.ferr >= HIT_CONE + 4.0)
@@ -3014,7 +3105,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     hold("run")
             ambush_frames = 0
             idle_frames = 0
-        elif (hide_ok and hidden and opp.los == 0
+        elif (hide_ok and hidden and opp.los == 0 and not gated  # through a gate nobody comes round
               and not any(v.los == 1 and v.strat in shooters for v in views)
               and opp.d > opp.reach.ours + 30.0 and ambush_frames < AMBUSH_FRAMES):
             # Out of its sight: wait at the corner with the shield up for it to come round into reach. Only
@@ -3024,6 +3115,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             ambush_frames += tick
             if ambush_frames >= AMBUSH_FRAMES:  # it did not come round: one cycle spent
                 hide_cycles[opp.ref] = hide_cycles.get(opp.ref, 0) + 1
+                opp.reach.waits.append(False)
             shield_want = True
             idle_frames = 0
         elif DODGE and tether is None and (
@@ -3060,12 +3152,11 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             idle_frames = 0
         elif (
             LUNGE > 0 and tether is None and face is opp and abs(opp.b) < AIM_OK
-            and opp.act not in (ACT_ATTACK, ACT_BLOCK)
+            and (opp.act not in (ACT_ATTACK, ACT_BLOCK) or opp.act == ACT_ATTACK and opp.magic_blow)
             and (not RECOIL_ONLY or opp.act in (ACT_RECOIL, ACT_STAGGER))
             and opp.reach.worth(
-                "lunge_follow" if opp.act in (ACT_FOLLOW, ACT_RECOIL, ACT_STAGGER) else "lunge_idle")
+                "lunge_follow" if opp.act in (ACT_FOLLOW, ACT_RECOIL, ACT_STAGGER) else "lunge_idle", dry)
             and others_clear
-            and not opp.reach.blocker  # a blocker raises its shield before the lunge lands (rh10: 7 of 8)
             and opp.reach.ours - ENGAGE_SLACK < opp.d <= opp.reach.ours + LUNGE
             and (not LUNGE_GATE
                  or (abs(float(opp.e["pos"][2]) - float(ppos[2])) < 100.0 and stuck_frames == 0))
@@ -3148,21 +3239,24 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             # steeper than a ramp: hold the guard and let it climb back to us.
             drop = float(ppos[2]) - float(opp.e["pos"][2])
             cliff = CLIFF_GUARD and drop > CLIFF_DROP and _xy(opp.e["pos"], ppos) < CLIFF_RUN * drop
-            across = navguide.crosses_shaft(obs, ppos, opp.e["pos"])
+            cliff = cliff or lava.swims(session, obs, opp.e)  # it may come out (AI-616)
+            across = navguide.crosses_shaft(obs, ppos, opp.e["pos"]) or lava.between(
+                session, obs, opp.e["pos"])
             blocked = across or stuck_frames > 20 or opp.los == 0 or (
                 "forward" in ledges and abs(face.b) < 50 and not uphill)
             # Stuck short of it too (so28: a Scout on a rock 223 away, lunges into the air while it shot).
             perched = abs(float(opp.e["pos"][2]) - float(ppos[2])) > 60.0 and stuck_frames > 20
             if not cliff and (opp.d > 250.0 or perched) and (blocked or chase_route):
                 if not chase_route or frames - chase_t > 60:
-                    chase_route = _ahead(_route_to(session, obs, ppos, opp.e["pos"]), ppos)
+                    chase_route = _route_to(session, obs, ppos, opp.e["pos"])
                     chase_t = frames
                 while chase_route and _xy(chase_route[0], ppos) < 60.0:
                     chase_route.pop(0)
             else:
                 chase_route = []
             # A direct route fallback or a skipped waypoint can cut across the opening.
-            if chase_route and navguide.crosses_shaft(obs, ppos, chase_route[0]):
+            if chase_route and (navguide.crosses_shaft(obs, ppos, chase_route[0])
+                                or lava.between(session, obs, chase_route[0])):
                 chase_route = []
                 cliff = True
             elif across and not chase_route:
@@ -3172,6 +3266,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 shield_want = True
             if chase_route:
                 kind = "chase"
+                hold.unsafe = on_way  # the way itself is known
                 wp = chase_route[0]
                 wb = P.bearing_deg(ppos, yaw, wp)
                 lines.clear()
@@ -3227,10 +3322,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             # A raised shield stops only a blow from inside its 20-degree cone, and the blocked attacker
             # recoils (Actor.cpp: IsTargetWithinStrikeAngle before CalcBlock): strike past it, not into it.
             flanked = opp.ferr >= HIT_CONE + 4.0
-            shield_clear = (opp.act != ACT_BLOCK and not opp.reach.blocker) or flanked
+            shield_clear = opp.act != ACT_BLOCK or flanked
             idle_cls = "power_follow" if opp.act == ACT_FOLLOW else "power_idle"
             can_power = (POWER_IDLE and others_clear and isinstance(fat, (int, float))
-                         and opp.reach.worth(idle_cls)
+                         and (opp.magic_blow or opp.reach.worth(idle_cls, dry))
                          and fat >= _power_floor(session, obs) and shield_clear and abs(opp.b) < HIT_CONE - 4
                          and face is opp
                          and opp.d <= opp.reach.ours + 10.0)
@@ -3240,7 +3335,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 can_power = can_power and opp.act == ACT_NONE
                 idle_need = 3 * POWER_IDLE_FRAMES
             else:
-                idle_need = POWER_IDLE_FRAMES
+                idle_need = 0 if opp.magic_blow else POWER_IDLE_FRAMES
             if jab(session, opp, arm, clear=others_clear and shield_clear, faced=face is opp,
                    idle=idle_frames):
                 kind = "jab"
@@ -3258,8 +3353,16 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 swings += 1
                 swing_ref, swing_hp = opp.ref, opp.hp
                 idle_frames = 0
+            elif (opp.magic_blow and others_clear and shield_clear and face is opp
+                    and abs(opp.b) < HIT_CONE - 4):
+                kind = "press"  # too tired for more: a tap does more than a shield that stops nothing
+                strike_cls = "tap_idle"
+                button(LMB, 1, min(tick, 7))
+                swings += 1
+                swing_ref, swing_hp = opp.ref, opp.hp
+                idle_frames = 0
             elif (idle_frames >= BASH_IDLE_FRAMES and abs(opp.b) < HIT_CONE - 4
-                  and (shield_clear or not FLANK) and opp.reach.worth("bash")):
+                  and (shield_clear or not FLANK) and opp.reach.worth("bash", dry)):
                 kind = "bash"
                 strike_cls = "bash"
                 bashes += 1
@@ -3283,10 +3386,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                         flank_frames = 0
                     hold("left" if strafe < 0 else "right")
                     flank_frames += tick
+        taps += strike_cls is not None or kind == "last_hit"
+        if strike_cls is not None or kind in ("last_hit", "bolt", "star"):
+            dry = 0
+        elif opp.d <= opp.reach.theirs + 20.0:
+            dry += tick
         if strike_cls is not None and LEDGER:
             book_strike()  # a new blow before the last one's account closed: book what it has
             strike = {"cls": strike_cls, "ref": opp.ref, "reach": opp.reach, "t": frames, "fhp": opp.hp,
                       "dealt": 0.0, "lost": 0.0}
+        if all(v.magic_only for v in views):
+            shield_want = False  # it stops nothing they do, and slows her to a walk
+        if kind != "friend_near":
+            friend_side = friend_t = friend_still = 0
         if shield_want and not shield_held:
             lines.append("0 mouse_button 1 down")
         elif shield_held and not shield_want:
@@ -3560,7 +3672,7 @@ def _own_summons_only(obs: dict[str, Any], ppos: list[float], opp: _View, memory
                       names: Any = None, latched: bool = False) -> bool:
     """See KITE_OWN_SUMMON: a summoner whose only company is weak timed summons, close and in sight on our
     floor. `latched`: this duel already stayed to fight it, so where it stands no longer matters."""
-    if P.fmt_id(P.parse_hex_id(opp.e.get("base"))) not in SUMMONERS:
+    if not bestiary.summons(opp.e.get("base")):
         return False
     if not latched and (opp.d > KITE_OWN_D or opp.los != 1
                         or abs(float(opp.e["pos"][2]) - float(ppos[2])) >= DOOR_HOLD_DZ):
@@ -3572,10 +3684,8 @@ def _own_summons_only(obs: dict[str, Any], ppos: list[float], opp: _View, memory
 def _lasting_other(obs: dict[str, Any], ppos: list[float], ref: str, memory: dict[str, Any],
                    names: Any = None) -> bool:
     """Whether a foe other than `ref` near us is anything but a weak timed summon (see KITE_OWN_SUMMON)."""
-    from vibqa.play import navguide
-
     return any(
-        P.fmt_id(P.parse_hex_id(e.get("base"))) not in navguide.SUMMON_S
+        bestiary.lasts(e.get("base")) is None
         or max(float(e.get("hp_base") or 0.0), _hp(e) or 0.0) >= SUMMON_WAIT_HP
         for e in _kite_other_actors(obs, ppos, ref, memory, names))
 
@@ -3782,6 +3892,14 @@ def _kite_cross(session: Any, door: str, done: Any, counts: dict[str, int],
     if res.get("outcome") == "escaped":
         return done("kited_away")  # nobody followed: rest, then go back for them
     return None
+
+
+def _fitting(hurts: list[dict[str, Any]], where: str, base: str) -> dict[str, Any] | None:
+    """Of her damage spells the one that does this kind the most harm: frost does a Ghost none, fire a Troll
+    half as much again. `hit`: what reaches it."""
+    rows = [{**h, "hit": h[where] * bestiary.through(base, h["code"])} for h in hurts if h[where]]
+    best = max(rows, default=None, key=lambda h: h["hit"])
+    return best if best and best["hit"] >= 1.0 else None
 
 
 def _bolt_damage(effects: list[dict]) -> int:

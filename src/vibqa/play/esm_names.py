@@ -19,16 +19,18 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import struct
 import zlib
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 # 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed);
-# 9: door_rot
-INDEX_VERSION = 10
+# 9: door_rot; 11: load_doors with those that lead somewhere by chance; 12: without the sealed ones
+INDEX_VERSION = 13
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -56,6 +58,56 @@ NAMED_TYPES = {
 # cannot be seen or used. shara_after_047 looked for one six times above her at Castle Bruma, and gave the
 # quest up. The real door is inside the castle (AI-433). The game has 28 of them.
 PRISON_MARKER = 4
+NEEDS_KEY = 100  # a lock of this level opens with its key only
+
+
+def lock_state(subs: dict[bytes, bytes]) -> tuple[str, bytes]:
+    """Whether a door is "open", has a "lock", or a "dead" one, that wants a key and names none; and the
+    name a script would call it by."""
+    lock = subs.get(b"XLOC", b"")
+    dead = len(lock) >= 8 and lock[0] >= NEEDS_KEY and not any(lock[4:8])
+    return "dead" if dead else "lock" if lock else "open", subs.get(b"EDID", b"").strip(b"\0").lower()
+
+
+def sealed_doors(state: dict[int, tuple[str, bytes]], links: dict[int, int], base_of: Any, scripted: set[int],
+                 data: Any, folder: Path) -> set[int]:
+    """The doors nobody can ever open: the lock is dead, no script speaks of them and no add-on in the folder
+    changes them, as the one for the Orrery does. Two doors that lead to each other share one lock. The ghosts
+    of Sancre Tor come through such a door, behind a wall of the Catacombs. rt_life_14 aimed at it for five
+    minutes: by the map it was the nearest way on (AI-629)."""
+    low = b""
+
+    def alone(ref: int) -> bool:
+        nonlocal low
+        if base_of(ref) in scripted:
+            return False
+        if name := state[ref][1]:
+            low = low or bytes(data).lower()
+            return low.count(name) < 2  # its own record
+        return True
+
+    def pair(ref: int) -> list[int]:
+        other = links.get(ref)
+        return [ref, other] if other in state and links.get(other) == ref else [ref]
+
+    shut = {ref for ref in state if any(state[r][0] == "dead" for r in pair(ref))
+            and state[ref][0] != "lock" and all(map(alone, pair(ref)))}
+    for path in folder.glob("*.esp") if shut else ():
+        addon = path.read_bytes()
+        shut -= {ref for ref in shut
+                 if re.search(b"REFR.{8}" + re.escape(struct.pack("<I", ref)), addon, re.S)}
+    return shut
+
+
+def grid_of(coordinates: bytes | None, flags: int) -> tuple[int, int] | None:
+    """The square of an outdoor cell. The middle one of 27 worlds is stored without its coordinates. None for
+    the cell that holds what is always loaded in the whole land (AI-634)."""
+    if coordinates and len(coordinates) >= 8:
+        return struct.unpack_from("<ii", coordinates)
+    return None if flags & _PERSISTENT else (0, 0)
+
+
+_PERSISTENT = 0x400
 _REC = struct.Struct("<4sIII4x")  # type, data size, flags, form ID, (vc info)
 _GRP = struct.Struct("<4sI4sI4x")  # "GRUP", size incl. header, label, group type, (stamp)
 _COMPRESSED = 0x00040000
@@ -167,6 +219,9 @@ def build_index(esm_path: Path) -> NameIndex:
     lock_keys: dict[str, str] = {}
     key_forms: set[str] = set()
     door_bases: set[int] = set()
+    scripted: set[int] = set()  # door bases with a script
+    lock_states: dict[int, str] = {}
+    by_chance: set[int] = set()  # door bases that name several places (TNAM): the game draws one
     ambiguous_refs: set[int] = set()
     xtel_counts: Counter[int] = Counter()
     lock_counts: Counter[int] = Counter()
@@ -229,6 +284,10 @@ def build_index(esm_path: Path) -> NameIndex:
                 if not flags & 0x20:  # Deleted forms give no advisory evidence.
                     if rtype == b"DOOR":
                         door_bases.add(fid)
+                        if any(k == b"SCRI" for k, _ in subs):
+                            scripted.add(fid)
+                        if any(k == b"TNAM" for k, _ in subs):
+                            by_chance.add(fid)
                     elif rtype == b"KEYM":
                         key_forms.add(f"{fid:08X}")
                 if rtype == b"CELL":
@@ -236,11 +295,12 @@ def build_index(esm_path: Path) -> NameIndex:
                         cell_names[fid] = full
                     if world is not None:
                         cell_world[fid] = world
+                        at = next((v for k, v in subs if k == b"XCLC"), None)
+                        if square := grid_of(at, flags):
+                            if at or (world, *square) not in cell_grid:
+                                cell_grid[(world, *square)] = fid
                         for k, v in subs:
-                            if k == b"XCLC" and len(v) >= 8:
-                                gx, gy = struct.unpack_from("<ii", v)
-                                cell_grid[(world, gx, gy)] = fid
-                            elif k == b"XCLR":
+                            if k == b"XCLR":
                                 cell_regions[fid] = list(struct.unpack_from(f"<{len(v) // 4}I", v))
                 elif rtype == b"WRLD":
                     if full:
@@ -252,6 +312,7 @@ def build_index(esm_path: Path) -> NameIndex:
                 if fid in ref_cell or flags & 0x20:
                     ambiguous_refs.add(fid)
                 ref_cell[fid] = cell
+                lock_states[fid] = lock_state(dict(_subrecords(rec)))
                 for k, v in _subrecords(rec):
                     if k == b"NAME":
                         if fid in ref_base or len(v) < 4:
@@ -296,7 +357,10 @@ def build_index(esm_path: Path) -> NameIndex:
         best = max((region_map[r] for r in cell_regions.get(ext, []) if r in region_map), default=None)
         return best[1] if best else cell_names.get(ext, "")
 
-    ref_xtel = {ref: dest for ref, dest in ref_xtel.items() if ref_base.get(ref) != PRISON_MARKER}
+    sealed = sealed_doors({ref: lock_states[ref] for ref in ref_xtel}, ref_xtel, ref_base.get, scripted,
+                          data, Path(esm_path).parent)
+    ref_xtel = {ref: dest for ref, dest in ref_xtel.items()
+                if ref_base.get(ref) != PRISON_MARKER and ref not in sealed}
     door_names: dict[str, str] = {}
     for ref, dest in ref_xtel.items():
         base_name = names.get(f"{ref_base.get(ref, 0):08X}")
@@ -328,7 +392,8 @@ def build_index(esm_path: Path) -> NameIndex:
         door_names=door_names,
         source=str(esm_path),
         quests=quests,
-        load_doors={f"{ref:08X}" for ref in ref_xtel},
+        load_doors={f"{ref:08X}" for ref in ref_xtel} | {
+            f"{ref:08X}" for ref, base in ref_base.items() if base in by_chance},
         door_approach=approach,
         lock_keys=lock_keys,
         reciprocal_lock_keys=reciprocal_lock_keys,
