@@ -1,11 +1,13 @@
 """AI-753: how a fight would end at what she deals and takes, and what a kind heals by itself. The kinds of
 the tests are in conftest: the Troll heals 2 health a second."""
 
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
 
 from vibqa.play import bestiary, prospects
+from vibqa.play.progress import Progress
 from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.belief import EntityTrack, PlayerState, SituationState
 from vibqa.play.situation_v1.options import generate_options
@@ -97,6 +99,56 @@ def test_one_that_stood_up_to_her_weapon_is_left_alone_until_she_has_another():
     assert "outlook" not in _seen(s)["nearby"][0]
 
 
+def test_a_fight_that_killed_her_counts_though_her_hand_was_empty_then():
+    # batch1_knight went back to Gable the Traitor after a death: the dead hold no weapon (AI-803).
+    s = _session((SCAMP, 100.0, 300.0, 0.0), pace=[600.0, 100.0, 100.0, 100.0])
+    s.cur["possessions"] = {"items": [{"id": "0x00000AAA", "ft": 33, "equipped": 1}]}
+    s.too_strong = {SCAMP[2:]: {"name": "Gable", "regenerates": True, "weapon": None}}
+    assert "you cannot kill it with what is in your hand" in _seen(s)["nearby"][0]["outlook"]
+    del s.too_strong[SCAMP[2:]]["weapon"]  # from before the weapon was kept at all
+    assert "outlook" not in _seen(s)["nearby"][0]
+
+
+def test_the_bottles_in_her_pack_count(monkeypatch):
+    """batch1_knight_035 had six bottles that cost a Painted Troll 100 health each, was told of the first one
+    that it could not be killed, and ran past it into five others (AI-805)."""
+    left = {"n": 6}
+    monkeypatch.setattr(prospects.poisons, "supply", lambda session, obs, base, hp: (
+        ("Turpentine", 100.0, left["n"]) if TROLL.endswith(base) and left["n"] else None))
+    trolls = lambda n: _session(*[(TROLL, 275.0, 1400.0 - i, 0.0) for i in range(n)],  # noqa: E731
+                                pace=[360.0, 100.0, 100.0, 100.0])
+    one = trolls(1)
+    assert 8 < prospects.takes(one, TROLL[2:], 275.0) < 12 and "outlook" not in _seen(one)["nearby"][0]
+    one.too_strong = {TROLL[2:]: {"name": "Painted Troll", "regenerates": True, "weapon": None}}
+    assert "outlook" not in _seen(one)["nearby"][0]
+    many = _seen(trolls(4))  # enough for two of them
+    assert sum("outlook" in row for row in many["nearby"]) == 2 and "Do not stay" in many["fight_outlook"]
+    left["n"] = 0
+    assert "cannot kill it" in _seen(trolls(1))["nearby"][0]["outlook"]
+    assert "cannot kill it" in _seen(one)["nearby"][0]["outlook"]
+
+
+def test_the_bottles_are_named_with_the_fight():
+    row = {"ref": "000000A1", "type": "CREA", "name": "Painted Troll", "hostile": True, "dist": 1400.0,
+           "health_pct": 100, "poison": "You carry 6 Turpentine. Each costs it 100 health. In a fight"}
+    said = " (You carry 6 Turpentine. Each costs it 100 health)"
+    assert moves._thing(row, None)[0].text.endswith(said)
+    card = {"summary": "Guarded on Painted Troll", "action": {"type": "attack", "ref": row["ref"]}}
+    assert moves._card(card, {}, {row["ref"]: moves._vials(row)}) == card["summary"] + said
+    assert moves._card(card, {}) == card["summary"]
+    assert "Turpentine" not in moves._thing({**row, "outlook": "heals"}, None)[0].text
+
+
+def test_what_it_drains_from_her_counts_as_what_it_heals(monkeypatch):
+    s = _session((SCAMP, 100.0, 300.0, 0.0), pace=[400.0, 100.0, 100.0, 100.0])
+    assert prospects.takes(s, SCAMP, 100.0) == 25.0
+    plain = bestiary.kind(SCAMP)
+    monkeypatch.setattr(bestiary, "kind", lambda *_: replace(plain, drains=2.0))
+    assert prospects.takes(s, SCAMP, 100.0) == 50.0
+    monkeypatch.setattr(bestiary, "kind", lambda *_: replace(plain, drains=2.0, regrows=2.0))
+    assert prospects.takes(s, SCAMP, 100.0) is None and "heals 4 health" in _seen(s)["nearby"][0]["outlook"]
+
+
 @pytest.mark.parametrize("hp, foes, lost_fight", [
     (95.0, (45.0, 56.0), False),  # batch1_neutral_017: she turned round and won
     (80.0, (180.0, 280.0), True),  # rt_life_41
@@ -110,3 +162,71 @@ def test_running_is_refused_only_from_a_fight_that_can_be_won(monkeypatch, hp, f
     assert (refused is None) is lost_fight
     s.cur["nearby"] = []
     assert not prospects.too_much(s)
+
+
+# --- Held on the spot (AI-790) ---
+
+SPOT = [0.0, 0.0, 0.0]
+RATS = ((SCAMP, 170.0, 60.0, 0.0), (SCAMP, 4.0, 80.0, 0.0), (SCAMP, 75.0, 700.0, 0.0))
+
+
+def _tried(*tries, foes=RATS):
+    """She stands there after these tries: (kind, outcome, frames, where she was then)."""
+    s = _session(*foes, hp=69.0)
+    s.progress = Progress()
+    for kind, outcome, frames, at in tries:
+        s.progress._pin({"type": kind}, {"outcome": outcome, "frames": frames,
+                                         "swings": 2 if kind == "attack" else 0}, at)
+    return s
+
+
+STUCK = [("travel", "stuck", 300, SPOT), ("retreat", "blocked", 95, [1.0, 1.0, 3.0]),
+         ("rejoin_path", "stuck", 270, SPOT)]
+
+
+def test_who_cannot_get_a_step_away_is_told_to_strike_the_weakest_in_the_way():
+    seen = _seen(_tried(*STUCK))
+    assert "fight_outlook" not in seen and "3 tries" in seen["hemmed_in"]
+    assert "2 enemies stand in the way" in seen["hemmed_in"] and "000000A2 has 4 health" in seen["hemmed_in"]
+    assert "fight_outlook" in _seen(_tried(*STUCK[:2]))  # two tries tell nothing yet
+
+
+@pytest.mark.parametrize("tries", [
+    STUCK[:2] + [("travel", "stuck", 300, [90.0, 0.0, 0.0])],  # she got on
+    STUCK + [("go_to", "arrived", 60, SPOT)],
+    STUCK + [("attack", "timeout", 200, SPOT)],  # she strikes already
+    STUCK[:2] + [("travel", "hostile_near", 80, SPOT)], STUCK[:2] + [("retreat", "refused", 0, SPOT)],
+    STUCK[:2] + [("retreat", "danger", 10, SPOT)], STUCK[:2] + [("heal", "partial", 90, SPOT)]])
+def test_what_does_not_count_as_held(tries):
+    assert "hemmed_in" not in _seen(_tried(*tries))
+
+
+@pytest.mark.parametrize("foes", [
+    ((SCAMP, 170.0, 400.0, 0.0),), ((TROLL, 5000.0, 60.0, 0.0),)])  # nobody in the way, or nobody to strike
+def test_nobody_is_made_to_fight_what_is_not_there_or_does_not_fall(foes):
+    assert prospects.hemmed(_tried(*STUCK, foes=foes)) == []
+
+
+def test_running_is_refused_and_not_offered_while_she_is_held():
+    s = _tried(*STUCK)
+    s.new_game, s.turns = True, []
+    out = PlaySession._trapped_flight(s, {"type": "retreat", "ref": "000000A1"})
+    assert out["outcome"] == "refused" and "000000A2" in out["hint"]
+    assert PlaySession._trapped_flight(s, {"type": "move", "dir": "back"}) is None
+    turn = {"actor": "model", "action": {"type": "retreat"}, "result": out}
+    s.turns = [turn] * PlaySession.STANDOFF_REFUSALS
+    assert PlaySession._trapped_flight(s, {"type": "retreat", "ref": "000000A1"}) is None  # it will not fight
+    foe = {"ref": "000000A2", "type": "CREA", "name": "Rat", "hostile": True, "dist": 80}
+    held, free = (moves.listed({"nearby": [foe], **more}, plan=[("plan_1", "Leave", {
+        "type": "travel", "query": "exits"})]) for more in ({"hemmed_in": "x"}, {}))
+    assert [m.action["type"] for m in held] == ["attack"]
+    assert {m.action["type"] for m in free} == {"attack", "retreat", "travel"}
+
+
+def test_a_long_run_is_not_offered_with_one_at_her_heels():
+    foe = {"ref": "000000A2", "type": "CREA", "name": "Mountain Lion", "hostile": True, "dist": 120}
+    plan = [("plan_1", "Go on", {"type": "travel", "query": "Belletor's Folly", "past_enemies": True})]
+    bitten, free = (moves.listed({"nearby": [foe], **more}, plan=plan)
+                    for more in ({"at_your_heels": "x"}, {}))
+    assert {m.action["type"] for m in free} - {m.action["type"] for m in bitten} == {"travel"}
+    assert "attack" in {m.action["type"] for m in bitten}

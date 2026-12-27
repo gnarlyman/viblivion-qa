@@ -164,6 +164,7 @@ class Progress:
         self.lesson_prices: dict[str, dict[str, Any]] = {}
         self.gear_full_hp: float | None = None  # HP when a repair list was last seen empty
         self._flight: deque = deque(maxlen=10)  # (outcome, hp) of recent non-attack actions
+        self.pinned: list[Any] = []  # where her last tries to get away ended, as long as that is one spot
         self._prices: OrderedDict[tuple[str, str], dict] = OrderedDict()
         self.contacts: deque[dict[str, Any]] = deque(maxlen=24)
         self._answers: deque[tuple[str, tuple[str, ...]]] = deque(maxlen=8)
@@ -770,6 +771,27 @@ class Progress:
         "evade", "retreat", "go_to", "move", "travel", "rejoin_path", "heal", "look", "flee", "activate",
     )
 
+    WAYS_OFF = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "flee")
+    NOT_TRIED = ("refused", "hostile_near", "hp_drop")  # a walk that somebody ended tells nothing
+    PINNED, TRIED, HEMMED = 40.0, 45, 3  # units, frames that count as a try, and so many of them
+
+    def _pin(self, action: dict[str, Any], result: dict[str, Any], pos: Any) -> None:
+        """batch1_neutral_030 stood between a wall and the open leaf of a gate, with five enemies before it.
+        In 169 seconds it tried 60 times to get away and did not move a step (AI-790)."""
+        kind, outcome = action["type"], result.get("outcome")
+        if kind == "attack" and result.get("swings") or kind in Progress.WAYS_OFF and outcome in (
+                "arrived", "cell_changed"):
+            self.pinned = []
+        elif kind in Progress.WAYS_OFF and pos and outcome not in Progress.NOT_TRIED and (
+                result.get("frames") or 0) >= Progress.TRIED:
+            self.pinned = [p for p in self.pinned if math.dist(p, pos) <= Progress.PINNED] + [pos]
+
+    def hemmed(self, pos: Any) -> int:
+        """How many tries to get away from this very spot have failed, once these are enough to tell."""
+        tries = len(self.pinned)
+        return tries if tries >= Progress.HEMMED and pos and (
+            math.dist(self.pinned[-1], pos) <= Progress.PINNED) else 0
+
     def _trapped_alert(self, action: dict[str, Any], attempt: dict[str, Any]) -> None:
         """AI-251 v15p and v15q fled Signy at Gweden Farm for 40 turns: locked exits, a basement
         door that looped back, heals refused with her in reach and HP falling all the way. Kept
@@ -865,6 +887,7 @@ class Progress:
                 self._physical.clear()
                 self._lookups = 0
         self.recent.append(attempt)
+        self._pin(action, result, position)
         self._trapped_alert(action, attempt)
         # The gate stays frozen for research. Repeated identical queries still go
         # through the action loop detector below. Separate physical attempts so

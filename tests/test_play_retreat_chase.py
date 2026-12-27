@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, session, skills
+from vibqa.play import care, immunity, prospects, session, skills
 
 BOAR = "FF00118E"
 
@@ -350,6 +350,30 @@ def test_fight_memory_seeds_same_model_only(tmp_path):
     assert stronger.too_strong == {}
 
 
+def test_a_second_lost_fight_is_remembered_from_the_level_she_has_now(tmp_path, monkeypatch):
+    """batch1_knight lost to Gable the Traitor at level 5 and at 13. The entry still said 5, so the next
+    session knew nothing of him, fought with 124 health and died (AI-802)."""
+    P = session.PlaySession
+    cfg, driver = SimpleNamespace(artifacts_root=tmp_path), SimpleNamespace(name="rt-play", model="m")
+    gable = {"ref": "000366BB", "base": "000366BA", "type": "CREA", "hp": 225.0, "hp_base": 264.0}
+    for level in (5, 13):
+        s = SimpleNamespace(cfg=cfg, driver=driver, initial_level=level, id="s", saved_stats={"level": level},
+                            cur={"possessions": {"items": [{"id": "00025220", "ft": 33, "equipped": True}]}})
+        said = P._regenerates(s, "000366BB", gable, {
+            "swings": 7, "outcome": "hopeless", "exchange": {"opponent_recovered_hp": 83.5}}, 0.0, 151.0)
+        assert said["verdict"] == "hopeless"
+    later = SimpleNamespace(cfg=cfg, driver=driver, initial_level=13, too_strong={}, cur=s.cur)
+    P._load_fight_memory(later)
+    assert later.too_strong["000366BA"]["level"] == 13
+    assert prospects._stood(later, later.cur, "000366BA", 288.0)  # with this weapon
+    later.cur = {"possessions": {"items": [{"id": "00000BAD", "ft": 33, "equipped": True}]}}
+    assert not prospects._stood(later, later.cur, "000366BA", 288.0)
+    # Plain steel in hand, and he is one for whom she draws the silver again.
+    monkeypatch.setattr(immunity, "arms", lambda s: [((True, 9.0), "00025220", "Silver Shortsword", False)])
+    later._proved_unfeeling = {"000366BA"}
+    assert prospects._stood(later, later.cur, "000366BA", 288.0)
+
+
 def test_a_kill_forgets_the_remembered_loss(tmp_path):
     P = session.PlaySession
     cfg = SimpleNamespace(artifacts_root=tmp_path)
@@ -663,3 +687,19 @@ def test_weapon_is_put_away_among_friendly_people_only():
     s.cur = _people(1, {**merchant, "hostile": 1})
     assert skills.sheathe_if_peaceful(s, ref="0001A0B2") is None
     assert len(turns) == 1
+
+
+def test_a_lost_fight_is_kept_with_the_weapon_that_lost_it(monkeypatch):
+    # The weapon falls out of the hand of the dead: batch1_knight_029 and _032 kept "weapon": null (AI-803).
+    monkeypatch.setattr(session.PlaySession, "_save_fight_memory", lambda *_: None)
+    sword = {"id": "0x00000AAA", "ft": 33, "equipped": 1}
+    s = SimpleNamespace(name_of=lambda ref, base: "Gable the Traitor")
+    _fight(s, 200, 100)
+    s.cur["possessions"] = {"items": [sword]}
+
+    def lost():
+        _fight(s, 0, 98)
+        s.cur["possessions"] = {"items": [{**sword, "equipped": 0}]}
+        return {"outcome": "dead", "swings": 41, "exchange": {"opponent_recovered_hp": 296.0}}
+    session.PlaySession._watch_fight(s, BOAR, lost)
+    assert s.too_strong["00023A8E"]["regenerates"] and s.too_strong["00023A8E"]["weapon"] == "00000AAA"

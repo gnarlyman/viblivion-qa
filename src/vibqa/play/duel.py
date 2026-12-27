@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections.abc import Callable
 from typing import Any
 
 from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers, prospects
@@ -1233,7 +1234,7 @@ class _View:
 
     __slots__ = (
         "e", "ref", "d", "b", "ferr", "act", "hp", "frac", "ranged", "ranged_kind", "reach", "type", "mp",
-        "los", "strat", "base", "magic_only", "magic_blow",
+        "los", "strat", "base", "magic_only", "takes_back", "magic_blow",
     )
 
     def __init__(
@@ -1264,7 +1265,8 @@ class _View:
             self.ranged = True
         self.base = P.fmt_id(P.parse_hex_id(e.get("base"))) or ""
         # What it does goes through a shield (see bestiary): always, or just now.
-        self.magic_only = bestiary.kind(self.base).magic_only
+        known = bestiary.kind(self.base)
+        self.magic_only, self.takes_back = known.magic_only, known.takes_back
         self.magic_blow = bestiary.magic(self.base, self.strat)
 
     @property
@@ -1456,7 +1458,8 @@ def _shared(obs: dict[str, Any], views: list[_View]) -> set[str]:
 
 
 def _pick_opponent(views: list[_View], target: _View, current: str | None, focus: bool = False,
-                   shared: set[str] | frozenset[str] = frozenset()) -> _View:
+                   shared: set[str] | frozenset[str] = frozenset(),
+                   lasts: Callable[[_View], float | None] | None = None) -> _View:
     """Who to fight this tick. Keep the one already engaged until it dies or is well away (a wounded foe that
     backs off is chased, not swapped for a caster 800 units off); otherwise the one in your face first, then
     the requested target."""
@@ -1465,6 +1468,16 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
         v.d <= v.reach.ours + 60.0 or (FINISH_WEAK and v.ref == current and v.d <= FINISH_WEAK_R))]
     if weak:
         return min(weak, key=lambda v: (v.frac, v.d))  # finish it: one fewer blade on us
+    first = by_ref.get(current) if current else target
+    if first is not None and first.takes_back and lasts is not None:
+        # Gable the Traitor drains her health into his own. batch1_knight_032 struck at him for 170 seconds
+        # with two Ancient Ghosts at her sides, never at them, and he had back 296 of the 516 health that it
+        # cost him (AI-803). Whoever falls sooner, with what they get back, goes first.
+        mine = lasts(first)
+        sooner = [(s, v.d, v.ref) for v in views if v is not first and v.d <= v.reach.ours + 40.0
+                  and (s := lasts(v)) is not None and (mine is None or s < mine)]
+        if sooner:
+            return by_ref[min(sooner)[2]]
     if focus:
         # Two or more in reach (AI-352 c01 t2290-t2540: 4 swings spread over a Caitiff and two Scamps, none
         # killed): the one with least health left dies first, and stays the target while it is in reach.
@@ -2257,7 +2270,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
 
         # ---- decide ----
         shared = _shared(obs, views)
-        opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared)
+        opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared, lasts=lambda v: (
+            None if v.hp is None else prospects.takes(session, v.base, v.hp)))
         if pressing_n := sum(1 for v in views if v.d <= ON_US_D):
             near_ticks, near_foes = near_ticks + 1, near_foes + pressing_n
         if SWITCH_OPEN and not opp.open:
@@ -3720,7 +3734,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     reach = PULL_CROWD_DOOR if crowd else PULL_DOOR
     doors = sorted(
         (r for r in rows if r.get("type") == "DOOR" and r["dist"] < reach
-         and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
+         and not r.get("destroyed") and _refuge(session, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
@@ -3738,7 +3752,7 @@ def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
         return engagement.exit_door(session, obs)
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
-         and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
+         and not r.get("destroyed") and _refuge(session, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
@@ -4147,13 +4161,13 @@ def _same_floor(session: Any, obs: dict[str, Any], door: dict[str, Any], escape:
     return abs(float(front[2]) - float(ppos[2])) < 150.0
 
 
-def skills_is_load_door(session: Any, ref: str) -> bool:
+def _refuge(session: Any, ref: str) -> bool:
     from vibqa.play import skills
 
     idx = getattr(session, "names_index", None)
     if idx is None or not hasattr(idx, "load_doors"):
         return False  # unknown: never walk through a door we cannot classify to pull a foe
-    return skills.is_load_door(session, ref)
+    return skills.refuge(session, ref)
 
 
 TELEPORT_JUMP = 500.0

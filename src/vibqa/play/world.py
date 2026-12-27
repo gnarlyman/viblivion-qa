@@ -528,6 +528,14 @@ class World:
         side = self._sides.get(self._space(cell)) if cell in self._cells else None
         return side is not None and side != home and side in self._burning
 
+    def into_oblivion(self, ref: Any) -> bool:
+        """Whether this door in Tamriel or one of its rooms leads into Oblivion."""
+        door, home = self._by_ref.get(parse_hex_id(ref)), self._sides.get((True, _OPEN_WORLDSPACE))
+        if door is None or self._sides.get(self._space(door.cell)) != home:
+            return False
+        other = self._by_ref.get(door.link) if door.link is not None else None
+        return bool(door.leads) if other is None else self.behind_gate(fmt_id(other.cell))
+
     def same_space(self, cell_id: str, other: str) -> bool:
         """Whether both cells share a continuous coordinate space in the index."""
         left, right = parse_hex_id(cell_id), parse_hex_id(other)

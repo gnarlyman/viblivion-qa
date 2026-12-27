@@ -88,6 +88,10 @@ def listed(
         rows = [r for r in rows if r.action["type"] == "menu_select"]
     if seen.get("over_encumbered") and not seen.get("menu"):  # she cannot take a step
         rows = [r for r in rows if r.action["type"] not in WALKS | {"evade"}]
+    if seen.get("hemmed_in") and not seen.get("menu"):  # nor here: enemies fill the only way (AI-790)
+        rows = [r for r in rows if r.action["type"] not in WALKS | {"evade"}]
+    if seen.get("at_your_heels") and not seen.get("menu"):  # a long run would be her death (AI-801)
+        rows = [r for r in rows if r.action["type"] != "travel" or not r.action.get("past_enemies")]
     out: list[Move] = []
     known: set[str] = set()
     keys: set[str] = set()
@@ -168,9 +172,10 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     # `heal` drinks by itself when a spell is too slow, where v1's card opens the pack for it.
     pick = _lock(seen)
     bleak = {r["ref"]: r["outlook"] for r in seen.get("nearby") or () if r.get("outlook")}
+    vials = {r["ref"]: _vials(r) for r in seen.get("nearby") or () if r.get("poison")}
     # Two mages "with 100% health" had 14 and 12 in all, and batch1_knight_003 ran from them (AI-771).
     health = {h.get("ref"): h.get("hp") for h in (seen.get("situation") or {}).get("hostiles") or ()}
-    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row, bleak),
+    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row, bleak, vials),
                 {"type": "heal"} if "drink" in str(row["id"]) else row["action"], "situation")
            for row in (seen.get("situation") or {}).get("options") or ()
            if pick != "" or row["id"] != "activate_target"]
@@ -198,6 +203,7 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         quest = f"what the quest \"{row['for_quest']}\" is about, " if row.get("for_quest") else ""
         but = ", who is dead" if row.get("dead") else ""
         but += f" ({row['no_way']})" if row.get("no_way") else ""
+        but += f" ({row['sleep']})" if row.get("sleep") else ""  # whose bed it is
         out.append(Move(f"found_{row.get('i')}", f"Travel to {row.get('name')}{but}"
                         + (f" in {where}" if where else "") + f", {_far(row)}: {quest}found when she looked "
                         f"for \"{seen.get('survey_query')}\"", {"type": "travel", "option": row.get("i")},
@@ -264,10 +270,19 @@ def _lock(seen: dict[str, Any]) -> str | None:
     return f"Pick the lock of {door.get('name') or 'this'}, only if the way leads through it. {note}".rstrip()
 
 
-def _card(row: dict[str, Any], bleak: dict[str, str]) -> str:
-    """`bleak`: who cannot be brought down, and why."""
-    if (row.get("action") or {}).get("type") == "attack" and (why := bleak.get(row["action"].get("ref"))):
+def _vials(row: dict[str, Any]) -> str:
+    """What the bottles in her pack do to this enemy. batch1_knight_035 chose to run from a Painted Troll, and
+    only its planner had read of the six bottles made for it (AI-805)."""
+    return f" ({'. '.join(str(row['poison']).split('. ')[:2])})" if row.get("poison") else ""
+
+
+def _card(row: dict[str, Any], bleak: dict[str, str], vials: dict[str, str] | None = None) -> str:
+    """`bleak`: who cannot be brought down, and why. `vials`: whom she has poison for."""
+    whom = row["action"].get("ref") if (row.get("action") or {}).get("type") == "attack" else None
+    if whom and (why := bleak.get(whom)):
         return f"{row.get('summary') or ''} (it {why})"
+    if whom and vials and whom in vials:
+        row = {**row, "summary": f"{row.get('summary') or ''}{vials[whom]}"}
     text, death, lost = str(row.get("summary") or ""), row.get("p_death_10s") or 0, row.get(
         "expected_hp_delta") or 0
     risks = [f"{death:.0%} risk of death"] if death >= RISKY else []
@@ -307,7 +322,7 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
             if isinstance(left := (healths or {}).get(ref), (int, float)):
                 health += f" ({left:.0f} points)" if health else f" with {left:.0f} health"
             note = f" ({row['enemy']})" if isinstance(row.get("enemy"), str) else ""
-            note += f" (it {row['outlook']})" if row.get("outlook") else ""
+            note += f" (it {row['outlook']})" if row.get("outlook") else _vials(row)
             return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
                     Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]

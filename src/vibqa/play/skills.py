@@ -2581,6 +2581,14 @@ def is_load_door(session: Any, ref: str) -> bool:
     return ref in idx.load_doors
 
 
+def refuge(session: Any, ref: str) -> bool:
+    """A door that ends a chase: to another place, and not into Oblivion. batch1_neutral_033 lost against two
+    creatures that had come out of an Oblivion Gate, and the gate was the nearest door. Two Frost Atronachs
+    stood behind it (AI-800)."""
+    dives = getattr(getattr(session, "world", None), "into_oblivion", None)
+    return is_load_door(session, ref) and not (dives and dives(ref))
+
+
 def gate_state(session: Any, ref: str | None) -> str | None:
     """`open` or `shut` for a swing door (never a load door) when the player has proof: walking into it
     and not moving shows it shut, and each activation since flips that. None when unknown. The game
@@ -4370,7 +4378,7 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         # AI-296: name the nearest door. Going through a load door ends the chase. One that is locked to her
         # does not: life_01_050 was sent to a gate at 37 of 277 health, and refused there (AI-519).
         gates = getattr(session, "blocked_gates", None) or {}
-        doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR" and is_load_door(session, r["ref"])
+        doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR" and refuge(session, r["ref"])
                  and r["ref"] not in gates and not shut_to_her(session, obs, r["ref"])]
         if doors:
             door = doors[0]

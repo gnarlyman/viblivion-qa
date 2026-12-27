@@ -44,6 +44,7 @@ from vibqa.play import (
     errands,
     field_repair,
     hearsay,
+    heels,
     leveling,
     levers,
     loot,
@@ -568,7 +569,7 @@ class RtPilot(SituationController):
             action, how = self._meant(x, seen) if in_world else (x.action, "")
             if in_world and (whom := self._elsewhere(action, allowed)):
                 action, how = {"type": "travel", "query": whom}, f", who is {whom}: go there"
-            if in_world and x is urged and action["type"] in RUNS and self._foes():
+            if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.chaser(s):
                 action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
             if dealer and action["type"] == dealer["for"]:
                 action = {"type": "ask", "ref": dealer["ref"]}
@@ -868,6 +869,8 @@ class RtPilot(SituationController):
             return "what it opens stands open, and using it again would shut that"
         if kind == "go_to" and (seal := told.shut(self.session).get(x.action.get("ref"))):
             return f"it is shut off {seal}"  # (AI-697)
+        if kind == "go_to" and levers.shut_passage(self.session, x.action.get("ref")):
+            return "it is locked, and she can neither pick it nor has the key: take another way"  # (AI-799)
         if kind == "go_to" and x.action.get("ref") in levers.doors_off(self.session):
             return "a shut gate bars the way to it, and no switch for that gate is known"  # (AI-573)
         if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
@@ -876,6 +879,8 @@ class RtPilot(SituationController):
                 ": look for another way out of here" if gate.startswith("by the ") else "")  # (AI-584, 697)
         if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
             return shut  # (AI-589)
+        if x.action.get("past_enemies") and kind == "travel" and heels.chaser(self.session):
+            return "one of them keeps up with her and would kill her on the way: fight it first"  # (AI-801)
         if kind in ("go_to", "travel") and self._no_way(M.same(x.action)):
             return "she got stuck on the way there twice, and nothing has changed since: look for another way"
         if kind == "ask" and (whom := self._heard_out(self._meant(x, seen)[0].get("ref")) or self._heard_from(

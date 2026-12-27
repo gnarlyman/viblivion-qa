@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import care, hazards, loot, navgrid, reach, skills, trip, wayside
+from vibqa.play import care, hazards, heels, loot, navgrid, prospects, reach, skills, trip, wayside
 from vibqa.play import protocol as P
 
 GOAL = [0.0, 6000.0, 0.0]
@@ -168,6 +168,66 @@ def test_past_enemies_she_runs_on_and_drinks_on_the_way():
     assert out["outcome"] == "arrived"
     out, _ = _errand(_Game(("hp_drop", _at(3000, hp=20.0, **near))), True)
     assert out["outcome"] == "hp_drop"
+
+
+def _bitten(monkeypatch, *, every=60, bite=20.0, bites=12, pace=280, hp=200.0, goal=30000.0, beatable=True,
+            behind=120.0):
+    """She runs past a mountain lion that keeps up with her and bites (AI-801)."""
+    monkeypatch.setattr(heels, "beatable", lambda *a: beatable)
+    monkeypatch.setattr(care, "drink_under_fire", lambda session: {
+        "outcome": "unsafe", "steps": 0, "frames": 0, "uses": []})
+    game = _Game(hp=hp)
+
+    def leg():
+        for n in range(bites * every // 10):
+            y = game.cur["pos"][1] + pace / 6
+            blow = bite if n and n % (every // 10) == 0 else 0.0
+            game.cur = {**game.cur, "pos": [0.0, y, 0.0], "world_frame": game.cur["world_frame"] + 10,
+                        "hp": game.cur["hp"] - blow, "nearby": [_foe((0.0, y - behind, 0.0))]}
+            if game.cur["hp"] <= 0:
+                return {"outcome": "died", "steps": n, "frames": n * 10}
+            if y >= goal:
+                break
+            if over := trip.heed(game, game.cur):
+                return {"steps": n, "frames": n * 10, **over}
+        return {"outcome": "arrived", "steps": 1, "frames": 10}
+
+    def errand():
+        return trip.errand(game, lambda: trip.run(game, leg, lambda: [0.0, goal, 0.0]), past_enemies=True)
+
+    return game, errand
+
+
+def test_a_run_ends_when_one_at_her_heels_would_kill_her_on_the_way(monkeypatch):
+    game, errand = _bitten(monkeypatch)
+    out = errand()
+    assert out["outcome"] == "hostile_near" and out["hostile"] == "FF00186E" and "Turn round" in out["hint"]
+    assert game.cur["hp"] == 140.0  # the third bite, and not the last
+    seen = {}
+    heels.annotate(game, seen)
+    assert "turn round and fight it" in seen["at_your_heels"]
+    # The same request again takes no step, as long as it is about.
+    assert errand()["frames"] == 0
+    game.cur = {**game.cur, "nearby": []}
+    assert heels.chaser(game) is None
+
+
+@pytest.mark.parametrize("more", [
+    {"goal": 1500.0},  # she is there before that
+    {"bite": 6.0, "every": 180},  # it hurts little: batch1_good_030 lost 75 on such a run, and got there
+    {"beatable": False},  # turning round would be no better
+    {"behind": 600.0}])  # what hurts her is not this one
+def test_a_run_goes_on_when_it_gets_her_there_or_a_fight_would_not_help(monkeypatch, more):
+    game, errand = _bitten(monkeypatch, **more)
+    assert errand()["outcome"] != "hostile_near"
+
+
+def test_she_turns_round_only_to_what_falls_before_she_does(monkeypatch):
+    monkeypatch.setattr(prospects, "takes", lambda session, base, hp: hp / 10.0)
+    monkeypatch.setattr(prospects, "pace", lambda session: (10.0, 5.0))
+    game, row = _Game(), {"base": "0003E9CB", "hp": 160.0}
+    for hp, holds in ((160.0, True), (60.0, False)):
+        assert heels.beatable(game, {**game.cur, "hp": hp}, row) is holds
 
 
 def test_past_enemies_no_step_of_a_walk_ends_for_one():

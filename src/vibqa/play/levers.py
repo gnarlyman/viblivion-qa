@@ -476,7 +476,7 @@ def _note(session: Any, ref: str, is_open: bool) -> None:
     before = _known(session).get(ref) or {}
     if not is_open and before.get("open") is False and before.get("quests") == row["quests"]:
         row["again"] = min(HOURS, 2 * before.get("again", AGAIN))
-    row.update({k: before[k] for k in ("lock", "pos", "cell", "name") if k in before})
+    row.update({k: before[k] for k in ("lock", "pos", "cell", "name", "passage") if k in before})
     _known(session)[ref] = row
 
 
@@ -571,10 +571,45 @@ def lock(session: Any, door: dict[str, Any]) -> None:
 
 def unlocked(session: Any, ref: str) -> None:
     """This door is no longer locked, or she can open it now."""
-    if "lock" in (_known(session).get(ref) or {}):
+    if "passage" in (_known(session).get(ref) or {}):
+        del _known(session)[ref]
+    elif "lock" in (_known(session).get(ref) or {}):
         del _known(session)[ref]
         _locked(session)
         tell(session)
+
+
+def no_passage(session: Any, ref: str) -> None:
+    """She stands at a door to another place that is locked, and can neither pick nor open it with a key.
+
+    The entrance of the shrine at Lake Arrius locks itself behind whoever comes in. The search for a way out
+    led batch1_good_026 to it again and again, and the three sessions after it too (AI-799). Outdoors no such
+    thing is remembered: the doors of a town open in the morning."""
+    obs, load_doors = session.cur, getattr(getattr(session, "names_index", None), "load_doors", None) or ()
+    level = next((word for line in obs.get("hud") or () if (
+        word := str(line).strip().casefold()) in P.LOCK_PROMPTS), None)
+    if level is None or ref not in load_doors or not P.is_interior(obs):
+        return
+    if _unlocks(session, ref, level):
+        unlocked(session, ref)
+    elif not _no_way(session, ref):
+        _known(session).setdefault(ref, {})["passage"] = level
+        _note(session, ref, False)
+
+
+def _no_way(session: Any, ref: str) -> bool:
+    """Whether to count on that door being locked still. Its quest may open it, or somebody in the house."""
+    from vibqa.play import loot
+
+    row = _known(session).get(ref) or {}
+    return "passage" in row and row.get("quests") == _quests(session) and (
+        loot._hours(session) - row["at"] < row.get("again", AGAIN)) and not (
+        _unlocks(session, ref, row["passage"]))
+
+
+def shut_passage(session: Any, ref: str | None) -> bool:
+    """Whether this door to another place counts as locked for her."""
+    return bool(ref) and "passage" in (_known(session).get(ref) or {}) and _no_way(session, ref)
 
 
 def _locked(session: Any) -> dict[str, Gate]:
@@ -1240,10 +1275,11 @@ def drops(session: Any) -> dict[str, Drop]:
 def doors_off(session: Any) -> set[str]:
     """The doors of this place behind such a gate. The way to the second nexus of Xedilian began with a pad
     behind a gate that only the end of the quest opens. rt_life_01 went back to it twelve times (AI-573).
-    And every door that opens only with a thing she does not have (AI-697)."""
+    And every door that opens only with a thing she does not have (AI-697), or that she found locked."""
     from vibqa.play import told as wants
 
-    return _behind(session) | wants.shut(session).keys()
+    return _behind(session) | wants.shut(session).keys() | {
+        ref for ref in _known(session) if shut_passage(session, ref)}
 
 
 def _behind(session: Any) -> set[str]:

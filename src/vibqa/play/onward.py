@@ -37,6 +37,7 @@ from vibqa.play import (
     floorroute,
     free_gear,
     gather,
+    heels,
     hurting,
     lava,
     leveling,
@@ -545,7 +546,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     if use := _press(session, obs, plan, seen) or _examine(session, obs, plan, seen):
         return use
-    if hp < trip.PRESSED * full if plan["foot"].get("past_enemies") else (
+    if (hp < trip.PRESSED * full or heels.chaser(session)) if plan["foot"].get("past_enemies") else (
             seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
@@ -592,6 +593,12 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             return {"action": {"type": "drink", "query": potions.CURE}, "why": "not to bed with this disease"}
         plan["next"] = "lie down"  # `_rest` says for how long
         return {"action": {"type": "activate"}, "why": "the level is earned: to bed"}
+    if plan["next"] == "lie down":  # and no menu came
+        vision.bed_taken(session, plan["to"]["ref"])
+        if plan["to"]["query"].casefold().strip() not in BEDS:
+            return None
+        plan["to"] = {"query": plan["to"]["query"]}
+        return _look(plan)
     if plan["next"] == "walk" and last.get("outcome") == "arrived" and (whom := _to_ask(session, obs, plan)):
         plan.update(next="ask", whom=whom)
         return {"action": {"type": "ask", "ref": whom}, "why": f"asking {plan['to']['name']}"}
@@ -732,14 +739,24 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
 def _press(session: Any, obs: dict[str, Any], plan: dict[str, Any],
            seen: dict[str, Any]) -> dict[str, Any] | None:
     """What she went up to is before her and works at a press: use it, whoever is about. Mazgra walked up to
-    the Great Sigil Stone twice with two enemies coming, had no word of using it, and left again (AI-693)."""
+    the Great Sigil Stone twice with two enemies coming, had no word of using it, and left again (AI-693).
+
+    So is a door to another place, when she went to that door or runs past enemies. In 56 of 120 cases she
+    stood at it with enemies near and then did something else. batch1_knight_033 went to a ladder to get away
+    from three, and looked up where Blackwood lies, with the way out before it (AI-804)."""
     last, ref = (seen.get("last") or {}).get("result") or {}, plan["door"]
     if (plan["next"] != "walk" or not ref or last.get("outcome") not in THERE
-            or P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) != "ACTI"
             or not _free(session, obs, ref) or skills.key_held(session, obs, ref)):
         return None
+    name, bound = (seen.get("target") or {}).get("name"), plan["asked"]["type"] == "go_to"
+    if P.FORM_TYPES.get((obs.get("target") or {}).get("form_type")) == "ACTI":
+        why = f"using {name or 'it'}"
+    elif (bound or plan["foot"].get("past_enemies")) and skills.refuge(session, ref):
+        why = f"through {name or 'the door'}"
+    else:
+        return None
     plan.update(next="through", at=obs["pos"])
-    return {"action": {"type": "activate"}, "why": f"using {(seen.get('target') or {}).get('name') or 'it'}"}
+    return {"action": {"type": "activate"}, "why": why}
 
 
 def _examine(session: Any, obs: dict[str, Any], plan: dict[str, Any],
@@ -1019,7 +1036,7 @@ def _to_sleep_in(hits: list[dict[str, Any]]) -> list[int]:
     else's bed, because that one alone was called "Bed" (AI-565)."""
     right = vision.BED_RIGHTS
     fits = [i for i, hit in enumerate(hits)
-            if hit.get("can_approach") and hit.get("sleep") not in (None, right["other"])]
+            if hit.get("can_approach") and hit.get("sleep") not in (None, right["other"], right["taken"])]
 
     def order(i: int) -> tuple[bool, bool, float]:
         hit = hits[i]

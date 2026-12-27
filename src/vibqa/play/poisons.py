@@ -144,6 +144,15 @@ def _best(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tup
     return fid, name, points
 
 
+def supply(session: Any, obs: dict[str, Any], base: Any, hp: float | None) -> tuple[str, float, int] | None:
+    """(name, harm, how many) of the bottles that would go on her weapon against this enemy."""
+    if not (best := _best(session, obs, base, hp)):
+        return None
+    fid, name, points = best
+    items = obs["possessions"]["items"]
+    return name, points, sum(i.get("count") or 0 for i in items if _id(i.get("id")) == fid)
+
+
 def annotate(session: Any, visible: dict[str, Any]) -> None:
     """Say with the enemy what the bottles do to it. onward_try_043 looked three times for the Turpentine in
     its pack, and closed it again, before the fight that used all six."""
@@ -153,9 +162,8 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
         live = raw.get(row.get("ref")) or {}
         if row.get("dead") or not live or not (row.get("hostile") or live.get("hostile") == 1):
             continue
-        if best := _best(session, obs, live.get("base"), live.get("hp")):
-            fid, name, points = best
-            n = sum(i.get("count") or 0 for i in obs["possessions"]["items"] if _id(i.get("id")) == fid)
+        if best := supply(session, obs, live.get("base"), live.get("hp")):
+            name, points, n = best
             row["poison"] = (f"You carry {n} {name}. Each costs it {points:.0f} health. In a fight they go "
                              "on your weapon by themselves, a new one after every hit.")
 

@@ -51,6 +51,7 @@ from vibqa.play import (
     bonuses,
     books,
     breadcrumbs,
+    byways,
     care,
     career,
     checkpoints,
@@ -77,6 +78,7 @@ from vibqa.play import (
     ground,
     hazards,
     hearsay,
+    heels,
     hotkeys,
     hurting,
     immunity,
@@ -1112,6 +1114,7 @@ class PlaySession:
             immunity.annotate(self, visible)
             bestiary.annotate(self, visible)
             prospects.annotate(self, visible)
+            heels.annotate(self, visible)
             poisons.annotate(self, visible)
             if self.new_game and self.goal.get("self_directed") is True:
                 opportunities.annotate_work_topics(self, visible.get("menu"))
@@ -1171,6 +1174,7 @@ class PlaySession:
                             key["where"] = has
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
+                    levers.no_passage(self, block)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
                     levers.unlocked(self, target["ref"])
@@ -1614,6 +1618,8 @@ class PlaySession:
                         crossings.add(self.nav, self.world,
                                       crossings.load(self.nav, self.world, esm, self.cache))
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
+                        self.levers = byways.add(self.nav, self.levers, byways.load(
+                            self.nav, self.world, esm, self.cache))
                         self.world.high_places(self.nav)
                         self.world.hanging(self.nav, self.ground)
                         self.free_gear = free_gear.load(esm)
@@ -2690,6 +2696,7 @@ class PlaySession:
         hp0 = (self.cur or {}).get("hp")
         _, it0 = PlaySession._actor_health(self.cur, ref)
         self.__dict__.pop("_fight_worn", None)
+        self._fight_arm = immunity.in_hand(self.cur)
         worn0 = PlaySession._worn_gear(self.cur)
         result = run()
         worn0 = self.__dict__.pop("_fight_worn", worn0)
@@ -2748,6 +2755,7 @@ class PlaySession:
                 "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
                 "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
                 **{k: prior[k] for k in ("regenerates", "weapon") if prior.get(k)},
+                **PlaySession._now_at(self),
             }
             PlaySession._save_fight_memory(
                 self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
@@ -2815,8 +2823,11 @@ class PlaySession:
         if base := actor.get("base"):
             # AI-350: remember it by kind for later sessions, so the trapped rule never forces it again.
             strong = self.__dict__.setdefault("too_strong", {})
+            # What she fought it with, not what she holds now: the weapon falls out of the hand of the dead,
+            # and batch1_knight went back to Gable the Traitor with the sword that had lost to him (AI-803).
             strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True,
-                            "weapon": immunity.in_hand(self.cur)}
+                            "weapon": self.__dict__.get("_fight_arm") or immunity.in_hand(self.cur),
+                            **PlaySession._now_at(self)}
             PlaySession._save_fight_memory(self, base, strong[base])
         return {
             "its_health_pct": round(100 * (actor.get("hp") or 0) / actor["hp_base"])
@@ -2884,6 +2895,13 @@ class PlaySession:
             return None
         return sessions_root(cfg) / PlaySession.FIGHT_MEMORY, f"{driver.name}/{getattr(driver, 'model', '')}"
 
+    def _now_at(self) -> dict[str, int]:
+        """A verdict holds from the level at which it was made. Gable the Traitor beat batch1_knight at level
+        5. At 13 he did so again, the entry still said 5, and the next session forgot him at once. It fought
+        him with 124 health and died (AI-802)."""
+        level = bestiary.level_of(self) or getattr(self, "initial_level", None)
+        return {"level": level} if isinstance(level, int) else {}
+
     def _save_fight_memory(self, base: str, entry: dict | None) -> None:
         """Remember a lost fight for later sessions of the same driver and model, as a player
         remembers what killed them after reloading. Each agent learns only from its own fights.
@@ -2933,7 +2951,7 @@ class PlaySession:
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
                 continue
-            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates", "armor")
+            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates", "weapon", "armor")
             strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
 
     @staticmethod
@@ -3934,6 +3952,10 @@ class PlaySession:
         trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
         cur = getattr(self, "cur", None) or {}
         near = skills._hostiles(cur, skills.HOSTILE_NEAR)
+        if action["type"] not in ("move", "look") and (rows := prospects.hemmed(self)) and (
+                not PlaySession._trapped_standoff(self)):
+            return {"outcome": "refused", "steps": 0, "frames": 0,
+                    "hint": prospects._hemmed_in(self, rows) + ". Attack it with style tactical."}  # AI-790
         if not trapped or not near:
             return None
         ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
@@ -3993,8 +4015,8 @@ class PlaySession:
         refused = sum(
             1 for r in rows
             if ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("outcome") == "refused"
-            and "Running is not working" in str(
-                ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("hint"))
+            and any(why in str(((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("hint"))
+                    for why in ("Running is not working", prospects.NO_CHOICE))
         )
         return refused >= PlaySession.STANDOFF_REFUSALS
 
@@ -5356,6 +5378,7 @@ class PlaySession:
                     drawn = chores.ready_weapon(self, action["ref"])
                     # What was taken off on purpose did not break (nat_01_t: five whole pieces "broken").
                     self._fight_worn = PlaySession._worn_gear(self.cur)
+                    self._fight_arm = immunity.in_hand(self.cur)
                     during = chores.worn_names(self)
 
                     def strike() -> dict[str, Any]:
@@ -5377,6 +5400,7 @@ class PlaySession:
                             back = chores.redress(self, before, during)
                             chores.ready_weapon(self, ref)
                             self._fight_worn = PlaySession._worn_gear(self.cur)
+                            self._fight_arm = immunity.in_hand(self.cur)
                             drawn = dressed = None  # nothing left to put back
                             real = engage()
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
@@ -5389,6 +5413,7 @@ class PlaySession:
                                 out = {**out, "hint": immunity.advice(self, foe)}
                                 break
                             self._fight_worn, drawn = PlaySession._worn_gear(self.cur), other
+                            self._fight_arm = immunity.in_hand(self.cur)
                             real = engage()
                             total = {k: (out.get(k) or 0) + (real.get(k) or 0)
                                      for k in ("steps", "frames", "swings")}
@@ -5722,7 +5747,9 @@ class PlaySession:
             try:
                 from vibqa.play import retention
 
-                result["compacted"] = retention.compact_closed(self.dir)
+                # A frozen copy of the code has no docs beside it. Those of the config's checkout count.
+                docs = (self.cfg.config_dir or self.cfg.repo_root) / "docs"
+                result["compacted"] = retention.compact_closed(self.dir, docs=docs)
             except (ImportError, OSError, ValueError) as exc:  # storage must never change a verdict
                 print(f"Could not compact {self.id}: {exc}", file=sys.stderr)
         return result

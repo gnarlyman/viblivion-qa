@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import breath, companions, floorroute, foes, hazards, hurting, levers, lifts, reach
+from vibqa.play import breath, companions, floorroute, foes, hazards, heels, hurting, levers, lifts, reach
 from vibqa.play import protocol as P
 
 ON = os.environ.get("VIBQA_TRIP", "1") != "0"
@@ -125,6 +125,7 @@ class _Trip:
         self.stops = STOPS and bool(getattr(session, "_errand", False)) and not (
             rushing(session) or _alive(obs, self.goal))
         self.dry = False  # nothing left to drink on a run past enemies
+        self.heels = heels.Heels(self.hp0)  # who strikes her on such a run
         self.busy = False  # at something beside the way
         self.must = False  # and the way leads on only when that is done
         self.spent = 0  # frames of that
@@ -198,6 +199,11 @@ class _Trip:
             return False
         coming_up, working = combat_magic.healing_to_come(self.session.cur)
         return working < care.AT_ONCE and preparation.nearly_dead(self.session, coming_up)
+
+    def run_down(self, obs: dict[str, Any]) -> dict[str, Any] | None:
+        """How a run past enemies ends when one of them would kill her before she is there."""
+        row = self.heels.feel(self.session, obs, self.gap()) if rushing(self.session) else None
+        return row and {"outcome": "hostile_near", "hostile": row["ref"], "hint": heels.HINT}
 
     def drink(self) -> dict[str, Any]:
         """The game stands still while she is in her pack."""
@@ -365,6 +371,8 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     if not trip or obs.get("mode") != 1:
         return None
     if rushing(session):
+        if over := trip.run_down(obs):
+            return over
         if trip.thirsty():
             return {"outcome": "hp_drop"}
     elif told := companions.heed(session, obs):
@@ -517,6 +525,8 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
         if goal_at := where():
             if round_by := floorroute.pocket(session, session.cur, trip.goal, goal_at):
                 return {"outcome": "wrong_floor", "steps": 0, "frames": 0, **round_by}
+            if over := trip.run_down(session.cur):
+                return {"steps": 0, "frames": 0, **over}
             began = session.cur.get("world_frame")
             levers.settle(session, goal_at)
             trip.stood(began)
@@ -557,6 +567,9 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
                 if walk(lambda at=out["lift"]: trip.call(at))["outcome"] != lifts.CALLED:
                     break
                 passed.append("called the lift")
+            elif out.get("outcome") in ("hp_drop", "hostile_near") and (over := trip.run_down(session.cur)):
+                out = {**out, **over}
+                break
             elif out.get("outcome") == "hp_drop" and trip.thirsty() and walk(trip.drink)["uses"]:
                 passed.append("drank")
             elif trip.goes_on(out) or out.get("outcome") == "fell" and walk(trip.land)["outcome"] == "landed":

@@ -365,3 +365,20 @@ def test_a_tower_of_a_burning_plane_is_behind_a_gate():
     assert all(atlas.behind_gate(f"{c:08X}") for c in (LOW, HIGH, CAVE, KEEP))
     assert not any(atlas.behind_gate(c) for c in (f"{FIELD:08X}", "00000002", "00000FFF", None))
     assert not _atlas().behind_gate(f"{KEEP:08X}")  # a land without lava: a paradise or a dream
+
+
+def test_a_gate_into_oblivion_is_no_refuge():
+    """batch1_neutral_033 fled from two of its creatures into the gate, to two more (AI-800)."""
+    atlas = _atlas()
+    atlas._cells = {**atlas._cells, LOW: atlas._cells[LOW]._replace(burns=True)}
+    refs = {name: f"{ref:08X}" for name, ref in (
+        ("gate", 0xA0), ("house", 0x91), ("out", OUT), ("up", PORTAL))}
+    # Out of it again, or from one of its places to another, a door is as good as any.
+    assert {name for name, ref in refs.items() if atlas.into_oblivion(ref)} == {"gate"}
+    assert not atlas.into_oblivion("00000BAD") and not atlas.into_oblivion(None)
+    s = SimpleNamespace(world=atlas, names_index=SimpleNamespace(load_doors={*refs.values()}))
+    assert {name for name, ref in refs.items() if skills.refuge(s, ref)} == {"house", "out", "up"}
+    assert not skills.refuge(s, "000000FF")  # leads nowhere else
+    assert vision.door_context(atlas, [], refs["gate"]) == {
+        "leads_to": "a plane of Oblivion", "into_oblivion": True}
+    assert "into_oblivion" not in vision.door_context(atlas, [], refs["house"])

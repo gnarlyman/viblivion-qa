@@ -14,6 +14,7 @@ import shutil
 import stat
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from vibqa.play import journal, store
 QUALITY = 80
 # Measured sample of 60 gameplay screenshots at 640x480. Reports label projections as estimates.
 WEBP_FRACTION = 0.07
+WORKERS = 6  # pictures at a time: a stretch of two hours has 9,000
 _LOGICAL = re.compile(r"frames/(t[0-9]{4,6})\.png")
 _LINK = re.compile(rb'((?:href|src)="frames/)(t[0-9]{4,6}\.png)"')
 
@@ -137,6 +139,8 @@ def _closed(folder, *, opt_in):
         "max_active_ms",
         "give_up",
         "stalled",
+        "stopped",  # how each stretch of a career ends: 33 of the 99 sessions of `batch1` (H-520)
+        "disk_low",
     }:
         return None
     if not (result.get("records") == status.get("records") and type(result.get("records")) is int):
@@ -246,6 +250,13 @@ def _prepare(src):
     return info, data
 
 
+def _try(src):
+    try:
+        return _prepare(src)
+    except (OSError, ValueError, KeyError, Image.DecompressionBombError):
+        return None
+
+
 def _relink(folder, names):
     # Generated HTML must also work from disk, without the WebUI's .png fallback.
     html = folder / "timeline.html"
@@ -274,19 +285,11 @@ def compact_closed(folder: Path, *, docs: Path | None = None) -> dict:
     frames = folder / "frames"
     # Bound temporary disk use. A crash before unlink leaves two valid copies.
     for start in range(0, len(names), 256):
-        ready = {}
-        for name in names[start : start + 256]:
-            src = frames / name
-            if not _ordinary(src):
-                continue
-            try:
-                candidate = _prepare(src)
-            except (OSError, ValueError, KeyError, Image.DecompressionBombError):
-                candidate = None
-            if candidate:
-                ready[name] = candidate
-            else:
-                stats["skipped"] += 1
+        batch = [name for name in names[start : start + 256] if _ordinary(frames / name)]
+        with ThreadPoolExecutor(WORKERS) as pool:
+            found = list(pool.map(lambda name: _try(frames / name), batch))
+        ready = {name: candidate for name, candidate in zip(batch, found, strict=True) if candidate}
+        stats["skipped"] += len(batch) - len(ready)
         if not ready:
             continue
         if not _tree(frames):
