@@ -270,15 +270,19 @@ def test_scripted_recovery_uses_unique_editor_ids_and_complete_target_profiles(t
             spell(14, b"DUPLICATE", heal),
             spell(15, b"Self", _effect(b"REHE", 5, 3)),
             spell(16, b"Incomplete", heal + _effect(b"XXXX", 1, 3)),
+            spell(17, b"TrapDeath", _effect(b"DGHE", 10000, 3, range_id=2)),
+            spell(18, b"TrapHurt", _effect(b"DGHE", 40, 3, range_id=2)),
         )
         + _group(
             b"MGEF",
             _base(1, b"REHE", "Restore Health"),
             _base(2, b"RESP", "Restore Magicka"),
             _base(3, b"FIDG", "Fire Damage", 5),
+            _base(4, b"DGHE", "Damage Health", 5),
         )
     )
     assert magic.catalog(p).restorative_spells == {"traphelp": "Restore Health", "other": "Restore Magicka"}
+    assert magic.catalog(p).deadly_spells == {"trapdeath"}
 
 
 def test_master_looks_up_spell_and_potion_profiles_by_visible_exact_name(tmp_path: Path) -> None:

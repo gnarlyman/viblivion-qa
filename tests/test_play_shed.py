@@ -233,3 +233,55 @@ def test_what_would_pin_her_again_stays_where_it_is(monkeypatch):
     _bag(monkeypatch, s)
     monkeypatch.setattr(skills, "_hostiles", lambda cur, near: [])
     assert shed.take_back(s) == [] and s._put_down
+
+
+@pytest.mark.parametrize("what, lets, outcome, gone", [
+    ("staff of lightning", True, "done", ["Staff of Lightning"]),
+    ("War Axe", True, "done", ["Steel War Axe"]),
+    ("Staff of Lightning", False, "kept", []),  # a quest still wants it in her pack
+    ("Silver Shortsword", True, "done", ["Silver Shortsword"]),  # in her hand: taken off first
+    ("Skeleton Key", True, "not_carried", [])])
+def test_one_thing_is_put_down_by_its_name(monkeypatch, what, lets, outcome, gone):
+    """AI-796: "drop the staff at the altar", said the plan for hours, and there was no step for it."""
+    s = _her(100.0)
+    run, done = _bag(monkeypatch, s)
+    items = s.cur["possessions"]["items"]
+    monkeypatch.setattr(loot, "_menu", lambda session: {})
+
+    def take_off(names):
+        for i in items:
+            i["equipped"] = i["equipped"] and NAMES[i["id"][2:]] not in names
+        return names
+
+    run.take_off = take_off
+    left = []
+
+    def select(session, i, drop=False):
+        assert drop
+        if lets:
+            left.append(i)
+            items[:] = [x for x in items if NAMES[x["id"][2:]] != i]
+        return {"steps": 1, "frames": 6, "outcome": "clicked"}
+
+    monkeypatch.setattr(skills, "menu_select", select)
+    out = shed.lay_down(s, what)
+    assert out["outcome"] == outcome and left == gone
+    assert not getattr(s, "_put_down", None)  # she does not mean to come back for it
+    # Nor does a search of the room pick it up again. Elsewhere it is loot like any other.
+    down = loot.laid_down(s)
+    assert len(down) == len(gone)
+    monkeypatch.setattr(loot, "wanted", lambda *a: True)
+    for base, cell in down.items():
+        row = dict(type="WEAP", base=base, ref="FF000001")
+        assert not loot._loose(s, row, None)
+        s.cur["cell_id"] = cell + "9"
+        assert loot._loose(s, row, None)
+    assert not done or done[-1] == "close"
+
+
+def test_the_name_of_a_thing_goes_with_drop():
+    from vibqa.play import protocol as P
+    from vibqa.play import v3
+
+    assert v3._KEYS_V3["drop"] == {"type": True, "option": False, "item": False}
+    assert P.FORM_TYPES[33] == "WEAP"

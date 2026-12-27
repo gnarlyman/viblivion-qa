@@ -318,3 +318,27 @@ def test_the_tutorial_does_not_begin_again_outside():
     cells = {"a_t1": "000272F2", "a_t2": "00005E3D", "a_t3": "0000A1B2"}
     assert career.outside(["a_t3", "a_t2", "a_t1"], lambda nid: {"cell": cells[nid]})
     assert not career.outside(["a_t1"], lambda nid: {"cell": cells[nid]})
+
+
+def test_after_a_death_a_save_from_the_flight_before_it_is_the_last_choice():
+    # batch1_neutral_012 began with 38 of 111 health and the pack behind it, and lived 51 seconds (AI-782).
+    lost_ones = {"a_t9", "a_t8"}
+    s, line = life(), lambda nid: [nid, "a_t0"]
+    career.settle(s, ended("dead", "a_t5", "a_t8", "a_t9"), lost(s, "00000007"), line,
+                  about=lambda nid: {"lost": True} if nid in lost_ones else {})
+    assert s["node"] == "a_t5"
+    s = life()
+    career.settle(s, ended("dead", "a_t9"), lost(s, "00000007"), lambda nid: [],
+                  about=lambda nid: {"lost": True})
+    assert s["node"] == "a_t9"  # there is no other
+
+
+@pytest.mark.parametrize("trigger, lost_one", [
+    ({"hunted": 0.34}, True), ({"hunted": 0.9}, False), ({"hunted": None}, False), ({}, False)])
+def test_a_save_tells_whether_she_was_losing_a_fight(tmp_path, trigger, lost_one):
+    node = tmp_path / "_nodes" / "a_t1"
+    node.mkdir(parents=True)
+    (node / "save.ess").write_bytes(b"")
+    (node / "node.json").write_text(json.dumps({"cell_id": "0x00033912", "trigger": trigger}),
+                                    encoding="utf-8")
+    assert career.about(tmp_path, "a_t1").get("lost", False) is lost_one

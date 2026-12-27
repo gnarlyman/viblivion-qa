@@ -341,3 +341,16 @@ def test_a_choice_that_takes_gold_says_how_much(tmp_path):
         "label": topic, "price": "5,000 gold. You carry 1,133, too little: come back when you have it."}
     assert shown({gold: 6000})["price"] == "5,000 gold. You carry 6,000."
     assert "price" not in shown(None)
+
+
+def test_a_refusal_that_ends_the_talk_is_known(tmp_path):
+    # Orgnolf threw batch1_knight out nine times over "Gather Clues" (AI-791).
+    def gates(flags):
+        return _master(tmp_path, clues=[
+            _rec(b"INFO", 80, _cond(72, 1, 51, op=0) + _cond(76, 60) + _sub(b"DATA", b"\0\0\0")),
+            _rec(b"INFO", 81, _cond(72, 1, 51, op=0) + _sub(b"DATA", bytes((0, 0, flags))))])
+
+    rude = gates(0x11)
+    for score, out in ((None, {"Gather Clues": 60}), (59, {"Gather Clues": 60}), (60, {})):
+        assert rude.turned_away("Orgnolf Hairy-Legs", {}, score) == out
+    assert gates(0x10).turned_away("Orgnolf Hairy-Legs", {}, 20) == {}  # he only says no

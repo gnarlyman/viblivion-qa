@@ -173,6 +173,12 @@ def interaction_target(rec: dict, obs: dict, sampled: set[str], *, pending_fade:
     return None
 
 
+def health_share(obs: dict[str, Any]) -> float | None:
+    hp, full = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
+    numbers = isinstance(hp, (int, float)) and isinstance(full, (int, float)) and full > 0
+    return round(hp / full, 2) if numbers else None
+
+
 def why_not_quiet(obs: dict[str, Any]) -> str | None:
     """None when a save is a stable start: a valid sample, no menu or fade, on land, no live hostile near.
     Otherwise the reason (the save waits for a later turn)."""

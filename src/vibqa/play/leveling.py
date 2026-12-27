@@ -76,16 +76,34 @@ def finisher(session: Any, attribute: str | None = None) -> tuple[str, str] | No
 CHANGES = ("Shield", "Water Walking", "Water Breathing", "Feather", "Fire Shield", "Frost Shield",
            "Shock Shield")
 HEAL_GOAL = 49  # readiness.SKILLS
+HEAL_RANK = 25  # Restoration for Heal Major Wounds
+
+
+def slow(session: Any) -> list[str]:
+    """The skills that practice hardly raises any more. It never gets faster again, so the list is kept with
+    the storage state. rt_shara_11 cast 513 times for two points of Restoration: seven minutes of its first
+    fourteen (AI-579)."""
+    state = getattr(session, "_stash", None)
+    home = state if isinstance(state, dict) else session.__dict__
+    return home.setdefault("slow_practice", [])
+
+
+def heals_enough(session: Any, rank: int | None) -> bool:
+    """Restoration 49 is what one character had at Kvatch. What it is for is asked for by itself: a heal of
+    25 points, and potions. Practice stops at 90 casts for a point, near 38 for whoever has no talent for it.
+    batch1_knight stood at 39 of 49 through fifteen sessions, with all but a hammer ready (AI-792)."""
+    return (rank or 0) >= HEAL_GOAL or (rank or 0) >= HEAL_RANK and "Restoration" in slow(session)
 
 
 def will_spell(session: Any) -> tuple[str, str] | None:
-    """(spell, skill) for Willpower once her healing is good enough for Kvatch (AI-392).
+    """(spell, skill) for Willpower once her healing is good enough for Kvatch (AI-392), or as good as
+    practice makes it (AI-792).
 
     The game counts 4.0 points for a cast of Alteration and 0.6 for one of Restoration, and a low rank needs
     few. Shara cast her heal 269 times for one gain at Restoration 74, with Alteration at 5: one cast."""
     magic, saved = getattr(session, "magic", None), current(session)
     skills, majors = saved.get("skills") or {}, (saved.get("custom_class") or {}).get("major_skills") or ()
-    if (skills.get("Restoration") or 0) < HEAL_GOAL or "Alteration" in majors or getattr(
+    if not heals_enough(session, skills.get("Restoration")) or "Alteration" in majors or getattr(
             session, "_will_spell_failed", False):
         return None
     best = None

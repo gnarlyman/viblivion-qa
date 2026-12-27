@@ -293,6 +293,19 @@ def test_a_painting_behind_crates_is_looked_at_from_the_other_side():
     assert w.pos[1] > at(0, 540)[1]
 
 
+@pytest.mark.parametrize("low", [True, False])
+def test_a_rim_before_a_thing_out_of_reach_is_stepped_over(low):
+    """batch1_neutral_025 stood 207 from the Sigil Stone, before a low rim, and looked at it four times over
+    (AI-786). What cannot be got over ends the walk all the same."""
+    w = World(walls=[((-900, 515), (900, 515))], grid=network([(0, 0), (0, 240), (0, 470)]),
+              refs=[dict(ref="00032D44", ft=18, pos=at(0, 690), rad=99.1)])
+    w.jump = lambda: w.walls.clear() if low else None
+    w.world._by_ref = {}
+    out = skills.go_to(w, "00032D44")
+    assert (out["outcome"] == "arrived") is low and out["frames"] < 3600, out
+    assert (w.pos[1] > at(0, 515)[1]) is low
+
+
 def _raynils_room():
     """Olav's Tap and Tack, upstairs: Raynil's room, the hall, and the room beside his past the wall."""
     grid = network([(504, 355), (506, 234), (563, 137), (548, 40)], [(504, 355), (415, 357), (307, 357)],

@@ -1,5 +1,6 @@
 """No step over an edge that she cannot get back up (AI-703), and holes that nothing leads out of (AI-704)."""
 
+import inspect
 import math
 import time
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ import numpy as np
 import pytest
 
 from tests.test_play_solid import _box, _quad
-from vibqa.play import edges, floorroute, footing, solid, strand
+from vibqa.play import edges, floorroute, footing, skills, solid, strand
 from vibqa.play import protocol as P
 
 CELL = "0x0004D600"
@@ -111,6 +112,31 @@ def test_steps_that_are_left_alone(monkeypatch, kind, keys, more):
     monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
     s.cur.update(more)
     assert "forward" in _held(edges.mind(s, s.cur, _press(*keys), kind))
+
+
+def test_the_blind_hop_of_a_stuck_walk_does_not_lead_over_the_edge(monkeypatch):
+    """AI-789. The guard had kept her from the edge, the walk took that for being stuck, hopped and went on
+    in the air, where no floor was near her feet."""
+    s = _session(monkeypatch)
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
+    hop = skills.unstuck_step(4, 2)
+    assert {"forward", "back"} <= _held(hop)
+    assert _held(edges.mind(s, s.cur, hop, "unstuck3")) == {"back"}  # away from the edge she may
+    assert edges.stopped(s)
+    s.seq += 1
+    air = {**s.cur, "pos": [60.0, 8.0, 80.0]}
+    assert _held(edges.mind(s, air, _press("forward", frames=11), "walk")) == set()
+    s.seq += edges.HOP_STEPS  # a jump that was meant is no business of the guard
+    assert _held(edges.mind(s, air, _press("forward", frames=11), "walk")) == {"forward"}
+    s.seq += edges.STOPPED
+    assert not edges.stopped(s)
+
+
+def test_a_hop_on_even_ground_or_over_a_low_ledge_stays_as_it_is(monkeypatch):
+    s = _session(monkeypatch, fall=-400)
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
+    hop = skills.unstuck_step(4, 2)
+    assert _held(edges.mind(s, s.cur, hop, "unstuck3")) == _held(hop) and not edges.stopped(s)
 
 
 def test_she_does_not_stand_still_while_a_new_place_is_looked_at(monkeypatch):
@@ -225,3 +251,34 @@ def test_in_a_fight_she_goes_down_where_a_way_leads_back_up(monkeypatch, stairs,
     s = _session(monkeypatch, *(steps if stairs else ()), fall=-200)
     monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0 if key == "forward" else 270.0)
     assert _held(edges.mind(s, s.cur, _press(key), "duel_close_in")) == ({key} if goes else set())
+
+
+def test_in_a_fight_she_does_not_run_beside_an_edge(monkeypatch):
+    """fall_lab_3 ran along a platform's rim with a blow in the air, slid over it and fell 2,000 units."""
+    s = _session(monkeypatch)
+    floors = solid.surfaces()
+    s.cur["pos"][0] = next(x for x in range(200, 0, -2) if floors.heights(x, 8.0)[-1:] == [0.0])
+    for kind, turn, left in (("duel_swing_follow", 0.0, set()), ("walk", 0.0, {"forward"}),
+                             ("duel_swing_follow", 270.0, {"forward"})):
+        monkeypatch.setattr(edges.lava, "facing", lambda obs, step, turn=turn: turn)
+        assert _held(edges.mind(s, s.cur, _press("forward"), kind)) == left, (kind, turn)
+
+
+def test_the_look_goes_deep_enough(monkeypatch):
+    s, seen = _session(monkeypatch), []
+    make = solid.surfaces
+    monkeypatch.setattr(solid, "surfaces", lambda *a, **k: seen.append(k) or make(*a, **k))
+    edges.mind(s, s.cur, _press("forward"), "duel_chase")
+    assert seen[0]["deep"] >= 8000
+
+
+def test_what_can_move_has_a_floor_until_it_does(monkeypatch):
+    """fall_lab_4 was kept a hundred times from a balcony that comes down only at the end of the tower."""
+    asked = {}
+    monkeypatch.setattr(solid.nif, "of",
+                        lambda folder, model, rest=False: asked.setdefault("rest", rest) and None)
+    monkeypatch.setattr(solid, "_filed", lambda key: {(7, solid.NO, solid.NO): (0, 1)})
+    placed = solid.Placed(["balcony.nif"], np.zeros((1, 3)), np.zeros(1, int), np.zeros((1, 7)), None)
+    solid.surfaces(placed, None, None, 7, [0.0, 0.0, 0.0], 100.0, rest=True)
+    assert asked == {"rest": True}
+    assert "rest=True" in inspect.getsource(edges._map)

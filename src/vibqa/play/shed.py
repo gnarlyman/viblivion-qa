@@ -176,6 +176,43 @@ def lighten(session: Any) -> dict[str, Any]:
                **({"over_by": left} if left else {}))
 
 
+def lay_down(session: Any, what: str) -> dict[str, Any]:
+    """The `drop` action with the name of a thing: one of it goes on the ground where she stands.
+
+    A quest can want that. Four Everscamps follow whoever carries their staff, until it lies at the shrine in
+    Darkfathom Cave. The planner of batch1_knight wrote "drop the staff at the altar" for hours and had no
+    step for it, so she stood there, looked for the altar six times and left again (AI-796)."""
+    from vibqa.play import belongings, loot
+
+    run, want, held = loot._Search(session), belongings._name_words(what), []
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, **more}
+
+    for item in (session.cur.get("possessions") or {}).get("items") or ():
+        fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
+        name = session.name_of(None, fid) or ""
+        words = belongings._name_words(name)
+        if want and want <= words and item.get("count"):
+            tab = _TABS.get(P.FORM_TYPES.get(item.get("ft")), "Miscellaneous tab")
+            held.append((len(words - want), bool(item.get("equipped")), name, tab, fid))
+    if not held:
+        return end("not_carried", hint=f"She carries nothing called {what}.")
+    _, worn, name, tab, fid = min(held)
+    if worn and name not in run.take_off([name]):
+        return end("worn", hint=f"{name} is in use and could not be taken off.")
+    if session.cur.get("mode") == 1:
+        run.step({"type": "press", "key": "inventory"}, "shed_open")
+    down: dict[str, int] = {}
+    _let_fall(session, run, [(1, name, tab, fid)], down)
+    run.close()
+    if not down.get(name):
+        return end("kept", hint=f"The game does not let her put {name} down here: a quest still wants it in "
+                                "her pack. Go to the exact place first.")
+    loot.laid_down(session)[fid] = session.cur.get("cell_id")
+    return end("done", dropped=down)
+
+
 def _let_fall(session: Any, run: Any, todo: list[tuple[int, str, str, str]], down: dict[str, int]) -> None:
     from vibqa.play import loot, market, skills
 

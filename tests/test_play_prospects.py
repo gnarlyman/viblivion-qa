@@ -6,6 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from vibqa.play import bestiary, prospects
+from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.belief import EntityTrack, PlayerState, SituationState
 from vibqa.play.situation_v1.options import generate_options
 from vibqa.rt_play import moves
@@ -82,3 +83,30 @@ def test_nobody_is_lured_away_to_be_fought_alone_when_it_would_not_fall_then_eit
     why = {f.ref_id: "heals" for f in foes} if bleak else {}
     fights = [moves._card(o.to_card(), why) for o in options if o.action["type"] == "attack"]
     assert fights and all(("(it heals)" in text) == bleak for text in fights)
+
+
+def test_one_that_stood_up_to_her_weapon_is_left_alone_until_she_has_another():
+    # Gable healed as fast as batch1_knight_010 hurt him, and the next forecast was "commit", 89% (AI-781).
+    sword = {"id": "0x00000AAA", "ft": 33, "equipped": 1}
+    s = _session((SCAMP, 100.0, 300.0, 0.0), pace=[600.0, 100.0, 100.0, 100.0])
+    s.cur["possessions"] = {"items": [sword]}
+    assert "outlook" not in _seen(s)["nearby"][0]
+    s.too_strong = {SCAMP[2:]: {"name": "Gable", "regenerates": True, "weapon": "00000AAA"}}
+    assert "you cannot kill it with what is in your hand" in _seen(s)["nearby"][0]["outlook"]
+    s.cur["possessions"] = {"items": [{**sword, "id": "0x00000BBB"}]}
+    assert "outlook" not in _seen(s)["nearby"][0]
+
+
+@pytest.mark.parametrize("hp, foes, lost_fight", [
+    (95.0, (45.0, 56.0), False),  # batch1_neutral_017: she turned round and won
+    (80.0, (180.0, 280.0), True),  # rt_life_41
+    (40.0, (71.0, 34.0, 16.0), True)])  # fort_lab_2
+def test_running_is_refused_only_from_a_fight_that_can_be_won(monkeypatch, hp, foes, lost_fight):
+    s = _session(*[(SCAMP, health, 200.0 + n, 0.0) for n, health in enumerate(foes)], hp=hp)
+    monkeypatch.setattr(PlaySession, "_trapped_standoff", lambda self: False)
+    s.new_game, s.progress = True, NS(trapped=lambda: (4, 6, hp + 30, hp))
+    assert prospects.too_much(s) is lost_fight
+    refused = PlaySession._trapped_flight(s, {"type": "travel", "option": 0, "past_enemies": True})
+    assert (refused is None) is lost_fight
+    s.cur["nearby"] = []
+    assert not prospects.too_much(s)

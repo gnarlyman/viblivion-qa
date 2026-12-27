@@ -16,6 +16,7 @@ from vibqa.play import (
     quest_log,
     quest_spots,
     quest_things,
+    quest_uses,
     shelves,
     skills,
     told,
@@ -125,6 +126,8 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None, came_
         out["destination_area"] = kind
         if kind == "open world" and out["leads_to"] == dest:
             out["leads_to"] = "Tamriel"
+    if hasattr(world, "dead_end") and world.dead_end(ref):
+        out["dead_end"] = True
     if len(history) > 1 and history[-2] == dest and came_by in (None, ref):
         out["back_to_previous"] = True
     elif dest in history or (memory and dest in memory.visited):
@@ -1232,8 +1235,9 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := quest_spots.rows(session, term) or quest_things.rows(
-            session, term) or quest_things.rows(session, quest_things.named(session, term))
+    if not living and term and (spots := quest_spots.rows(session, term) or quest_uses.rows(
+            session, term) or quest_things.rows(session, term) or quest_things.rows(
+                session, quest_things.named(session, term))
             or hearsay.rows(session, term) or quest_spots.rows(session, term, quest_spots.aiming)):
         # AI-391, AI-495: she named a quest that waits for her to come somewhere, for a thing, or the thing.
         hits = spots
@@ -1576,6 +1580,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "leads_to",
                 "destination_area",
                 "back_to_previous",
+                "dead_end",
                 "visited",
                 "passage",
                 "approach_dz",

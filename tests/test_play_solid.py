@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from tests.walk_world import Rocks, network
-from vibqa.play import footing, nif, skills, solid
+from vibqa.play import footing, nif, skills, solid, zones
 
 CHEST = "00000001"
 
@@ -355,7 +355,35 @@ def test_the_floor_of_shallow_lava_is_on_the_map(monkeypatch, top, limit):
     """rt_shara_49 waded in the pit of the Anguish Keep, 69 units deep, and the map had no floor there."""
     asked = []
     monkeypatch.setattr(footing.lava, "level", lambda *_: top)
-    monkeypatch.setattr(footing.solid, "surfaces", lambda *a: asked.append(a[-1]))
+    monkeypatch.setattr(footing.solid, "surfaces", lambda *a, **_: asked.append(a[-1]))
     s = SimpleNamespace(_solid="read", world=object())
     footing._surfaces(s, {"cell_id": "0x0004D600", "cflags": 1, "pos": [0.0, 0.0, -334.0]}, 1000.0)
     assert asked == [limit]
+
+
+def _shaft(*deadly):
+    """A walk 400 above the floor of a shaft that is open from x = 0 on."""
+    low = _quad((-900, -900, -400), (900, -900, -400), (900, 900, -400), (-900, 900, -400))
+    walk = _quad((-900, -900, 0), (0, -900, 0), (0, 900, 0), (-900, 900, 0))
+    return solid.Surfaces(np.array([*low, *walk], float), 0.0, 0.0, 800.0, deadly=deadly)
+
+
+def test_an_area_that_kills_is_not_walked_through_or_fallen_into():
+    # AI-788: a column of fire stands in the middle of every tower of Oblivion. sw_r3_2_on0 jumped off the
+    # walk to a floor beside it, ran on in the air, touched it and was dead.
+    column = zones.Zone((400.0, 0.0, 0.0), (270.0, 270.0, 1000.0), 0.0, True)
+    start, below = [-200.0, 0.0, 0.0], [48.0, 0.0, -400.0]
+    assert _shaft().way(start, [(below, 0.0)])
+    way = _shaft(column).way(start, [(below, 0.0)])
+    assert way is not None  # farther along the walk she comes down clear of it
+    last, land = next((a, b) for a, b in zip([start, *way[1]], way[1], strict=False) if b[2] < a[2] - 100.0)
+    wide = math.dist(last[:2], land[:2])
+    carried = [[last[k] + (land[k] - last[k]) / wide * far for k in (0, 1)] for far in range(0, 334, 8)]
+    assert min(math.dist(p, (400.0, 0.0)) for p in carried) > 270.0
+    # On the floor below she goes round it.
+    floor = _shaft(column)
+    round_it = floor.way([48.0, 0.0, -400.0], [([752.0, 0.0, -400.0], 0.0)])
+    legs = [p for a, b in zip([[48.0, 0.0, -400.0], *round_it[1]], round_it[1], strict=False)
+            for p in floor.along(a, b)]
+    assert min(math.dist(p[:2], (400.0, 0.0)) for p in legs) > 270.0
+    assert not floor.heights(400.0, 0.0)

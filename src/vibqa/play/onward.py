@@ -41,9 +41,12 @@ from vibqa.play import (
     lava,
     leveling,
     levers,
+    liking,
     loot,
     potions,
     quest_log,
+    quest_spots,
+    quest_uses,
     skills,
     sought,
     talk,
@@ -73,6 +76,7 @@ RESTS = ("Wait", "Rest", "Sleep")
 BED = "like to rest"  # "How long would you like to rest?"
 FREE_ROUND = "a free round:"  # of persuasion, which costs nothing
 PAID, HELD = "a bribe:", "held back until she is liked better:"
+CHARM = "a Charm next:"
 MARKER = "make this my active quest"  # only moves the compass arrow, which she never follows (0 of 19 times)
 EXITS = "exits"
 TOWNS = {*(c.casefold() for c in free_gear.CITIES), "kvatch"}
@@ -179,11 +183,13 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_scene(session, seen) or creation.first_room(session, seen) or _air(session, seen)
                or _make_peace(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
+               or _leave_it(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)
-               or _win_over(seen) or _trusted(session, seen) or _ask_on(session, seen)
-               or _goodbye(session, seen)
-               or _take_along(seen) or sought.step(session, seen) or _wait(seen) or _pick(session, seen)):
+               or _charm_them(session, seen) or _win_over(seen) or _trusted(session, seen)
+               or _ask_on(session, seen) or _goodbye(session, seen)
+               or _take_along(seen) or sought.step(session, seen) or _wait(seen) or _pick(session, seen)
+               or _seen_in(session, seen)):
         session._onward_told.setdefault("went_on", []).append(out["why"])
         return out
     plan = session._onward
@@ -238,6 +244,21 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         return None
     session._onward = None  # what she asked for lies beyond it
     return {"action": {"type": "rejoin_path"}, "why": hurting.WHY}
+
+
+def _leave_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She stands where a quest waits for a thing to leave her pack (AI-796). Once in each such place: when it
+    stays in the pack, whoever plays decides."""
+    obs = getattr(session, "cur", None) or {}
+    if seen.get("mode") != "game" or seen.get("busy") or not getattr(session, "world", None) or (
+            skills._hostiles(obs, skills.HOSTILE_NEAR)) or not (due := quest_spots.to_leave(session, obs)):
+        return None
+    tried = session.__dict__.setdefault("_left_here", set())
+    if due in tried:
+        return None
+    tried.add(due)
+    title, thing = due
+    return {"action": {"type": "drop", "item": thing}, "why": f"{title} waits for {thing} to be left here"}
 
 
 def _locked(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -375,11 +396,15 @@ def _trusted(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     menu = seen.get("menu") or {}
     if menu.get("kind") != "dialogue" or seen.get("stalled"):
         return None
-    free = talk.opened(session, menu, getattr(talk._memory(session), "_speaker", None))
+    ref = getattr(talk._memory(session), "_speaker", None)
+    free = talk.opened(session, menu, ref)
+    if not talk._is_list(menu):  # what she answers to a question of theirs is a decision
+        free -= {topic for who, topic in session.__dict__.get("_put_off", ()) if who == ref}
     row = next((r for r in menu.get("options") or () if str(r.get("label")).casefold() in free), None)
     why = row and f"liked well enough now to hear about {row['label']}"
     if not row or why in session._onward_told.get("went_on", ()):
         return None
+    session.__dict__.setdefault("_put_off", set()).discard((ref, str(row["label"]).casefold()))
     return {"action": {"type": "menu_select", "option": row["i"]}, "why": why}
 
 
@@ -427,6 +452,16 @@ def _won(session: Any) -> list[str]:
     return [w for w in session._onward_told.get("went_on", ()) if w.startswith((FREE_ROUND, PAID, HELD))]
 
 
+def _charm_them(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """The free rounds did not get her there, and she has a Charm. That takes a goodbye, the spell and the
+    same question again: `ask` does all of it (AI-791)."""
+    menu, ref = seen.get("menu") or {}, getattr(session, "_charm_next", None)
+    if menu.get("kind") != "dialogue" or not ref or seen.get("stalled") or (
+            ref != getattr(talk._memory(session), "_speaker", None)):
+        return None
+    return {"action": {"type": "ask"}, "why": "a Charm, and the question again"}
+
+
 def _win_over(seen: dict[str, Any]) -> dict[str, Any] | None:
     """Someone who would tell more if they liked her better. She always tried to be, and needed three
     decisions for it: a Charm she does not have, the conversation once more, and "Persuasion" (AI-442)."""
@@ -435,7 +470,7 @@ def _win_over(seen: dict[str, Any]) -> dict[str, Any] | None:
     if menu.get("kind") != "dialogue" or not held or not row or seen.get("stalled"):
         return None
     return {"action": {"type": "menu_select", "option": row["i"]},
-            "why": f"{HELD} {held[0]['needs_disposition']} for {held[0]['topic']}"}
+            "why": f"{HELD} {held[0]['needs_disposition']} for {talk._wanted(held[0])}"}
 
 
 def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
@@ -457,20 +492,25 @@ def _persuade(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         done = next((r for r in rows if r.get("label") == "Done"), None)
         if done and won and not any(won[-1].endswith(f" for {t['topic']}") for t in out_of_reach):
             return {"action": {"type": "menu_select", "option": done["i"]}, "why": "that is high enough"}
-        heard = talk._heard(session, getattr(talk._memory(session), "_speaker", None))
+        ref = getattr(talk._memory(session), "_speaker", None)
+        put_off = {topic for who, topic in session.__dict__.get("_put_off", ()) if who == ref}
+        heard = talk._heard(session, ref) | put_off
         held = [t for t in out_of_reach if t["topic"].casefold() in heard]  # she asked for these
         to = next(iter(held or out_of_reach), None)
         helps = last.get("clicked_label") == "Persuasion" or (
             (result.get("persuasion_round") or {}).get("net") or 0) > 0
         if not to:
             return None
-        if offer.get("free_round"):
+        if offer.get("free_round") and (helps or not held):
             row, how = next((r for r in rows if helps and r.get("label") == "Start"), None), FREE_ROUND
+        elif held and done and (spell := liking.charm(session, ref)):  # it costs less than gold
+            session._charm_next = ref
+            row, how = done, f"{CHARM} {spell['name']},"
         else:
             terms = offer.get("bribe") or {}
             due = held and dialogue_gates.bribes(terms, offer["disposition"], to["needs_disposition"])
             purse = (terms.get("gold_if_paid") or 0) + (terms.get("gold") or 0)
-            cheap = due and due[1] <= dialogue_gates.SMALL_CHANGE * purse and (
+            cheap = due and due[1] <= liking.share(session, menu, to["topic"]) * purse and (
                 sum(w.startswith(PAID) for w in won) < dialogue_gates.MOST_BRIBES)
             row = next((r for r in rows if r.get("label") == "Bribe"), None) if cheap else None
             how = f"{PAID} {terms.get('gold')} gold,"
@@ -503,7 +543,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
     hp, full = obs.get("hp") or 0.0, held.get("max_hp") or 0.0
     if seen.get("mode") != "game" or seen.get("stalled") or trip._quest(obs) != plan["quest"]:
         return None
-    if use := _press(session, obs, plan, seen):
+    if use := _press(session, obs, plan, seen) or _examine(session, obs, plan, seen):
         return use
     if hp < trip.PRESSED * full if plan["foot"].get("past_enemies") else (
             seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
@@ -700,6 +740,44 @@ def _press(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     plan.update(next="through", at=obs["pos"])
     return {"action": {"type": "activate"}, "why": f"using {(seen.get('target') or {}).get('name') or 'it'}"}
+
+
+def _examine(session: Any, obs: dict[str, Any], plan: dict[str, Any],
+             seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She went up to this very thing, and it does something when it is used. Nobody goes there for less.
+    canvas_1 stood before each of the clues of its quest, and examined none (AI-793)."""
+    last, ref = (seen.get("last") or {}).get("result") or {}, plan["to"].get("ref")
+    if (plan["next"] != "walk" or not ref or last.get("outcome") not in THERE
+            or skills._target_ref(obs) != ref or skills.locked_target(obs) == ref):
+        return None
+    if use := quest_uses.due(session, ref):
+        if use.kind != "CONT" and not _free(session, obs, ref):  # to look into a chest is no theft
+            return None
+        quest_uses.used(session, ref)
+    else:
+        base = next((r["base"] for r in P.nearby_raw(obs) if r["ref"] == ref), None)
+        did = session.__dict__.setdefault("_did_use", set())
+        # A gate and its switch have rules of their own. What asks for an offering is for her to decide.
+        if (not quest_uses.reacts(session, base) or (ref, plan["quest"]) in did
+                or not _free(session, obs, ref) or levers.known(session, ref)
+                or skills.gate_state(session, ref)
+                or base in (getattr(session, "door_asks", None) or {})):
+            return None
+        did.add((ref, plan["quest"]))
+    plan.update(next="through", door=ref, beyond=False, at=obs["pos"],
+                look_in=bool(use and use.kind == "CONT"))
+    name = (seen.get("target") or {}).get("name") or (use and use.name) or "it"
+    return {"action": {"type": "activate"}, "why": f"examining {name}" + (
+        ": the quest goes on with it" if use else "")}
+
+
+def _seen_in(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """She has looked into the chest that her quest is about, and that was all it wanted."""
+    plan = session._onward
+    if not (plan and plan.get("look_in")) or (seen.get("menu") or {}).get("kind") != "container":
+        return None
+    plan["look_in"] = False
+    return {"action": {"type": "press", "key": "tab"}, "why": "she has seen what is in it"}
 
 
 def _drawn(session: Any, plan: dict[str, Any], door: str) -> None:

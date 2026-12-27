@@ -1400,6 +1400,13 @@ def opens(session: Any, ref: str | None) -> bool:
     return isinstance(levers, Levers) and ref in levers.works and not needless(session, ref)
 
 
+def known(session: Any, ref: str | None) -> bool:
+    """Whether this is a switch of a gate, or such a gate."""
+    levers = getattr(session, "levers", None)
+    return isinstance(levers, Levers) and (ref in levers.works or any(
+        gate.ref == ref for gates in levers.works.values() for gate in gates))
+
+
 def told(session: Any) -> str:
     """The part of this place that a gate still shuts off, and the switch at hand."""
     for gate in here(session):

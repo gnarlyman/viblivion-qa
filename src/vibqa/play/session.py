@@ -64,6 +64,7 @@ from vibqa.play import (
     crossings,
     curiosity,
     danger,
+    deadly,
     dialogue_gates,
     edges,
     engagement,
@@ -106,6 +107,7 @@ from vibqa.play import (
     quest_spots,
     quest_targets,
     quest_things,
+    quest_uses,
     reach,
     readiness,
     review,
@@ -1035,7 +1037,7 @@ class PlaySession:
                     self.quest_catalog, self.saved_journal, self.quest_updates.newest, self.quest_updates)
                     or self.last_read_quest):
                 name = entry.get("name") or ""
-                ahead = quest_things.how(self, name) or hearsay.how(self, name)
+                ahead = quest_uses.how(self, name) or quest_things.how(self, name) or hearsay.how(self, name)
                 visible["last_read_quest"] = {**entry, "next": ahead} if ahead else entry
             if self.completed_quests and visible["mode"] == "game":
                 visible["recently_completed"] = self.completed_quests[-3:]
@@ -1579,6 +1581,7 @@ class PlaySession:
                         self.quest_aims = quest_spots.aims(esm)
                         self.quest_targets = quest_targets.load(esm)
                         self.quest_things = quest_things.load(esm)
+                        self.quest_uses = quest_uses.load(esm)
                         self.hearsay = hearsay.load(esm)
                         self.quest_sides = alignment.load(esm)
                         self.small_talk = smalltalk.load(esm)
@@ -1726,6 +1729,8 @@ class PlaySession:
             return None
         self._ck_at = time.monotonic()
         trigger = {"stages_done": self._ck_due, "deferred_by": self._ck_wait}
+        if self.new_game and self.pursuit.pending(self.cur):
+            trigger["hunted"] = checkpoints.health_share(self.cur)
         extra = {}
         if self.new_game:
             extra = {
@@ -2077,6 +2082,7 @@ class PlaySession:
         ) -> dict[str, Any]:
             before = self.cur
             tf = edges.mind(self, before, lava.mind(self, before, tf), action.get("kind"))
+            tf = deadly.mind(self, before, tf, action.get("kind"))
             text = pits.mind(self, before, tf).text()
             delays = self.opt.hold_delays_s
             if delays:  # one value: every hold; a list: one per act file in order
@@ -2741,7 +2747,7 @@ class PlaySession:
                 "name": name, "you_lost": round(row["you_lost"] / many),
                 "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
                 "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
-                **({"regenerates": True} if prior.get("regenerates") else {}),
+                **{k: prior[k] for k in ("regenerates", "weapon") if prior.get(k)},
             }
             PlaySession._save_fight_memory(
                 self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
@@ -2809,7 +2815,8 @@ class PlaySession:
         if base := actor.get("base"):
             # AI-350: remember it by kind for later sessions, so the trapped rule never forces it again.
             strong = self.__dict__.setdefault("too_strong", {})
-            strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True}
+            strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True,
+                            "weapon": immunity.in_hand(self.cur)}
             PlaySession._save_fight_memory(self, base, strong[base])
         return {
             "its_health_pct": round(100 * (actor.get("hp") or 0) / actor["hp_base"])
@@ -3945,6 +3952,8 @@ class PlaySession:
             return None  # AI-350: remembered from an earlier session's hopeless fight
         if immunity.hopeless(self, foe.get("base")):
             return None  # AI-464: nothing she carries hurts it
+        if prospects.too_much(self):
+            return None  # AI-784: standing up to them would kill her sooner than running
         if PlaySession._trapped_standoff(self):
             # AI-350: Haiku c88a was refused every move next to a Troll and an Imp it would not
             # attack, and died standing still.
@@ -5078,9 +5087,10 @@ class PlaySession:
                     if len(result["quests"]) == 1 and result["quests"][0].get("entry"):
                         self.quest_updates.newest = result["quests"][0]["title"]
                         title = result["quests"][0]["title"]
-                        if ahead := quest_spots.how(self, title) or quest_things.how(
-                                self, title) or hearsay.how(self, title) or quest_spots.aim(
-                                    self, title) or quest_targets.how(self, title):
+                        if ahead := quest_spots.how(self, title) or quest_uses.how(
+                                self, title) or quest_things.how(self, title) or hearsay.how(
+                                    self, title) or quest_spots.aim(
+                                        self, title) or quest_targets.how(self, title):
                             result["quests"][0]["next"] = ahead
                     if (
                         result["outcome"] == "pending_checkpoint" and self.cur.get("mode") == 1
@@ -5314,6 +5324,8 @@ class PlaySession:
                 if ctrl and ctrl.critical_escape(action):
                     return lambda: vision.approach(self, hit, escape=True)
             return lambda: trip.errand(self, lambda: vision.approach(self, hit), **past)
+        if typ == "drop" and action.get("item"):
+            return lambda: shed.lay_down(self, action["item"])
         if typ == "drop" and action.get("option") is None:
             return lambda: shed.lighten(self)
         if typ == "drop":

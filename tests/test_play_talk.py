@@ -659,7 +659,7 @@ def test_the_talk_with_a_mage_teaches_what_the_plan_buys(monkeypatch, sale):
     monkeypatch.setattr(market, "business", lambda session, name: (True,))
     monkeypatch.setattr(market, "visit", lambda session, i: done.append("sale") or dict(sale))
     monkeypatch.setattr(market, "to_learn", lambda session: ["Protect"])
-    monkeypatch.setattr(market, "learn", lambda session, names: done.append(names) or {
+    monkeypatch.setattr(market, "learn", lambda session, names, most: done.append(names) or {
         "outcome": "done", "bought": {"Protect": 1}, "steps": 3, "frames": 9})
     out = talk._business(s, loot._menu(s))
     assert done == [*(["sale"] if sale else []), ["Protect"]]

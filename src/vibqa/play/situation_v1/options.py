@@ -9,12 +9,13 @@ Each Option represents a grounded, legal action choice with:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import Any
 
 from vibqa.play import protocol as P
-from vibqa.play.situation_v1.belief import SituationState, TacticalSpot
+from vibqa.play.situation_v1.belief import DEAD_END, OUTSIDE, SituationState, TacticalSpot
 from vibqa.play.situation_v1.dynamics import ExchangeForecast, predict_exchange
 
 
@@ -121,11 +122,16 @@ def generate_options(
     masked_kinds: set[str] | None = None,
     was_committed: bool = False,
     turns: list[dict] | None = None,
+    town: str | None = None,
 ) -> tuple[list[OptionForecast], ExchangeForecast]:
     """Generate a compact Pareto-relevant set of executable Options with Forecasts."""
     masked = masked_kinds or set()
     options: list[OptionForecast] = []
     exchange = predict_exchange(state, style="guarded", was_committed=was_committed)
+    stays = {r.get("ref") for r in model_obs.get("nearby") or () if r.get("outlook")}
+    if any(h.ref_id in stays for h in state.live_hostiles()):
+        # Gable healed as fast as batch1_knight_010 hurt him, and the forecast said "commit", 89% (AI-781).
+        exchange = dataclasses.replace(exchange, recommendation="disengage", p_win_before_reserve=0.0)
 
     if state.player.mode == "menu":
         menu = model_obs.get("menu") or {}
@@ -344,7 +350,6 @@ def generate_options(
 
         # Pull-and-isolate option when outnumbered (>= 2 hostiles): drag the leader away into a 1v1
         # Not one that heals as fast as she hurts it: alone it would not fall either (AI-753).
-        stays = {r.get("ref") for r in model_obs.get("nearby") or () if r.get("outlook")}
         if len(hostiles) >= 2 and not spatially_isolated and hostiles[0].ref_id not in stays:
             leader = hostiles[0]
             door_spot = next(
@@ -477,7 +482,9 @@ def generate_options(
                         option_id="escape_via_travel",
                         kind="withdraw",
                         summary=f"Break contact along surveyed pathgrid route to {dest_label}",
-                        action={"type": "travel", "option": int(survey_rows[0]["i"])},
+                        # One that stops for the enemy she runs from is no escape: emma_lab_3 got four steps
+                        # far, twice, with Gable behind her (AI-784).
+                        action={"type": "travel", "option": int(survey_rows[0]["i"]), "past_enemies": True},
                         horizon_s=3.0,
                         expected_hp_delta=-exchange.expected_hp_loss_3s * 0.25,
                         p_death_10s=exchange.p_death_10s * 0.3,
@@ -493,7 +500,7 @@ def generate_options(
                         option_id="survey_road_escape",
                         kind="withdraw",
                         summary="Survey mapped pathgrid road toward town to break contact safely",
-                        action={"type": "survey", "query": "path to Chorrol"},
+                        action={"type": "survey", "query": f"path to {town or 'Chorrol'}"},
                         horizon_s=0.1,
                         expected_hp_delta=0.0,
                         p_death_10s=0.0,
@@ -658,11 +665,13 @@ def _spot_option(
             option_id=f"withdraw_via_{spot.spot_id}",
             kind="withdraw",
             summary=f"Approach {spot.spot_id} ({spot.label}) to funnel or disengage",
-            action={"type": "go_to", "ref": spot.ref_id},
+            # Out of the hull it was 787 units, and each blow she took on the way ended the walk (AI-785).
+            action={"type": "go_to", "ref": spot.ref_id, "past_enemies": True},
             horizon_s=max(0.5, spot.travel_s),
             expected_hp_delta=-exchange.expected_hp_loss_3s * min(1.0, spot.travel_s / 3.0) * 0.7,
             p_death_10s=exchange.p_death_10s * (0.35 if can_escape else 0.95),
-            progress_score=0.8 if exchange.recommendation == "disengage" else 0.4,
+            progress_score=(0.8 if exchange.recommendation == "disengage" else 0.4) + {
+                OUTSIDE: 0.15, DEAD_END: -0.3}.get(spot.leads, 0.0),
             info_gain_score=0.25,
             survival_margin=exchange.survival_margin * (1.5 if can_escape else 0.85),
             abort_if=["motion_blocked", "hp_drop"],

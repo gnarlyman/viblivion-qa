@@ -89,10 +89,13 @@ def test_e819_troll_that_regenerates_between_swings_is_hopeless_and_running_is_a
     assert s.regenerating_foes == {troll: "Troll"}
     s.progress = SimpleNamespace(trapped=lambda: (5, 6, 54.0, 9.0))
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
-    assert s.too_strong["00002DBC"] == {"name": "Troll", "regenerates": True}  # AI-350: by kind
+    assert s.too_strong["00002DBC"] == {  # AI-350: by kind, and with what was in his hand: nothing
+        "name": "Troll", "regenerates": True, "weapon": None}
     s.regenerating_foes = {}
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
     s.too_strong = {}
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None  # with 9 health (AI-784)
+    at(60, 76.9)
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"})["outcome"] == "refused"
 
 

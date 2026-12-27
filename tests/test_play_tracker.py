@@ -214,6 +214,25 @@ def test_hammers_are_bought_for_gear_that_is_really_missed(monkeypatch, broken, 
     assert _hammers(monkeypatch, broken, **extra) is buy
 
 
+@pytest.mark.parametrize("missing, life, opens", [
+    ((), False, True),  # nothing but the hammer and the room for finds
+    (("condition",), False, False),  # there are fights to come, which use them up
+    ((), True, False)])  # five are enough for a life after Kvatch
+def test_the_last_hammers_are_bought_when_nothing_else_is_missing(monkeypatch, missing, life, opens):
+    # batch1_knight_020: nine of ten, 1,137 gold, a shop in the same town, and she went on picking flowers.
+    s = _session(monkeypatch, hammers=9)
+    needs = readiness.report(s, {})["needs"]
+    for name, need in needs.items():
+        need["met"] = name not in ("hammers", "weight", *missing)
+    monkeypatch.setattr(readiness, "own_life", lambda session: life)
+    row = next(r for r in tracker.build(s, {}) if r["id"] == "hammers")
+    assert (row["state"] == "open") is opens
+    if opens:
+        gold = {"items_complete": True, "items": [dict(id="0000000F", ft=27, count=1137)]}
+        row = next(r for r in tracker.build(s, {"possessions": gold}) if r["id"] == "hammers")
+        assert row["how"].startswith("The last thing to buy before Kvatch. Buy 1 hammers")
+
+
 def test_free_gear_in_a_town_comes_before_a_fight_for_it(monkeypatch):
     from vibqa.play import free_gear
 

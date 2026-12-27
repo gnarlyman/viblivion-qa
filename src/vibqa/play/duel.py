@@ -63,6 +63,20 @@ BASH_IDLE_FRAMES = 40  # a foe that stands in reach this long without attacking 
 MAX_FRAMES = 45 * P.SHIM_FPS
 STALL_FRAMES = 20 * P.SHIM_FPS  # past MAX_FRAMES, the fight goes on while some foe lost health this recently
 POWER_HOLD = 22  # frames the attack button is held for a power attack
+# While the button is held the game first starts a plain swing, and turns it into a power attack after 0.3 s
+# (`fPowerAttackDelay`). In four of ten the arm had set out by then: the plain blow falls at frame 25 to 35,
+# and a power attack is wound up after it. A follow-through this soon after the press is not the last blow.
+HELD_BLOW = 45
+# She stays with a foe while her blow is on its way, up to this much inside her reach. Of 4,156 held attacks
+# eight to nine in ten landed from there, half of them just past her reach and one in ten from 40 past it. One
+# in five ended out of reach: the foe stepped back in the 0.8 s a blow takes, and often she did, too (AI-787).
+BLOW_IN = 40.0
+CLOSES_IN = 150.0  # units a run covers until a blow has come down
+SWING_THROUGH = os.environ.get("VIBQA_DUEL_SWING_THROUGH", "1") != "0"
+# Not while a second foe strikes at her: in 26 test fights that cost 44 health a minute instead of 25.
+SECOND_STRIKES = os.environ.get("VIBQA_DUEL_SECOND_STRIKES", "1") != "0"
+# Once her blow has come down she cannot block for half a second. She steps out of reach at once.
+STEP_OUT = os.environ.get("VIBQA_DUEL_STEP_OUT", "1") != "0"
 POWER_FATIGUE = 60.0
 # One fatigue multiplier scales our block share, our weapon damage and our stagger resistance
 # (CombatFormulas.cpp), and a power attack costs about a quarter of the bar. Power attacks and lunges
@@ -861,6 +875,16 @@ def arm_reach(session: Any, obs: dict[str, Any]) -> float:
 
 
 FOLLOW_NEAR = 45.0  # nearer than this there is no need to run after a foe that reels back
+
+
+def stay_with(opp: Any, *, faced: bool, hp: Any, bites: list[float]) -> bool:
+    """Whether to keep up with this foe until her blow has come down, instead of stepping out of its reach.
+
+    Not when two more bites could kill her: then getting away comes first. Nor for one out of reach of this
+    blow: fall_lab_3 had killed its foe with it, ran on at the next one 840 away, and off the platform."""
+    return bool(SWING_THROUGH and faced and abs(opp.b) < HIT_CONE - 4
+                and opp.d <= opp.reach.ours + CLOSES_IN
+                and not (isinstance(hp, (int, float)) and hp <= 2.0 * max(bites, default=PRESSED_BITE)))
 
 
 def run_with(opp: Any, arm: float, *, faced: bool, clear: bool) -> bool:
@@ -1712,6 +1736,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     big_heal: dict[str, Any] | None = None  # see strong_heal
     mend_big, bites = False, []
+    held_t = -10**9  # when she last pressed for a power attack
     if MEND or ZAP or LAST_HIT:
         try:
 
@@ -2500,6 +2525,15 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hold("back")
 
         button = hold.button
+        struck_at = SECOND_STRIKES and any(
+            v is not opp and v.d < v.reach.theirs + 10.0 for v in melee_threats)
+        staying = tether is None and not struck_at and stay_with(opp, faced=face is opp, hp=hp, bites=bites)
+
+        def close_on(opp: _View = opp, hold: _Keys = hold) -> None:
+            if opp.d > opp.reach.ours - BLOW_IN:
+                hold("forward")
+                if opp.d > opp.reach.ours:
+                    hold("run")
 
         lineup: str | None = None  # strafe key that lines the foes up in front of the shield
         funnel = False  # a second blade off our shield: back off so both come at us down one line
@@ -2783,13 +2817,21 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 back()
             idle_frames = 0
         elif mid_swing:
-            # Committed to a blow: keep facing; step back out of a blow we cannot block.
+            # Committed to a blow: keep facing, and stay with the foe until it has come down. Then step back
+            # out of a blow we cannot block.
             kind = "swing_follow"
-            if melee_threats and melee_threats[0].d < melee_threats[0].reach.theirs + 10.0:
+            if (staying and (our_act == ACT_ATTACK or frames - held_t < HELD_BLOW)
+                    and not run_with(opp, arm, faced=face is opp, clear=others_clear)):
+                close_on()
+            elif melee_threats and melee_threats[0].d < melee_threats[0].reach.theirs + 10.0:
                 back()
             elif run_with(opp, arm, faced=face is opp, clear=others_clear):
                 hold("forward")
                 hold("run")
+            elif (STEP_OUT and our_act == ACT_FOLLOW and opp.act in (ACT_NONE, ACT_ATTACK, ACT_FOLLOW)
+                    and not opp.magic_only and opp.strat != STRAT_RANGED_WEAPON
+                    and opp.d < opp.reach.theirs + 10.0):
+                back()
             elif opp.d > opp.reach.ours - 10.0 and not melee_threats:
                 hold("forward")
                 if ((ARCHER_CHASE and opp.strat == STRAT_RANGED_WEAPON) or last_one) and (
@@ -2914,6 +2956,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 tick = max(tick, POWER_HOLD + 2)
                 hold.tick = tick
                 button(LMB, 1, POWER_HOLD + 1)
+                held_t = frames
                 if opp.d > opp.reach.ours - 30.0:
                     hold("forward")  # its recoil carries it back out of reach
             else:
@@ -2957,6 +3000,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             tick = max(tick, POWER_HOLD + 2)
             hold.tick = tick
             button(LMB, 1, POWER_HOLD + 1)
+            held_t = frames
             swings += 1
             swing_ref, swing_hp = opp.ref, opp.hp
             idle_frames = 0
@@ -3244,6 +3288,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hold.tick = tick
             hold("forward")
             button(LMB, 1, POWER_HOLD + 1)
+            held_t = frames
             swings += 1
             swing_ref, swing_hp = opp.ref, opp.hp
             idle_frames = 0
@@ -3427,6 +3472,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 kind = "jab"
                 strike_cls = "tap_idle"
                 button(LMB, 1, min(tick, 7))
+                if staying:
+                    close_on()
                 swings += 1
                 swing_ref, swing_hp = opp.ref, opp.hp
                 idle_frames = 0
@@ -3436,6 +3483,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 tick = max(tick, POWER_HOLD + 2)
                 hold.tick = tick
                 button(LMB, 1, POWER_HOLD + 1)
+                held_t = frames
+                if staying:
+                    close_on()
                 swings += 1
                 swing_ref, swing_hp = opp.ref, opp.hp
                 idle_frames = 0

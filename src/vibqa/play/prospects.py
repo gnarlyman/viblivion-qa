@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vibqa.play import bestiary, combat_magic
+from vibqa.play import bestiary, combat_magic, immunity
 from vibqa.play import protocol as P
 
 DEALT, LOST, PRIOR_S = 5.0, 2.3, 30.0  # health a second, and the seconds of fighting these count as
@@ -54,31 +54,68 @@ def takes(session: Any, base: Any, hp: float) -> float | None:
     return hp / net if net > 0 and hp / net <= LONG_S else None
 
 
+def _stood(session: Any, obs: dict[str, Any], base: Any) -> bool:
+    """Whether she has fought one like it with what is in her hand, and it healed as fast as she hurt it."""
+    then = (getattr(session, "too_strong", None) or {}).get(base) or {}
+    return bool(then.get("regenerates")) and "weapon" in then and then["weapon"] == immunity.in_hand(obs)
+
+
+def _foes(obs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    z = (obs.get("pos") or (0.0, 0.0, 0.0))[2]
+    return {r["ref"]: r for r in P.nearby_raw(obs)
+            if r["type"] in ("CREA", "NPC_") and r["hostile"] and not r["dead"] and (r.get("hp") or 0) > 0
+            and r["dist"] <= NEAR and abs(r["pos"][2] - z) <= FLOOR}
+
+
+def _price(session: Any, each: dict[str, float | None]) -> tuple[float, float]:
+    """Seconds until all have fallen that can, and the health it costs with the others about."""
+    clock = cost = 0.0
+    for left, seconds in enumerate(sorted(s for s in each.values() if s is not None)):
+        clock += seconds
+        cost += pace(session)[1] * seconds * (len(each) - left)
+    return clock, cost
+
+
+def _healing(session: Any, obs: dict[str, Any]) -> float:
+    return POTIONS * sum(p["total"] * p["count"] for p in combat_magic.healing_potions(session, obs))
+
+
+def too_much(session: Any) -> bool:
+    """Whether those around her would cost her more than she has, or one of them does not fall at all. Six
+    times running had not helped, and was refused: "fight" (AI-317). One of these fights could be won by this
+    count, and she won it. Of the five others four were her death within a few moves (AI-784)."""
+    obs = getattr(session, "cur", None) or {}
+    foes, hp = _foes(obs), obs.get("hp")
+    if not foes or not isinstance(hp, (int, float)):
+        return False
+    each = {ref: None if _stood(session, obs, r["base"]) else takes(session, r["base"], float(r["hp"]))
+            for ref, r in foes.items()}
+    return None in each.values() or _price(session, each)[1] > hp + _healing(session, obs)
+
+
 def annotate(session: Any, visible: dict[str, Any]) -> None:
     """Says of an enemy that it cannot be brought down, and of all together when they would cost too much."""
     obs = getattr(session, "cur", None) or {}
-    hp, z = obs.get("hp"), (obs.get("pos") or (0.0, 0.0, 0.0))[2]
-    foes = {r["ref"]: r for r in P.nearby_raw(obs)
-            if r["type"] in ("CREA", "NPC_") and r["hostile"] and not r["dead"] and (r.get("hp") or 0) > 0
-            and r["dist"] <= NEAR and abs(r["pos"][2] - z) <= FLOOR}
+    hp, foes = obs.get("hp"), _foes(obs)
     if not foes or not isinstance(hp, (int, float)):
         return
-    dealt, lost = pace(session)
-    each = {ref: takes(session, r["base"], float(r["hp"])) for ref, r in foes.items()}
+    dealt = pace(session)[0]
+    stood = {ref for ref, r in foes.items() if _stood(session, obs, r["base"])}
+    each = {ref: None if ref in stood else takes(session, r["base"], float(r["hp"]))
+            for ref, r in foes.items()}
     for row in visible.get("nearby") or ():
         if row.get("ref") in each and each[row["ref"]] is None:
             grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).regrows
             row["outlook"] = (
+                "healed as fast as you hurt it when you fought it with this weapon: you cannot kill it with "
+                "what is in your hand. Go past it or leave"
+                if row["ref"] in stood else
                 f"heals {grows:g} health a second and you deal about {dealt:.0f}: you cannot kill it with "
                 "what is in your hand. Go past it or leave"
                 if grows else
                 f"takes minutes to kill at the {dealt:.0f} health a second you deal")
-    clock = cost = 0.0
-    for left, seconds in enumerate(sorted(s for s in each.values() if s is not None)):
-        clock += seconds
-        cost += lost * seconds * (len(each) - left)
-    stays = sum(s is None for s in each.values())
-    healing = POTIONS * sum(p["total"] * p["count"] for p in combat_magic.healing_potions(session, obs))
+    clock, cost = _price(session, each)
+    stays, healing = sum(s is None for s in each.values()), _healing(session, obs)
     if stays and len(each) > 1:
         visible["fight_outlook"] = (f"{stays} of the {len(each)} enemies here cannot be killed with what is "
                                     "in your hand. Do not stay for this fight: go on past them, or leave")

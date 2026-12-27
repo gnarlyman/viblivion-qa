@@ -5510,7 +5510,9 @@ struct MenuTileOut {
     char name[48];
     char str[320];
 };
-static const int kMenuTilesOut = 160;
+// A pack with 56 kinds of ingredients needs 236 of these, and a list is read from its end: with 160 the
+// first 17 rows were on the screen and not in the view (AI-797). No other menu in play needs 140.
+static const int kMenuTilesOut = 640;
 static MenuTileOut g_menuOut[kMenuTilesOut];
 static int g_menuOutN = 0;
 struct MenuStackEnt { uintptr_t tile; int parentOut; float ox, oy; int hidden; int depth; };
@@ -5627,7 +5629,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             // Only `visible` = 1 hides a subtree. Alpha is not inherited (a text child sets its own alpha,
             // often 255 under a layout tile with alpha 0), so it is reported per tile and judged by the session.
             int hidden = cur.hidden || (vis == 1.0f);
-            // Hundreds of invisible face sliders otherwise fill all 160 slots before
+            // Hundreds of invisible face sliders otherwise fill all the slots before
             // the visible name field. The visibility trait hides the entire subtree.
             if (g_turnVision && hidden)
                 continue;

@@ -105,7 +105,8 @@ def look(rows: list[dict[str, Any]], last: dict[str, Any], names: Names) -> dict
     state.tactical_spots = TacticalField().build_spots(state, seen) if state.live_hostiles() else []
     exchange = predict_exchange(state, style="guarded").to_dict()
     # Blows that would do nothing are no way to win: the session knows her weapons, and told her (AI-464).
-    proof = {row.get("ref") for row in last.get("nearby") or () if immunity.NONE in str(row.get("hurt_by"))}
+    proof = {row.get("ref") for row in last.get("nearby") or ()
+             if immunity.NONE in str(row.get("hurt_by")) or row.get("outlook")}
     if any(foe.ref_id in proof for foe in state.live_hostiles()):
         exchange.update(recommendation="disengage", p_win_before_reserve=0.0)
     unaware = {r["ref"] for r in P.nearby_raw(views[-1]) if r.get("unaware") and not r["dead"]}

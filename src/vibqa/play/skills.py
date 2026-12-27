@@ -21,6 +21,7 @@ from vibqa.play import (
     climb,
     companions,
     danger,
+    edges,
     engagement,
     esm_names,
     floorroute,
@@ -1642,6 +1643,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         ent = _find(last, ref)
         if outcome == "stuck" and (alert := _too_heavy(last)):
             outcome, extra = "over_encumbered", {"hint": alert}
+        elif outcome == "stuck" and "hint" not in extra and edges.stopped(session):
+            extra["hint"] = edges.HINT
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         who = {r["ref"]: r["pos"] for r in P.nearby_raw(last) if r["type"] == "NPC_" and not r["dead"]
                and not r["hostile"] and r["ref"] != ref and r["dist"] <= IN_THE_WAY
@@ -1737,7 +1740,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
     confirms = 0
     bounce = _Bounce()
-    tried_offset = looked_round = held_off = laned = False
+    tried_offset = looked_round = held_off = laned = pushed = False
     offset_path = False
     turned: set[tuple] = set()  # waypoints she has come at from another side
     gate_tries: dict[str, int] = {}
@@ -1942,7 +1945,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             held_off or (at_anchor and d <= PICK_DIST)
             or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
-            held_off = False
+            short, held_off = held_off and d > PICK_DIST and not pushed, False
             if _submerged(obs):
                 for swim, to in ((_to_depth, (landing or ent["pos"])[2]), (_swim_up_to, ref)):
                     obs, sunk, spent = swim(session, to)
@@ -1958,6 +1961,14 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 or not (side := _other_side(grid, session.cur["pos"], ent, avoid,
                                             _someone_before(session.cur, ref)))
             ):
+                if short and result["outcome"] == "arrived_no_target":
+                    # Not its own body but a low rim held batch1_neutral_025 off the Sigil Stone, 207 away.
+                    # She looked at it from there four times, and the next session stepped across (AI-786).
+                    trip.because(session, "out of reach from here: tries to get closer", ref)
+                    pushed, obs = True, session.cur
+                    frames, steps = result["frames"], result["steps"]
+                    hist.clear()
+                    continue
                 return result
             trip.because(session, "could not see it from there: goes round to its other side", ref)
             looked_round = tried_offset = offset_path = True
@@ -2096,7 +2107,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             sink = sinks.pop(0)  # ... or just below its edge
             hist.clear()
             blocked = False
-        if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following:
+        if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following and not pushed:
             # AI-308: the fixture's own body stops us short of low_fixture_reach. Aim from here. The base
             # of the Altar of the Nine stops us 143 from its middle, and nat_01_zn never looked at it.
             # Then from the other side: crates kept onward_try_036 from a painting in Castle Chorrol (AI-434).
@@ -3569,6 +3580,7 @@ def surface(session: Any) -> dict[str, Any]:
         held = 0 if not steps or height > top + RISE else held + 1
         top = max(top, height)
         if held >= CEILING_STEPS:  # eight seconds of air went into this, twice, and she had nine
+            session.__dict__.setdefault("_air_tries", {})["roof"] = 1
             return {"outcome": "ceiling", "steps": steps, "frames": frames, "hint": NO_AIR,
                     **({"way_out": way} if (way := _nearest_way_out(session, obs)) else {})}
         if frames >= SURFACE_MAX_FRAMES:

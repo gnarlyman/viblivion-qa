@@ -129,6 +129,31 @@ def test_a_drowning_swimmer_leaves_by_the_nearest_door_and_nobody_thinks_it_over
     assert onward._air(_shaft(monkeypatch, air=20.0), seen) is None
 
 
+@pytest.mark.parametrize("z, roof, goes", [
+    (2806, False, "go_to"),  # deep down: the hatch is much nearer than the air
+    (4530, False, "surface"),  # just under it
+    (4530, True, "go_to")])  # but a ceiling is in between
+def test_she_goes_where_the_air_is_nearer(monkeypatch, z, roof, goes):
+    s = _shaft(monkeypatch, air=5.3, at=(4091, 2314, z))
+    s.world = SimpleNamespace(water=lambda cell: 4640.0)
+    monkeypatch.setattr(breath.P, "nearby_raw", lambda obs: [
+        {"type": "DOOR", "ref": HATCH, "pos": [4091, 2314 + 720, z], "dist": 720.0}])
+    if roof:
+        s._air_tries = {"roof": 1}
+    assert breath.due(s, s.cur)
+    assert breath.rescue(s, s.cur)["action"]["type"] == goes
+
+
+def test_a_rescue_is_due_only_while_there_is_something_left_to_try(monkeypatch):
+    s = _shaft(monkeypatch, air=5.3)
+    assert breath.held(s.cur) and breath.due(s, s.cur)
+    s._air_tries = {"up": breath.DOOR_TRIES}
+    assert not breath.due(s, s.cur)
+    s.cur["possessions"]["effects"] = [WORKING]
+    assert not breath.held(s.cur) and not breath.short(s.cur)
+    assert not breath.due(s, {**s.cur, "body": {"underwater": 0, "breath": 33.7}})
+
+
 def test_the_silenced_cast_nothing(monkeypatch):
     s = _diver(monkeypatch, spells=["00000002"])
     s.cur["possessions"]["effects"] = [SILENT]

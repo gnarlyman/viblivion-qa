@@ -64,10 +64,15 @@ JOINS = 2000.0  # one this near comes to the fight before there is much practice
 
 def recipes(session: Any, query: str | None = None) -> list[tuple[int, dict[str, Any]]]:
     """(potions it makes, pair) for each full batch carried, healing first. `query` keeps one effect, or the
-    pair it names: "Bread Loaf + Apple" (nat_01_z)."""
+    pair it names: "Bread Loaf + Apple" (nat_01_z).
+
+    A pair that would not go into the mortar is left out for as long as she has the same number of both.
+    batch1_knight_021 was sent back to Apple + Corn time after time (AI-797)."""
     from vibqa.play import preparation
 
-    found = preparation._batches(session, session.cur.get("possessions") or {})
+    failed = session.__dict__.get("_unmixed") or {}
+    found = [m for m in preparation._batches(session, session.cur.get("possessions") or {})
+             if failed.get(tuple(m[1]["ingredients"])) != _held(session, m[1]["ingredients"])]
     want = (query or "").strip().casefold()
     parts = [p.strip() for p in re.split(r"[+,&]| and ", want) if p.strip()]
     return [m for m in found if not want or any(want in e.casefold() for e in m[1]["effects"])
@@ -135,8 +140,9 @@ class _Brew(loot._Search):
     def mix(self, names: list[str]) -> bool:
         """Put each ingredient in a slot, unless the last potion left it there.
 
-        In any order: the shim shows 160 tiles of a menu, and a long list needs more. nat_01_z had Apple on
-        the screen and not in the view. With one in, the game lists only what goes with it (Codex)."""
+        In any order: a proxy from before AI-797 shows 160 tiles of a menu, and a long list needs more.
+        nat_01_z had Apple on the screen and not in the view. With one in, the game lists only what goes with
+        it (Codex)."""
         old, self.used = self.used - set(names), set(names)
         for name in old:  # the last recipe's other half is still in its slot, and its list offers Remove
             if (slot := self.row("alchemy", name)) is None:
@@ -234,6 +240,8 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         before = _held(session, names)
         if not all(before) or not run.mix(names):
             outcome = "done" if made or not all(before) else "mixture_failed"
+            if all(before):
+                session.__dict__.setdefault("_unmixed", {})[tuple(names)] = before
             break
         create = run.row("alchemy", "Create")
         if create is None:
@@ -256,7 +264,10 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
                if outcome == "hostile_near" else
                {"hint": "Your mortar is in the pack, but its menu did not open. Nothing was used up: "
                         "brew again."}
-               if outcome == "mortar_not_opened" else {}),
+               if outcome == "mortar_not_opened" else
+               {"hint": "These two would not go into the mortar. Nothing was used up. The next brew takes "
+                        "another pair."}
+               if outcome == "mixture_failed" else {}),
             "ingredients_left": dict(zip(names, _held(session, names), strict=True))}
 
 
@@ -569,13 +580,7 @@ TOO_SLOW = ("A point of {} takes well over {} casts by now, minutes for one poin
             "for. It rises by itself when you use it. A trainer teaches five points a level for gold.")
 
 
-def slow(session: Any) -> list[str]:
-    """The skills that practice hardly raises any more. It never gets faster again, so the list is kept with
-    the storage state. rt_shara_11 cast 513 times for two points of Restoration: seven minutes of its first
-    fourteen (AI-579)."""
-    state = getattr(session, "_stash", None)
-    home = state if isinstance(state, dict) else session.__dict__
-    return home.setdefault("slow_practice", [])
+slow = leveling.slow
 
 
 def _too_slow(session: Any, skill: str) -> dict[str, Any] | None:

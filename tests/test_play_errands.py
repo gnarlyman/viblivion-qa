@@ -37,6 +37,11 @@ def test_the_journal_tells_which_of_the_things_it_names_she_carries():
     assert errands.in_the_pack(s, text) == {
         "you_carry": {"Lesser Soul Gem": 1, "Lettuce": 2}, "not_in_your_pack": ["Yarn"]}
     assert errands.in_the_pack(s, "I should speak to Ferul.") is None
+    names |= {"05": "Staff", "06": "Staff of the Everscamp"}
+    s.goods_names |= set(names.values())
+    items.append(dict(id="00000006", count=1))
+    assert errands.in_the_pack(s, "I should find the altar and place the staff near it.") == {
+        "you_carry": {"Staff of the Everscamp": 1}, "not_in_your_pack": []}
     s.cur["possessions"]["items_complete"] = False
     assert errands.in_the_pack(s, text) is None
 

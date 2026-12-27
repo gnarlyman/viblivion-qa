@@ -18,6 +18,7 @@ _TYPES = {b"MGEF", b"SPEL", b"ALCH", b"INGR", b"FLOR", b"APPA", b"BOOK", b"ENCH"
 _EFFECT = struct.Struct("<4sIIIIi")
 _RANGES = ("self", "touch", "target")
 _SPELL_KINDS = ("spell", "disease", "power", "lesser_power", "ability", "poison")
+DEADLY = 1000  # points of damage at one stroke: nobody lives through it
 _CASTABLE = {"spell", "power", "lesser_power"}
 # TES4 MGEF DATA flags (xEdit wbDefinitionsTES4).
 _HOSTILE, _DETRIMENTAL, _PERCENT = 0x1, 0x4, 0x8
@@ -111,9 +112,15 @@ class Catalog:
         }
         # Scripts cast by editor ID. Display names can alias different spells.
         self.restorative_spells: dict[str, str] = {}
+        self.deadly_spells: set[str] = set()
         for key, ref in spell_ids.items():
             item = by_id.get(ref) if ref else None
-            if not item or item.kind != "spell" or len(item.effects) != 1:
+            if not item or item.kind != "spell":
+                continue
+            if any(e["code"] == "DGHE" and e["range"] != "self" and int(e["magnitude"]) >= DEADLY
+                   for e in item.effects):
+                self.deadly_spells.add(key)
+            if len(item.effects) != 1:
                 continue
             effect = item.effects[0]
             if (
@@ -177,6 +184,11 @@ class Catalog:
         if item.effects and item.kind != "ingredient":
             doc["effects"] = [dict(effect) for effect in item.effects]
         return doc
+
+    def spell(self, name: str) -> list[Effect]:
+        """What the spell of that name does. A scroll may bear the same name, and do something else."""
+        return next(([dict(e) for e in item.effects] for item in self._by_id.values()
+                     if item.kind == "spell" and item.name == name), [])
 
     def lookup(self, label: str, *, potion: bool = False) -> list[Effect]:
         """Return described effects, or an empty list for an unsupported or ambiguous item.

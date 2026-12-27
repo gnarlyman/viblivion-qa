@@ -37,6 +37,7 @@ from typing import Any
 from vibqa.play import (
     alignment,
     belongings,
+    breath,
     care,
     chores,
     companions,
@@ -55,6 +56,7 @@ from vibqa.play import (
     quest_spots,
     quest_targets,
     quest_things,
+    quest_uses,
     skills,
     stash,
     talk,
@@ -74,6 +76,7 @@ GUARD_NEAR = 450.0  # an enemy this close: the shield goes up while she thinks
 STARTLED = 0.06  # share of full health lost while an answer was on its way
 NEW_FOE = 1500.0
 OVERTAKEN = 3  # times in a row, after which the next answer stands
+UP = "swim_up"  # for air
 AGAIN = 3  # the same move so often lately leaves the list for a while
 DOORS = 2  # the same for a door: in and out, and in again
 LATELY = 14  # moves
@@ -112,7 +115,7 @@ AT_ONCE = frozenset({"survey", "heal", "drink"})
 MAY_BE_OVER = frozenset({"gather", "brew", "loot", "repair"})
 RESTS_ON = GOES | {"go_to", "ask", "attack", "activate"}  # when one fails, the steps behind it make no sense
 ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
-    "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to"})
+    "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
 OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate"})  # for where she is now
 ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour"})
@@ -142,7 +145,8 @@ DONE = frozenset({
     "arrived", "at_door", "already_here", "done", "killed", "read", "waited", "rested", "healed", "clicked",
     "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
     "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
-    "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed"})
+    "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed",
+    "surfaced", "not_underwater"})
 # There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
@@ -359,7 +363,7 @@ class RtPilot(SituationController):
             self.errors += 1
             move, source = rows[0], "fallback"
         elif self._in_doubt(seen, turn, move, choice):
-            move = M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle")
+            move = self._idle()
         self._note(turn, rows, move, choice, text, source, time.monotonic() - began)
         if move.key == "stand_by":
             self._stand_by()
@@ -411,14 +415,15 @@ class RtPilot(SituationController):
             return cure
         step = next(iter(self.plan.open), None) if self.plan else None
         if step is None or self._waits():
-            idle = next((row for row in rows if row.key == "stand_by"), None)
+            idle = next((row for row in rows if row.key in ("stand_by", UP)), None)
             return idle if self._patience > 0 and not any(k.startswith(WHILE_WAITING) for k in new) else None
         if (step.tries or step.cut > CARRY_ON or self._wish or self.plan.journal != self._journal()
                 or rows[0].source != "plan" or seen.get("over_encumbered")):
             return None
         if rows[0].key != "plan_1":  # the next step cannot be done now, and the ones behind it may rest on it
             return None
-        if self._stands_for.get(rows[0].same, step) is not step or self._used_up(rows[0].same, TRIES)[0]:
+        if self._stands_for.get(rows[0].same, step) is not step or (
+                self._used_up(self._what(rows[0], seen), TRIES)[0]):
             return None
         here = {row.key for row in rows if row.key in new and row.key.startswith(AT_HAND)
                 and "they told all they had" not in row.text and "Guard" not in row.key}
@@ -470,6 +475,15 @@ class RtPilot(SituationController):
         return self.planning is not None or time.monotonic() < self._plan_after and not (
             self.plan and turn - self.plan.turn < AFRESH)  # too early for another one: that would be in vain
 
+    def _idle(self) -> M.Move:
+        """To wait for the plan, where there is air to breathe. batch1_knight_015 stood by under water, with
+        the surface an arm's length above it, and drowned (AI-779)."""
+        obs = self.session.cur
+        if breath.held(obs) and not self._used_up(M.same({"type": "surface"}), LATELY + 1)[0]:
+            return M.Move(UP, f"Swim up to the air: she has {obs['body']['breath']:.0f} seconds of it left",
+                          {"type": "surface"}, "here")
+        return M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle")
+
     def _stand_by(self) -> None:
         """Wait in one go until the plan is there, and then look again. rt_shara_06 chose, waited a second and
         chose again, six times in a row on its arrival in Skingrad (AI-547)."""
@@ -504,7 +518,8 @@ class RtPilot(SituationController):
                 continue
             s.execute({"type": "wait", "ms": THINK_FRAMES * 1000 / P.SHIM_FPS}, actor="harness",
                       phase="think", turnfile=self._stance())
-            if (why := startled(start, s.cur)) and self._overtaken < OVERTAKEN:
+            why = "she is running out of air" if breath.due(s, s.cur) else startled(start, s.cur)
+            if why and self._overtaken < OVERTAKEN:
                 self._overtaken += 1
                 self._log("overtaken.jsonl", {"why": why, "t_ms": s._t_ms()})
                 raise P.Overtaken(why)
@@ -565,7 +580,8 @@ class RtPilot(SituationController):
             if in_world and dealer and dealer["for"] == "buy" == x.action["type"]:
                 self._trades.add(M.same(action))  # however often they were asked about other things (AI-744)
             elif in_world and action["type"] not in ALWAYS:
-                over, ends = self._used_up(M.same(action), goes=action["type"] in GOES)
+                over, ends = self._used_up(self._what(M.Move("", "", action, "plan"), seen),
+                                           goes=action["type"] in GOES)
                 if SETTLED & set(ends):
                     x.state = "done"
                     self.since_plan.append(f"{said(x.action)} -> nothing to do there")
@@ -604,8 +620,8 @@ class RtPilot(SituationController):
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
                         lost=self._pages > PAGES, emptied=loot.emptied(s))
-        if kind == "dialogue" and seen["menu"].get("options") and not talk.topics(
-                s, seen["menu"], getattr(talk._memory(s), "_speaker", None), set()):
+        if kind == "dialogue" and seen["menu"].get("options") and not talk.more(
+                s, seen["menu"], getattr(talk._memory(s), "_speaker", None)):
             rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
         if in_world and any(row.action["type"] == "heal" for row in rows) and care.no_heal_now(s):
             rows = [row for row in rows if row.action["type"] != "heal"]
@@ -636,8 +652,9 @@ class RtPilot(SituationController):
                 row.key, f"{row.text} [done {len(ends)}x lately, last: {ends[-1] or 'no result'}]",
                 row.action, row.source))
         rows = fresh or rows
-        if in_world and waiting and not self._foes():
-            rows.append(M.Move("stand_by", GUARD, {"type": "wait", "ms": 1000.0}, "idle"))
+        idle = self._idle() if in_world else None
+        if idle and (idle.key == UP or waiting and not self._foes()):
+            rows.append(idle)
         elif not rows:
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
                                {"type": "wait", "ms": 1000.0}, "here"))
@@ -677,10 +694,11 @@ class RtPilot(SituationController):
         here = s.cur.get("cell_id"), self._news()
         if self._led[0] != here:
             titles = dict.fromkeys(row[0] for row in (
-                *quest_spots.waiting(s), *hearsay.waiting(s), *quest_spots.aiming(s)))
+                *quest_spots.waiting(s), *quest_uses.waiting(s), *hearsay.waiting(s),
+                *quest_spots.aiming(s)))
             self._led = here, [title for title in titles if any(
                 not row.get("no_way") for row in (
-                    *quest_spots.rows(s, title), *hearsay.rows(s, title),
+                    *quest_spots.rows(s, title), *quest_uses.rows(s, title), *hearsay.rows(s, title),
                     *quest_spots.rows(s, title, quest_spots.aiming)))]
         return self._led[1]
 
@@ -833,6 +851,10 @@ class RtPilot(SituationController):
             query = str(x.action.get("query"))
             if not potions.find(self.session.cur, getattr(self.session, "magic", None), query):
                 return f"she carries no potion for \"{query}\""
+        if kind == "drop":
+            what = str(x.action.get("item") or "")
+            if not what or belongings.lacks(self.session, what):
+                return f"she does not carry it: {what}" if what else "it does not say what"
         if kind == "repair":
             return self._sound()
         if kind == "stash" and not stash.next_step(self.session, self.session.cur, seen):
@@ -925,13 +947,17 @@ class RtPilot(SituationController):
 
     @staticmethod
     def _what(move: M.Move, seen: dict[str, Any]) -> str:
-        """The same move again. A menu row by its words, because the numbers change."""
+        """The same move again. A menu row by its words, because the numbers change. And `activate` by what is
+        before her: three ladders of the Emma May used it up, and the way off the ship, with Gable behind
+        batch1_knight_010 and the door before it, was not on the list any more (AI-780)."""
         menu = seen.get("menu") or {}
         if menu and "option" in move.action:
             row = next((r for r in menu.get("options") or () if r.get("i") == move.action["option"]), {})
             title = menu.get("text")
             title = title[0] if isinstance(title, list) and title else title
             return f"{move.action['type']}:{menu.get('kind')}:{title}:{row.get('label')}"
+        if move.action["type"] == "activate" and (at := (seen.get("target") or {}).get("ref")):
+            return M.same({**move.action, "ref": at})
         return move.same
 
     def _hear(self, mobs: dict[str, Any]) -> None:

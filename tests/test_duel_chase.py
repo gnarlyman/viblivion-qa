@@ -272,6 +272,66 @@ def test_an_archer_is_run_down_through_our_own_follow_through():
     assert sent[0][0] == "duel_swing_follow" and any(run in ln for ln in sent[0][1])
 
 
+def _swinging(monkeypatch, acts, gap, *, hp=120.0, on=True, more=(), foe_act=duel.ACT_ATTACK):
+    """What she does in each of these states of her own arm, `gap` past her reach, as the foe winds up."""
+    monkeypatch.setattr(duel, "SWING_THROUGH", on)
+    s, sent = _archer_session(acts[0], hp=hp)
+    d = duel.Reach().ours + gap
+    states = iter(acts[1:])
+
+    def foe(act):
+        near = _obs(pos=[0.0, d, 0.0], strat=0, los=1, act=foe_act)
+        near["nearby"] += more
+        return {**near, "hp": hp, "fatigue": 200.0, "body": {"weapon_out": 1, "act": act}}
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        act = next(states, None)
+        s.cur = _obs(dead=1, hp=0) if act is None else foe(act)
+        return s.cur
+
+    s.cur, s.step = foe(acts[0]), advance
+    duel.duel(s, REF)
+    down = {k: f"key_down 0x{duel.P.KEY_DIK[k]:02X}" for k in ("forward", "back", "run")}
+    return [(kind, {k for k, key in down.items() if any(key in ln for ln in lines)}) for kind, lines in sent]
+
+
+def test_she_stays_with_the_foe_until_her_blow_has_come_down(monkeypatch):
+    # AI-787: the foe steps back while she winds up. She stepped back too, and struck the air.
+    up, down = duel.ACT_ATTACK, duel.ACT_FOLLOW
+    assert _swinging(monkeypatch, [up], -10.0) == [("duel_swing_follow", {"forward"})]
+    assert _swinging(monkeypatch, [up], 5.0) == [("duel_swing_follow", {"forward", "run"})]
+    assert _swinging(monkeypatch, [up], -60.0) == [("duel_swing_follow", set())]  # near enough: stand
+    # Once it has come down she steps out of the foe's own blow, as before.
+    assert _swinging(monkeypatch, [down], -10.0) == [("duel_swing_follow", {"back"})]
+
+
+def test_nearly_dead_she_steps_back_even_with_her_arm_raised(monkeypatch):
+    assert _swinging(monkeypatch, [duel.ACT_ATTACK], -10.0, hp=15.0) == [("duel_swing_follow", {"back"})]
+
+
+def test_without_the_rule_she_steps_back_with_her_arm_raised(monkeypatch):
+    assert _swinging(monkeypatch, [duel.ACT_ATTACK], -10.0, on=False) == [("duel_swing_follow", {"back"})]
+
+
+def test_a_second_foe_that_strikes_makes_her_step_back(monkeypatch):
+    # AI-787: with two near she stayed with the first, and the second one's blows cost her nearly double.
+    second = dict(ref="FF00BEEF", ft=36, base="0003E9CC", hp_base=75.0, hp=75.0, dead=0, hostile=1, strat=0,
+                  los=1, act=duel.ACT_ATTACK, pos=[60.0, 90.0, 0.0])
+    up = [duel.ACT_ATTACK]
+    assert _swinging(monkeypatch, up, -10.0, more=[second]) == [("duel_swing_follow", {"back"})]
+    waits = {**second, "act": duel.ACT_NONE}
+    assert _swinging(monkeypatch, up, -10.0, more=[waits]) == [("duel_swing_follow", {"forward"})]
+
+
+def test_after_her_blow_she_steps_out_unless_the_foe_reels(monkeypatch):
+    down = [duel.ACT_FOLLOW]
+    assert _swinging(monkeypatch, down, -30.0, foe_act=duel.ACT_NONE) == [("duel_swing_follow", {"back"})]
+    assert "back" not in _swinging(monkeypatch, down, -30.0, foe_act=duel.ACT_RECOIL)[0][1]
+    monkeypatch.setattr(duel, "STEP_OUT", False)
+    assert _swinging(monkeypatch, down, -30.0, foe_act=duel.ACT_NONE) == [("duel_swing_follow", set())]
+
+
 def test_no_heal_while_running_an_archer_down_unless_nearly_dead(monkeypatch):
     # The same duel: a heal at 275 with 52.7 of 176 froze the chase. Below a fifth of health it still heals.
     heal = {"name": "Heal Minor Wounds", "kind": "spell", "effects": [
@@ -2902,3 +2962,12 @@ def test_held_up_by_a_solid_thing_she_goes_round_it_to_the_foe(monkeypatch, give
     assert duel.duel(s, REF)["outcome"] == "stuck"  # nothing moves her here
     assert looks and all(goal == foe for goal in looks) and len(looks) <= 3
     assert ("duel_chase" in seen) is gives and seen[0] == "duel_close_in"
+
+
+def test_a_blow_in_the_air_is_not_carried_to_a_foe_far_away():
+    """fall_lab_3 killed its foe with the blow, and ran on at the next one 840 away (AI-787)."""
+    def foe(d):
+        return SimpleNamespace(d=d, b=0.0, reach=SimpleNamespace(ours=175.0, theirs=147.0))
+
+    for d, stays in ((160.0, True), (300.0, True), (840.0, False)):
+        assert duel.stay_with(foe(d), faced=True, hp=200.0, bites=[]) is stays

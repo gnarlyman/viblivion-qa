@@ -301,7 +301,7 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
     The list cut an entry at 160 characters, or gave only the risk, and sent her to the journal for the next
     step. In six sessions she opened it 44 times. "Blood of the Daedra" was read nine times and said the same
     86 characters every time (AI-478)."""
-    from vibqa.play import errands, hearsay, quest_spots, quest_targets, quest_things, sought
+    from vibqa.play import errands, hearsay, quest_spots, quest_targets, quest_things, quest_uses, sought
 
     title, text = quest["title"], quest.get("text") or quest["entry"]
     pack = errands.in_the_pack(session, text)
@@ -310,8 +310,9 @@ def _told(session: Any, quest: dict[str, Any]) -> str:
              f"You carry {', '.join(pack['you_carry'])}." if pack and pack["you_carry"] else "",
              f"Not in your pack: {', '.join(lacks)}. A survey for it by name says where to get it." if lacks
              else "", f"Risk: {quest['risk']}" if quest.get("risk") else ""]
-    ahead = quest_spots.how(session, title) or quest_things.how(session, title) or hearsay.how(
-        session, title) or quest_spots.aim(session, title) or quest_targets.how(session, title)
+    ahead = quest_spots.how(session, title) or quest_uses.how(session, title) or quest_things.how(
+        session, title) or hearsay.how(session, title) or quest_spots.aim(
+            session, title) or quest_targets.how(session, title)
     return f"{title} ({' '.join(filter(None, parts))})" + (f" {ahead}" if ahead else "")
 
 
@@ -451,8 +452,10 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
     add("quests", "Collect quests, and do those you are ready for", len(saved_log), None, _quests(session))
     gear = needs["gear"]
     shieldless = preparation.wants_shield(session, needs, gold)
+    last_buy = preparation.only_hammers(session, rep)
     add("hammers", "Repair hammers", hammers, readiness.HAMMERS,
-        f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from {market.hammer_shop_text(session)}. "
+        ("The last thing to buy before Kvatch. " if last_buy else "")
+        + f"Buy {count} hammers, about {HAMMER_PRICE} gold each, from {market.hammer_shop_text(session)}. "
         "Travel with their name as the query, open Barter, Miscellaneous tab. Then use repair: "
         + (", ".join(n for _, n in to_hammers) or "what is worn most") + "." if buy else
         _free(session, "hammers")
@@ -463,7 +466,7 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         later="Buy a shield first. It is worth more than mending the old one." if shieldless else
         "Have the smith mend the cheap pieces first." if to_smith and (gold or 0) >= SMITH_VISIT else
         # nat_01_zzx crossed half the map for the tenth. The fights for Blade use them up again.
-        None if hammers < HALF_A_STOCK and needs["health"]["met"] and needs["skills"]["met"]
+        None if last_buy or hammers < HALF_A_STOCK and needs["health"]["met"] and needs["skills"]["met"]
         or hammers < FEW_HAMMERS and not whole else
         "Buy the healing spell first. A few hammers are enough for now."
         if preparation.can_learn_heal(session, rep, gold) else
@@ -513,7 +516,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
         later=None if alchemy >= ALCHEMY else "The common healing plants need Alchemy 25.")
     room = readiness.practice_room(saved)
     add("restoration", "Restoration", resto, readiness.SKILLS["Restoration"],
-        "Use practice in a guild hall.", done=resto >= readiness.SKILLS["Restoration"],
+        "Use practice in a guild hall.",
+        done=leveling.heals_enough(session, resto),
         later="Willpower has its full bonus this level. Go on next level." if room == 0 else None)
     add("heal_spell", "Learn Heal Major Wounds", needs["heal_spell"]["have"] or 0, readiness.HEAL_PER_CAST,
         SPELL_SHOP + "Buy Heal Major Wounds (about 310 gold), and Protect too, if you know no shield spell. "

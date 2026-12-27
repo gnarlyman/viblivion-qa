@@ -282,3 +282,66 @@ def test_scenes_come_in_order_and_after_what_moves_the_quest():
     s.quest_spots = {7: (one, real := Spot("0000000C", near, HILL, 90.0, 50, (("==", 40),)))}
     del s.__dict__["quest_spots_seen"]
     assert quest_spots.waiting(s) == [("Anvil", real)]
+
+
+STAFF = """scn MS43Script
+begin gamemode
+if ( GetStage MS43 >= 60 ) && ( Player.GetItemCount MS43Staff == 0 ) && ( DropStaff == 0 )
+	set DropStaff to 1
+endif
+if ( GetStage MS43 == 60 )
+	if ( Player.GetDistance MS43ShrineMarker <= 400 ) && ( DropMe == 0 )
+		set DropMe to 1
+	endif
+endif
+if ( GetStage MS43 == 60 )
+	if ( Player.GetDistance MS43ShrineMarker <= 400 ) && ( Player.GetItemCount MS43Staff == 0 )
+		setstage MS43 70
+	endif
+endif
+end
+"""
+
+
+def test_a_thing_to_be_left_at_a_spot_is_read_from_the_script(tmp_path):
+    # AI-796: four Everscamps follow whoever carries the staff, until it lies at the altar.
+    assert quest_spots.leaves(STAFF, "ms43") == [("ms43shrinemarker", 400.0, 70, (("==", 60),), "ms43staff")]
+    assert quest_spots.leaves(LEGACY, "ms16a") == []
+    path = tmp_path / "Oblivion.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, _rec(b"SCPT", 0x10, _sub(b"SCTX", STAFF.encode() + b"\0")))
+        + _group(b"WEAP", 0, _rec(b"WEAP", 0x4F790, _sub(b"EDID", b"MS43Staff\0")))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x35A95, _sub(b"EDID", b"MS43\0"), _sub(b"SCRI", b"\x10\0\0\0"),
+                                  _sub(b"FULL", b"Whom Gods Annoy\0")))
+        + _group(struct.pack("<I", HOUSE), 6, _rec(b"REFR", 0x4F9D7, _sub(b"EDID", b"MS43ShrineMarker\0"),
+                                                   _sub(b"DATA", struct.pack("<6f", *AT, 0, 0, 0)))))
+    spots = quest_spots.load(path)[0x35A95]
+    assert [(s.stage, s.scene, s.leave) for s in spots] == [(61, True, ""), (70, False, "0004F790")]
+
+
+def test_she_is_led_back_to_where_a_thing_has_to_be_left_as_long_as_she_carries_it():
+    from vibqa.play import onward
+
+    spots = (Spot("0003F27B", AT, PERSISTENT, 400.0, 61, (("==", 60),), scene=True),
+             Spot("0003F27B", AT, PERSISTENT, 400.0, 70, (("==", 60),), leave="0004F790"))
+    session = _session(60, pos=(AT[0], AT[1] + 2000.0, AT[2]), spots=spots)
+    session.name_of = lambda ref, form: {"0004F790": "Staff of the Everscamp"}.get(form)
+    session._onward_told = {}
+    staff = {"id": "0x0004F790", "ft": 33, "count": 1}
+    session.cur["possessions"] = {"items": [staff], "items_complete": True}
+    for _ in range(2):  # having stood there with it in the pack settles nothing
+        session.cur["pos"] = [AT[0], AT[1] + 2000.0, AT[2]]
+        assert 'drop with item "Staff of the Everscamp"' in quest_spots.how(session, "Legacy Lost")
+        assert vision.survey(session, "Legacy Lost")[0]["ref"] == "0003F27B"
+        assert onward._leave_it(session, {"mode": "game"}) is None
+        session.cur["pos"] = [AT[0], AT[1] + 300.0, AT[2]]
+        assert "right here" in quest_spots.told(session, session.cur)
+    assert onward._leave_it(session, {"mode": "menu"}) is None
+    assert onward._leave_it(session, {"mode": "game"})["action"] == {
+        "type": "drop", "item": "Staff of the Everscamp"}
+    assert onward._leave_it(session, {"mode": "game"}) is None  # once: it stayed in the pack
+    session.cur["possessions"]["items"] = []
+    assert quest_spots.to_leave(session, session.cur) is None
+    session._stash = {}
+    assert [s.leave for _, s in quest_spots.waiting(session)] == [""]
