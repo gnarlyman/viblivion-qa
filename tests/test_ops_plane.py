@@ -275,3 +275,54 @@ def test_chat_stream_parsers_and_ops_api_routes(tmp_path: Path) -> None:
         )
         assert res.status_code == 200
         assert res.json()["ticket"]["queue"] == "queue:engineering"
+
+
+def test_bridge_service_telemetry_redacts_secrets(tmp_path: Path) -> None:
+    import os as _os
+
+    from vibqa.ops.quotas import read_bridge_and_stack_status
+
+    state_dir = tmp_path / "bridge"
+    state_dir.mkdir()
+    (state_dir / "antigravity-host.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "pid": _os.getpid(),
+                "port": 51234,
+                "generation": "00000000-0000-0000-0000-000000000001",
+                "token": "a" * 32,
+                "publishedAt": 1700000000000,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli_srv = tmp_path / "cli-server.json"
+    cli_srv.write_text(
+        json.dumps(
+            {
+                "pid": _os.getpid(),
+                "port": 59949,
+                "csrfToken": "super-secret-csrf-token",
+                "version": "1.6.4",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    info = read_bridge_and_stack_status(
+        state_dir_override=state_dir,
+        cli_server_json_override=cli_srv,
+        check_ports=False,
+    )
+    bridge = info["bridge"]
+    assert bridge["service_task"] == "viblivion-qa-bridge"
+    assert bridge["host_live"] is True
+    assert bridge["host_pid"] == _os.getpid()
+    assert bridge["host_port"] == 51234
+    assert bridge["agy_server_live"] is True
+    assert bridge["agy_server_port"] == 59949
+    dumped = json.dumps(bridge)
+    assert "super-secret-csrf-token" not in dumped
+    assert "a" * 32 not in dumped
+

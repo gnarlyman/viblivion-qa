@@ -341,8 +341,16 @@ function renderRightPane(ov) {
         }).join("")}
         <div class="ops-item">
           <div class="ops-item-head">
-            <span>multi-agent-bridge</span>
-            ${badge(bridge.plugin_installed && bridge.antigravity_staged ? "ok" : "warn", bridge.antigravity_staged ? "AGY + Claude + Codex staged" : "check host")}
+            <span>viblivion-qa-bridge</span>
+            ${badge(
+              bridge.host_live ? "ok" : "warn",
+              bridge.host_live
+                ? `host pid ${bridge.host_pid} :${bridge.host_port}`
+                : "service offline",
+            )}
+          </div>
+          <div class="small mono muted">
+            agy-server: ${bridge.agy_server_live ? `pid ${bridge.agy_server_pid} :${bridge.agy_server_port}` : "inactive"}
           </div>
           <div class="small mono muted">${esc(bridge.state_dir || "")}</div>
         </div>
@@ -442,6 +450,7 @@ function drawOpsPage() {
           <div class="muted small">Antigravity (Engine &amp; PR Stacks) · Claude (Live Watchers, AI Behavior &amp; UX) · Codex (Scenarios, Sweeps &amp; QA/UI Engineering)</div>
         </div>
         <div class="toolbar">
+          ${ov.bridge ? tag(ov.bridge.host_live ? `Bridge: :${ov.bridge.host_port}` : "Bridge: Offline", { tone: ov.bridge.host_live ? "success" : "warning", title: `Scheduled Task: ${ov.bridge.service_task || "viblivion-qa-bridge"}` }) : ""}
           ${cert ? tag(`Certified: #${cert.build_id}${cert.label ? ` · ${cert.label}` : ""}`, { tone: "success" }) : ""}
           ${tag(`GPU Slots: ${gpu.used} / ${gpu.cap}`, { tone: gpu.used >= 11 ? "warning" : "info", title: `${gpu.ai_sessions} AI play + ${gpu.active_runs} QA runs` })}
         </div>

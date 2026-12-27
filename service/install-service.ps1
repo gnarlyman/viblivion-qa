@@ -5,20 +5,25 @@
 #>
 param(
   [switch]$WithWorker,
+  [switch]$WithBridge,
   [switch]$NoStart,
   [switch]$Uninstall,
   [string]$WebTask = 'viblivion-qa-web',
-  [string]$WorkerTask = 'viblivion-qa-worker'
+  [string]$WorkerTask = 'viblivion-qa-worker',
+  [string]$BridgeTask = 'viblivion-qa-bridge'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $startWeb = Join-Path $PSScriptRoot 'start-web.ps1'
 $startWorker = Join-Path $PSScriptRoot 'start-worker.ps1'
+$startBridge = Join-Path $PSScriptRoot 'start-bridge.ps1'
 
 if (-not (Test-Path $startWeb)) { throw "start-web.ps1 not found at $startWeb" }
 
 if ($Uninstall) {
-  $names = if ($WithWorker) { @($WebTask, $WorkerTask) } else { @($WebTask) }
+  $names = @($WebTask)
+  if ($WithWorker) { $names += $WorkerTask }
+  if ($WithBridge) { $names += $BridgeTask }
   foreach ($tn in $names) {
     Stop-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $tn -Confirm:$false -ErrorAction SilentlyContinue
@@ -56,6 +61,14 @@ if ($WithWorker) {
   Write-Host "Registered interactive scheduled task '$WorkerTask' for $me"
 }
 
+if ($WithBridge) {
+  if (-not (Test-Path $startBridge)) { throw "start-bridge.ps1 not found at $startBridge" }
+  Register-InteractiveTask -Name $BridgeTask `
+    -ArgString "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startBridge`" -Wait" `
+    -Description 'viblivion-qa standalone multi-agent-bridge host & shared Antigravity server supervisor.'
+  Write-Host "Registered interactive scheduled task '$BridgeTask' for $me"
+}
+
 if (-not $NoStart) {
   & $startWeb -Restart
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -63,5 +76,9 @@ if (-not $NoStart) {
     Stop-ScheduledTask -TaskName $WorkerTask -ErrorAction SilentlyContinue
     & $startWorker -Stop | Out-Null
     Start-ScheduledTask -TaskName $WorkerTask
+  }
+  if ($WithBridge) {
+    & $startBridge -Restart -TaskName $BridgeTask
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 }
