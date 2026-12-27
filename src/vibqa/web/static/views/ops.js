@@ -12,6 +12,7 @@ const STATE = {
   activeLeadId: localStorage.getItem("vibqa.ops.lead") || "agy-lead",
   messagesByLead: new Map(),
   draftByLead: new Map(),
+  leftTab: localStorage.getItem("vibqa.ops.ltab") || "pools",
   rightTab: localStorage.getItem("vibqa.ops.rtab") || "queues",
   drawerOpen: localStorage.getItem("vibqa.ops.drawer") === "1",
   attachContext: true,
@@ -134,58 +135,68 @@ function formatPctBar(pct, label, sub = "") {
     </div>`;
 }
 
-function renderQuotasCard(ov) {
+function renderQuotasBody(ov) {
   const pools = ov?.quotas?.pools || {};
   const cb = ov?.quotas?.circuit_breakers || {};
   const assign = cb.active_assignments || {};
   const dsBal = pools.deepseek_pi?.balance_usd;
   return `
-    <section class="card ops-card">
-      <div class="card-head">
-        <h3 class="card-title">Subscription Pools &amp; Routing</h3>
-        <button type="button" class="btn btn-sm" data-ops-do="refresh-quotas" title="Poll live 5-pool limits">Refresh</button>
-      </div>
-      <div class="ops-quotas-list">
-        ${formatPctBar(pools.gemini?.weekly_remaining_pct ?? null, "AGY Gemini (Weekly)", pools.gemini?.five_hour_remaining_pct != null ? `5h: ${pools.gemini.five_hour_remaining_pct.toFixed(0)}% left` : "")}
-        ${formatPctBar(pools.agy_claude?.weekly_remaining_pct ?? null, "AGY 3P Claude", pools.agy_claude?.five_hour_remaining_pct != null ? `5h: ${pools.agy_claude.five_hour_remaining_pct.toFixed(0)}% left` : "")}
-        ${formatPctBar(pools.codex_cli?.weekly_remaining_pct ?? null, "Codex CLI (Pro 7d)", "Primary QA/UI & Gate")}
-        ${formatPctBar(pools.claude_cli?.weekly_remaining_pct ?? null, "Claude CLI (7d)", pools.claude_cli?.five_hour_remaining_pct != null ? `5h: ${pools.claude_cli.five_hour_remaining_pct.toFixed(0)}% left` : "")}
-        <div class="ops-quota-row">
-          <div class="ops-quota-head">
-            <span class="ops-quota-name">DeepSeek Fallback</span>
-            <span class="mono small val-ok">${typeof dsBal === "number" ? `$${dsBal.toFixed(2)}` : "ready"}</span>
-          </div>
+    <div class="ops-section-head">
+      <span class="small muted">5-Pool Limits &amp; Active Routing</span>
+      <button type="button" class="btn btn-sm" data-ops-do="refresh-quotas" title="Poll live 5-pool limits">Refresh</button>
+    </div>
+    <div class="ops-quotas-list">
+      ${formatPctBar(pools.gemini?.weekly_remaining_pct ?? null, "AGY Gemini (Weekly)", pools.gemini?.five_hour_remaining_pct != null ? `5h: ${pools.gemini.five_hour_remaining_pct.toFixed(0)}% left` : "")}
+      ${formatPctBar(pools.agy_claude?.weekly_remaining_pct ?? null, "AGY 3P Claude", pools.agy_claude?.five_hour_remaining_pct != null ? `5h: ${pools.agy_claude.five_hour_remaining_pct.toFixed(0)}% left` : "")}
+      ${formatPctBar(pools.codex_cli?.weekly_remaining_pct ?? null, "Codex CLI (Pro 7d)", "Primary QA/UI & Gate")}
+      ${formatPctBar(pools.claude_cli?.weekly_remaining_pct ?? null, "Claude CLI (7d)", pools.claude_cli?.five_hour_remaining_pct != null ? `5h: ${pools.claude_cli.five_hour_remaining_pct.toFixed(0)}% left` : "")}
+      <div class="ops-quota-row">
+        <div class="ops-quota-head">
+          <span class="ops-quota-name">DeepSeek Fallback</span>
+          <span class="mono small val-ok">${typeof dsBal === "number" ? `$${dsBal.toFixed(2)}` : "ready"}</span>
         </div>
       </div>
-      <div class="ops-routing-box small">
-        <div><span class="muted">Watchers:</span> <code>${esc(assign.session_watchers || "claude-sonnet")}</code></div>
-        <div><span class="muted">QA/UI Builder:</span> <code>${esc(assign.qa_webui_builder || "Codex")}</code></div>
-        <div><span class="muted">Planner:</span> <code>${esc(assign.rt_play_planner || "gpt-6.2-sol (low)")}</code></div>
-        <div><span class="muted">PR Verifier:</span> <code>${esc(assign.pr_verifier || "AGY 3P Opus 5.5")}</code></div>
-      </div>
-    </section>`;
+    </div>
+    <div class="ops-routing-box small">
+      <div><span class="muted">Watchers:</span> <code>${esc(assign.session_watchers || "claude-sonnet")}</code></div>
+      <div><span class="muted">QA/UI Builder:</span> <code>${esc(assign.qa_webui_builder || "Codex")}</code></div>
+      <div><span class="muted">Planner:</span> <code>${esc(assign.rt_play_planner || "gpt-6.2-sol (low)")}</code></div>
+      <div><span class="muted">PR Verifier:</span> <code>${esc(assign.pr_verifier || "AGY 3P Opus 5.5")}</code></div>
+    </div>`;
 }
 
-function renderLeasesCard(ov) {
+function renderLeasesBody(ov) {
   const leases = ov?.leases || [];
   return `
-    <section class="card ops-card">
-      <div class="card-head">
-        <h3 class="card-title">Reusable Worktree Pool <span class="count">${leases.length}</span></h3>
+    <div class="ops-lease-list" style="margin-top:0">
+      ${leases.map((l) => `
+        <div class="ops-lease-item ${l.status === "leased" ? "is-leased" : ""}">
+          <div class="ops-lease-top">
+            <span class="mono ops-slot-name">${esc(l.slot_name)}</span>
+            ${badge(l.status === "leased" ? "running" : "ready", l.status === "leased" ? `leased · ${l.owner}` : "free")}
+          </div>
+          <div class="muted small">${esc(l.purpose)}</div>
+          ${l.branch ? `<div class="small mono">branch: ${esc(l.branch)}</div>` : ""}
+          ${(l.write_scope || []).length ? `<div class="small mono muted">scope: ${esc(l.write_scope.join(", "))}</div>` : ""}
+          ${l.status === "leased" ? `<div class="ops-lease-actions"><button type="button" class="btn btn-sm" data-ops-do="release-slot" data-slot="${esc(l.slot_name)}">Force Release</button></div>` : ""}
+        </div>`).join("")}
+    </div>`;
+}
+
+function renderLeftPane(ov) {
+  const ltab = STATE.leftTab === "worktrees" ? "worktrees" : "pools";
+  const leases = ov?.leases || [];
+  const leasedCount = leases.filter((l) => l.status === "leased").length;
+  const body = ltab === "worktrees" ? renderLeasesBody(ov) : renderQuotasBody(ov);
+  return `
+    <section class="card ops-card ops-left-card">
+      <div class="ops-subtabs is-2">
+        <button type="button" class="ops-subtab ${ltab === "pools" ? "is-active" : ""}"
+          data-ops-do="select-ltab" data-ltab="pools">Pools &amp; Routing</button>
+        <button type="button" class="ops-subtab ${ltab === "worktrees" ? "is-active" : ""}"
+          data-ops-do="select-ltab" data-ltab="worktrees">Worktrees (${leasedCount}/${leases.length})</button>
       </div>
-      <div class="ops-lease-list">
-        ${leases.map((l) => `
-          <div class="ops-lease-item ${l.status === "leased" ? "is-leased" : ""}">
-            <div class="ops-lease-top">
-              <span class="mono ops-slot-name">${esc(l.slot_name)}</span>
-              ${badge(l.status === "leased" ? "running" : "ready", l.status === "leased" ? `leased · ${l.owner}` : "free")}
-            </div>
-            <div class="muted small">${esc(l.purpose)}</div>
-            ${l.branch ? `<div class="small mono">branch: ${esc(l.branch)}</div>` : ""}
-            ${(l.write_scope || []).length ? `<div class="small mono muted">scope: ${esc(l.write_scope.join(", "))}</div>` : ""}
-            ${l.status === "leased" ? `<div class="ops-lease-actions"><button type="button" class="btn btn-sm" data-ops-do="release-slot" data-slot="${esc(l.slot_name)}">Force Release</button></div>` : ""}
-          </div>`).join("")}
-      </div>
+      <div class="ops-left-body">${body}</div>
     </section>`;
 }
 
@@ -644,7 +655,12 @@ function drawOpsPage() {
     if (toolbar) toolbar.innerHTML = renderOpsToolbarInner(ov);
 
     const colLeft = existingPage.querySelector(".ops-col-left");
-    if (colLeft) colLeft.innerHTML = `${renderQuotasCard(ov)}${renderLeasesCard(ov)}`;
+    if (colLeft) {
+      const prevLeftScroll = colLeft.querySelector(".ops-left-body")?.scrollTop ?? 0;
+      colLeft.innerHTML = renderLeftPane(ov);
+      const nextLeftBody = colLeft.querySelector(".ops-left-body");
+      if (nextLeftBody) nextLeftBody.scrollTop = prevLeftScroll;
+    }
 
     const colRight = existingPage.querySelector(".ops-col-right");
     if (colRight) {
@@ -683,8 +699,7 @@ function drawOpsPage() {
       </header>
       <div class="ops-grid">
         <div class="ops-col-left">
-          ${renderQuotasCard(ov)}
-          ${renderLeasesCard(ov)}
+          ${renderLeftPane(ov)}
         </div>
         <div class="ops-col-center card ops-card">
           ${renderChatPane(ov, { compact: false })}
@@ -867,6 +882,10 @@ async function handleOpsClick(ev) {
   } else if (action === "reset-lead") {
     await apiPost(`/api/ops/chat/${encodeURIComponent(btn.dataset.lead)}/reset`);
     await Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]);
+    refreshVisibleSurfaces();
+  } else if (action === "select-ltab") {
+    STATE.leftTab = btn.dataset.ltab;
+    localStorage.setItem("vibqa.ops.ltab", STATE.leftTab);
     refreshVisibleSurfaces();
   } else if (action === "select-rtab") {
     STATE.rightTab = btn.dataset.rtab;
