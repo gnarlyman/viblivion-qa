@@ -96,8 +96,8 @@ LEAD_PROFILES: tuple[dict[str, str], ...] = (
         "title": "@codex-lead",
         "role": "Scenarios, Build Gate & QA/UI Solver",
         "harness": "codex",
-        "default_model": "gpt-6.2-sol",
-        "default_effort": "medium",
+        "default_model": "gpt-6.3-astra",
+        "default_effort": "high",
     },
 )
 

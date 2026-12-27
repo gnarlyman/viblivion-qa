@@ -21,6 +21,55 @@ from vibqa.runners.common import kill_process_tree
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+_AGY_FIXED_SLUGS: dict[str, str] = {
+    "orchestrator (carbon)": "gemini-pro-orchestrator",
+    "gemini-pro-orchestrator": "gemini-pro-orchestrator",
+    "orchestrator (neon)": "gemini-pro-orchestrator-neon",
+    "gemini-pro-orchestrator-neon": "gemini-pro-orchestrator-neon",
+}
+
+_AGY_TIERED_FAMILIES: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] = (
+    (("gemini carbon", "gemini-4-carbon"), "gemini-4-carbon", ("low", "medium", "high")),
+    (("gemini neon", "gemini-4-neon"), "gemini-4-neon", ("low", "medium", "high", "xhigh")),
+    (("gemini helium", "gemini-helium"), "gemini-helium", ("low", "medium", "high", "xhigh")),
+    (("gemini hydrogen", "gemini-4-hydrogen"), "gemini-4-hydrogen", ("low", "medium", "high", "xhigh")),
+    (("claude opus 5.5", "claude-opus-5-5"), "claude-opus-5-5", ("low", "medium", "high")),
+    (("claude sonnet 5.5", "claude-sonnet-5-5"), "claude-sonnet-5-5", ("low", "medium", "high")),
+)
+
+
+def resolve_agy_model_slug(model: str, effort: str = "") -> tuple[str, str]:
+    """Normalize an Antigravity UI display name or slug + effort into a valid `agy models` slug."""
+    raw = str(model or "").strip()
+    low = raw.lower()
+    eff = str(effort or "").strip().lower()
+
+    if low in _AGY_FIXED_SLUGS:
+        return _AGY_FIXED_SLUGS[low], ""
+
+    for prefixes, slug_base, allowed_efforts in _AGY_TIERED_FAMILIES:
+        if any(low.startswith(p) for p in prefixes):
+            # Extract embedded tier if effort wasn't explicitly overridden, otherwise honor effort dropdown
+            embedded = ""
+            for cand in ("xhigh", "high", "medium", "low"):
+                if f"({cand})" in low or low.endswith(f"-{cand}"):
+                    embedded = cand
+                    break
+            target_eff = eff or embedded or "high"
+            if target_eff not in allowed_efforts:
+                target_eff = allowed_efforts[-1]
+            return f"{slug_base}-{target_eff}", ""
+
+    return raw, eff
+
+
+def _default_extra_dirs() -> list[str]:
+    candidates = [
+        Path(r"E:\ViblivionQA"),
+        Path(r"C:\Users\mschon\repos\viblivion"),
+    ]
+    return [str(p) for p in candidates if p.is_dir()]
+
 
 def discover_cli_binaries() -> dict[str, str | None]:
     agy = (
@@ -298,7 +347,10 @@ class LeadChatCoordinator:
         effort: str,
         native_session_id: str,
         prompt: str,
+        extra_dirs: list[str] | None = None,
     ) -> tuple[list[str], str]:
+        dirs = _default_extra_dirs() if extra_dirs is None else list(extra_dirs)
+
         if harness == "claude":
             cmd = [
                 exe,
@@ -310,9 +362,10 @@ class LeadChatCoordinator:
                 "stream-json",
                 "--include-partial-messages",
                 "--forward-subagent-text",
-                "--permission-mode",
-                "acceptEdits",
+                "--dangerously-skip-permissions",
             ]
+            for d in dirs:
+                cmd += ["--add-dir", d]
             if model:
                 cmd += ["--model", model]
             if effort:
@@ -323,35 +376,58 @@ class LeadChatCoordinator:
             return cmd, ndjson
 
         if harness == "agy":
+            # Note: Do NOT pass `--print` with `--input-format stream-json`: `--print` requires
+            # a prompt flag value and consumes `"--input-format"` as the prompt (exiting rc=2).
             cmd = [
                 exe,
-                "--print",
                 "--input-format",
                 "stream-json",
                 "--output-format",
                 "stream-json",
                 "--mode",
                 "auto",
+                "--dangerously-skip-permissions",
             ]
-            if model:
-                cmd += ["--model", model]
-            if effort:
-                cmd += ["--effort", effort]
+            for d in dirs:
+                cmd += ["--add-dir", d]
+            slug, rem_effort = resolve_agy_model_slug(model, effort)
+            if slug:
+                cmd += ["--model", slug]
+            if rem_effort:
+                cmd += ["--effort", rem_effort]
             if native_session_id:
                 cmd += ["--conversation", native_session_id]
-            ndjson = json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"
+            ndjson = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
             return cmd, ndjson
 
         if harness == "codex":
             if native_session_id:
-                cmd = [exe, "exec", "resume", native_session_id, "--json"]
+                cmd = [
+                    exe,
+                    "exec",
+                    "resume",
+                    "--dangerously-bypass-approvals-and-sandbox",
+                    "--json",
+                ]
+                if model:
+                    cmd += ["-m", model]
+                if effort:
+                    cmd += ["-c", f'model_reasoning_effort="{effort}"']
+                cmd += [native_session_id, "-"]
             else:
-                cmd = [exe, "exec", "--json", "--sandbox", "workspace-write"]
-            if model:
-                cmd += ["-m", model]
-            if effort:
-                cmd += ["-c", f'model_reasoning_effort="{effort}"']
-            cmd.append("-")
+                cmd = [
+                    exe,
+                    "exec",
+                    "--dangerously-bypass-approvals-and-sandbox",
+                    "--json",
+                ]
+                for d in dirs:
+                    cmd += ["--add-dir", d]
+                if model:
+                    cmd += ["-m", model]
+                if effort:
+                    cmd += ["-c", f'model_reasoning_effort="{effort}"']
+                cmd.append("-")
             return cmd, prompt + "\n"
 
         raise ValueError(f"Unsupported harness: {harness!r}")
@@ -416,7 +492,65 @@ class LeadChatCoordinator:
                 usage.update(ev["usage"])
             return sid or None
 
-        # Claude Code & Antigravity `stream-json` NDJSON events
+        if harness == "agy":
+            ag_event = str(ev.get("event") or "")
+            if ag_event == "init":
+                return sid or None
+            if ag_event == "step_update":
+                su = ev.get("step_update") or {}
+                sid = str(su.get("conversation_id") or sid)
+                stype = str(su.get("step_type") or "")
+                state = str(su.get("state") or "")
+                if stype == "agent_response" and su.get("text_delta"):
+                    acc_text.append(str(su["text_delta"]))
+                elif stype == "tool":
+                    tinfo = su.get("tool_info") or {}
+                    cid = f"step-{su.get('step_index', len(tool_calls))}"
+                    tname = str(su.get("tool_name") or tinfo.get("name") or "tool")
+                    tstatus = (
+                        "error"
+                        if tinfo.get("error")
+                        else ("done" if state == "DONE" else "running")
+                    )
+                    targs = (
+                        json.dumps(tinfo.get("parameters") or {}, ensure_ascii=False)[:240]
+                        if tinfo.get("parameters")
+                        else ""
+                    )
+                    existing = next((t for t in tool_calls if t.get("id") == cid), None)
+                    if existing is not None:
+                        existing["status"] = tstatus
+                        if targs:
+                            existing["args"] = targs
+                    else:
+                        tool_calls.append({"id": cid, "name": tname, "status": tstatus, "args": targs})
+                elif su.get("subagent_info"):
+                    subs = (su.get("subagent_info") or {}).get("subagents") or []
+                    cid = f"sub-{su.get('step_index', len(tool_calls))}"
+                    roles = ", ".join(str(s.get("role") or s.get("type_name") or "subagent") for s in subs)
+                    tstatus = "done" if state == "DONE" else "running"
+                    existing = next((t for t in tool_calls if t.get("id") == cid), None)
+                    if existing is not None:
+                        existing["status"] = tstatus
+                    else:
+                        tool_calls.append(
+                            {"id": cid, "name": "invoke_subagent", "status": tstatus, "args": roles[:240]}
+                        )
+                if isinstance(su.get("usage"), dict):
+                    usage.update(su["usage"])
+                return sid or None
+            if ag_event == "result":
+                res = ev.get("result") or {}
+                sid = str(res.get("conversation_id") or sid)
+                if isinstance(res.get("usage"), dict):
+                    usage.update(res["usage"])
+                if str(res.get("status") or "") == "ERROR" and res.get("error"):
+                    acc_text.append(f"\n⚠️ `agy` error: {res['error']}")
+                elif not acc_text and isinstance(res.get("response"), str) and res["response"]:
+                    acc_text.append(res["response"])
+                return sid or None
+
+        # Claude Code `stream-json` NDJSON events
         etype = str(ev.get("type") or "")
         if etype == "stream_event":
             inner = ev.get("event") or {}

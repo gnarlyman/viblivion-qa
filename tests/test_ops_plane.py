@@ -277,6 +277,105 @@ def test_chat_stream_parsers_and_ops_api_routes(tmp_path: Path) -> None:
         assert res.json()["ticket"]["queue"] == "queue:engineering"
 
 
+def test_agy_headless_command_and_stream_json_protocol() -> None:
+    from vibqa.ops.chat_harness import resolve_agy_model_slug
+
+    slug, eff = resolve_agy_model_slug("Gemini Carbon (High)", "xhigh")
+    assert slug == "gemini-4-carbon-high" and eff == ""
+    slug2, eff2 = resolve_agy_model_slug("Gemini Carbon (High)", "medium")
+    assert slug2 == "gemini-4-carbon-medium" and eff2 == ""
+
+    cmd, stdin_payload = LeadChatCoordinator._build_command(
+        harness="agy",
+        exe="agy.exe",
+        model="Gemini Carbon (High)",
+        effort="high",
+        native_session_id="204c8e74-c6fb-49ae-bce5-ed6e07f63c16",
+        prompt="Status report",
+        extra_dirs=[],
+    )
+    assert "--print" not in cmd and "-p" not in cmd
+    assert "--input-format" in cmd and "--output-format" in cmd
+    assert "--model" in cmd and cmd[cmd.index("--model") + 1] == "gemini-4-carbon-high"
+    assert "--conversation" in cmd
+    parsed_stdin = json.loads(stdin_payload.strip())
+    assert parsed_stdin == {"event": "user", "message": {"content": "Status report"}}
+
+    acc_text: list[str] = []
+    acc_thoughts: list[str] = []
+    tools: list[dict] = []
+    usage: dict = {}
+    sid = LeadChatCoordinator._consume_stream_line(
+        "agy",
+        json.dumps({"event": "init", "conversation_id": "conv-123", "init": {"cwd": "."}}),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    assert sid == "conv-123"
+    LeadChatCoordinator._consume_stream_line(
+        "agy",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-123",
+                    "step_index": 1,
+                    "state": "DONE",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {"name": "run_command", "parameters": {"CommandLine": "vibqa ops status"}},
+                },
+            }
+        ),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    LeadChatCoordinator._consume_stream_line(
+        "agy",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "conversation_id": "conv-123",
+                    "step_index": 2,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "text_delta": "Queue is ready.",
+                },
+            }
+        ),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    LeadChatCoordinator._consume_stream_line(
+        "agy",
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": "conv-123",
+                    "status": "SUCCESS",
+                    "response": "Queue is ready.",
+                    "usage": {"total_tokens": 42},
+                },
+            }
+        ),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    assert "".join(acc_text) == "Queue is ready."
+    assert len(tools) == 1 and tools[0]["name"] == "run_command" and tools[0]["status"] == "done"
+    assert usage["total_tokens"] == 42
+
+
 def test_bridge_service_telemetry_redacts_secrets(tmp_path: Path) -> None:
     import os as _os
 
