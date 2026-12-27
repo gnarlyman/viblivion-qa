@@ -1187,6 +1187,8 @@ class RtPilot(SituationController):
             "cost_usd": d.cost_usd, "error": d.error or (None if new else "not a plan"), "plan": d.reply})
         if new is None:
             return
+        if issue := read_suspected_issue(d.reply):
+            self._record_planner_issue(issue, turn=turn, seen=seen)
         plan, wants, errand = new
         self._took = [*self._took[-4:], d.latency_s]
         plan.turn, plan.journal, self._patience = turn, journal, min(
@@ -1216,6 +1218,48 @@ class RtPilot(SituationController):
             if waits:
                 self._wish, self._plan_after = "what you asked to look up is there", 0.0
                 self.plan.turn = turn - AFRESH
+
+    def _record_planner_issue(
+        self, issue: dict[str, str], *, turn: int, seen: dict[str, Any] | None
+    ) -> None:
+        cell = (seen or {}).get("cell") or ""
+        place = (seen or {}).get("place") or ""
+        row = {
+            "at": _now(),
+            "turn": turn,
+            "cell": cell,
+            "place": place,
+            **issue,
+        }
+        self._log("suspected_issues.jsonl", row)
+        try:
+            import os
+            from pathlib import Path
+
+            ops_db = os.environ.get("VIBQA_OPS_DB")
+            if not ops_db:
+                sess_dir = getattr(self.session, "dir", None)
+                if isinstance(sess_dir, Path):
+                    cand = sess_dir.parents[1] / "db" / "ops.sqlite"
+                    if cand.parent.is_dir():
+                        ops_db = str(cand)
+            if ops_db:
+                from vibqa.ops.store import OpsStore
+
+                sid = getattr(getattr(self.session, "dir", None), "name", "") or ""
+                dk = f"planner:{issue['kind']}:{cell}:{issue.get('ref') or issue['summary'][:48]}"
+                OpsStore(Path(ops_db)).record_raw_incident(
+                    source="planner",
+                    kind=issue["kind"],
+                    summary=issue["summary"],
+                    dedupe_key=dk,
+                    session_id=sid,
+                    severity="medium",
+                    evidence_path=str(getattr(self.session, "dir", "") or ""),
+                    meta=row,
+                )
+        except Exception:
+            pass
 
     def _still_wished(self, plan: Plan) -> str | None:
         """What was wrong with the plan before is no reason to replace this one. rt_life_51 had begun the last
@@ -1470,6 +1514,28 @@ def read_plan(reply: Any) -> tuple[Plan, list[dict[str, Any]], str] | None:
     goal = reply.get("goal") if isinstance(reply.get("goal"), str) else None
     return (Plan(" ".join(reply["strategy"].split()[:90]), steps[:MOST_STEPS], goal), wants,
             str(reply.get("errand") or ""))
+
+
+def read_suspected_issue(reply: Any) -> dict[str, str] | None:
+    """Extract optional `suspected_issue` reported inline by `PlannerMind` (`0` extra input tokens)."""
+    if isinstance(reply, str):
+        try:
+            reply = json.loads(reply)
+        except ValueError:
+            return None
+    if not isinstance(reply, dict):
+        return None
+    raw = reply.get("suspected_issue")
+    if not isinstance(raw, dict):
+        return None
+    kind = str(raw.get("kind") or "").strip()
+    summary = " ".join(str(raw.get("summary") or "").split())[:280]
+    if kind not in ("engine_bug", "harness_or_ai_bug") or not summary:
+        return None
+    out = {"kind": kind, "summary": summary}
+    if ref := " ".join(str(raw.get("ref") or "").split())[:80]:
+        out["ref"] = ref
+    return out
 
 
 def small_jpeg(path: Any, width: int = 640) -> bytes | None:

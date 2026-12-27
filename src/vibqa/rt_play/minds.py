@@ -223,6 +223,11 @@ people over by itself, with persuasion, a Charm and gold. Never put it off for t
 An enemy left behind is no unfinished business. Do not repeat a
 step that `recent` shows failing: find out why, or go another way about it. When she is `stalled`, change the
 approach.
+`suspected_issue` (optional, leave out or null when play is normal): only when `recent`, `journal` or `nearby`
+proves a clear contradiction (for example an NPC refusing a quest topic despite meeting disposition, a missing
+quest item after its trigger, or a door/script failing three times), report `{"kind": "engine_bug" |
+"harness_or_ai_bug", "summary": "<one factual sentence>", "ref": "<FormID or NPC/place>"}` while still
+choosing a sensible workaround in `steps`.
 """ + PREPARATION_PROMPT.replace("With every\n    reply, put in `goal`", "Put in `goal`")
 
 PLAN_SCHEMA: dict[str, Any] = {
@@ -259,6 +264,16 @@ PLAN_SCHEMA: dict[str, Any] = {
         }},
         "errand": {"type": "string"},
         "goal": {"type": "string"},
+        "suspected_issue": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["engine_bug", "harness_or_ai_bug"]},
+                "summary": {"type": "string"},
+                "ref": {"type": "string"},
+            },
+            "required": ["kind", "summary"],
+            "additionalProperties": False,
+        },
     },
     "required": ["strategy", "steps"],
     "additionalProperties": False,

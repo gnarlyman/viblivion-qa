@@ -2519,12 +2519,14 @@ def _parser() -> argparse.ArgumentParser:
     wrk.add_argument("--poll-interval", type=float, default=1.0)
 
     from vibqa.mods.cli import add_mods_parser
+    from vibqa.ops.cli_handlers import register_ops_subparsers
     from vibqa.play.cli import add_play_parser
     from vibqa.rt_play.runner import add_rt_play_parser
 
     add_mods_parser(sub)
     add_play_parser(sub)
     add_rt_play_parser(sub)
+    register_ops_subparsers(sub)
     return parser
 
 
@@ -3107,6 +3109,21 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "worker":
         return run_worker_loop(cfg, once=args.once, poll_interval=args.poll_interval)
+
+    if args.cmd == "tracker":
+        from vibqa.ops.cli_handlers import handle_tracker_cmd
+
+        return handle_tracker_cmd(cfg, args)
+
+    if args.cmd == "lease":
+        from vibqa.ops.cli_handlers import handle_lease_cmd
+
+        return handle_lease_cmd(cfg, args)
+
+    if args.cmd == "ops":
+        from vibqa.ops.cli_handlers import handle_ops_cmd
+
+        return handle_ops_cmd(cfg, args)
 
     return 2
 

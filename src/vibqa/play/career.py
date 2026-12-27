@@ -56,6 +56,201 @@ def folder(root: Path, name: str) -> Path:
     return root / "_careers" / name
 
 
+def mod_manifest_sha(mods: Iterable[dict[str, Any]]) -> str:
+    """Content-addressed digest of an ordered per-career mod manifest (`Build` ⊥ `Mod Loadout`)."""
+    canonical = [
+        {"name": str(m["name"]).strip(), "version": str(m.get("version") or "").strip()}
+        for m in mods
+    ]
+    return hashlib.sha256(json.dumps(canonical, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+
+
+def append_mods(
+    state: dict[str, Any],
+    new_mods: Iterable[dict[str, Any]],
+    *,
+    required_capabilities: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Append mods to a career's manifest without ever removing or reordering existing mods."""
+    current = list(state.get("mod_manifest") or ())
+    incoming = [
+        {"name": str(m["name"]).strip(), "version": str(m.get("version") or "").strip()}
+        for m in new_mods
+        if str(m.get("name") or "").strip()
+    ]
+    existing_names = [m["name"] for m in current]
+    added: list[dict[str, Any]] = []
+    for item in incoming:
+        if item["name"] in existing_names:
+            prev = next(m for m in current if m["name"] == item["name"])
+            if item["version"] and prev.get("version") and item["version"] != prev["version"]:
+                raise ValueError(
+                    f"Cannot change version of committed mod {item['name']!r} "
+                    f"({prev.get('version')} -> {item['version']}) in place; fork the career instead."
+                )
+            continue
+        current.append(item)
+        existing_names.append(item["name"])
+        added.append(item)
+
+    sha = mod_manifest_sha(current)
+    caps = sorted(
+        {
+            *(state.get("required_capabilities") or ()),
+            *(str(c).strip() for c in required_capabilities if str(c).strip()),
+        }
+    )
+    state["mod_manifest"] = current
+    state["mod_manifest_sha"] = sha
+    if caps:
+        state["required_capabilities"] = caps
+    if added:
+        epochs = list(state.get("mod_epochs") or ())
+        epochs.append({"at_node": state.get("node") or "", "mod_manifest_sha": sha, "added": added})
+        state["mod_epochs"] = epochs
+    return state
+
+
+def validate_mod_manifest_transition(
+    previous_mods: Iterable[dict[str, Any]],
+    candidate_mods: Iterable[dict[str, Any]],
+) -> None:
+    """Enforce monotonic append-only mod order: existing mods must stay as an exact ordered prefix."""
+    prev = [(str(m["name"]).strip(), str(m.get("version") or "").strip()) for m in previous_mods]
+    cand = [(str(m["name"]).strip(), str(m.get("version") or "").strip()) for m in candidate_mods]
+    if len(cand) < len(prev) or cand[: len(prev)] != prev:
+        raise ValueError(
+            "Mod manifest transition rejected: removing or reordering committed mods corrupts Oblivion saves."
+        )
+
+
+def fork_career(
+    root: Path,
+    source_name: str,
+    new_name: str,
+    *,
+    from_node: str = "",
+    add_mods: Iterable[dict[str, Any]] = (),
+    required_capabilities: Iterable[str] = (),
+    build_id: int | None = None,
+) -> dict[str, Any]:
+    """Branch a new career (e.g. a modded playthrough) from an existing career/save node safely."""
+    src_home = folder(root, source_name)
+    dst_home = folder(root, new_name)
+    if dst_home.exists() and load(dst_home) is not None:
+        raise ValueError(f"Career {new_name!r} already exists at {dst_home}")
+    src_state = load(src_home)
+    if src_state is None:
+        raise ValueError(f"Source career {source_name!r} not found at {src_home}")
+    forked = json.loads(json.dumps(src_state))
+    forked["name"] = new_name
+    forked["forked_from"] = {"career": source_name, "node": from_node or src_state.get("node") or ""}
+    if from_node:
+        forked["node"] = from_node
+        forked["tries"] = {}
+    if build_id is not None:
+        forked["build_id"] = int(build_id)
+    forked["failures"] = 0
+    if add_mods or required_capabilities:
+        append_mods(forked, add_mods, required_capabilities=required_capabilities)
+    save(dst_home, forked)
+    return forked
+
+
+def apply_certified_build_rollover(
+    state: dict[str, Any],
+    *,
+    target_build_id: int | None,
+    build_capabilities: Iterable[str] = (),
+) -> bool:
+    """Swap `state['build_id']` at a clean checkpoint boundary when capabilities match."""
+    if target_build_id is None or not state.get("auto_upgrade_build", True):
+        return False
+    cur_id = int(state["build_id"])
+    tgt_id = int(target_build_id)
+    if tgt_id == cur_id:
+        return False
+    # Do not re-attempt a build that already tripped canary rollback on this career.
+    rolled_back = {
+        int(r["failed_build"]) for r in (state.get("build_rollbacks") or ()) if "failed_build" in r
+    }
+    if tgt_id in rolled_back:
+        return False
+    req_caps = set(state.get("required_capabilities") or ())
+    if req_caps and not req_caps.issubset(set(build_capabilities)):
+        return False
+    pre_node = str(state.get("node") or "")
+    state["build_id"] = tgt_id
+    state["active_build_swap"] = {
+        "from_build": cur_id,
+        "to_build": tgt_id,
+        "pre_swap_node": pre_node,
+        "post_swap_failures": 0,
+    }
+    return True
+
+
+def check_post_swap_canary(
+    state: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    ops_db: Path | None = None,
+    max_strikes: int = 2,
+) -> bool:
+    """Confirm a swapped build once it writes a save, or auto-rollback to `from_build` after 2 strikes."""
+    swap = state.get("active_build_swap")
+    if not isinstance(swap, dict):
+        return False
+    if _saves(result):
+        state.pop("active_build_swap", None)
+        return False
+    strikes = int(swap.get("post_swap_failures") or 0) + 1
+    swap["post_swap_failures"] = strikes
+    if strikes < max_strikes:
+        return False
+
+    from_b = int(swap["from_build"])
+    failed_b = int(swap["to_build"])
+    pre_node = str(swap.get("pre_swap_node") or state.get("node") or "")
+    state["build_id"] = from_b
+    if pre_node:
+        state["node"] = pre_node
+    state["failures"] = 0
+    state.pop("active_build_swap", None)
+    rollbacks = list(state.get("build_rollbacks") or ())
+    rollbacks.append({"failed_build": failed_b, "reverted_to": from_b, "node": pre_node, "strikes": strikes})
+    state["build_rollbacks"] = rollbacks
+
+    if ops_db is not None:
+        try:
+            from vibqa.ops.store import OpsStore
+
+            OpsStore(ops_db).enqueue_work_order(
+                queue="queue:engineering",
+                kind="CRASH_DETECTED",
+                routing_tag="engine-fix",
+                priority=95,
+                dedupe_key=f"canary_rollback:{failed_b}:{pre_node}",
+                title=(
+                    f"SAVE_LOAD_REGRESSION: Build #{failed_b} failed {strikes}x "
+                    f"loading career '{state.get('name')}' ({pre_node})"
+                ),
+                summary=(
+                    f"Auto-rolled back career {state.get('name')!r} from build #{failed_b} "
+                    f"to #{from_b} at checkpoint {pre_node!r}."
+                ),
+                payload={
+                    "career": state.get("name"),
+                    "from_build": from_b,
+                    "failed_build": failed_b,
+                    "node": pre_node,
+                },
+            )
+        except Exception:
+            pass
+    return True
+
+
 def fresh(name: str, character: str, build_id: int, moral: str = alignment.BEFORE) -> dict[str, Any]:
     return {"name": name, "character": character, "alignment": moral, "build_id": build_id,
             "part": PARTS[0], "node": "",
@@ -478,7 +673,20 @@ def run(cfg: Any, args: Any) -> int:
                                      ("--reasoning-effort", args.reasoning_effort),
                                      ("--decision-mode", args.decision_mode)) if v})
     played = 0
+    has_root = hasattr(cfg, "artifacts_root")
+    cert_file = cfg.artifacts_root / "ops" / "certified_build.json" if has_root else None
+    ops_db = cfg.artifacts_root / "db" / "ops.sqlite" if has_root else None
     while args.sessions is None or played < args.sessions:
+        if cert_file is not None and cert_file.is_file():
+            try:
+                cert = json.loads(cert_file.read_text(encoding="utf-8"))
+                apply_certified_build_rollover(
+                    state,
+                    target_build_id=cert.get("build_id"),
+                    build_capabilities=cert.get("capabilities") or (),
+                )
+            except (OSError, ValueError, TypeError):
+                pass
         if state["part"] == PARTS[0] and state["node"] and outside(
                 checkpoints.lineage(root, state["node"]), lambda nid: about(root, nid)):
             _enter(state, upcoming(PARTS[0], proven(state["node"])))
@@ -502,6 +710,8 @@ def run(cfg: Any, args: Any) -> int:
             loss = describe(state, result, last_state(root / sid), name_of)
         what = settle(state, result, loss, lambda nid: checkpoints.lineage(root, nid), proven,
                       lambda nid: about(root, nid))
+        if check_post_swap_canary(state, result, ops_db=ops_db) and what == "halt":
+            what = "again"
         state["sessions"][-1].update(
             ended=result.get("stop_reason"), decisions=result.get("model_turns"), wall_s=result.get("wall_s"),
             what=what, headline=(result.get("outcome") or {}).get("headline"), **crashes(result))

@@ -1,0 +1,277 @@
+"""Tests for `vibqa.ops`, career build rollover/mods, and planner issue reporting."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from vibqa.config import AppConfig
+from vibqa.ops.chat_harness import LeadChatCoordinator
+from vibqa.ops.store import OpsStore, certified_build_file, scopes_overlap
+from vibqa.ops.tracker import IssueTrackerManager
+from vibqa.play import career, codex_driver
+from vibqa.rt_play import minds, pilot
+from vibqa.web.app import create_app
+
+
+def test_write_scope_overlap_detection() -> None:
+    assert scopes_overlap(["src/vibqa/web/**"], ["src/vibqa/play/**"])[0] is False
+    assert scopes_overlap(["src/vibqa/play/**"], ["src/vibqa/play/duel.py"])[0] is True
+    assert scopes_overlap(["scenarios/scripts/s_a.txt"], ["scenarios/scripts/s_b.txt"])[0] is False
+    assert scopes_overlap(["src/vibqa/web/ops.py"], ["src/vibqa/web/ops.py"])[0] is True
+
+
+def test_ops_store_leases_dedupe_and_receipt_gates(tmp_path: Path) -> None:
+    store = OpsStore(tmp_path / "ops.sqlite", pool_root=tmp_path / "pool")
+    leases = store.list_leases()
+    assert len(leases) == 6
+
+    # Disjoint write_scope leases on viblivion-qa succeed; overlapping scope is rejected
+    l1 = store.acquire_lease("qa-claude-1", owner="claude-opus", write_scope=["src/vibqa/play/**"])
+    assert l1["status"] == "leased"
+
+    with pytest.raises(RuntimeError, match="write_scope overlap"):
+        store.acquire_lease("qa-codex-1", owner="codex-sol", write_scope=["src/vibqa/play/duel.py"])
+
+    l2 = store.acquire_lease("qa-codex-1", owner="codex-sol", write_scope=["src/vibqa/web/**"])
+    assert l2["status"] == "leased"
+
+    # Forbid leasing ISSUE_TRACKER.md inside worktrees
+    with pytest.raises(ValueError, match="ISSUE_TRACKER.md"):
+        store.acquire_lease("qa-codex-scen", owner="codex", write_scope=["docs/ISSUE_TRACKER.md"])
+
+    store.release_lease("qa-claude-1", owner="claude-opus")
+    store.release_lease("qa-codex-1", owner="codex-sol")
+
+    # Work-order deduplication
+    w1 = store.enqueue_work_order(
+        queue="queue:engineering",
+        kind="CRASH_DETECTED",
+        dedupe_key="Oblivion64+0x6b1ac",
+        title="Quit crash in NiD3DPass",
+    )
+    w2 = store.enqueue_work_order(
+        queue="queue:engineering",
+        kind="CRASH_DETECTED",
+        dedupe_key="Oblivion64+0x6b1ac",
+        title="Quit crash in NiD3DPass duplicate",
+    )
+    assert w1["id"] == w2["id"] and w2["deduplicated"] is True and w2["hit_count"] == 2
+
+    # Claim + Layer-3 receipt verification
+    claimed = store.claim_work_order(owner="agy-fixer", queue="queue:engineering", slot_name="vib-fix-1")
+    assert claimed is not None and "VIBQA OPS CLAIM HEADER" in claimed["situational_header"]
+
+    with pytest.raises(ValueError, match="missing required field"):
+        store.complete_work_order(w1["id"], {"fork_pr_url": "https://github.com/gnarlyman/viblivion/pull/92"})
+
+    cfg = SimpleNamespace(repo_root=tmp_path, artifacts_root=tmp_path / "var")
+    issue_md = tmp_path / "docs" / "issues" / "G-210" / "README.md"
+    issue_md.parent.mkdir(parents=True, exist_ok=True)
+    issue_md.write_text("# G-210\n", encoding="utf-8")
+
+    done = store.complete_work_order(
+        w1["id"],
+        {
+            "fork_pr_url": "https://github.com/gnarlyman/viblivion/pull/92",
+            "repro_verified": True,
+            "pe_audit_ok": True,
+            "issue_id": "G-210",
+        },
+        cfg=cfg,  # type: ignore[arg-type]
+    )
+    assert done["status"] == "done"
+
+    # Build certification publishes certified_build.json
+    bg = store.enqueue_work_order(
+        queue="queue:scenarios-and-gates",
+        kind="BUILD_READY",
+        title="Certify build 393",
+    )
+    store.complete_work_order(
+        bg["id"],
+        {
+            "build_id": 393,
+            "verdict": "CERTIFIED",
+            "sweep_summary": "350 scenarios clean",
+            "capabilities": ["mod_overlay", "obse_wave4"],
+        },
+        cfg=cfg,  # type: ignore[arg-type]
+    )
+    cert = json.loads(certified_build_file(cfg).read_text(encoding="utf-8"))  # type: ignore[arg-type]
+    assert cert["build_id"] == 393 and "obse_wave4" in cert["capabilities"]
+
+
+def test_issue_tracker_atomic_markdown_create_and_update(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir(parents=True)
+    (docs / "ISSUE_TRACKER.md").write_text(
+        "# `viblivion` Differential QA Issue Tracker\n\n"
+        "## Open Game Issues (2)\n\n"
+        "| ID | Domain | Status | Summary | Refs & Assets |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        "| **[G-208](issues/G-208/README.md)** | Game | **OPEN** | Autosave buffer overrun | `s_g208` |\n"
+        "| **[G-209](issues/G-209/README.md)** | Game Issue | **OPEN** | Other bug | - |\n",
+        encoding="utf-8",
+    )
+    mgr = IssueTrackerManager(tmp_path, lock_path=tmp_path / "tracker.lock")
+    assert mgr.next_free_id("G") == "G-210"
+
+    created = mgr.create_issue(
+        prefix="G",
+        title="Test atomic tracker creation",
+        domain="Game Issue (`viblivion`)",
+        summary="Null check missing in test",
+        refs="fork #99",
+        commit_and_push=False,
+    )
+    assert created["id"] == "G-210"
+    assert (docs / "issues" / "G-210" / "README.md").is_file()
+    assert "## Open Game Issues (3)" in (docs / "ISSUE_TRACKER.md").read_text(encoding="utf-8")
+
+    mgr.update_issue(
+        "G-210",
+        status="**FIXED**",
+        refs_add="new-coke/viblivion#180",
+        append_markdown="## Verification\n\nVerified clean.",
+        cross_out=True,
+        commit_and_push=False,
+    )
+    item = mgr.get_issue("G-210")
+    assert item is not None and item["row"]["resolved"] is True
+    assert "Verification" in item["readme_markdown"]
+
+
+def test_career_build_rollover_canary_rollback_and_append_only_mods(tmp_path: Path) -> None:
+    state = career.fresh("hero", "knight", 385)
+    state["node"] = "hero_001_t100"
+
+    # Append-only mod manifest
+    career.append_mods(
+        state,
+        [{"name": "Unofficial_Oblivion_Patch", "version": "3.5.8"}],
+        required_capabilities=["mod_overlay", "obse_wave3"],
+    )
+    sha1 = state["mod_manifest_sha"]
+    assert len(sha1) == 16
+
+    with pytest.raises(ValueError, match="removing or reordering"):
+        career.validate_mod_manifest_transition(state["mod_manifest"], [])
+
+    # Build lacking required capabilities is skipped
+    assert (
+        career.apply_certified_build_rollover(state, target_build_id=390, build_capabilities=["mod_overlay"])
+        is False
+    )
+    assert state["build_id"] == 385
+
+    # Build meeting capabilities rolls forward at checkpoint
+    assert (
+        career.apply_certified_build_rollover(
+            state, target_build_id=393, build_capabilities=["mod_overlay", "obse_wave3", "obse_wave4"]
+        )
+        is True
+    )
+    assert state["build_id"] == 393
+
+    # 2 consecutive zero-save crashes trigger automatic canary rollback + ops work order
+    ops_db = tmp_path / "ops.sqlite"
+    assert career.check_post_swap_canary(state, {"nodes": []}, ops_db=ops_db) is False
+    assert state["build_id"] == 393
+    assert career.check_post_swap_canary(state, {"nodes": []}, ops_db=ops_db) is True
+    assert state["build_id"] == 385
+    assert state["node"] == "hero_001_t100"
+    orders = OpsStore(ops_db).list_work_orders(queue="queue:engineering")
+    assert len(orders) == 1 and "SAVE_LOAD_REGRESSION" in orders[0]["title"]
+
+    # Forking a career onto a modded branch preserves parent untouched
+    career.save(career.folder(tmp_path, "hero"), state)
+    forked = career.fork_career(
+        tmp_path,
+        "hero",
+        "hero_modded",
+        add_mods=[{"name": "Blockhead", "version": "11.1"}],
+    )
+    assert len(forked["mod_manifest"]) == 2
+    assert len(career.load(career.folder(tmp_path, "hero"))["mod_manifest"]) == 1
+
+
+def test_planner_suspected_issue_schema_and_parser() -> None:
+    schema = codex_driver.closed_schema(minds.closed_plan())
+    assert "suspected_issue" in schema["properties"]
+    assert schema["required"][-1] == "steps"
+
+    reply = {
+        "strategy": "Try another merchant.",
+        "steps": [{"action": {"type": "travel", "query": "Chorrol"}, "why": "Buy spells."}],
+        "suspected_issue": {
+            "kind": "engine_bug",
+            "summary": "Orok refused Gather Clues despite disposition 82.",
+            "ref": "00033954",
+        },
+    }
+    parsed = pilot.read_plan(reply)
+    issue = pilot.read_suspected_issue(reply)
+    assert parsed is not None and len(parsed[0].steps) == 1
+    assert issue == {
+        "kind": "engine_bug",
+        "summary": "Orok refused Gather Clues despite disposition 82.",
+        "ref": "00033954",
+    }
+
+
+def test_chat_stream_parsers_and_ops_api_routes(tmp_path: Path) -> None:
+    acc_text: list[str] = []
+    acc_thoughts: list[str] = []
+    tools: list[dict] = []
+    usage: dict = {}
+
+    sid = LeadChatCoordinator._consume_stream_line(
+        "codex",
+        json.dumps({"type": "thread.started", "thread_id": "thr_abc123"}),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    assert sid == "thr_abc123"
+    LeadChatCoordinator._consume_stream_line(
+        "codex",
+        json.dumps(
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "Build 393 is green."}}
+        ),
+        acc_text=acc_text,
+        acc_thoughts=acc_thoughts,
+        tool_calls=tools,
+        usage=usage,
+    )
+    assert "".join(acc_text) == "Build 393 is green."
+
+    cfg = AppConfig(
+        repo_root=tmp_path,
+        artifacts_root=tmp_path / "var",
+        game_dir=tmp_path / "game",
+        retail_exe=tmp_path / "game" / "Oblivion.exe",
+        standins_dir=tmp_path / "standins",
+        viblivion_repo=tmp_path / "viblivion",
+    )
+    (tmp_path / "scenarios").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "scenarios" / "index.json").write_text('{"scenarios": []}', encoding="utf-8")
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        ov = client.get("/api/ops/overview").json()
+        assert len(ov["leads"]) == 3
+        assert len(ov["leases"]) == 6
+        assert ov["gpu_slots"]["cap"] == 12
+
+        # `/ticket` command creates a work order with 0 LLM tokens
+        res = client.post(
+            "/api/ops/chat/agy-lead/send",
+            json={"text": "/ticket Fix G-208 16-bit SaveGame buffer size", "context": {"route": "compare"}},
+        )
+        assert res.status_code == 200
+        assert res.json()["ticket"]["queue"] == "queue:engineering"
