@@ -1,0 +1,27 @@
+# s_g208_worn_marks (G-208): give an NPC who is far away (Caldana Monrius, ref 00017826, New Sheoth; the player stands in Bravil) an iron dagger 20 times from the console, saving before and after. Read the saves: the number of extra lists that hold only ExtraWorn (bytes 01 00 1B) on the Iron Shortsword 00000C0D must stay at 1; each `additem` of a weapon adds one more. In play the scripts of two duelists do this every frame until the record passes 64 KB and an autosave overruns its buffer (0xC0000374, AI play session batch1_knight_030, build 385).
+# Run with --ini General:SLocalSavePath=<dir>\ where <dir> holds a save named weye.ess (used: AI session node batch1_knight_030_t09499; any save outside New Sheoth will do): the menu Continue then loads it, and the `save` commands write into <dir> too.
+# shot: loaded @1450
+# shot: after_items @2900
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste save g208_1\nprid 00017826\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nadditem 19171 1\nsave g208_2
+2800 key_down 0x29
+2804 key_up 0x29
+3400 key_down 0x29
+3404 key_up 0x29
+3420 paste save g208_3
+3480 key_down 0x29
+3484 key_up 0x29
+3600 key_up 0x29
