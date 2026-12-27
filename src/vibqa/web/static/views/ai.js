@@ -10,7 +10,7 @@
 
 import { emptyState, esc, parseHash } from "../api.js";
 
-import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
+import { ACTIVE_URL, PURPOSES, RECENT_URL, ago, characterHtml, chipHtml, compassHtml, count, duration, getIfChanged, lastBodies, liveWords, money, pace, playingWords, poll, sessionHref, sessionName, setHtml, setText, swapImage, thumb, watchVitals } from "./ai_shared.js";
 import { liveView, prepareVideo } from "./ai_video.js";
 import { WATCHED_KEY, menuButton, renderWatch } from "./ai_watch.js";
 import { actionWords, didWords, outcomeWords, placeWords, plain, resultWords } from "./ai_words.js";
@@ -126,14 +126,22 @@ function liveTiles(grid) {
 
 // ---- what the decision model was asked ----
 const USAGE_URL = "/api/ai/usage";
+const DOING = {
+  explore: "Travelling and exploring", fight: "Fighting and healing", talk: "Talking to people",
+  gather: "Looting and gathering", work: "Training, crafting, trading",
+};
 
 function usageTables(u) {
   if (!u.all.calls) return emptyState("The decision model has not been asked yet");
-  const cells = (v) => `<td>${count(v.calls)}</td><td>${count(v.tokens)}</td><td>${v.calls ? count(Math.round(v.tokens / v.calls)) : "–"}</td><td>${money(v.usd)}</td>`;
-  const table = (title, rows) => `<table><thead><tr><th scope="col">${title}</th><th scope="col">Calls</th><th scope="col">Tokens</th><th scope="col">Per call</th><th scope="col">Cost</th></tr></thead>
-    <tbody>${rows.map(([name, v]) => `<tr><th scope="row">${esc(name)}</th>${cells(v)}</tr>`).join("")}</tbody></table>`;
-  return `<div class="ai-usage">${table("When", [["Last minute", u.minute], ["Last hour", u.hour], ["Today", u.today], ["All time", u.all]])}
-    ${table("What for, all time", Object.entries(u.for).map(([key, v]) => [PURPOSES[key] || key, v]))}</div>`;
+  const perCall = (v) => (v.calls ? count(Math.round(v.tokens / v.calls)) : "–");
+  const table = (title, column, value, rows, hint = "") => `<table><thead><tr><th scope="col"${hint && ` title="${esc(hint)}"`}>${title}</th><th scope="col">Calls</th><th scope="col">Tokens</th><th scope="col">${column}</th><th scope="col">Cost</th></tr></thead>
+    <tbody>${rows.map(([name, v]) => `<tr><th scope="row">${esc(name)}</th><td>${count(v.calls)}</td><td>${count(v.tokens)}</td><td>${value(v)}</td><td>${money(v.usd)}</td></tr>`).join("")}</tbody></table>`;
+  const when = table("When", "Per call", perCall, [["Last minute", u.minute], ["Last hour", u.hour], ["Today", u.today], ["All time", u.all]]);
+  if (!u.doing) return `<div class="ai-usage">${when}</div>`; // an older server
+  const shown = Object.keys(DOING).map((key) => [DOING[key], u.doing[key]]).sort((a, b) => b[1].played_s - a[1].played_s);
+  const rest = u.all.calls - shown.reduce((n, [, v]) => n + v.calls, 0) - u.doing.stand_by.calls;
+  const hint = `Time played is the characters' own, also for steps that needed no model.\nNot in here: ${count(u.doing.stand_by.calls)} calls that chose to stand by${rest > 0 ? `, ${count(rest)} tests, picture checks and late answers` : ""}.`;
+  return `<div class="ai-usage">${when}${table("What they were doing, all time", "Time played", (v) => duration(v.played_s * 1000), shown, hint)}</div>`;
 }
 
 function callsCell(c) {
