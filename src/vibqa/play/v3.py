@@ -495,8 +495,11 @@ def validate_reply_v3(
         if not menu_kind:
             out["ref"] = _ref(action.get("ref"), nearby_refs)
     elif typ == "buy":
-        if menu_kind != "container":
-            raise P.ActionError("buy works in a merchant's open trade menu: choose Barter first")
+        if menu_kind not in ("container", "spell_shop"):
+            raise P.ActionError("buy works in a merchant's open trade menu: choose Barter first, or "
+                                "\"Buy spells\" for a spell")
+        if menu_kind == "spell_shop" and "item" not in action:
+            raise P.ActionError("buy needs the name of the spell here, as item")
         if "item" in action:
             if not isinstance(action["item"], str) or not 1 <= len(action["item"].strip()) <= 60:
                 raise P.ActionError("buy item must be the name of one thing they sell")

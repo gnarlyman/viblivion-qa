@@ -200,7 +200,8 @@ Actions for `steps`:
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
 - `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
-- `sell` and `buy` work in an open Barter menu.
+- `sell` and `buy` work in an open Barter menu. `buy {"item"}` also learns a spell, by its name, from a mage
+  who sells it.
 - `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is
   ill, "Water Breathing" right before a dive. For health use `heal`.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk

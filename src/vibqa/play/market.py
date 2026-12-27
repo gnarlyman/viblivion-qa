@@ -433,6 +433,8 @@ def buy(session: Any, item: str | None = None, count: int = 1, *, stay: bool = F
     def end(outcome: str, **more: Any) -> dict[str, Any]:
         return {"outcome": outcome, "steps": run.steps, "frames": run.frames, **more}
 
+    if loot._menu(session).get("kind") == "spell_shop" and item:
+        return {**_learn(run, item), "steps": run.steps, "frames": run.frames}
     if not loot._menu(session).get("barter"):
         return end("no_shop", hint="Open a merchant's Barter menu first.")
     if item is None:
@@ -683,7 +685,7 @@ def errand_goods(session: Any, merchant: str) -> dict[str, int]:
     out = {name: n for name, n in errands.short(session).items()
            if name not in seen and errands.sold_here(session, merchant, name)}
     for name, n in errands.planned(session).items():
-        if not sold_out(session, merchant, name):
+        if not sold_out(session, merchant, name) and not only_a_spell(session, name):
             out[name] = max(n, out.get(name, 0))
     return out
 
@@ -702,6 +704,105 @@ def sellers(session: Any, reach: float = 2500.0) -> list[dict[str, Any]]:
             and not r.get("dead") and not r.get("hostile")
             and (world.providers.get(r["ref"]) or {}).get("offers")
             and world.sells_again(r["ref"], obs.get("game_hour")) is None]
+
+
+SPELLS = "Buy spells"  # what a mage's talk calls it
+
+
+def _spells_of(session: Any, ref: str) -> list[str]:
+    providers = getattr(getattr(session, "world", None), "providers", None) or {}
+    return [str(row["name"]) for row in (providers.get(ref) or {}).get("spells") or ()]
+
+
+def the_spell(session: Any, said: Any) -> str | None:
+    """The game's name of a spell that some mage sells, as somebody wrote it: "Protect", "protect spell"."""
+    key = re.sub(r"^spell:? | spell$", "", " ".join(str(said or "").split()).casefold())
+    providers = getattr(getattr(session, "world", None), "providers", None) or {}
+    return next((name for ref in providers for name in _spells_of(session, ref) if name.casefold() == key),
+                None) if key else None
+
+
+def knows(session: Any, spell: str) -> bool:
+    catalog, book = getattr(session, "magic", None), (session.cur.get("possessions") or {}).get("spells")
+    names = {str((catalog.describe(P.fmt_id(P.parse_hex_id(row.get("id")))) or {}).get("name")).casefold()
+             for row in book or ()} if catalog else set()
+    return spell.casefold() in names
+
+
+def only_a_spell(session: Any, said: Any) -> str | None:
+    """Some spells share their name with a scroll. Those are goods too."""
+    spell = the_spell(session, said)
+    return None if spell in (getattr(session, "goods_names", None) or ()) else spell
+
+
+def who_has(session: Any, said: Any) -> list[dict[str, Any]]:
+    """Merchants near who are at work and may have this, nearest first. A spell is taught by few of them."""
+    near, spell = sellers(session), the_spell(session, said)
+    teach = [r for r in near if spell and spell in _spells_of(session, r["ref"])]
+    return teach if teach or only_a_spell(session, said) else near
+
+
+def to_learn(session: Any) -> list[str]:
+    """The spells her plan says to buy, as the plan writes them."""
+    return [said for said in errands.planned(session)
+            if (spell := the_spell(session, said)) and not knows(session, spell)]
+
+
+def _learn(run: Any, said: str) -> dict[str, Any]:
+    """One spell off the open list of a mage."""
+    session, want = run.s, (the_spell(run.s, said) or said).casefold()
+    purse = loot._menu(session).get("your_gold")
+    for _ in range(3):  # a row at the edge of the list only scrolls at the first click
+        menu = loot._menu(session)
+        row = next((o for o in menu.get("options") or () if o.get("stats")
+                    and str(o.get("label")).casefold() == want), None)
+        if row is None:
+            return {"outcome": "known" if knows(session, want) else "not_for_sale", "item": said}
+        name, price, purse = row["label"], row["stats"].get("gold"), menu.get("your_gold")
+        if None not in (price, purse) and price > purse:
+            return {"outcome": "dear", "item": name, "price": price, "your_gold": purse}
+        run.pick(row["i"])
+        for _ in range(4):
+            asked = loot._menu(session)
+            if asked.get("kind") == "message":
+                ours = f"buy {name} for" in " ".join(asked.get("text") or ())
+                answer = _option(asked, "yes") if ours else _option(asked, "no", "ok")
+                if answer is None:
+                    return {"outcome": "stuck", "item": name}
+                run.pick(answer)
+            elif not run.past(asked):
+                break
+        if knows(session, name):
+            return {"outcome": "bought", "item": name, "count": 1,
+                    "your_gold": loot._menu(session).get("your_gold")}
+    return {"outcome": "not_bought", "item": said, "your_gold": purse}
+
+
+def learn(session: Any, names: list[str]) -> dict[str, Any]:
+    """Choose "Buy spells" in a talk, learn these as far as the gold goes, and come back to the talk.
+
+    batch1_knight stood before Trayvond with 588 gold and "buy Heal Major Wounds" as the next step. Five times
+    she asked him about everything, saw "Buy spells" and said goodbye, until the run stalled (AI-777)."""
+    run = loot._Search(session)
+    out: dict[str, Any] = {"outcome": "no_shop"}
+    if (at := _option(loot._menu(session), SPELLS.casefold())) is not None and run.pick(at) == "clicked":
+        for _ in range(loot.OPEN_WAITS):
+            if loot._menu(session).get("kind") == "spell_shop":
+                out["outcome"] = "done"
+                break
+            run.step(None, "shop_wait")
+    for said in names if out["outcome"] == "done" else ():
+        got = _learn(run, said)
+        out.setdefault("errand", {})[said] = {
+            "bought": "bought 1", "known": "she knows it already", "not_for_sale": "they do not teach it",
+            "dear": f"it costs {got.get('price')} gold, and she has {got.get('your_gold')}",
+        }.get(got["outcome"], "not bought")
+        if got["outcome"] == "bought":
+            out.setdefault("bought", {})[said] = 1
+            out["your_gold"] = got["your_gold"]
+    if out["outcome"] == "done" and (leave := _option(loot._menu(session), "exit")) is not None:
+        run.pick(leave)
+    return {**out, "steps": run.steps, "frames": run.frames}
 
 
 def business(session: Any, merchant: str) -> tuple[bool, bool, int, dict[str, int]]:

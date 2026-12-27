@@ -2153,3 +2153,35 @@ def test_she_waits_for_a_plan_as_long_as_this_planner_takes(flying, took, waits)
     p.planning.done.set()
     p._take_plan(1)
     assert p._patience == pytest.approx(waits)
+
+
+def _teacher(s, knows=()):
+    s.world = SimpleNamespace(sells_again=lambda ref, hour: None, providers={
+        SMITH["ref"]: {"offers": ["Spell merchant"], "spells": [{"name": "Protect"}]}})
+    s.magic = SimpleNamespace(describe=lambda fid: {"name": "Protect"})
+    s.cur["possessions"] = {"spells": [{"id": "0000A002"}] if knows else []}
+
+
+def test_a_spell_is_bought_in_the_talk_and_under_its_own_button(flying):
+    """"Buy Protect" led to "Barter", or to a talk that ended in goodbye (AI-777)."""
+    s, p = flying(_Mind())
+    _teacher(s)
+    menu = {"kind": "dialogue", "options": [{"i": 3, "label": "Barter"}, {"i": 4, "label": "Buy spells"}]}
+    action = {"type": "buy", "item": "Protect"}
+    spell = pilot.market.the_spell(s, "protect")
+    assert spell == "Protect" and pilot._counter(action, menu, lambda a: None, spell)["i"] == 4
+    assert pilot._counter({**action, "item": "Yarn"}, menu, lambda a: None, None)["i"] == 3
+    buy = pilot.Step(action, "")
+    p.plan = pilot.Plan("Buy.", [buy], journal=p._journal())
+    assert p._in_vain(buy, {}) is None
+    _teacher(s, knows=True)
+    assert p._settle({}) is None and buy.state == "done"
+
+
+def test_a_thing_bought_under_another_spelling_is_bought(flying):
+    s, p = flying(_Mind())
+    s.goods_names = {"Repair Hammer"}
+    buy = pilot.Step({"type": "buy", "item": "repair hammers", "count": 2}, "")
+    p.plan = pilot.Plan("Buy.", [buy], journal=p._journal())
+    p._on_the_way({"bought": {"Repair Hammer": 2}, "errand": {"Repair Hammer": "bought 2"}})
+    assert buy.state == "done"

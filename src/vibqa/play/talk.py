@@ -210,15 +210,22 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
     Sabine about everything twice, with 600 gold and a piece missing, and never opened her shop."""
     from vibqa.play import chores, market, preparation
 
-    if not preparation.active(getattr(session, "goal", None)):
-        return {}
     at = {o.get("label"): o["i"] for o in menu.get("options") or ()}
-    name = str((menu.get("text") or [""])[-1])
-    if "Repair" in at and preparation.mending(session)[0]:
-        out = chores.visit_smith(session, at["Repair"])
-    elif "Barter" in at and any(market.business(session, name)):
-        out = market.visit(session, at["Barter"])
-    else:
+    name, out = str((menu.get("text") or [""])[-1]), {}
+    if preparation.active(getattr(session, "goal", None)):
+        if "Repair" in at and preparation.mending(session)[0]:
+            out = chores.visit_smith(session, at["Repair"])
+        elif "Barter" in at and any(market.business(session, name)):
+            out = market.visit(session, at["Barter"])
+    if market.SPELLS in at and (spells := market.to_learn(session)):  # with what the sale has brought
+        run = loot._Search(session)
+        if out:
+            _settle(run)
+        more = market.learn(session, spells)
+        out = {**out, **more, "steps": out.get("steps", 0) + run.steps + more["steps"],
+               "frames": out.get("frames", 0) + run.frames + more["frames"],
+               **{k: {**out.get(k, {}), **more.get(k, {})} for k in ("bought", "errand")}}
+    if not out:
         return {}
     keep = ("repairs", "sold", "gold_gained", "bought", "errand", "put_on", "better_than_yours", "your_gold",
             "not_mended")

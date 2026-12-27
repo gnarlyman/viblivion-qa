@@ -234,7 +234,9 @@ def test_buy_needs_an_open_shop():
 
     assert reply() == {"type": "buy"}
     assert reply(item="Repair Hammer", count=5) == {"type": "buy", "item": "Repair Hammer", "count": 5}
-    for bad in (dict(menu=None), dict(count=5), dict(item=""), dict(item="x", count=0)):
+    assert reply("spell_shop", item="Protect") == {"type": "buy", "item": "Protect"}
+    for bad in (dict(menu=None), dict(count=5), dict(item=""), dict(item="x", count=0),
+                dict(menu="spell_shop")):
         with pytest.raises(protocol.ActionError):
             reply(**bad)
 
