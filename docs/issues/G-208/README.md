@@ -68,3 +68,11 @@ save g208_after
 - **Make the save safe:** in `TESSaveLoadGame::SaveGame`, compute the size in 32 bits. When it does not fit in 16 bits, leave out that record (and log the form ID) instead of writing past the buffer. The file format has only 16 bits for it.
 - **Both are needed:** other lists can grow as well, and a save must never damage memory.
 - **Check:** `s_g208_worn_marks` must end with 1 mark.
+
+## Fix & Verification (Build 394, [gnarlyman/viblivion#92](https://github.com/gnarlyman/viblivion/pull/92))
+
+- **PR:** [`gnarlyman/viblivion#92`](https://github.com/gnarlyman/viblivion/pull/92) (`f74dcb54` onto `stack/1-save-extradata`).
+- **`Actor::AddObjecttoContainer` (`Actor.cpp:2524`):** Under `#ifdef VIBLIVION`, guard auto-equip of `GetBestWeapon(WEAPON_NONE)` with `!pitem->GetWorn(false)` (matching `Actor.cpp:3951`).
+  - Verified on `s_g208_worn_marks` (`V#15239`, Build `#394`, `TES4_GUARD_HEAP=1`): `00000C0D` Iron Shortsword on `00017826` stays at `1` `ExtraWorn` list (`282 -> 294` bytes, `+12` bytes solely for `00019171` Iron Dagger; previously `1 -> 21` lists and `277 -> 349` bytes in `V#15115`).
+- **`TESSaveLoadGame::SaveGame` & `UnloadForm` + `InventoryChanges::GetSaveSize32`:** Compute 32-bit record size and serialize inside a bounded `ScopedBoundedSaveBuffer` before writing `SaveFormHeader`. Records exceeding `65,535` bytes are omitted and logged to `SaveErrors.log`.
+  - Verified under `TES4_GUARD_HEAP=1` with a `67,854`-byte container record (`g208_over64k.txt`): Build `#393` (`V#15369`) crashes immediately on `save` with `0xC0000005` (`3221225477`) at frame `331`, while Build `#394` (`V#15379`) skips `FF0008FD`, logs `SaveGame: skipped oversized form FF0008FD (type 31, flags 08000002, 67854 bytes > 65535)` to `SaveErrors.log`, and finishes cleanly (`exit_code=0`, `Repro.log: DONE`).
