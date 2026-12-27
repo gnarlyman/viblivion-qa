@@ -425,3 +425,23 @@ def test_bridge_service_telemetry_redacts_secrets(tmp_path: Path) -> None:
     assert "super-secret-csrf-token" not in dumped
     assert "a" * 32 not in dumped
 
+
+def test_ops_peer_message_envelope_and_anti_loop_guards() -> None:
+    import pytest as _pytest
+
+    from vibqa.ops.cli_handlers import format_ops_peer_envelope
+
+    tgt, payload = format_ops_peer_envelope(
+        target_lead="@agy-lead",
+        sender="@codex-lead",
+        text="Build #393 gate passed 113/113 scenarios.",
+    )
+    assert tgt == "agy-lead"
+    assert payload["context"]["peer_from"] == "@codex-lead"
+    assert "Collaborator Update from @codex-lead" in payload["text"]
+    assert "do NOT send a thank-you/ack reply" in payload["text"]
+
+    with _pytest.raises(ValueError, match="self-message"):
+        format_ops_peer_envelope(target_lead="agy-lead", sender="@agy-lead", text="hi")
+
+

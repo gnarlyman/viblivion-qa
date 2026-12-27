@@ -2251,6 +2251,12 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   align-self: flex-end;
   width: min(92%, 680px);
 }
+.ops-msg.is-user.is-peer {
+  background: rgba(168, 85, 247, 0.11);
+  border-color: rgba(168, 85, 247, 0.38);
+  align-self: stretch;
+  width: auto;
+}
 .ops-msg.is-system {
   background: var(--surface-sunk);
   border-style: dashed;

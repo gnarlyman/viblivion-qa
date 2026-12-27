@@ -49,6 +49,12 @@ Never edit `docs/ISSUE_TRACKER.md` or `docs/issues/` on a worktree branch. Alway
 & $py -m vibqa ops complete 1 --receipt-json "@$env:TEMP\receipt.json"
 ```
 
-## 4. `multi-agent-bridge` Lead Messaging Rules
-- Only root Lead conversations (`@agy-lead`, `@claude-lead`, `@codex-lead`) call `list_conversations` / `send`. Subagents return findings to their parent Lead.
-- Keep bridge payloads `<= 500` tokens (and strictly `< 16,000` UTF-16 units on Windows); pass file paths (`docs/issues/G-210/README.md`, `var/...`) instead of pasting logs.
+## 4. Inter-Lead Messaging (`vibqa ops message` + `multi-agent-bridge`)
+- **Inside `#ops` (`:8770` WebUI Leads — `@agy-lead`, `@claude-lead`, `@codex-lead`):** Always use `vibqa ops message` so the message wakes idle headless Leads (or queues behind an active turn), resumes their exact `native_session_id`, and appears live in the `#ops` chat transcript:
+  ```powershell
+  @'
+  Build #393 CERTIFIED (113/113 scenarios). Ready for AI-play career rollover.
+  '@ | & $py -m vibqa ops message claude-lead --from codex-lead --file -
+  ```
+- **External TUI / Desktop windows (`multi-agent-bridge`):** Use `list_conversations` / `send` when messaging standalone interactive TUI/Desktop sessions outside `#ops`.
+- **Anti-loop & token discipline:** Only root Leads send peer messages (`<= 500` tokens / `< 4,000` chars; pass disk paths like `docs/issues/G-210/README.md` or run/ticket IDs, never raw logs). Never reply with a polite "thanks / acknowledged" message—only reply when handing off new actionable results.
