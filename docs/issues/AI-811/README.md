@@ -52,3 +52,16 @@ AI-496 was tested with the Staff of Lightning, which has area 0. The test names 
 - It is the only staff fight found in `events.jsonl` of the three `batch1_*` careers, so how often it happens is not known.
 
 Related: AI-496.
+
+## Seen again, in her next session
+
+`batch1_knight_040` (the retry, build 393), a Black Bear and a Spriggan near The Sentinel. Both fights were fought with the same staff:
+
+| Turn | Steps | Shots | Health lost |
+| --- | --- | --- | --- |
+| 6 | 264 | 0 | 140 |
+| 10 (still going on when this was written) | 1,019 | 3 | 809, healed in between |
+
+The three shots were fired at **1,208, 1,515 and 1,241** units, all just beyond the 1,200 the rule demands for area 15. Of the 1,283 steps with a distance, 42 were beyond 1,200 and 795 were under 300. No blade was drawn.
+
+So it is not a single case: with this staff in the pack, every staff fight she has had went this way (3 of 3). The answer after turn 6 said "You are losing this fight ... the Spriggan lost 0% of its health", and the staff was taken again four turns later.
