@@ -1047,10 +1047,11 @@ def ready_weapon(session: Any, ref: str) -> str | None:
         if weapon and weapon.skill == skill and not weapon.two_handed and fid not in broken:
             row = (weapon.rating, weapon.name, item.get("equipped") is True)
             best = row if best is None else (min if training else max)(best, row)
-    if best is None or best[2]:
+    if best and best[2]:
         return None
-    run = loot._Search(session)
-    return best[1] if run.wear([best[1]], blunt=True) else None
+    # Of the other skill, when that is all she has: batch1_good_038 fought with her fists (AI-807).
+    name = best[1] if best else empty_hand(session)
+    return name if name and loot._Search(session).wear([name], blunt=True) else None
 
 
 def foe_distance(obs: dict[str, Any], ref: str) -> float:

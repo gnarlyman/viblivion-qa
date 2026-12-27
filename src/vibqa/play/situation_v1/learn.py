@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from vibqa.play import journal
 from vibqa.play.situation_v1.tracking import classify_archetype
 
 
@@ -23,16 +24,7 @@ def _knowledge_dir() -> Path:
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    out: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.strip():
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                continue
-    return out
+    return journal.read_lines(path)
 
 
 def learn_from_sessions(

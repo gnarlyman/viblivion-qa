@@ -38,7 +38,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
-from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
+from vibqa.play import advancement, agenda, apparel, checkpoints, journal, packing, protocol, store
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.situation_v1 import watch
@@ -148,6 +148,8 @@ def _written(p: Path) -> bool:
     """Whether a picture is complete: the shim names it before the last byte is on disk (AI-395)."""
     try:
         with p.open("rb") as fh:
+            if p.suffix == ".webp":
+                return int.from_bytes(fh.read(8)[4:], "little") + 8 == fh.seek(0, 2)
             fh.seek(-8, 2)
             return fh.read() == b"IEND\xaeB`\x82"
     except OSError:
@@ -161,9 +163,9 @@ def _awaited(d: Path, name: str) -> Path | None:
     while True:
         p = _local_file(d.parent, d.name, "frames", name)
         if p is None and name.endswith(".png"):
-            # Old journal links keep the logical PNG name after skill-frame compaction.
+            # The journals call every picture .png. Most are .webp (H-520).
             p = _local_file(d.parent, d.name, "frames", name[:-3] + "webp")
-        if (p and (p.suffix != ".png" or _written(p)) or time.monotonic() >= until
+        if (p and _written(p) or time.monotonic() >= until
                 or not store.is_active(d)):
             return p
         time.sleep(0.05)
@@ -177,9 +179,9 @@ def _newest_frame(d: Path, frame: Any) -> Any:
     number = int(match[1])
     for n in range(number, max(-1, number - 4), -1):
         older = f"t{n:0{len(match[1])}d}.png"
-        if _written(d / "frames" / older):
+        if _written(d / "frames" / older) or _written(d / "frames" / f"{older[:-3]}webp"):
             return older
-    return frame  # compacted to webp, or gone
+    return frame  # gone
 
 
 def _model_obs(d: Path, st: dict[str, Any]) -> dict[str, Any]:
@@ -959,7 +961,7 @@ def _live_equipment_cached(
 
 
 def _live_equipment(d: Path, wear: dict[str, float | None]) -> dict[str, Any] | None:
-    p = d / "turns.jsonl"
+    p = packing.end_of(d / "turns.jsonl")
     sig = _sig(p)
     if sig == (0, 0):
         return None
@@ -1000,7 +1002,7 @@ class _Same:
 def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[dict | None, dict[str, Any]]:
     """The situation as of the last step of the game, and what that step says of the surroundings. The session
     writes the model down for its decisions only, and a whole fight is one of them (AI-775)."""
-    snapshot, path = _situation_snapshot(d), d / "turns.jsonl"
+    snapshot, path = _situation_snapshot(d), packing.end_of(d / "turns.jsonl")
     try:
         last = _Same(mo, _sig(d / "events.jsonl"))
         seen = _watched(path, sig, last, master) if (sig := _sig(path)) != (0, 0) else None
@@ -1190,7 +1192,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             _sig(d / "flight_log" / "decisions.jsonl"),
             _sig(d / "incidents"),
         )
-        turns_sig = _sig(d / "turns.jsonl")
+        turns_sig = _sig(packing.end_of(d / "turns.jsonl"))
         if card["active"]:
             card.update(live_state.video_state(artifacts_root, sid, st))
         card["decisions"] = calls.of(sid)

@@ -19,6 +19,7 @@ from vibqa.play import (
     bonuses,
     books,
     care,
+    disarmed,
     errands,
     free_gear,
     gather,
@@ -68,7 +69,10 @@ LOCK_TRIES = 20  # lockpicks spent on one chest at most: `can_pick` says after e
 # to the room with the guild's steel armor.
 LOST_WALK = gather.LOST_WALK
 OPEN_WAITS = 12
-BLOW = (2, 3, 4, 5)  # body actions: a blow, drawing it back, and the two of the bow
+# Body actions with which the game refuses another weapon: a blow, drawing it back, the two of the bow, the
+# raised shield and a blow that bounced off. Real time holds the shield up while a model thinks, so each
+# change at the start of a fight was refused (AI-807).
+BLOW = (2, 3, 4, 5, 6, 7)
 BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 
@@ -494,7 +498,8 @@ class _Search:
 
     def finish_blow(self) -> None:
         """The game: "You cannot change weapons while attacking." shara_after_060 opened her inventory three
-        times in the middle of a blow, and went on at a ghost with the katana it does not feel (AI-489)."""
+        times in the middle of a blow, and went on at a ghost with the katana it does not feel (AI-489).
+        A step without keys also lowers the shield."""
         for _ in range(BLOW_WAITS):
             if (self.s.cur.get("body") or {}).get("act") not in BLOW or self.s.cur.get("mode") != 1:
                 return
@@ -832,6 +837,8 @@ def arms(session: Any, obs: dict[str, Any] | None = None) -> list[dict[str, Any]
     known = getattr(getattr(session, "apparel", None), "weapons", None)
     if not known or belongings.unarmed_choices(obs.get("possessions") or {}, session.name_of) != []:
         return []
+    if own := disarmed.lying(session, obs):
+        return [own]
     rows = [r for r in P.nearby_raw(obs) if r["type"] == "WEAP" and r["dist"] <= REACH and r["base"] in known
             and fetches(session, r["ref"]) < ARM_TRIES and not someone_elses(session, r["ref"])]
     foes = [r["dist"] for r in P.nearby_raw(obs) if r["hostile"] and not r["dead"]]
@@ -853,7 +860,8 @@ def _worth_the_risk(session: Any, ref: str) -> bool:
     body = keeper.body(session, session.cur)
     return (skills._target_ref(session.cur) == ref and any(
         r["ref"] == ref and r["type"] in NAMED for r in P.nearby_raw(session.cur))
-        or any(r["ref"] == ref for r in arms(session)) or bool(body) and body["ref"] == ref)
+        or any(r["ref"] == ref for r in arms(session)) or bool(body) and body["ref"] == ref
+        or (disarmed.lying(session, session.cur) or {}).get("ref") == ref)
 
 
 def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:

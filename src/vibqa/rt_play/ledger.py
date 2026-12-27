@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from vibqa.play import store
+
 NAME = Path("_usage") / "decision_calls.jsonl"
 CHOICE, PICTURE, DROPPED, SOAK, TEST = "choice", "picture", "dropped", "soak", "test"
 HOUR, DAY = 3600.0, 86400.0
@@ -170,12 +172,7 @@ def backfill(root: Path) -> int:
     known = {r.get("session") for r in read(path)}
     added: list[dict[str, Any]] = []
     for d in sorted(root.glob("rt_*")):
-        status = d / "status.jsonl"
-        if d.name in known or not status.is_file():
-            continue
-        try:
-            last = json.loads(status.read_bytes().splitlines()[-1])
-        except (ValueError, IndexError, OSError):
+        if d.name in known or not (last := store.current_status(d)):
             continue
         spent = int((last.get("tokens") or {}).get("input") or 0)
         model = str(last.get("model") or "").split(" + ")[0]

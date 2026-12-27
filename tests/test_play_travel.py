@@ -306,3 +306,28 @@ def test_live_indoor_door_routes_to_landing_then_aims_at_ref(monkeypatch, paired
         assert max(abs(p[0]) for p in room.path) < 10
     else:
         assert max(p[0] for p in room.path) > 500
+
+
+@pytest.mark.parametrize("at, way, goes", [
+    ([-437.0, -768.0, 1473.0], [], False),
+    ([-437.0, -768.0, 1473.0], [[-700.0, -400.0, 1200.0], [-1500.0, -500.0, 900.0]], True),
+    ([-1900.0, -528.0, 1000.0], [], True)])  # a step or two down is no fall
+def test_a_ledge_without_a_path_is_not_left_towards_a_door_far_below(at, way, goes):
+    """batch1_good_035 t7340: The Bowels, the door 641 below and 1,637 away, and a lake of lava between. The
+    slope is 0.39, and there is no path point over the lava that would tell of a pit (AI-806)."""
+    s = Room(SimpleNamespace(route=lambda a, b, **kw: [*way, b]))
+    s.cur.update(pos=at, cflags=1, cell_id="0x0003B59D",
+                 nearby=[dict(ref="00026C41", ft=24, pos=[-2056.0, -528.0, 832.0])])
+
+    class Walked(Exception):
+        pass
+
+    def step(tf, kind):
+        raise Walked(kind)
+
+    s.step = step
+    if goes:
+        with pytest.raises(Walked, match="walk"):
+            skills.go_to(s, "00026C41")
+    else:
+        assert skills.go_to(s, "00026C41")["outcome"] == "no_safe_route"

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from vibqa.play import agenda, belongings, checkpoints, protocol, store, v3
+from vibqa.play import agenda, belongings, checkpoints, journal, packing, protocol, store, v3
 from vibqa.play.drivers import (
     CHAT_DRIVERS,
     MODEL_DRIVERS,
@@ -43,7 +43,7 @@ def _read(path: Path) -> dict:
 
 def _rows(path: Path) -> list[dict]:
     # A finished attempt must have complete journals. The live reader tolerates torn and bad lines.
-    with path.open("rb") as stream:
+    with journal.open_lines(path) as stream:
         rows = []
         for line in stream:
             if not line.endswith(b"\n"):
@@ -188,12 +188,13 @@ def _settle_wait(turns: list[dict], i: int, seq: int) -> bool:
     )
 
 
-def _trace(folder: Path, result: dict, turns: list[dict], *, resumed: bool = False) -> tuple[list[dict], int]:
+def _trace(
+    mailbox: Path, result: dict, turns: list[dict], *, resumed: bool = False,
+) -> tuple[list[dict], int]:
     seq = 0
     models = []
     harness = 0
     entered_game = resumed
-    mailbox = folder / "mailbox"
     current = _object(turns[0]["before"])
     _observation(mailbox, current, 0)
     if resumed:
@@ -516,7 +517,8 @@ def _audited_turns(
     ):
         raise ValueError("status journal does not establish an autonomous finished attempt")
     turns = sorted(_rows(folder / "turns.jsonl"), key=lambda record: record["turn"])
-    models, seq = _trace(folder, result, turns, resumed=resumed)
+    with packing.mailbox(folder) as mailbox:
+        models, seq = _trace(mailbox, result, turns, resumed=resumed)
     if (status["attempt"], status["turn"], status["seq"]) != (0, len(models), seq):
         raise ValueError("terminal status does not match the trace")
     _decisions(folder, manifest, result, models, initial_note=initial_note)

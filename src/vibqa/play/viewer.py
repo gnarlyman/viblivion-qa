@@ -11,6 +11,8 @@ from typing import Any
 
 from PIL import Image
 
+QUALITY, METHOD = 80, 2  # 39 KB and 13 ms a picture. The slower methods make it 1 KB smaller
+
 
 def bmp_to_png(bmp: Path, png: Path) -> bool:
     """Convert a shim capture to PNG (opaque RGB). False when the BMP is missing or unreadable. The file is
@@ -23,6 +25,25 @@ def bmp_to_png(bmp: Path, png: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+
+
+def bmp_to_webp(bmp: Path, webp: Path) -> bool:
+    """The same as a tenth of the size and in half the time (H-520). For the record, not for comparisons."""
+    whole = io.BytesIO()
+    try:
+        with Image.open(bmp) as im:
+            im.convert("RGB").save(whole, format="WEBP", quality=QUALITY, method=METHOD)
+        webp.write_bytes(whole.getbuffer())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def on_disk(folder: Path, frame: str) -> str:
+    """The file of a picture. The journals call every one `frames/tNNNN.png`. Most are .webp."""
+    if frame.endswith(".png") and not (folder / frame).is_file() and (folder / f"{frame[:-3]}webp").is_file():
+        return f"{frame[:-3]}webp"
+    return frame
 
 
 def _j(obj: Any) -> str:
@@ -41,10 +62,10 @@ def render_timeline(
     d = Path(session_dir)
     last = turns[-1] if turns else None
     meta = '<meta http-equiv="refresh" content="2">' if refresh else ""
-    latest_frame = status.get("latest_frame")
+    latest_frame = status.get("latest_frame") and on_disk(d, status["latest_frame"])
     rows = []
     for t in reversed(turns):
-        thumb = t.get("frame")
+        thumb = t.get("frame") and on_disk(d, t["frame"])
         img = (
             f'<a href="{html.escape(thumb)}"><img src="{html.escape(thumb)}" width="160"></a>'
             if thumb

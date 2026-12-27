@@ -14,7 +14,7 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
-from vibqa.play import care, duel, engagement, navguide
+from vibqa.play import care, duel, engagement, journal, navguide
 from vibqa.play import protocol as P
 
 
@@ -82,7 +82,7 @@ def replay(folder: Path, floor: float = 0.60) -> dict:
     rows = []
     pending = {}
     path = folder / "turns.jsonl"
-    with path.open("rb") as turns:
+    with journal.open_lines(path) as turns:
         for line in turns:
             # A skill step's phase can be "attack" even though its action is "skill_step".
             if b'"skill_step"' in line[:160] or b'"attack"' not in line:
@@ -98,7 +98,7 @@ def replay(folder: Path, floor: float = 0.60) -> dict:
     # substep so a future position can never become a retreat route for that attack.
     if pending:
         session = SimpleNamespace()
-        with path.open("rb") as turns:
+        with journal.open_lines(path) as turns:
             for line in turns:
                 turn = json.loads(line)
                 if turn["turn"] in pending:

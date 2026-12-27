@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from vibqa.play import journal
 from vibqa.play import protocol as P
 
 STRIKES = {"power", "bash", "punish", "lunge", "zap"}
@@ -69,7 +70,7 @@ def export(folders: list[Path]) -> dict:
         if folder.name in sessions:
             raise ValueError(f"duplicate session {folder.name}")
         pending, counts = booked(folder)
-        with (folder / "turns.jsonl").open("rb") as turns:
+        with journal.open_lines(folder / "turns.jsonl") as turns:
             for line in turns:
                 # Skip large unrelated observations. Verify the top-level sequence after parsing.
                 match = SEQ.search(line, 0, 160)

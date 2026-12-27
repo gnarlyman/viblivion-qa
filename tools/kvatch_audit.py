@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from tools.duel_audit import AttackerAudit
-from vibqa.play import retention
+from vibqa.play import journal, retention
 from vibqa.play.protocol import bearing_deg, fmt_id, parse_hex_id
 from vibqa.play.session import goal_with_archetype
 
@@ -111,7 +111,7 @@ def evaluate(folder: Path) -> dict:
     observations = {}
     digest = hashlib.sha256()
     low = (float("inf"), None)
-    with (folder / "turns.jsonl").open("rb") as stream:
+    with journal.open_lines(folder / "turns.jsonl") as stream:
         for line in stream:
             digest.update(line)
             t = json.loads(line)

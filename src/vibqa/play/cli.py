@@ -29,10 +29,16 @@ def add_play_parser(sub: Any) -> None:
     play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
     psub = play.add_subparsers(dest="play_cmd", required=True)
     usage = psub.add_parser("storage", help="Read-only session disk usage and potential frame savings")
-    usage.add_argument("--session", help="Inspect one session including exact frame references")
-    usage.add_argument("--scan-turns", action="store_true", help="Read full turn logs for savings estimates")
+    usage.add_argument("--session", help="Inspect one session")
     usage.add_argument("--limit", type=int, default=20, help="Largest sessions to print (default 20)")
     usage.add_argument("--json", action="store_true", help="Full report including every session and day")
+    small = psub.add_parser("pack", help="Pack the logs of finished sessions, and their pictures (H-520)")
+    small.add_argument("session_ids", nargs="*")
+    small.add_argument("--all", action="store_true", help="Every session that ended a day ago or earlier")
+    small.add_argument("--pictures", action="store_true", help="PNG to WebP too, except after a crash")
+    small.add_argument("--shard", default="0/1", metavar="K/N", help="With --all: the Kth of N parts")
+    small.add_argument("--check", action="store_true", help="Read back what is packed, change nothing")
+    small.add_argument("--undo", action="store_true", help="The logs of the named sessions as they were")
 
     inv = psub.add_parser("investigate", help="Find and test a checkpoint interaction on both engines")
     inv.add_argument("sessions", nargs="+", help="Clean New Game or earned continuation sessions to search")
@@ -706,11 +712,11 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
 
 def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
-    if cmd == "storage":
-        from vibqa.play.retention import storage_cli
+    if cmd in ("storage", "pack"):
+        from vibqa.play import retention
         from vibqa.play.session import sessions_root
 
-        return storage_cli(sessions_root(cfg), args)
+        return (retention.storage_cli if cmd == "storage" else retention.pack_cli)(sessions_root(cfg), args)
     if cmd == "start":
         return _start(cfg, args)
     if cmd == "career":

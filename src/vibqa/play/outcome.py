@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import advancement, checkpoints, v3
+from vibqa.play import advancement, checkpoints, journal, v3
 
 GOLD = "0000000F"
 KILL_RADIUS = 1500.0  # a foe that dies this close to the player counts as defeated in this run
@@ -320,11 +320,11 @@ def summarize_session(
     """The run outcome of a finished session read back from its files (for sessions that ended before
     AI-340). None when it has no result.json or turns."""
     res_path, turns_path = session_dir / "result.json", session_dir / "turns.jsonl"
-    if not res_path.is_file() or not turns_path.is_file():
+    if not res_path.is_file() or not journal.kept(turns_path):
         return None
     res = json.loads(res_path.read_text(encoding="utf-8"))
     turns = []
-    with open(turns_path, encoding="utf-8") as fh:
+    with journal.open_lines(turns_path) as fh:
         for line in fh:
             try:
                 turns.append(json.loads(line))

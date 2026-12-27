@@ -464,7 +464,7 @@ def _checkpoint_turns(
     # everything else for ten decisions (AI-455).
     walks = visits is None or _same_code(path.parent)
     try:
-        with path.open("rb") as fh:
+        with journal.open_lines(path) as fh:
             for line in fh:
                 if not line.endswith(b"\n"):
                     break
@@ -639,8 +639,8 @@ def _prefix_keys(root: Path, groups: list[tuple[str, list[dict[str, Any]]]]) -> 
         paths += [Path(n["dir"]) / name for n in saved for name in ("node.json", "save.ess")]
         for path in paths:
             try:
-                stat = path.stat()
-                digest.update(f"{path.name} {stat.st_size} {stat.st_mtime_ns}\n".encode())
+                size, at = journal.signature(path)
+                digest.update(f"{path.name} {size} {at}\n".encode())
             except OSError:
                 digest.update(f"{path.name} -\n".encode())
         digest.update(" ".join([sid, str(_same_code(root / sid)), *(n["node_id"] for n in saved)]).encode())

@@ -172,15 +172,18 @@ _FORBIDDEN = re.compile(
 # under fresh names (tmp -> a name nothing holds yet), the sandbox, and caches outside any session.
 _ALLOWED = {
     "store.py": ["os.replace(tmp, dst)", "os.unlink(self.path)"],  # + the admission lock, outside sessions
-    # bmp.unlink(): the shim's raw mailbox frame once its PNG is written (no viewer reads the mailbox;
-    # keeping both filled 418 GB). found.replace(target): a WER dump moved in under a fresh name (G-154).
+    # old.unlink(), bmp.unlink(): the shim's raw mailbox frame once its picture is written (no viewer reads
+    # the mailbox; keeping both filled 418 GB). webp.unlink: after a crash the PNG of the same picture is
+    # there (H-520). found.replace(target): a WER dump moved in under a fresh name (G-154).
     "session.py": [
         "store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)", "bmp.unlink()",
-        "found.replace(target)",
+        "found.replace(target)", "old.unlink()", "webp.unlink(missing_ok=True)",
     ],
     "viewer.py": ["os.rename(tmp, out)"],
-    # Only the opt-in retention hook, after journal closure. Repoint the offline timeline, clean
-    # its temporary file and remove verified skill PNGs. Live sessions are covered in test_play_retention.
+    # Only sessions that have ended, and only what has a checked copy (test_play_packing).
+    "packing.py": ["os.replace(", ".unlink("],
+    # Only sessions that have ended. Repoint the offline timeline, clean its temporary file and remove PNGs
+    # with a checked copy (test_play_retention).
     "retention.py": [
         'os.replace(temp, path.parent / "timeline.html")', "temp.unlink(missing_ok=True)", "src.unlink()",
     ],

@@ -24,7 +24,19 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers, prospects
+from vibqa.play import (
+    bestiary,
+    bodies,
+    companions,
+    disarmed,
+    immunity,
+    kinds,
+    lava,
+    levers,
+    poisons,
+    powers,
+    prospects,
+)
 from vibqa.play import protocol as P
 from vibqa.play import reach as out_of_play
 from vibqa.play import shed as ballast
@@ -565,6 +577,9 @@ DRINK_CLEAR = 0.35  # nearly dead: enough once this much is in hand or on its wa
 DRINK_MAX = 4
 DRINK_FAILS = 3  # one miss used to stop it: onward_try died with 31 healing potions in the pack (AI-504)
 SHED_TRIES = 3  # times she puts down spare weight in one fight
+UNARMED_AGAIN, UNARMED_TRIES = 3 * P.SHIM_FPS, 4  # frames, times: the game can refuse to change weapons
+DISARMED = ("Your weapon was struck out of your hand, and nothing else in your pack hurts this enemy. It "
+            "lies on the floor near you and is whole. Pick it up, or get away.")
 BROKE = ("Your weapon broke, and nothing else in your pack hurts this enemy. Bare hands do one or two health "
          "a blow. Get away: a door, higher ground, far off. Then repair it with a hammer or at a smith.")
 POTION_MP = 39.0  # magicka a carried Restore Magicka potion is counted as, for the projection
@@ -1729,6 +1744,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     smeared: list[str] = []  # poisons put on the weapon
     laid_down: list[str] = []  # spare weight, see shed.py
     held, drew = immunity.in_hand(obs), []  # the weapon in hand, and those drawn after one broke
+    lost, unarmed_t, unarmed_n = None, 0, 0  # what left her hand, when to draw another, tries (AI-807)
     shed_tries = drink_fails = 0
     taps = rearms = 0  # see DEAD_TAPS
     smear_fails, smear_t = 0, -10**9
@@ -2739,10 +2755,16 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             obs = session.cur
             if _dead_now(obs):
                 return done("hp_low", dead=True)
-        if held and (now_held := immunity.in_hand(obs)) != held:
-            broke, held = held, now_held
-            if not now_held and (obs.get("possessions") or {}).get("items_complete"):
-                name, d_steps, d_frames = immunity.another(session, opp.e.get("base"), broke)
+        if (now_held := immunity.in_hand(obs)) != held:
+            if not now_held:
+                lost, unarmed_t, unarmed_n = held, frames, 0
+            held = now_held
+        if not held and unarmed_n < UNARMED_TRIES and frames >= unarmed_t and (
+                obs.get("possessions") or {}).get("items_complete"):
+            unarmed_t, unarmed_n = frames + UNARMED_AGAIN, unarmed_n + 1
+            left_over = immunity.spare(session, opp.e.get("base"), lost)
+            if left_over or lost:
+                name, d_steps, d_frames = immunity.another(session, opp.e.get("base"), lost)
                 counts["steps"] = counts.get("steps", 0) + d_steps
                 counts["frames"] = counts.get("frames", 0) + d_frames
                 obs = session.cur
@@ -2751,7 +2773,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 if name:
                     drew.append(name)
                     held = immunity.in_hand(obs)
-                elif opp.hp is None or opp.hp > LAST_HP:
+                elif not left_over and (opp.hp is None or opp.hp > LAST_HP):
+                    if disarmed.weapon(session):
+                        return done("disarmed", hint=DISARMED)
                     return done("weapon_broke", hint=BROKE)
         if (shed_tries < SHED_TRIES and not getattr(session, "_practice_fight", False)
                 and ballast.over(obs) > 0.0):

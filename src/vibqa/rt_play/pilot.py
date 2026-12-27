@@ -45,6 +45,7 @@ from vibqa.play import (
     field_repair,
     hearsay,
     heels,
+    lava,
     leveling,
     levers,
     loot,
@@ -68,6 +69,7 @@ from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import Decision
 from vibqa.play.situation_v1.runner import SituationController
+from vibqa.play.viewer import on_disk
 from vibqa.rt_play import ledger
 from vibqa.rt_play import moves as M
 from vibqa.rt_play.minds import MOST_STEPS, STEPS, Choice
@@ -1026,6 +1028,10 @@ class RtPilot(SituationController):
         end = self._ends[-1 if kind in FOLLOWED else 0]
         if kind in GOES and end == "arrived" and skills.locked_target(self.session.cur):
             end = "locked_door"  # what she came for is behind it (AI-609)
+        elif kind == "attack" and end == lava.NAME:
+            # Nothing broke this off: the way to it leads through the lava. Elara set out for a Daedroth on
+            # the other shore again and again, and climbed back out each time (AI-806).
+            end = "across_lava"
         self.lately.append((what, end))
         if kind in ("go_to", "travel") and '"option":' not in what:
             if end in NO_WAY:
@@ -1341,7 +1347,7 @@ class RtPilot(SituationController):
         if seen.get("menu") or not getattr(s.opt, "driver_images", False):
             return None
         path = s._latest_frame()
-        return small_jpeg(s.dir / path) if path else None
+        return small_jpeg(s.dir / on_disk(s.dir, path)) if path else None
 
     def _note(self, turn: int, rows: list[M.Move], move: M.Move, choice: Choice, text: str, source: str,
               waited: float) -> None:
