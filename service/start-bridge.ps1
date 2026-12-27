@@ -197,7 +197,9 @@ function Ensure-AgySharedServer {
     }
   }
   $addArgs += @('server', 'start')
-  Start-Process -FilePath $agyExe -ArgumentList $addArgs -WorkingDirectory $root -WindowStyle Hidden -Wait | Out-Null
+  # Do not pass -Wait: PowerShell 5.1 Start-Process -Wait attaches a Job Object and blocks
+  # on the detached background Go daemon (`agy server`) forever. Poll cli-server.json instead.
+  Start-Process -FilePath $agyExe -ArgumentList $addArgs -WorkingDirectory $root -WindowStyle Hidden | Out-Null
 
   for ($i = 0; $i -lt 30; $i++) {
     $srv = Get-CliServerState
