@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (43)
+## Open AI Play Issues (44)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1024,6 +1024,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-365](issues/AI-365/README.md)**~~ | ~~AI Play / navigation~~ | **Fixed in QA.** | ~~No mapped way off the upper platform in the Imperial Subterrane; `nat_01_c` spent about 35 model turns at a wall.~~ The stairs are now a known link. Live: `nat_01_d` got down in two moves. |
 | ~~**[AI-366](issues/AI-366/README.md)**~~ | ~~AI Play / save reading~~ | **Fixed in QA.** | ~~A custom class hid the class, majors and level counters, so the level plan was `unknown`.~~ Read correctly from `nat_01_d_t00985`. |
 | **[AI-808](issues/AI-808/README.md)** | AI Play / Talking | **OPEN.** Cause confirmed in code and offline | She charmed Phintias twice so that he would talk about Seridur, and both times said goodbye without asking: the score is forgotten after the cast, so the topic counts as already heard. | `batch1_neutral_041` turns 1 to 18 · `talk.py`, `liking.py` |
+| **[AI-809](issues/AI-809/README.md)** | AI Play / Healing | **OPEN.** Cause confirmed in code | Elara healed seven times on a ledge at a third of her health, each time broken off by hits from afar. The card said "Use heal now, which works", because nobody could walk to her. | `batch1_good_041` turns 12 to 24 · `foes.py`, `care.py` |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
