@@ -162,10 +162,55 @@ function renderLeasesCard(ov) {
     </section>`;
 }
 
+function formatDurationSec(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 60) return `${m}m ${String(rem).padStart(2, "0")}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+function formatHeartbeatInner(createdIso, updatedIso, toolCount, lastTool) {
+  const now = Date.now();
+  const cMs = createdIso ? Date.parse(createdIso) : now;
+  const uMs = updatedIso ? Date.parse(updatedIso) : cMs;
+  const elapsedSec = Number.isFinite(cMs) ? (now - cMs) / 1000 : 0;
+  const idleSec = Number.isFinite(uMs) ? (now - uMs) / 1000 : 0;
+  const quiet = idleSec >= 90;
+  const parts = [
+    quiet ? "Long step running" : "Working",
+    `${formatDurationSec(elapsedSec)} elapsed`,
+    `last event ${formatDurationSec(idleSec)} ago`,
+  ];
+  if (toolCount > 0) parts.push(`${toolCount} tool step${toolCount === 1 ? "" : "s"}`);
+  if (lastTool) parts.push(lastTool);
+  return `
+    <span class="ops-dot is-running ${quiet ? "is-quiet" : ""}"></span>
+    <span class="mono small">${esc(parts.join(" · "))}</span>`;
+}
+
+function renderToolChip(t) {
+  return `
+    <div class="ops-tool-chip is-${esc(t.status || "done")}">
+      <span class="mono small">${esc(t.name)}</span>
+      ${t.args ? `<span class="muted small mono">${esc(t.args.slice(0, 90))}</span>` : ""}
+      <span class="ops-tool-state small">${esc(t.status || "done")}</span>
+    </div>`;
+}
+
 function renderMessageBubble(m) {
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
   const isStreaming = m.status === "streaming";
+  const olderTools = tools.length > 5 ? tools.slice(0, -5) : [];
+  const recentTools = tools.length > 5 ? tools.slice(-5) : tools;
+  const lastToolObj = tools.length ? tools[tools.length - 1] : null;
+  const lastToolLabel = lastToolObj
+    ? `${lastToolObj.status === "running" ? "running " : ""}${lastToolObj.name}`
+    : "";
+
   return `
     <article class="ops-msg is-${esc(m.role)} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
       <header class="ops-msg-head">
@@ -181,14 +226,23 @@ function renderMessageBubble(m) {
         </details>` : ""}
       ${tools.length ? `
         <div class="ops-tools">
-          ${tools.map((t) => `
-            <div class="ops-tool-chip is-${esc(t.status || "done")}">
-              <span class="mono small">${esc(t.name)}</span>
-              ${t.args ? `<span class="muted small mono">${esc(t.args.slice(0, 90))}</span>` : ""}
-              <span class="ops-tool-state small">${esc(t.status || "done")}</span>
-            </div>`).join("")}
+          ${olderTools.length ? `
+            <details class="ops-tools-fold">
+              <summary class="small muted mono">${olderTools.length} earlier tool step${olderTools.length === 1 ? "" : "s"} completed</summary>
+              <div class="ops-tools-older">${olderTools.map(renderToolChip).join("")}</div>
+            </details>` : ""}
+          ${recentTools.map(renderToolChip).join("")}
         </div>` : ""}
-      <div class="ops-msg-body">${m.content ? `<pre class="ops-msg-text">${esc(m.content)}</pre>` : isStreaming ? `<span class="muted small">Waiting for first token…</span>` : ""}</div>
+      <div class="ops-msg-body">${m.content ? `<pre class="ops-msg-text">${esc(m.content)}</pre>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
+      ${isStreaming ? `
+        <footer class="ops-live-activity"
+          data-ops-heartbeat
+          data-created="${esc(m.created_at || "")}"
+          data-updated="${esc(m.updated_at || m.created_at || "")}"
+          data-tool-count="${tools.length}"
+          data-last-tool="${esc(lastToolLabel)}">
+          ${formatHeartbeatInner(m.created_at, m.updated_at || m.created_at, tools.length, lastToolLabel)}
+        </footer>` : ""}
     </article>`;
 }
 
@@ -223,6 +277,7 @@ function renderChatPane(ov, { compact = false } = {}) {
               data-ops-do="select-lead" data-lead="${esc(l.lead_id)}">
               <span class="ops-dot is-${l.status === "running" ? "running" : "idle"}"></span>
               <span class="mono">${esc(l.title)}</span>
+              ${l.status === "running" && !compact ? `<span class="ops-tab-working">working</span>` : ""}
               ${l.queued_count ? `<span class="count">${l.queued_count}</span>` : ""}
             </button>`;
         }).join("")}
@@ -747,6 +802,10 @@ export function patchOpsLiveEvent(topic, payload) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === payload.lead.lead_id);
     if (idx >= 0) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...payload.lead };
     updateOpsNavBadges();
+    const active = document.activeElement;
+    if (!active || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
+      refreshVisibleSurfaces();
+    }
     return;
   }
   // Queue / lease / incident updates: refresh overview quietly in background
@@ -798,4 +857,14 @@ export function initOpsDrawer() {
   });
 
   ensureOverview(false).then(() => renderDrawerTogglePill()).catch(() => renderDrawerTogglePill());
+
+  setInterval(() => {
+    document.querySelectorAll("[data-ops-heartbeat]").forEach((el) => {
+      const created = el.getAttribute("data-created") || "";
+      const updated = el.getAttribute("data-updated") || created;
+      const count = Number.parseInt(el.getAttribute("data-tool-count") || "0", 10) || 0;
+      const lastTool = el.getAttribute("data-last-tool") || "";
+      el.innerHTML = formatHeartbeatInner(created, updated, count, lastTool);
+    });
+  }, 1000);
 }
