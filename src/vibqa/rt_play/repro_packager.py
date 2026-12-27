@@ -13,6 +13,7 @@ or sustained visual anomaly produces:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -181,7 +182,35 @@ class IncidentPackager:
             metadata=meta,
         )
         self.records.append(rec)
+        self._publish_to_ops_store(rec)
         return rec
+
+    def _publish_to_ops_store(self, rec: IncidentRecord) -> None:
+        """Forward packaged incidents into the `ops.sqlite` noise gate when running inside a QA workspace."""
+        try:
+            ops_env = os.environ.get("VIBQA_OPS_DB")
+            default_ops = self.recorder.session_dir.parents[1] / "db" / "ops.sqlite"
+            ops_path = Path(ops_env) if ops_env else default_ops
+            if not ops_env and not ops_path.is_file():
+                return
+            from vibqa.ops.store import OpsStore
+
+            meta = rec.metadata
+            dk_tail = meta.get("crash_at") or f"{rec.kind}:{meta.get('cell_id') or ''}"
+            build_id = (meta.get("build") or {}).get("id")
+            OpsStore(ops_path).record_raw_incident(
+                source="watchdog",
+                kind=rec.kind,
+                summary=rec.summary,
+                dedupe_key=f"watchdog:{dk_tail}",
+                session_id=str(meta.get("session_id") or ""),
+                build_id=int(build_id) if isinstance(build_id, int) else None,
+                severity=rec.severity,
+                evidence_path=str(rec.folder),
+                meta={"incident_id": rec.incident_id, "fatal": rec.fatal, "crash_at": meta.get("crash_at")},
+            )
+        except Exception:
+            pass
 
     def _build_standalone_repro_md(
         self,

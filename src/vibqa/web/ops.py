@@ -1,0 +1,271 @@
+"""FastAPI routes for the `#ops` Multi-Team Command Page and Global Slide-Over Chat Drawer."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from vibqa.config import AppConfig
+from vibqa.db import Database
+from vibqa.ops.chat_harness import (
+    LeadChatCoordinator,
+    discover_cli_binaries,
+    list_recent_worker_peeks,
+    read_worker_tail,
+)
+from vibqa.ops.cli_handlers import resolve_main_qa_repo
+from vibqa.ops.quotas import read_bridge_and_stack_status, read_quota_snapshot
+from vibqa.ops.store import VALID_QUEUES, OpsStore, certified_build_file, ops_db_path
+from vibqa.ops.tracker import VALID_PREFIXES, IssueTrackerManager
+
+
+class ChatSendBody(BaseModel):
+    text: str
+    context: dict[str, Any] = Field(default_factory=dict)
+    model: str | None = None
+    effort: str | None = None
+
+
+class WorkOrderBody(BaseModel):
+    queue: str = "queue:qa-and-play-engineering"
+    kind: str = "OPERATOR_TASK"
+    title: str
+    summary: str = ""
+    dedupe_key: str = ""
+    routing_tag: str = ""
+    issue_id: str = ""
+    priority: int = 60
+    write_scope: list[str] = Field(default_factory=list)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class TrackerCreateBody(BaseModel):
+    prefix: str
+    title: str
+    domain: str
+    status: str = "**OPEN**"
+    summary: str = ""
+    refs: str = "-"
+    readme_markdown: str = ""
+    commit_and_push: bool = True
+
+
+class IncidentActionBody(BaseModel):
+    status: str
+    promoted_issue_id: str = ""
+
+
+def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
+    store = OpsStore(ops_db_path(cfg))
+    # Forward ops events onto the shared `vibqa.sqlite` SSE stream (`/api/events`) so the browser
+    # uses a single multiplexed EventSource across every route and `tools/ui_check.py` reaches idle.
+    orig_emit = store.emit_event
+
+    def _bridged_emit(topic: str, payload: dict[str, Any], *, conn: Any = None) -> int:
+        eid = orig_emit(topic, payload, conn=conn)
+        try:
+            db.emit_event(f"ops_{topic}", {"ops_event_id": eid, **payload})
+        except Exception:
+            pass
+        return eid
+
+    store.emit_event = _bridged_emit  # type: ignore[method-assign]
+
+    chat = LeadChatCoordinator(store, workdir=cfg.repo_root)
+    tracker = IssueTrackerManager(
+        resolve_main_qa_repo(cfg),
+        lock_path=cfg.artifacts_root / "ops" / "tracker.lock",
+    )
+    app.state.ops_store = store
+    app.state.ops_chat = chat
+
+    def _certified_build() -> dict[str, Any] | None:
+        cf = certified_build_file(cfg)
+        if cf.is_file():
+            try:
+                return json.loads(cf.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        builds = db.list_builds() if hasattr(db, "list_builds") else []
+        vib_builds = [b for b in builds if b.get("engine_kind") == "viblivion" and b.get("status") == "ready"]
+        if vib_builds:
+            b = vib_builds[0]
+            return {
+                "build_id": b["id"],
+                "label": b.get("label"),
+                "git_sha": b.get("git_sha"),
+                "branch": b.get("branch"),
+            }
+        return None
+
+    @app.get("/api/ops/overview")
+    def api_ops_overview(refresh_quotas: bool = Query(default=False)) -> dict[str, Any]:
+        active_runs = db.active_runs()
+        ai_sessions = app.state.ai_index.active() if hasattr(app.state, "ai_index") else []
+        gpu_used = len(active_runs) + len(ai_sessions)
+        return {
+            "leads": store.list_chat_leads(),
+            "cli_binaries": discover_cli_binaries(),
+            "leases": store.list_leases(),
+            "work_orders": store.list_work_orders(limit=40),
+            "incidents": store.list_raw_incidents(status="unreviewed", limit=20),
+            "workers": list_recent_worker_peeks(limit=10),
+            "quotas": read_quota_snapshot(refresh=bool(refresh_quotas)),
+            "certified_build": _certified_build(),
+            "gpu_slots": {
+                "active_runs": len(active_runs),
+                "ai_sessions": len(ai_sessions),
+                "used": gpu_used,
+                "cap": 12,
+            },
+            **read_bridge_and_stack_status(),
+        }
+
+    @app.get("/api/ops/chat/{lead_id}")
+    def api_ops_chat_history(lead_id: str, limit: int = Query(default=80, ge=1, le=300)) -> dict[str, Any]:
+        lead = store.get_chat_lead(lead_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail=f"Unknown lead: {lead_id}")
+        return {
+            "lead": lead,
+            "messages": store.list_chat_messages(lead_id, limit=limit),
+        }
+
+    @app.post("/api/ops/chat/{lead_id}/send")
+    def api_ops_chat_send(lead_id: str, body: ChatSendBody) -> dict[str, Any]:
+        raw = str(body.text or "").strip()
+        if not raw:
+            raise HTTPException(status_code=422, detail="Message text cannot be empty")
+
+        # Fast-path `/ticket <queue_or_title>` drops a work order directly with 0 LLM tokens!
+        if raw.startswith("/ticket "):
+            rest = raw[len("/ticket ") :].strip()
+            q = {
+                "agy-lead": "queue:engineering",
+                "codex-lead": "queue:scenarios-and-gates",
+                "claude-lead": "queue:qa-and-play-engineering",
+            }.get(lead_id, "queue:qa-and-play-engineering")
+            wo = store.enqueue_work_order(
+                queue=q,
+                kind="OPERATOR_TASK",
+                title=rest[:160] or "Operator task",
+                summary=rest,
+                payload={"context": body.context, "from_lead_tab": lead_id},
+            )
+            sys_msg = store.add_chat_message(
+                lead_id=lead_id,
+                role="system",
+                content=f"Queued ticket #{wo['id']} onto `{q}`: **{wo['title']}**",
+                context=body.context,
+            )
+            return {"ticket": wo, "system_message": sys_msg}
+
+        try:
+            return chat.send_user_message(
+                lead_id,
+                raw,
+                context=body.context,
+                model=body.model,
+                effort=body.effort,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/ops/chat/{lead_id}/interrupt")
+    def api_ops_chat_interrupt(lead_id: str) -> dict[str, Any]:
+        return chat.interrupt(lead_id)
+
+    @app.post("/api/ops/chat/{lead_id}/reset")
+    def api_ops_chat_reset(lead_id: str) -> dict[str, Any]:
+        try:
+            return {"lead": chat.reset_session(lead_id)}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/ops/workers/{worker_id:path}")
+    def api_ops_worker_peek(worker_id: str, lines: int = Query(default=30, ge=5, le=120)) -> dict[str, Any]:
+        try:
+            return read_worker_tail(worker_id, max_lines=lines)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/ops/work-orders")
+    def api_ops_create_work_order(body: WorkOrderBody) -> dict[str, Any]:
+        if body.queue not in VALID_QUEUES:
+            raise HTTPException(status_code=422, detail=f"queue must be one of {VALID_QUEUES}")
+        try:
+            wo = store.enqueue_work_order(
+                queue=body.queue,
+                kind=body.kind,
+                title=body.title,
+                summary=body.summary,
+                dedupe_key=body.dedupe_key,
+                routing_tag=body.routing_tag,
+                issue_id=body.issue_id,
+                priority=body.priority,
+                write_scope=body.write_scope,
+                payload=body.payload,
+            )
+            return {"work_order": wo}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/ops/leases/{slot_name}/release")
+    def api_ops_release_lease(slot_name: str) -> dict[str, Any]:
+        try:
+            return {"lease": store.release_lease(slot_name, force=True)}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/ops/incidents/{incident_id}")
+    def api_ops_update_incident(incident_id: int, body: IncidentActionBody) -> dict[str, Any]:
+        try:
+            return {
+                "incident": store.mark_incident(
+                    incident_id, status=body.status, promoted_issue_id=body.promoted_issue_id
+                )
+            }
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/ops/tracker/search")
+    def api_ops_tracker_search(
+        q: str = Query(default=""),
+        prefix: str = Query(default=""),
+        open_only: bool = Query(default=False),
+        limit: int = Query(default=35, ge=1, le=200),
+    ) -> dict[str, Any]:
+        rows = tracker.search(q, prefix=prefix, include_resolved=not open_only, limit=limit)
+        return {"count": len(rows), "rows": rows}
+
+    @app.get("/api/ops/tracker/{issue_id}")
+    def api_ops_tracker_get(issue_id: str) -> dict[str, Any]:
+        item = tracker.get_issue(issue_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"Issue {issue_id} not found")
+        return item
+
+    @app.post("/api/ops/tracker")
+    def api_ops_tracker_create(body: TrackerCreateBody) -> dict[str, Any]:
+        if body.prefix.upper() not in VALID_PREFIXES:
+            raise HTTPException(status_code=422, detail=f"prefix must be one of {VALID_PREFIXES}")
+        try:
+            return tracker.create_issue(
+                prefix=body.prefix,
+                title=body.title,
+                domain=body.domain,
+                status=body.status,
+                summary=body.summary,
+                refs=body.refs,
+                readme_markdown=body.readme_markdown,
+                commit_and_push=body.commit_and_push,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -1,0 +1,54 @@
+---
+name: vibqa-ops-workflow
+description: Runbook and CLI/API reference for multi-team work orders, reusable worktree pool leases, single-writer Markdown issue tracking (`vibqa tracker`), schema-gated completion receipts (`vibqa ops`), and `multi-agent-bridge` Lead handoffs.
+---
+
+# `vibqa` Multi-Team Operations Workflow
+
+## 1. Leasing a Reusable Worktree Slot (`E:\ViblivionQA\worktrees\pool\*`)
+Never edit code in `C:\Users\mschon\repos\viblivion` or `C:\Users\mschon\repos\viblivion-qa`. Acquire a lease before editing:
+
+```powershell
+$py = "C:\Users\mschon\repos\viblivion-qa\.venv\Scripts\python.exe"
+& $py -m vibqa lease list
+& $py -m vibqa lease acquire qa-codex-1 --owner codex-solver --model gpt-6.2-sol --branch feat/my-fix --scope "src/vibqa/web/**"
+```
+
+When testing inside a `qa-*` worktree slot, reuse the main checkout's `.venv` without duplicating packages:
+```powershell
+$env:PYTHONPATH = "E:\ViblivionQA\worktrees\pool\qa-codex-1\src"
+& $py -m pytest -q E:\ViblivionQA\worktrees\pool\qa-codex-1\tests
+C:\Users\mschon\repos\viblivion-qa\.venv\Scripts\ruff.exe check E:\ViblivionQA\worktrees\pool\qa-codex-1\src E:\ViblivionQA\worktrees\pool\qa-codex-1\tests
+```
+
+## 2. Filing & Updating Markdown Issues (`vibqa tracker`)
+Never edit `docs/ISSUE_TRACKER.md` or `docs/issues/` on a worktree branch. Always pipe Markdown via single-quoted PowerShell here-string to `vibqa tracker`:
+
+```powershell
+& $py -m vibqa tracker search "SaveGame" --open-only
+
+@'
+# G-210 · Short factual title
+...
+'@ | & $py -m vibqa tracker create --prefix G --title "Short factual title" --domain "Game Issue (viblivion)" --readme-file - --enqueue queue:engineering
+```
+
+## 3. Claiming & Completing Work Orders with Verified Receipts (`vibqa ops`)
+```powershell
+& $py -m vibqa ops claim --owner agy-fixer-1 --queue queue:engineering --slot vib-fix-1 --model "Gemini Carbon (High)"
+
+# Submit schema-validated receipt when finished (releases slot automatically):
+@'
+{
+  "fork_pr_url": "https://github.com/gnarlyman/viblivion/pull/92",
+  "repro_verified": true,
+  "pe_audit_ok": true,
+  "issue_id": "G-210"
+}
+'@ | Set-Content -Encoding utf8 $env:TEMP\receipt.json
+& $py -m vibqa ops complete 1 --receipt-json "@$env:TEMP\receipt.json"
+```
+
+## 4. `multi-agent-bridge` Lead Messaging Rules
+- Only root Lead conversations (`@agy-lead`, `@claude-lead`, `@codex-lead`) call `list_conversations` / `send`. Subagents return findings to their parent Lead.
+- Keep bridge payloads `<= 500` tokens (and strictly `< 16,000` UTF-16 units on Windows); pass file paths (`docs/issues/G-210/README.md`, `var/...`) instead of pasting logs.

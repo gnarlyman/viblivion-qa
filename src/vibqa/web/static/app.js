@@ -6,6 +6,7 @@ import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
 import { renderLive, patchLiveProgress, patchLiveEvents } from "./views/live.js";
 import { renderMotion } from "./views/motion.js";
+import { initOpsDrawer, patchOpsLiveEvent, renderOps, syncOpsDrawerRoute } from "./views/ops.js";
 import { renderOverview, patchOverviewProgress } from "./views/overview.js";
 import { renderPerf } from "./views/perf.js";
 import { renderRuns } from "./views/runs.js";
@@ -19,6 +20,7 @@ const ROUTES = {
   motion: renderMotion,
   live: renderLive,
   ai: renderAi,
+  ops: renderOps,
   scenarios: renderScenarios,
   ledger: renderLedger,
   builds: renderBuilds,
@@ -28,7 +30,7 @@ const ROUTES = {
 };
 
 // Views that fill the full main width (no max-width container).
-const WIDE_VIEWS = new Set(["compare", "motion", "ai"]);
+const WIDE_VIEWS = new Set(["compare", "motion", "ai", "ops"]);
 
 let activeTab = "overview";
 let viewRoot = null;
@@ -37,7 +39,7 @@ window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
 const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
-  ...["ai_video", "ai_watch", "ai_panels", "ai_shared", "ai_words", "overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
+  ...["ai_video", "ai_watch", "ai_panels", "ai_shared", "ai_words", "overview", "runs", "compare", "motion", "live", "ai", "ops", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
@@ -63,6 +65,8 @@ function isUserEditingInApp() {
   if (modal && !modal.classList.contains("hidden")) return true;
   const active = document.activeElement;
   if (!active) return false;
+  const drawerEl = document.getElementById("ops-drawer-root");
+  if (drawerEl && drawerEl.contains(active) && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return true;
   const appEl = document.getElementById("app");
   if (!appEl || !appEl.contains(active)) return false;
   if (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return true;
@@ -91,7 +95,8 @@ function scheduleRenderCurrent(delay = 400) {
       scheduleRenderCurrent(delay);
       return;
     }
-    renderCurrent();
+    initOpsDrawer();
+renderCurrent();
   }, wait);
 }
 
@@ -122,6 +127,7 @@ async function renderCurrentInner() {
   if (!main) return;
   main.classList.toggle("is-wide", WIDE_VIEWS.has(activeTab));
   layoutNav();
+  syncOpsDrawerRoute(activeTab);
   // Each tab visit renders into its own wrapper (display: contents, so the layout is
   // unchanged). A slow render of the tab you just left then finishes into a detached
   // wrapper instead of replacing the tab you switched to.
@@ -191,6 +197,7 @@ document.addEventListener("keydown", (event) => {
 function openShortcuts() {
   const rows = [
     ["?", "Show this help"],
+    ["Ctrl + .", "Toggle global Ops & Agent Chat drawer from any page"],
     ["/", "Search scenarios (Compare)"],
     ["[ / ]", "Previous / next scenario (Compare)"],
     ["← / →", "Previous / next captured frame"],
@@ -332,6 +339,11 @@ startSse(
     });
     if (window.__vibqaEvents.length > 60) window.__vibqaEvents.length = 60;
 
+    if (topic && topic.startsWith("ops_")) {
+      patchOpsLiveEvent(topic, payload);
+      return;
+    }
+
     if (JOB_TOPICS.includes(topic)) refreshStatus();
     if (activeTab === "live") patchLiveEvents();
 
@@ -360,4 +372,5 @@ startSse(
   }
 );
 
+initOpsDrawer();
 renderCurrent();
