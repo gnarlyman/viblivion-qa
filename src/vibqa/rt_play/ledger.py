@@ -61,13 +61,38 @@ def read(path: Path) -> list[dict[str, Any]]:
         return []
 
 
+class Tail:
+    """A file that grows by whole lines: each time only what was added since."""
+
+    def __init__(self, path: Path) -> None:
+        self.path, self.read_to = path, 0
+
+    def more(self) -> tuple[str, bool]:
+        """The new lines, and whether the file began anew."""
+        try:
+            size = self.path.stat().st_size
+            if size == self.read_to:
+                return "", False
+            anew = size < self.read_to
+            if anew:
+                self.read_to = 0
+            with self.path.open("rb") as f:
+                f.seek(self.read_to)
+                data = f.read(size - self.read_to)
+        except OSError:
+            return "", False
+        whole = data[:data.rfind(b"\n") + 1]  # the last line may still be on its way
+        self.read_to += len(whole)
+        return whole.decode("utf-8", "replace"), anew
+
+
 class Reader:
     """For the page, which asks several times a second: reads only what was added since."""
 
     FRESH = 5.0  # seconds after which "the last minute" is counted anew without a new call
 
     def __init__(self, path: Path) -> None:
-        self.path, self.rows, self.read_to = path, [], 0
+        self.tail, self.rows = Tail(path), []
         self._lock, self._summary, self._at = threading.Lock(), None, 0.0
 
     def summary(self) -> dict[str, Any]:
@@ -82,21 +107,11 @@ class Reader:
         return next((s for s in self.summary()["sessions"] if s["session"] == session), None)
 
     def _more(self) -> bool:
-        try:
-            size = self.path.stat().st_size
-            if size == self.read_to:
-                return False
-            if size < self.read_to:
-                self.rows, self.read_to = [], 0
-            with self.path.open("rb") as f:
-                f.seek(self.read_to)
-                data = f.read(size - self.read_to)
-        except OSError:
-            return False
-        whole = data[:data.rfind(b"\n") + 1]  # the last line may still be on its way
-        self.read_to += len(whole)
-        self.rows += _rows(whole.decode("utf-8", "replace"))
-        return bool(whole)
+        text, anew = self.tail.more()
+        if anew:
+            self.rows = []
+        self.rows += _rows(text)
+        return anew or bool(text)
 
 
 def _sum(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:

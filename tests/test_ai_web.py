@@ -765,3 +765,55 @@ def test_a_listed_session_has_the_name_of_its_character(tmp_path: Path) -> None:
     cards = {c["session_id"]: c for c in _client(tmp_path).get("/api/ai/sessions").json()["active"]}
     assert (cards["a"]["character_name"], cards["a"]["level"]) == ("Elara", 2)
     assert cards["new"]["character_name"] is None
+
+
+def test_what_they_were_doing_is_told_by_calls_and_time_played(tmp_path) -> None:
+    from vibqa.rt_play import doings, ledger
+
+    d = tmp_path / "ai_sessions" / "rt_a"
+    (d / "situation").mkdir(parents=True)
+
+    def step(turn: int, s: float, action: str, menu: str | None = None) -> str:
+        return json.dumps({"model_turn": turn, "t_ms": s * 1000, "action": {"type": action},
+                           "model_obs": {"menu": {"kind": menu}} if menu else {}})
+
+    def choice(turn: int, action: str, tokens: int = 1000) -> str:
+        ledger.note(tmp_path / "ai_sessions" / ledger.NAME, provider="p", model="m", about=ledger.CHOICE,
+                    tokens=tokens, usd=0.0001, session="rt_a")
+        return json.dumps({"turn": turn, "action": {"type": action}, "tokens": tokens, "cost_usd": 0.0001})
+
+    steps, choices = d / "events.jsonl", d / "situation" / "choices.jsonl"
+    steps.write_text("\n".join([step(1, 10, "travel"), step(2, 40, "ask", "dialogue"),
+                                step(3, 45, "menu_select", "dialogue"), step(4, 65, "attack"), ""]))
+    choices.write_text("\n".join([choice(2, "ask"), choice(3, "menu_select"), choice(4, "attack", 0), ""]))
+    client = _client(tmp_path)
+    told = client.get("/api/ai/usage").json()["doing"]
+    assert told["talk"] == {"calls": 2, "tokens": 2000, "usd": 0.0002, "played_s": 35}
+    assert told["fight"] == {"calls": 0, "tokens": 0, "usd": 0, "played_s": 20}  # a step without a question
+    assert set(told) == {*doings.SHOWN, doings.STAND_BY}
+
+    # Only what was added is read, and a session that begins anew is not counted twice.
+    busy = doings.Doings(tmp_path / "ai_sessions")
+    busy.FRESH = -1.0
+    assert busy.summary(["rt_a", "gone"])["talk"]["calls"] == 2
+    with steps.open("a") as f:
+        f.write(step(5, 70, "loot", "container") + "\n" + step(6, 72, "press"))
+    with choices.open("a") as f:
+        f.write(choice(5, "loot") + "\n" + choice(6, "press") + "\n")
+    told = busy.summary(["rt_a"])
+    assert told["gather"]["calls"] == 2 and told["gather"]["played_s"] == 5 and told["talk"]["calls"] == 2
+    steps.write_text(step(1, 5, "travel") + "\n")
+    choices.write_text(choice(1, "travel") + "\n")
+    told = busy.summary(["rt_a"])
+    assert told["explore"]["calls"] == 1 and told["talk"]["calls"] == 0
+
+
+def test_every_action_belongs_to_something_the_page_shows() -> None:
+    from vibqa.play.v3 import ACTION_TYPES_CLEAN
+    from vibqa.rt_play import doings
+
+    about = {"look", "move", "activate", "go_to", "surface", "survey", "travel", "fast_travel", "rejoin_path",
+             "follow", "press", "menu_select", "plan", "consult", "inspect", "sit", "snap_pathgrid",
+             "console", "done", "give_up"}
+    left = {a for a in ACTION_TYPES_CLEAN if doings.group(a, None) == doings.EXPLORE}
+    assert left <= about, "say in doings._ACTIONS what these belong to"

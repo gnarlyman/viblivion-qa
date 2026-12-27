@@ -356,3 +356,24 @@ def test_all_sessions_show_level_in_gold_then_name_and_alignment(page) -> None:
     assert [cell.split() for cell in listed] == [["4", "Veyra", "True", "Neutral"], ["–"]]
     _open(page, "/#ai?s=a", bodies)
     assert page.locator(".aiw-who .ai-compass").inner_text() == "Chaotic Good"
+
+
+def test_all_sessions_says_what_they_were_doing(page) -> None:
+    def calls(n: int, **more: Any) -> dict[str, Any]:
+        return {"calls": n, "tokens": 1000 * n, "usd": 0.0001 * n, **more}
+
+    doing = {"explore": calls(40, played_s=80_000), "fight": calls(20, played_s=30_000),
+             "talk": calls(10, played_s=50), "gather": calls(5, played_s=1200),
+             "work": calls(6, played_s=25_000), "stand_by": calls(9, played_s=9)}
+    usage = {"minute": calls(1), "hour": calls(2), "today": calls(3), "all": calls(100), "sessions": [],
+             "for": {"choice": calls(90), "test": calls(10)}}
+    _open(page, "/#ai?all=1", {"/api/ai/usage": {**usage, "doing": doing},
+                               "/api/ai/sessions?": {"active": [], "recent": []}})
+    table = page.locator(".ai-usage table").nth(1)
+    assert table.locator("tbody th").all_inner_texts() == [
+        "Travelling and exploring", "Fighting and healing", "Training, crafting, trading",
+        "Looting and gathering", "Talking to people"]  # the most time first
+    first = table.locator("tbody tr").first.locator("td").all_inner_texts()
+    assert first == ["40", "40,000", "22h 13m", "$0.004"]
+    hint = table.locator("thead th").first.get_attribute("title")
+    assert "9 calls that chose to stand by, 10 tests" in hint

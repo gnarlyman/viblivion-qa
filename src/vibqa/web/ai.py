@@ -43,7 +43,7 @@ from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.situation_v1 import watch
 from vibqa.probe_saves import inventory_and_wear
-from vibqa.rt_play import ledger
+from vibqa.rt_play import doings, ledger
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 FRAME_WAIT_S = 3.0  # for a picture that a turn has already named
@@ -1054,6 +1054,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     index = store.SessionIndex(root)
     app.state.ai_index = index
     calls = ledger.Reader(root / ledger.NAME)
+    busy_with = doings.Doings(root)
 
     def count_slots() -> dict[str, Any]:
         v = {**store.slots_in_use(root, db_path, plays=index.active()), "cap": max_total_games}
@@ -1343,6 +1344,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_usage(request: Request) -> Response:
         """Every call of a decision model, also those of no session (AI-549)."""
         body = calls.summary()
+        body = {**body, "doing": busy_with.summary(
+            s["session"] for s in body["sessions"] if ledger.CHOICE in s["for"])}
         return _json(request, body, _etag(body))
 
     @app.get("/api/ai/slots")

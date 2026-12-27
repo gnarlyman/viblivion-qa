@@ -1841,6 +1841,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-usage { display: flex; flex-wrap: wrap; gap: 12px 56px; }
 .ai-usage table { flex: 1 1 380px; max-width: 620px; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .ai-usage th, .ai-usage td { padding: 6px 0 6px 16px; border-bottom: 1px solid var(--surface-3); text-align: right; font-weight: 400; }
+.ai-usage td { white-space: nowrap; }
 .ai-usage th:first-child { padding-left: 0; text-align: left; }
 .ai-usage thead th { color: #98a3b6; font-size: 12.5px; font-weight: 600; }
 .ai-usage tbody tr:last-child > * { border-bottom: 0; }
