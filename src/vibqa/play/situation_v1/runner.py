@@ -366,7 +366,7 @@ def run_shadow(session_dir: Path, *, out_dir: Path | None = None) -> dict[str, A
     returning calibration and coverage metrics.
     """
     turns_path = session_dir / "turns.jsonl"
-    if not turns_path.is_file():
+    if not journal.kept(turns_path):
         raise FileNotFoundError(f"No turns.jsonl found in {session_dir}")
 
     dest = out_dir or (session_dir / "situation_shadow")
@@ -395,10 +395,7 @@ def run_shadow(session_dir: Path, *, out_dir: Path | None = None) -> dict[str, A
     cards_fired_total = 0
 
     try:
-        for line in turns_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            rec = json.loads(line)
+        for rec in journal.read_lines(turns_path):
             raw_obs = rec.get("before") or rec.get("after")
             model_obs = rec.get("model_obs")
             if not isinstance(raw_obs, dict) or not isinstance(model_obs, dict):

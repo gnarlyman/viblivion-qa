@@ -8,15 +8,21 @@ already held do not. Each record is one `write()` of a complete line; a reader i
 newline (a torn tail while the line is still being written, or after a crash).
 
 Readers: `last_line` (current state from the end of the file), `read_lines` (every complete line).
+
+The long journals of a finished session are packed (`play/packing.py`): `turns.jsonl` is then
+`turns.jsonl.xz`. `open_lines`, `kept` and `signature` take either.
 """
 
 from __future__ import annotations
 
 import json
+import lzma
 import os
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
+
+PACKED, CONTENTS = ".xz", "packed.json"
 
 
 def dumps_line(obj: Any) -> bytes:
@@ -80,10 +86,44 @@ def last_line(path: Path, *, max_back: int = 64 * 1024) -> Any:
         return None
 
 
+def packed(path: Path) -> Path:
+    return path.with_name(path.name + PACKED)
+
+
+def kept(path: Path) -> bool:
+    """Whether there is this journal, as it was written or packed."""
+    return path.is_file() or packed(path).is_file()
+
+
+def open_lines(path: Path) -> BinaryIO:
+    """The journal's bytes from the start, as it was written or packed. Unpacking takes a tenth of the time
+    that reading the JSON does."""
+    try:
+        return path.open("rb")
+    except FileNotFoundError:
+        if not packed(path).is_file():
+            raise
+        return lzma.open(packed(path), "rb")  # type: ignore[return-value]
+
+
+def signature(path: Path) -> tuple[int, int]:
+    """Size and time of the journal as it was written: the same before and after packing."""
+    try:
+        stat = path.stat()
+        return stat.st_size, stat.st_mtime_ns
+    except FileNotFoundError:
+        try:
+            row = json.loads((path.parent / CONTENTS).read_bytes())[path.name]
+            return int(row["bytes"]), int(row["mtime_ns"])
+        except (KeyError, TypeError, ValueError):
+            raise FileNotFoundError(path) from None
+
+
 def read_lines(path: Path) -> list[Any]:
     """Every complete, parseable line (a torn last line is skipped)."""
     try:
-        raw = Path(path).read_bytes()
+        with open_lines(Path(path)) as fh:
+            raw = fh.read()
     except OSError:
         return []
     out = []

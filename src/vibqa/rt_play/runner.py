@@ -949,7 +949,7 @@ def rt_play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
 
     if args.rt_cmd == "review":
         d = sessions_root(cfg) / args.session_id
-        if not (d / "turns.jsonl").is_file():
+        if not journal.kept(d / "turns.jsonl"):
             print(f"error: No turns for session {args.session_id!r}", file=sys.stderr)
             return 1
         print(review.text(review.write(d), args.limit))

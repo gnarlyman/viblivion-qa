@@ -8,24 +8,51 @@ Catalog taken 2026-12-22 (06:00 UTC), host `i9-13900KF`. Sizes are logical bytes
 
 Run `vibqa play storage` for free space, the 20 largest sessions and the last seven days of retained data by UTC file modification date. These are logical bytes in decimal GB. Files deleted since a given date are absent, and a growing journal contributes its full current size to its last modification date. The command skips links, junctions and the save tree.
 
-| Read-only command | What it measures |
+| Command | What it does |
 |---|---|
-| `vibqa play storage --limit 5` | Largest five sessions and an upper bound from uncited, closed sessions' PNGs |
-| `vibqa play storage --session ID` | Candidate frames in one session, after checking the turn and driver logs |
-| `vibqa play storage --scan-turns --json` | All sessions and dates, including candidate bytes. Reading the full journals can take several minutes. |
+| `vibqa play storage --limit 5` | Largest five sessions, and what packing would still save. Read only |
+| `vibqa play storage --session ID` | One session. Read only |
+| `vibqa play storage --json` | All sessions and dates. Read only |
+| `vibqa play pack ID [ID ...]` | Packs the logs of these finished sessions. `--pictures` turns their PNG pictures into WebP too |
+| `vibqa play pack --all --pictures` | Every session that ended a day ago or earlier. `--shard K/N` for several at the same time |
+| `vibqa play pack ID --undo` | Gives the logs back as they were, byte for byte |
+| `vibqa play pack --all --check` | Reads every packed session back and compares it with `packed.json`. Changes nothing |
 
-The estimate uses WebP quality 80 at 7% of PNG size from a 60-frame sample. Actual savings depend on the scene and on which files pass verification. No report command changes stored sessions.
+### What a session leaves behind ([H-520](issues/H-520/README.md))
 
-For a **new** play session only, setting `VIBQA_PLAY_COMPACT=1` at launch opts that session into post-run compaction. Leave it unset for exact captures. The manifest records the choice. The close hook checks the finished state and documentation references, then considers only in-world skill frames. It preserves menu, dialogue, checkpoint, model and human evidence, including frames shared by multiple turns. It verifies smaller WebP files by decoding them and checking dimensions, updates the local timeline, and removes each eligible PNG only after rechecking the corresponding copy. A failed or interrupted pass can leave both formats. Existing WebP files must match the new encoding before a retry can remove a PNG.
+A new session is stored small from the start. Nothing has to be set.
 
-The journals retain their original frame names. The WebUI resolves those URLs and serves the actual media type. Python reports can use `vibqa.play.retention.resolve_frame(folder, frame)` for the on-disk path. External scripts that glob only `*.png` miss compacted skill steps. Keep the original PNGs for visual comparisons or pixel-sensitive analysis.
+| While it plays | After it has ended | Size |
+|---|---|---|
+| `turns.jsonl` | `turns.jsonl.xz`, and the last steps in `turns.tail.jsonl` for the page | 1 % |
+| `status.jsonl` | `status.jsonl.xz`, and the last line in `status.json` | 1 % |
+| `mailbox*/`, up to 30,000 files | `mailbox*.tar.xz` | 2 % |
+| `frames/tNNNN.webp`, written straight from the shim's picture | the same | 9 % of a PNG |
+
+- **`packed.json`** has the size, time and SHA-256 of what was packed. An original is deleted only after its packed copy was read back and is the same. A pass that was cut off leaves both, and the next one goes on. Two processes never work on the same session (`packing.lock`).
+- **Small sessions** (under 4 MB in these files) stay as they are.
+- **Crashes:** the last 100 pictures before a crash or a freeze become PNG, exact to the pixel. Old sessions that crashed keep all their PNG pictures.
+- **Drivers that show the model a picture** (all but `rt-play`) get PNG while they play. These become WebP when the session ends.
+- **Pixel comparisons:** set `VIBQA_PLAY_UNPACKED=1` to leave everything as it was written. The pictures of `rt-play` are WebP all the same.
+
+**Reading a session in a script.** The journals call every picture `frames/tNNNN.png`, whatever its file is.
+
+| Do not | Use |
+|---|---|
+| `open(folder / "turns.jsonl")` | `vibqa.play.journal.open_lines(folder / "turns.jsonl")` or `read_lines` |
+| `(folder / "turns.jsonl").is_file()` | `journal.kept(folder / "turns.jsonl")` |
+| the last line of `status.jsonl` | `vibqa.play.store.current_status(folder)` |
+| `folder / "mailbox"` | `with vibqa.play.packing.mailbox(folder) as box:` |
+| `folder / row["frame"]` | `vibqa.play.retention.resolve_frame(folder, row["frame"])` |
+
+A tool or a frozen copy of the code from before 2026-12-27 does not find packed logs. Run `vibqa play pack ID --undo` first.
 
 ## Where things live
 
 | Path | Size | What it is | Owner / written by |
 |---|---:|---|---|
 | `E:\ViblivionQA\` | ~1.17 TB | `artifacts_root` in `config.toml` | all runners |
-| ├ `ai_sessions\` | 549 GB | 2,235 AI play sessions (`frames/*.png and *.bmp` dominate) + `_nodes\` save tree (13.4 GB, 10,314 nodes) | `vibqa play` |
+| ├ `ai_sessions\` | 149 GB on 2026-12-27 | 3,361 AI play sessions, 2,671 of them packed, + `_nodes\` save tree (13.4 GB, 10,314 nodes on 2026-12-22) | `vibqa play` |
 | ├ `dumps\` → junction to `F:\ViblivionQA\dumps` | 152 GB | 100 full WER dumps (`DumpType=2`, `DumpCount=100`) | Windows Error Reporting (`HKLM\...\LocalDumps\Oblivion64.exe`) |
 | ├ `artifacts\` | 134 GB | per-run captures: `vib_run_*` 107 GB (12,758 runs), `cmp_*`, `_thumbs` | `run-viblivion`, `sweep`, compare |
 | ├ `worktrees\` | 104.5 GB | 149 viblivion source worktrees (~1.9 GB each) | `vibqa build`, agents |

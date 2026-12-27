@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import danger, protocol, skills, store
+from vibqa.play import danger, journal, protocol, skills, store
 
 
 def impact(rows: Iterable[dict]) -> dict | None:
@@ -86,7 +86,7 @@ def apply_retry(session: Any, root: Path) -> dict | None:
                 first = 0
             else:
                 continue
-            with (folder / "turns.jsonl").open("rb") as stream:
+            with journal.open_lines(folder / "turns.jsonl") as stream:
                 site = impact(json.loads(line) for i, line in enumerate(stream) if i >= first)
             if site and (grid := skills.nav_for(session, site)):
                 grid.mark_risk(site["pos"])

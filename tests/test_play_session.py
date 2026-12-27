@@ -22,6 +22,7 @@ from vibqa.config import AppConfig
 from vibqa.play import session as S
 from vibqa.play.drivers import MockDriver
 from vibqa.play.judge import load_goal
+from vibqa.play.viewer import on_disk
 
 REPO = Path(__file__).resolve().parents[1]
 GOAL = load_goal("weye_exit")
@@ -276,7 +277,8 @@ def test_scan_then_activate_passes_and_writes_artifacts(env: dict[str, Any]) -> 
     model = [t for t in turns if t["actor"] == "model"]
     assert model[-1]["action"]["type"] == "activate"
     assert sum(1 for t in turns if t["phase"] == "confirm") == S.OUTSIDE_CONFIRM_TURNS
-    assert (d / "frames" / "t0000.png").is_file() and (d / "frames" / f"t{len(turns):04d}.png").is_file()
+    for name in ("t0000", f"t{len(turns):04d}"):  # the journals call them .png (H-520)
+        assert (d / on_disk(d, f"frames/{name}.png")).is_file()
     env_used = env["games"][0].env
     assert env_used["VIBQA_TURN_DIR"] == str(sess.mailbox)
     assert (

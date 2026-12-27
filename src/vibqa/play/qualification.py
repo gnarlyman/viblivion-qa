@@ -10,7 +10,7 @@ from struct import error as StructError
 from typing import Any
 
 from vibqa.compare.ess_diff import ATTRIBUTE_NAMES
-from vibqa.play import advancement, checkpoints
+from vibqa.play import advancement, checkpoints, journal
 
 _NODE_ID = re.compile(r"[A-Za-z0-9_-]+")
 _TARGET_LEVEL = 5
@@ -103,7 +103,7 @@ def _confirm_menu_closures(root: Path, transitions: list[dict[str, Any]]) -> Non
         path = root / sid / "turns.jsonl"
         fence = max(upper for _, upper, _ in windows)
         pending = False
-        with path.open("rb") as stream:
+        with journal.open_lines(path) as stream:
             for line in stream:
                 if not line.strip():
                     continue

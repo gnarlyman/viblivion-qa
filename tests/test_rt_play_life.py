@@ -466,8 +466,8 @@ def test_sessions_from_before_the_count_are_added_once(tmp_path):
     (d / "driver_io.jsonl").write_text(json.dumps({"source": "planner", "usage": {"input_tokens": 50}}),
                                        encoding="utf-8")
     (d / "status.jsonl").write_text(json.dumps({
-        "updated_at": at, "model": "gemini-decision-2 + claude-sonnet-5-6", "tokens": {"input": 8050}}),
-        encoding="utf-8")
+        "updated_at": at, "model": "gemini-decision-2 + claude-sonnet-5-6", "tokens": {"input": 8050}}
+        ) + "\n", encoding="utf-8")
     assert ledger.backfill(tmp_path) == 4 and ledger.backfill(tmp_path) == 0
     told = ledger.summary(ledger.read(tmp_path / ledger.NAME))["for"]
     assert told["choice"] == {"calls": 3, "tokens": 6000, "usd": 0.0006}
@@ -486,6 +486,25 @@ def test_a_move_that_keeps_failing_leaves_the_list_and_a_step_is_given_up(flying
     assert p.plan.steps[0].state == "failed" and "a step failed" in p._wish
     rows = p._moves(stuck, lambda a: a)
     assert "door_Door_0000CCCC" not in _keys(rows) and "step_back" in _keys(rows)
+
+
+def test_an_enemy_across_the_lava_is_left_alone_after_two_tries(flying):
+    """Elara swam towards a Daedroth on the other shore and climbed back out, until she burned (AI-806)."""
+    blow = {"type": "attack", "ref": "FF002C47", "style": "tactical"}
+    s, p = flying(_Mind(*["plan_1"] * 5))
+    p.plan = pilot.Plan("Kill it.", [pilot.Step(blow, "")], journal=p._journal())
+    burnt = {"nearby": [DOOR], "last": {"action": "attack", "result": {"outcome": "in_lava"}}}
+    for _ in range(pilot.TRIES):
+        p._doing = M.same(blow), "attack", p.plan.steps[0]
+        p._hear(burnt)
+        p._judge()
+    assert p.plan.steps[0].state == "failed" and p._used_up(M.same(blow))[0]
+    walk = {"type": "go_to", "ref": DOOR["ref"]}
+    for _ in range(pilot.TRIES):  # a walk that the lava broke off can go on
+        p._doing = M.same(walk), "go_to", None
+        p._hear({**burnt, "last": {**burnt["last"], "action": "go_to"}})
+        p._judge()
+    assert not p._used_up(M.same(walk))[0]
 
 
 def test_a_place_she_twice_got_stuck_on_the_way_to_is_left_until_something_changes(flying, monkeypatch):

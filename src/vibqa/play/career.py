@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.crash_dumps import is_crash_exit_code
-from vibqa.play import alignment, checkpoints, circles, fight_settings, quest_log
+from vibqa.play import alignment, checkpoints, circles, fight_settings, journal, quest_log
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
 from vibqa.procinfo import own_process_identity, probe_process
@@ -225,7 +225,7 @@ def last_state(session_dir: Path) -> dict[str, Any]:
     her: Shara was told of "no enemy near: a fall, a trap or water" where five of the Mythic Dawn had killed
     her, and turned back at that door with three of them beaten (shara_after_040)."""
     out: dict[str, Any] = {}
-    with (session_dir / "turns.jsonl").open(encoding="utf-8") as stream:
+    with journal.open_lines(session_dir / "turns.jsonl") as stream:
         for line in stream:
             try:
                 after = json.loads(line).get("after")

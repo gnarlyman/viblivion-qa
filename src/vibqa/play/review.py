@@ -13,6 +13,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from vibqa.play import journal
+
 LOOKS = {"aim", "sweep", "comb", "ring"}  # the crosshair searches for one thing
 WALKS = {"walk", "detour"}
 STILL = {"listen", "wait", "watch", "waiting", "settle", "regen", "breather", "wait_menu"}
@@ -43,9 +45,9 @@ class _Step(NamedTuple):
 
 
 def rows(path: Path) -> Iterator[dict[str, Any]]:
-    if not path.is_file():
+    if not journal.kept(path):
         return
-    with path.open(encoding="utf-8") as file:
+    with journal.open_lines(path) as file:
         for line in file:
             try:
                 yield json.loads(line)

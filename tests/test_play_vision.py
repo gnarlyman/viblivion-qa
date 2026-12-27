@@ -906,6 +906,27 @@ def test_upper_shelf_uses_eye_distance_only_when_no_route_remains(height, picked
         assert sent[0] == "aim" and set(sent) <= {"aim", "sweep", "confirm"}
 
 
+@pytest.mark.parametrize("height, picked, expected", [
+    (232, True, "arrived"),  # the door out, from the lava below it (AI-806)
+    (232, False, "wrong_floor"),  # a balcony hides it: as before
+    (420, True, "wrong_floor"),  # far above her: she does not even look
+])
+def test_a_door_whose_floor_is_out_of_reach_is_used_when_the_door_is_not(height, picked, expected):
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"] = [dict(ref="81", base="83", ft=24, pos=[0, 72, height])]
+    s.names_index = SimpleNamespace(door_approach={"00000081": [0, 50, height - 80, 0]})
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        return {**s.cur, "target": dict(ref="81", form_type=24) if picked else None, "frames_run": tf.frames}
+
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == expected
+    assert bool(sent) is (height == 232)
+
+
 def test_shelf_item_above_a_second_walkable_floor_uses_stairs_not_the_ceiling():
     s = _scene()
     s.new_game = True

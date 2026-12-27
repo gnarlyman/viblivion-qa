@@ -19,6 +19,7 @@ import sys
 import time
 import traceback
 import urllib.request
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -67,6 +68,7 @@ from vibqa.play import (
     danger,
     deadly,
     dialogue_gates,
+    disarmed,
     edges,
     engagement,
     errands,
@@ -96,6 +98,7 @@ from vibqa.play import (
     onward,
     opportunities,
     outcome,
+    packing,
     partner,
     passage,
     pits,
@@ -112,6 +115,7 @@ from vibqa.play import (
     quest_uses,
     reach,
     readiness,
+    retention,
     review,
     seats,
     shed,
@@ -149,7 +153,7 @@ from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
-from vibqa.play.viewer import bmp_to_png, render_timeline
+from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
 from vibqa.procinfo import own_process_identity, probe_process
 from vibqa.runners import freeze_dump
@@ -205,6 +209,7 @@ SPOKEN_LATELY_MS, SPOKEN_LATELY = 60_000, 6  # what people said around her: how 
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 FLOW_SHOT_S = 0.5  # real time: seconds between the pictures kept for the record
+RAW_FRAMES = 100  # of the last ones the shim's own files stay until the session ends: 92 MB
 HEAD_UNDER = 120.0  # units below the surface: a swimmer's feet are about 100 below it
 # Her pack, magic and map all say 1. Then message, pack, chest or shop, how many, magic, item, brewing.
 PAGES = frozenset({1, 1001, 1002, 1008, 1016, 1022, 1035, 1040})
@@ -761,6 +766,7 @@ class PlaySession:
         self._status_at = 0.0
         self._unsaved_turns: list[dict[str, Any]] = []  # turn records an append failed for: retried next
         self.frame_n = 0  # frames/tNNNN.png counter across launch attempts
+        self._raw_frames: deque[tuple[Path, str]] = deque()
         self._ctl_pos = 0
         self._ctl_cmd: str | None = None
         # Save tree (vibqa.play.checkpoints): the node this session starts from, the nodes it saves.
@@ -1148,6 +1154,7 @@ class PlaySession:
                     (self.saved_stats or {}).get("skills") or {},
                 )
                 staffs.annotate(self, visible)
+                disarmed.annotate(self, visible)
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
                 if with_her := companions.view(self, obs):
@@ -2019,19 +2026,43 @@ class PlaySession:
 
     def _frame_later(self, seq: int) -> str:
         """Real time: the picture is for the record, so it is converted while the game goes on."""
-        bmp, png = self.mailbox / f"frame_{seq:06d}.bmp", self.frames / f"t{self.frame_n:04d}.png"
+        bmp, name = self.mailbox / f"frame_{seq:06d}.bmp", f"t{self.frame_n:04d}"
         self.frame_n += 1
 
         def convert() -> None:
             for _ in range(200):
-                if bmp.is_file() and bmp.stat().st_size > 54 and bmp_to_png(bmp, png):
-                    with contextlib.suppress(OSError):
-                        bmp.unlink()
+                if bmp.is_file() and bmp.stat().st_size > 54 and self._keep_frame(bmp, name):
                     return
                 time.sleep(0.01)
 
         self._frame_pool.submit(convert)
-        return f"frames/{png.name}"
+        return f"frames/{name}.png"
+
+    def _keep_frame(self, bmp: Path, name: str) -> bool:
+        """The picture for the record. A model that is shown pictures gets a PNG. The raw ones of the last
+        steps stay in the mailbox: they are the game's last moments if it crashes (H-520)."""
+        shown = self.opt.driver_images and self.opt.decision_mode != "rt-play"
+        if not (bmp_to_png(bmp, self.frames / f"{name}.png") if shown
+                else bmp_to_webp(bmp, self.frames / f"{name}.webp")):
+            return False
+        self._raw_frames.append((bmp, name))
+        while len(self._raw_frames) > RAW_FRAMES:
+            old, _ = self._raw_frames.popleft()
+            with contextlib.suppress(OSError):
+                old.unlink()
+        return True
+
+    def _settle_frames(self, crashed: bool) -> None:
+        """After the game: nobody needs the raw pictures, unless they show what came before a crash."""
+        if "_frame_pool" in self.__dict__:
+            self._frame_pool.shutdown(wait=True)
+        for bmp, name in self._raw_frames:
+            with contextlib.suppress(OSError):
+                if crashed and bmp_to_png(bmp, self.frames / f"{name}.png"):
+                    webp = self.frames / f"{name}.webp"
+                    webp.unlink(missing_ok=True)
+                bmp.unlink()
+        self._raw_frames.clear()
 
     @cached_property
     def _frame_pool(self) -> ThreadPoolExecutor:
@@ -2039,20 +2070,14 @@ class PlaySession:
 
     def _frame_png(self, seq: int) -> str | None:
         bmp = self.mailbox / f"frame_{seq:06d}.bmp"
-        png = self.frames / f"t{self.frame_n:04d}.png"  # one numbering across attempts: written once each
+        name = f"t{self.frame_n:04d}"  # one numbering across attempts: written once each
         for _ in range(20):
             if bmp.is_file() and bmp.stat().st_size > 54:
                 break
             time.sleep(0.01)
-        if bmp_to_png(bmp, png):
+        if self._keep_frame(bmp, name):
             self.frame_n += 1
-            # The PNG is the kept frame; the raw BMP is only the shim's hand-off. Keeping both
-            # filled 418 GB of E: by 2026-12-18.
-            try:
-                bmp.unlink()
-            except OSError:
-                pass
-            return f"frames/{png.name}"
+            return f"frames/{name}.png"
         return None
 
     # ---- turns ----
@@ -2117,6 +2142,7 @@ class PlaySession:
             if after.get("mode") == 1:
                 self._faced = after.get("target")
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
+            disarmed.observe(self, before, after)  # AI-807: her weapon was struck out of her hand
             hurting.observe(self, before, after)  # AI-501: ground that hurts, and where it did not
             lava.observe(self, after)
             navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
@@ -4358,8 +4384,8 @@ class PlaySession:
                 or self.progress.alert
             ):
                 frame = self._latest_frame()
-                if frame and (self.dir / frame).is_file():
-                    image = self.dir / frame
+                if frame and (path := self.dir / on_disk(self.dir, frame)).is_file():
+                    image = path
         for i in range(2):
             req = DecisionRequest(
                 screenshot=image,
@@ -5525,9 +5551,6 @@ class PlaySession:
             "model": self.driver.model,
             "decision_mode": self.opt.decision_mode,
             **({"minds": self.driver.told()} if hasattr(self.driver, "told") else {}),
-            # Fixed when the session is created: its walking and fighting frames may be stored as WebP once
-            # it has closed (retention.compact_closed). Off unless asked for.
-            "compact_skill_frames": os.environ.get("VIBQA_PLAY_COMPACT") == "1",
             "prompt_file": str(self.rules_path.name),
             "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,
@@ -5632,6 +5655,8 @@ class PlaySession:
                 game["final"] = self._stop_game()
             except Exception as exc:  # noqa: BLE001
                 game["final"] = {"error": str(exc)}
+            code = game["final"].get("exit_code")
+            self._settle_frames(stop_reason in packing.CRASHED or is_crash_exit_code(code))
             self._collect_logs()
             self.verdict = (
                 self._judge() if self.turns else {"verdict": "unverified", "reasons": [stop_reason]}
@@ -5743,15 +5768,11 @@ class PlaySession:
                 work_history.capture_review(self.dir.parent, self.id, self.quest_catalog)
             except (OSError, ValueError) as exc:
                 print(f"Could not archive work review for {self.id}: {exc}", file=sys.stderr)
-        if self.manifest.get("compact_skill_frames"):
+        if os.environ.get("VIBQA_PLAY_UNPACKED") != "1":
             try:
-                from vibqa.play import retention
-
-                # A frozen copy of the code has no docs beside it. Those of the config's checkout count.
-                docs = (self.cfg.config_dir or self.cfg.repo_root) / "docs"
-                result["compacted"] = retention.compact_closed(self.dir, docs=docs)
-            except (ImportError, OSError, ValueError) as exc:  # storage must never change a verdict
-                print(f"Could not compact {self.id}: {exc}", file=sys.stderr)
+                result["packed"] = {**packing.pack(self.dir), **retention.shrink(self.dir)}
+            except packing.FAILED as exc:  # storage must never change a verdict
+                print(f"Could not pack {self.id}: {exc!r}", file=sys.stderr)
         return result
 
     def _collect_logs(self) -> None:

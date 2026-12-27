@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from vibqa.config import load_config
-from vibqa.play import navgrid, retention, singleout, world
+from vibqa.play import journal, navgrid, retention, singleout, world
 from vibqa.play.esm_names import load_index
 from vibqa.play.session import sessions_root
 
@@ -97,7 +97,7 @@ def replay(folder: Path, assets: dict, watch: set[int]) -> dict:
     duels, pending = _trace(folder)
     s = SimpleNamespace(**assets, turns=[], attempt=None)
     last_seq = -1
-    with (folder / "turns.jsonl").open("rb") as handle:
+    with journal.open_lines(folder / "turns.jsonl") as handle:
         for row in _ordered(handle):
             last_seq = seq = row["seq"]
             if s.attempt != row.get("attempt", 0):

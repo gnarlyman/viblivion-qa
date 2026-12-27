@@ -68,12 +68,13 @@ def unfelt(obs: dict[str, Any]) -> bool:
 
 
 def _held(session: Any) -> list[tuple[str, Any, bool]]:
-    """(ID, weapon, whether in hand) of every whole one-handed weapon she carries."""
+    """(ID, weapon, whether in hand) of every whole one-handed weapon she carries, bows left out."""
     gear, gone = getattr(session, "apparel", None), getattr(session, "broken_items", None) or ()
     rows = [(_id(i.get("id")), i.get("equipped") is True)
             for i in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()]
     return [(f, gear.weapons[f], on) for f, on in rows
-            if f in gear.weapons and f not in gone and not gear.weapons[f].two_handed] if gear else []
+            if f in gear.weapons and f not in gone and not gear.weapons[f].two_handed
+            and gear.weapons[f].skill != "Marksman"] if gear else []
 
 
 def arms(session: Any) -> list[tuple[tuple[bool, float], str, str, bool]]:
@@ -117,24 +118,31 @@ def in_hand(obs: dict[str, Any]) -> str | None:
     return next((_id(i.get("id")) for i in items if i.get("ft") == WEAPON and i.get("equipped")), None)
 
 
-def another(session: Any, base: Any, broke: str) -> tuple[str | None, int, int]:
-    """Her weapon broke in the middle of a fight: draw the best whole one left that hurts this enemy, without
-    leaving the fight. Returns its name, steps and frames (AI-506).
+def spare(session: Any, base: Any, gone: str | None = None) -> str | None:
+    """The best whole weapon in her pack that hurts this enemy, other than the one that is `gone`."""
+    if proof(session, base):
+        rows = [(worth, name) for worth, fid, name, _ in arms(session) if fid != gone]
+    else:
+        rows = [(_worth(session, w), w.name) for f, w, _ in _held(session) if f != gone]
+    return max(rows)[1] if rows else None
+
+
+def another(session: Any, base: Any, broke: str | None) -> tuple[str | None, int, int]:
+    """Her hand is empty in the middle of a fight: draw the best whole one left that hurts this enemy, without
+    leaving the fight. Returns its name, steps and frames (AI-506). What `broke` is still in her pack. What
+    was struck out of her hand is not, and is as good as before (AI-807).
 
     life_01_048 struck 116 times at three zombies, the last 792 looks of it with bare hands. onward_try_023
     went on so for 1,596 looks with a Silver Shortsword in the pack."""
     from vibqa.play import loot
 
-    if (gone := getattr(session, "broken_items", None)) is not None:
+    pack = {_id(i.get("id")) for i in ((session.cur or {}).get("possessions") or {}).get("items") or ()}
+    if broke in pack and (gone := getattr(session, "broken_items", None)) is not None:
         gone.add(broke)
-    if proof(session, base):
-        rows = [(worth, name) for worth, fid, name, _ in arms(session) if fid != broke]
-    else:
-        rows = [(_worth(session, w), w.name) for f, w, _ in _held(session) if f != broke]
-    if not rows:
+    if (best := spare(session, base, broke)) is None:
         return None, 0, 0
     run = loot._Search(session)
-    on = run.wear([max(rows)[1]], blunt=True)
+    on = run.wear([best], blunt=True)
     return (on[0] if on else None), run.steps, run.frames
 
 

@@ -523,7 +523,8 @@ class SituationTracker:
         gp = model_obs.get("gear_priorities")
         if isinstance(gp, dict):
             w1 = gp.get("1_weapon")
-            if isinstance(w1, dict) and str(w1.get("wielding") or "").startswith("nothing"):
+            if (isinstance(w1, dict) and str(w1.get("wielding") or "").startswith("nothing")
+                    and not w1.get("attack_draws")):
                 better_w = w1.get("carried_better") or []
                 w_hint = (
                     f"open inventory and equip {better_w[0].get('name')}"

@@ -1633,6 +1633,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         wps = ground.round_cliffs(session, o, wps, goal, avoid)
         if _over_pit(grid, o["pos"], wps, goal):
             return False
+        if start_interior and not wps and o["pos"][2] - goal[2] > BLIND_DROP_MAX and not swimming(o):
+            # Off the paths, on a ledge, with the door 640 units below and 1,640 away: not steep enough for
+            # `steep_route`, and no pit to `_over_pit`, which knows the floors by their paths. A lake of
+            # lava has none. batch1_good_035 walked straight into it (AI-806).
+            return False
         if wps and replans == 1 and steps == 0 and initial.get("type") not in ("NPC_", "CREA"):
             initial_length = route_length(o["pos"], wps, planned_for)
         return True
@@ -2073,6 +2078,13 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     hist.clear()
                     continue
                 return result
+            if ent["type"] == "DOOR" and math.hypot(d, ent["pos"][2] - eye_z(obs)) <= BLOCKED_REACH:
+                # Its sill can be in reach where its floor is not. Elara swam in the lava below the door out,
+                # had it under the crosshair twice in passing, and burned there (AI-806).
+                result = _aim(session, ref, obs, steps, frames, done)
+                if result["outcome"] != "arrived_no_target":
+                    return result
+                obs, frames, steps = session.cur, result["frames"], result["steps"]
             dz = round(landing[2] - obs["pos"][2])
             if start_interior and out_of_height and dz > 0 and ent["type"] in ("ACTI", "CONT"):
                 return _aim(session, ref, obs, steps, frames, done)  # no way leads higher: it hangs there

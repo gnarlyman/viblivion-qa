@@ -15,6 +15,7 @@ from vibqa.play import (
     afoot,
     belongings,
     bonuses,
+    disarmed,
     errands,
     foes,
     hazards,
@@ -722,6 +723,12 @@ def arm_offers(session: Any, obs: dict[str, Any]) -> list[dict[str, Any]]:
                  "summary": f"Take all your things back from {who}'s body, and put your gear on, in one "
                  "action. The game stands still while you do",
                  "action": {"type": "loot", "ref": body["ref"]}, "helps": ["gear"], "seconds": 10}]
+    if own := disarmed.lying(session, obs):
+        name = session.name_of(own["ref"], own["base"]) or "weapon"
+        return [{"id": "arm_yourself", "why": f"her {name} was struck out of her hand and lies on the floor",
+                 "summary": f"Your {name} was struck out of your hand. It lies {own['dist']:.0f} units away. "
+                 "Take it and put it back in your hand, in one action",
+                 "action": {"type": "loot", "ref": own["ref"]}, "helps": ["gear"], "seconds": 8}]
     if not (lying := loot.arms(session, obs)):
         return []
     row = lying[0]

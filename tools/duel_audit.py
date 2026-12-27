@@ -15,7 +15,7 @@ from pathlib import Path
 from statistics import mean
 
 from vibqa.config import load_config
-from vibqa.play import retention
+from vibqa.play import journal, retention
 from vibqa.play.protocol import bearing_deg, fmt_id, parse_hex_id
 from vibqa.play.session import sessions_root
 from vibqa.play.store import SESSION_ID_RE
@@ -36,7 +36,7 @@ def audit(folder: Path, *, expected: int) -> dict:
     spawned: dict[str, dict] = {}
     attacks = []
     nspawn = 0
-    with (folder / "turns.jsonl").open(encoding="utf-8") as turns:
+    with journal.open_lines(folder / "turns.jsonl") as turns:
         for line in turns:
             turn = json.loads(line)
             action = turn["action"]
@@ -602,7 +602,7 @@ def audit_session(folder: Path) -> dict:
         "state": "finished"
         if result
         else "running"
-        if path.is_file() or (folder / "status.jsonl").is_file()
+        if journal.kept(path) or journal.kept(folder / "status.jsonl")
         else "no_log",
         "stop": stop,
         "bad_session_exit": stop if stop not in {None, "done", "complete", "exited", "stopped"} else None,
