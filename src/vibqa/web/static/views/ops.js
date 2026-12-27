@@ -241,6 +241,7 @@ function renderToolChip(t) {
 function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } = {}) {
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
+  const peerFrom = ctx?.peer_from || "";
   const isStreaming = m.status === "streaming";
   const olderTools = tools.length > 5 ? tools.slice(0, -5) : [];
   const recentTools = tools.length > 5 ? tools.slice(-5) : tools;
@@ -248,14 +249,21 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
   const lastToolLabel = lastToolObj
     ? `${lastToolObj.status === "running" ? "running " : ""}${lastToolObj.name}`
     : "";
+  const authorLabel = peerFrom
+    ? `Peer · ${peerFrom}`
+    : m.role === "user"
+      ? "You"
+      : m.role === "system"
+        ? "System"
+        : "Lead Agent";
 
   return `
       <header class="ops-msg-head">
-        <span class="ops-msg-author">${m.role === "user" ? "You" : m.role === "system" ? "System" : "Lead Agent"}</span>
+        <span class="ops-msg-author">${esc(authorLabel)}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
         ${m.status && m.status !== "done" ? badge(m.status === "streaming" ? "running" : m.status, m.status) : ""}
       </header>
-      ${ctx ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
+      ${ctx && !peerFrom ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
       ${m.thoughts ? `
         <details class="ops-thoughts" ${thoughtsOpen ? "open" : ""}>
           <summary class="small muted">Reasoning / Thinking (${m.thoughts.length} chars)</summary>
@@ -284,20 +292,22 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
 
 function renderMessageBubble(m) {
   const isStreaming = m.status === "streaming";
+  const isPeer = Boolean(m.context?.peer_from);
   return `
-    <article class="ops-msg is-${esc(m.role)} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
+    <article class="ops-msg is-${esc(m.role)} ${isPeer ? "is-peer" : ""} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
       ${renderMessageInner(m)}
     </article>`;
 }
 
 function updateMessageElementInPlace(el, m) {
   const isStreaming = m.status === "streaming";
+  const isPeer = Boolean(m.context?.peer_from);
   const thoughtsOpen = Boolean(el.querySelector("details.ops-thoughts")?.open);
   const toolsFoldOpen = Boolean(el.querySelector("details.ops-tools-fold")?.open);
   const thoughtsPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
   const thoughtsScroll = thoughtsPre ? thoughtsPre.scrollTop : 0;
 
-  el.className = `ops-msg is-${m.role} ${isStreaming ? "is-streaming" : ""}`;
+  el.className = `ops-msg is-${m.role} ${isPeer ? "is-peer" : ""} ${isStreaming ? "is-streaming" : ""}`;
   el.innerHTML = renderMessageInner(m, { thoughtsOpen, toolsFoldOpen });
 
   if (thoughtsOpen && thoughtsScroll > 0) {

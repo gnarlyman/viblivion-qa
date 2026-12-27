@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +128,16 @@ def register_ops_subparsers(sub: Any) -> None:
     p_cmp = ops_sub.add_parser("complete", help="Verify schema receipt and mark work order done")
     p_cmp.add_argument("ticket_id", type=int)
     p_cmp.add_argument("--receipt-json", required=True, help="JSON string or `@path/to/receipt.json`")
+
+    p_msg = ops_sub.add_parser(
+        "message",
+        help="Send a direct peer message to @agy-lead, @claude-lead, or @codex-lead via live #ops (:8770)",
+    )
+    p_msg.add_argument("target_lead", help="Target lead (agy-lead, claude-lead, codex-lead; @ optional)")
+    p_msg.add_argument("--from", dest="sender", required=True, help="Sender lead ID (e.g. codex-lead)")
+    p_msg.add_argument("--text", default="", help="Message body (or omit and pipe via --file -)")
+    p_msg.add_argument("--file", type=Path, default=None, help="Path to message file (`-` for stdin)")
+    p_msg.add_argument("--port", type=int, default=0, help="Override WebUI port (defaults to cfg.web_port)")
 
     ops_sub.add_parser(
         "sync-rules", help="Verify/sync CLAUDE.md (`@AGENTS.md`) and global contract_sha headers"
@@ -312,6 +324,17 @@ def handle_ops_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         print(json.dumps(done, indent=2))
         return 0
 
+    if args.ops_cmd == "message":
+        res = send_ops_peer_message(
+            cfg,
+            target_lead=args.target_lead,
+            sender=args.sender,
+            text=args.text or _read_optional_markdown(args.file),
+            port_override=args.port,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
     if args.ops_cmd == "sync-rules":
         res = sync_cross_harness_rules(cfg)
         print(json.dumps(res, indent=2))
@@ -345,3 +368,79 @@ def sync_cross_harness_rules(cfg: AppConfig) -> dict[str, Any]:
         else:
             global_status[k] = {"exists": False, "header": ""}
     return {"ok": True, "qa_contract_sha": qa_sha, "claude_md_synced": True, "globals": global_status}
+
+
+VALID_LEAD_IDS = ("agy-lead", "claude-lead", "codex-lead")
+MAX_PEER_MESSAGE_CHARS = 4000
+
+
+def format_ops_peer_envelope(
+    *, target_lead: str, sender: str, text: str
+) -> tuple[str, dict[str, Any]]:
+    """Validate and wrap a Lead-to-Lead `#ops` peer message with anti-ping-pong framing."""
+    tgt = str(target_lead or "").strip().lstrip("@").lower()
+    src = str(sender or "").strip().lstrip("@").lower()
+    if tgt not in VALID_LEAD_IDS:
+        raise ValueError(f"target_lead must be one of {VALID_LEAD_IDS}, got {target_lead!r}")
+    if not src:
+        raise ValueError("--from sender is required")
+    if src == tgt:
+        raise ValueError(f"Refusing self-message ({src!r} -> {tgt!r})")
+    body = str(text or "").strip()
+    if not body:
+        raise ValueError("Peer message text must not be empty")
+    if len(body) > MAX_PEER_MESSAGE_CHARS:
+        raise ValueError(
+            f"Peer message exceeds {MAX_PEER_MESSAGE_CHARS} chars ({len(body)}); "
+            "pass file paths or ticket/run IDs instead of raw logs."
+        )
+    wrapped = (
+        f"[Collaborator Update from @{src} — act only if actionable work is handed off; "
+        f"do NOT send a thank-you/ack reply back unless delivering a new result]\n\n{body}"
+    )
+    payload = {
+        "text": wrapped,
+        "context": {
+            "peer_from": f"@{src}",
+            "label": f"Peer handoff from @{src}",
+        },
+    }
+    return tgt, payload
+
+
+def send_ops_peer_message(
+    cfg: AppConfig,
+    *,
+    target_lead: str,
+    sender: str,
+    text: str,
+    port_override: int = 0,
+) -> dict[str, Any]:
+    """Deliver a peer handoff to a `#ops` Lead tab (waking it if idle or queueing if busy)."""
+    tgt, payload = format_ops_peer_envelope(target_lead=target_lead, sender=sender, text=text)
+    port = int(port_override or cfg.web_port or 8770)
+    url = f"http://127.0.0.1:{port}/api/ops/chat/{tgt}/send"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:400]
+        raise RuntimeError(f"Ops chat relay HTTP {exc.code} from {url}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Ops WebUI server unreachable at {url}: {exc}") from exc
+
+    return {
+        "ok": True,
+        "target_lead": tgt,
+        "from": f"@{str(sender).strip().lstrip('@').lower()}",
+        "queued": bool(data.get("queued")),
+        "lead_status": (data.get("lead") or {}).get("status"),
+        "message_id": (data.get("user_message") or {}).get("id"),
+    }
+

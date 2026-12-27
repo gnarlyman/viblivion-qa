@@ -12,7 +12,7 @@ Never edit code or checkout feature branches inside the main checkouts (`C:\User
 | **Team 2: Claude (`@claude-lead`)** | Live/graduated LLM Play Session Watchers, nuanced `rt-play` tactical/quest/dialogue judgment (`AI-*`), WebUI UX specs & Playwright visual taste sign-off | `qa-claude-1` *(reuses main `.venv` via `PYTHONPATH=<slot>\src`)* |
 | **Team 3: Codex (`@codex-lead`)** | `rt-play` (`Sol 6.2 low`) planning, `play investigate` & `s_*.txt` scenarios, integration build sweeps (`compare-builds`), and `viblivion-qa` WebUI/play-infra/harness engineering (`H-*`, `AI-*`) | `qa-codex-1`, `qa-codex-scen` *(lease-locked `write_scope` globs)* |
 
-- **Cross-App Messaging (`multi-agent-bridge`):** Only persistent root Lead sessions call `multi-agent-bridge` `send` (`<= 500` tokens, referencing disk paths under `var/` or `docs/issues/<ID>/README.md`—never raw logs; subagents report back to their Lead).
+- **Cross-Lead Messaging (`vibqa ops message` & `multi-agent-bridge`):** To message `@agy-lead`, `@claude-lead`, or `@codex-lead` on `:8770` `#ops` (waking idle Leads or queueing behind busy turns and logging visibly in `#ops`), pipe a concise message (`<= 500` tokens, passing disk paths / run IDs, never raw logs; no "thanks/ack" ping-pong replies) to `.\.venv\Scripts\python.exe -m vibqa ops message <target-lead> --from <your-lead> --file -`. Use `multi-agent-bridge` `send` for standalone external TUI/Desktop windows.
 - **Schema-Gated Completion Receipts:** Close claimed work orders via `uv run vibqa ops complete <ticket_id> --receipt-json '<json>'` so `@repro` blocks, `pe-audit`, HTTP-200 tracker permalinks, `R#/V#` run IDs, `pytest`/`ruff`, and `ui_report.json` are mechanically verified.
 
 ## 2. Single-Writer Markdown Issue Tracker (`vibqa tracker`)
