@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (45)
+## Open AI Play Issues (46)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1026,6 +1026,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-808](issues/AI-808/README.md)** | AI Play / Talking | **OPEN.** Cause confirmed in code and offline | She charmed Phintias twice so that he would talk about Seridur, and both times said goodbye without asking: the score is forgotten after the cast, so the topic counts as already heard. | `batch1_neutral_041` turns 1 to 18 · `talk.py`, `liking.py` |
 | **[AI-809](issues/AI-809/README.md)** | AI Play / Healing | **OPEN.** Cause confirmed in code | Elara healed seven times on a ledge at a third of her health, each time broken off by hits from afar. The card said "Use heal now, which works", because nobody could walk to her. | `batch1_good_041` turns 12 to 24 · `foes.py`, `care.py` |
 | **[AI-810](issues/AI-810/README.md)** | AI Play / Talking | **OPEN.** Low priority, cause confirmed in code | Come to search the dead Bosmer Thief for the Brush of Truepaint, Elara asked him instead, twice: the rule for whom to ask on arrival does not look at who is dead. | `batch1_good_041` turns 164 to 172 · `onward.py` |
+| **[AI-811](issues/AI-811/README.md)** | AI Play / Fighting | **Open. Cause found, not fixed.** | Urzara (`batch1_knight_039` t477, build 393) died from full health to one Clannfear with 0 shots and 0 swings. The blast rule in `ranged.py` wants 1,200 units for the Staff of Storms, the foe was never farther than 611, and nothing hands over to the blade when no shot is possible. | Related AI-496 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
