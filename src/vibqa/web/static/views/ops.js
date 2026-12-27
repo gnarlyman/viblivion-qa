@@ -26,9 +26,21 @@ const STATE = {
 };
 
 const HARNESS_META = {
-  agy: { label: "Antigravity", color: "info", models: ["Gemini Carbon (High)", "Gemini Neon (High)", "Gemini Helium (High)", "Orchestrator (Carbon)"] },
+  agy: {
+    label: "Antigravity",
+    color: "info",
+    models: [
+      "Gemini Carbon (High)",
+      "Gemini Neon (High)",
+      "Gemini Hydrogen (High)",
+      "Gemini Helium (High)",
+      "Orchestrator (Carbon)",
+      "Claude Opus 5.5 (High)",
+      "Claude Sonnet 5.5 (High)",
+    ],
+  },
   claude: { label: "Claude Code", color: "review", models: ["opus", "sonnet", "haiku"] },
-  codex: { label: "Codex CLI", color: "success", models: ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"] },
+  codex: { label: "Codex CLI", color: "success", models: ["gpt-6.3-astra", "gpt-6.1-sol"] },
 };
 
 function currentRouteContext() {
