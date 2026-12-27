@@ -298,3 +298,13 @@ def test_a_nearly_full_blade_may_end_the_level(blade, armor, weapon):
     saved["skill_usage"] = {"Blade": blade, "Heavy Armor": armor}
     plan = leveling.plan(saved)
     assert plan["weapon"] == weapon and plan["hold"] is (weapon == "Blunt")
+
+
+def test_healing_is_good_enough_once_practice_brings_no_more():
+    """batch1_knight stood at Restoration 39 of 49 through fifteen sessions, ready but for that (AI-792)."""
+    s = SimpleNamespace(_stash={}, saved_stats={"skills": {"Restoration": 39, "Alteration": 5}})
+    assert not leveling.heals_enough(s, 39) and leveling.heals_enough(s, 49)
+    leveling.slow(s).append("Restoration")
+    assert leveling.heals_enough(s, 39) and s._stash == {"slow_practice": ["Restoration"]}
+    assert not leveling.heals_enough(s, 24)  # too low for Heal Major Wounds
+    assert not leveling.heals_enough(s, None)

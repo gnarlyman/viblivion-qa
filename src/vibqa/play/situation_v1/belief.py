@@ -274,6 +274,9 @@ class PlayerState:
         }
 
 
+OUTSIDE, DEAD_END = "leads outside", "dead end: no other way out of there"
+
+
 @dataclass(slots=True)
 class TacticalSpot:
     """A named, scored spatial affordance (doorway, cover, high ground, exit) with testable hypotheses."""
@@ -294,6 +297,7 @@ class TacticalSpot:
     outside_heal_range: bool = False
     ledge_risk: float = 0.0  # 0..1
     score: float = 0.0
+    leads: str = ""  # of a door inside: OUTSIDE or DEAD_END
 
     def compact(self, now_frame: int) -> dict[str, Any]:
         return {

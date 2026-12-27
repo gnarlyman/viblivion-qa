@@ -10,7 +10,15 @@ a path runs, too. The middle of a Sigil Keep breaks apart once the stone is take
 
 So no key is pressed that leads over an edge, whoever wants it. In a fight that is any drop higher than a
 jump, unless she goes forward and a way leads back up from down there (AI-723). On a walk it is only one that
-hurts, for the way may lead down a ledge. A jump and the steps on a looked-up way are left alone."""
+hurts, for the way may lead down a ledge. A jump and the steps on a looked-up way are left alone.
+
+Not the hop of a walk that got stuck. It goes nowhere in particular, and what she is stuck at can be this
+guard: the twins sw_r3_2 stood below a portal with no way up, were kept from the edge five times, hopped, and
+walked on in the air, where the guard saw no floor under them. They fell 1,400 and 1,800 units (AI-789).
+
+What can move is part of the floor here, where it stands until somebody uses it. The balcony before the upper
+portal of The Blood Feast comes down once the stone is taken, so it was not on the map, and fall_lab_4 was
+kept from it a hundred times (AI-795)."""
 
 from __future__ import annotations
 
@@ -31,8 +39,14 @@ GAP = 3  # columns without a floor that she runs across
 OUT = 12  # and so many are looked at for the ground below: under a cliff that leans over there is none
 BESIDE, LONG = 40.0, 450.0  # units: a path so near has ground under it, and how long its pieces may be
 MARGIN = 40.0  # to stop in, in a fight
+BESIDE_HER = 35.0  # degrees off her way: so near an edge on that side she slides over it, or is pushed
+DEEP = 10_000.0  # below her. A chasm of 2,000 units was no drop to a look of 1,500 (AI-789)
+STOPPED = 40  # steps that a stop at an edge counts for why a walk got stuck
+HINT = "She stands at the edge of a deep drop, and no way on from there is known. Go another way."
 OPEN = {"climb", "footing"}  # these know where they go
 WALKS = {"walk", "aside"}
+BLIND = "unstuck"  # a hop out of a corner
+HOPPED, HOP_STEPS = 130.0, 10  # so high, and she is down again after so many steps
 JUMP, FORWARD = P.KEY_DIK["jump"], P.KEY_DIK["forward"]
 
 
@@ -70,7 +84,7 @@ def _map(session: Any, obs: dict[str, Any]) -> solid.Surfaces | None:
     if not looks or not looks[-1].is_alive() and not looks[-1].covers(place, pos, NEXT):
         looks.append(_Look(place, pos, lambda: solid.surfaces(
             placed, land if isinstance(land, ground.Ground) else None, space, P.parse_hex_id(cell), pos,
-            AROUND)))
+            AROUND, deep=DEEP, rest=True)))
     if looks[-1].is_alive() and not any(k.covers(place, pos, KEPT) for k in looks[:-1]):
         looks[-1].join(WAIT)
     if not looks[-1].is_alive():
@@ -95,11 +109,11 @@ def _path(grid: Any, x: float, y: float, z: float) -> float | None:
 
 
 def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
-         grid: Any = None) -> tuple[float, list[float] | None]:
+         grid: Any = None, feet: float = FEET) -> tuple[float, list[float] | None]:
     """How far she falls within `reach` units that way, and where to: 0 when she does not, or when nothing is
-    known."""
+    known. `feet`: her floor is no farther below her than this."""
     ux, uy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
-    own = floors._near(pos, FEET, FEET, 1)
+    own = floors._near(pos, FEET, feet, 1)
     if not own:
         return 0.0, None
     z, open_at, below = own[0][2], 0, None
@@ -129,6 +143,11 @@ def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
     return (z - below[2], below) if open_at >= GAP and below is not None else (0.0, None)
 
 
+def stopped(session: Any) -> bool:
+    """Whether an edge was what kept her from going on a moment ago."""
+    return session.seq - getattr(session, "_edge_stop", -STOPPED) < STOPPED
+
+
 def drop(floors: solid.Surfaces, pos: list[float], heading: float, reach: float, grid: Any = None) -> float:
     return fall(floors, pos, heading, reach, grid)[0]
 
@@ -144,33 +163,65 @@ def _back_up(session: Any, floors: solid.Surfaces, low: list[float], pos: list[f
     return known[key]
 
 
+def heading(keys: set[int]) -> float | None:
+    """The way these keys carry her, in degrees off where she looks. None when they cancel out."""
+    x = sum(math.sin(math.radians(lava.ARROWS[k])) for k in keys)
+    y = sum(math.cos(math.radians(lava.ARROWS[k])) for k in keys)
+    return math.degrees(math.atan2(x, y)) if math.hypot(x, y) > 0.1 else None
+
+
+def kept(pressed: set[int], bad: Callable[[set[int]], bool]) -> set[int]:
+    """What may stay of these keys. Along the edge is fine: of two, only the one that leads over it goes."""
+    if not bad(pressed):
+        return pressed
+    return next((keys for k in pressed if (keys := pressed - {k}) and not bad(keys)), set())
+
+
+def _held_for(turn: P.TurnFile, key: int) -> int:
+    """Frames this key is down in the step."""
+    at = {way: int(line.split()[0]) for line in turn.lines for way in ("down", "up")
+          if f" key_{way} 0x{key:02X}" in line}
+    return at.get("up", turn.frames) - at["down"]
+
+
 def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None = None) -> P.TurnFile:
     """The same step without the keys that lead over an edge."""
     from vibqa.play import skills
 
     down = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line}
     pressed = down & set(lava.ARROWS)
-    if (not pressed or kind in OPEN or JUMP in down or not getattr(session, "new_game", False)
+    hop = JUMP in down and (kind or "").startswith(BLIND)
+    if (not pressed or kind in OPEN or JUMP in down and not hop or not getattr(session, "new_game", False)
             or obs.get("mode") != 1 or not obs.get("pos") or not obs.get("cell_id")
             or (obs.get("body") or {}).get("swimming") == 1 or (floors := _map(session, obs)) is None):
         return turn
-    walks = kind in WALKS
+    if hop:
+        session._blind_hop = session.seq
+    walks = kind in WALKS or hop
+    feet = HOPPED if session.seq - getattr(session, "_blind_hop", -HOP_STEPS) < HOP_STEPS else FEET
     most, reach = solid.FALL if walks else LOW, lava.PACE * turn.frames + (0.0 if walks else MARGIN)
     yaw, grid = lava.facing(obs, turn), skills.nav_for(session, obs)
 
-    def over(keys: set[int]) -> bool:
-        x = sum(math.sin(math.radians(lava.ARROWS[k])) for k in keys)
-        y = sum(math.cos(math.radians(lava.ARROWS[k])) for k in keys)
-        if math.hypot(x, y) <= 0.1:
+    def over(keys: set[int], reach: float = reach) -> bool:
+        if (off := heading(keys)) is None:
             return False
-        down, low = fall(floors, obs["pos"], yaw + math.degrees(math.atan2(x, y)), reach, grid)
+        way = yaw + off
+        down, low = fall(floors, obs["pos"], way, reach, grid, feet)
+        if not walks and FORWARD in keys and any(
+                fall(floors, obs["pos"], way + side, MARGIN, grid, feet)[0] > solid.FALL
+                for side in (-BESIDE_HER, BESIDE_HER)):
+            return True
         return down > most and not (
             down <= solid.FALL and FORWARD in keys and low and _back_up(session, floors, low, obs["pos"]))
 
-    if not over(pressed):
+    if hop:  # its keys are pressed one after another
+        left = {k for k in pressed if not over({k}, lava.PACE * _held_for(turn, k) + MARGIN)}
+    else:
+        left = kept(pressed, over)
+    if left == pressed:
         return turn
-    # Along the edge is fine: of two keys, only the one that leads over it is left out.
-    left = next((keys for k in pressed if (keys := pressed - {k}) and not over(keys)), set())
+    if FORWARD in pressed - left:
+        session._edge_stop = session.seq
     if write := getattr(session, "_append", None):
         write("edges.jsonl", {"seq": session.seq, "kind": kind, "cell": obs["cell_id"], "pos": [
             round(v) for v in obs["pos"][:3]], "keys": sorted(pressed), "left": sorted(left)})

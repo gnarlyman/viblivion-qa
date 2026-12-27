@@ -122,7 +122,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "fast_travel": {"type": True, "query": True},
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
-    "drop": {"type": True, "option": False},
+    "drop": {"type": True, "option": False, "item": False},
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -552,6 +552,10 @@ def validate_reply_v3(
     elif typ == "drop" and action.get("option") is None:
         if menu_kind not in (None, "inventory"):
             raise P.ActionError("drop without an option works in the world and in the inventory")
+        if "item" in action:
+            if not isinstance(action["item"], str) or not 1 <= len(action["item"].strip()) <= 60:
+                raise P.ActionError("drop item must be the name of one thing you carry")
+            out["item"] = action["item"].strip()
     elif typ in ("menu_select", "drop"):
         if typ == "drop" and menu_kind != "inventory":
             raise P.ActionError("drop requires inventory")

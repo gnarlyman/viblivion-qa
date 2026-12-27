@@ -96,20 +96,50 @@ def beside(session: Any, obs: dict[str, Any], tried: set[str], goal: list[float]
     return min(rows, key=lambda r: r[:2])[2] if rows else None
 
 
+def held(obs: dict[str, Any]) -> bool:
+    """She is under water and lives on the air she took down."""
+    from vibqa.play import skills
+
+    return skills._breath_pct(obs) is not None and not _working(obs)
+
+
+def short(obs: dict[str, Any]) -> bool:
+    """And that is nearly gone."""
+    from vibqa.play import skills
+
+    return held(obs) and (obs["body"]["breath"] <= GASP or skills._breath_pct(obs) < skills.LOW_BREATH_PCT)
+
+
+def due(session: Any, obs: dict[str, Any]) -> bool:
+    """Whether `rescue` has something to do. batch1_knight_015 waited ten seconds for a plan with eleven
+    seconds of air left (AI-779)."""
+    return obs.get("mode") == 1 and short(obs) and (
+        session.__dict__.get("_air_tries") or {}).get("up", 0) < DOOR_TRIES
+
+
+def _rise(session: Any, obs: dict[str, Any]) -> float:
+    """Seconds up to the air, endless where the water has no known height or a ceiling was in the way."""
+    level = getattr(getattr(session, "world", None), "water", None)
+    level = level(obs.get("cell_id")) if level and obs.get("cell_id") else None
+    if level is None or (session.__dict__.get("_air_tries") or {}).get("roof"):
+        return math.inf
+    return max(0.0, level - UP - obs["pos"][2]) / PACE
+
+
 def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     """What to do at the end of a step when she is nearly out of air and nothing gives her more: through the
-    nearest door she can still get to, else up. Nobody thinks it over: each question costs her seconds."""
+    nearest door she can still get to, or up when that is no farther. Nobody thinks it over: each question
+    costs her seconds. batch1_knight_015 made for a door 720 away, with the air 40 above her (AI-779)."""
     from vibqa.play import esm_names, loot, skills
 
-    body = obs.get("body") or {}
-    air, share = body.get("breath"), skills._breath_pct(obs)
     if obs.get("mode") != 1:
         return None
-    if share is None:
+    if skills._breath_pct(obs) is None:
         session.__dict__.pop("_air_tries", None)  # her head is in the air
         return None
-    if air > GASP and share >= skills.LOW_BREATH_PCT or _working(obs):
+    if not short(obs):
         return None
+    air = obs["body"]["breath"]
     index, mine, doors = getattr(session, "names_index", None), None, []
     for row in P.nearby_raw(obs):
         if row["type"] == "DOOR" and row.get("pos") and skills.is_load_door(session, row["ref"]):
@@ -121,8 +151,9 @@ def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     left = air + (obs.get("hp") or 0.0) / LOSS
     near = sorted((math.dist(obs["pos"][:3], r["pos"][:3]), r["ref"]) for r in doors)
     tries = session.__dict__.setdefault("_air_tries", {})
+    rise = _rise(session, obs) if tries.get("up", 0) < DOOR_TRIES else math.inf
     for gap, ref in near:
-        if gap / SWIM <= left and tries.get(ref, 0) < DOOR_TRIES:
+        if gap / SWIM <= min(left, rise) and tries.get(ref, 0) < DOOR_TRIES:
             tries[ref] = tries.get(ref, 0) + 1
             at_it = skills._target_ref(obs) == ref
             return {"action": {"type": "activate"} if at_it else {"type": "go_to", "ref": ref},

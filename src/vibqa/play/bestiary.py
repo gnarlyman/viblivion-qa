@@ -37,6 +37,7 @@ WORDS = {"paralysis": "paralyzing", "plain weapons": "plain weapons"}
 NOTHING, LITTLE, MUCH = 100, 50, 20  # percent withstood, and percent more taken
 MAGIC_WAYS = (3, 4)  # CombatController::MELEE_MAGIC, RANGED_MAGIC
 NAMED = 3  # creatures it summons that are named
+AGAIN = 10  # seconds from one cast of a spell to the next, about
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,12 @@ class Kind:
     summons: tuple[str, ...] = ()  # base IDs
     regrows: float = 0.0  # health a second that it gets back by itself
     gives_back: int = 0  # percent of a blow
+    drains: float = 0.0  # health a second that its touch or spell takes from her and gives to it
+
+    @property
+    def takes_back(self) -> float:
+        """Health a second that it has again while the fight goes on."""
+        return self.regrows + self.drains
 
     @property
     def magic_only(self) -> bool:
@@ -193,7 +200,7 @@ def _kind(fid: int, level: int | None) -> Kind:
     far: dict[str, float] = {}
     stands: dict[str, int] = {}
     ills: list[str] = []
-    regrows, gives_back = 0.0, 0
+    regrows, gives_back, drains = 0.0, 0, 0.0
     for spell in sorted(set().union(set(), *(BOOK.known(f, level) for f in known))):
         sort, effects = BOOK.spells[spell]
         if sort == _DISEASE:
@@ -205,13 +212,15 @@ def _kind(fid: int, level: int | None) -> Kind:
                 regrows += size if code == "REHE" else 0
                 gives_back += size if code == "REDG" else 0
             elif reach != SELF:
+                if code == "ABHE":
+                    drains = max(drains, size * max(1, seconds) / max(AGAIN, seconds))
                 if what := HARM.get(code):
                     where = touch if reach == TOUCH else far
                     where[what] = max(where.get(what, 0.0), float(size * max(1, seconds)))
                 elif (ill := ILLS.get(code)) and ill not in ills:
                     ills.append(ill)
     return Kind(name, person, blow, bool(BOOK.arms.intersection(pack)), touch, far, tuple(ills), stands,
-                _summons(fid), regrows, gives_back)
+                _summons(fid), regrows, gives_back, drains)
 
 
 @lru_cache(maxsize=4096)

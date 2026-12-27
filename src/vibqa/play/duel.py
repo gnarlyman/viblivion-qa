@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections.abc import Callable
 from typing import Any
 
 from vibqa.play import bestiary, bodies, companions, immunity, kinds, lava, levers, poisons, powers, prospects
@@ -63,6 +64,20 @@ BASH_IDLE_FRAMES = 40  # a foe that stands in reach this long without attacking 
 MAX_FRAMES = 45 * P.SHIM_FPS
 STALL_FRAMES = 20 * P.SHIM_FPS  # past MAX_FRAMES, the fight goes on while some foe lost health this recently
 POWER_HOLD = 22  # frames the attack button is held for a power attack
+# While the button is held the game first starts a plain swing, and turns it into a power attack after 0.3 s
+# (`fPowerAttackDelay`). In four of ten the arm had set out by then: the plain blow falls at frame 25 to 35,
+# and a power attack is wound up after it. A follow-through this soon after the press is not the last blow.
+HELD_BLOW = 45
+# She stays with a foe while her blow is on its way, up to this much inside her reach. Of 4,156 held attacks
+# eight to nine in ten landed from there, half of them just past her reach and one in ten from 40 past it. One
+# in five ended out of reach: the foe stepped back in the 0.8 s a blow takes, and often she did, too (AI-787).
+BLOW_IN = 40.0
+CLOSES_IN = 150.0  # units a run covers until a blow has come down
+SWING_THROUGH = os.environ.get("VIBQA_DUEL_SWING_THROUGH", "1") != "0"
+# Not while a second foe strikes at her: in 26 test fights that cost 44 health a minute instead of 25.
+SECOND_STRIKES = os.environ.get("VIBQA_DUEL_SECOND_STRIKES", "1") != "0"
+# Once her blow has come down she cannot block for half a second. She steps out of reach at once.
+STEP_OUT = os.environ.get("VIBQA_DUEL_STEP_OUT", "1") != "0"
 POWER_FATIGUE = 60.0
 # One fatigue multiplier scales our block share, our weapon damage and our stagger resistance
 # (CombatFormulas.cpp), and a power attack costs about a quarter of the bar. Power attacks and lunges
@@ -863,6 +878,16 @@ def arm_reach(session: Any, obs: dict[str, Any]) -> float:
 FOLLOW_NEAR = 45.0  # nearer than this there is no need to run after a foe that reels back
 
 
+def stay_with(opp: Any, *, faced: bool, hp: Any, bites: list[float]) -> bool:
+    """Whether to keep up with this foe until her blow has come down, instead of stepping out of its reach.
+
+    Not when two more bites could kill her: then getting away comes first. Nor for one out of reach of this
+    blow: fall_lab_3 had killed its foe with it, ran on at the next one 840 away, and off the platform."""
+    return bool(SWING_THROUGH and faced and abs(opp.b) < HIT_CONE - 4
+                and opp.d <= opp.reach.ours + CLOSES_IN
+                and not (isinstance(hp, (int, float)) and hp <= 2.0 * max(bites, default=PRESSED_BITE)))
+
+
 def run_with(opp: Any, arm: float, *, faced: bool, clear: bool) -> bool:
     """Keep up with a foe thrown back from the shield, or a short weapon lands behind it.
 
@@ -1209,7 +1234,7 @@ class _View:
 
     __slots__ = (
         "e", "ref", "d", "b", "ferr", "act", "hp", "frac", "ranged", "ranged_kind", "reach", "type", "mp",
-        "los", "strat", "base", "magic_only", "magic_blow",
+        "los", "strat", "base", "magic_only", "takes_back", "magic_blow",
     )
 
     def __init__(
@@ -1240,7 +1265,8 @@ class _View:
             self.ranged = True
         self.base = P.fmt_id(P.parse_hex_id(e.get("base"))) or ""
         # What it does goes through a shield (see bestiary): always, or just now.
-        self.magic_only = bestiary.kind(self.base).magic_only
+        known = bestiary.kind(self.base)
+        self.magic_only, self.takes_back = known.magic_only, known.takes_back
         self.magic_blow = bestiary.magic(self.base, self.strat)
 
     @property
@@ -1432,7 +1458,8 @@ def _shared(obs: dict[str, Any], views: list[_View]) -> set[str]:
 
 
 def _pick_opponent(views: list[_View], target: _View, current: str | None, focus: bool = False,
-                   shared: set[str] | frozenset[str] = frozenset()) -> _View:
+                   shared: set[str] | frozenset[str] = frozenset(),
+                   lasts: Callable[[_View], float | None] | None = None) -> _View:
     """Who to fight this tick. Keep the one already engaged until it dies or is well away (a wounded foe that
     backs off is chased, not swapped for a caster 800 units off); otherwise the one in your face first, then
     the requested target."""
@@ -1441,6 +1468,16 @@ def _pick_opponent(views: list[_View], target: _View, current: str | None, focus
         v.d <= v.reach.ours + 60.0 or (FINISH_WEAK and v.ref == current and v.d <= FINISH_WEAK_R))]
     if weak:
         return min(weak, key=lambda v: (v.frac, v.d))  # finish it: one fewer blade on us
+    first = by_ref.get(current) if current else target
+    if first is not None and first.takes_back and lasts is not None:
+        # Gable the Traitor drains her health into his own. batch1_knight_032 struck at him for 170 seconds
+        # with two Ancient Ghosts at her sides, never at them, and he had back 296 of the 516 health that it
+        # cost him (AI-803). Whoever falls sooner, with what they get back, goes first.
+        mine = lasts(first)
+        sooner = [(s, v.d, v.ref) for v in views if v is not first and v.d <= v.reach.ours + 40.0
+                  and (s := lasts(v)) is not None and (mine is None or s < mine)]
+        if sooner:
+            return by_ref[min(sooner)[2]]
     if focus:
         # Two or more in reach (AI-352 c01 t2290-t2540: 4 swings spread over a Caitiff and two Scamps, none
         # killed): the one with least health left dies first, and stays the target while it is in reach.
@@ -1712,6 +1749,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     bolt_cost, bolt_mp, bolt_t, bolts = 10.0, None, -10**9, 0
     big_heal: dict[str, Any] | None = None  # see strong_heal
     mend_big, bites = False, []
+    held_t = -10**9  # when she last pressed for a power attack
     if MEND or ZAP or LAST_HIT:
         try:
 
@@ -2232,7 +2270,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
 
         # ---- decide ----
         shared = _shared(obs, views)
-        opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared)
+        opp = _pick_opponent(views, target, engaged, focus=eng is not None, shared=shared, lasts=lambda v: (
+            None if v.hp is None else prospects.takes(session, v.base, v.hp)))
         if pressing_n := sum(1 for v in views if v.d <= ON_US_D):
             near_ticks, near_foes = near_ticks + 1, near_foes + pressing_n
         if SWITCH_OPEN and not opp.open:
@@ -2500,6 +2539,15 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hold("back")
 
         button = hold.button
+        struck_at = SECOND_STRIKES and any(
+            v is not opp and v.d < v.reach.theirs + 10.0 for v in melee_threats)
+        staying = tether is None and not struck_at and stay_with(opp, faced=face is opp, hp=hp, bites=bites)
+
+        def close_on(opp: _View = opp, hold: _Keys = hold) -> None:
+            if opp.d > opp.reach.ours - BLOW_IN:
+                hold("forward")
+                if opp.d > opp.reach.ours:
+                    hold("run")
 
         lineup: str | None = None  # strafe key that lines the foes up in front of the shield
         funnel = False  # a second blade off our shield: back off so both come at us down one line
@@ -2783,13 +2831,21 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 back()
             idle_frames = 0
         elif mid_swing:
-            # Committed to a blow: keep facing; step back out of a blow we cannot block.
+            # Committed to a blow: keep facing, and stay with the foe until it has come down. Then step back
+            # out of a blow we cannot block.
             kind = "swing_follow"
-            if melee_threats and melee_threats[0].d < melee_threats[0].reach.theirs + 10.0:
+            if (staying and (our_act == ACT_ATTACK or frames - held_t < HELD_BLOW)
+                    and not run_with(opp, arm, faced=face is opp, clear=others_clear)):
+                close_on()
+            elif melee_threats and melee_threats[0].d < melee_threats[0].reach.theirs + 10.0:
                 back()
             elif run_with(opp, arm, faced=face is opp, clear=others_clear):
                 hold("forward")
                 hold("run")
+            elif (STEP_OUT and our_act == ACT_FOLLOW and opp.act in (ACT_NONE, ACT_ATTACK, ACT_FOLLOW)
+                    and not opp.magic_only and opp.strat != STRAT_RANGED_WEAPON
+                    and opp.d < opp.reach.theirs + 10.0):
+                back()
             elif opp.d > opp.reach.ours - 10.0 and not melee_threats:
                 hold("forward")
                 if ((ARCHER_CHASE and opp.strat == STRAT_RANGED_WEAPON) or last_one) and (
@@ -2914,6 +2970,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 tick = max(tick, POWER_HOLD + 2)
                 hold.tick = tick
                 button(LMB, 1, POWER_HOLD + 1)
+                held_t = frames
                 if opp.d > opp.reach.ours - 30.0:
                     hold("forward")  # its recoil carries it back out of reach
             else:
@@ -2957,6 +3014,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             tick = max(tick, POWER_HOLD + 2)
             hold.tick = tick
             button(LMB, 1, POWER_HOLD + 1)
+            held_t = frames
             swings += 1
             swing_ref, swing_hp = opp.ref, opp.hp
             idle_frames = 0
@@ -3244,6 +3302,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hold.tick = tick
             hold("forward")
             button(LMB, 1, POWER_HOLD + 1)
+            held_t = frames
             swings += 1
             swing_ref, swing_hp = opp.ref, opp.hp
             idle_frames = 0
@@ -3427,6 +3486,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 kind = "jab"
                 strike_cls = "tap_idle"
                 button(LMB, 1, min(tick, 7))
+                if staying:
+                    close_on()
                 swings += 1
                 swing_ref, swing_hp = opp.ref, opp.hp
                 idle_frames = 0
@@ -3436,6 +3497,9 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                 tick = max(tick, POWER_HOLD + 2)
                 hold.tick = tick
                 button(LMB, 1, POWER_HOLD + 1)
+                held_t = frames
+                if staying:
+                    close_on()
                 swings += 1
                 swing_ref, swing_hp = opp.ref, opp.hp
                 idle_frames = 0
@@ -3670,7 +3734,7 @@ def pull_plan(session: Any, obs: dict[str, Any], ref: str) -> dict[str, Any] | N
     reach = PULL_CROWD_DOOR if crowd else PULL_DOOR
     doors = sorted(
         (r for r in rows if r.get("type") == "DOOR" and r["dist"] < reach
-         and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
+         and not r.get("destroyed") and _refuge(session, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
@@ -3688,7 +3752,7 @@ def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
         return engagement.exit_door(session, obs)
     doors = sorted(
         (r for r in P.nearby_raw(obs) if r.get("type") == "DOOR" and r["dist"] < ESCAPE_DOOR
-         and not r.get("destroyed") and skills_is_load_door(session, r["ref"])
+         and not r.get("destroyed") and _refuge(session, r["ref"])
          and not skills.shut_to_her(session, obs, r["ref"]) and _same_floor(session, obs, r, escape=True)),
         key=lambda r: r["dist"],
     )
@@ -4097,13 +4161,13 @@ def _same_floor(session: Any, obs: dict[str, Any], door: dict[str, Any], escape:
     return abs(float(front[2]) - float(ppos[2])) < 150.0
 
 
-def skills_is_load_door(session: Any, ref: str) -> bool:
+def _refuge(session: Any, ref: str) -> bool:
     from vibqa.play import skills
 
     idx = getattr(session, "names_index", None)
     if idx is None or not hasattr(idx, "load_doors"):
         return False  # unknown: never walk through a door we cannot classify to pull a foe
-    return skills.is_load_door(session, ref)
+    return skills.refuge(session, ref)
 
 
 TELEPORT_JUMP = 500.0

@@ -904,7 +904,7 @@ def _is_heal(session: Any, spell: Any) -> bool:
 
 TRAIN = {  # what adds to each attribute without a major gain, for this build
     "Endurance": "block blows (Block), repair your own gear once it is below 90 percent (Armorer)",
-    "Willpower": "practice (your heal, and a shield spell once Restoration is 49), or cast an attack spell",
+    "Willpower": "practice (your heal, and a shield spell once that rises no more), or cast an attack spell",
     "Intelligence": "practice (with Willpower full it casts a Mysticism spell), and brew (Alchemy)",
     "Speed": "nothing to decide: on the open road you run, and jump, by yourself (Athletics, Acrobatics)",
 }
@@ -972,6 +972,15 @@ def diseases(session: Any, obs: dict[str, Any]) -> list[str]:
 
 def only_weight(rep: dict[str, Any]) -> bool:
     return {k for k, r in rep["needs"].items() if not r["met"]} == {"weight"}
+
+
+def only_hammers(session: Any, rep: dict[str, Any]) -> bool:
+    """Whether a full stock of hammers is what still keeps her from Kvatch. The room she makes comes after it.
+
+    From five on they counted as enough for now, and readiness asked for ten. Urzara lacked one hammer and
+    nothing else, with 1,137 gold and a shop in the same town, and went on picking flowers (AI-792)."""
+    unmet = {k for k, r in rep["needs"].items() if not r["met"]}
+    return "hammers" in unmet and unmet <= {"hammers", "weight"} and not readiness.own_life(session)
 
 
 def packs(session: Any, obs: dict[str, Any], rep: dict[str, Any]) -> bool:

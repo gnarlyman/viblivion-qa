@@ -154,6 +154,24 @@ def test_what_works_at_a_press_is_used_with_enemies_coming(kind, used, monkeypat
     assert (out and out[0]["action"]) == ({"type": "activate"} if used else None)
 
 
+@pytest.mark.parametrize("why, through", [
+    ("", True), ("a gate of this place", False), ("into Oblivion", False), ("its key is needed", False),
+    ("somebody stands before it", False)])
+def test_a_door_she_went_to_with_enemies_near_is_gone_through(why, through, monkeypatch):
+    """batch1_knight_033 went to a ladder to get away from three enemies, stood at it, and looked up where
+    Blackwood lies. So it went in 56 of 120 cases (AI-804)."""
+    monkeypatch.setattr(onward.trip, "coming", lambda session, obs: "FF003600")
+    monkeypatch.setattr(onward.skills, "is_load_door", lambda session, ref: why != "a gate of this place")
+    monkeypatch.setattr(onward.skills, "gate_state", lambda session, ref: "shut")
+    monkeypatch.setattr(onward.skills, "key_held", lambda *_: why == "its key is needed" and "Key")
+    s = player(obs=world(nearby=[{"ref": f"0x{GATE}", "ft": 24, "pos": [300, 0, 0]}]),
+               world=SimpleNamespace(into_oblivion=lambda ref: why == "into Oblivion"))
+    onward.asked(s, {"type": "go_to", "ref": GATE}, s.cur)
+    s.cur = world(target=DOOR if why.startswith("somebody") else GATE, hp=30.0)
+    out = onward.decide(s, seen(pursuit={"ref": "FF003600"}), "")
+    assert (out and out[0]["action"]) == ({"type": "activate"} if through else None)
+
+
 @pytest.mark.parametrize("kind, state, does", [
     (24, "shut", "through Oak Door"), (24, "open", None), (24, None, None), (18, None, "using Oak Door")])
 def test_what_she_walked_up_to_is_used(kind, state, does, monkeypatch):
@@ -947,6 +965,26 @@ def test_at_the_bed_she_lies_down_when_a_level_is_earned(monkeypatch, state, mor
     s.cur = world(HALL, DOOR, **more)
     out = onward.decide(s, seen("arrived"), "")
     assert (out and out[0]["action"]) == does
+
+
+def test_a_bed_that_does_nothing_is_taken_and_the_next_one_is_tried(monkeypatch):
+    """AI-798: batch1_knight_022 went back ten times to a bed that somebody had claimed."""
+    monkeypatch.setattr(onward.leveling, "plan", lambda saved: {"state": "waiting"})
+    first, second = _bed("Bed", "member", dist=90), _bed("Bed", "member", dist=300, ref=GATE)
+    s = player([first, second])
+    s._stash, s.saved_stats = {"hours": 10.0}, {"faction_ranks": {}}
+    s.world = SimpleNamespace(bed_rights=lambda ref, cell, ranks: "member")
+    onward.asked(s, {"type": "travel", "query": "bed"}, s.cur)
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s.cur = world(HALL, DOOR)
+    assert onward.decide(s, seen("arrived"), "")[0]["action"] == {"type": "activate"}
+    assert onward.decide(s, seen("completed"), "")[0]["action"] == {"type": "survey", "query": "bed"}
+    s.survey = vision._beds(s, [first, second])
+    assert [b["ref"] for b in s.survey] == [GATE, DOOR] and "take another" in s.survey[1]["sleep"]
+    assert onward._found([s.survey[1]], {"query": "bed"}) is None
+    assert onward.decide(s, seen("searched"), "")[0]["action"] == {"type": "travel", "option": 0}
+    s._stash["hours"] = 30.0  # whoever it was has got up
+    assert vision._beds(s, [first])[0]["sleep"] == vision.BED_RIGHTS["member"]
 
 
 def test_with_the_disease_of_vampires_she_drinks_the_cure_before_she_lies_down(monkeypatch):

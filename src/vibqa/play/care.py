@@ -280,7 +280,7 @@ def annotate_charm(view: dict, book: dict, catalog: Any, saved: dict | None = No
 def _known_charm(book: dict, catalog: Any, saved: dict | None = None) -> dict | None:
     if not catalog or book.get("spells_complete") is not True:
         return None
-    spent = None
+    spent, known = None, []
     for row in book.get("spells") or ():
         fid = P.fmt_id(P.parse_hex_id(row.get("id")))
         spell = catalog.describe(fid) if fid else {}
@@ -297,8 +297,9 @@ def _known_charm(book: dict, catalog: Any, saved: dict | None = None) -> dict | 
             if spell["kind"] == "power" and fid in (saved or {}).get("recharging_powers", ()):
                 spent = dict(option, recharging_at_last_save=True)
                 continue
-            return option
-    return _charm_scroll(book, catalog) or spent
+            known.append(option)
+    # The strongest one. She can cast what she has bought, and a power costs nothing.
+    return max(known, key=lambda o: o["magnitude"], default=None) or _charm_scroll(book, catalog) or spent
 
 
 def _charms(effect: dict) -> bool:

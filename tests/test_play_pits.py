@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import hazards, pits, skills
+from vibqa.play import deadly, hazards, pits, skills, zones
 from vibqa.play import protocol as P
 
 KILL = ("scn KillBox01SCRIPT\r\nref target\r\nbegin onTriggerActor\r\n\tset target to getActionRef\r\n"
@@ -73,3 +73,63 @@ def test_she_jumps_when_she_gets_no_higher_and_is_let_go_in_the_end(ledge):
     seen = [_keys(s) for _ in range(pits.TRIES + 1)]
     assert "jump" in seen[pits.HOP - 1] and "jump" not in seen[1]
     assert seen[-1] == {"forward", "run"}
+
+
+FIRE = """scn OBTrapLavaColumn01SCRIPT
+short activated
+begin onTriggerActor
+	if activated == 0
+		set Deadguy to GetActionRef
+		cast TRAPFireColumnDEATH Deadguy
+	endif
+end"""
+
+
+def test_an_area_whose_spell_kills_is_known_with_its_size():
+    # AI-788. The same script with a spell one lives through is an ordinary trap.
+    assert "deadly" not in hazards.classify(FIRE)
+    risk = hazards.classify(FIRE, deadly_spells={"trapfirecolumndeath"})
+    assert risk["deadly"] and risk["effect"] == "trap spell"
+    placed = SimpleNamespace(base=7, cell=0x1D0C8, pos=(0.0, 0.0, 2048.0))
+    rows = hazards.catalog({9: placed}, {}, {7: ("Fire", "ACTI", 5)}, {5: risk},
+                           {9: ("Oblivion\\Fire Column\\TriggerAreaFireColumn.NIF", 0.5, 0.0)})
+    row = rows["00000009"]
+    assert row["cell"] == "0001D0C8"
+    zone = zones.read(row["deadly"])
+    assert zone.round and zone.pos == (0.0, 0.0, 2048.0) and zone.half[2] == pytest.approx(509.0, abs=0.2)
+    assert zone.over(130.0, 0.0, 0.0) and not zone.over(110.0, 110.0, 0.0) and not zone.over(145.0, 0.0, 0.0)
+    # Of unknown size it stays a warning as before.
+    assert "deadly" not in hazards.catalog({9: placed}, {}, {7: ("Fire", "ACTI", 5)}, {5: risk})["00000009"]
+
+
+W, A, S, D = (P.KEY_DIK[key] for key in ("forward", "left", "back", "right"))
+
+
+def _toward(pos, kind, *keys, heading=290.0, frames=4):
+    """The keys that are left of a step in the Sigil Keep, and what was written down."""
+    column = zones.Zone((1.1, 46.7, -410.8), (128.5, 125.6, 468.2), 0.0, True)
+    rows = []
+    s = SimpleNamespace(seq=7, world=SimpleNamespace(deadly={"0001D4D5": [column]}),
+                        _append=lambda name, row: rows.append(row))
+    turn = P.TurnFile(7, frames, False, [f"0 key_down 0x{key:02X}" for key in (*keys, P.KEY_DIK["run"])])
+    obs = {"mode": 1, "pos": list(pos), "cell_id": "0x0001D4D5", "rot": [0.0, math.radians(heading)]}
+    out = deadly.mind(s, obs, turn, kind)
+    return {int(line.split()[2], 16) for line in out.lines} - {P.KEY_DIK["run"]}, rows
+
+
+@pytest.mark.parametrize("pos, kind, keys, left", [
+    ((211, 80, -706), "duel_swing_follow", (W,), set()),  # fall_lab_9: seven steps later she was dead
+    ((211, 80, -706), "duel_swing_follow", (S,), {S}),  # away from it
+    ((211, 80, -706), "duel_close_in", (W, A), {A}),  # past it
+    ((211, 80, -706), "duel_close_in", (W, D), {W, D}),
+    ((150, 60, -700), "climb", (W,), {W}),  # the ground search takes it for a wall
+    ((330, 20, -716), "duel_swing_follow", (W,), {W}),  # there is room
+    ((211, 80, 400), "duel_swing_follow", (W,), {W}),  # a floor above its top
+    ((160, 60, -700), "retreat", (S,), {S}),  # too near already: out is always open
+    ((211, 80, -706), "walk", (W,), {W}),  # the paths of the game pass it closely
+    ((150, 60, -700), "walk", (W,), set()),
+])
+def test_no_step_leads_into_an_area_that_kills(pos, kind, keys, left):
+    got, rows = _toward(pos, kind, *keys)
+    assert got == left
+    assert [r["why"] for r in rows] == (["deadly"] if got != set(keys) else [])

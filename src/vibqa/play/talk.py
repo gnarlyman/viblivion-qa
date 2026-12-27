@@ -18,6 +18,7 @@ from vibqa.play import (
     companions,
     dialogue_gates,
     hearsay,
+    liking,
     loot,
     opportunities,
     quest_log,
@@ -84,17 +85,58 @@ def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
     """Topics this person held back and would talk about now. Shara won Arnora's trust for "Jorundr", said
     goodbye with that unasked, and had to speak to her again (AI-432). Asked once more, it counts as heard.
     So does what they tell only to whoever carries a thing, once she does (AI-456)."""
-    gates, answers = getattr(session, "dialogue_gates", None), getattr(_memory(session), "_answers", None)
-    if not gates or not answers:
+    gates = getattr(session, "dialogue_gates", None)
+    answers = getattr(_memory(session), "_answers", None) or {}
+    if not gates or not answers and not session.__dict__.get("_put_off"):
         return set()
     who = (dialogue_gates._speaker(menu, gates) or "").casefold()
     now = _standing(session, who)
     carries = {topic for topic, (held, _) in _to_show(session, menu, ref).items() if held}
     # A persuasion that changed anything sets the count of every answer back.
-    return {t.casefold() for t, needs in gates.gated(who, now["stages"], now["score"]).items()
-            if (now["score"] or 0) >= needs and (ref, t) in answers and answers[ref, t].count == 0} | {
+    put_off = session.__dict__.get("_put_off", ())
+    needed = {**gates.gated(who, now["stages"], now["score"]),
+              **{t: needs for t, (needs, _) in gates.leads(who, now["stages"]).items()}}
+    asked = {t.casefold(): answers[who, t].count for who, t in answers if who == ref}
+    return {key for key, needs in ((t.casefold(), n) for t, n in needed.items())
+            if (now["score"] or 0) >= needs and ((ref, key) in put_off or asked.get(key) == 0)} | {
         t.casefold() for speaker, t in answers
         if speaker == ref and t.casefold() in carries and answers[ref, t].count < dialogue_gates.SAME}
+
+
+def put_off(session: Any, menu: dict[str, Any]) -> list[dict[str, Any]]:
+    """Topics on the list that end the talk as long as this person does not like her better. Orgnolf's account
+    of the night was the last thing that a quest needed. batch1_knight asked him nine times, he broke off each
+    time, and nothing told her why (AI-791)."""
+    gates = getattr(session, "dialogue_gates", None)
+    if not gates or not (who := dialogue_gates._speaker(menu, gates)):
+        return []
+    at = _standing(session, who)
+    needs = {t.casefold(): n for t, n in gates.turned_away(who, at["stages"], at["score"]).items()}
+    labels = (" ".join(str(o.get("label") or "").split()) for o in menu.get("options") or ())
+    return [{"topic": label, "needs_disposition": needs[label.casefold()]}
+            for label in labels if label.casefold() in needs]
+
+
+def win_first(session: Any, menu: dict[str, Any], ref: str | None) -> list[dict[str, Any]]:
+    """Topics that end in a question of theirs, and the answer to it that moves the quest is wasted on
+    somebody who does not like her well enough. She wins them over first, as far as she can, and asks anyway
+    when she cannot (AI-794)."""
+    gates = getattr(session, "dialogue_gates", None)
+    if not getattr(gates, "replies", None) or not (who := dialogue_gates._speaker(menu, gates)):
+        return []
+    at = _standing(session, who)
+    leads = gates.leads(who, at["stages"])
+    now = -1 if at["score"] is None else at["score"]
+    labels = (" ".join(str(o.get("label") or "").split()) for o in menu.get("options") or ()) if leads else ()
+    rows = [{"topic": label, "needs_disposition": lead[0], "answer": lead[1]} for label in labels
+            if (lead := leads.get(label.casefold())) and now < lead[0]]
+    return _winnable(session, menu, ref, rows)
+
+
+def more(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
+    """Whether asking on gets her anywhere: something is left to ask, or somebody to win over for it."""
+    return bool(topics(session, menu, ref, set()) or _winnable(session, menu, ref, put_off(session, menu))
+                or win_first(session, menu, ref))
 
 
 def _moves(session: Any) -> int:
@@ -141,6 +183,8 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     own -= free
     moved = has_news(session, ref)
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
+    asked = asked | {row["topic"].casefold() for row in (
+        *put_off(session, menu), *win_first(session, menu, ref))}
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
@@ -210,7 +254,7 @@ def _settle(run: Any) -> tuple[list[str], bool]:
     return lines, False
 
 
-def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
+def _business(session: Any, menu: dict[str, Any], ref: str | None = None) -> dict[str, Any]:
     """Repairs, sales and purchases worth making with this person, while the talk is open. nat_01_zzb asked
     Sabine about everything twice, with 600 gold and a piece missing, and never opened her shop."""
     from vibqa.play import chores, market, preparation
@@ -222,11 +266,13 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
             out = chores.visit_smith(session, at["Repair"])
         elif "Barter" in at and any(market.business(session, name)):
             out = market.visit(session, at["Barter"])
-    if market.SPELLS in at and (spells := market.to_learn(session)):  # with what the sale has brought
+    charms = liking.to_learn(session, ref)  # some answers wait for one, all over the game (AI-791)
+    if market.SPELLS in at and (spells := [*market.to_learn(session), *charms]):  # with what the sale brought
         run = loot._Search(session)
         if out:
             _settle(run)
-        more = market.learn(session, spells)
+        gold = belongings.gold_count(session.cur.get("possessions") or {}) or 0
+        more = market.learn(session, spells, most={c: liking.SPELL_SHARE * gold for c in charms})
         out = {**out, **more, "steps": out.get("steps", 0) + run.steps + more["steps"],
                "frames": out.get("frames", 0) + run.frames + more["frames"],
                **{k: {**out.get(k, {}), **more.get(k, {})} for k in ("bought", "errand")}}
@@ -240,8 +286,8 @@ def _business(session: Any, menu: dict[str, Any]) -> dict[str, Any]:
 def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
                asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What they were just asked and tell only somebody they like better, as far as she can change that."""
-    gates, memory = getattr(session, "dialogue_gates", None), _memory(session)
-    if not gates or not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
+    gates = getattr(session, "dialogue_gates", None)
+    if not gates:
         return []
     who = (dialogue_gates._speaker(menu, gates) or "").casefold()
     at = _standing(session, who)
@@ -249,13 +295,29 @@ def _held_back(session: Any, menu: dict[str, Any], ref: str | None,
     now = -1 if at["score"] is None else at["score"]
     held = [{"topic": row["topic"], "needs_disposition": needs[row["topic"].casefold()]} for row in asked
             if now < needs.get(row["topic"].casefold(), -1) and not row.get("quest_news")]
+    return _winnable(session, menu, ref, [*put_off(session, menu), *held]) or win_first(session, menu, ref)
+
+
+def _wanted(row: dict[str, Any]) -> str:
+    """What somebody has to like her for: the answer that a topic leads to, or the topic itself."""
+    return row.get("answer") or row["topic"]
+
+
+def _winnable(session: Any, menu: dict[str, Any], ref: str | None,
+              held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What they hold back, when she can still do something about it."""
+    memory = _memory(session)
+    if not any(o.get("label") == "Persuasion" for o in menu.get("options") or ()):
+        return []
     # Once persuasion has done what it can, only gold is left.
     last = ((getattr(memory, "contacts", None) or {}).get(ref) or {}).get("previous_persuasion") or {}
-    if held and last.get("free_round") is False:
+    who = (dialogue_gates._speaker(menu, session.dialogue_gates) or "").casefold() if held else ""
+    if held and last.get("free_round") is False and _standing(session, who)["score"] is not None and (
+            not liking.charm(session, ref)):
         terms = {"gold": last["bribe_gold"], "disposition_bonus": last["offered_bonus"]}
         due = dialogue_gates.bribes(terms, last["disposition"], held[0]["needs_disposition"])
         purse = belongings.gold_count(session.cur.get("possessions") or {}) or 0
-        if not due or due[1] > dialogue_gates.SMALL_CHANGE * purse:
+        if not due or due[1] > liking.share(session, menu, _wanted(held[0])) * purse:
             return []
     return held
 
@@ -279,9 +341,18 @@ def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
 def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
-    start = session.cur
     heard: list[str] = []
     cut, session._asking = getattr(session, "_asking", None), None
+    to_charm, session._charm_next = getattr(session, "_charm_next", None), None
+    charmed: dict[str, Any] = {}
+    if to_charm:  # nobody casts in the middle of a talk
+        session.__dict__.setdefault("_charmed", {})[to_charm] = loot._hours(session)
+        bye = next((o for o in loot._menu(session).get("options") or () if o.get("label") == "Goodbye"), None)
+        if bye is not None:
+            run.pick(bye["i"])
+            _settle(run)
+            ref = to_charm
+    start = session.cur
 
     def end(outcome: str, **more: Any) -> dict[str, Any]:
         return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **more}
@@ -309,6 +380,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 break
             if walk["outcome"] != "arrived":
                 return end(walk["outcome"], hint=walk.get("hint") or "You did not get to them.")
+            if to_charm == ref and not charmed:
+                charmed = liking.cast(session, ref)
+                run.steps, run.frames = run.steps + charmed["steps"], run.frames + charmed["frames"]
+                if session.cur.get("mode") != 1 or skills._hostiles(session.cur, skills.HOSTILE_NEAR):
+                    return end("interrupted", hint="The Charm did not go as it should. Look around first.")
             if companions.wait_for(session, lambda: run.step({"type": "wait", "ms": 1000}, "talk_wait")):
                 continue  # the one she wants to speak to may have moved on meanwhile
             # Crouched, she reaches into their pockets instead. life_01_038 wanted to talk to Quill-Weave, had
@@ -352,6 +428,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
         label = " ".join(rows[0]["label"].split())
         seen.add(label.casefold())
+        session.__dict__.setdefault("_put_off", set()).discard((ref, label.casefold()))
         had = _pending(session)
         if run.pick(rows[0]["i"]) != "clicked":
             # The list may have moved, and its numbers with it: "Rumors" had become the barter button.
@@ -374,15 +451,20 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             break
     trade: dict[str, Any] = {}
     held: list[dict[str, Any]] = []
+    shy: list[dict[str, Any]] = []
     labels = [str(o.get("label")) for o in menu.get("options") or ()] if outcome == "done" else []
     if outcome == "done" and opened:
-        trade = _business(session, menu)
+        trade = _business(session, menu, ref)
         run.steps += trade.pop("steps", 0)
         run.frames += trade.pop("frames", 0)
         if trade:
             _settle(run)
             menu = loot._menu(session)
         held = _held_back(session, menu, ref, asked)
+        shy = put_off(session, menu)
+        session.__dict__.setdefault("_put_off", set()).update(
+            (ref, what.casefold()) for row in (*shy, *held) if row in shy or "answer" in row
+            for what in {row["topic"], _wanted(row)})
         bye = next((o for o in menu.get("options") or () if o.get("label") == "Goodbye"), None)
         if bye is not None and not held:
             run.pick(bye["i"])
@@ -400,21 +482,34 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
         hearsay.note(session, ref)
     # Rosentia's ring took life_01_035 five decisions to put on (AI-459).
     worn = [] if skills._hostiles(session.cur, skills.HOSTILE_NEAR) else run.dress()
+    hint = ""  # one, and the first of these: canvas_6 ended because there were two (AI-794)
+    if outcome == "choice":
+        hint = ("They wait for an answer. Quests cost nothing to accept: they stay in the log until you are "
+                "ready. Answer with menu_select, then ask again.")
+    elif held:
+        hint = ("They would tell more if they liked you better. You are still talking to them: choose "
+                "Persuasion, its rounds are free.")
+    elif shy:
+        hint = ("Asked about this now, they end the talk. They have to like you better first. The free "
+                "rounds, a Charm and the gold for it are used up. " + (
+                    f"A Charm to buy: {sold}." if (sold := liking.teachers(session)) else
+                    "More gold or Speechcraft would help."))
+    elif lacks:
+        hint = ("They have another answer for whoever carries this. It is not in your pack: get it, then ask "
+                "again.")
+    elif told:
+        hint = "Nothing new. To ask for one of these again, activate them and choose it."
     return end(outcome, speaker={"ref": ref, "name": name}, asked=asked,
                **({"greeting": lines} if lines else {}), **({"quest_news": news} if news else {}),
                **({"put_on": worn} if worn else {}),
+               **({"charm": charmed["spell"]} if charmed.get("spell") else {}),
                **({"services": offers} if offers else {}), **trade,
                **({"no_business_now": shut} if shut else {}),
-               **({"held_back": held, "hint": "They would tell more if they liked you better. You are still "
-                   "talking to them: choose Persuasion, its rounds are free."} if held else {}),
+               **({"held_back": held} if held else {}),
+               **({"not_asked": shy, "now_liked": _standing(session, str(name).casefold())["score"]}
+                  if shy and not held else {}),
                **({"told_before": told} if told else {}), **({"needs_item": lacks} if lacks else {}),
-               **({"hint": "They have another answer for whoever carries this. It is not in your pack: get "
-                   "it, then ask again."} if lacks and not held else
-                  {"hint": "Nothing new. To ask for one of these again, activate them and choose it."}
-                  if told else {}),
-               **({"choose": choice, "hint": "They wait for an answer. Quests cost nothing to accept: they "
-                   "stay in the log until you are ready. Answer with menu_select, then ask again."}
-                  if outcome == "choice" else {}))
+               **({"choose": choice} if outcome == "choice" else {}), **({"hint": hint} if hint else {}))
 
 
 def on_with_it(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
@@ -423,6 +518,8 @@ def on_with_it(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
     if not ref or ref != getattr(session, "_asking", None) or not _is_list(menu):
         return False
     ends = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
+    if _winnable(session, menu, ref, put_off(session, menu)) or win_first(session, menu, ref):
+        return True
     return any(" ".join(r["label"].split()).casefold() not in ends for r in topics(session, menu, ref, set()))
 
 

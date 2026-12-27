@@ -12,7 +12,7 @@ import heapq
 import math
 import struct
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -22,6 +22,7 @@ import numpy as np
 from vibqa.play import nif
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, _zstr
 from vibqa.play.ground import Ground
+from vibqa.play.zones import Zone
 
 VERSION = 3  # of the floors: what is worked out from them is kept under this number too
 KINDS = (b"STAT", b"ACTI", b"CONT", b"FURN", DOOR := b"DOOR")  # a plant gives way
@@ -42,6 +43,7 @@ SLOW, _TOIL = 0.6, 3.0  # up a steeper hill she gets slower and slower: at 45 de
 _HOLDS = math.tan(math.radians(47.0))
 _LEAP = 6  # columns from her feet to where a jump lands
 _OUT = 4  # and to where she lands off an edge
+_CARRY, _SINKS = 5.0, 6.0  # units a frame: a run takes her on as she falls, and how fast a fall is
 LEDGE, _LANDING = 90.0, 5  # a jump brings her back up from there. Columns she may slide on after a fall
 TOUCH = 40.0
 
@@ -157,8 +159,9 @@ _KNOWN: dict[int, Placed] = {}
 
 
 def around(placed: Placed, space: int | None, cell: int, x: float, y: float, reach: float, low: float,
-           high: float) -> np.ndarray:
-    """(n, 3, 3) the corners of every solid face near a spot. `space` is None indoors."""
+           high: float, rest: bool = False) -> np.ndarray:
+    """(n, 3, 3) the corners of every solid face near a spot. `space` is None indoors. `rest`: with what can
+    move, where it stands as long as nobody has used it."""
     _KNOWN[id(placed)] = placed
     filed = _filed(id(placed))
     if space is None:
@@ -172,7 +175,7 @@ def around(placed: Placed, space: int | None, cell: int, x: float, y: float, rea
     for key in keys:
         a, b = filed.get(key, (0, 0))
         for n in range(a, b):
-            mesh = nif.of(placed.folder, placed.models[placed.model[n]])
+            mesh = nif.of(placed.folder, placed.models[placed.model[n]], rest)
             if mesh is None or not mesh.whole or not len(mesh.faces):
                 continue
             pose = placed.pose[n]
@@ -260,9 +263,10 @@ class Surfaces:
 
     def __init__(self, faces: np.ndarray, x: float, y: float, reach: float,
                  land: tuple[np.ndarray, np.ndarray] | None = None, dry_above: float = -math.inf,
-                 swim: float | None = None) -> None:
+                 swim: float | None = None, deadly: Iterable[Zone] = ()) -> None:
         """`land`: its height and how steep it is, column by column. `swim`: how high a swimmer's feet are
-        here. Where she has room there, she can go too (AI-671)."""
+        here. Where she has room there, she can go too (AI-671). `deadly`: areas that kill whoever touches
+        them, like the column of fire in every tower of Oblivion. They count as solid (AI-788)."""
         self.n = n = 2 * math.ceil(reach / GRAIN)
         self.x0, self.y0 = x - GRAIN * n / 2, y - GRAIN * n / 2
         column, height, stand = _sampled(faces, self.x0, self.y0, n)
@@ -300,6 +304,18 @@ class Surfaces:
             for c in np.flatnonzero(np.append(key, np.inf)[k] >= low + BODY):
                 floors.setdefault(int(c), []).insert(0, swim)
         self._free: dict[tuple[int, float], bool] = {}
+        self._deadly: dict[int, list[tuple[float, float]]] = {}
+        for zone in deadly:
+            low, high = zone.pos[2] - zone.half[2], zone.pos[2] + zone.half[2]
+            wide = max(zone.half[:2]) * 1.5 + 2 * GRAIN
+            near = [range(max(0, math.floor((mid - wide) / GRAIN)), min(n, math.ceil((mid + wide) / GRAIN)))
+                    for mid in (zone.pos[0] - self.x0, zone.pos[1] - self.y0)]
+            for i in near[0]:
+                for j in near[1]:
+                    if zone.over(self.x0 + (i + 0.5) * GRAIN, self.y0 + (j + 0.5) * GRAIN, 14.0 + GRAIN):
+                        self._deadly.setdefault(c := i * n + j, []).append((low, high))
+                        if c in floors:
+                            floors[c] = [h for h in floors[c] if not low - BODY < h < high]
 
     def column(self, x: float, y: float) -> tuple[int, int] | None:
         i, j = math.floor((x - self.x0) / GRAIN), math.floor((y - self.y0) / GRAIN)
@@ -315,6 +331,8 @@ class Surfaces:
         if not (0 <= i < self.n and 0 <= j < self.n):
             return False
         c = i * self.n + j
+        if self._deadly and any(low < top and high > foot for foot, top in self._deadly.get(c, ())):
+            return True
         a, b = self.first[c], self.first[c + 1]
         k = a + np.searchsorted(self.all[a:b], low)
         return bool(k < b and self.all[k] < high)
@@ -387,9 +405,19 @@ class Surfaces:
                 if h is not None and z - h <= fall and not self._between(u, v, h + STEP, z + BODY - 8.0):
                     if z - h > LEDGE and self._narrow(u, v, a, b, h):
                         continue  # she falls past it
+                    if self._deadly and self._into_death(u, v, a, b, z, h):
+                        break
                     out.append((u, v, h, k))
                     break
         return out
+
+    def _into_death(self, i: int, j: int, a: int, b: int, z: float, h: float) -> bool:
+        """Whether a run off an edge would carry her on into a deadly area before she lands. In The Blood
+        Feast she meant to come down 386 from the middle, and touched the column at 248 (AI-788)."""
+        far = math.ceil((z - h) / _SINKS * _CARRY / (GRAIN * math.hypot(a, b)))
+        return any(low < z + BODY and high > h for k in range(far + 1)
+                   if 0 <= i + a * k < self.n and 0 <= j + b * k < self.n
+                   for low, high in self._deadly.get((i + a * k) * self.n + j + b * k, ()))
 
     def _narrow(self, i: int, j: int, a: int, b: int, z: float) -> bool:
         """Whether it goes on down right behind this spot. rt_shara_51 let itself down 470 units onto the rail
@@ -586,9 +614,11 @@ _ROUND = tuple((a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b)
 
 
 def surfaces(placed: Placed, ground: Ground | None, space: int | None, cell: int, pos: list[float],
-             reach: float = 1200.0, dry_above: float = -math.inf, swim: float | None = None) -> Surfaces:
-    faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - 1500.0, pos[2] + 1500.0)
+             reach: float = 1200.0, dry_above: float = -math.inf, swim: float | None = None,
+             deadly: Iterable[Zone] = (), deep: float = 1500.0, rest: bool = False) -> Surfaces:
+    """`deep`: how far below her it looks for floors. `rest`: see `around`."""
+    faces = around(placed, space, cell, pos[0], pos[1], reach, pos[2] - deep, pos[2] + 1500.0, rest)
     n = 2 * math.ceil(reach / GRAIN)
     land = _land(ground, space, pos[0] - GRAIN * n / 2, pos[1] - GRAIN * n / 2, n) if (
         ground is not None and space is not None) else None
-    return Surfaces(faces, pos[0], pos[1], reach, land, dry_above, swim)
+    return Surfaces(faces, pos[0], pos[1], reach, land, dry_above, swim, deadly)

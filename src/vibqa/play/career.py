@@ -45,6 +45,7 @@ PLAYING = "playing.json"  # which process plays this character
 AGAIN = 2  # losses in one place, or without her gear, before she goes back further than that
 SAME_PLACE = 3  # losses in one place before a part of the story is set aside
 IN_ALL = 6  # losses in one part, wherever they were
+HURT = 0.6  # share of her health
 FAILURES = 3  # sessions in a row that broke without a new save
 FOE_REACH = 1200.0
 COPIED = ("src/vibqa", "knowledge", "sandbox_config")
@@ -199,9 +200,11 @@ def _after_loss(state: dict[str, Any], result: dict[str, Any], new: list[dict[st
         before = state["losses"][-2:-1]
         again = bool(before and before[0].get("alive") and before[0].get("part") == part)
         row = [*([] if again else reversed(places)), *([*lineage(start)] if start else [])]
-    pick = next((n for n in row if not state["tries"].get(n)
-                 and (places.get(n) or about(n).get("cell")) not in deadly
-                 and (about(n).get("keeper") or {}).get("name", "") not in robbed), "")
+    fit = [n for n in row if not state["tries"].get(n)
+           and (places.get(n) or about(n).get("cell")) not in deadly
+           and (about(n).get("keeper") or {}).get("name", "") not in robbed]
+    # One made on her flight, hurt and with them behind her, begins with a lost fight (AI-782).
+    pick = next((n for n in fit if not about(n).get("lost")), fit[0] if fit else "")
     if not pick:
         state["tries"] = {}
         pick = row[-1] if row else start
@@ -262,7 +265,9 @@ def about(root: Path, nid: str) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     kept = (node.get("stash") or {}).get("keeper")
+    hunted = (node.get("trigger") or {}).get("hunted")  # with how much of her health
     return {"cell": _cell(node.get("cell_id")),
+            **({"lost": True} if isinstance(hunted, (int, float)) and hunted < HURT else {}),
             "keeper": {"name": kept.get("name"), "cell": _cell(kept.get("cell"))} if kept else None}
 
 

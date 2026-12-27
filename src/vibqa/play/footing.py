@@ -76,7 +76,9 @@ def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True
             kept[1][2] - pos[2]) < 500.0:
         return kept[2]
     ground = solid.surfaces(placed, getattr(session, "ground", None), space, P.parse_hex_id(obs["cell_id"]),
-                            pos, reach, -math.inf if hot is None else hot - lava.WADE)
+                            pos, reach, -math.inf if hot is None else hot - lava.WADE,
+                            deadly=(getattr(world, "deadly", None) or {}).get(
+                                P.fmt_id(P.parse_hex_id(obs["cell_id"])), ()))
     if keep:
         session._ground_map = place, [float(v) for v in pos[:3]], ground
     return ground

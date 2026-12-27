@@ -16,13 +16,22 @@ BOXES = {
     "trigzone01.nif": ((207.6, 207.5, 97.0), 0.0),
     "trigzone02.nif": ((205.5, 20.5, 146.0), 49.0),
     "triggerareacylinder01.nif": ((100.0, 95.1, 32.0), 32.0),
+    "triggerareafirecolumn.nif": ((279.3, 273.1, 1017.9), 0.0),
 }
+ROUND = {"triggerareacylinder01.nif", "triggerareafirecolumn.nif"}
 
 
 class Zone(NamedTuple):
     pos: tuple[float, float, float]  # the middle of the box
     half: tuple[float, float, float]
     turn: float  # radians, clockwise
+    round: bool = False
+
+    def over(self, x: float, y: float, spare: float) -> bool:
+        """Whether this spot of the map lies in it, or so near."""
+        dx, dy, _ = self._at((x, y, 0.0))
+        a, b = abs(dx) / (self.half[0] + spare), abs(dy) / (self.half[1] + spare)
+        return a * a + b * b <= 1.0 if self.round else max(a, b) <= 1.0
 
     def _at(self, pos: tuple[float, ...] | list[float]) -> tuple[float, float, float]:
         dx, dy = pos[0] - self.pos[0], pos[1] - self.pos[1]
@@ -53,7 +62,7 @@ class Zone(NamedTuple):
 
 def read(row: list) -> Zone:
     """One out of the index of the world."""
-    return Zone(tuple(row[0]), tuple(row[1]), row[2])
+    return Zone(tuple(row[0]), tuple(row[1]), *row[2:])
 
 
 def known(model: str) -> bool:
@@ -69,4 +78,5 @@ def zone(model: str, pos: tuple[float, float, float], scale: float, turn: float)
     if not known(model):
         return None
     half, up = BOXES[_mesh(model)]
-    return Zone((pos[0], pos[1], pos[2] + up * scale), tuple(v * scale for v in half), turn)
+    return Zone((pos[0], pos[1], pos[2] + up * scale), tuple(v * scale for v in half), turn,
+                _mesh(model) in ROUND)

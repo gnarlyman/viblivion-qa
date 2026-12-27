@@ -16,7 +16,8 @@ from vibqa.play import zones as Z
 UNDERFOOT = 80  # units: what goes off at that distance is trodden on
 
 
-def classify(source: str, restorative_spells: dict[str, str] | None = None) -> dict:
+def classify(source: str, restorative_spells: dict[str, str] | None = None,
+             deadly_spells: set[str] | frozenset[str] = frozenset()) -> dict:
     """Recognize damage and restorative activations. Ignore comments and disarm-only assignments."""
     code = re.sub(r";[^\r\n]*", "", source.casefold())
     risk = {}
@@ -37,6 +38,8 @@ def classify(source: str, restorative_spells: dict[str, str] | None = None) -> d
             return {}
         if any(spell.startswith("trap") for spell, _ in casts):
             risk["effect"] = "trap spell"
+            if re.search(r"\bbegin\s+ontrigger", code) and any(spell in deadly_spells for spell, _ in casts):
+                risk["deadly"] = True  # AI-788: whoever touches the area is dead
             # A player-triggered cast has no implied area of effect around
             # the placed origin. Only narrow the warning if every cast is
             # inside an explicit player trigger, never for mixed scripts.
@@ -67,7 +70,9 @@ def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
         risk = scripts.get(script)
         if not risk or risk.keys() & {"trigger", "plate", "pit"}:
             continue
-        out[P.fmt_id(ref)] = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
+        out[P.fmt_id(ref)] = row = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
+        if row.pop("deadly", False) and (box := _box(ref, placed, boxes)):
+            row.update(cell=P.fmt_id(placed.cell), deadly=box)
     for ref, parent in parents.items():
         spec = forms.get(placements[ref].base)
         target = out.get(P.fmt_id(parent))
@@ -79,11 +84,16 @@ def catalog(placements, parents, forms, scripts, boxes=None) -> dict[str, dict]:
                 effect=target["effect"],
                 linked_trap=P.fmt_id(parent),
             )
-            model, scale, turn = (boxes or {}).get(ref, ("", 1.0, 0.0))
-            if box := Z.zone(model, placements[ref].pos, scale, turn) if model else None:
-                out[P.fmt_id(ref)]["zone"] = [[round(v, 3) for v in box.pos], [round(v, 1) for v in box.half],
-                                              round(turn, 4)]
+            if box := _box(ref, placements[ref], boxes):
+                out[P.fmt_id(ref)]["zone"] = box
     return out
+
+
+def _box(ref: int, placed, boxes) -> list | None:
+    model, scale, turn = (boxes or {}).get(ref, ("", 1.0, 0.0))
+    box = Z.zone(model, placed.pos, scale, turn) if model and placed.pos is not None else None
+    return box and [[round(v, 3) for v in box.pos], [round(v, 1) for v in box.half], round(turn, 4),
+                    box.round]
 
 
 def picked(session, obs: dict) -> dict | None:

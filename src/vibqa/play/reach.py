@@ -41,6 +41,11 @@ because they were so near (AI-662). A blow that does land shows that the gate is
 With such a gate between them there is no need to wait and see. A Skeleton in a secret room of Miscarcand
 ended every walk of rt_life_29 past its door: it saw her for a moment, forgot her, and the two seconds that
 settle whether it has a way began again each time (AI-674).
+
+An enemy without a way is a matter of its own while it is near: it may yet hop over. Not when the ground ends
+between the two. A Dremora in `fall_lab_7` was knocked off a platform and hung in a gap 120 units below the
+edge, 1,060 above the ground. She went for it 78 times, was held back at the edge every time, and stood there
+for 36 seconds without a blow, while others came for her (AI-789).
 """
 
 from __future__ import annotations
@@ -69,6 +74,7 @@ DETOUR = 2.0  # times the straight distance: a longer way on our map is no way f
 IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
 OVERHEAD = 200.0  # nearly straight above or below her: no blade reaches so far
+HELD_BACK = 60  # steps for which a stop at an edge says that the ground ends on the way to it
 
 
 def _nearer(then: Any, now: Any, us: Any) -> float:
@@ -145,6 +151,20 @@ def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) 
     return now - row["landed"] >= PROVEN
 
 
+def _over_an_edge(session: Any, ref: str, actor: dict[str, Any], no_way: bool) -> bool:
+    """Whether this enemy without a way stands where the ground ended before her, and still does. A blow that
+    lands shows that the two can fight after all."""
+    rows, spot, hp = session.__dict__.setdefault("_over_edges", {}), actor.get("pos"), actor.get("hp")
+    row = rows.get(ref)
+    if not no_way or not spot or row and (
+            math.dist(row["pos"][:3], spot[:3]) > SETS_OUT or (hp or 0.0) < (row["hp"] or 0.0) - 0.5):
+        rows.pop(ref, None)
+        return False
+    if row is None and getattr(session, "seq", 0) - getattr(session, "_edge_stop", -HELD_BACK) < HELD_BACK:
+        rows[ref] = {"pos": spot, "hp": hp}
+    return ref in rows
+
+
 def _shut_off(session: Any, obs: dict[str, Any], spot: Any) -> bool:
     """Whether a gate that is known to be shut, and that nothing here opens, lies before it."""
     before = getattr(session, "cur", None) or {}
@@ -204,7 +224,8 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
                 no_way = not coming and (
                     _shut_off(session, obs, spot) or not (pos and spot and _mapped(session, obs, spot)))
                 since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track}
-        stands_off = _stands_off(session, obs, ref, actor)
+        no_way = ref in since and since[ref]["no_way"]
+        stands_off = _stands_off(session, obs, ref, actor) or _over_an_edge(session, ref, actor, no_way)
         if _barred(session, obs, ref, actor):
             actor.update(hostile=0, hostile_game=1, away=BEHIND)
             continue
@@ -214,7 +235,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         target = P.parse_hex_id(actor.get("after"))
         if target and target != P.PLAYER_REF:
             why = FRIEND if target in friends else OTHER
-        elif ref in since and since[ref]["no_way"]:
+        elif no_way:
             why = NO_WAY
         elif stands_off:
             why = STANDS_OFF

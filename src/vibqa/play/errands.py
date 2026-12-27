@@ -214,6 +214,10 @@ def in_the_pack(session: Any, text: str) -> dict[str, Any] | None:
     if not names or not pack.get("items_complete"):
         return None
     held = _held(session)
+    # "Place the staff near it" means the Staff of the Everscamp she has, not one just called Staff (AI-796).
+    meant = {n: next((h for h in held if held[h] and set(_plain(n).split()) < set(_plain(h).split())), n)
+             for n in names if not held.get(n) and " " not in n}
+    names = list(dict.fromkeys(meant.get(n, n) for n in names))
     return {"you_carry": {n: held[n] for n in names if held.get(n)},
             "not_in_your_pack": [n for n in names if not held.get(n)]}
 

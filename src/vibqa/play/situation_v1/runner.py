@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import companions, engagement, immunity, journal, loot, onward, preparation
+from vibqa.play import companions, engagement, free_gear, immunity, journal, loot, onward, preparation
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -85,6 +85,12 @@ class SituationController:
             j = journal.Journal(self.out_dir / filename)
             self._journals[filename] = j
         j.append(record)
+
+    def _town(self, obs: dict[str, Any]) -> str | None:
+        """Where the road to safety leads. From the coast near Leyawiin it led to Chorrol (AI-784)."""
+        world = getattr(self.session, "world", None)
+        return world.nearest_town(obs.get("cell_id"), obs.get("pos"), free_gear.CITIES) if hasattr(
+            world, "nearest_town") else None
 
     def critical_escape(self, action: dict) -> bool:
         """Only the selected withdrawal can shorten a walk, even at the same survey index."""
@@ -159,7 +165,7 @@ class SituationController:
         )
         options, exchange = generate_options(
             state, model_obs, masked_kinds=masked, was_committed=was_committed,
-            turns=getattr(self.session, 'turns', None),
+            turns=getattr(self.session, 'turns', None), town=self._town(raw_obs),
         )
         # A ghost or a wisp and no silver: the forecast counts blows that would do nothing (AI-464).
         lost = {ref for o in options if (ref := o.action.get("ref")) and o.action.get("type") == "attack"

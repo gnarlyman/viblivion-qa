@@ -1,5 +1,7 @@
 """AI-364: a batch of potions, or a round of repairs, is one decision."""
 
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -48,7 +50,7 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
         if state["menu"] == "item_selection":
             shown = [n for n, f in names.items() if counts[f] and n not in state["slots"]]
             if state.get("cut_off") and not any(state["slots"]):
-                shown = [n for n in shown if n != state["cut_off"]]  # until one is in, the list is too long
+                shown = [n for n in shown if n not in state["cut_off"]]  # too long until one is in
             return shown + ["Exit"]
         create = ["Create"] if all(state["slots"]) else []
         return [*(x or "Add Ingredient" for x in state["slots"]), *create, "Exit"]
@@ -68,7 +70,7 @@ def _world(monkeypatch, aloe=12, mantle=11, *, keeps=False, broken=False):
         if state["menu"] == "inventory":
             state["menu"] = "alchemy" if "Mortar" in label else "inventory"
         elif state["menu"] == "item_selection":
-            state["slots"][state["picking"]] = label
+            state["slots"][state["picking"]] = None if label == "Exit" else label
             state["menu"] = "alchemy"
         elif label == "Add Ingredient":
             state["picking"], state["menu"] = state["slots"].index(None), "item_selection"
@@ -130,8 +132,27 @@ def test_the_mortar_is_found_wherever_the_list_was_left(monkeypatch, scrolled):
 def test_an_ingredient_missing_from_a_long_list_is_added_second(monkeypatch, cut_off):
     # nat_01_z m0: Apple was on the screen, but not among the 160 tiles the shim reports.
     s, state = _world(monkeypatch)
-    state["cut_off"] = cut_off
+    state["cut_off"] = {cut_off}
     assert chores.brew(s)["brewed"] == 11
+
+
+def test_a_pair_that_will_not_go_in_is_left_until_she_has_more_or_less_of_it(monkeypatch):
+    # AI-797: with 56 kinds in the pack neither Apple nor Corn was in view, and every brew began with them.
+    s, state = _world(monkeypatch)
+    state["cut_off"] = {ALOE, MANTLE}
+    out = chores.brew(s)
+    assert (out["outcome"], out["brewed"], s.cur["mode"]) == ("mixture_failed", 0, 1)
+    assert "another pair" in out["hint"]
+    assert not chores.recipes(s) and chores.brew(s)["outcome"] == "no_batch"
+    state["cut_off"] = set()
+    s.cur["possessions"]["items"][1]["count"] += 1
+    assert chores.brew(s)["brewed"] == 11
+
+
+def test_the_view_of_a_menu_holds_a_long_list_of_ingredients():
+    shim = Path(__file__).parents[1] / "tools" / "vib_shim" / "vib_sdl2_shim.cpp"
+    limit = re.search(r"kMenuTilesOut = (\d+);", shim.read_text(encoding="utf-8"))
+    assert int(limit[1]) >= 4 * 90 + 20  # four tiles a row, and the frame around the list
 
 
 def test_a_small_stock_is_not_brewed_away(monkeypatch):

@@ -73,6 +73,14 @@ def fixture(root):
     return folder, docs
 
 
+@pytest.mark.parametrize("end, shrinks", [("stopped", True), ("game_exited", False)])
+def test_a_stretch_that_was_stopped_is_made_smaller_and_a_crash_stays_as_it_is(tmp_path, end, shrinks):
+    # Each stretch of a career ends with "stopped", and none of them was ever eligible (H-520).
+    folder, docs = fixture(tmp_path)
+    write(folder / "result.json", {**json.loads((folder / "result.json").read_text()), "stop_reason": end})
+    assert bool(r.compact_closed(folder, docs=docs)["converted"]) is shrinks
+
+
 def test_only_unique_in_game_steps_and_evidence_links(tmp_path):
     folder, docs = fixture(tmp_path)
     frames = folder / "frames"

@@ -41,8 +41,10 @@ WEIGHTS = {"health": 15, "skills": 15, "gear": 20, "condition": 5, "potions": 20
 
 def skills(session: Any) -> dict[str, int]:
     """The ranks to reach, in the armor and with the weapon that are hers."""
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
+    done = {"Restoration"} if leveling.heals_enough(session, rank) else set()
     return {{"Blade": kit.weapon(session), "Heavy Armor": kit.armor(session)}.get(n, n): t
-            for n, t in SKILLS.items()}
+            for n, t in SKILLS.items() if n not in done}
 
 
 def health_needed(session: Any) -> int:

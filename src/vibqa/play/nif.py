@@ -400,11 +400,12 @@ def _turned(q: tuple[float, ...]) -> np.ndarray:
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-def solid(data: bytes) -> Mesh:
+def solid(data: bytes, rest: bool = False) -> Mesh:
     """What of this mesh stops or carries a character, about its own origin. Without what moves in it: the
-    leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch."""
+    leaves of a gate and a wall that slides stand elsewhere when somebody has used the switch. `rest`: with
+    that, where it stands until then."""
     all_of, unknown = blocks(data)
-    loose = nifmoves.moving(all_of)
+    loose = set() if rest else nifmoves.moving(all_of)
     corners: list[np.ndarray] = []
     faces: list[np.ndarray] = []
 
@@ -487,7 +488,7 @@ def archive(path: Path) -> Archive | None:
 
 
 @lru_cache(maxsize=4000)
-def of(data_folder: Path, model: str) -> Mesh | None:
+def of(data_folder: Path, model: str, rest: bool = False) -> Mesh | None:
     """The solid shape of a model as records name it (Rocks/RockMoss01.NIF). None when it cannot be read."""
     name = "meshes\\" + model.casefold().replace("/", "\\")
     data = next((d for a in ARCHIVES if (files := archive(data_folder / a)) and (d := files.read(name))),
@@ -495,7 +496,7 @@ def of(data_folder: Path, model: str) -> Mesh | None:
     if data is None:
         return None
     try:
-        mesh = solid(data)
+        mesh = solid(data, rest)
     except (ValueError, IndexError, struct.error, KeyError, zlib.error):
         return None
     return mesh if np.isfinite(mesh.corners).all() else None

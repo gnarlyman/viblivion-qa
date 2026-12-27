@@ -645,6 +645,8 @@ SIGN_LATE = 24
 
 def _loose(session: Any, row: dict[str, Any], pack: _Pack) -> bool:
     """A supply or better gear lying about. Its price is not shown, so nothing is picked up to sell."""
+    if laid_down(session).get(row["base"]) == (getattr(session, "cur", None) or {}).get("cell_id", ""):
+        return False
     if row["type"] == "BOOK":
         if books.for_quest(session, row["base"]) and not someone_elses(session, row["ref"]):
             return True  # read or not: somebody will ask for it (AI-452)
@@ -678,6 +680,15 @@ def searched(session: Any) -> dict[str, float]:
     if isinstance(state, dict):
         return state.setdefault("searched", {})
     return session.__dict__.setdefault("_searched", {})
+
+
+def laid_down(session: Any) -> dict[str, str]:
+    """What she put down on purpose, with the cell. Kept like `searched`. brew_lab_2 left the Staff of the
+    Everscamp at the altar, and the next search of the room went for it (AI-796)."""
+    state = getattr(session, "_stash", None)
+    if isinstance(state, dict):
+        return state.setdefault("laid_down", {})
+    return session.__dict__.setdefault("_laid_down", {})
 
 
 def unreached(session: Any) -> dict[str, float]:

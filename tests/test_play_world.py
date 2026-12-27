@@ -13,6 +13,24 @@ from vibqa.play import esm_names, hazards, navgrid, vision, whereabouts, world
 from vibqa.play import protocol as P
 
 
+def test_a_door_to_rooms_with_no_other_way_out_is_a_dead_end():
+    """The deck has a hull that is open to the land, a cabin, and two hatches to the hold (AI-785)."""
+    at = (0, 0, 0)
+    rooms = {1: world._Cell("Deck", None, None), 2: world._Cell("Cabin", None, None),
+             3: world._Cell("Hold", None, None), 9: world._Cell("Land", 60, (0, 0))}
+
+    def pair(a, room, b, other):
+        return [world._Record(a, room, "DOOR", "Door", at, b, (*at, 0)),
+                world._Record(b, other, "DOOR", "Door", at, a, (*at, 0))]
+
+    ship = world.World(rooms, {}, [*pair(10, 1, 11, 9), *pair(12, 1, 13, 2), *pair(14, 1, 15, 3),
+                                   *pair(16, 1, 17, 3)])
+    dead = {n for n in range(10, 18) if ship.dead_end(f"{n:08X}")}
+    assert dead == {12}  # not the hold, with its second hatch, and nothing that is seen from outside
+    assert vision.door_context(ship, [], "0000000C")["dead_end"] is True
+    assert "dead_end" not in vision.door_context(ship, [], "0000000A") and not ship.dead_end("000000FF")
+
+
 @pytest.mark.parametrize("case", ["linked", "same_floor", "missing", "other_cell", "unpaired", "exterior"])
 def test_floor_change_suggestion_requires_a_live_reciprocal_interior_connection(case):
     origin = [0, 0, 500]

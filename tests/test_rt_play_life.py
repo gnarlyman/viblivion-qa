@@ -47,6 +47,16 @@ def test_what_is_not_allowed_now_is_not_on_the_list():
     assert _keys(rows) == ["fight_Bandit_0000AAAA", "leave_Bandit_0000AAAA"]
 
 
+def test_the_way_to_a_door_is_there_once_and_a_dead_end_is_called_one():
+    """AI-785. The weighed move runs past enemies, the door's own does not: the same door all the same."""
+    weighed = {"id": "withdraw_via_P1", "summary": "Approach P1", "action": {
+        "type": "go_to", "ref": DOOR["ref"], "past_enemies": True}}
+    cabin = {**DOOR, "ref": "0000DDDD", "back_to_previous": False, "dead_end": True}
+    rows = M.listed({"nearby": [DOOR, cabin], "situation": {"hostiles": [], "options": [weighed]}})
+    assert _keys(rows) == ["withdraw_via_P1", "door_Door_0000DDDD"]
+    assert rows[1].text.endswith(", a dead end")
+
+
 def test_getting_away_from_several_is_one_move_and_a_weighed_one_goes_before_it():
     """Four of them came at Mazgra, and four moves said to get away from one of them (AI-709)."""
     foes = [{"ref": f"0000AAA{n}", "type": "CREA", "name": "Imp", "hostile": True, "dist": 100 * n}
@@ -2201,3 +2211,52 @@ def test_a_thing_bought_under_another_spelling_is_bought(flying):
     p.plan = pilot.Plan("Buy.", [buy], journal=p._journal())
     p._on_the_way({"bought": {"Repair Hammer": 2}, "errand": {"Repair Hammer": "bought 2"}})
     assert buy.state == "done"
+
+
+def test_a_door_is_used_up_by_itself_and_not_by_the_ones_before_it(flying):
+    # Three ladders of the Emma May, and the way off the ship was gone from the list, with Gable behind her
+    # and the door under the crosshair (AI-780).
+    s, p = flying(_Mind())
+    way_out = {"ref": "00036692", "type": "DOOR", "name": "Broken Hull", "leads_to": "Blackwood"}
+    seen = {"nearby": [way_out], "target": way_out, "situation": {"options": [
+        {"id": "activate_target", "summary": "Go through Broken Hull", "action": {"type": "activate"}},
+        {"id": "engage_guarded", "summary": "Fight", "action": {
+            "type": "attack", "ref": "000366BB", "style": "guarded"}}]}}
+
+    def offered():
+        return {m.key for m in p._moves(seen, lambda action: action)}
+
+    for ladder in ("00036694", "0004BE3A", "00036693", "0004BE3A"):
+        p.lately.append((p._what(pilot.M.Move("", "", {"type": "activate"}, "situation"),
+                                 {"target": {"ref": ladder}}), "cell_changed"))
+    assert "activate_target" in offered()
+    for _ in range(pilot.AGAIN):
+        p.lately.append((p._what(pilot.M.Move("", "", {"type": "activate"}, "situation"), seen), "opened"))
+    assert "activate_target" not in offered()
+
+
+def _dive(s, air=20.0):
+    s.cur = {**s.cur, "body": {"underwater": 1, "breath": air, "breath_max": 33.7}}
+
+
+def test_under_water_she_comes_up_for_air_instead_of_standing_by(flying):
+    s, p = flying(_Mind(), _Planner())
+    assert p._idle().key == "stand_by"
+    _dive(s)
+    assert p._idle().action == {"type": "surface"}
+    assert pilot.UP in {m.key for m in p._moves({"nearby": [DOOR]}, lambda action: action)}
+    s.cur["possessions"] = {"max_hp": 100.0, "effects": [{"code": "WABR", "active": 1}]}
+    assert p._idle().key == "stand_by"  # she can breathe
+    s.cur["possessions"] = {"max_hp": 100.0}
+    p.lately.extend([(pilot.M.same({"type": "surface"}), "ceiling")] * pilot.TRIES)
+    assert p._idle().key == "stand_by"  # there is no way up
+
+
+def test_no_thought_goes_on_while_her_air_runs_out(flying):
+    # batch1_knight_015 had 10.6 seconds of air, waited 10.9 for a plan, and drowned (AI-779).
+    gate = threading.Event()
+    s, p = flying(_Mind(wait=gate))
+    s.on_think = lambda: _dive(s, 7.9)
+    with pytest.raises(P.Overtaken, match="air"):
+        p.consult({"nearby": [DOOR]}, 1, "", nearby_refs={DOOR["ref"]})
+    gate.set()

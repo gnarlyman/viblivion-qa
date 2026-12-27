@@ -279,3 +279,26 @@ def test_an_enemy_of_an_enemy_and_one_after_nobody_in_sight_are_left_alone(chang
     reach.observe(s, obs)
     reach.observe(s, obs)
     assert reach.away(obs, FOE) == reach.OTHER and "someone else" in reach.refusal(obs, FOE)["hint"]
+
+
+@pytest.mark.parametrize("stop, later, left", [
+    (True, {}, True),  # hangs where it was knocked to
+    (False, {}, False),  # near her, and nothing says that the ground ends on the way
+    (True, {"can": 1}, False),  # it found a way up
+    (True, {"hp": 60.0}, False),  # a blow landed after all
+    (True, {"pos": (60.0, 40.0, -20.0)}, False),  # it came nearer by itself
+])
+def test_a_near_enemy_beyond_an_edge_is_left_while_it_hangs_there(stop, later, left):
+    # fall_lab_7: 78 stops at the edge of a platform, over a Dremora in a gap 120 units below (AI-789).
+    s = SimpleNamespace(seq=500)
+    hangs = {"pos": (60.0, 65.0, -120.0), "hp": 104.6}
+    reach.observe(s, _obs(1000, **hangs))
+    if stop:
+        s._edge_stop = 499
+    now = _obs(1000 + reach.SETTLE, **hangs)
+    reach.observe(s, now)
+    assert bool(reach.away(now, "FF00186E")) is stop
+    s.seq += 2 * reach.HELD_BACK  # she has long stepped back from the edge
+    after = _obs(1010 + reach.SETTLE, **{**hangs, **later})
+    reach.observe(s, after)
+    assert bool(reach.away(after, "FF00186E")) is left

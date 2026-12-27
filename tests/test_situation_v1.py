@@ -519,12 +519,42 @@ def test_live_run_calibration_refinements() -> None:
     assert "back to previous" in spots_ext[0].label
     opts_ext, _ = generate_options(s_ext, m_ext)
     assert "survey_road_escape" in {o.option_id for o in opts_ext}
+    near, _ = generate_options(s_ext, m_ext, town="Leyawiin")
+    assert next(o for o in near if o.option_id == "survey_road_escape").action["query"] == "path to Leyawiin"
     # c61 crossed into the Plane of Oblivion. Local surveys still work there.
     plane = dict(m_ext, current_area="separate exterior")
     opts_plane, _ = generate_options(s_ext, plane)
     assert "survey_road_escape" not in {o.option_id for o in opts_plane}
     opts_local, _ = generate_options(s_ext, dict(plane, survey=[dict(i=2, name="Portal")]))
-    assert next(o for o in opts_local if o.option_id == "escape_via_travel").action["option"] == 2
+    assert next(o for o in opts_local if o.option_id == "escape_via_travel").action == {
+        "type": "travel", "option": 2, "past_enemies": True}  # and does not stop for whom she runs from
+
+
+def test_the_way_out_comes_before_a_dead_end_and_no_blow_ends_the_run_for_it() -> None:
+    """emma_lab_6 had one behind her whom she could not kill, and three doors of which it told the names.
+    She took the ladder to the captain's cabin and died there (AI-785)."""
+    gable = {"ref": "0x000000B1", "type": "CREA", "name": "Gable the Traitor", "dist": 107.0, "dz": 0.0,
+             "bearing_deg": 105.0, "hostile": True, "dead": False, "outlook": "healed as fast as you hurt it"}
+    doors = [("D1", "Wooden Door", 609.0, {"passage": "local gate"}),
+             ("D2", "Broken Hull to Blackwood", 787.0, {"destination_area": "open world"}),
+             ("D3", "Wooden Ladder to Emma May Captain's Cabin", 1017.0,
+              {"destination_area": "interior", "dead_end": True})]
+    rows = [gable, *({"ref": f"0x000000{ref}", "type": "DOOR", "name": name, "dist": dist, "dz": 0.0,
+                      "bearing_deg": -110.0, **leads} for ref, name, dist, leads in doors)]
+    seen = {**_model_obs(hp=97.0, nearby=rows), "current_area": "interior"}
+    raw = _raw_obs(hp=97.0, nearby=[{"ref": "0x000000B1", "base": "0x00000001", "ft": 36, "dist": 107.0,
+                                     "pos": [107.0, 0.0, 0.0], "hostile": 1, "hp": 128.0, "max_hp": 137.0}])
+    state = SituationTracker(PriorRegistry().lookup).update(raw, seen)
+    state.tactical_spots = TacticalField().build_spots(state, seen)
+    assert "Broken Hull to Blackwood [leads outside]" in state.tactical_spots[0].label
+    assert "[dead end: no other way out of there]" in state.tactical_spots[-1].label
+    ways = [o for o in generate_options(state, seen)[0] if o.option_id.startswith("withdraw_via_")]
+    assert ways[0].action == {"type": "go_to", "ref": "0x000000D2", "past_enemies": True}
+    assert ways[0].progress_score == max(o.progress_score for o in ways) > ways[-1].progress_score
+    outdoors = TacticalField().build_spots(state, {**seen, "current_area": "open world"})
+    assert not any(s.leads for s in outdoors)
+    rows[2]["into_oblivion"] = True  # a gate to more of them is no way out of a fight (AI-800)
+    assert not any(s.ref_id == "0x000000D2" for s in TacticalField().build_spots(state, seen))
 
 
 def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:
@@ -993,6 +1023,19 @@ def test_unreachable_high_dz_ref_tracked_and_cleared_on_cell_change() -> None:
     s2 = tracker.update(_raw_obs(world_frame=120, cell_id="0x00006043"), _model_obs())
     assert s2.discontinuity == "cell_change"
     assert s2.unreachable_refs == {}
+
+
+def test_one_she_cannot_kill_is_no_fight_to_commit_to() -> None:
+    """Gable healed as fast as she hurt him, and the forecast was 89% and "commit" (AI-781)."""
+    seen = {"ref": "000366BB", "type": "CREA", "name": "Gable the Traitor", "dist": 300.0, "bearing_deg": 0.0,
+            "dz": 0.0, "hostile": True, "dead": False}
+    state = SituationTracker(PriorRegistry().lookup).update(_raw_obs(world_frame=60, nearby=[
+        {"ref": "0x000366BB", "ft": 36, "pos": [0.0, 300.0, 0.0], "dist": 300.0, "hostile": 1, "dead": 0,
+         "hp": 30.0}]), _model_obs(nearby=[seen]))
+    _, before = generate_options(state, _model_obs(nearby=[seen]))
+    _, after = generate_options(state, _model_obs(nearby=[{**seen, "outlook": "you cannot kill it"}]))
+    assert before.p_win_before_reserve > 0.5 and before.recommendation != "disengage"
+    assert after.p_win_before_reserve == 0.0 and after.recommendation == "disengage"
 
 
 def test_pull_and_isolate_on_multi_hostile_and_isolated_pursuer_boost() -> None:

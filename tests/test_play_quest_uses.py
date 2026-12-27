@@ -1,0 +1,169 @@
+"""AI-793: clues, levers and altars that a quest wants her to use, read from their scripts."""
+
+import math
+import struct
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import onward, quest_log, quest_uses
+from vibqa.play import world as W
+from vibqa.play.quest_uses import Use, Uses
+
+CLUE = """scriptname MS51PaintingScript
+;checks items as clues on activation
+short CluesFound
+begin onActivate
+	if ( GetStage MS51 >= 35 ) && ( IsActionRef Player == 1 )
+		set CluesFound to 1
+	endif
+end
+"""
+QUEST = "scn MS51Script\nbegin gamemode\nif PaintingRef.CluesFound == 1 && ( Clue1 == 0 )\nset Clue1 to 1\n" \
+        "endif\nend\n"
+ROOM, HALL = 0x900, 0x901
+PAINTING, STOOL, LECTERN = 0x348E0, 0x348E1, 0x348E2
+CANVAS = Use("000348E0", "ACTI", "Unusual Painting", ROOM, (300.0, 0.0, 0.0), math.inf, ((">=", 35),))
+CHEST = CANVAS._replace(ref="000348E2", kind="CONT", name="Lectern", cell=HALL)
+
+
+def _use(condition, line="setstage MQ 20"):
+    return f"begin onactivate\nif {condition}\n{line}\nendif\nend\n"
+
+
+def _sub(tag, data):
+    return tag + struct.pack("<H", len(data)) + data
+
+
+def _rec(tag, form, *subs):
+    body = b"".join(subs)
+    return tag + struct.pack("<IIII", len(body), 0, form, 0) + body
+
+
+def _group(label, kind, *rows):
+    body = b"".join(rows)
+    return b"GRUP" + struct.pack("<I4sII", 20 + len(body), label, kind, 0) + body
+
+
+def _master(path):
+    def script(form, text):
+        return _rec(b"SCPT", form, _sub(b"SCTX", text.encode() + b"\0"))
+
+    def placed(form, base, *name):
+        return _rec(b"REFR", form, *name, _sub(b"NAME", struct.pack("<I", base)),
+                    _sub(b"DATA", struct.pack("<6f", 300, 0, 0, 0, 0, 0)))
+
+    path.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(b"SCPT", 0, script(0x10, CLUE), script(0x11, QUEST), script(0x12, "begin onload\nend\n"))
+        + _group(b"QUST", 0, _rec(b"QUST", 0x3151E, _sub(b"EDID", b"MS51\0"), _sub(b"SCRI", b"\x11\0\0\0"),
+                                  _sub(b"FULL", b"Canvas the Castle\0")))
+        + _group(b"ACTI", 0, _rec(b"ACTI", 0x20, _sub(b"FULL", b"Unusual Painting\0"),
+                                  _sub(b"SCRI", b"\x10\0\0\0")),
+                 _rec(b"ACTI", 0x21, _sub(b"FULL", b"Stool\0"), _sub(b"SCRI", b"\x12\0\0\0")))
+        + _group(struct.pack("<I", ROOM), 6, placed(PAINTING, 0x20, _sub(b"EDID", b"PaintingRef\0")),
+                 placed(STOOL, 0x21), placed(0x348E9, 0x20)))
+    return path
+
+
+def test_a_clue_counts_when_the_script_of_the_quest_looks_at_it(tmp_path):
+    uses = quest_uses.load(_master(tmp_path / "m.esm"))
+    assert uses.by_quest == {0x3151E: (CANVAS,)}  # and not the second one of its kind, which no script names
+    assert uses.react == {"00000020"}
+
+
+@pytest.mark.parametrize("script, found", [
+    (_use("isactionref player == 1 && opened == 0 && getstage MQ == 50", "setstage MQ 60"),
+     [("mq", 60, (("==", 50),), "")]),
+    (_use("getstagedone MQ 10 == 1 && getactionref == player"), [("mq", 20, ((">=", 10),), "")]),
+    # A choice between two levers, an offering, or a stage that says nothing about when: hers to weigh.
+    (_use("getstage MQ >= 18 && MQ.switchtwo < 1", "set MQ.chambertwo to 2"), []),
+    (_use("getstage MQ >= 18 && player.getitemcount greenmote >= 1"), []),
+    (_use("isactionref player == 1"), []),
+    (_use("getstage MQ < 40 && isactionref player == 1"), []),
+    ("begin gamemode\nif getstage MQ == 10\nsetstage MQ 20\nendif\nend\n", []),
+])
+def test_what_using_it_does_stands_in_its_script(script, found):
+    assert quest_uses.read(script) == found
+
+
+def _world():
+    there = W._Record(0xA1, ROOM, "DOOR", "Door", (900.0, 0.0, 0.0), link=0xA2)
+    back = W._Record(0xA2, HALL, "DOOR", "Door", (0.0, 0.0, 0.0), link=0xA1)
+    return W.World({ROOM: W._Cell("Castle Chorrol West Tower", None, None),
+                    HALL: W._Cell("Castle Chorrol Private Quarters", None, None)}, {}, [there, back])
+
+
+def _player(stage=35, uses=(CANVAS, CHEST), **more):
+    return SimpleNamespace(
+        world=_world(), quest_uses=Uses({0x3151E: tuple(uses)}, frozenset({"00000020"})), survey=[],
+        quest_catalog={0x3151E: quest_log.Quest("Canvas the Castle", ())}, completed_quests=[],
+        saved_journal=quest_log.SavedJournal(((0x3151E, stage, 0),), 0x3151E), new_game=True, _stash={},
+        driver=SimpleNamespace(name="codex-cli"), survey_query="Unusual Painting", names_index=None,
+        _onward=None, _onward_told={}, cur=_here(), **more)
+
+
+def _here(target=None, kind=18, **more):
+    return {"mode": 1, "cell_id": "0x00000900", "pos": [0.0, 0.0, 0.0], "hp": 100.0, "hud": [],
+            "possessions": {"max_hp": 100.0}, "active_quest": "0x0003151E", "active_quest_stage": 35,
+            "nearby": [{"ref": f"0x{target}", "base": "0x00000020", "ft": kind, "pos": [100, 0, 0]}] if (
+                target) else [],
+            "target": {"ref": f"0x{target}", "form_type": kind} if target else None, **more}
+
+
+def test_the_quest_goes_on_at_what_she_has_not_used():
+    s = _player()
+    assert [use.name for _, use in quest_uses.waiting(s)] == ["Unusual Painting", "Lectern"]
+    quest_uses.used(s, CANVAS.ref)
+    assert [use.name for _, use in quest_uses.waiting(s)] == ["Lectern"]
+    s.cur["active_quest_stage"] = 20
+    assert quest_uses.waiting(s) == []
+
+
+def test_the_journal_says_what_is_left_to_examine():
+    s = _player()
+    text = quest_uses.how(s, "Canvas the Castle")
+    assert "Unusual Painting (" in text and "Lectern (" in text and 'query "Canvas the Castle"' in text
+    row = quest_uses.rows(s, "Canvas the Castle")[0]
+    assert (row["ref"], row["type"], row["name"]) == (CANVAS.ref, "ACTI", "Canvas the Castle")
+    assert quest_uses.rows(s, "Some Other Quest") == [] and quest_uses.how(s, "Some Other Quest") is None
+
+
+def _arrives(s, use, **more):
+    s.survey = [{"ref": use.ref, "name": use.name, "type": use.kind, "cell": "00000900",
+                 "can_approach": True}]
+    onward.asked(s, {"type": "travel", "option": 0}, s.cur)
+    s.cur = _here(use.ref, 23 if use.kind == "CONT" else 18, **more)
+    return onward.decide(s, {"mode": "game", "last": {"result": {"outcome": "arrived"}}}, "")
+
+
+def test_she_examines_the_clue_that_she_walked_up_to(monkeypatch):
+    """canvas_1 stood before both clues, and the quest did not go on."""
+    monkeypatch.setattr(onward, "ON", True)
+    s = _player()
+    out = _arrives(s, CANVAS)
+    assert out[0]["action"] == {"type": "activate"} and "the quest goes on" in out[1]["why"]
+    assert quest_uses.due(s, CANVAS.ref) is None
+
+
+def test_she_looks_into_the_chest_of_the_quest_and_takes_nothing(monkeypatch):
+    monkeypatch.setattr(onward, "ON", True)
+    s = _player()
+    assert _arrives(s, CHEST, crime_warning=True)[0]["action"] == {"type": "activate"}
+    menu = {"mode": "menu", "menu": {"kind": "container"}, "last": {"result": {"outcome": "completed"}}}
+    assert onward.decide(s, menu, "")[0]["action"] == {"type": "press", "key": "tab"}
+    assert onward.decide(s, menu, "") is None
+
+
+@pytest.mark.parametrize("reacts, offering, does", [(True, False, True), (False, False, False),
+                                                    (True, True, False)])
+def test_whatever_reacts_is_used_once_when_she_came_for_it(reacts, offering, does, monkeypatch):
+    monkeypatch.setattr(onward, "ON", True)
+    s = _player(uses=(), door_asks={"00000020": ()} if offering else {})
+    if not reacts:
+        s.quest_uses = Uses({}, frozenset())
+    out = _arrives(s, CANVAS)
+    assert bool(out) == does and (not does or out[0]["action"] == {"type": "activate"})
+    s._onward = None
+    s.cur = _here()
+    assert _arrives(s, CANVAS) is None  # the second time she has something else in mind

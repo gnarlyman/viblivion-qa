@@ -10,17 +10,21 @@ Both numbers are hers and of now: a sword that is worn down and out of charge do
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
-from vibqa.play import bestiary, combat_magic
+from vibqa.play import bestiary, combat_magic, immunity, poisons
 from vibqa.play import protocol as P
 
 DEALT, LOST, PRIOR_S = 5.0, 2.3, 30.0  # health a second, and the seconds of fighting these count as
 MEMORY_S = 240.0  # what she did longer ago than this in fighting time says little about now
+BLOW_S = 3.4  # from one blow that lands to the next: the middle of 608 fights of `batch1`
 LONG_S = 150.0  # one that would take longer than this is not brought down
 NEAR, FLOOR = 1500.0, 300.0  # who is in it: so far off, and so far up or down
 POTIONS = 0.5  # of what her potions heal, the share that a fight leaves her time for
 DEAR = 0.8  # a fight that costs more than this share of what she has is worth a word
+NO_CHOICE = "Running is no choice now"
+IN_THE_WAY = 170.0  # somebody nearer than this stands where she would have to walk
 
 
 def _pace(session: Any) -> list[float]:
@@ -48,37 +52,125 @@ def pace(session: Any) -> tuple[float, float]:
     return dealt / seconds, lost / by_foes
 
 
-def takes(session: Any, base: Any, hp: float) -> float | None:
-    """Seconds until one of this kind falls, None when it heals about as fast as she hurts it."""
-    net = pace(session)[0] - bestiary.kind(base, bestiary.level_of(session)).regrows
-    return hp / net if net > 0 and hp / net <= LONG_S else None
+def takes(session: Any, base: Any, hp: float, used: dict[str, int] | None = None) -> float | None:
+    """Seconds until one of this kind falls, None when it heals about as fast as she hurts it.
+
+    The bottles in her pack count, one with each blow that lands. batch1_knight_035 carried six of Turpentine,
+    made for Painted Trolls, and read of the first one "you cannot kill it": so it ran past, and into all six
+    of them (AI-805). `used` counts the bottles that others get first."""
+    net = pace(session)[0] - bestiary.kind(base, bestiary.level_of(session)).takes_back
+    clock, used = 0.0, {} if used is None else used
+    if vials := poisons.supply(session, getattr(session, "cur", None) or {}, base, hp):
+        name, harm, count = vials
+        blow = harm + net * BLOW_S  # what is gone from it when the next bottle is due
+        if blow > 0:
+            n = min(max(0, count - used.get(name, 0)), math.ceil(hp / blow))
+            used[name] = used.get(name, 0) + n
+            clock, hp = BLOW_S * min(n, hp / blow), max(0.0, hp - n * blow)
+    clock += hp / net if net > 0 else math.inf if hp else 0.0
+    return clock if clock <= LONG_S else None
+
+
+def _each(session: Any, obs: dict[str, Any], foes: dict[str, dict[str, Any]]) -> dict[str, float | None]:
+    """How long each of them takes, the weakest first at the bottles."""
+    used: dict[str, int] = {}
+    return {ref: None if _stood(session, obs, r["base"], float(r["hp"]))
+            else takes(session, r["base"], float(r["hp"]), used)
+            for ref, r in sorted(foes.items(), key=lambda x: x[1]["hp"])}
+
+
+def _stood(session: Any, obs: dict[str, Any], base: Any, hp: float) -> bool:
+    """Whether it healed as fast as she hurt it when she fought one like it with what she would fight it with
+    now: the weapon in her hand, or for one that plain steel does not hurt the one that she draws for it.
+    With bottles enough to kill it the last time does not count."""
+    then = (getattr(session, "too_strong", None) or {}).get(base) or {}
+    if not then.get("regenerates") or "weapon" not in then:
+        return False
+    if (vials := poisons.supply(session, obs, base, hp)) and vials[1] * vials[2] >= hp:
+        return False
+    best = next(iter(immunity.arms(session)), None) if immunity.proof(session, base) else None
+    # Without a name it is a fight from before AI-803 that killed her: what it was is not known.
+    return then["weapon"] in (None, best[1] if best else immunity.in_hand(obs))
+
+
+def _foes(obs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    z = (obs.get("pos") or (0.0, 0.0, 0.0))[2]
+    return {r["ref"]: r for r in P.nearby_raw(obs)
+            if r["type"] in ("CREA", "NPC_") and r["hostile"] and not r["dead"] and (r.get("hp") or 0) > 0
+            and r["dist"] <= NEAR and abs(r["pos"][2] - z) <= FLOOR}
+
+
+def _price(session: Any, each: dict[str, float | None]) -> tuple[float, float]:
+    """Seconds until all have fallen that can, and the health it costs with the others about."""
+    clock = cost = 0.0
+    for left, seconds in enumerate(sorted(s for s in each.values() if s is not None)):
+        clock += seconds
+        cost += pace(session)[1] * seconds * (len(each) - left)
+    return clock, cost
+
+
+def _healing(session: Any, obs: dict[str, Any]) -> float:
+    return POTIONS * sum(p["total"] * p["count"] for p in combat_magic.healing_potions(session, obs))
+
+
+def too_much(session: Any) -> bool:
+    """Whether those around her would cost her more than she has, or one of them does not fall at all. Six
+    times running had not helped, and was refused: "fight" (AI-317). One of these fights could be won by this
+    count, and she won it. Of the five others four were her death within a few moves (AI-784)."""
+    obs = getattr(session, "cur", None) or {}
+    foes, hp = _foes(obs), obs.get("hp")
+    if not foes or not isinstance(hp, (int, float)):
+        return False
+    each = _each(session, obs, foes)
+    return None in each.values() or _price(session, each)[1] > hp + _healing(session, obs)
+
+
+def hemmed(session: Any) -> list[dict[str, Any]]:
+    """Who stands in her way, the one that falls first at the front, when she cannot get a step away.
+
+    batch1_neutral_030 was told that five enemies would cost 616 health, and that it had 69. So it went on
+    trying to run, 60 times, with its back in a corner. Two of the five were rats with 4 health (AI-790)."""
+    obs, progress = getattr(session, "cur", None) or {}, getattr(session, "progress", None)
+    if not getattr(progress, "pinned", None) or not progress.hemmed(obs.get("pos")):
+        return []
+    return sorted((r for r in _foes(obs).values() if r["dist"] <= IN_THE_WAY
+                   and takes(session, r["base"], float(r["hp"])) is not None
+                   and not _stood(session, obs, r["base"], float(r["hp"]))
+                   and not immunity.hopeless(session, r["base"])),
+                  key=lambda r: r["hp"])
+
+
+def _hemmed_in(session: Any, rows: list[dict[str, Any]]) -> str:
+    first = rows[0]
+    name = session.name_of(first["ref"], first["base"]) if hasattr(session, "name_of") else None
+    many = "one enemy stands" if len(rows) == 1 else f"{len(rows)} enemies stand"
+    return (f"{len(session.progress.pinned)} tries to get away from here have not moved you a step, and "
+            f"{many} in the way. {NO_CHOICE}, whatever the fight may cost. Strike down what stands in the "
+            f"way, the weakest first: {name or 'the nearest'} {first['ref']} has {first['hp']:.0f} health")
 
 
 def annotate(session: Any, visible: dict[str, Any]) -> None:
     """Says of an enemy that it cannot be brought down, and of all together when they would cost too much."""
     obs = getattr(session, "cur", None) or {}
-    hp, z = obs.get("hp"), (obs.get("pos") or (0.0, 0.0, 0.0))[2]
-    foes = {r["ref"]: r for r in P.nearby_raw(obs)
-            if r["type"] in ("CREA", "NPC_") and r["hostile"] and not r["dead"] and (r.get("hp") or 0) > 0
-            and r["dist"] <= NEAR and abs(r["pos"][2] - z) <= FLOOR}
+    hp, foes = obs.get("hp"), _foes(obs)
     if not foes or not isinstance(hp, (int, float)):
         return
-    dealt, lost = pace(session)
-    each = {ref: takes(session, r["base"], float(r["hp"])) for ref, r in foes.items()}
+    dealt = pace(session)[0]
+    stood = {ref for ref, r in foes.items() if _stood(session, obs, r["base"], float(r["hp"]))}
+    each = _each(session, obs, foes)
     for row in visible.get("nearby") or ():
         if row.get("ref") in each and each[row["ref"]] is None:
-            grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).regrows
+            grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).takes_back
             row["outlook"] = (
-                f"heals {grows:g} health a second and you deal about {dealt:.0f}: you cannot kill it with "
+                "healed as fast as you hurt it when you fought it with this weapon: you cannot kill it with "
                 "what is in your hand. Go past it or leave"
+                if row["ref"] in stood else
+                f"heals {round(grows, 1):g} health a second and you deal about {dealt:.0f}: you cannot kill "
+                "it with what is in your hand. Go past it or leave"
                 if grows else
                 f"takes minutes to kill at the {dealt:.0f} health a second you deal")
-    clock = cost = 0.0
-    for left, seconds in enumerate(sorted(s for s in each.values() if s is not None)):
-        clock += seconds
-        cost += lost * seconds * (len(each) - left)
-    stays = sum(s is None for s in each.values())
-    healing = POTIONS * sum(p["total"] * p["count"] for p in combat_magic.healing_potions(session, obs))
+    clock, cost = _price(session, each)
+    stays, healing = sum(s is None for s in each.values()), _healing(session, obs)
     if stays and len(each) > 1:
         visible["fight_outlook"] = (f"{stays} of the {len(each)} enemies here cannot be killed with what is "
                                     "in your hand. Do not stay for this fight: go on past them, or leave")
@@ -87,3 +179,6 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
             f"To kill {f'all {len(each)}' if len(each) > 1 else 'it'} would take about {clock:.0f} s and "
             f"cost you about {cost:.0f} health. You have {hp:.0f}"
             + (f", and potions for {healing:.0f} more" if healing else ""))
+    if rows := hemmed(session):
+        visible.pop("fight_outlook", None)
+        visible["hemmed_in"] = _hemmed_in(session, rows)

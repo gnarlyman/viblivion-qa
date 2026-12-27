@@ -748,8 +748,8 @@ def to_learn(session: Any) -> list[str]:
             if (spell := the_spell(session, said)) and not knows(session, spell)]
 
 
-def _learn(run: Any, said: str) -> dict[str, Any]:
-    """One spell off the open list of a mage."""
+def _learn(run: Any, said: str, most: float | None = None) -> dict[str, Any]:
+    """One spell off the open list of a mage, for so much gold at the most."""
     session, want = run.s, (the_spell(run.s, said) or said).casefold()
     purse = loot._menu(session).get("your_gold")
     for _ in range(3):  # a row at the edge of the list only scrolls at the first click
@@ -759,7 +759,7 @@ def _learn(run: Any, said: str) -> dict[str, Any]:
         if row is None:
             return {"outcome": "known" if knows(session, want) else "not_for_sale", "item": said}
         name, price, purse = row["label"], row["stats"].get("gold"), menu.get("your_gold")
-        if None not in (price, purse) and price > purse:
+        if None not in (price, purse) and price > (purse if most is None else min(purse, most)):
             return {"outcome": "dear", "item": name, "price": price, "your_gold": purse}
         run.pick(row["i"])
         for _ in range(4):
@@ -778,7 +778,7 @@ def _learn(run: Any, said: str) -> dict[str, Any]:
     return {"outcome": "not_bought", "item": said, "your_gold": purse}
 
 
-def learn(session: Any, names: list[str]) -> dict[str, Any]:
+def learn(session: Any, names: list[str], most: dict[str, float] | None = None) -> dict[str, Any]:
     """Choose "Buy spells" in a talk, learn these as far as the gold goes, and come back to the talk.
 
     batch1_knight stood before Trayvond with 588 gold and "buy Heal Major Wounds" as the next step. Five times
@@ -792,7 +792,7 @@ def learn(session: Any, names: list[str]) -> dict[str, Any]:
                 break
             run.step(None, "shop_wait")
     for said in names if out["outcome"] == "done" else ():
-        got = _learn(run, said)
+        got = _learn(run, said, (most or {}).get(said))
         out.setdefault("errand", {})[said] = {
             "bought": "bought 1", "known": "she knows it already", "not_for_sale": "they do not teach it",
             "dear": f"it costs {got.get('price')} gold, and she has {got.get('your_gold')}",

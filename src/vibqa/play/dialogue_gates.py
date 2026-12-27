@@ -18,6 +18,9 @@ sent her: one answer of his about Raynil needs a disposition of 70, and the ques
 
 AI-475: some answers take gold, and the result script says how much.
 
+AI-791: some refusals end the talk. batch1_knight asked Orgnolf for his account in nine talks, was thrown
+out of each, and never came to win him over first. `turned_away` has the topics to leave alone until then.
+
 AI-663: some hang on a variable of a script that nobody outside the game can read. Countess Umbranox sends
 soldiers to Bruma once the gate before Anvil is closed. rt_shara_41 had asked her before that, closed the
 gate, came back three times and did not ask again. `stirs` has the topics where one person has any answer that
@@ -45,6 +48,7 @@ _GET_DISPOSITION = 76
 _COMPARE = (operator.eq, operator.ne, operator.gt, operator.ge, operator.lt, operator.le)
 _DELETED = 0x20
 _TOPIC_CHILDREN = 7
+_GOODBYE = 1  # among the flags of an answer
 _MOD_DISPOSITION = re.compile(r"(?<![\w.])moddisposition\s+player\s+(-?\d+)", re.I)
 _SET_STAGE = re.compile(r"\bsetstage\b", re.I)
 _PAYS = re.compile(r"\bremoveitem\s+(?:gold001|0*f)\b[\s,]+(\d+)", re.I)
@@ -64,6 +68,8 @@ class Reply:
     quest: int = 0  # whose answer it is: that of a quest that is over is not given any more
     gold: int = 0  # it takes from the player
     to: int | None = None  # the stage it sets of its own quest
+    ends: bool = False  # the talk is over with it
+    choices: tuple[str, ...] = ()  # what she can say to it, casefolded
 
     def lacks(self, pack: dict[int, int]) -> tuple[tuple[int, int], ...]:
         """(item, how many) it wants to see and she does not carry."""
@@ -132,6 +138,36 @@ class Gates:
                     break
             if found or not rows:
                 out[topic] = min(onward or found, default=needs)
+        return out
+
+    def turned_away(self, speaker: str, stages: dict[int, int] | None = None,
+                    score: int | None = None) -> dict[str, int]:
+        """{topic: the disposition it takes} where asking any sooner ends the talk. A disposition that she has
+        not seen yet counts as too low: a look at it costs nothing, and being shown the door does."""
+        out, now = {}, -1 if score is None else score
+        for topic, needs in self.gated(speaker, stages, score).items():
+            said = (r for r in self._said(speaker, topic) if r.fits(stages or {}, now) is not False)
+            if now < needs and (first := next(said, None)) and first.ends:
+                out[topic] = needs
+        return out
+
+    def leads(self, speaker: str, stages: dict[int, int] | None = None) -> dict[str, tuple[int, str]]:
+        """{topic, casefolded: (the disposition it takes, the answer)} where they ask her something back, and
+        one of her answers moves a quest once they like her well enough for it.
+
+        "Accuse" is open to anybody, and Chanel confesses at 70. canvas_1 had all three clues, accused her at
+        about 50, and had nothing for the Countess (AI-794)."""
+        out, stages, who = {}, stages or {}, speaker.casefold()
+        gated = {t.casefold(): (needs, t) for t, needs in self.gated(speaker, stages).items()}
+        for topic, rows in self.replies.items():
+            for reply in rows if gated else ():
+                if reply.who not in ("", who) or not reply.choices or reply.fits(stages, None) is False:
+                    continue
+                found = [gated[c] for c in reply.choices if c in gated and any(
+                    r.needs == gated[c][0] and r.moves and r.quest in stages and (
+                        r.to is None or r.to > stages[r.quest]) for r in self._said(speaker, c))]
+                if found:
+                    out[topic] = min(found)
         return out
 
     def shows(self, speaker: str, topic: str, stages: dict[int, int] | None, score: int | None,
@@ -204,6 +240,7 @@ def catalog(esm_path: Path) -> Gates:
     topics: dict[int, str] = {}
     gates: dict[tuple[int, int], int] = {}
     replies: dict[int, list[tuple[int | None, Reply, list[tuple[str, str]]]]] = {}
+    said_back: dict[int, list[tuple[int, ...]]] = {}  # the choices of each reply, in the same order
     quests: dict[str, int] = {}
     steps: list[tuple[int, int, dict[int, list[tuple[int, float]]], list[tuple[str, str]]]] = []
 
@@ -267,13 +304,17 @@ def catalog(esm_path: Path) -> Gates:
             pays = {int(n) for n in _PAYS.findall(script)}
             loss = max((-int(m.group(1)) for m in _MOD_DISPOSITION.finditer(script)), default=0)
             owner = next((v for t, v in fields if t == b"QSTI" and len(v) >= 4), None)
+            said_back.setdefault(topic, []).append(tuple(
+                struct.unpack_from("<I", v)[0] for t, v in fields if t == b"TCLT" and len(v) >= 4))
             replies.setdefault(topic, []).append((speaker if plain else None, Reply(
                 at=tuple((quest, *c) for quest, rows in at.items() for c in rows) if plain else (),
                 needs=needs if plain else None, items=tuple(items) if plain else (),
                 known=plain and known, loss=max(loss, 0),
                 moves=bool(_SET_STAGE.search(script)),
                 quest=struct.unpack_from("<I", owner)[0] if owner else 0,
-                gold=min(pays) if len(pays) == 1 else 0), sets := _SETS.findall(script)))
+                gold=min(pays) if len(pays) == 1 else 0,
+                ends=any(t == b"DATA" and len(v) >= 3 and v[2] & _GOODBYE for t, v in fields)),
+                sets := _SETS.findall(script)))
             if loss > 0:
                 pass  # no step on the way of a quest
             elif plain and speaker is not None and sets:
@@ -295,15 +336,18 @@ def catalog(esm_path: Path) -> Gates:
         if (who := speaker_key(speaker)) and (title := topics.get(topic)) and needs <= 100:
             opens.setdefault(who, {})[title] = needs
     said: dict[str, tuple[Reply, ...]] = {}
+    held = {topic for _, topic in gates}
     for topic, rows in replies.items():
         title = topics.get(topic, "").casefold()
+        choices = [tuple(topics.get(form, "").casefold() for form in back) for back in said_back[topic]]
         if not title or title == "greeting" or not any(
-                r.loss or r.gold or r.needs is not None or r.lacks({}) for _, r, _ in rows):
+                r.loss or r.gold or r.needs is not None or r.lacks({}) for _, r, _ in rows) and not any(
+                form in held for back in said_back[topic] for form in back):
             continue
         # One name for several people names nobody: what they say is left out, as in `opens`.
-        named = [(speaker_key(speaker), replace(reply, to=max(
+        named = [(speaker_key(speaker), replace(reply, choices=back, to=max(
             (int(n) for name, n in sets if quests.get(name.casefold()) == reply.quest), default=None)))
-            for speaker, reply, sets in rows]
+            for (speaker, reply, sets), back in zip(rows, choices, strict=True)]
         said[title] = (*said.get(title, ()),
                        *(replace(reply, who=who) for who, reply in named if who is not None))
     moves: dict[tuple[str, str], list] = {}

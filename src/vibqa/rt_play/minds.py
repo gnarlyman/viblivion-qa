@@ -46,7 +46,7 @@ OFFLINE = "heuristic-soak"  # the provider without a model: always the first mov
 # is "protect": it needs an enemy close by, and then it is a move at hand. 18 of 26 did nothing (AI-678).
 STEPS = ("travel", "survey", "fast_travel", "ask", "wait_hour", "loot", "gather", "brew", "repair",
          "practice", "spar", "sell", "buy", "heal", "attack", "follow", "sit", "listen", "charm", "go_to",
-         "recover_magicka", "stash", "drink")
+         "recover_magicka", "stash", "drink", "drop")
 
 
 @dataclass(slots=True)
@@ -189,7 +189,8 @@ Actions for `steps`:
   title of a quest works only where its log says `travel with query`. With
   `"on_foot": true` she walks, for a quest that sends her along a road, unless it is very far. With
   `"past_enemies": true` she runs on past enemies and drinks healing potions on the way, for when time presses
-  or a fight cannot be won. They may come after her. A bed, rented or free:
+  or a fight cannot be won. They may come after her. So to get away name a place outside or a town, never one
+  deeper in: there are more of them there. A bed, rented or free:
   `"query": "bed"`. To rent one, ask the innkeeper by name first and take the topic Bed.
 - `fast_travel {"query"}` leaves the building and goes to a town or place she has found before.
 - `survey {"query"}` looks for a thing, a kind of thing or a person near and far ("bed", "Glow Dust").
@@ -204,6 +205,8 @@ Actions for `steps`:
   who sells it.
 - `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is
   ill, "Water Breathing" right before a dive. For health use `heal`.
+- `drop {"item"}` puts one thing she carries, by its name, on the ground where she stands: for a quest that
+  wants it left somewhere. First the step that goes to that exact place.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away.
 `guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
@@ -214,7 +217,10 @@ jobs, supplies, trade, inventory, spells, completed.
 Her moral compass is for life. Choose the quests and the ways to do them that suit it. A theft that it allows
 is done by `travel` with the title of the quest, which takes the thing while nobody sees.
 
-The quest comes first, whatever the quest is. An enemy left behind is no unfinished business. Do not repeat a
+The quest comes first, whatever the quest is. While its next step lies in this building or this town, take
+that step before you leave, also for gear, gains or readiness: she would only have to come back. `ask` wins
+people over by itself, with persuasion, a Charm and gold. Never put it off for the sake of a level.
+An enemy left behind is no unfinished business. Do not repeat a
 step that `recent` shows failing: find out why, or go another way about it. When she is `stalled`, change the
 approach.
 """ + PREPARATION_PROMPT.replace("With every\n    reply, put in `goal`", "Put in `goal`")
@@ -269,6 +275,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
     (("ref", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
+    (("item",), ("drop",)),
     (("until",), ("wait_hour",)),
 )
 

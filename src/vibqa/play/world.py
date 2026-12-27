@@ -15,7 +15,7 @@ import re
 import struct
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Container, Iterator, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Sequence
 from functools import cached_property, lru_cache
 from heapq import heapify, heappop, heappush, nsmallest
 from pathlib import Path
@@ -27,7 +27,7 @@ from vibqa.play import advancement, commerce, hazards, magic, pits, plates, zone
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 37
+_VERSION = 38
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -268,7 +268,10 @@ class World:
         self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
         self.plates: dict[str, list[plates.Plate]] = defaultdict(list)
         self.pits: dict[str, list[pits.Pit]] = defaultdict(list)
+        self.deadly: dict[str, list[zones.Zone]] = defaultdict(list)  # touch it and die (AI-788)
         for info in (risks or {}).values():
+            if "deadly" in info:
+                self.deadly[info["cell"]].append(zones.read(info["deadly"]))
             if "pit" in info:
                 self.pits[info["cell"]].append(pits.Pit(tuple(info["pos"]), tuple(info["pit"]), info["turn"]))
             if "plate" in info:
@@ -525,6 +528,14 @@ class World:
         side = self._sides.get(self._space(cell)) if cell in self._cells else None
         return side is not None and side != home and side in self._burning
 
+    def into_oblivion(self, ref: Any) -> bool:
+        """Whether this door in Tamriel or one of its rooms leads into Oblivion."""
+        door, home = self._by_ref.get(parse_hex_id(ref)), self._sides.get((True, _OPEN_WORLDSPACE))
+        if door is None or self._sides.get(self._space(door.cell)) != home:
+            return False
+        other = self._by_ref.get(door.link) if door.link is not None else None
+        return bool(door.leads) if other is None else self.behind_gate(fmt_id(other.cell))
+
     def same_space(self, cell_id: str, other: str) -> bool:
         """Whether both cells share a continuous coordinate space in the index."""
         left, right = parse_hex_id(cell_id), parse_hex_id(other)
@@ -776,6 +787,13 @@ class World:
         door = self._by_ref.get(parse_hex_id(ref))
         other = self._by_ref.get(door.link) if door and door.link else None
         return (other.cell, other.pos) if other else None
+
+    def dead_end(self, ref: str) -> bool:
+        """Whether this door inside a building leads to rooms with no other way out than back through it."""
+        door, at = self._by_ref.get(parse_hex_id(ref)), self.behind(ref)
+        if not at or not at[1] or self._space(door.cell)[0] or self._space(at[0])[0]:
+            return False
+        return self._way(at[0], list(at[1]), {fmt_id(door.link)}, lambda space: space[0]) is None
 
     def door_link(self, ref: str) -> str | None:
         """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
@@ -1530,6 +1548,14 @@ class World:
             point == key or point.startswith(key + " ")) for r in rows if r.pos]
         return (sum(p[0] for p in at) / len(at), sum(p[1] for p in at) / len(at)) if at else None
 
+    def nearest_town(self, cell_id: Any, pos: Any, among: Iterable[str]) -> str | None:
+        """Out in the open country, the one of these towns that is the shortest way off."""
+        cell = self._cells.get(parse_hex_id(cell_id) or 0)
+        if cell is None or cell.world != _OPEN_WORLDSPACE or not pos:
+            return None
+        at = {town: spot for town in among if (spot := self._town_at(town))}
+        return min(at, key=lambda town: math.dist(at[town], pos[:2]), default=None)
+
     def whole_name(self, query: str) -> str | None:
         """The one person who has these words in their name with others between. The journal says "Countess
         Carvain", and shara_after_046 found nobody: she is Countess Narina Carvain. For "Countess Valga"
@@ -1931,7 +1957,7 @@ def _index(
     leads: dict[int, list[int]] = {}
     waters, fires = {}, set()  # the water of a cell or a world, and the kinds that burn
     catalog = magic.catalog(esm_path)
-    restorative_spells = catalog.restorative_spells
+    restorative_spells, deadly_spells = catalog.restorative_spells, catalog.deadly_spells
     skills = advancement.training(esm_path)
     for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
         if flags & _DELETED or ref == 0x14:  # deleted or player reference
@@ -1988,7 +2014,7 @@ def _index(
                 if tag == b"PKID" and len(data) == 4
             ]
         if kind == b"SCPT":
-            if risk := hazards.classify(E._zstr(subs.get(b"SCTX", b"")), restorative_spells):
+            if risk := hazards.classify(E._zstr(subs.get(b"SCTX", b"")), restorative_spells, deadly_spells):
                 scripts[ref] = risk
             continue
         if kind in (b"CELL", b"REFR") and (b"XOWN" in subs or b"XRNK" in subs or b"XGLB" in subs):

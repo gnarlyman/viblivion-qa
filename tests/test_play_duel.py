@@ -72,6 +72,23 @@ def test_pick_opponent_keeps_the_engaged_foe_until_another_presses_in():
     assert duel._pick_opponent([cur, other], cur, cur.ref) is other
 
 
+def test_one_that_takes_health_back_waits_until_those_who_fall_sooner_are_down():
+    # batch1_knight_032: 170 s at Gable the Traitor, who drains health, with two ghosts in reach (AI-803).
+    gable, ghost, far = _view(d=110.0, act=-1), _view(d=120.0, act=-1), _view(d=900.0, act=-1)
+    ghost.ref, far.ref, gable.takes_back = "FF000002", "FF000003", 4.0
+    views, needs = [gable, ghost, far], {gable.ref: 60.0, ghost.ref: 28.0, far.ref: 5.0}
+    pick = lambda current: duel._pick_opponent(views, gable, current, lasts=lambda v: needs[v.ref])  # noqa: E731
+    assert pick(gable.ref) is ghost and pick(None) is ghost
+    assert pick(ghost.ref) is ghost  # and stays with it
+    needs[gable.ref] = 10.0
+    assert pick(gable.ref) is gable  # nearly down: finish him
+    needs[gable.ref] = None  # she cannot bring him down at all
+    assert pick(gable.ref) is ghost
+    gable.takes_back = 0.0
+    assert pick(gable.ref) is gable
+    assert duel._pick_opponent(views, gable, gable.ref) is gable
+
+
 def test_a_backed_off_weak_foe_stays_the_target_over_a_fresh_one_pressing_in(monkeypatch):
     # sig_c61 seq 3506: Caitiff 2090 at 17/84 stepped back to 218, Scamp 208E (full) swinging from 181.
     def pair():

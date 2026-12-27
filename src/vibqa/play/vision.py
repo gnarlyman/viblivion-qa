@@ -16,6 +16,7 @@ from vibqa.play import (
     quest_log,
     quest_spots,
     quest_things,
+    quest_uses,
     shelves,
     skills,
     told,
@@ -114,9 +115,12 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None, came_
     if not world or not hasattr(world, "door_destination"):
         return {}
     dest = world.door_destination(ref)
+    dives = {"into_oblivion": True} if hasattr(world, "into_oblivion") and world.into_oblivion(ref) else {}
+    if dives and not dest:  # the game draws which plane when she goes in
+        return {"leads_to": "a plane of Oblivion", **dives}
     if not dest:
         return {"passage": "local gate"} if dest == "" else {}
-    out = {"leads_to": world.place(dest) or dest}
+    out = {"leads_to": world.place(dest) or dest, **dives}
     if hasattr(world, "interior_link") and (link := world.interior_link(dest, ref)):
         _, entry, landing = link
         if abs(landing[2] - entry[2]) > skills.PICK_DIST:
@@ -125,6 +129,8 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None, came_
         out["destination_area"] = kind
         if kind == "open world" and out["leads_to"] == dest:
             out["leads_to"] = "Tamriel"
+    if hasattr(world, "dead_end") and world.dead_end(ref):
+        out["dead_end"] = True
     if len(history) > 1 and history[-2] == dest and came_by in (None, ref):
         out["back_to_previous"] = True
     elif dest in history or (memory and dest in memory.visited):
@@ -1128,7 +1134,24 @@ BED_RIGHTS = {
     "member": "free for members of your guild",
     "nobody": "nobody's, free to use",
     "other": "someone else's: a crime",
+    "taken": "somebody lies in it or is on the way to it: take another one",
 }
+TAKEN_HOURS = 8.0  # so long somebody may sleep in it
+
+
+def bed_taken(session: Any, ref: str) -> None:
+    """She used it and no menu came. The game says nothing when a bed has no free place left. In the Anvil
+    Fighters Guild batch1_knight_022 went back to such a bed ten times, with five others there (AI-798)."""
+    from vibqa.play import loot
+
+    session.__dict__.setdefault("_beds_taken", {})[ref] = loot._hours(session)
+
+
+def _taken(session: Any, ref: str) -> bool:
+    from vibqa.play import loot
+
+    since = (getattr(session, "_beds_taken", None) or {}).get(ref)
+    return since is not None and loot._hours(session) - since < TAKEN_HOURS
 
 
 def _beds(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1140,9 +1163,10 @@ def _beds(session: Any, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return hits
     ranks, here = saved.get("faction_ranks") or {}, session.cur.get("cell_id")
     marked = [
-        {**hit, "sleep": BED_RIGHTS[ask(hit["ref"], hit.get("cell") or here, ranks)]}
+        {**hit, "sleep": BED_RIGHTS["taken" if _taken(session, hit["ref"]) else ask(
+            hit["ref"], hit.get("cell") or here, ranks)]}
         if hit.get("ref") and _is_bed(hit) else hit for hit in hits]
-    return sorted(marked, key=lambda hit: hit.get("sleep") == BED_RIGHTS["other"])
+    return sorted(marked, key=lambda hit: hit.get("sleep") in (BED_RIGHTS["other"], BED_RIGHTS["taken"]))
 
 
 def _sells_again(session: Any, ref: str) -> dict[str, str]:
@@ -1232,8 +1256,9 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term and (spots := quest_spots.rows(session, term) or quest_things.rows(
-            session, term) or quest_things.rows(session, quest_things.named(session, term))
+    if not living and term and (spots := quest_spots.rows(session, term) or quest_uses.rows(
+            session, term) or quest_things.rows(session, term) or quest_things.rows(
+                session, quest_things.named(session, term))
             or hearsay.rows(session, term) or quest_spots.rows(session, term, quest_spots.aiming)):
         # AI-391, AI-495: she named a quest that waits for her to come somewhere, for a thing, or the thing.
         hits = spots
@@ -1576,6 +1601,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "leads_to",
                 "destination_area",
                 "back_to_previous",
+                "dead_end",
                 "visited",
                 "passage",
                 "approach_dz",

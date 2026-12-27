@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from vibqa.play.situation_v1.belief import Belief, SituationState, TacticalSpot
+from vibqa.play.situation_v1.belief import DEAD_END, OUTSIDE, Belief, SituationState, TacticalSpot
 
 PLAYER_RUN_UPS = 220.0
 
@@ -87,7 +87,7 @@ class TacticalField:
 
         # 2. Nearby doors / exits (chokepoints + escape routes)
         for row in model_obs.get("nearby") or []:
-            if row.get("type") != "DOOR":
+            if row.get("type") != "DOOR" or row.get("into_oblivion"):  # no refuge (AI-800)
                 continue
             ref = str(row.get("ref") or "")
             if not ref:
@@ -103,6 +103,12 @@ class TacticalField:
             name = str(row.get("name") or "Door")
             is_exit = "door to" in name.casefold()
             back_prev = bool(row.get("back_to_previous"))
+            # Of three doors the list told only the names. With one she could not kill behind her, emma_lab_6
+            # took the ladder to the captain's cabin and not the hole in the hull, and died there (AI-785).
+            leads = ""
+            if model_obs.get("current_area") == "interior":
+                outside = row.get("destination_area") in ("open world", "separate exterior")
+                leads = OUTSIDE if outside else DEAD_END if row.get("dead_end") else ""
             # Penalize routes that cross directly through a hostile's bearing at closer distance
             crossing_threat = any(
                 h.dist < dist and abs(((h.bearing_deg - bearing + 180) % 360) - 180) < 35.0 for h in hostiles
@@ -110,6 +116,7 @@ class TacticalField:
             score = (
                 (1.35 if is_exit else 0.95) * trav_conf
                 - (0.85 if back_prev else 0.0)
+                + {OUTSIDE: 0.6, DEAD_END: -0.6}.get(leads, 0.0)
                 - (0.5 if crossing_threat else 0.0)
                 - dist / 2000.0
             )
@@ -119,7 +126,7 @@ class TacticalField:
                 state.player.pos[1] + dist * math.cos(ang),
                 state.player.pos[2] + dz,
             )
-            suffix = " [back to previous]" if back_prev else ""
+            suffix = (" [back to previous]" if back_prev else "") + (f" [{leads}]" if leads else "")
             spots.append(
                 TacticalSpot(
                     spot_id="",
@@ -137,6 +144,7 @@ class TacticalField:
                     outside_heal_range=is_exit and not back_prev,
                     ledge_risk=0.05,
                     score=score,
+                    leads=leads,
                 )
             )
 

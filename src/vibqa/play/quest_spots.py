@@ -41,9 +41,12 @@ _STAGE = re.compile(r"getstage\s+\"?(\w+)\"?\s*(==|>=|<=|<|>|!=)\s*(\d+)")
 _DONE = re.compile(r"getstagedone\s+\"?(\w+)\"?[\s,]+(\d+)\s*==\s*([01])")
 _ONCE = re.compile(r"(\w+)\s*==\s*([01])")
 _FLAG = re.compile(r"set\s+(\w+)\s+to\s+(-?\d+)\s*$")
+_GONE = re.compile(r"player\s*\.\s*getitemcount\s+\"?(\w+)\"?\s*==\s*0")
 _OWN = re.compile(r"(\w+)\s*==\s*\d+")
 _IS = ("==", "!=", ">", ">=", "<", "<=")
 GET_STAGE = 58  # the function of a condition
+CARRIED = {b"WEAP", b"ARMO", b"CLOT", b"MISC", b"BOOK", b"INGR", b"ALCH", b"KEYM", b"SLGM", b"APPA", b"SGST",
+           b"LIGH", b"AMMO"}  # kinds of things that fit in the pack
 _TREAD = re.compile(r"^begin\s+ontrigger(\s+player(ref)?)?$", re.M)
 _PACE = "fquestdelaytime"  # how often a script looks, and nothing that happens
 
@@ -66,6 +69,7 @@ class Spot(NamedTuple):
     scene: bool = False  # it sets none, and only something begins: `stage` is then its place in the order
     zone: bool = False  # she has to stand in it, and `radius` is half its shorter side
     aim: bool = False  # the quest only points at it. Being there sets nothing, and `stage` is of no use
+    leave: str = ""  # a thing that has to be out of her pack there
 
     def waits(self, stage: int | None) -> bool:
         """Whether the quest stands where only her coming moves it."""
@@ -162,6 +166,24 @@ def read(script: str, quest: str) -> list[tuple[str, float, int, tuple[tuple[str
     return list(dict.fromkeys(found))  # one place can set two stages
 
 
+def leaves(script: str, quest: str) -> list[tuple[str, float, int, tuple[tuple[str, int], ...], str]]:
+    """The same for spots where a thing has to be out of her pack, with its name in the script.
+
+    Four Everscamps follow whoever carries their staff, until it lies at the altar in Darkfathom Cave.
+    batch1_knight stood there with it in the pack. That counted as having been there, so nothing led back,
+    and the search for "Sheogorath" led to a door into another world, seven times (AI-796)."""
+    found = []
+    for stack, line in _under(script):
+        parts = [part.strip().strip("()").strip() for part in " && ".join(stack).split("&&")]
+        things = [match[1] for part in parts if (match := _GONE.fullmatch(part))]
+        rest = [part for part in parts if not _GONE.fullmatch(part)]
+        if len(things) == 1 and (sets := _SET.search(line)) and sets[1] == quest and (
+                held := _held(rest, quest, {})):
+            place, radius, asks = held
+            found.append((place, radius, int(sets[2]), asks, things[0]))
+    return found
+
+
 @lru_cache(maxsize=2)
 def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]:
     buf = memoryview(master.read_bytes())
@@ -182,9 +204,18 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, tuple[Spot, ...]]
         elif tag == b"QUST" and row.get(b"FULL") and len(row.get(b"SCRI", b"")) == 4:
             quests[form] = E._zstr(row.get(b"EDID", b"")).lower(), struct.unpack("<I", row[b"SCRI"])[0]
     wanted: dict[int, list[Any]] = {}
+    laid = {form: rows for form, (name, script) in quests.items()
+            if (rows := leaves(scripts.get(script, ""), name))}
+    named = {thing for rows in laid.values() for *_, thing in rows}
+    things = {name: P.fmt_id(form)
+              for _, form, record in (E.group_records(CARRIED, buf, 0, len(buf)) if named else ())
+              if (name := E._zstr(dict(E._subrecords(record)).get(b"EDID", b"")).lower()) in named}
     for form, (name, script) in quests.items():
         text = scripts.get(script, "")
-        if rows := [(*r, False) for r in read(text, name)] + [(*r, True) for r in scenes(text, name)]:
+        rows = [(*r, False) for r in read(text, name)] + [(*r, True) for r in scenes(text, name)]
+        rows += [(*r, False, False, False, things[thing])
+                 for *r, thing in laid.get(form, ()) if thing in things]
+        if rows:
             wanted[form] = rows
     boxes = {form: box for form, box in boxes.items()
              if _TREAD.search("\n".join(_lines(scripts.get(box[1], ""))))}
@@ -293,6 +324,12 @@ def open_stages(session: Any) -> list[tuple[int, str, int]]:
             if form in stages and form not in over and quest.title.casefold() not in done]
 
 
+def carries(session: Any, form: str) -> bool:
+    obs = getattr(session, "cur", None) or {}
+    return any(P.fmt_id(P.parse_hex_id(item.get("id"))) == form and item.get("count")
+               for item in (obs.get("possessions") or {}).get("items") or ())
+
+
 def waiting(session: Any) -> list[tuple[str, Spot]]:
     """(title, spot) of the quests in the log that go on when she comes to a spot: the next one of each."""
     known = getattr(session, "quest_spots", None)
@@ -301,7 +338,7 @@ def waiting(session: Any) -> list[tuple[str, Spot]]:
     been, out = _been(session), []
     for form, title, stage in open_stages(session):
         ahead = [s for s in known.get(form, ()) if not s.aim and s.waits(stage)
-                 and been.get(s.ref) != s.stage]
+                 and (carries(session, s.leave) if s.leave else been.get(s.ref) != s.stage)]
         ahead = [s for s in ahead if not s.scene] or ahead
         out += [(title, s) for s in ahead if s.stage == min(a.stage for a in ahead)]
     return out
@@ -397,7 +434,26 @@ def how(session: Any, title: str) -> str | None:
     if not (hits := rows(session, title)):
         return None
     where = session.world.location_label(hits[0]["cell"], hits[0]["pos"])
+    thing = next((_called(session, spot) for name, spot in waiting(session)
+                  if name == title and spot.ref == hits[0]["ref"] and spot.leave), None)
+    if thing:
+        return (f"It goes on once you leave {thing} at a spot ({where}). travel with query \"{title}\" "
+                f"goes to that spot. There use drop with item \"{thing}\".")
     return f"It goes on once you get to a spot ({where}). travel with query \"{title}\" goes to that spot."
+
+
+def _called(session: Any, spot: Spot) -> str:
+    return session.name_of(None, spot.leave) or spot.leave
+
+
+def to_leave(session: Any, obs: dict[str, Any]) -> tuple[str, str] | None:
+    """(title, thing) when she stands at a spot where a quest waits for this thing to leave her pack."""
+    cell, pos = obs.get("cell_id"), obs.get("pos")
+    if not cell or not pos:
+        return None
+    return next(((title, _called(session, spot)) for title, spot in waiting(session) if spot.leave
+                 and session.world.same_space(cell, P.fmt_id(spot.cell))
+                 and _off(spot, pos) < spot.radius), None)
 
 
 def aim(session: Any, title: str) -> str | None:
@@ -433,6 +489,9 @@ def told(session: Any, obs: dict[str, Any]) -> str | None:
             continue
         left = _off(spot, pos) - spot.radius
         if left < 0:
+            if spot.leave:
+                thing = _called(session, spot)
+                return f"{hit['name']} goes on when you leave {thing} right here: drop with item \"{thing}\"."
             _been(session)[spot.ref] = spot.stage
         elif left < CLOSE:
             near.append((left, hit["name"]))
