@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -27,6 +27,8 @@ class ChatSendBody(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
     model: str | None = None
     effort: str | None = None
+    delivery: Literal["auto", "queue", "force"] = "auto"
+    expected_turn_id: int | None = None
 
 
 class WorkOrderBody(BaseModel):
@@ -170,6 +172,8 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
                 context=body.context,
                 model=body.model,
                 effort=body.effort,
+                delivery=body.delivery,
+                expected_turn_id=body.expected_turn_id,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -177,13 +181,15 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/ops/chat/{lead_id}/interrupt")
-    def api_ops_chat_interrupt(lead_id: str) -> dict[str, Any]:
-        return chat.interrupt(lead_id)
+    def api_ops_chat_interrupt(lead_id: str, expected_turn_id: int | None = None) -> dict[str, Any]:
+        return chat.interrupt(lead_id, expected_turn_id=expected_turn_id)
 
     @app.post("/api/ops/chat/{lead_id}/reset")
     def api_ops_chat_reset(lead_id: str) -> dict[str, Any]:
         try:
             return {"lead": chat.reset_session(lead_id)}
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

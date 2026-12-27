@@ -2342,7 +2342,18 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   align-items: flex-end;
 }
 
+.ops-send-actions, .ops-send-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ops-send-actions > span { flex: 1 1 190px; }
+.ops-send-buttons { margin-left: auto; }
+
 .ops-input {
+  min-width: 0;
   flex: 1 1 auto;
   resize: vertical;
   background: var(--surface-2);

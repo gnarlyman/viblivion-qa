@@ -278,6 +278,9 @@ class OpsStore:
             conn.executescript(OPS_SCHEMA_SQL)
             conn.execute("BEGIN IMMEDIATE")
             try:
+                columns = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)")}
+                if "delivery" not in columns:
+                    conn.execute("ALTER TABLE chat_messages ADD COLUMN delivery TEXT NOT NULL DEFAULT ''")
                 for slot in POOL_SLOTS:
                     wt = str(self.pool_root / slot["slot_name"])
                     conn.execute(
@@ -991,6 +994,9 @@ class OpsStore:
             if row is None:
                 raise KeyError(f"Unknown lead_id: {lead_id!r}")
             d = dict(row)
+            d["queued_count"] = conn.execute(
+                "SELECT COUNT(*) FROM chat_messages WHERE lead_id = ? AND status = 'queued'", (lead_id,)
+            ).fetchone()[0]
             self.emit_event("lead_updated", {"lead": d}, conn=conn)
             return d
 
@@ -1004,6 +1010,7 @@ class OpsStore:
         tool_calls: list[dict[str, Any]] | None = None,
         context: dict[str, Any] | None = None,
         status: str = "done",
+        delivery: str = "",
         usage: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = _now_iso()
@@ -1012,8 +1019,8 @@ class OpsStore:
                 """
                 INSERT INTO chat_messages (
                     lead_id, role, content, thoughts, tool_calls_json, context_json,
-                    status, usage_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    status, delivery, usage_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     lead_id,
@@ -1023,6 +1030,7 @@ class OpsStore:
                     json.dumps(tool_calls or [], ensure_ascii=False),
                     json.dumps(context or {}, ensure_ascii=False),
                     status,
+                    delivery,
                     json.dumps(usage or {}, ensure_ascii=False),
                     now,
                     now,
@@ -1042,6 +1050,7 @@ class OpsStore:
         thoughts: str | None = None,
         tool_calls: list[dict[str, Any]] | None = None,
         status: str | None = None,
+        delivery: str | None = None,
         usage: dict[str, Any] | None = None,
         emit: bool = True,
     ) -> dict[str, Any]:
@@ -1054,6 +1063,8 @@ class OpsStore:
             updates["tool_calls_json"] = json.dumps(tool_calls, ensure_ascii=False)
         if status is not None:
             updates["status"] = status
+        if delivery is not None:
+            updates["delivery"] = delivery
         if usage is not None:
             updates["usage_json"] = json.dumps(usage, ensure_ascii=False)
         cols = ", ".join(f"{k} = ?" for k in updates)
@@ -1076,27 +1087,38 @@ class OpsStore:
             ).fetchall()
         return [self._unpack_msg(r) for r in rows]
 
+    def unfinished_chat_messages(self, lead_id: str) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM chat_messages WHERE lead_id = ? "
+                "AND (status = 'streaming' OR delivery IN ('pending', 'sending'))",
+                (lead_id,),
+            ).fetchall()
+        return [self._unpack_msg(row) for row in rows]
+
     def pop_next_queued_user_message(self, lead_id: str) -> dict[str, Any] | None:
         with self._lock, self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 row = conn.execute(
                     "SELECT * FROM chat_messages WHERE lead_id = ? AND role = 'user' "
-                    "AND status = 'queued' ORDER BY id ASC LIMIT 1",
+                    "AND status = 'queued' ORDER BY delivery = 'priority' DESC, id LIMIT 1",
                     (lead_id,),
                 ).fetchone()
                 if row is None:
                     conn.execute("COMMIT")
                     return None
                 conn.execute(
-                    "UPDATE chat_messages SET status = 'done', updated_at = ? WHERE id = ?",
+                    "UPDATE chat_messages SET status = 'done', delivery = '', updated_at = ? WHERE id = ?",
                     (_now_iso(), int(row["id"])),
                 )
                 updated = conn.execute(
                     "SELECT * FROM chat_messages WHERE id = ?", (int(row["id"]),)
                 ).fetchone()
+                message = self._unpack_msg(updated)
+                self.emit_event("chat_delta", {"message": message}, conn=conn)
                 conn.execute("COMMIT")
-                return self._unpack_msg(updated)
+                return message
             except Exception:
                 conn.execute("ROLLBACK")
                 raise

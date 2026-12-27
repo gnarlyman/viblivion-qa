@@ -96,9 +96,16 @@ uv run vibqa ops wait-jobs --all-active --timeout 1800
 
 - **Locked `100vh` Three-Pane Layout (`#ops`):**
   - **Left Pane:** Tabbed **Pools & Routing** (live 5-pool bars + active circuit-breaker assignments) and **Worktrees** (live slot leases + 1-click force release).
-  - **Center Pane:** Persistent `CREATE_NO_WINDOW` `stream-json` / JSONL streaming threads to `@agy-lead`, `@claude-lead`, and `@codex-lead` with vendored offline GFM Markdown + DOMPurify rendering (`marked@18.4.4` + `dompurify@3.5.2`), copyable code blocks, folded tool-step history, 1-second live working heartbeat bars, mid-turn message queueing, `Interrupt` / `New`, and `/ticket <title>` zero-token work-order creation.
+  - **Center Pane:** Persistent `CREATE_NO_WINDOW` `stream-json` / JSONL streaming threads to `@agy-lead`, `@claude-lead`, and `@codex-lead` with vendored offline GFM Markdown + DOMPurify rendering (`marked@18.4.4` + `dompurify@3.5.2`), copyable code blocks, folded tool-step history, 1-second live working heartbeat bars, live follow-ups, explicit queueing, `Stop` / `New`, and `/ticket <title>` zero-token work-order creation.
   - **Right Pane:** Tabbed **Queues** (work orders + Noise Gate incidents), **PR Stacks** (`integration/qa-live` + `stack:actor-save`, `stack:threading-render`, `stack:obse`, `standalone` + bridge health), **Worker Peek** (read-only background JSONL transcripts), and **Tracker** (live `ISSUE_TRACKER.md` search + rendered Markdown issue pages).
 - **Global Slide-Over Drawer (`Ctrl+.`):** Accessible from every WebUI route (`#compare`, `#ai`, `#live`, `#builds`, etc.) with shared in-memory scroll/streaming state and a 1-click **"Attach view context"** chip.
+
+Both chat surfaces use the same controls. **Shift+Enter** inserts a new line.
+
+- **Claude and Codex** accept **Enter** or **Send now** during the current task. Claude reads live input at its next opportunity, which can be after a foreground tool returns. Codex steers the active turn by ID. **Queue for later** starts a separate turn. Peer messages also wait in the queue.
+- **Antigravity** queues **Enter** during work. Confirming **Force send** cancels the displayed task and runs your message first, then drains the existing queue in order. The interrupted task does not resume automatically. A stale confirmation leaves the new task alone.
+- **Stop** cancels the current task and can terminate its tools. Queued work still runs. **New** starts a fresh conversation when idle.
+- **Delivered** means the provider acknowledged the follow-up. **Delivery unconfirmed** means the connection ended without an acknowledgment. Check the transcript before resending. Unsent messages and explicitly rejected steers fall back to the queue when the active turn ends normally.
 
 ---
 
