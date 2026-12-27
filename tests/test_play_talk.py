@@ -616,3 +616,25 @@ def test_she_stands_up_to_talk(monkeypatch):
     monkeypatch.setattr(loot._Search, "step", seen)
     assert talk.ask(s, REF)["outcome"] == "done"
     assert keys[:2] == [("talk_stand", "sneak"), ("talk_open", None)]
+
+
+@pytest.mark.parametrize("sale", [{}, {"sold": {"Ruby": 1}, "bought": {"Yarn": 1}, "steps": 5, "frames": 50}])
+def test_the_talk_with_a_mage_teaches_what_the_plan_buys(monkeypatch, sale):
+    """After the sale, which may bring the gold for it (AI-777)."""
+    s = _session(monkeypatch, {"Rumors": ("Nothing.", None, "list"), "Barter": ("", None, "list"),
+                               "Buy spells": ("", None, "list")})
+    s.goal = {"success": {"ready": bool(sale)}}
+    done = []
+    monkeypatch.setattr(preparation, "mending", lambda session: ([], None))
+    monkeypatch.setattr(market, "business", lambda session, name: (True,))
+    monkeypatch.setattr(market, "visit", lambda session, i: done.append("sale") or dict(sale))
+    monkeypatch.setattr(market, "to_learn", lambda session: ["Protect"])
+    monkeypatch.setattr(market, "learn", lambda session, names: done.append(names) or {
+        "outcome": "done", "bought": {"Protect": 1}, "steps": 3, "frames": 9})
+    out = talk._business(s, loot._menu(s))
+    assert done == [*(["sale"] if sale else []), ["Protect"]]
+    assert out["bought"] == {**sale.get("bought", {}), "Protect": 1}
+    assert out["steps"] == sale.get("steps", 0) + 3
+    monkeypatch.setattr(market, "to_learn", lambda session: [])
+    monkeypatch.setattr(market, "business", lambda session, name: (False,))
+    assert talk._business(s, loot._menu(s)) == {}

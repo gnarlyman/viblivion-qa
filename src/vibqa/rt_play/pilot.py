@@ -558,7 +558,8 @@ class RtPilot(SituationController):
             if dealer and action["type"] == dealer["for"]:
                 action = {"type": "ask", "ref": dealer["ref"]}
                 how = f", with {dealer['name']}: walk there and talk"
-            if not in_world and (row := _counter(action, seen["menu"], allowed)) and (
+            if not in_world and (row := _counter(
+                    action, seen["menu"], allowed, market.the_spell(s, x.action.get("item")))) and (
                     action["type"] != "repair" or preparation.mending(s, sound=100)[0]):
                 action, how = {"type": "menu_select", "option": row["i"]}, f": choose \"{row['label']}\""
             if in_world and dealer and dealer["for"] == "buy" == x.action["type"]:
@@ -783,7 +784,8 @@ class RtPilot(SituationController):
             if kind == "sell":
                 return next(({**r, "for": kind} for r in market.takers(self.session)), None)
             if kind == "buy" and x.action.get("item"):
-                name, near = errands.the_name(self.session, x.action["item"]), market.sellers(self.session)
+                name, near = errands.the_name(self.session, x.action["item"]), market.who_has(
+                    self.session, x.action["item"])
                 if left := [r for r in near if not market.sold_out(self.session, r["name"], name)]:
                     return {**left[0], "for": kind}
                 if near:
@@ -807,6 +809,9 @@ class RtPilot(SituationController):
             # "Once the stone is secured, deliver it to Martin": rt_life_23 had not got into the room with the
             # stone, and rode to him without it (AI-657).
             return f"she does not carry it yet: {x.needs}"
+        if kind == "buy" and (spell := market.only_a_spell(self.session, x.action.get("item"))) and (
+                market.knows(self.session, spell)):
+            return "she knows this spell"
         if kind in GOES | PERSONAL and (done := self._done_with(x)):
             return f'{done[0]} has given all that "{done[1]}" wants of them'  # (AI-734)
         if str(x.action.get("query")).casefold() in onward.BEDS and FOR_A_LEVEL.search(x.why) and (
@@ -968,7 +973,8 @@ class RtPilot(SituationController):
             if how and not how.startswith("bought"):
                 self._fails(x, how)
                 continue
-            if did.get(kind) or kind == "buy" and isinstance(bought, dict) and x.action.get("item") in bought:
+            if how or did.get(kind) or kind == "buy" and isinstance(bought, dict) and (
+                    x.action.get("item") in bought):
                 x.state = "done"
                 self.since_plan.append(f"{said(x.action)} -> done in the talk")
 
@@ -1350,14 +1356,16 @@ def ended(kind: str, result: dict[str, Any]) -> str:
 
 def _shop(menu: dict[str, Any]) -> bool:
     return bool(menu.get("barter") or menu.get("repair_service")) or menu.get("kind") == "dialogue" and any(
-        r.get("label") in ("Barter", "Repair") for r in menu.get("options") or ())
+        r.get("label") in ("Barter", "Repair", market.SPELLS) for r in menu.get("options") or ())
 
 
-def _counter(action: dict[str, Any], menu: dict[str, Any], allowed: M.Allowed) -> dict[str, Any] | None:
+def _counter(action: dict[str, Any], menu: dict[str, Any], allowed: M.Allowed,
+             spell: str | None = None) -> dict[str, Any] | None:
     """The line of a merchant's talk that leads to this step, when it cannot be done before that."""
     if menu.get("kind") != "dialogue" or not (label := COUNTER.get(action["type"])) or allowed(action):
         return None
-    return next((r for r in menu.get("options") or () if r.get("label") == label), None)
+    rows = {r.get("label"): r for r in menu.get("options") or ()}
+    return (rows.get(market.SPELLS) if spell else None) or rows.get(label)
 
 
 def away(there: tuple[Any, bool, list[float]], here: tuple[Any, bool, list[float]]) -> bool:

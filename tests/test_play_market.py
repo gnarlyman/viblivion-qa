@@ -485,3 +485,94 @@ def test_who_near_her_buys_what_she_has_to_sell(monkeypatch):
     assert [r["name"] for r in market.takers(s)] == ["Borba"]
     monkeypatch.setattr(market, "unused", lambda s: {})
     assert market.takers(s) == []
+
+
+MAGE, SPELLS = "00003646", {"0000A001": "Heal Major Wounds", "0000A002": "Protect", "0000A003": "Soul Trap"}
+PRICES = {"Defend": 214, "Heal Major Wounds": 267, "Protect": 68, "Protect Other": 82, "Soul Trap": 355}
+
+
+def _mage(monkeypatch, gold=375, knows=(), plan=("Heal Major Wounds", "protect spell"), goods=()):
+    """Trayvond as recorded: his talk, the list of spells, and one question for each."""
+    ids = {name: fid for fid, name in SPELLS.items()}
+    s = SimpleNamespace(
+        goods_names=set(goods), plan_buys=dict.fromkeys(plan, 1), name_of=lambda ref, base: "Trayvond",
+        magic=SimpleNamespace(describe=lambda fid: {"kind": "spell", "name": SPELLS.get(fid)}),
+        world=SimpleNamespace(sells_again=lambda ref, hour: None, providers={
+            MAGE: {"offers": ["Spell merchant"], "spells": [{"name": n} for n in PRICES]},
+            "0000000A": {"offers": ["General merchant"]}}),
+        cur={"mode": 2, "game_hour": 12.0, "pos": [0, 0, 0], "possessions": {
+            "items": [], "spells": [{"id": ids[n]} for n in knows]}, "nearby": [
+            {"ref": f"0x{r}", "base": "0x1", "ft": 35, "pos": [x, 0, 0]}
+            for r, x in (("0000000A", 100), (MAGE, 200))]})
+    shop = {"screen": "talk", "gold": gold, "item": None}
+
+    def rows():
+        have = {SPELLS[r["id"]] for r in s.cur["possessions"]["spells"]}
+        return [n for n in PRICES if n not in have]
+
+    def menu_of(session):
+        if shop["screen"] == "talk":
+            return {"kind": "dialogue", "text": ["Trayvond"], "options": [
+                dict(i=0, label="Rumors"), dict(i=1, label="Buy spells"), dict(i=2, label="Goodbye")]}
+        if shop["screen"] == "list":
+            return {"kind": "spell_shop", "your_gold": shop["gold"], "options": [
+                *(dict(i=n, label=x, stats={"gold": PRICES[x], "magicka": 9}) for n, x in enumerate(rows())),
+                dict(i=50, label="Haggle"), dict(i=51, label="Exit")]}
+        return {"kind": "message", "options": [dict(i=0, label="Yes"), dict(i=1, label="No")], "text": [
+            f"Are you sure you want to buy {shop['item']} for {PRICES[shop['item']]} gold?"]}
+
+    def pick(session, i):
+        if shop["screen"] == "talk":
+            assert i == 1
+            shop["screen"] = "list"
+        elif shop["screen"] == "list":
+            shop.update(screen="talk") if i == 51 else shop.update(screen="ask", item=rows()[i])
+        else:
+            assert i == 0
+            shop["gold"] -= PRICES[shop["item"]]
+            s.cur["possessions"]["spells"].append({"id": ids[shop["item"]]})
+            shop["screen"] = "list"
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    monkeypatch.setattr(loot, "_menu", menu_of)
+    monkeypatch.setattr(skills, "menu_select", pick)
+    return s, shop
+
+
+@pytest.mark.parametrize("gold, bought, protect", [
+    (375, {"Heal Major Wounds": 1, "protect spell": 1}, "bought 1"),
+    (300, {"Heal Major Wounds": 1}, "it costs 68 gold, and she has 33")])
+def test_the_spells_of_the_plan_are_learned_in_the_talk(monkeypatch, gold, bought, protect):
+    """batch1_knight asked Trayvond five times, saw "Buy spells" and said goodbye (AI-777)."""
+    s, shop = _mage(monkeypatch, gold)
+    assert market.to_learn(s) == ["Heal Major Wounds", "protect spell"]
+    out = market.learn(s, market.to_learn(s))
+    assert out["bought"] == bought and out["errand"] == {
+        "Heal Major Wounds": "bought 1", "protect spell": protect}
+    assert shop["screen"] == "talk"
+    assert shop["gold"] == out["your_gold"] == gold - sum(267 if n[0] == "H" else 68 for n in bought)
+
+
+def test_a_spell_she_knows_or_nobody_teaches_is_not_looked_for(monkeypatch):
+    s, _ = _mage(monkeypatch, knows=["Protect"], plan=("Protect", "Ectoplasm"), goods=["Ectoplasm"])
+    assert market.to_learn(s) == []
+    assert market.errand_goods(s, "Trayvond") == {"Ectoplasm": 1}
+
+
+def test_a_spell_is_bought_from_who_teaches_it(monkeypatch):
+    s, _ = _mage(monkeypatch, goods=["Soul Trap", "Ectoplasm"])
+    assert [r["ref"] for r in market.who_has(s, "Protect")] == [MAGE]
+    assert [r["ref"] for r in market.who_has(s, "Ectoplasm")] == ["0000000A", MAGE]
+    s.cur["nearby"].pop()
+    assert market.who_has(s, "Protect") == []
+    assert [r["ref"] for r in market.who_has(s, "Soul Trap")] == ["0000000A"]  # a scroll has that name too
+
+
+def test_buy_learns_a_spell_from_the_open_list(monkeypatch):
+    s, shop = _mage(monkeypatch)
+    shop["screen"] = "list"
+    assert market.buy(s, "Protect")["outcome"] == "bought" and shop["screen"] == "list"
+    assert market.buy(s, "Protect")["outcome"] == "known"
+    assert market.buy(s, "Soul Trap") == {"outcome": "dear", "item": "Soul Trap", "price": 355,
+                                          "your_gold": 307, "steps": 0, "frames": 0}
+    assert market.buy(s, "Fireball")["outcome"] == "not_for_sale"

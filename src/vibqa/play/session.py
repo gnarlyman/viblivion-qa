@@ -1457,6 +1457,9 @@ class PlaySession:
                     "note": "A page shows only part of the stock. buy looks through all of their armor and "
                             "says what beats yours. buy with an item finds and buys it.",
                     "action": {"type": "buy"}}
+            if (visible.get("menu") or {}).get("kind") == "spell_shop":
+                visible["menu"]["buy"] = {
+                    "note": "buy with the name of a spell as item learns it, wherever it is on the list."}
             if (visible.get("menu") or {}).get("repair_service") and (
                     cheap := preparation.mending(self, sound=100)[0]):
                 visible["menu"]["repair"] = {"worth_paying_for": [n for _, n in cheap],
