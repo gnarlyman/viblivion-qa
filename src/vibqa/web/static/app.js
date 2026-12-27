@@ -38,7 +38,7 @@ let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
-const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
+const UI_FILES = ["/static/app.js", "/static/api.js", "/static/markdown.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
   ...["ai_video", "ai_watch", "ai_panels", "ai_shared", "ai_words", "overview", "runs", "compare", "motion", "live", "ai", "ops", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {

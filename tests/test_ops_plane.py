@@ -461,4 +461,26 @@ def test_coordinator_reconciles_orphaned_turns_on_restart(tmp_path: Path) -> Non
     assert "Interrupted by WebUI service restart" in msgs[-1]["content"]
 
 
+def test_wait_for_vibqa_jobs_and_orchestrator_default(tmp_path: Path) -> None:
+    from vibqa.db import Database
+    from vibqa.ops.cli_handlers import wait_for_vibqa_jobs
+
+    store = OpsStore(tmp_path / "ops.sqlite")
+    agy = store.get_chat_lead("agy-lead")
+    assert agy is not None and agy["model"] == "Orchestrator (Carbon)"
+
+    db = Database(tmp_path / "vibqa.sqlite")
+    db.init_schema()
+    jid = db.enqueue_job("run_ab", {"scenario": "s_look_around"})
+    timed_out = wait_for_vibqa_jobs(db, job_ids=[jid], timeout_s=0.1, poll_s=0.03)
+    assert timed_out["timed_out"] is True and timed_out["pending_count"] == 1
+
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET status='done' WHERE id=?", (jid,))
+    done = wait_for_vibqa_jobs(db, job_ids=[jid], timeout_s=1.0, poll_s=0.03)
+    assert done["ok"] is True and done["timed_out"] is False
+    assert done["jobs"][0]["status"] == "done"
+
+
+
 
