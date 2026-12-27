@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -14,6 +16,7 @@ DEFAULT_QUOTA_SCRIPT = Path(r"C:\Users\mschon\repos\oblivion-host\tools\ui\quota
 DEFAULT_QUOTA_DATA_DIR = Path(r"C:\Users\mschon\repos\oblivion-host\data\ui")
 DEFAULT_BRIDGE_STATE_DIR = Path.home() / ".local" / "share" / "multi-agent-bridge"
 DEFAULT_BRIDGE_DIAG_SCRIPT = Path(r"C:\Users\mschon\plugins\multi-agent-bridge\scripts\diagnostics.mjs")
+DEFAULT_AGY_CLI_SERVER_JSON = Path.home() / ".gemini" / "antigravity-cli" / "daemon" / "cli-server.json"
 DEFAULT_STACK_MANIFEST = Path(r"E:\ViblivionQA\worktrees\pool\stack_manifest.json")
 
 _CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
@@ -181,11 +184,93 @@ def _pct(pools: dict[str, Any], key: str, field: str, *, default: float) -> floa
     return float(val) if isinstance(val, (int, float)) else default
 
 
-def read_bridge_and_stack_status() -> dict[str, Any]:
-    """Read `multi-agent-bridge` readiness, recent diagnostics, and fork PR stack manifest."""
-    state_dir = Path(os.environ.get("MULTI_AGENT_BRIDGE_STATE_DIR") or DEFAULT_BRIDGE_STATE_DIR)
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        process_query_limited = 0x1000
+        still_active = 259
+        handle = ctypes.windll.kernel32.OpenProcess(process_query_limited, False, int(pid))
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong(0)
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and int(code.value) == still_active
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def _loopback_port_open(port: int, timeout_s: float = 0.15) -> bool:
+    if port <= 0 or port > 65535:
+        return False
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout_s):
+            return True
+    except OSError:
+        return False
+
+
+def read_bridge_and_stack_status(
+    *,
+    state_dir_override: Path | None = None,
+    cli_server_json_override: Path | None = None,
+    check_ports: bool = True,
+) -> dict[str, Any]:
+    """Read `multi-agent-bridge` service health, recent diagnostics, and fork PR stack manifest.
+
+    Never returns PSK tokens (`antigravity-host.json`) or `csrfToken` (`cli-server.json`).
+    """
+    state_dir = state_dir_override or Path(
+        os.environ.get("MULTI_AGENT_BRIDGE_STATE_DIR") or DEFAULT_BRIDGE_STATE_DIR
+    )
+    cli_srv_path = cli_server_json_override or DEFAULT_AGY_CLI_SERVER_JSON
     agy_plugin = Path.home() / ".gemini" / "config" / "plugins" / "multi-agent-bridge"
     claude_plugin = Path.home() / "plugins" / "multi-agent-bridge"
+
+    host_live = False
+    host_pid = 0
+    host_port = 0
+    host_file = state_dir / "antigravity-host.json"
+    if host_file.is_file():
+        try:
+            raw_host = json.loads(host_file.read_text(encoding="utf-8"))
+            candidates = [raw_host, *(raw_host.get("hosts") or [])]
+            for cand in candidates:
+                if not isinstance(cand, dict):
+                    continue
+                cpid = int(cand.get("pid") or 0)
+                cport = int(cand.get("port") or 0)
+                alive = _pid_alive(cpid) and (not check_ports or _loopback_port_open(cport))
+                if alive:
+                    host_live = True
+                    host_pid = cpid
+                    host_port = cport
+                    break
+        except Exception:
+            pass
+
+    agy_srv_live = False
+    agy_srv_pid = 0
+    agy_srv_port = 0
+    agy_srv_ver = ""
+    if cli_srv_path.is_file():
+        try:
+            raw_srv = json.loads(cli_srv_path.read_text(encoding="utf-8"))
+            spid = int(raw_srv.get("pid") or 0)
+            sport = int(raw_srv.get("port") or 0)
+            agy_srv_ver = str(raw_srv.get("version") or "")
+            if _pid_alive(spid) and (not check_ports or _loopback_port_open(sport)):
+                agy_srv_live = True
+                agy_srv_pid = spid
+                agy_srv_port = sport
+        except Exception:
+            pass
 
     recent_diag: list[dict[str, Any]] = []
     diag_dir = state_dir / "diagnostics"
@@ -212,8 +297,16 @@ def read_bridge_and_stack_status() -> dict[str, Any]:
 
     return {
         "bridge": {
+            "service_task": "viblivion-qa-bridge",
             "plugin_installed": claude_plugin.is_dir(),
             "antigravity_staged": (agy_plugin / "scripts" / "antigravity-host.mjs").is_file(),
+            "host_live": host_live,
+            "host_pid": host_pid,
+            "host_port": host_port,
+            "agy_server_live": agy_srv_live,
+            "agy_server_pid": agy_srv_pid,
+            "agy_server_port": agy_srv_port,
+            "agy_server_version": agy_srv_ver,
             "state_dir": str(state_dir),
             "state_dir_exists": state_dir.is_dir(),
             "recent_events": recent_diag,
