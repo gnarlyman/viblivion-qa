@@ -604,6 +604,9 @@ class RtPilot(SituationController):
         self._pages = self._pages + 1 if kind in M.PAGES and not result.get("inventory_change") else 0
         rows = M.listed(seen, plan=steps, quests=quests, unasked=unasked, allowed=allowed, wanted=wanted,
                         lost=self._pages > PAGES, emptied=loot.emptied(s))
+        if kind == "dialogue" and seen["menu"].get("options") and not talk.topics(
+                s, seen["menu"], getattr(talk._memory(s), "_speaker", None), set()):
+            rows = [row for row in rows if row.action["type"] != "ask"]  # they have said it all (AI-778)
         if in_world and any(row.action["type"] == "heal" for row in rows) and care.no_heal_now(s):
             rows = [row for row in rows if row.action["type"] != "heal"]
         off = levers.doors_off(s) if in_world else ()

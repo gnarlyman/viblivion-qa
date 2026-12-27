@@ -535,6 +535,36 @@ def test_a_choice_can_be_made_again_and_comes_last(monkeypatch):
     assert not memory.choices and (REF, "Accuse") in memory._answers
 
 
+def test_a_question_she_has_answered_is_not_raised_again(monkeypatch):
+    """Veyra was asked by Chanel whether she accused her, said no, and `ask` brought her the same question
+    again, until batch1_neutral_019 stalled. 15 of the 16 stalls of that batch were like that (AI-778)."""
+    s = _session(monkeypatch, {"Accuse": ("Me?", None, "choice"), "Mice": ("Many.", None, "list")}, mode=1)
+    memory, s._stash = s.progress.curiosity, {"hours": 5.0}
+    s.purpose = "Do not accuse Chanel yet."  # the plan names it, so it counts as what she is here for
+    out = talk.ask(s, REF)
+    assert out["outcome"] == "choice" and s.clicked == ["Accuse"]
+    memory._asked(out, {}, {})
+    menu = {"kind": "dialogue", "text": ["Sabine Laul"], "options": [
+        dict(i=i, label=t) for i, t in enumerate(("Accuse", "Mice", "Goodbye"))]}
+
+    def left():
+        return [r["label"] for r in talk.topics(s, menu, REF, set())]
+
+    assert left() == ["Mice"] and talk.on_with_it(s, menu, REF)  # she goes on, and not with the question
+    memory._answers[REF, "Mice"] = curiosity._Answer("Many.", False, 1)
+    assert left() == [] and not talk.on_with_it(s, menu, REF)
+    s._stash["hours"] = 5.3
+    assert left() == ["Accuse"]  # a later talk, and the plan still names it
+    s.purpose = "Look around."
+    assert left() == []
+    s._stash["hours"] = 6.1
+    assert left() == ["Accuse"]
+    s._stash["hours"], s._asked_moves = 5.0, {REF: 0}
+    assert left() == []
+    s.quest_updates.moves = 1  # the journal has moved on since: she may decide otherwise
+    assert left() == ["Accuse"]
+
+
 def test_with_nothing_new_to_ask_she_hears_what_there_is(monkeypatch):
     topics = {"Visit a prisoner": ("Go on.", None, "list"), "Barter": ("", None, "list")}
     s = _session(monkeypatch, topics, mode=1)
