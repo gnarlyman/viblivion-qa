@@ -2452,3 +2452,59 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   display: flex;
   flex-direction: column;
 }
+
+@keyframes opsPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.82); }
+}
+
+.ops-dot.is-running {
+  animation: opsPulse 1.3s ease-in-out infinite;
+}
+
+.ops-dot.is-running.is-quiet {
+  background: var(--warn, #e0a82e);
+  box-shadow: 0 0 6px rgba(224, 168, 46, 0.55);
+}
+
+.ops-tab-working {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ok, #3fb950);
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(63, 185, 80, 0.14);
+}
+
+.ops-tools-fold {
+  margin-bottom: 4px;
+}
+
+.ops-tools-fold summary {
+  cursor: pointer;
+  padding: 2px 4px;
+  user-select: none;
+}
+
+.ops-tools-older {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+
+.ops-live-activity {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
