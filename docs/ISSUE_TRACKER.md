@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (48)
+## Open AI Play Issues (49)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1029,6 +1029,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-811](issues/AI-811/README.md)** | AI Play / Fighting | **Open. Cause confirmed, not fixed. Repeats.** | Urzara (`batch1_knight_039` t477, build 393) died from full health to one Clannfear with 0 shots and 0 swings. The blast rule in `ranged.py` wants 1,200 units for the Staff of Storms, the foe was never farther than 611, and nothing hands over to the blade when no shot is possible. | Related AI-496 · `batch1_knight_039` t477, `batch1_knight_040` t6, t10 |
 | **[AI-812](issues/AI-812/README.md)** | AI Play / survey | **Open. Cause found, not fixed.** | Urzara (`batch1_knight_039` t473-t476, build 393) surveyed `The Sentinel`, a landmark in Lifting the Vale. The only match was the book Night Falls on Sentinel, 8,629 m away, and she took the map toward it. The move offered does not say it is a book. Her retry followed the quest entry and reached the landmark. | Related AI-313, AI-584, AI-811 |
 | **[AI-813](issues/AI-813/README.md)** | AI Play / Health | **Open. Cause found, not fixed.** | Veyra (`batch1_neutral_041` t375, build 393) stood at the Altar of the Nine with Porphyric Hemophilia and went on to a bed uncured. Knights of the Nine gives this altar its own base (`01000E6A`), and the table of things to use on arrival is read from the master file only. | Related AI-338, AI-793, AI-743 |
+| **[AI-814](issues/AI-814/README.md)** | AI Play / walking | **Open. Reproduced offline, not fixed.** | `batch1_knight_040` (build 393) ended with `ValueError: need at least one array to concatenate` while she walked away from a fight. `solid._sampled` joins empty lists when no face covers a column middle and none is steep. The game exited cleanly. | `batch1_knight_040` |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
