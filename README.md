@@ -9,21 +9,55 @@ Automated parity, regression, and differential verification suite comparing **Re
 3. **Audio & Config Parity** — `RendererInfo.txt` shader capability parity, audio playback/voice/music counters, console error detection, and player movement/magic stats.
 4. **Stability & Vulkan RHI Health** — Process exit codes, expected frame/screenshot completion, stuck-frame detection, Vulkan validation/device-loss checks, and x64 PE import hygiene.
 
+Beside the scripted scenarios, **[AI characters play the game on their own](#ai-play)**, from a new game on. They reach places and situations that no script covers, and they find crashes there.
+
 ### Side-by-Side, Blink & `Diff ×4` Inspection (`s_city_chorrol` · `f2699`)
 
-Both engines execute the same deterministic `60 Hz` input script and reach the Chapel of Stendarr steps in Chorrol with `0 px` camera/geometry offset (`Shift +0px`, `91.7%` frame match).
+Both engines run the same deterministic `60 Hz` input script and reach the steps of the Chapel of Stendarr in Chorrol with `0 px` camera offset (`Shift +0px`, `91.7%` frame match).
 
-- **Side-by-Side (`1` / `Both`):** Displays Retail 32-bit (`#482`) and `viblivion` 64-bit (`#897`) together alongside the 4-track scorecard, per-frame timeline rail, bounding-box diff regions, and live cursor RGB delta readout:
+- **Side-by-Side (`1` / `Both`):** Retail 32-bit (`#482`) and `viblivion` 64-bit (`#897`) next to each other, with the 4-track scorecard, the timeline of captured frames, and the RGB values of both engines under the cursor:
 
-![WebUI Side-by-Side Comparison on s_city_chorrol f2699](docs/assets/compare_side_by_side.png)
+![Compare page: Retail and viblivion side by side in s_city_chorrol at frame 2699](docs/assets/compare_side_by_side.webp)
 
-- **Blink (`5` / `Blink`):** Alternates Retail and `viblivion` in place on the exact same pixel grid, making subtle or localized rendering discrepancies — missing shadow casting across the Chapel steps (`Retail=(55,50,46)` vs. `viblivion=(255,250,223)`, `ΔRGB=(200,200,177)`), HDR sky/stone tonemapping blowout, wrought-iron lantern shading, and HUD icon borders — pop out immediately without scanning back and forth between two viewports:
+- **Blink (`5` / `Blink`):** Alternates Retail and `viblivion` in place on the same pixel grid. Small differences show as movement: the clouds, the leaves, the outline of the character.
 
-![WebUI Blink Mode Animated GIF on s_city_chorrol f2699](docs/assets/compare_blink.gif)
+![Compare page: blinking between Retail and viblivion in s_city_chorrol at frame 2699](docs/assets/compare_blink.gif)
 
-- **Amplified `Diff ×4` (`4` / `Diff ×4`):** Renders `4 × |Retail − viblivion|` per RGB channel so identical geometry/UI regions collapse to pure black while subtle per-channel error patterns — HDR sky tonemapping channel drift, shadow-map depth-bias acne along the stone step edges, foliage alpha/lighting differences, and HUD icon borders — become immediately visible:
+- **Amplified `Diff ×4` (`4` / `Diff ×4`):** Shows `4 × |Retail − viblivion|` per RGB channel. Equal areas turn black, such as the walls and the steps here. What is left are the red channel of the sky, the leaves, and single pixels along edges:
 
-![WebUI Diff x4 Mode on s_city_chorrol f2699](docs/assets/compare_diff_x4.png)
+![Compare page: amplified difference in s_city_chorrol at frame 2699](docs/assets/compare_diff_x4.webp)
+
+---
+
+## AI Play
+
+AI characters play `viblivion` with the ordinary controls: they create a character, take quests, talk, fight, loot, train, trade and look after their gear. The game runs headless, and the **AI Sessions** page shows every character live, with picture and sound.
+
+![AI Sessions page: three characters playing live, with what each of them is doing, the use of the decision model and the finished sessions](docs/assets/ai_sessions.webp)
+
+- **The game never pauses (`rt-play`).** A fast decision model picks each next move from a list of moves that are possible right now, in well under a second. A larger model plans ahead in the background. Both can be chosen, see [models and modes](docs/AI_PLAY_MODELS.md#play-without-pauses-rt-play).
+- **A career, not a demo.** `vibqa play career` plays one character from the new game on. After a death or a dead end it goes on from an earlier save by itself ([how it works](docs/issues/AI-379/README.md)).
+- **Every character has a moral compass.** One of the nine alignments, chosen once and kept for life. It decides which quests they take and whether they may steal ([AI-553](docs/issues/AI-553/README.md)).
+- **It is a test of the game.** One character finished the main quest from a new game, over many sessions and with fixes to the harness in between ([AI-712](docs/issues/AI-712/README.md)). On the way the sessions find crashes in `viblivion` that scripts did not reach, for example [G-200](docs/issues/G-200/README.md). `vibqa crashes` lists each one with its place in the code and its dump.
+- **Saves form a tree.** The harness saves at quest steps and after fights. Any save can start a new branch, and an interaction found in play can become a [repeatable scenario for both engines](docs/AI_PLAY_INVESTIGATION.md).
+
+A click on a character opens the session: the live picture, what the character does and why, every step so far, and panels for goals, character, gear, tactics, incidents and the walkthrough.
+
+![Watching one character: live picture, current action with its reason, health, and the steps so far](docs/assets/ai_watch.webp)
+
+```powershell
+# A new character that plays on its own. The same command continues it later.
+uv run vibqa play career my_hero --build-id 1 --character own_choice --alignment chaotic_good `
+  --decision-mode rt-play --driver codex-cli --model <planner model> --reasoning-effort low
+
+uv run vibqa rt-play providers                       # Which decision and planning models are ready to use
+uv run vibqa play stop <session>                     # Stop. The career goes on from its last save next time
+uv run vibqa rt-play review <session>                # Where a session lost time: repeats, loops, long actions
+```
+
+AI play needs a `viblivion` build, the proxy from `vibqa build-shim`, a key for the decision model (**Settings** page or `GEMINI_API_KEY`) and a planner, for example an installed and signed-in `codex` or `claude`. You can also start a session in the WebUI under **AI Sessions → Start run**.
+
+More: [models, limits and costs](docs/AI_PLAY_MODELS.md) · [navigation](docs/AI_PLAY_NAVIGATION.md) · [from play to a sweep scenario](docs/AI_PLAY_INVESTIGATION.md) · [open AI play issues](docs/ISSUE_TRACKER.md)
 
 ---
 
@@ -31,7 +65,7 @@ Both engines execute the same deterministic `60 Hz` input script and reach the C
 
 All triaged findings, upstream PR verifications, and baseline sweep metrics are tracked in **[`docs/ISSUE_TRACKER.md`](docs/ISSUE_TRACKER.md)** alongside full run reports in **[`docs/reports/`](docs/reports/)**:
 
-- **Strict Domain Classification:** Every discrepancy is classified into **Game Issue (`viblivion`)** (64-bit pointer/struct bugs, Havok x64, Vulkan/HDR/shader parity, high-FPS simulation drift, `.ess` serialization), **Harness / QA Issue** (kept strictly inside `viblivion-qa`), or **Non-Issue** (x87-vs-SSE2 float boundaries or stochastic engine behavior).
+- **Strict Domain Classification:** Every discrepancy is classified into **Game Issue (`viblivion`)** (64-bit pointer/struct bugs, Havok x64, Vulkan/HDR/shader parity, high-FPS simulation drift, `.ess` serialization), **Harness / QA Issue** (kept strictly inside `viblivion-qa`), **AI Play Issue** (the AI characters and their harness), or **Non-Issue** (x87-vs-SSE2 float boundaries or stochastic engine behavior).
 - **Standalone In-Game Repros:** Every reported game bug includes standalone `Oblivion64.exe` reproduction steps (console commands / in-game actions from a standard save or new game — no QA harness required to reproduce), visual evidence, and linked `new-coke/viblivion` issues/PRs.
 
 ---
@@ -101,25 +135,25 @@ Run `uv run vibqa doctor` at any time (or open the **System** tab in the WebUI) 
 
 `uv run vibqa serve` starts both the FastAPI/SSE web interface and a managed background job worker (pass `--no-worker` if running `uv run vibqa worker` separately):
 
-- **Board** — At-a-glance grid of every scenario's latest Retail vs. `viblivion` parity score, 4-track breakdown, and active queue strip.
+- **Board** — At-a-glance grid of every scenario's latest Retail vs. `viblivion` parity score, 4-track breakdown, changes since the previous run, and active queue strip.
 - **Runs** — Chronological timeline of every Retail and `viblivion` run with expandable screenshot strips and direct comparison links.
-- **Compare** — Select a scenario to open its latest saved comparison. Click the run pair to [browse earlier comparisons](docs/assets/compare_history.png) for Retail or build-to-build results with scores and timestamps. New results for that scenario open automatically, even while you’re viewing an earlier pair. The **⋯** menu next to the score holds the re-run and recompute controls.
+- **Compare** — Select a scenario to open its latest saved comparison. Click the run pair to [browse earlier comparisons](docs/assets/compare_history.webp) for Retail or build-to-build results with scores and timestamps. New results for that scenario open automatically, even while you’re viewing an earlier pair. The **⋯** menu next to the score holds the re-run and recompute controls.
   Inspect frames side by side, blink, split-wipe, overlay or amplify differences by `4x`. The other tabs cover telemetry, `.ess` save diffs and RHI/audio health.
+- **Motion Lab** — Plays two recordings in step, frame by frame, with a chart of how far the scenery moved. For stutter, jitter and other faults that a single screenshot cannot show.
 - **Queue** — Live SSE job queue, single-scenario launcher, stored-run re-differ, and batch ETA tracking.
-- **Scenarios** — Full catalog of 66 scripted gameplay scenarios filterable by subsystem, coverage, and parity status.
+- **AI Sessions** — Watch the [AI characters](#ai-play) play live, look back at finished sessions, and start new ones.
+- **Scenarios** — Full catalog of the scripted gameplay scenarios (about 350 in this repository), filterable by subsystem, coverage, and parity status.
 - **Annotations** — Per-check classification ledger (`MATCH`, `INTENTIONAL`, `KNOWN_BUG`, `NEW_DIFF`, `REGRESSION`) with notes, scoped `max_delta` waivers, and issue/PR links.
 - **Builds** — Fetch GitHub releases, register local `Oblivion64.exe` binaries, inspect x64 PE delay-load audits, and run **Compare Builds (A vs B)** regression summaries.
+- **Performance** — Frame rates of finished runs, compared only with runs under the same load, and suspected slowdowns.
 - **System** — Live environment and dependency preflight (`vibqa doctor`).
+- **Settings** — Model providers and API keys for AI play, live video quality, and the folder for recordings.
 
 Press `?` anywhere in the WebUI to view keyboard shortcuts (`1`–`7` view modes, `Space` hold-to-peek Retail, `←`/`→` frames, `[`/`]` scenarios, `N`/`Shift+N` diff regions, `Ctrl+Wheel` zoom).
 
 ---
 
 ## CLI Reference
-
-[Autonomous AI play](docs/AI_PLAY_MODELS.md) supports Claude CLI, Codex CLI, DeepSeek and local or hosted OpenAI-compatible Chat Completions endpoints. Select a provider and model per session with `vibqa play start --driver ... --model ...`.
-
-[Investigate tutorial checkpoints](docs/AI_PLAY_INVESTIGATION.md) with `vibqa play investigate`. It selects an interaction, repeats it on Retail and Viblivion with an omission control, and can register a verified case for shim sweeps.
 
 ```powershell
 # Setup & diagnostics
@@ -144,14 +178,25 @@ uv run vibqa run-ab s_look_around --shim --weather-sync
 uv run vibqa capture-retail s_look_around --weather-sync
 uv run vibqa run-viblivion s_look_around --shim --weather-sync
 uv run vibqa sweep --shim --weather-sync    # Batch sweep across confirmed scenarios
-uv run vibqa compare-builds --build-a 1 --build-b 2
+uv run vibqa compare-builds 1 2 --shim --weather-sync   # Build A vs. build B, by their IDs
 
 # Specialized differential & static audits
-uv run vibqa cross-save --scenario s_walk   # Bidirectional Retail <-> viblivion .ess save load matrix
-uv run vibqa micro-fuzz --count 25          # Automated OBScript / console command differential fuzzer
+uv run vibqa cross-save C:\path\to\save.ess  # Load a save in the other engine and compare (--direction)
+uv run vibqa micro-fuzz --seeds 25          # Automated OBScript / console command differential fuzzer
 uv run vibqa audit-x64                      # Static C++ scanner for 64-bit pointer truncation & FPS-unlock hazards
 uv run vibqa audit-coverage                 # Scenario coverage audit across menus, console commands & macros
 uv run vibqa diff-images ref.png cand.png   # Standalone image comparator
+uv run vibqa crashes                        # Every crash of the game: where, its dump, its issue
+
+# Mods in scenarios
+uv run vibqa mods list                      # Pinned mods, whether they are ready, and who uses them
+uv run vibqa mods fetch                     # Download and unpack them with your Nexus account
+
+# AI play (see "AI Play" above)
+uv run vibqa play career <name> ...         # One character from a new game on, continued by the same command
+uv run vibqa play start ...                 # One session with a goal, also from any save (--from-node)
+uv run vibqa play nodes                     # List the saves that play has reached
+uv run vibqa play investigate ...           # Repeat an interaction from play on both engines
 ```
 
 ### Harness Modes (`Tier-0` vs. `Tier-2 --shim`)

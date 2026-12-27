@@ -41,26 +41,39 @@ places and actions, and two models share the work:
 - A **decision model** (Gemini Decision 2) picks the next action from a ready list. It answers in 0.15 to 0.6 seconds, and the game runs
   on meanwhile. With an enemy close, her shield is up while she thinks. It is asked only when there is something to decide: the next step
   of a new plan is taken without a question when no enemy, no injury and nothing new at hand speaks against it.
-- A **planner** (Astra 6.3 through `codex-cli`, low effort; Sonnet 5.6 until 2026-12-25) writes the larger plan in the background: a strategy, up to eight steps and what
+- A **planner** (Astra 6.3 through `codex-cli`, low effort, since 2026-12-25) writes the larger plan in the background: a strategy, up to eight steps and what
   to look up. Its steps join the list, the next one first.
 
 A new plan is asked for when the journal moves on, a step fails, the steps run out, the plan gets old, or the decision model is unsure or
 says that the plan no longer fits. In doubt she does only what can be done on the spot, for 12 seconds at most, until the plan is there.
 
+One session from a save:
+
 ```powershell
-.\.venv\Scripts\python.exe -m vibqa.cli rt-play start --build-id 359 --goal own_life --from-node <save> `
-  --decision-provider gemini-decision --planner-provider claude-cli --planner-effort low --wall-limit-s 900
+uv run vibqa play start --build-id <build> --goal own_life --from-node <save> --decision-mode rt-play --real-time `
+  --planner-provider codex-cli --planner-model <model> --planner-effort low --limit-mode wall --wall-limit-s 900
 ```
 
-In the WebUI choose the mode **rt-play** and the goal **Own Life**. It needs a save: it cannot create a character yet. The Gemini key
-comes from the saved keys or from `GEMINI_API_KEY`. The goal `soak_explore` is a different thing: a test drive through the world without
+One character from the new game on. The same command continues it later:
+
+```powershell
+uv run vibqa play career <name> --build-id <build> --character own_choice --alignment chaotic_good `
+  --decision-mode rt-play --driver codex-cli --model <planner model> --reasoning-effort low
+```
+
+A career plays the tutorial, the first steps of the main quest and then a life of the character's own. After a death or a dead end it
+goes on from an earlier save ([AI-379](issues/AI-379/README.md)). With `--character knight` the character is given, with `own_choice` the
+planner decides who it is. A career plays on a copy of the code, so edits do not reach a running game.
+
+In the WebUI choose the mode **rt-play**. With the goal **New Game** it creates the character and plays the tutorial; for that it needs a
+planner. The other goals start from a save. The Gemini key comes from the saved keys or from `GEMINI_API_KEY`. The goal `soak_explore` is a different thing: a test drive through the world without
 quests, for finding crashes and broken pictures.
 
 `--alignment` ("Moral compass" on the page) gives a character one of the nine alignments, or a `random` one. It is chosen once and stays with all
 her saves. It decides which quests she takes and when she may steal ([AI-553](issues/AI-553/README.md)). Older saves are Lawful Good.
 
-The **AI Sessions** page counts the calls to the decision model, their tokens and their price: for all sessions, for today, by purpose and
-for each session. Each call is one line in `ai_sessions/_usage/decision_calls.jsonl`, tests included.
+The **AI Sessions** page counts the calls to the decision model, their tokens and their price: for all sessions, for today and for each
+session. It also shows what the characters were doing, with the time they played. Each call is one line in `ai_sessions/_usage/decision_calls.jsonl`, tests included.
 
 A session keeps its record under `situation/`: `choices.jsonl` has each choice with its certainty, `plans.jsonl` each plan with the
 reason it was asked for, and `overtaken.jsonl` the answers that the game had overtaken.
