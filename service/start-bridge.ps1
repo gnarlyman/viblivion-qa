@@ -34,15 +34,21 @@ $artRoot = if ($env:VIBQA_HOME) { $env:VIBQA_HOME } else { [string]$cfgObj.artif
 $logDir = Join-Path $artRoot 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $supPidf = Join-Path $logDir 'bridge-supervisor.pid'
+$supLog = Join-Path $logDir 'bridge-supervisor.log'
 $hostPidf = Join-Path $logDir 'bridge.pid'
 $logOut = Join-Path $logDir 'bridge.log'
 $logErr = Join-Path $logDir 'bridge.err'
 
-$userHome = $env:USERPROFILE
+$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
 $hostScript = Join-Path $userHome '.gemini\config\plugins\multi-agent-bridge\scripts\antigravity-host.mjs'
 $cliServerJson = Join-Path $userHome '.gemini\antigravity-cli\daemon\cli-server.json'
 $bridgeStateDir = if ($env:MULTI_AGENT_BRIDGE_STATE_DIR) { $env:MULTI_AGENT_BRIDGE_STATE_DIR } else { Join-Path $userHome '.local\share\multi-agent-bridge' }
 $bridgeHostJson = Join-Path $bridgeStateDir 'antigravity-host.json'
+
+function Write-SupLog([string]$Msg) {
+  $ts = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  Add-Content -Path $supLog -Value "[$ts] $Msg" -ErrorAction SilentlyContinue
+}
 
 function Resolve-NodeExe {
   $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -72,9 +78,20 @@ function Test-PidAlive([int]$PidNum) {
 }
 
 function Test-LocalPortListening([int]$PortNum) {
-  if ($PortNum -le 0) { return $false }
-  $c = Get-NetTCPConnection -LocalPort $PortNum -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-  return ($null -ne $c)
+  if ($PortNum -le 0 -or $PortNum -gt 65535) { return $false }
+  $tcp = New-Object System.Net.Sockets.TcpClient
+  try {
+    $ar = $tcp.BeginConnect('127.0.0.1', $PortNum, $null, $null)
+    if (-not $ar.AsyncWaitHandle.WaitOne(250, $false)) {
+      return $false
+    }
+    $tcp.EndConnect($ar)
+    return $true
+  } catch {
+    return $false
+  } finally {
+    try { $tcp.Close() } catch {}
+  }
 }
 
 function Get-CliServerState {
@@ -128,6 +145,11 @@ function Stop-BridgeProcesses {
   $sup = Get-SupervisorPid
   if ($sup -and $sup -ne $PID) {
     Stop-Process -Id $sup -Force -ErrorAction SilentlyContinue
+  }
+  $staleSups = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'start-bridge\.ps1.*-Wait' }
+  foreach ($s in $staleSups) {
+    Stop-Process -Id ([int]$s.ProcessId) -Force -ErrorAction SilentlyContinue
   }
   Remove-Item $supPidf -Force -ErrorAction SilentlyContinue
 
@@ -216,10 +238,12 @@ if ($Wait) {
     exit 0
   }
   $PID | Set-Content $supPidf
+  Write-SupLog "supervisor started (pid $PID)"
   try {
     while ($true) {
       $srv = Ensure-AgySharedServer
       if (-not $srv -or -not $srv.Alive) {
+        Write-SupLog "waiting for shared agy server..."
         Start-Sleep -Seconds 5
         continue
       }
@@ -231,6 +255,7 @@ if ($Wait) {
         continue
       }
 
+      Write-SupLog "launching antigravity-host.mjs against agy-server pid $($srv.Pid) :$($srv.Port)"
       $prevAddr = $env:ANTIGRAVITY_LS_ADDRESS
       $prevTok = $env:ANTIGRAVITY_CSRF_TOKEN
       $prevBin = $env:MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN
@@ -248,7 +273,9 @@ if ($Wait) {
       }
 
       $p.Id | Set-Content $hostPidf
+      Write-SupLog "spawned antigravity-host.mjs (pid $($p.Id))"
       $p.WaitForExit()
+      Write-SupLog "antigravity-host.mjs (pid $($p.Id)) exited with code $($p.ExitCode); re-evaluating in 3s"
       Start-Sleep -Seconds 3
     }
   } finally {
