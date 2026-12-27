@@ -21,3 +21,19 @@
 ## Reproduction
 
 None yet. Quitting is the only step known, and it was seen once.
+
+## Resolution & Verification (2026-12-27)
+
+- **Classification:** Game Issue (`viblivion`) — Shutdown / Audio (`OpenAL Soft` 1.25.2 device teardown ordering on direct `ExitProcess` and console-control exits).
+- **Forensic Proof (`Oblivion64.exe.31648.dmp`):**
+  - Thread `tid=13468` entered `kernel32!ExitProcess(0)` -> `ntdll!RtlExitUserProcess` -> `ntdll!LdrShutdownProcess` while `port::s_pContext` (`0x26f2b435770`) and `port::s_pDevice` (`0x26f2b453a50`) were still open (`AudioCloseForExit()` skipped).
+  - `RtlExitUserProcess` terminated OpenAL Soft's background worker thread while parked on GCC 15 `libstdc++`'s static 16-slot waiter pool `__waiter_pool_base::_S_for` (`OpenAL32.dll+0x2a6980`, slot `14` at `+0x2a7080`, winpthreads `cond_t->waiters_count_ = 1`).
+  - During `LdrShutdownProcess`, MinGW's `__DllMainCRTStartup` executed `_cexit` -> `~__waiter_pool_base` (`+0xb4f10`) -> `std::__condvar::~__condvar()` -> `pthread_cond_destroy` (`+0x1399c0`), returning `EBUSY (16)` and tripping `__glibcxx_assert_fail` (`OpenAL32.dll+0x2770d0` -> `+0x27714b` `msvcrt!abort()` -> `0x40000015` `STATUS_FATAL_APP_EXIT`).
+- **Fix (`gnarlyman/viblivion#93` onto `stack/5-render-ui-audio`, commit `14a915ace9f277775d3e739aebd61e63841f71a9`):**
+  - Synchronized OpenAL device/context teardown under an immortal process-lifetime `std::mutex` and atomic `s_pContext` across `Device::Release`, `AudioCloseForExit`, `atexit`, and a Win32 `SetConsoleCtrlHandler` callback in `src/Port/SDL/AudioOpenAL.cpp`.
+  - Added `ExitTrace` + `port::AudioCloseForExit()` before direct `ExitProcess` calls in `MessageHandler::Error`, `Tile::ReadXML`, and `Main::InitRenderer`, plus `ExitTrace("shutdown start")` on `VIBLIVION_SDL` desktop shutdowns.
+- **Verification (Build `#395`, `fix-g209-openal-shutdown` vs Build `#393`, `qa-live-rc1`):**
+  - **Standalone 255-plugin `MessageHandler::Error` -> `ExitProcess(0)` repro (`DEBUG_ONLY_THIS_PROCESS` breakpoint at `OpenAL32.dll+0x2770d0`):**
+    - Before (Build `#393`): `exit_traces = []`, hit `OpenAL32.dll+0x2770d0` (`bits/std_mutex.h:160`, `std::__condvar::~__condvar()`, `__e != 16` -> `+0x27714b` `0x40000015`).
+    - After (Build `#395`): `exit_traces = ['exit: MessageHandler::Error', 'exit: audio close (open)']`, `PortLog = 'OpenAL: device closed (AudioCloseForExit)'`, `0` assertion hits, `exit_code = 0`.
+  - **Normal gameplay & shutdown (`s_look_around`, `V#15433`):** `status=ok`, `exit_code=0`, `clean_quit=true`, `11/11` captures, `vibqa pe-audit` `ok=true`, `lint.py` `0` problems.
