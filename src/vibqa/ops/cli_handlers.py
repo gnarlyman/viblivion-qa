@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -138,6 +139,15 @@ def register_ops_subparsers(sub: Any) -> None:
     p_msg.add_argument("--text", default="", help="Message body (or omit and pipe via --file -)")
     p_msg.add_argument("--file", type=Path, default=None, help="Path to message file (`-` for stdin)")
     p_msg.add_argument("--port", type=int, default=0, help="Override WebUI port (defaults to cfg.web_port)")
+
+    p_wj = ops_sub.add_parser(
+        "wait-jobs",
+        help="Block in one CLI call until queued/running vibqa jobs finish (saves repeated LLM poll turns)",
+    )
+    p_wj.add_argument("job_ids", nargs="*", type=int, help="Explicit job IDs (or use --all-active)")
+    p_wj.add_argument("--all-active", action="store_true", help="Wait for all currently queued/running jobs")
+    p_wj.add_argument("--timeout", type=float, default=1800.0, help="Max wait seconds (default: 1800)")
+    p_wj.add_argument("--poll-sec", type=float, default=3.0, help="SQLite poll interval (default: 3.0)")
 
     ops_sub.add_parser(
         "sync-rules", help="Verify/sync CLAUDE.md (`@AGENTS.md`) and global contract_sha headers"
@@ -335,6 +345,17 @@ def handle_ops_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
+    if args.ops_cmd == "wait-jobs":
+        res = wait_for_vibqa_jobs(
+            main_db,
+            job_ids=list(args.job_ids or ()),
+            all_active=bool(args.all_active),
+            timeout_s=float(args.timeout),
+            poll_s=float(args.poll_sec),
+        )
+        print(json.dumps(res, indent=2, default=str))
+        return 0 if not res["timed_out"] else 1
+
     if args.ops_cmd == "sync-rules":
         res = sync_cross_harness_rules(cfg)
         print(json.dumps(res, indent=2))
@@ -443,4 +464,59 @@ def send_ops_peer_message(
         "lead_status": (data.get("lead") or {}).get("status"),
         "message_id": (data.get("user_message") or {}).get("id"),
     }
+
+
+def wait_for_vibqa_jobs(
+    main_db: Database,
+    *,
+    job_ids: list[int] | None = None,
+    all_active: bool = False,
+    timeout_s: float = 1800.0,
+    poll_s: float = 3.0,
+) -> dict[str, Any]:
+    """Block in Python until target `jobs` rows reach terminal state (avoiding multi-turn LLM polling)."""
+    ids = sorted({int(x) for x in (job_ids or ()) if int(x) > 0})
+    if not ids and not all_active:
+        raise ValueError("Pass one or more job_ids or --all-active to `vibqa ops wait-jobs`")
+
+    start = time.monotonic()
+    deadline = start + max(1.0, float(timeout_s))
+    step = max(0.05, float(poll_s))
+
+    while True:
+        with main_db.connect() as conn:
+            if ids:
+                placeholders = ",".join("?" for _ in ids)
+                rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"SELECT id, kind, status, error FROM jobs WHERE id IN ({placeholders}) ORDER BY id",
+                        tuple(ids),
+                    ).fetchall()
+                ]
+            else:
+                rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT id, kind, status, error FROM jobs "
+                        "WHERE status IN ('queued', 'running') ORDER BY id"
+                    ).fetchall()
+                ]
+        pending = [r for r in rows if r.get("status") in ("queued", "running")]
+        if not pending:
+            return {
+                "ok": True,
+                "timed_out": False,
+                "elapsed_sec": round(time.monotonic() - start, 2),
+                "jobs": rows,
+            }
+        if time.monotonic() >= deadline:
+            return {
+                "ok": False,
+                "timed_out": True,
+                "elapsed_sec": round(time.monotonic() - start, 2),
+                "pending_count": len(pending),
+                "jobs": rows,
+            }
+        time.sleep(min(step, max(0.05, deadline - time.monotonic())))
 

@@ -47,6 +47,11 @@ Never edit `docs/ISSUE_TRACKER.md` or `docs/issues/` on a worktree branch. Alway
 }
 '@ | Set-Content -Encoding utf8 $env:TEMP\receipt.json
 & $py -m vibqa ops complete 1 --receipt-json "@$env:TEMP\receipt.json"
+
+# When waiting on queued/running vibqa sweep or run jobs, block in ONE CLI call instead of polling across repeated LLM turns:
+& $py -m vibqa ops wait-jobs 771 772 --timeout 1800
+# or wait until all currently queued/running jobs drain:
+& $py -m vibqa ops wait-jobs --all-active --timeout 1800
 ```
 
 ## 4. Inter-Lead Messaging (`vibqa ops message` + `multi-agent-bridge`)

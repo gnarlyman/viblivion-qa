@@ -6,6 +6,7 @@
  */
 
 import { apiGet, apiPost, badge, esc, openModal, parseHash, tag } from "../api.js";
+import { installMarkdownCopyHandler, renderMarkdown } from "../markdown.js";
 
 const STATE = {
   overview: null,
@@ -58,11 +59,12 @@ const HARNESS_META = {
     label: "Antigravity",
     color: "info",
     models: [
+      "Orchestrator (Carbon)",
+      "Orchestrator (Neon)",
       "Gemini Carbon (High)",
       "Gemini Neon (High)",
       "Gemini Hydrogen (High)",
       "Gemini Helium (High)",
-      "Orchestrator (Carbon)",
       "Claude Opus 5.5 (High)",
       "Claude Sonnet 5.5 (High)",
     ],
@@ -278,7 +280,7 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
             </details>` : ""}
           ${recentTools.map(renderToolChip).join("")}
         </div>` : ""}
-      <div class="ops-msg-body">${m.content ? `<pre class="ops-msg-text">${esc(m.content)}</pre>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
+      <div class="ops-msg-body">${m.content ? `<div class="ops-md">${renderMarkdown(m.content, { streaming: isStreaming })}</div>` : isStreaming ? `<span class="muted small">Thinking / running initial tools…</span>` : ""}</div>
       ${isStreaming ? `
         <footer class="ops-live-activity"
           data-ops-heartbeat
@@ -306,10 +308,20 @@ function updateMessageElementInPlace(el, m) {
   const toolsFoldOpen = Boolean(el.querySelector("details.ops-tools-fold")?.open);
   const thoughtsPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
   const thoughtsScroll = thoughtsPre ? thoughtsPre.scrollTop : 0;
+  const openMdDetails = [];
+  el.querySelectorAll(".ops-md details").forEach((d, idx) => {
+    if (d.open) openMdDetails.push(idx);
+  });
 
   el.className = `ops-msg is-${m.role} ${isPeer ? "is-peer" : ""} ${isStreaming ? "is-streaming" : ""}`;
   el.innerHTML = renderMessageInner(m, { thoughtsOpen, toolsFoldOpen });
 
+  if (openMdDetails.length) {
+    const nextDetails = el.querySelectorAll(".ops-md details");
+    for (const idx of openMdDetails) {
+      if (nextDetails[idx]) nextDetails[idx].open = true;
+    }
+  }
   if (thoughtsOpen && thoughtsScroll > 0) {
     const newPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
     if (newPre) newPre.scrollTop = thoughtsScroll;
@@ -604,7 +616,7 @@ function renderRightPane(ov) {
             <strong class="mono">${esc(issue.id)}</strong>
             <button type="button" class="btn btn-sm" data-ops-do="close-issue">Back to list</button>
           </div>
-          <pre class="ops-pre ops-issue-md">${esc(issue.readme_markdown || "No README.md content.")}</pre>
+          <div class="ops-md ops-issue-md">${renderMarkdown(issue.readme_markdown || "_No README.md content._")}</div>
         </div>` : `
         <div class="ops-list">
           ${rows.map((r) => `
@@ -1034,6 +1046,7 @@ let drawerInitialized = false;
 export function initOpsDrawer() {
   if (drawerInitialized) return;
   drawerInitialized = true;
+  installMarkdownCopyHandler();
 
   document.addEventListener("click", handleOpsClick);
   document.addEventListener("submit", handleOpsSubmit);

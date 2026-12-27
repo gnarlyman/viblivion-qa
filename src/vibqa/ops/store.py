@@ -80,7 +80,7 @@ LEAD_PROFILES: tuple[dict[str, str], ...] = (
         "title": "@agy-lead",
         "role": "Engine, PR Stacks & Ops Desk",
         "harness": "agy",
-        "default_model": "Gemini Carbon (High)",
+        "default_model": "Orchestrator (Carbon)",
         "default_effort": "high",
     },
     {
