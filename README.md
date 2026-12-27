@@ -142,6 +142,7 @@ Run `uv run vibqa doctor` at any time (or open the **System** tab in the WebUI) 
 - **Motion Lab** — Plays two recordings in step, frame by frame, with a chart of how far the scenery moved. For stutter, jitter and other faults that a single screenshot cannot show.
 - **Queue** — Live SSE job queue, single-scenario launcher, stored-run re-differ, and batch ETA tracking.
 - **AI Sessions** — Watch the [AI characters](#ai-play) play live, look back at finished sessions, and start new ones.
+- **Ops & Chat (`#ops` / `Ctrl+.`)** — Locked-viewport [Multi-Team Operations Command Center](docs/MULTI_TEAM_OPS.md) and global slide-over chat drawer connecting persistent `@agy-lead`, `@claude-lead`, and `@codex-lead` sessions with GFM Markdown streaming, 5-pool quota routing, reusable worktree leases, PR stack status, and live issue tracker previews.
 - **Scenarios** — Full catalog of the scripted gameplay scenarios (about 350 in this repository), filterable by subsystem, coverage, and parity status.
 - **Annotations** — Per-check classification ledger (`MATCH`, `INTENTIONAL`, `KNOWN_BUG`, `NEW_DIFF`, `REGRESSION`) with notes, scoped `max_delta` waivers, and issue/PR links.
 - **Builds** — Fetch GitHub releases, register local `Oblivion64.exe` binaries, inspect x64 PE delay-load audits, and run **Compare Builds (A vs B)** regression summaries.
@@ -197,6 +198,15 @@ uv run vibqa play career <name> ...         # One character from a new game on, 
 uv run vibqa play start ...                 # One session with a goal, also from any save (--from-node)
 uv run vibqa play nodes                     # List the saves that play has reached
 uv run vibqa play investigate ...           # Repeat an interaction from play on both engines
+
+# Multi-team operations, worktree leases & atomic issue tracker (see docs/MULTI_TEAM_OPS.md)
+uv run vibqa ops status --refresh-quotas    # Queues, leases, 5-pool quotas, PR stacks & bridge liveness
+uv run vibqa ops claim --owner <id> ...     # Claim a work order (+ optional worktree slot lease)
+uv run vibqa ops complete <id> --receipt-json "@receipt.json"
+uv run vibqa ops message <lead> --from <sender> --file -
+uv run vibqa ops wait-jobs --all-active     # Block in one call until queued/running jobs finish
+uv run vibqa lease list                     # Inspect the 6 reusable worktree pool slots
+uv run vibqa tracker search "<query>"       # Search or atomically create/update ISSUE_TRACKER.md on main
 ```
 
 ### Harness Modes (`Tier-0` vs. `Tier-2 --shim`)
@@ -208,12 +218,12 @@ uv run vibqa play investigate ...           # Repeat an interaction from play on
 
 ---
 
-## Optional Windows Background Service
+## Optional Windows Background Services
 
-To register the WebUI and worker as persistent Windows Scheduled Tasks (`viblivion-qa-web` and `viblivion-qa-worker`) using the paths in your `config.toml`:
+To register the WebUI (`:8770`), background QA job worker, and standalone `multi-agent-bridge` + shared Antigravity server supervisor as persistent per-user Interactive Windows Scheduled Tasks (`viblivion-qa-web`, `viblivion-qa-worker`, and `viblivion-qa-bridge`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\service\install-service.ps1
+powershell -ExecutionPolicy Bypass -File .\service\install-service.ps1 -WithWorker -WithBridge
 ```
 
 ---
