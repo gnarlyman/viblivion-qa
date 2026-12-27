@@ -23,7 +23,34 @@ const STATE = {
   selectedWorker: null,
   pageRoot: null,
   rafScheduled: false,
+  pendingMsgs: new Map(),
+  scrollByLead: new Map(),
 };
+
+let programmaticScrollDepth = 0;
+
+function getScrollState(leadId) {
+  let st = STATE.scrollByLead.get(leadId);
+  if (!st) {
+    st = { scrollTop: 0, pinnedBottom: true };
+    STATE.scrollByLead.set(leadId, st);
+  }
+  return st;
+}
+
+function applyTranscriptScroll(box, leadId, { forceBottom = false } = {}) {
+  if (!box) return;
+  const lid = leadId || box.dataset?.opsTranscript || STATE.activeLeadId;
+  const st = getScrollState(lid);
+  if (forceBottom) st.pinnedBottom = true;
+  programmaticScrollDepth += 1;
+  try {
+    box.scrollTop = st.pinnedBottom ? box.scrollHeight : st.scrollTop;
+    st.scrollTop = box.scrollTop;
+  } finally {
+    programmaticScrollDepth -= 1;
+  }
+}
 
 const HARNESS_META = {
   agy: {
@@ -200,7 +227,7 @@ function renderToolChip(t) {
     </div>`;
 }
 
-function renderMessageBubble(m) {
+function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } = {}) {
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
   const isStreaming = m.status === "streaming";
@@ -212,7 +239,6 @@ function renderMessageBubble(m) {
     : "";
 
   return `
-    <article class="ops-msg is-${esc(m.role)} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
       <header class="ops-msg-head">
         <span class="ops-msg-author">${m.role === "user" ? "You" : m.role === "system" ? "System" : "Lead Agent"}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
@@ -220,14 +246,14 @@ function renderMessageBubble(m) {
       </header>
       ${ctx ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
       ${m.thoughts ? `
-        <details class="ops-thoughts">
+        <details class="ops-thoughts" ${thoughtsOpen ? "open" : ""}>
           <summary class="small muted">Reasoning / Thinking (${m.thoughts.length} chars)</summary>
           <pre class="ops-pre">${esc(m.thoughts)}</pre>
         </details>` : ""}
       ${tools.length ? `
         <div class="ops-tools">
           ${olderTools.length ? `
-            <details class="ops-tools-fold">
+            <details class="ops-tools-fold" ${toolsFoldOpen ? "open" : ""}>
               <summary class="small muted mono">${olderTools.length} earlier tool step${olderTools.length === 1 ? "" : "s"} completed</summary>
               <div class="ops-tools-older">${olderTools.map(renderToolChip).join("")}</div>
             </details>` : ""}
@@ -242,13 +268,36 @@ function renderMessageBubble(m) {
           data-tool-count="${tools.length}"
           data-last-tool="${esc(lastToolLabel)}">
           ${formatHeartbeatInner(m.created_at, m.updated_at || m.created_at, tools.length, lastToolLabel)}
-        </footer>` : ""}
+        </footer>` : ""}`;
+}
+
+function renderMessageBubble(m) {
+  const isStreaming = m.status === "streaming";
+  return `
+    <article class="ops-msg is-${esc(m.role)} ${isStreaming ? "is-streaming" : ""}" data-msg-id="${m.id}">
+      ${renderMessageInner(m)}
     </article>`;
 }
 
-function renderChatPane(ov, { compact = false } = {}) {
+function updateMessageElementInPlace(el, m) {
+  const isStreaming = m.status === "streaming";
+  const thoughtsOpen = Boolean(el.querySelector("details.ops-thoughts")?.open);
+  const toolsFoldOpen = Boolean(el.querySelector("details.ops-tools-fold")?.open);
+  const thoughtsPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
+  const thoughtsScroll = thoughtsPre ? thoughtsPre.scrollTop : 0;
+
+  el.className = `ops-msg is-${m.role} ${isStreaming ? "is-streaming" : ""}`;
+  el.innerHTML = renderMessageInner(m, { thoughtsOpen, toolsFoldOpen });
+
+  if (thoughtsOpen && thoughtsScroll > 0) {
+    const newPre = el.querySelector("details.ops-thoughts > pre.ops-pre");
+    if (newPre) newPre.scrollTop = thoughtsScroll;
+  }
+}
+
+function resolveActiveLead(ov) {
   const leads = ov?.leads || [];
-  const lead = leads.find((l) => l.lead_id === STATE.activeLeadId) || leads[0] || {
+  return leads.find((l) => l.lead_id === STATE.activeLeadId) || leads[0] || {
     lead_id: "agy-lead",
     title: "@agy-lead",
     role: "Engine, PR Stacks & Ops Desk",
@@ -257,18 +306,10 @@ function renderChatPane(ov, { compact = false } = {}) {
     effort: "high",
     status: "idle",
   };
-  const meta = HARNESS_META[lead.harness] || HARNESS_META.agy;
-  const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
-  const draft = STATE.draftByLead.get(lead.lead_id) || "";
-  const routeCtx = compact ? currentRouteContext() : null;
-  const bins = ov?.cli_binaries || {};
-  const binReady = Boolean(bins[lead.harness]);
+}
 
-  const modelOpts = [...new Set([lead.model, ...meta.models])].filter(Boolean);
-
+function renderChatTabsInner(leads, lead, compact) {
   return `
-    <div class="ops-chat-shell ${compact ? "is-compact" : ""}">
-      <div class="ops-lead-tabs" role="tablist">
         ${leads.map((l) => {
           const active = l.lead_id === lead.lead_id;
           return `
@@ -285,10 +326,15 @@ function renderChatPane(ov, { compact = false } = {}) {
           <div class="spacer"></div>
           <button type="button" class="icon-btn" data-ops-do="expand-ops" title="Open full #ops Command Center">⤢</button>
           <button type="button" class="icon-btn" data-ops-do="close-drawer" title="Close drawer (Ctrl+.)">✕</button>
-        ` : ""}
-      </div>
+        ` : ""}`;
+}
 
-      <div class="ops-lead-bar small">
+function renderChatLeadBarInner(ov, lead) {
+  const meta = HARNESS_META[lead.harness] || HARNESS_META.agy;
+  const bins = ov?.cli_binaries || {};
+  const binReady = Boolean(bins[lead.harness]);
+  const modelOpts = [...new Set([lead.model, ...meta.models])].filter(Boolean);
+  return `
         <div>
           <strong>${esc(lead.role)}</strong>
           ${tag(meta.label, { tone: meta.color })}
@@ -305,7 +351,81 @@ function renderChatPane(ov, { compact = false } = {}) {
           ${lead.status === "running"
             ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="interrupt-lead" data-lead="${esc(lead.lead_id)}">Interrupt</button>`
             : `<button type="button" class="btn btn-sm" data-ops-do="reset-lead" data-lead="${esc(lead.lead_id)}" title="Start a clean session">New</button>`}
-        </div>
+        </div>`;
+}
+
+function patchChatShellInPlace(shell, ov, { compact = false } = {}) {
+  const leads = ov?.leads || [];
+  const lead = resolveActiveLead(ov);
+  const tabsEl = shell.querySelector(".ops-lead-tabs");
+  if (tabsEl) tabsEl.innerHTML = renderChatTabsInner(leads, lead, compact);
+
+  const barEl = shell.querySelector(".ops-lead-bar");
+  const active = document.activeElement;
+  if (barEl && (!active || !barEl.contains(active))) {
+    barEl.innerHTML = renderChatLeadBarInner(ov, lead);
+  }
+
+  const submitBtn = shell.querySelector('.ops-composer button[type="submit"]');
+  if (submitBtn) submitBtn.textContent = lead.status === "running" ? "Queue" : "Send";
+
+  const box = shell.querySelector(".ops-transcript");
+  if (box) {
+    const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
+    syncTranscriptMessagesInPlace(box, lead.lead_id, msgs);
+  }
+}
+
+function syncTranscriptMessagesInPlace(box, leadId, msgs) {
+  const st = getScrollState(leadId);
+  const savedTop = st.pinnedBottom ? box.scrollTop : st.scrollTop;
+  programmaticScrollDepth += 1;
+  try {
+    if (!msgs.length) {
+      if (!box.querySelector(".ops-empty")) {
+        const lead = resolveActiveLead(STATE.overview);
+        box.innerHTML = `<div class="ops-empty muted">
+          <p>Direct persistent pipe to <strong>${esc(lead.title)}</strong> (<code>${esc(lead.harness)}</code> · <code>CREATE_NO_WINDOW</code>).</p>
+          <p class="small">Messages stream live via <code>stream-json</code> / JSONL and resume the same native session ID across turns. Prefix with <code>/ticket &lt;title&gt;</code> to drop a work order with zero LLM tokens.</p>
+        </div>`;
+      }
+      return;
+    }
+    box.querySelector(".ops-empty")?.remove();
+    const validIds = new Set(msgs.map((m) => String(m.id)));
+    box.querySelectorAll("[data-msg-id]").forEach((node) => {
+      if (!validIds.has(node.getAttribute("data-msg-id"))) node.remove();
+    });
+    for (const m of msgs) {
+      const existing = box.querySelector(`[data-msg-id="${m.id}"]`);
+      if (existing) {
+        updateMessageElementInPlace(existing, m);
+      } else {
+        box.insertAdjacentHTML("beforeend", renderMessageBubble(m));
+      }
+    }
+    box.scrollTop = st.pinnedBottom ? box.scrollHeight : savedTop;
+    st.scrollTop = box.scrollTop;
+  } finally {
+    programmaticScrollDepth -= 1;
+  }
+}
+
+function renderChatPane(ov, { compact = false } = {}) {
+  const leads = ov?.leads || [];
+  const lead = resolveActiveLead(ov);
+  const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
+  const draft = STATE.draftByLead.get(lead.lead_id) || "";
+  const routeCtx = compact ? currentRouteContext() : null;
+
+  return `
+    <div class="ops-chat-shell ${compact ? "is-compact" : ""}" data-chat-lead="${esc(lead.lead_id)}">
+      <div class="ops-lead-tabs" role="tablist">
+        ${renderChatTabsInner(leads, lead, compact)}
+      </div>
+
+      <div class="ops-lead-bar small">
+        ${renderChatLeadBarInner(ov, lead)}
       </div>
 
       <div class="ops-transcript" data-ops-transcript="${esc(lead.lead_id)}">
@@ -492,22 +612,63 @@ function renderRightPane(ov) {
 
 export async function renderOps(root) {
   STATE.pageRoot = root;
-  const [ov] = await Promise.all([
+  await Promise.all([
     ensureOverview(false),
     ensureLeadHistory(STATE.activeLeadId),
     STATE.trackerRows === null ? apiGet("/api/ops/tracker/search?open_only=true&limit=25").then((r) => { STATE.trackerRows = r.rows || []; }).catch(() => {}) : Promise.resolve(),
   ]);
   if (!root.isConnected) return;
   drawOpsPage();
-  scrollTranscriptToEnd(root);
+}
+
+function renderOpsToolbarInner(ov) {
+  const gpu = ov.gpu_slots || { used: 0, cap: 12, active_runs: 0, ai_sessions: 0 };
+  const cert = ov.certified_build;
+  return `
+          ${ov.bridge ? tag(ov.bridge.host_live ? `Bridge: :${ov.bridge.host_port}` : "Bridge: Offline", { tone: ov.bridge.host_live ? "success" : "warning", title: `Scheduled Task: ${ov.bridge.service_task || "viblivion-qa-bridge"}` }) : ""}
+          ${cert ? tag(`Certified: #${cert.build_id}${cert.label ? ` · ${cert.label}` : ""}`, { tone: "success" }) : ""}
+          ${tag(`GPU Slots: ${gpu.used} / ${gpu.cap}`, { tone: gpu.used >= 11 ? "warning" : "info", title: `${gpu.ai_sessions} AI play + ${gpu.active_runs} QA runs` })}`;
 }
 
 function drawOpsPage() {
   const root = STATE.pageRoot;
   if (!root || !root.isConnected || !STATE.overview) return;
   const ov = STATE.overview;
-  const gpu = ov.gpu_slots || { used: 0, cap: 12, active_runs: 0, ai_sessions: 0 };
-  const cert = ov.certified_build;
+  const lead = resolveActiveLead(ov);
+
+  // If `.ops-page` is already mounted, patch side columns and chat chrome WITHOUT replacing
+  // `.ops-transcript` or `.ops-composer` (preserving exact scroll position and focus!).
+  const existingPage = root.querySelector(".ops-page");
+  if (existingPage) {
+    const toolbar = existingPage.querySelector(".ops-page-head .toolbar");
+    if (toolbar) toolbar.innerHTML = renderOpsToolbarInner(ov);
+
+    const colLeft = existingPage.querySelector(".ops-col-left");
+    if (colLeft) colLeft.innerHTML = `${renderQuotasCard(ov)}${renderLeasesCard(ov)}`;
+
+    const colRight = existingPage.querySelector(".ops-col-right");
+    if (colRight) {
+      const active = document.activeElement;
+      if (!active || !colRight.contains(active) || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
+        const prevRightScroll = colRight.querySelector(".ops-right-body")?.scrollTop ?? 0;
+        colRight.innerHTML = renderRightPane(ov);
+        const nextRightBody = colRight.querySelector(".ops-right-body");
+        if (nextRightBody) nextRightBody.scrollTop = prevRightScroll;
+      }
+    }
+
+    const colCenter = existingPage.querySelector(".ops-col-center");
+    if (colCenter) {
+      const existingShell = colCenter.querySelector(".ops-chat-shell");
+      if (existingShell && existingShell.dataset.chatLead === lead.lead_id) {
+        patchChatShellInPlace(existingShell, ov, { compact: false });
+      } else {
+        colCenter.innerHTML = renderChatPane(ov, { compact: false });
+        applyTranscriptScroll(colCenter.querySelector(".ops-transcript"), lead.lead_id);
+      }
+    }
+    return;
+  }
 
   root.innerHTML = `
     <div class="ops-page">
@@ -517,9 +678,7 @@ function drawOpsPage() {
           <div class="muted small">Antigravity (Engine &amp; PR Stacks) · Claude (Live Watchers, AI Behavior &amp; UX) · Codex (Scenarios, Sweeps &amp; QA/UI Engineering)</div>
         </div>
         <div class="toolbar">
-          ${ov.bridge ? tag(ov.bridge.host_live ? `Bridge: :${ov.bridge.host_port}` : "Bridge: Offline", { tone: ov.bridge.host_live ? "success" : "warning", title: `Scheduled Task: ${ov.bridge.service_task || "viblivion-qa-bridge"}` }) : ""}
-          ${cert ? tag(`Certified: #${cert.build_id}${cert.label ? ` · ${cert.label}` : ""}`, { tone: "success" }) : ""}
-          ${tag(`GPU Slots: ${gpu.used} / ${gpu.cap}`, { tone: gpu.used >= 11 ? "warning" : "info", title: `${gpu.ai_sessions} AI play + ${gpu.active_runs} QA runs` })}
+          ${renderOpsToolbarInner(ov)}
         </div>
       </header>
       <div class="ops-grid">
@@ -535,6 +694,7 @@ function drawOpsPage() {
         </div>
       </div>
     </div>`;
+  applyTranscriptScroll(root.querySelector(".ops-transcript"), lead.lead_id);
 }
 
 // ---- Global Hybrid Slide-Over Drawer (Accessible from Every Page) --------------------------
@@ -584,11 +744,17 @@ function drawOpsDrawer() {
     panel.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
     Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]).then(() => {
       drawOpsDrawer();
-      scrollTranscriptToEnd(panel);
     }).catch(() => {});
     return;
   }
+  const lead = resolveActiveLead(STATE.overview);
+  const existingShell = panel.querySelector(".ops-chat-shell");
+  if (existingShell && existingShell.dataset.chatLead === lead.lead_id) {
+    patchChatShellInPlace(existingShell, STATE.overview, { compact: true });
+    return;
+  }
   panel.innerHTML = renderChatPane(STATE.overview, { compact: true });
+  applyTranscriptScroll(panel.querySelector(".ops-transcript"), lead.lead_id);
 }
 
 export function toggleOpsDrawer(force) {
@@ -597,7 +763,6 @@ export function toggleOpsDrawer(force) {
   if (STATE.drawerOpen) {
     Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]).then(() => {
       drawOpsDrawer();
-      scrollTranscriptToEnd(document.getElementById("ops-drawer-panel"));
       document.querySelector("#ops-drawer-panel textarea.ops-input")?.focus();
     }).catch(() => {});
   } else {
@@ -612,7 +777,7 @@ export function syncOpsDrawerRoute(activeTab) {
 
 function scrollTranscriptToEnd(container) {
   const el = container?.querySelector?.(".ops-transcript");
-  if (el) el.scrollTop = el.scrollHeight;
+  if (el) applyTranscriptScroll(el, el.dataset.opsTranscript, { forceBottom: true });
 }
 
 // ---- Delegated Event Handling (Shared by #ops Page and Global Drawer) ----------------------
@@ -687,7 +852,6 @@ async function handleOpsClick(ev) {
     localStorage.setItem("vibqa.ops.lead", lid);
     await ensureLeadHistory(lid);
     refreshVisibleSurfaces();
-    scrollTranscriptToEnd(btn.closest(".ops-chat-shell")?.parentElement || document);
   } else if (action === "refresh-quotas") {
     btn.disabled = true;
     await ensureOverview(true);
@@ -787,12 +951,17 @@ export function patchOpsLiveEvent(topic, payload) {
       if (idx >= 0) list[idx] = msg;
       else list.push(msg);
       STATE.messagesByLead.set(msg.lead_id, list);
-      // Fast in-place patch of the single message bubble if already rendered, avoiding textarea blur!
+      STATE.pendingMsgs.set(`${msg.lead_id}:${msg.id}`, msg);
+      // Coalesce rapid deltas onto the next animation frame without dropping multi-lead updates
       if (!STATE.rafScheduled) {
         STATE.rafScheduled = true;
         requestAnimationFrame(() => {
           STATE.rafScheduled = false;
-          patchStreamingTranscriptInPlace(msg.lead_id, msg);
+          const batch = [...STATE.pendingMsgs.values()];
+          STATE.pendingMsgs.clear();
+          for (const item of batch) {
+            patchStreamingTranscriptInPlace(item.lead_id, item);
+          }
         });
       }
       return;
@@ -802,32 +971,33 @@ export function patchOpsLiveEvent(topic, payload) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === payload.lead.lead_id);
     if (idx >= 0) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...payload.lead };
     updateOpsNavBadges();
-    const active = document.activeElement;
-    if (!active || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
-      refreshVisibleSurfaces();
-    }
+    refreshVisibleSurfaces();
     return;
   }
-  // Queue / lease / incident updates: refresh overview quietly in background
+  // Queue / lease / incident updates: patch side columns & chrome in place (never resets transcript scroll or draft!)
   ensureOverview(false).then(() => {
-    const active = document.activeElement;
-    if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
     refreshVisibleSurfaces();
   }).catch(() => {});
 }
 
 function patchStreamingTranscriptInPlace(leadId, msg) {
   document.querySelectorAll(`[data-ops-transcript="${CSS.escape(leadId)}"]`).forEach((box) => {
-    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-    const existing = box.querySelector(`[data-msg-id="${msg.id}"]`);
-    const html = renderMessageBubble(msg);
-    if (existing) {
-      existing.outerHTML = html;
-    } else {
-      box.querySelector(".ops-empty")?.remove();
-      box.insertAdjacentHTML("beforeend", html);
+    const st = getScrollState(leadId);
+    const savedTop = st.pinnedBottom ? box.scrollTop : st.scrollTop;
+    programmaticScrollDepth += 1;
+    try {
+      const existing = box.querySelector(`[data-msg-id="${msg.id}"]`);
+      if (existing) {
+        updateMessageElementInPlace(existing, msg);
+      } else {
+        box.querySelector(".ops-empty")?.remove();
+        box.insertAdjacentHTML("beforeend", renderMessageBubble(msg));
+      }
+      box.scrollTop = st.pinnedBottom ? box.scrollHeight : savedTop;
+      st.scrollTop = box.scrollTop;
+    } finally {
+      programmaticScrollDepth -= 1;
     }
-    if (nearBottom) box.scrollTop = box.scrollHeight;
   });
 }
 
@@ -838,6 +1008,19 @@ export function initOpsDrawer() {
 
   document.addEventListener("click", handleOpsClick);
   document.addEventListener("submit", handleOpsSubmit);
+  document.addEventListener(
+    "scroll",
+    (ev) => {
+      if (programmaticScrollDepth > 0) return;
+      const box = ev.target;
+      const lid = box?.dataset?.opsTranscript;
+      if (!lid) return;
+      const st = getScrollState(lid);
+      st.scrollTop = box.scrollTop;
+      st.pinnedBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 56;
+    },
+    true,
+  );
   document.addEventListener("input", (ev) => {
     const ta = ev.target.closest?.("textarea[data-ops-input]");
     if (ta) STATE.draftByLead.set(ta.dataset.opsInput, ta.value);
