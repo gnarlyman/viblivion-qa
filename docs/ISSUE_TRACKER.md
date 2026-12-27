@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (42)
+## Open AI Play Issues (43)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1023,6 +1023,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-356](issues/AI-356/README.md)**~~ | ~~AI Play / lab isolation~~ | **Fixed in QA.** | ~~A prior loss blocked both `duel_chase_cc3` arms.~~ Build 323 `duel_chase_cc4` entered both duels with the shared warning still present. |
 | ~~**[AI-365](issues/AI-365/README.md)**~~ | ~~AI Play / navigation~~ | **Fixed in QA.** | ~~No mapped way off the upper platform in the Imperial Subterrane; `nat_01_c` spent about 35 model turns at a wall.~~ The stairs are now a known link. Live: `nat_01_d` got down in two moves. |
 | ~~**[AI-366](issues/AI-366/README.md)**~~ | ~~AI Play / save reading~~ | **Fixed in QA.** | ~~A custom class hid the class, majors and level counters, so the level plan was `unknown`.~~ Read correctly from `nat_01_d_t00985`. |
+| **[AI-808](issues/AI-808/README.md)** | AI Play / Talking | **OPEN.** Cause confirmed in code and offline | She charmed Phintias twice so that he would talk about Seridur, and both times said goodbye without asking: the score is forgotten after the cast, so the topic counts as already heard. | `batch1_neutral_041` turns 1 to 18 · `talk.py`, `liking.py` |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
