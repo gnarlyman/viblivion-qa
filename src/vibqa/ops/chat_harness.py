@@ -89,12 +89,49 @@ def discover_cli_binaries() -> dict[str, str | None]:
 class LeadChatCoordinator:
     """Manages persistent streaming sessions and queues for @agy-lead, @claude-lead, and @codex-lead."""
 
-    def __init__(self, store: OpsStore, *, workdir: Path) -> None:
+    def __init__(self, store: OpsStore, *, workdir: Path, auto_drain_queued: bool = True) -> None:
         self.store = store
         self.workdir = Path(workdir).resolve()
         self._lock = threading.RLock()
         self._procs: dict[str, subprocess.Popen[str]] = {}
         self._interrupted: set[str] = set()
+        self.reconcile_orphaned_turns(drain_queued=auto_drain_queued)
+
+    def reconcile_orphaned_turns(self, *, drain_queued: bool = True) -> list[str]:
+        """Clean up `running`/`streaming` DB rows orphaned by a prior WebUI server restart."""
+        cleaned: list[str] = []
+        for lead in self.store.list_chat_leads():
+            lid = lead["lead_id"]
+            proc_dead = lid not in self._procs or self._procs[lid].poll() is not None
+            if lead["status"] == "running" and proc_dead:
+                cleaned.append(lid)
+                for msg in self.store.list_chat_messages(lid, limit=10):
+                    if msg.get("status") == "streaming":
+                        note = "\n\n_(Interrupted by WebUI service restart)_"
+                        body = (str(msg.get("content") or "").rstrip() + note).strip()
+                        self.store.update_chat_message(msg["id"], content=body, status="interrupted")
+                self.store.update_chat_lead(lid, status="idle", active_turn_id=None)
+
+            if drain_queued and int(lead.get("queued_count") or 0) > 0:
+                with self._lock:
+                    busy = lid in self._procs and self._procs[lid].poll() is None
+                    if not busy:
+                        next_user = self.store.pop_next_queued_user_message(lid)
+                        if next_user is not None:
+                            reply = self.store.add_chat_message(
+                                lead_id=lid, role="assistant", content="", status="streaming"
+                            )
+                            self.store.update_chat_lead(
+                                lid, status="running", active_turn_id=reply["id"], last_error=""
+                            )
+                            t = threading.Thread(
+                                target=self._run_turn_loop,
+                                args=(lid, next_user, int(reply["id"])),
+                                daemon=True,
+                                name=f"ops-chat-{lid}",
+                            )
+                            t.start()
+        return cleaned
 
     def send_user_message(
         self,

@@ -445,3 +445,20 @@ def test_ops_peer_message_envelope_and_anti_loop_guards() -> None:
         format_ops_peer_envelope(target_lead="agy-lead", sender="@agy-lead", text="hi")
 
 
+def test_coordinator_reconciles_orphaned_turns_on_restart(tmp_path: Path) -> None:
+    store = OpsStore(tmp_path / "ops.sqlite")
+    msg = store.add_chat_message(
+        lead_id="agy-lead", role="assistant", content="Compiling build...", status="streaming"
+    )
+    store.update_chat_lead("agy-lead", status="running", active_turn_id=msg["id"])
+
+    coord = LeadChatCoordinator(store, workdir=tmp_path, auto_drain_queued=False)
+    assert coord is not None
+    lead = store.get_chat_lead("agy-lead")
+    assert lead is not None and lead["status"] == "idle" and lead["active_turn_id"] is None
+    msgs = store.list_chat_messages("agy-lead")
+    assert msgs[-1]["status"] == "interrupted"
+    assert "Interrupted by WebUI service restart" in msgs[-1]["content"]
+
+
+
