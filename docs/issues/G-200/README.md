@@ -5,10 +5,10 @@
 | **ID** | `G-200` |
 | **Found by** | AI play, session `start_01_001`, 2026-12-26 11:59 (local time) |
 | **Domain** | Game Issue (`viblivion`) / Havok, background model loading |
-| **Severity** | `CRITICAL` (crash to desktop), intermittent: 1 of 2 exits |
+| **Severity** | `CRITICAL` (crash to desktop), intermittent: 1 of 6 exits |
 | **Build** | 383, `4c3a7173e0816694a7381715ffb567cf1568fa54` (`integration/obse-native-mods`) |
-| **PR relation** | none known |
-| **Status** | **OPEN, for Gemini.** Crash place and the broken object are proven from the dump. How the object came to be is not proven. |
+| **PR relation** | [gnarlyman/viblivion#88](https://github.com/gnarlyman/viblivion/pull/88), open. Merged into `integration/obse-native-mods` as `715235c`, build 385 |
+| **Status** | **Fix in #88, not yet verified in long play.** All AI runs are on build 385 since 2026-12-26 15:40. Crash place and the broken object are proven from the dump. How the object came to be is not proven. |
 
 ## What happens
 
@@ -16,7 +16,7 @@ A new character finishes the tutorial. At the last gate of the sewers she choose
 
 ## Proven from the dump
 
-Access violation (`0xC0000005`), reading address `0`:
+Access violation (`0xC0000005`) at `Oblivion64.exe+0x5237fe` (build 383), reading address `0`:
 
 ```text
 hkContinuousSimulation::collideEntitiesBroadPhaseContinuous +0x2ee   hkContinuousSimulation.cpp:410
@@ -69,7 +69,7 @@ Two lettuces of one model enter the world at the same moment here, while the loa
 3. Open it and choose "Finished - Exit Sewers".
 4. The crash comes within the first moments outside. It does not come every time, so load the save again and repeat.
 
-Seen in 1 of 2 exits. The second character session went through the same gate from the save below without a crash.
+Seen in 1 of 6 exits on build 383. `start_01_002` went through the same gate from the save below without a crash, and so did `start_03_001` and the three characters of `batch1`.
 
 Saves to start from:
 
