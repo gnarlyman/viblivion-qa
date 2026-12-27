@@ -942,6 +942,22 @@ def test_nobody_spoke_is_the_end_of_listening_and_no_failure(flying):
     assert p.plan.steps[0].state == "done" and not p._wish
 
 
+@pytest.mark.parametrize("left, offered", [((), False), (({"i": 0, "label": "Accuse"},), True)])
+def test_who_has_said_it_all_is_not_asked_on(flying, monkeypatch, left, offered):
+    """Chanel's question was answered. "Ask about everything new here" and the plan's own `ask` brought it
+    back, one after the other, until the session stalled (AI-778)."""
+    monkeypatch.setattr(pilot.talk, "topics", lambda s, menu, ref, asked: list(left))
+    s, p = flying(_Mind("pick_1"))
+    p.plan = pilot.Plan("Ask Chanel.", [pilot.Step({"type": "ask", "ref": "0002BA87"}, "")],
+                        journal=p._journal())
+    rows = [{"i": 0, "label": "Accuse"}, {"i": 1, "label": "Goodbye"}]
+    s.cur["mode"] = 2
+    p.consult({"mode": "menu", "menu": {"kind": "dialogue", "options": rows}}, 1, "", nearby_refs=set(),
+              n_options=2)
+    keys = set(s.driver.decision.asked[-1][1])
+    assert {"pick_0", "pick_1"} <= keys and bool(keys & {"ask_all", "plan_1"}) is offered
+
+
 def test_a_talk_is_left_with_goodbye_where_there_is_one():
     rows = [{"i": 0, "label": "Rumors"}, {"i": 1, "label": "Goodbye"}]
     talk = {"menu": {"kind": "dialogue", "options": rows}}

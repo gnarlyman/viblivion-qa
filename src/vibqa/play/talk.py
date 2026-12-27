@@ -137,8 +137,10 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     about the "Recommendation" once Falcar was gone, and onward_try_003 had to ask her by hand. So is what
     can move an open quest, when anything has moved on since (AI-663)."""
     own, at, now = _heard(session, ref), session.__dict__.get("_asked_at", {}), loot._hours(session)
-    own -= opened(session, menu, ref)
+    free = opened(session, menu, ref)
+    own -= free
     moved = has_news(session, ref)
+    choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
@@ -157,6 +159,10 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
 
     def news(row: dict[str, Any]) -> bool:
         key = " ".join(row["label"].split()).casefold()
+        if key in choices and key not in free and not moved:
+            # It ends in a question of theirs, and she has answered that. Raised again it only brings the same
+            # question: with Chanel, Kud-Ei, Volanaro and others that was 15 of 16 stalls (AI-778).
+            return now - at.get((ref, key), -AGAIN) >= (JUST_NOW if row["i"] in named else AGAIN)
         if row["i"] in named and now - at.get((ref, key), -AGAIN) >= JUST_NOW:
             return True
         if key not in own or row["i"] in work and (moved or now - at.get((ref, key), -AGAIN) >= AGAIN):
@@ -165,7 +171,6 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
 
     # What ended in a choice of hers comes last, because that ends the asking. So does what she came for:
     # her plan named "Accuse", and she was asked four times whether she accuses Chanel (AI-770).
-    choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
     return sorted(filter(news, out), key=lambda r: (
         " ".join(r["label"].split()).casefold() in choices, r["i"] not in named, r["i"] not in work,
         r["label"].casefold() not in _RUMORS))
