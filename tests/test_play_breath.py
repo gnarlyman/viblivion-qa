@@ -29,7 +29,7 @@ def _diver(monkeypatch, *, air=9.0, items=(), spells=(), works=True):
         if works:
             s.cur["possessions"]["effects"] = [WORKING]
 
-    def drink(session, effect, *, fits, stock):
+    def drink(session, effect, *, fits, stock, names):
         assert effect == "Water Breathing" and stock() == 1
         assert fits({"category": "Potions", "label": "Weak Potion of the Sea"})
         assert not fits({"category": "Potions", "label": "Odd Brew"})

@@ -183,7 +183,7 @@ def smear(session: Any, vial: tuple[str, str, float]) -> tuple[str | None, int, 
 
     put, steps, frames = combat_magic.drink(
         session, name, fits=lambda row: row.get("category") == "Potions" and _key(row["label"]) == _key(name),
-        stock=stock, answer="Yes")
+        stock=stock, names={_key(name)}, answer="Yes")
     session._poison_on = {"weapon": weapon, "name": name, "harm": points if put else 0.0}
     return put, steps, frames
 

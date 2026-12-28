@@ -197,7 +197,7 @@ def fetch(session: Any) -> bool:
         return True
     if names := {_key(name) for name, _ in _rows(session, "items", "potion")}:
         combat_magic.drink(
-            session, EFFECT, stock=lambda: sum(n for _, n in _rows(session, "items", "potion")),
+            session, EFFECT, names=names, stock=lambda: sum(n for _, n in _rows(session, "items", "potion")),
             fits=lambda r: r.get("category") == "Potions" and _key(r["label"]) in names)
         if _working(session.cur):
             return True
