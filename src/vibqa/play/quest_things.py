@@ -3,7 +3,10 @@
 "I need to search Falcar's quarters for any sign of his recommendation letter." onward_try_047 opened seven
 chests, cupboards and desks there, went off to pick flowers, came back by the map and began again. The quest
 goes on when she has the black soul gem from one chest of drawers, and that belongs to the guild's officers:
-the crosshair said theft, and she left it alone each time. Nobody told her that this was the one."""
+the crosshair said theft, and she left it alone each time. Nobody told her that this was the one.
+
+Some things are asked for only in a conversation: Garrus wants the Suspicious Letter in the conditions of his
+line, and no script has a word about it (AI-823)."""
 
 from __future__ import annotations
 
@@ -22,7 +25,11 @@ PEOPLE = {b"NPC_", b"CREA"}
 HOLDERS = {b"CONT"} | PEOPLE
 KNOWN = 3  # places of one thing she can get to. With more of them it lies about everywhere
 MOST = 12  # placed ones of a thing worth looking at. The rooms with everything in them, for tests, count too
-GET_STAGE = 58  # the condition of a line of dialogue
+GET_STAGE, ITEM_COUNT = 58, 47  # conditions of a line of dialogue
+_OR, _OF_HER, _GLOBAL = 1, 2, 4  # flags of a condition: or the next, of the player, named value
+_NOW_AND_THEN = 0x26  # flags of a line that is not always said: random, once, the last of the random ones
+QUEST_ITEM = 0x400  # the flag of a thing that the game keeps for a quest
+CALM = 5  # aggression of those who start no fight. For most people it is this
 COUNTERS = (53, 79)  # and those on a variable that a script or a quest keeps
 OFF = 0x800  # the flag of a placed thing that is not there at first
 UNSEEN = "It is somebody else's. This quest is worth the theft to you, but only while nobody sees it."
@@ -47,9 +54,23 @@ class Way(NamedTuple):
     asks: tuple[tuple[str, int], ...]
     form: str = ""  # the thing it needs
     hidden: bool = False  # it waits for more, which only a script keeps count of
+    behind: tuple[tuple[tuple[str, int], ...], ...] = ()  # when another line of its topic is said instead
+    murder: bool = False  # somebody who starts no fight has to die for it
 
     def waits(self, stage: int | None) -> bool:
-        return quest_spots.holds(self.asks, self.stage, stage)
+        return quest_spots.holds(self.asks, self.stage, stage) and not any(
+            quest_spots.holds(asks, self.stage, stage) for asks in self.behind)
+
+
+class Line(NamedTuple):
+    """A line of dialogue that takes a quest on."""
+    quest: str
+    stage: int
+    asks: tuple[tuple[str, int], ...]
+    hidden: bool
+    behind: tuple[tuple[tuple[str, int], ...], ...]
+    at: tuple[tuple[int, str, int], ...]  # the same as `asks`, with the quest each one is about
+    things: tuple[tuple[int, int], ...]  # (thing, how many) that she must have to hear it
 
 
 class Thing(NamedTuple):
@@ -84,6 +105,17 @@ def ways(script: str) -> set[tuple[str, int, tuple[tuple[str, int], ...], str]]:
             thing = _HAS.search(text)
             found.add((sets[1], int(sets[2]), asks, thing[1] if thing else ""))
     return found
+
+
+def _deaths(script: str) -> str:
+    """The part of a script that runs when the one who has it dies."""
+    kept, dying = [], False
+    for line in quest_spots._lines(script):
+        if line.startswith("begin"):
+            dying = line.split()[1:2] == ["ondeath"]
+        if dying:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def read(script: str, quest: str = "") -> list[tuple[str, str, int, int, tuple[tuple[str, int], ...]]]:
@@ -147,6 +179,7 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
     goods: dict[str, tuple[int, str, int]] = {}
     puts: dict[str, set[str]] = {}  # chests a quest puts something into, by their name in the scripts
     has: dict[int, tuple[str, set[int], bool]] = {}
+    calm: set[int] = set()  # scripts of people who start no fight
     for tag, form, record in E.group_records({b"SCPT", b"QUST"} | GOODS | HOLDERS, buf, 0, len(buf)):
         rows = list(E._subrecords(record))
         row = dict(rows)
@@ -164,6 +197,8 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
         elif tag in GOODS:
             goods[name] = form, E._zstr(row.get(b"FULL", b"")).strip(), script
         else:
+            if tag == b"NPC_" and script and row.get(b"AIDT", b"\xff")[0] <= CALM:
+                calm.add(script)
             has[form] = E._zstr(row.get(b"FULL", b"")).strip(), {
                 struct.unpack_from("<I", data)[0] for kind, data in rows
                 if kind == b"CNTO" and len(data) == 8}, tag in PEOPLE
@@ -176,17 +211,30 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
         for quest, _, count, stage, asks in read(scripts.get(script, "")) if script else ():
             if quest in quests:
                 wanted.setdefault(quests[quest][0], []).append((form, name, count, stage, asks))
+    said = _said(buf)
+    kept, named = _kept(buf), {form: name for form, name, _ in goods.values()}
+    for line in said:
+        form = quests.get(line.quest, (0, 0))[0]
+        asks = tuple((op, n) for quest, op, n in line.at if quest == form)
+        for thing, count in line.things if form and asks else ():
+            if thing in kept and thing in named:
+                wanted.setdefault(form, []).append((thing, named[thing], count, line.stage, asks))
     forms = {row[0] for rows in wanted.values() for row in rows}
     open_ways: dict[int, set[Way]] = {}
     own = {script: P.fmt_id(form) for form, _, script in goods.values() if script}
     for ident, script in scripts.items():
-        for quest, stage, asks, thing in ways(script):
+        deadly = ways(_deaths(script)) if ident in calm else ()
+        for way in ways(script):
+            quest, stage, asks, thing = way
             if quest in quests:
                 form = P.fmt_id(goods[thing][0]) if thing in goods else own.get(ident, "")
-                open_ways.setdefault(quests[quest][0], set()).add(Way(stage, asks, form))
-    for quest, stage, asks, hidden in _said(buf):
-        if quest in quests:
-            open_ways.setdefault(quests[quest][0], set()).add(Way(stage, asks, hidden=hidden))
+                open_ways.setdefault(quests[quest][0], set()).add(
+                    Way(stage, asks, form, murder=way in deadly))
+    for line in said:
+        if line.quest in quests:
+            form = next((P.fmt_id(thing) for thing, _ in line.things if thing in kept), "")
+            open_ways.setdefault(quests[line.quest][0], set()).add(
+                Way(line.stage, line.asks, form, line.hidden, line.behind))
     places = _places(buf, forms, {base: (name, mine, person) for base, (name, items, person) in has.items()
                                   if (mine := items & forms)},
                      {chest: mine for chest, things in puts.items()
@@ -198,13 +246,30 @@ def _load(master: Path, size: int, mtime_ns: int) -> dict[int, Needs]:
             for quest, rows in wanted.items()}
 
 
-def _said(buf: memoryview) -> set[tuple[str, int, tuple[tuple[str, int], ...], bool]]:
-    """(quest, stage it sets, conditions on a stage, whether it waits for more) for the lines of dialogue that
-    take a quest on. The condition can be about any quest: it counts for each, which finds more ways on, not
-    fewer. J'skar speaks up without the manual only to someone who has cast Dispel on him (AI-569)."""
+def _kept(buf: memoryview) -> set[int]:
+    """What the game keeps for a quest: she cannot sell it or drop it."""
+    out, off = set(), 20 + E._REC.unpack_from(buf, 0)[1]
+    while off + 20 <= len(buf):
+        _, length, label, _ = E._GRP.unpack_from(buf, off)
+        at, end = off + 20, off + length
+        while label in GOODS and at + 20 <= end:
+            _, size, flags, form = E._REC.unpack_from(buf, at)
+            if flags & QUEST_ITEM:
+                out.add(form)
+            at += 20 + size
+        off = end
+    return out
+
+
+def _said(buf: memoryview) -> set[Line]:
+    """The lines of dialogue that take a quest on. The condition can be about any quest: it counts for each,
+    which finds more ways on, not fewer. J'skar speaks up without the manual only to someone who has cast
+    Dispel on him (AI-569). Of one topic the first line that fits is said, and none behind it: Garrus has one
+    for stage 80 and up that nobody hears at 90, where another asks for the letter (AI-823)."""
     found = set()
 
     def walk(off: int, end: int) -> None:
+        before: list[tuple[Any, set[bytes], set[int], tuple[tuple[str, int], ...]]] = []
         while off + 20 <= end:
             if buf[off:off + 4] == b"GRUP":
                 _, length, label, kind = E._GRP.unpack_from(buf, off)
@@ -217,18 +282,34 @@ def _said(buf: memoryview) -> set[tuple[str, int, tuple[tuple[str, int], ...], b
             if tag != b"INFO" or flags & 0x20:
                 continue
             rows = list(E._subrecords(E._record_data(buf, body, length, flags)))
-            sets = _SETS.findall("\n".join(quest_spots._lines(E._zstr(dict(rows).get(b"SCTX", b"")))))
-            if not sets:
-                continue
-            asks = tuple(
-                (_IS[data[0] >> 5], int(struct.unpack_from("<f", data, 4)[0])) for kind, data in rows
-                if kind == b"CTDA" and len(data) >= 16 and data[0] >> 5 < len(_IS) and not data[0] & 1
-                and struct.unpack_from("<H", data, 8)[0] == GET_STAGE)
+            row = dict(rows)
+            tests = [bytes(data) for kind, data in rows if kind == b"CTDA" and len(data) >= 16]
+            at, others, things, either = [], set(), [], False
+            for data in tests:
+                op, value, (function,) = data[0] >> 5, struct.unpack_from("<f", data, 4)[0], (
+                    struct.unpack_from("<H", data, 8))
+                about, alone = struct.unpack_from("<I", data, 12)[0], not either and not data[0] & _OR
+                either = bool(data[0] & _OR)
+                if function == GET_STAGE and op < len(_IS) and not data[0] & _OR:
+                    at.append((about, _IS[op], int(value)))
+                else:
+                    others.add(data)
+                if (function == ITEM_COUNT and alone and data[0] & _OF_HER and not data[0] & _GLOBAL
+                        and _IS[op:op + 1] and _IS[op] in ("==", ">=", ">")
+                        and (count := int(value) + (_IS[op] == ">")) > 0):
+                    things.append((about, count))
+            asks, quest, about = tuple((op, n) for _, op, n in at), row.get(b"QSTI"), {q for q, _, _ in at}
+            sets = _SETS.findall("\n".join(quest_spots._lines(E._zstr(row.get(b"SCTX", b"")))))
             hidden = any(data[0] >> 5 == 0 and struct.unpack_from("<f", data, 4)[0] and (
-                struct.unpack_from("<H", data, 8)[0] in COUNTERS)
-                for kind, data in rows if kind == b"CTDA" and len(data) >= 16)
-            found.update((quest, int(stage), asks if len({q for q, _ in sets}) == 1 else (), hidden)
-                         for quest, stage in sets)
+                struct.unpack_from("<H", data, 8)[0] in COUNTERS) for data in tests)
+            one = len({name for name, _ in sets}) == 1
+            behind = tuple(dict.fromkeys(
+                when for whose, needs, of, when in before
+                if whose == quest and of == about and needs <= others)) if one else ()
+            found.update(Line(name, int(stage), asks if one else (), hidden, behind, tuple(at), tuple(things))
+                         for name, stage in sets)
+            if len(about) == 1 and not (row.get(b"DATA", b"")[2:3] or b"\0")[0] & _NOW_AND_THEN:
+                before.append((quest, others, about, asks))
 
     walk(20 + E._REC.unpack_from(buf, 0)[1], len(buf))
     return found
@@ -336,7 +417,8 @@ def _other_way(session: Any, title: str) -> bool:
     """Whether the quest goes on without the things it waits for, too, as far as she can tell."""
     needs, stage = _stands(session, title)
     taken = {thing.form for thing in waiting(session, title)}
-    return any(way.waits(stage) and way.form not in taken and not way.hidden for way in needs.ways)
+    return any(way.waits(stage) and way.form not in taken and not way.hidden and not way.murder
+               for way in needs.ways)
 
 
 def steals(session: Any, title: str) -> bool:
