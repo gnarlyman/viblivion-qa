@@ -836,7 +836,8 @@ class _Floor:
     def _beyond(self, pos: Any, shut: Iterable[int] | None = None) -> set[int]:
         """The points behind a gate that she stands at. Beside the iron gate in Miscarcand the nearest point
         is one behind it, so rt_life_24 had "walked through", the gate counted as open, and nobody pressed
-        its block (AI-659)."""
+        its block (AI-659). Before the gate of Castle Kvatch it is one of a scrap of 7 points, so
+        batch1_knight_084 had "walked through" by walking away, and was led back to it twice (AI-872)."""
         out: set[int] = set()
         for c in self.of if shut is None else shut:
             at = self.pts[c]
@@ -846,7 +847,15 @@ class _Floor:
             for j in self.adj[c]:
                 if not any(j in side for side in sides):
                     sides.append(self.reached(j, lambda i, c=c: i != c, falls=False))
-            if len(sides) != 2:  # there is another way between its two sides, or none at all
+            if len(sides) > 2:  # some are scraps of the path beside it that hang on this point alone
+                near = math.dist(at, pos)
+                own = [side for side in sides
+                       if any(j in side and math.dist(self.pts[j], pos) < near for j in self.adj[c])]
+                if own:
+                    mine = max(own, key=len)
+                    out |= {i for side in sides if side is not mine for i in side}
+                continue
+            if len(sides) != 2:  # there is another way between its two sides
                 continue
             mid = [[sum(self.pts[j][k] for j in own) / len(own) for k in (0, 1)]
                    for own in ([j for j in self.adj[c] if j in side] for side in sides)]

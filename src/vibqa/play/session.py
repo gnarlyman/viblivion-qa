@@ -32,7 +32,10 @@ from vibqa import probe_saves
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
 from vibqa.crash_dumps import (
+    DumpWatch,
+    crash_dump_path,
     crash_place,
+    dump_written_since,
     find_crash_dump,
     is_crash_exit_code,
     keep_dump,
@@ -224,6 +227,8 @@ TRANSPORT_BACKOFF_S = 10.0
 FIRST_POS_TOLERANCE = 64.0
 FIRST_FALL = 1500.0  # and this far down, when she was in the air
 PREROLL_ATTEMPTS = 3
+DUMP_WAIT_S = 300.0  # the largest dumps (7-8 GB) take two minutes to write
+CTRL_C = 0xC000013A  # somebody closed the console: no crash
 
 
 def _close_brackets(text: str) -> str | None:
@@ -603,6 +608,12 @@ def _change(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 RETREAT_LOSING = 3       # retreats in one chase before the hint
 RETREAT_CLOSE = 400.0    # the pursuer is still this close after a retreat
 RETREAT_FINISH_FOE = 0.45  # a pursuer at or below this health share is better finished than fled
+
+
+def _exe_of(proc: Any) -> str:
+    args = getattr(proc, "args", None)
+    args = args if isinstance(args, (list, tuple)) else [args]
+    return Path(str(args[0])).name if args and args[0] else "Oblivion64.exe"
 
 
 class PlaySession:
@@ -1912,6 +1923,7 @@ class PlaySession:
         )
         out = (self.dir / "vib_stdout.log").open("ab")
         report_crashes()
+        self.launched = time.time()
         try:
             self.proc = self._popen(
                 [str(self.sandbox / self.exe.name)],
@@ -1937,7 +1949,13 @@ class PlaySession:
         except OSError:
             pass
         t0 = time.monotonic()
-        while self.proc.poll() is None and time.monotonic() - t0 < timeout_s:
+        # Windows keeps a crashed game alive while it writes its dump. A kill in the middle of that leaves
+        # neither a whole dump nor the crash's exit code.
+        watch = DumpWatch(crash_dump_path(_exe_of(self.proc), getattr(self.proc, "pid", 0)))
+        while self.proc.poll() is None:
+            writing, waited = watch.writing(), time.monotonic() - t0
+            if waited >= timeout_s and (not writing or waited >= DUMP_WAIT_S):
+                break
             time.sleep(0.1)
         if self.proc.poll() is None:
             kill_process_tree(self.proc)
@@ -1945,20 +1963,22 @@ class PlaySession:
         info["exit_code"] = self.proc.poll()
         info["clean_exit"] = not info["killed"]
         info["quit_s"] = round(time.monotonic() - t0, 2)
-        if is_crash_exit_code(info["exit_code"]):
+        if is_crash_exit_code(info["exit_code"]) or (
+                info["killed"] and dump_written_since(watch.path, getattr(self, "launched", time.time()))):
             info["clean_exit"] = False
             if dump := self._keep_crash_dump(self.proc):
                 info["crash_dump"] = dump
                 if place := crash_place(Path(dump)):
                     info["crash_at"] = place["at"]
+                    if not is_crash_exit_code(info["exit_code"]):  # killed after its dump: that has the code
+                        info["exit_code"] = int(place["code"], 16)
         self.proc = None
         return info
 
     def _keep_crash_dump(self, proc: Any) -> str | None:
         """Keep this process's WER dump for the session (G-154). WER keeps only DumpCount dumps in its
         folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
-        args = proc.args if isinstance(proc.args, (list, tuple)) else [proc.args]
-        exe = Path(str(args[0])).name if args else "Oblivion64.exe"
+        exe = _exe_of(proc)
         try:
             found = find_crash_dump(exe, proc.pid)
             if found is None:
@@ -1966,6 +1986,23 @@ class PlaySession:
             return str(keep_dump(found, exe, proc.pid, self.dir / "crash", self.dir.name))
         except OSError:
             return None
+
+    def _report_crashes(self, stop_reason: str, game: dict[str, Any]) -> None:
+        """A crash of the game goes to the engineering queue at once, once for each place in a build."""
+        for end in game.values():
+            code = end.get("exit_code") if isinstance(end, dict) else None
+            if not is_crash_exit_code(code) or int(code) & 0xFFFFFFFF == CTRL_C:
+                continue
+            from vibqa.ops import crash_dispatch
+
+            try:
+                crash_dispatch.notify_and_enqueue_crash(
+                    self.cfg, who=self.id, build_id=self.build.get("id"), exit_code=code,
+                    crash_at=end.get("crash_at") or "", dump_path=end.get("crash_dump") or "",
+                    phase="in play" if stop_reason == "game_exited" else "on quit",
+                    source="claude-watcher", evidence_path=str(self.dir), auto_message_agy=True)
+            except Exception as exc:  # noqa: BLE001 - a report must never cost the session its end
+                print(f"Could not report the crash of {self.id}: {exc!r}", file=sys.stderr)
 
     # ---- mailbox ----
 
@@ -5764,6 +5801,7 @@ class PlaySession:
                 result["result_write_error"] = str(exc)
             self.state = "finished"
             self._status(force=True, stop_reason=stop_reason)
+            self._report_crashes(stop_reason, game)
             # The timeline is the after-the-fact record, rendered once (the WebUI is the live view).
             try:
                 render_timeline(
