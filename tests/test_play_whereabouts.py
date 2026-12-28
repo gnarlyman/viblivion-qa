@@ -56,6 +56,40 @@ def test_the_save_tells_where_people_are() -> None:
     assert martin["cell_name"] == "Chapel" and "at_save" not in martin
 
 
+def test_one_of_two_with_the_same_name_is_found_by_the_reference(monkeypatch) -> None:
+    """The day jailor of Bruma was at work and could let batch1_knight_057 in. It was led to the night jailor,
+    who was nearer, asleep, and has the same name (AI-839)."""
+    day, night = 0x549B2, 0x549B3
+    atlas = world.World({1: world._Cell("Barracks", None, None), 2: world._Cell("Dungeon", None, None)}, {}, [
+        world._Record(night, 1, "NPC_", "Bruma Jailor", (10.0, 0.0, 0.0)),
+        world._Record(day, 1, "NPC_", "Bruma Jailor", (900.0, 0.0, 0.0)),
+        world._Record(0x41, 1, "DOOR", "Door to Dungeon", (50.0, 0.0, 0.0), 0x42),
+        world._Record(0x42, 2, "DOOR", "Door to Barracks", (0.0, 0.0, 0.0), 0x41)])
+    at_work = {day: whereabouts.Place(2, (70.0, 0.0, 0.0), None, False)}
+    assert atlas.how_many("Bruma Jailor") == 2
+    assert [h["pos"][0] for h in atlas.search("000549B2", "1", [0, 0, 0])] == [900.0]
+    found = atlas.search("000549B2", "1", [0, 0, 0], where=at_work.get)
+    assert _names(found) == [("Bruma Jailor", "00000002", [70.0, 0.0, 0.0])]
+    assert atlas.search("000549B9", "1", [0, 0, 0], where=at_work.get) == []
+
+    s = SimpleNamespace(world=atlas, nav=None, survey_query="", _stash={"hours": 4.0}, _onward_told={},
+                        name_of=lambda ref, base: "Bruma Jailor", cur=dict(
+                            cell_id="1", pos=[0, 0, 0], rot=[0, 0, 0], nearby=[], nearby_ok=True, cflags=1,
+                            mode=1))
+    monkeypatch.setattr(whereabouts, "read", lambda path: at_work.get)
+    whereabouts.saved(s, "save.ess")
+    rows = vision.survey(s, "000549B2")
+    assert [(r["name"], r["cell_name"]) for r in rows] == [("Bruma Jailor", "Dungeon")]
+    assert onward._found(rows, {"query": "000549B2"}) == 0
+    to = {"query": "000549B2", "name": "Bruma Jailor", "type": "NPC_"}
+    assert onward._look({"to": to})["why"] == "looking for Bruma Jailor from here"
+    for ref, asks in ((night, None), (day, "000549B2")):
+        s.cur.update(target={"ref": f"0x{ref:08X}"}, nearby=[
+            dict(ref=f"0x{ref:08X}", ft=35, pos=[50.0, 0.0, 0.0], dead=0)])
+        monkeypatch.setattr(onward.talk, "has_news", lambda session, ref: True)
+        assert onward._to_ask(s, s.cur, {"to": to}) == asks
+
+
 def test_the_news_says_how_old_it_is_and_puts_people_on_the_ground(monkeypatch) -> None:
     grid = SimpleNamespace(near=lambda x, y, r: [(90.0, 0), (40.0, 1)], pts=[(0, 0, 900.0), (0, 0, 77.0)])
     s = SimpleNamespace(

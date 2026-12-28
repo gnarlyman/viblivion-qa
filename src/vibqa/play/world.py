@@ -469,9 +469,11 @@ class World:
 
     def person(self, ref: int) -> tuple[str, str] | None:
         """(name, town) of somebody the master file has placed."""
-        people = self.__dict__.setdefault("_persons", {}) or self._persons_by_ref()
-        record = people.get(ref)
+        record = self._person_record(ref)
         return (self._name(record), self._region(record.cell)) if record and record.name else None
+
+    def _person_record(self, ref: int) -> _Record | None:
+        return (self.__dict__.setdefault("_persons", {}) or self._persons_by_ref()).get(ref)
 
     def _persons_by_ref(self) -> dict[int, _Record]:
         self._persons = {r.ref: r for rows in (*self._people.values(), *self._absent.values()) for r in rows}
@@ -1518,6 +1520,8 @@ class World:
             matches = self._typed_matches(groups, source, origin, limit)
         elif re.fullmatch("[0-9a-f]{8}", term) and (chest := self.chests.get(int(term, 16))):
             matches = [chest]  # `shelves` knows it by its reference: there are hundreds of "Drawers"
+        elif re.fullmatch("[0-9a-f]{8}", term) and (one := self._person_record(int(term, 16))):
+            matches = self._where_now([one], where, seen) if where else [one]  # (AI-839)
         elif type_query not in _TYPE_QUERIES:
             matches = [
                 record for name, records in self._by_name.items() if term in name for record in records

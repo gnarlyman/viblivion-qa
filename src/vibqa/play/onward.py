@@ -869,6 +869,11 @@ def _some_other(session: Any, hit: dict[str, Any], obs: dict[str, Any]) -> bool:
         and math.dist(obs["pos"], hit["pos"]) <= AT_HAND)
 
 
+def _one(query: Any) -> str | None:
+    """The reference, when she looks for one certain person among several with that name (AI-839)."""
+    return str(query).strip().upper() if re.fullmatch("[0-9a-fA-F]{8}", str(query).strip()) else None
+
+
 def _by_name(hit: dict[str, Any], query: str) -> bool:
     want = query.casefold().strip()
     return want.startswith("path to ") or (
@@ -884,6 +889,8 @@ def _to_ask(session: Any, obs: dict[str, Any], plan: dict[str, Any]) -> str | No
         return None  # batch1_neutral_044 asked a dead thief eight times, with a troll on her (AI-810)
     if plan.get("ask") and ref == plan["whom"]:
         return ref
+    if ref and (one := _one(plan["to"].get("query"))) and ref != one:
+        return None
     if who is None or plan["to"].get("type") not in PEOPLE or who.get("type") != "NPC_" or (
             session.name_of(ref, who.get("base")) != plan["to"]["name"]) or ref in getattr(
             session, "_led_by", ()):
@@ -924,7 +931,8 @@ def _exit(door: str) -> dict[str, Any]:
 def _look(plan: dict[str, Any]) -> dict[str, Any]:
     plan["next"] = "look"
     query = plan["to"]["query"]
-    return {"action": {"type": "survey", "query": query}, "why": f"looking for {query} from here"}
+    return {"action": {"type": "survey", "query": query},
+            "why": f"looking for {_one(query) and plan['to'].get('name') or query} from here"}
 
 
 def _is_in(session: Any, name: str) -> bool:
@@ -956,6 +964,8 @@ def _found(hits: list[dict[str, Any]], to: dict[str, Any], here: Any = None,
     tent, to a shield called Kvatch Shield (AI-453). `there`: she is in it already."""
     if "name" in to:
         fits = [i for i, hit in enumerate(hits) if _same(hit, to, here)][:1]
+    elif _one(to["query"]):
+        fits = list(range(len(hits)))[:1]  # there is only one with this reference
     elif to["query"].casefold().strip() in BEDS:
         fits = _to_sleep_in(hits)
     elif shut_in(hits, to["query"]):
