@@ -488,7 +488,7 @@
 
 ---
 
-## Open AI Play Issues (114)
+## Open AI Play Issues (115)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1098,6 +1098,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-877](issues/AI-877/README.md)** | AI Play / enemies out of reach | Fixed (PR #150), live check pending | A zombie pacing its closed room counted as coming at every second turn and ended the walks past it for 14 decisions | PR #150, batch1_neutral_097 decisions 48-61, AI-364, AI-674 |
 | **[AI-878](issues/AI-878/README.md)** | AI Play / fights | Open, rare | With three enemies taking turns a blow is always coming, so the block never ends: 237 to 56 health with a Warlord of 20 health in front | batch1_good_093 decision 99 |
 | **[AI-879](issues/AI-879/README.md)** | AI Play / choice of places | Fixed (PR #151), live check pending | The search marked the herb patches where two Goblin Warlords had won, but the options did not show it, and the nearest patch lay just over a cell border without a mark | PR #151, batch1_good_093, batch1_good_094 decisions 129-133 |
+| **[AI-880](issues/AI-880/README.md)** | AI Play / session life cycle | In progress | Wanted: careers keep one game process and load the last save inside it after a death | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
