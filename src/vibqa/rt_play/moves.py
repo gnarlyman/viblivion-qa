@@ -187,7 +187,9 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     vials = {r["ref"]: _vials(r) for r in seen.get("nearby") or () if r.get("poison")}
     # Two mages "with 100% health" had 14 and 12 in all, and batch1_knight_003 ran from them (AI-771).
     health = {h.get("ref"): h.get("hp") for h in (seen.get("situation") or {}).get("hostiles") or ()}
-    out = [Move(str(row["id"]), pick if pick and row["id"] == "activate_target" else _card(row, bleak, vials),
+    whole = str(seen.get("fight_outlook") or "")
+    out = [Move(str(row["id"]),
+                pick if pick and row["id"] == "activate_target" else _card(row, bleak, vials, whole),
                 {"type": "heal"} if "drink" in str(row["id"]) else row["action"], "situation")
            for row in (seen.get("situation") or {}).get("options") or ()
            if pick != "" or row["id"] != "activate_target"]
@@ -291,8 +293,13 @@ def _vials(row: dict[str, Any]) -> str:
     return f" ({'. '.join(str(row['poison']).split('. ')[:2])})" if row.get("poison") else ""
 
 
-def _card(row: dict[str, Any], bleak: dict[str, str], vials: dict[str, str] | None = None) -> str:
-    """`bleak`: who cannot be brought down, and why. `vials`: whom she has poison for."""
+def _card(row: dict[str, Any], bleak: dict[str, str], vials: dict[str, str] | None = None,
+          whole: str = "") -> str:
+    """`bleak`: who cannot be brought down, and why. `vials`: whom she has poison for. `whole`: what the fight
+    with all of them would cost, when that is much.
+
+    The forecast looks a few seconds ahead. "Costs about 19 health" stood beside a blow at two ogres. The
+    brief said 751, and that fight took 1,421 and the life of batch1_neutral_057 (AI-836)."""
     whom = row["action"].get("ref") if (row.get("action") or {}).get("type") == "attack" else None
     if whom and (why := bleak.get(whom)):
         return f"{row.get('summary') or ''} (it {why})"
@@ -301,8 +308,11 @@ def _card(row: dict[str, Any], bleak: dict[str, str], vials: dict[str, str] | No
     text, death, lost = str(row.get("summary") or ""), row.get("p_death_10s") or 0, row.get(
         "expected_hp_delta") or 0
     risks = [f"{death:.0%} risk of death"] if death >= RISKY else []
-    if lost <= -5:
-        risks.append(f"costs about {-lost:.0f} health")
+    if whom and whole:
+        risks.append(whole)
+    elif lost <= -5:
+        soon = f" in the first {row['horizon_s']:.0f} s" if whom and row.get("horizon_s") else ""
+        risks.append(f"costs about {-lost:.0f} health{soon}")
     return text + (f" ({', '.join(risks)})" if risks else "")
 
 

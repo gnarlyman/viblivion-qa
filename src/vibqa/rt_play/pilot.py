@@ -177,6 +177,7 @@ SKIP = frozenset({  # read elsewhere in the brief, or of no use for one choice
     "last_checkpoint", "compass", "hp", "max_hp", "mp", "max_mp", "carry_weight", "carry_capacity", "place",
     "game_clock", "interior", "body", "recent_speech_and_notices", "your_errand", "current_area", "target",
     "hud", "recently_completed", "walkthrough", "guide_check",
+    "places_that_killed_you",  # for the planner. Of the one she is in, "lost_before" tells
 })
 MOST_WORDS = 300  # letters of one line of the brief
 SAID = 240  # letters of what somebody said to her

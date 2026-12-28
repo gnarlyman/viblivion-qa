@@ -1346,6 +1346,8 @@ class PlaySession:
                                          stripped=keeper.of(self) is not None,
                                          beaten=fallen | {b["name"] for b in self.beaten.values()}):
                     visible["lost_before"] = memory
+                if places := career.deadly(losses, level):
+                    visible["places_that_killed_you"] = places
         place = self.world.place(obs.get("cell_id")) if self.world and self._entered_world else ""
         if self.world and self._entered_world:
             if place:
