@@ -469,3 +469,20 @@ def test_a_dream_is_no_plane_behind_a_gate():
     s = _shara(DEEP, [500.0, 0.0, 0.0])  # no lava in its land
     assert s.world.gate_out(DEEP, 0x02, PLANE) is None
     assert _urzara(DEEP).world.gate_out(DEEP, 0x02, PLANE).ref == OUT
+
+
+def test_cut_off_from_home_is_known_and_stays_so_off_the_paths():
+    lots = {"000000D3": "000000B2", "000000B2": "000000D3", "000000B1": f"{TUNNEL:08X}",
+            f"{TUNNEL:08X}": "000000B1"}
+    s = _urzara(DEEP, [500.0, 0.0, 0.0], split=True)
+    assert not vision.cut_off_from_home(s, s.cur)  # there are ends she has not seen
+    s._stash["lots"] = lots
+    assert vision.cut_off_from_home(s, s.cur)
+    assert vision.cut_off_from_home(s, {**s.cur, "pos": [500.0, 0.0, 5000.0]})  # in a leap
+    whole = _urzara(DEEP, [500.0, 0.0, 0.0])
+    whole._stash["lots"] = lots
+    assert not vision.cut_off_from_home(whole, whole.cur)
+    at_gate = _urzara(LOW)
+    assert not vision.cut_off_from_home(at_gate, at_gate.cur)
+    home = _shara(FIELD)
+    assert not vision.cut_off_from_home(home, home.cur)

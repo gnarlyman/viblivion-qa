@@ -649,10 +649,11 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
             r.update(state="later", why=f"{STALLED} decisions on this without progress. Do something else, "
                                         "somewhere else, and it opens again.")
     helpless = shieldless or missed and not hammers
-    if (step := afoot.quest(session, obs)) and "quests" not in resting and not helpless:
+    if (step := afoot.quest(session, obs)) and (
+            step.get("only") or "quests" not in resting and not helpless):
         for r in rows:
             if r["id"] == "quests":
-                r.update(goal=f"Under way: {step['title']}", how=(
+                r.update(state="open", goal=f"Under way: {step['title']}", how=(
                     f"{step['entry']} You are in the middle of it, so see this through before anything else. "
                     "Heal and repair on the way."), afoot=True)
             elif r["state"] == "open" and r["id"] not in ("own_things", *afoot.HERE) and not (

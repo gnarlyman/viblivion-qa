@@ -483,6 +483,10 @@ class World:
         if goal not in self._cells or not self.behind_gate(fmt_id(cell)) or (
                 self._sides.get(self._space(goal)) != self._sides[True, _OPEN_WORLDSPACE]):
             return None
+        return self.gate_of(plane)
+
+    def gate_of(self, plane: int | None) -> _Record | None:
+        """The gate in this plane of Oblivion that leads back to Tamriel."""
         return next((door for door in self.by_chance if self.leads_home(door)
                      and self._space(door.cell) == (True, plane)), None)
 

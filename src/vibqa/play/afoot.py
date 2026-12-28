@@ -21,6 +21,11 @@ LEVEL = ("A quest is under way and comes first. Fight as it needs, in your armor
          "what costs no detour: brew what you carry.")
 
 
+STONE = {"title": "Take the Sigil Stone", "entry":
+         "No way back to the gate is known from here, so no smith, shop or bed can be reached. Survey Sigil "
+         "Stone and travel to it: taking it closes the gate and brings you out.", "only": True}
+
+
 def in_city(session: Any, obs: dict[str, Any]) -> bool | None:
     """Whether she is in one of the towns with shops, halls and beds. None when it is not known."""
     world, cell = getattr(session, "world", None), obs.get("cell_id")
@@ -47,10 +52,15 @@ def note(session: Any, obs: dict[str, Any]) -> None:
         book.setdefault("afoot", updates.newest)  # a save from before this was kept
 
 
-def quest(session: Any, obs: dict[str, Any]) -> dict[str, str] | None:
-    """{title, entry} of the quest under way here, or None."""
-    from vibqa.play import talk, tracker
+def quest(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    """{title, entry} of the quest under way here, or None. `only`: errands are out of reach until then.
 
+    Urzara had no way back to the gate, and was told to see a smith in Anvil. They looked for a way there for
+    300 decisions, with the Sigil Stone at hand (AI-864)."""
+    from vibqa.play import talk, tracker, vision
+
+    if vision.cut_off_from_home(session, obs):
+        return STONE
     title = tracker.memory(session).get("afoot")
     if not title or in_city(session, obs) is not False or _beaten(session):
         return None
