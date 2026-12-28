@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (102)
+## Open AI Play Issues (103)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1084,6 +1084,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #132, replaces #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 · PR #132 |
 | **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 |
 | **[AI-867](issues/AI-867/README.md)** | AI play / movement | Pit fixed (PR #134), seen in replays; the push off the walkway is open | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | PR #134 |
+| **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | **OPEN** | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
