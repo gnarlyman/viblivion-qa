@@ -11,3 +11,22 @@
 **So the way through:** set it off from the edge of the zone, step back, wait until it is up, and run through before the 5 seconds are over.
 
 **How common:** 9 of these in 4 halls (Rending Halls, Dead Halls, Corridors of Dark Salvation, Vaults of End Times), and 11 of a second kind (`HallwayTrackBladeTrap02`, `02B`) in 6 cells.
+
+## Replays on 2026-12-28: the way through above does not work as written
+
+All four start at node `batch1_knight_067_t00958` (Urzara, 281 health) on build 398 and cross the first two blades.
+
+| Replay | What she does | Hits | Health after |
+| :--- | :--- | :--- | :--- |
+| `lab_ai857_old` | runs straight through (merged code) | 2 | 190 |
+| `lab_ai857_new` | sets the blade off, then waits | hit at the first blade, then `go_to` ended as stuck | not a full crossing |
+| `lab_ai857_b` | creeps to the edge of the zone, steps back, waits about 210 frames | 3 | not compared |
+| `lab_ai857_c` | creeps to the edge, steps back at once, sets out after 50 to 90 frames | 1 | 235 |
+
+- **The edge of the zone is not safe.** Two of the touches in `b` and one in `c` cost a hit, others did not. She was 31 to 34 units from the middle of the blade when hit.
+- **The hall is barred for a while after a release.** She stood still about 30 units before the middle: at the first blade for some 180 frames in `c` and over 200 in `b`, at the second for about 100 in `c`. The pictures of `b` (`t0016`, `t0017`) show something large and dark low across the way, probably the lowered blade. An invisible wall is not ruled out, and retail was not compared, so this is no game bug so far.
+- **One pass in `c` worked fully:** second touch of the first blade, back at once, through about 75 frames after the release, no hit and no stop. The same timing at the second blade ended before the barred spot.
+
+**Still valid:** `hazards.classify` and `swings.look` miss these blades, and a run straight through costs a hit per blade.
+
+**Next:** measure where the blade itself is, frame by frame (the recorded middle hardly moves), before trying another timing. The attempt is kept in the local branch `claude/ai-857-track-blades`, not merged: no tests, and its times are guesses from these replays.
