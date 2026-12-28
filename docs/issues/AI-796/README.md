@@ -18,3 +18,6 @@
 **Played:** `brew_lab_2` (from `batch1_knight_021_t02910`): staff put down at the altar, stage 70, the scamps stay behind. That run had the `drop` step. Being led back there and dropping it without a model are newer and only checked in tests.
 
 **Code:** `shed.py` (`lay_down`), `quest_spots.py` (`leaves`, `to_leave`), `onward.py` (`_leave_it`), `errands.py` (`in_the_pack`), `loot.py` (`laid_down`), `session.py`, `v3.py`, `rt_play/minds.py`, `rt_play/pilot.py`. **Tests:** `test_play_shed.py`, `test_play_quest_spots.py`, `test_play_errands.py`.
+
+## Seen again 2026-12-27, by name only (`batch1_neutral_041`, incident #1)
+`survey "Shrine to Sheogorath"` in Darkfathom Cave found Sheogorath's Palace in the Shivering Isles and the Daedric shrine 69,000 units away, but not the altar in the cave she stood in. Twice she walked out of the cave for it (turns 120 and 126). The title of the quest led to the right spot (turn 128 on), and the quest was finished later. So the quest's own way works. What is left is the search by the name the journal uses. Low.
