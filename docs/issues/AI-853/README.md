@@ -24,3 +24,6 @@ Related: AI-267, AI-323, AI-518 (earlier refusals as `unsafe`).
 
 ## Verified 2026-12-28
 Merged. Replay `lab_ai853` from `batch1_knight_062_t01137`, build 398, with 19 seconds of the curse left: one `heal` took her from 137 to 324 health.
+
+## The refused heal, 2026-12-28
+Silenced in Henantier's dream, `heal` answered "only a potion heals you" and `drink` answered "use heal" (`batch1_good_069`, model turns 48-88). Potions are kept until the character is nearly dead, and neither said so. Now `heal` is not offered while it can do nothing, and both give the reason and what helps: `wait_hour`.
