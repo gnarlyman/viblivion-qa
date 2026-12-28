@@ -281,6 +281,27 @@ def _rank(rows: list[Row], key, ascending=False) -> list[Row]:
     return sorted(best.values(), key=lambda x: x["value"], reverse=not ascending)[:10]
 
 
+def _shared_main_win(data: list[Row], wins: list[Row], journals: list[Row]) -> bool:
+    """Only attribute branches to a win we can trace through the loaded saves."""
+    completed = [p for p in journals if MAIN in p["quests"]]
+    if len(wins) != 1 or len(completed) < 2:
+        return False
+    by_id = {p["sid"]: p for p in data}
+    origin = wins[0]["sid"]
+    for branch in completed:
+        seen = set()
+        while branch["sid"] != origin:
+            start = branch["start"]
+            if not start or start in seen or MAIN in branch["gained"]:
+                return False
+            seen.add(start)
+            parent = by_id.get(start.rpartition("_t")[0])
+            if not parent or MAIN not in (parent["quests"] or []):
+                return False
+            branch = parent
+    return True
+
+
 def hall(data: list[Row], filters: Row) -> Row:
     def matches(p):
         return (
@@ -354,6 +375,7 @@ def hall(data: list[Row], filters: Row) -> Row:
         stats=stats,
         completed=gains.total(),
         main=quests[MAIN] if journals else None,
+        main_shared=_shared_main_win(data, wins, journals),
         wins=[_leader(p, p["day"]) for p in wins],
         milestones=[[title, quests[f] if journals else None, gains[f]] for f, title in QUESTS.items()],
         levels=[[n, sum((p["level"] or 0) >= n for p in tips)] for n in (10, 20, 30, 40, 50)],

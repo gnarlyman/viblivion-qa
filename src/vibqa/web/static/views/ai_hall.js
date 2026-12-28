@@ -170,6 +170,26 @@ function filters(d,params) {
   <a href="#ai?hall=1">Reset</a></div></form>`;
 }
 
+const questDate = new Intl.DateTimeFormat("en-US", {dateStyle:"long", timeZone:"UTC"});
+
+function mainQuest(d) {
+  const count = d.wins.length;
+  const headline = count ? `${num(count)} main quest completion${count===1?"":"s"}`
+    : d.measured ? "No main quest completions recorded" : "No measured main quest progress";
+  const winners = d.wins.map(p => {
+    const date = new Date(p.value+"T00:00:00Z");
+    const when = Number.isNaN(date.getTime()) ? "" : ` · <time datetime="${esc(p.value)}">${questDate.format(date)}</time>`;
+    return `<div class="hf-winner">${link(p)}${when}</div>`;
+  }).join("");
+  let note = "";
+  if (d.main > 1 && d.main_shared) note = `${num(d.main)} lifetime branches share this achievement.`;
+  else if (d.main > 0 && (!count || d.main !== count)) {
+    note = `${num(d.main)} lifetime ${d.main===1?"branch has":"branches have"} the main quest complete.`;
+  }
+  return `<div class="hf-banner">${trophy}<div><small>MAIN QUEST &nbsp; / &nbsp; LIGHT THE DRAGONFIRES</small>
+    <h2>${headline}</h2>${winners}${note ? `<em>${note}</em>` : ""}</div></div>`;
+}
+
 function overview(d) {
   const day = d.stats["Days Passed"];
   return `<div class="hf-metrics">
@@ -180,9 +200,7 @@ function overview(d) {
     ${tile("Quests",num(d.measured ? d.completed : null),"Saved completions")}
     ${tile("Gates closed",num(d.stats["Oblivion Gates Shut"]),num(d.stats["Places Discovered"])+" places discovered")}
   </div>
-  <div class="hf-banner">${trophy}<div><small>MAIN QUEST &nbsp; / &nbsp; LIGHT THE DRAGONFIRES</small>
-    <h2>${d.main==null?"No saved quest history":num(d.main)+" lifetime"+(d.main===1?"":"s")+" with the main quest complete"}</h2>
-    <span>${d.measured ? num(d.wins.length)+" recorded completion"+(d.wins.length===1?"":"s") : "No measured progress"}${d.wins.map(p=>` · ${link(p)} <small>${esc(p.value)}</small>`).join("")}</span></div></div>
+  ${mainQuest(d)}
   <details class="hf-method"><summary>${num(d.measured)} of ${num(d.checkpoints)} sessions with new saves have comparable counters · How totals work</summary>
   Labs are sessions with the lab flag or the word “lab” or “labs” in their ID or label. Exclude labs is the default. Each terminal save path counts as a lifetime. A retry continues its previous path. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} paths have readable quest flags. Filters apply to the recording session or the last session on a path, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
 }

@@ -88,6 +88,11 @@ def test_fork_counts_gains_once_and_retains_inherited_quest(tmp_path, monkeypatc
     assert result["lives"] == result["main"] == 2
     assert len(result["wins"]) == result["completed"] == 1
     assert result["wins"][0]["sid"] == "origin"
+    assert result["main_shared"]
+    inherited = hall.hall(data, {"build": "398"})
+    assert inherited["main"] == 2 and not inherited["wins"] and not inherited["main_shared"]
+    unrelated = [dict(p, start="missing_t00001") if p["sid"] == "left" else p for p in data]
+    assert not hall.hall(unrelated, {})["main_shared"]
     assert result["kills"] == 16
     assert result["deaths"] == 1 and result["play"] == 20000
     assert result["foes"] == [("Rat", 4)]

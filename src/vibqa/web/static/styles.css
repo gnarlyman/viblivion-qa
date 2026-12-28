@@ -2812,7 +2812,9 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .hf-banner svg { flex:none; }
 .hf-banner small { font-size:11px; font-weight:650; letter-spacing:1.2px; }
 .hf-banner h2 { font-size:21px; line-height:1.35; margin:5px 0; color:#fff5da; }
-.hf-banner span { color:#dfd3bf; font-size:13px; }
+.hf-winner { color:#dfd3bf; font-size:14px; }
+.hf-winner time { white-space:nowrap; }
+.hf-banner em { display:block; margin-top:5px; font-size:13px; color:#d4c5aa; }
 .hf summary,.bs-grid summary,.bs-note summary { cursor:pointer; color:var(--text-2); font-size:12px; padding:4px 0; }
 .hf details[open] summary,.bs-note[open] summary { margin-bottom:6px; color:var(--accent); }
 .hf-grid h2,.bs-head h2,.bs-grid h3 { margin:0 0 8px; font-weight:630; font-size:16px; }
