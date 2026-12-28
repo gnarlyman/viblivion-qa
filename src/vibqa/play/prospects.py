@@ -17,6 +17,10 @@ from vibqa.play import bestiary, combat_magic, immunity, poisons
 from vibqa.play import protocol as P
 
 DEALT, LOST, PRIOR_S = 5.0, 2.3, 30.0  # health a second, and the seconds of fighting these count as
+# What one costs her in a second against the usual one, by what the game's data gives it for a blow. Over
+# 812 fights it was 1.73 and 0.097 for each point: a goblin (3) took 0.3 to 1.7, an ogre chief (40) 8.1.
+# With one number for both, 140 health were foreseen where that ogre took 457 (batch1_neutral_083, AI-866).
+AT_LEAST, BY_BLOW = 0.75, 0.042
 MEMORY_S = 240.0  # what she did longer ago than this in fighting time says little about now
 BLOW_S = 3.4  # from one blow that lands to the next: the middle of 608 fights of `batch1`
 LONG_S = 150.0  # one that would take longer than this is not brought down
@@ -38,17 +42,24 @@ def _pace(session: Any) -> list[float]:
     return row
 
 
-def note(session: Any, dealt: float, lost: float, seconds: float, foes: float) -> None:
-    """The end of a fight in which she struck."""
+def weight(base: Any) -> float:
+    """How hard this kind hits against the usual one. People count as usual: they hit with what they carry. So
+    does a creature whose blows do nothing, for all it does is magic."""
+    blow = bestiary.kind(base).blow if base else 0.0
+    return AT_LEAST + BY_BLOW * blow if blow > 0 else 1.0
+
+
+def note(session: Any, dealt: float, lost: float, seconds: float, foes: float, base: Any = None) -> None:
+    """The end of a fight in which she struck. `base`: whom she fought; any others count as the same kind."""
     if seconds <= 0:
         return
     row, keep = _pace(session), MEMORY_S / (MEMORY_S + seconds)
-    for i, more in enumerate((dealt, seconds, lost, seconds * max(1.0, foes))):
+    for i, more in enumerate((dealt, seconds, lost, seconds * max(1.0, foes) * weight(base))):
         row[i] = round(row[i] * keep + more, 1)
 
 
 def pace(session: Any) -> tuple[float, float]:
-    """Health she takes off a foe in a second, and that each foe takes off her."""
+    """Health she takes off a foe in a second, and that a foe of the usual kind takes off her."""
     dealt, seconds, lost, by_foes = _pace(session)
     return dealt / seconds, lost / by_foes
 
@@ -101,12 +112,15 @@ def _foes(obs: dict[str, Any]) -> dict[str, dict[str, Any]]:
             and r["dist"] <= NEAR and abs(r["pos"][2] - z) <= FLOOR}
 
 
-def _price(session: Any, each: dict[str, float | None]) -> tuple[float, float]:
+def _price(session: Any, each: dict[str, float | None],
+           foes: dict[str, dict[str, Any]]) -> tuple[float, float]:
     """Seconds until all have fallen that can, and the health it costs with the others about."""
     clock = cost = 0.0
-    for left, seconds in enumerate(sorted(s for s in each.values() if s is not None)):
+    hits = {ref: weight(foes[ref]["base"]) for ref in each}
+    for ref, seconds in sorted(((r, s) for r, s in each.items() if s is not None), key=lambda row: row[1]):
         clock += seconds
-        cost += pace(session)[1] * seconds * (len(each) - left)
+        cost += pace(session)[1] * seconds * sum(hits.values())
+        del hits[ref]
     return clock, cost
 
 
@@ -123,7 +137,7 @@ def too_much(session: Any) -> bool:
     if not foes or not isinstance(hp, (int, float)):
         return False
     each = _each(session, obs, foes)
-    return None in each.values() or _price(session, each)[1] > hp + _healing(session, obs)
+    return None in each.values() or _price(session, each, foes)[1] > hp + _healing(session, obs)
 
 
 def hemmed(session: Any) -> list[dict[str, Any]]:
@@ -170,7 +184,7 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
                 "it with what is in your hand. Go past it or leave"
                 if grows else
                 f"takes minutes to kill at the {dealt:.0f} health a second you deal")
-    clock, cost = _price(session, each)
+    clock, cost = _price(session, each, foes)
     stays, healing = sum(s is None for s in each.values()), _healing(session, obs)
     if stays and len(each) > 1:
         visible["fight_outlook"] = (f"{stays} of the {len(each)} enemies here cannot be killed with what is "
