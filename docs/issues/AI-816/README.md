@@ -76,3 +76,13 @@ Urzara, `batch1_knight_042` (build 393), Serpent's Trail:
 | 721 | "ISOLATED 1v1" on a Timber Wolf, 207 units | Black Bear 616, Spriggan 750 | 2.4 foes on average, 72 blows taken, 5 potions, **dead** from 248 health |
 
 At turn 721 the gap was 409 units, so both parts of the rule held (`primary.dist <= 240 and min_other_dist >= 380`, and a gap of 280 or more with 78 percent health). She had just retreated twice from the same three foes to pull them apart, and the label told her that this had worked.
+
+## Second part: enemies behind the door (2026-12-27)
+
+`batch1_knight_046` (build 397, with PR #90 loaded) died of the same mistake in another form. At turn 58 Urzara went through the Stone Door into Serpent's Trail with a Minotaur 69 units and a Will-o-the-Wisp 282 units behind her. At turn 59 the only enemy in view was a Black Bear, and the choice read "ISOLATED 1v1 PURSUER, finish now instead of cycling back into pack". The others came after her, the fight counted 3.7 opponents, and she went from 182 health to 0.
+
+In 183 recorded door passages with enemies about, 42 of 66 within 150 units came after her, and 43 of 84 between 150 and 300.
+
+PR #95: the card names who was behind her and is not here yet. Within 300 units they take away the "ISOLATED" label and count in the budget.
+
+The first part has been seen at work in live play twice: "NOT ALONE: Rat 754u" and "NOT ALONE: Pale Pass Ogre Rocksmasher 368u".
