@@ -70,6 +70,7 @@ OUR_REACH0 = 150.0  # feet-to-feet distance at which a longsword blow is first a
 # and then one in five or fewer.
 REACH_SPARE = 8.0
 REACH_MOST = 230.0  # where the rule is not known
+VAIN = 3  # misses for each hit beyond a distance that say the reach ends there
 FOE_REACH0 = 175.0  # assumed until a blow on us is measured
 STEP_IN = 70.0  # a staggered foe this far past a short weapon's reach is stepped up to
 ENGAGE_SLACK = 20.0  # close to this much inside our reach before swinging at a waiting foe
@@ -1129,6 +1130,7 @@ class Reach:
         self._slack = slack
         self.floor = floor  # misses never teach a shorter reach than this
         self.theirs = theirs
+        self.short = False  # it is known to end short of the farthest hit
         self.our_hits: list[float] = []
         self.our_misses: list[float] = []
         self.their_hits: list[float] = []
@@ -1144,7 +1146,7 @@ class Reach:
     @property
     def slack(self) -> float:
         """How far past our reach a staggered foe is still struck at."""
-        return max(0.0, min(self._slack, self.most - self.ours))
+        return 0.0 if self.short else max(0.0, min(self._slack, self.most - self.ours))
 
     @property
     def dodge_worth(self) -> bool:
@@ -1198,6 +1200,7 @@ class Reach:
     def landed(self, d: float) -> None:
         self.our_hits.append(d)
         self.ours = max(self.ours, min(d, self.most))
+        self._weigh()
 
     def missed(self, d: float) -> None:
         self.our_misses.append(d)
@@ -1205,6 +1208,21 @@ class Reach:
         best = max(self.our_hits, default=0.0)
         if d > best:
             self.ours = max(self.floor, min(self.ours, d - 8.0))
+        self._weigh()
+
+    def _weigh(self) -> None:
+        """A far hit counts for no more than the misses short of it say. One from 216 set the reach against
+        ogres for the rest of the session. batch1_neutral_080 then struck five times at one that stood at 167,
+        never hit, and died (AI-865). Over 1,985 recorded fights this leaves out one in nine of the blows that
+        missed, and one in 900 of those that landed."""
+        best = max(self.our_hits, default=0.0)
+        self.short = False
+        for near in sorted(self.our_hits):
+            beyond = sum(d > near for d in self.our_hits)
+            if beyond and sum(near < d <= best for d in self.our_misses) >= VAIN * beyond:
+                self.ours = max(self.floor, min(self.ours, near + 6.0))
+                self.short = True
+                return
 
     @property
     def melee_max(self) -> float:
