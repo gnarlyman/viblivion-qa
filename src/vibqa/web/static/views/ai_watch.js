@@ -306,6 +306,26 @@ export async function renderWatch(root, sid) {
     now.classList.toggle("is-past", !!past);
   }
 
+  // A long lineage can take seconds on a cold cache. Keep it off the live turn poll.
+  const lifeUrl = "/api/ai/sessions/" + encodeURIComponent(sid) + "/lifetime";
+  let lifetime = null, lifeError = false, lifePending = false, lifeNext = 0;
+  let shownLife, shownNode, shownError;
+  async function refreshLifetime() {
+    if (!data || panel !== "Lifetime" || lifePending || performance.now() < lifeNext) return;
+    lifePending = true;
+    const finished = data.session.active === false;
+    try {
+      lifetime = (await getIfChanged(lifeUrl)) || lastBodies.get(lifeUrl);
+      lifeError = !lifetime;
+    } catch {
+      lifeError = true;
+    } finally {
+      lifePending = false;
+      lifeNext = performance.now() + (finished && !lifeError ? FINISHED_MS : 4000);
+    }
+    if (page.isConnected && panel === "Lifetime") paintPanel();
+  }
+
   function paintPanel() {
     page.classList.toggle("has-panel", !!panel);
     panelEl.hidden = !panel;
@@ -316,8 +336,16 @@ export async function renderWatch(root, sid) {
       panelBody.replaceChildren();
       panelBody.dataset.shows = panel;
       panelEl.scrollTop = 0;
+      shownLife = undefined;
     }
-    let parts = panelParts(panel, data, { previous: previousPage, view, ask });
+    if (panel === "Lifetime") {
+      refreshLifetime();
+      if (shownLife === lifetime && shownNode === data.character?.node_id && shownError === lifeError) return;
+      shownLife = lifetime;
+      shownNode = data.character?.node_id;
+      shownError = lifeError;
+    }
+    let parts = panelParts(panel, data, { previous: previousPage, view, ask, lifetime, lifeError });
     if (!parts.some(([, html]) => html)) parts = [["nothing", '<p class="aip-note">Nothing to show yet.</p>']];
     const have = new Map([...panelBody.children].map((el) => [el.dataset.part, el]));
     parts.forEach(([key, html], i) => {
@@ -508,6 +536,7 @@ export async function renderWatch(root, sid) {
   let askedAt = performance.now();
   poll(root, () => (ended() ? TABS_MS : DETAIL_MS), async () => {
     if (performance.now() - tabsAt >= TABS_MS) await refreshTabs().catch(() => {});
+    refreshLifetime();
     if (ended() && performance.now() - askedAt < FINISHED_MS) return;
     askedAt = performance.now();
     const d = await getIfChanged(url());

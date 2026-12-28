@@ -72,7 +72,10 @@ def _saved_counters(player: ChangeRecord, save: EssSaveData) -> tuple[int, ...] 
     name = save.pc_name.encode("latin-1") + b"\0"
     if len(name) > 255:
         return None
-    name_offset = data.rfind(bytes([len(name)]) + name, max(0, len(data) - 128))
+    # Match _parse_player_achr_tail's allowance for a custom class and two strings.
+    name_offset = data.rfind(bytes([len(name)]) + name, max(0, len(data) - 128 - 52 - 2 * 256))
+    if name_offset < 0:
+        return None
 
     # Walk back from the name over the sections already measured by the player tail parser.
     usage_offset = name_offset - (

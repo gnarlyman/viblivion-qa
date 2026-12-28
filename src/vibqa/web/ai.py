@@ -1149,6 +1149,13 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         return {"recent": [{**card, "decisions": calls.of(card["session_id"])} for card in cards
                            if card and not card["active"]]}
 
+    @app.get("/api/ai/sessions/{sid}/lifetime")
+    def ai_lifetime(request: Request, sid: str) -> Response:
+        from vibqa.web.ai_lifetime import lifetime
+
+        body = lifetime(session_dir(sid))
+        return _json(request, body, _etag(sid, body))
+
     @app.get("/api/ai/sessions/{sid}")
     def ai_session(request: Request, sid: str, since: int = -1, limit: int = 60) -> Response:
         d = session_dir(sid)
