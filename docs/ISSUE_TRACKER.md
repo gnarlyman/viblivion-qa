@@ -1082,7 +1082,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-863](issues/AI-863/README.md)** | AI Play / Navigation | Fixed (PR #128); live check pending | Runs into the column of fire for a body that lies in it: the guard counts on a slower runner | batch1_knight_072 t175, AI-788 |
 | **[AI-864](issues/AI-864/README.md)** | AI Play / Navigation | Fixed (PR #129, #131); confirmed live | To and fro through the same doors of an Oblivion gate: 190 decisions and still inside | PR #129 · PR #131 |
 | **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #132, replaces #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 · PR #132 |
-| **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | **OPEN** | The fight outlook takes every foe to hit equally hard | - |
+| **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
