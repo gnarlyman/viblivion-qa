@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (72)
+## Open Game Issues (73)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -119,6 +119,7 @@
 | ~~**[G-208](issues/G-208/README.md)**~~ | Game Issue (`viblivion`, also Retail) / Saves, inventory | **FIXED by [gnarlyman/viblivion#92](https://github.com/gnarlyman/viblivion/pull/92)** (onto stack/1-save-extradata), verified in build 394. | Autosave crash (`0xC0000374`) in long sessions: each weapon given to a far-away person adds a "worn" mark, two duelists of New Sheoth do it every frame, and the save record passes its 16-bit size (86,425 bytes into a buffer of 20,889). | `V#15115` / `R#15114`, `V#15112` / `R#15113` · V#15239, V#15369, V#15379, fork#92 · V#15446, V#15447, V#15450 |
 | ~~**[G-209](issues/G-209/README.md)**~~ | Game Issue (`viblivion`) / Shutdown, audio | Fixed in fork PRs #93 & #111 (stack:threading-render); certified in Build #399 (qa-live-rc5) | OpenAL aborts on quit (`0x40000015`, `OpenAL32.dll+0x27714b`): one of its threads was still waiting when the library was cleaned up. | AI session `lion_lab_new3` · gnarlyman/viblivion#93, Build #395, V#15433 · gnarlyman/viblivion#111, Build #399, V#15444, V#15445 |
 | **[G-210](issues/G-210/README.md)** | Game / Exit teardown | Open. Cause read from the dump; why the point count was left at 1 is not proven; no repro | Build 399, once: NiGeometry destructor enters a deleted critical section at CRT exit, because TESPathGridPoint::iGridPointCount was 1 and the static marker shapes were never released | ticket #14; related G-154, fork PR #40 |
+| **[G-211](issues/G-211/README.md)** | Game Issue (viblivion) / Rendering & ImageSpace MSAA | Investigating | Night-Eye and scaled-scene image-space passes lose anti-aliasing (#177) | https://github.com/new-coke/viblivion/issues/177 |
 
 ---
 
