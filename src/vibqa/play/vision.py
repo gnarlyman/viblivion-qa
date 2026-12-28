@@ -1415,7 +1415,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     continue
                 if len(hits) >= _LIMIT:
                     break
-                if (
+                if not re.fullmatch("[0-9a-f]{8}", term) and (  # a reference is no name (AI-839)
                     term not in _GROUPS
                     and term not in ("spawn", "place")
                     and not re.search(r"\b" + re.escape(term), hit["name"].casefold())
