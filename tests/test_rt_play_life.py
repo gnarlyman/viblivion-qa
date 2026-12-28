@@ -2316,3 +2316,14 @@ def test_who_an_enemy_kept_her_from_is_left_until_it_is_gone(flying, monkeypatch
     assert "enemy this near" in p._in_vain(rythe, {}) and p._in_vain(nexus, {}) is None
     monkeypatch.setattr(p, "_foes", lambda: False)
     assert p._in_vain(rythe, {}) is None
+
+
+def test_the_step_behind_a_used_up_one_is_checked_too(flying, monkeypatch):
+    """batch1_neutral_048 went to hand over a letter that she did not have (AI-822)."""
+    s, p = flying(_Mind())
+    fetch, bring, on = _travel("Corruption and Conscience"), _travel("Garrus Darelliun"), _travel("Nexus")
+    p.plan = pilot.Plan("Get it, bring it.", [fetch, bring, on], journal=p._journal())
+    monkeypatch.setattr(p, "_in_vain", lambda x, seen: "she does not carry it yet" if x is bring else None)
+    monkeypatch.setattr(p, "_used_up", lambda what, *a, **k: ("Corruption" in what, []))
+    texts = [r.text for r in p._moves({}, lambda a: a) if r.key.startswith("plan_")]
+    assert len(texts) == 1 and "Nexus" in texts[0]

@@ -1357,6 +1357,23 @@ TARGET_GIVE_UP = 4
 MOVER_FAIL_RADIUS = 400.0  # a person's failed approach counts only while they stand about where it failed
 
 
+SENT_ROUND = 2  # times she is told to come to the same thing through a door
+
+
+def _behind_the_wall(session: Any, obs: dict[str, Any], ref: str, ent: dict[str, Any]) -> dict | None:
+    """The doors to it, when it is near but in a room that no walk from here gets to. The Suspicious Letter in
+    Cheydinhal lies in Ulrich's quarters, 70 units behind the wall of the guard room. In 24 sessions three
+    characters looked at that wall, and gave the letter up (AI-821)."""
+    if not getattr(session, "new_game", False) or not hasattr(getattr(session, "world", None), "_by_ref"):
+        return None
+    sent = session.__dict__.setdefault("_sent_round", {})
+    if sent.get(ref, 0) >= SENT_ROUND or not (
+            chain := floorroute.for_target(session, obs, ent)):
+        return None
+    sent[ref] = sent.get(ref, 0) + 1
+    return chain
+
+
 def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) -> int:
     """Failed approaches that still count against `ref`. People and creatures move: a failure recorded
     with them somewhere else (or replayed from a parent session, where no position is kept) is no
@@ -1656,6 +1673,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             outcome, extra = "over_encumbered", {"hint": alert}
         elif outcome == "stuck" and "hint" not in extra and edges.stopped(session):
             extra["hint"] = edges.HINT
+        elif outcome == "arrived_no_target" and start_interior and ent and (
+                chain := _behind_the_wall(session, last, ref, ent)):
+            outcome, extra = "wrong_floor", {**extra, **chain}
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         who = {r["ref"]: r["pos"] for r in P.nearby_raw(last) if r["type"] == "NPC_" and not r["dead"]
                and not r["hostile"] and r["ref"] != ref and r["dist"] <= IN_THE_WAY

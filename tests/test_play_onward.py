@@ -1300,3 +1300,21 @@ def test_back_in_the_land_she_named_she_does_not_look_for_it(name, on):
     s.cur["cflags"] = 0
     after = onward.decide(s, seen("cell_changed"), "")
     assert (after is not None and after[0]["action"]["type"] == "survey") is on
+
+
+def test_a_door_that_a_key_has_just_opened_gets_a_moment():
+    """"Door opened with Ulrich Leland's Key." It took batch1_knight_037 through a second later (AI-821)."""
+    letter, door = "0003C37F", "00000F95"
+    s = player(obs=world(nearby=[{"ref": f"0x{letter}", "ft": 21, "pos": [90, 0, 80]}]))
+    want = {"type": "go_to", "ref": letter}
+    onward.asked(s, want, s.cur)
+    behind = seen("wrong_floor")
+    behind["last"]["result"]["via_ref"] = door
+    assert onward.decide(s, behind, "")[0]["action"] == {"type": "go_to", "ref": door}
+    s.cur = world(target=door)
+    assert onward.decide(s, seen(), "")[0]["action"] == {"type": "activate"}
+    notice = seen("clicked")
+    notice["last"]["clicked_label"] = "Ok"
+    assert onward.decide(s, notice, "")[0]["action"] == {"type": "wait", "ms": 1500}
+    s.cur = world(pos=[400, 0, 0])
+    assert onward.decide(s, seen("completed"), "")[0]["action"] == want

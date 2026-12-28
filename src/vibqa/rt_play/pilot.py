@@ -569,6 +569,7 @@ class RtPilot(SituationController):
         wants = {self._sought, *(x.action.get("query") for x in self.plan.steps if x.state != "done")} if (
             self.plan) else None
         waiting = self._waits()
+        first = next(iter(self.plan.open), None) if self.plan else None
         for x in self.plan.open if self.plan and not (in_world and waiting) else ():
             action, how = self._meant(x, seen) if in_world else (x.action, "")
             if in_world and (whom := self._elsewhere(action, allowed)):
@@ -592,8 +593,10 @@ class RtPilot(SituationController):
                     self.since_plan.append(f"{said(x.action)} -> nothing to do there")
                 if over:
                     continue  # it hid the steps behind it: "repair" first, and no way to Adrienne (AI-547)
-            if in_world and steps and (self._in_vain(x, seen) or action["type"] in GOES and self._is_there(
-                    seen, str(action.get("query") or ""))):
+            # `_settle` has looked at the first one only. When that one is used up, the next is no less in
+            # vain: batch1_neutral_048 went to hand over a letter that she did not have (AI-822).
+            if in_world and x is not first and (self._in_vain(x, seen) or action["type"] in GOES and (
+                    self._is_there(seen, str(action.get("query") or "")))):
                 continue  # 24 clicks to look for something to repair, on the way to other things (AI-556)
             if action is not x.action:
                 self._stands_for[M.same(action)] = x

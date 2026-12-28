@@ -645,6 +645,9 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
             if plan["floors"][-1] in levers.drops(session) and plan.setdefault("falls", 0) < 2:
                 plan["falls"] += 1  # it takes a second or two
                 return {"action": {"type": "wait", "ms": 1500}, "why": "the floor gives way"}
+            if plan.get("unlocked") != plan["floors"][-1] and seen.get("last", {}).get("clicked_label"):
+                plan["unlocked"] = plan["floors"][-1]  # "Door opened with Ulrich Leland's Key." It opens now
+                return {"action": {"type": "wait", "ms": 1500}, "why": "the door opens"}
             return None  # it did not open
         if not plan["to"] and (doors := floorroute.pending(session, obs)) and doors[0]["ref"] not in (
                 plan["floors"]):
