@@ -162,3 +162,13 @@ AI play sessions `life_01_011`, `life_01_015`, `onward_try_019`, `onward_try_038
 crashed on quit at `Oblivion64+0x6b1bc`, `NiPointer<NiD3DPass>::~NiPointer+0xc`, called from an array destructor at exit.
 Each faulted twice. That is 6 of the 161 finished sessions of the three careers. Dumps:
 `F:\ViblivionQA\dumps\kept\<session>\`. Read in full: `onward_try_047` and `shara_after_060`; the others by their offset.
+
+## Again on build 397 (2026-12-27)
+
+`batch1_good_051` (Elara, 34 minutes of play, much of it outdoors between Bruma and Pale Pass) crashed on quit after a normal stop.
+Everything had been saved before. Two dumps 3 s apart, both `0xC0000005` at `Oblivion64+0x6be6c` =
+`NiPointer<NiD3DPass>::~NiPointer+0xc` (`NiSmartPointer.h:37`), called from an array destructor at exit. The address on the
+stack is `g_aspSpeedTreeBranchPasses+0xd8`, its last element. Same cause as before.
+
+- The fix, [fork PR #40](https://github.com/gnarlyman/viblivion/pull/40), is a Draft. So it is not in `integration/qa-live`.
+- Dumps: `F:\ViblivionQA\dumps\kept\batch1_good_051\`.
