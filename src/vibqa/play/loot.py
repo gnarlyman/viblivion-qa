@@ -52,7 +52,10 @@ MOST_READ = 5  # books opened at the end of one search
 LOOK_AGAIN = 6.0  # hours until she looks again for a piece the inventory did not show
 WATCHED = 2000.0  # someone alive this near sees her take a thing off an altar
 HIDE_WAITS = 25  # tenths and fifths of a second, five in all, that she crouches until nobody sees her
-HIDDEN = (0, 1)  # what the sneak eye says then: lost, unseen. 2 is noticed, 3 seen
+# What the sneak eye says then: lost, unseen, noticed. Only 3, seen, makes a witness: the game counts whoever
+# has a detection level above 0, and there "seen" begins. Noticed is -19 to -1. Until AI-829 it was refused
+# too, and batch1_knight_053 left the letter for Garrus three times in a barracks that is never empty.
+HIDDEN = (0, 1, 2)
 ARM_TRIES = 3  # walks to one weapon while she has none
 CLICKS = 40  # menu clicks at one place
 TABS = 6  # times it goes back to the whole list from one of its tabs
