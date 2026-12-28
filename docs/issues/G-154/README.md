@@ -178,3 +178,10 @@ stack is `g_aspSpeedTreeBranchPasses+0xd8`, its last element. Same cause as befo
 
 - Fix still in the Draft [fork PR #40](https://github.com/gnarlyman/viblivion/pull/40).
 - Dumps: `F:\ViblivionQA\dumps\kept\batch1_good_054\`, `F:\ViblivionQA\dumps\kept\batch1_knight_055\` (3.3 GB together).
+
+## PR #40 Review, Build `#398` (`qa-live-rc4`), & Build `#397` Dump Symbolization (2026-12-28)
+
+- **Build `#397` (`qa-live-rc3`) quit crashes symbolized (`qa-live-rc3\Oblivion64.pdb`):** All 3 new dumps (`batch1_good_051`, `batch1_good_054`, `batch1_knight_055`) fault identically (`0xC0000005`) at `Oblivion64+0x6be6c` (`NiPointer<NiD3DPass>::~NiPointer+0xc`, `NiSmartPointer.h:37`) walking `g_aspSpeedTreeBranchPasses+0xd8`/`+0xd0` during CRT exit teardown.
+- **PR #40 ([`gnarlyman/viblivion#40`](https://github.com/gnarlyman/viblivion/pull/40), `0d5e4003`) reviewed & promoted:** Static-pointer audit of `src/BSShader/` confirmed `ReleaseStaticShaderData()` clears all 6 static `NiD3DPassPtr` arrays (including `g_aspSpeedTreeBranchPasses[28]`), all 7 static shader arrays, and both `GeometryDecalShader` declarations prior to pool/renderer shutdown. Taken out of Draft and labeled `standalone` + `qa-soaking`.
+- **Build `#398` (`qa-live-rc4`, `integration/qa-live` @ `6c4746a5`, 41 Ready PRs / 0 drafts) verified:** `lint.py` 0 problems, `pe-audit` OK, `V#15436` (`s_look_around --shim`), `V#15437` (`s_npc_brawl --shim --guard-heap 1`), `V#15441` (`s_tree_canopy_shadow_reset --shim --guard-heap 1`), and `V#15442`/`V#15443` (8-hop exterior forest `@repro` via `s_repro_idle_long`, `--shim --guard-heap 1`, `General:fHarnessQuitAfter=45`) all exited `0` with `clean_quit=True`.
+- **Next:** Pending natural long-session AI-play soak on Build `#398` before closing.
