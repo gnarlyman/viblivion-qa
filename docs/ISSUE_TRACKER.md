@@ -1054,7 +1054,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-835](issues/AI-835/README.md)** | AI play | **FIXED in code and tests** (PR #105). Live check pending. | She leaves for another town while the plan is being rewritten: the jailor opened the gate, and she was off to Chorrol | PR #105 |
 | **[AI-836](issues/AI-836/README.md)** | AI play | **FIXED in code and tests** (PR #106). Live check pending. | She walked back to two ogres that had killed her: the plan did not know, and the move said "costs about 19 health" | PR #106 |
 | **[AI-837](issues/AI-837/README.md)** | AI play | **FIXED** (PR #107), verified in the game by a scripted replay | A bar before the crosshair ended the visit to a prisoner: talk between the bars | PR #107, AI-835, AI-436 |
-| **[AI-838](issues/AI-838/README.md)** | AI play | **OPEN** | Nearly dead in the water with fourteen potions: heal refused to drink | - |
+| **[AI-838](issues/AI-838/README.md)** | AI play | **FIXED in code and tests** (PR #108). Live check pending. | Nearly dead in the water with fourteen potions: heal refused to drink | PR #108 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
