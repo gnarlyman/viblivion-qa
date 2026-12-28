@@ -476,6 +476,7 @@ def test_prompt_under_crosshair_stops_walk_without_opening_gate(lock):
     s = _scene()
     s.new_game = True
     s.cur.update(target={"form_type": 24, "ref": "99"}, hud=[lock], rot=[0, 1.57])
+    s.cur["nearby"][0]["pos"] = [300, 0, 0]  # too far to speak to between bars
     assert skills.go_to(s, "00000022")["blocked_by"] == "00000099"
     assert skills.open_door(s, "00000099")["outcome"] == "locked_door"
     s.cur["hud"] = []
@@ -525,7 +526,30 @@ def test_aim_at_a_living_actor_reports_a_newly_visible_lock_without_sweeping():
 
     s.step = step
     assert skills.go_to(s, "00000022")["blocked_by"] == "00000099"
-    assert actions == ["aim"]
+    assert set(actions) == {"aim"} and len(actions) == len(skills.AIM_OFFSETS)  # every point, and no sweep
+
+
+@pytest.mark.parametrize("before", [False, True])  # the bar is under the crosshair from the start
+@pytest.mark.parametrize("gap, outcome", [(3, "arrived"), (99, "locked_door")])
+def test_a_prisoner_is_spoken_to_between_the_bars(gap, outcome, before):
+    """Jorundr stood 98 units from batch1_knight_056, with a bar of his cell before the crosshair (AI-837)."""
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"].append(dict(ref="99", ft=24, pos=[60, 0, 0]))
+    if before:
+        s.cur.update(target=dict(ref="99", form_type=24), hud=["Hard"], rot=[0, math.pi / 2])
+    looks = []
+
+    def step(tf, kind):
+        looks.append(kind)
+        bar = dict(target=dict(ref="99", form_type=24), hud=["Hard"])
+        s.cur = dict(s.cur, frames_run=tf.frames, **(
+            dict(target=dict(ref="22", form_type=35), hud=[]) if len(looks) >= gap else bar))
+        return s.cur
+
+    s.step = step
+    assert skills.go_to(s, "00000022")["outcome"] == outcome
+    assert looks.count("aim") == min(gap, len(skills.AIM_OFFSETS))
 
 
 def test_retreat_heal_is_optional_and_limited_to_retreat():

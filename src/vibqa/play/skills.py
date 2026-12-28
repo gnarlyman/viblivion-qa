@@ -695,6 +695,7 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
     trip.because(session, "at it: brings it under the crosshair", ref)
     i = 0
     n = 0
+    barred = None  # a locked door between her and somebody near enough to speak to
     while i < len(AIM_OFFSETS) and n < AIM_MAX_STEPS:
         ent = _find(obs, ref)
         if ent is None:
@@ -742,11 +743,18 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
             getattr(session, "new_game", False) and ent["type"] in ("NPC_", "CREA")
             and not ent.get("dead") and obs.get("mode") == 1 and (block := locked_target(obs))
         ):
-            return done("locked_door", blocked_by=block, steps=steps, frames=frames, _obs=obs)
+            # A prisoner is spoken to between the bars. Jorundr of Bruma stood 98 units from batch1_knight_056
+            # with a bar before the crosshair, and the first look ended the visit. From 4 units beside
+            # that spot another had talked to him (AI-837).
+            if ent["dist"] > PICK_DIST:
+                return done("locked_door", blocked_by=block, steps=steps, frames=frames, _obs=obs)
+            barred = block
         if _target_ref(obs) == ref:
             break
         if not str(obs.get("stop_reason", "")).startswith("target_changed"):
             i += 1  # reached this aim point without the ref: next point
+    if barred and _target_ref(obs) != ref:
+        return done("locked_door", blocked_by=barred, steps=steps, frames=frames, _obs=obs)
     ent = _find(obs, ref)
     if (getattr(session, "in_passing", False) and ent and ent["type"] in P.ITEM_TYPES
             and _target_ref(obs) != ref):
@@ -1809,6 +1817,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 if (
                     goal_entry
                     and block not in bypassing
+                    and not (goal_entry["type"] in ("NPC_", "CREA") and not goal_entry.get("dead")
+                             and goal_entry["dist"] <= ARRIVE_DIST)  # there: `_aim` looks between the bars
                     and abs(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, goal_entry["pos"])) < 40
                     and _through(grid, obs["pos"], door_anchor or approach or goal_entry["pos"],
                                  (_find(obs, block) or goal_entry)["pos"], avoid)
