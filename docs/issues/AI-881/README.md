@@ -36,3 +36,9 @@ Checked in the game on build 404, from the same save at the same cupboard (`0001
 | `lab_ai881_oldshim2` | as before | both stored, 379 frames |
 
 Still to be seen in a career: a store into a chest, and a sale with goods scrolled out of view.
+
+## Seen in a career (2026-12-28 15:48)
+
+`batch1_good_098` (build 404, new code), decision 49 in the Chorrol Fighters Guild Tower: `stash` ended with `deposited`; Ring of Detect Life, Ring of Fortitude and Ring of Retribution went into the chest. Before that she also stored gear click by click, from the full row list.
+
+Still open: a sale with goods scrolled out of view.
