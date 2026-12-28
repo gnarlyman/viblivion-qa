@@ -2461,7 +2461,12 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   min-width: 0;
   background: var(--surface-sunk);
 }
-#ops-drawer-root.is-open { width: var(--chat-width, 440px); }
+#ops-drawer-root.is-open {
+  width: var(--chat-width, 440px);
+  /* Contain wheel and touch scrolling even over the composer or a short thread. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
 #ops-drawer-root:not(.is-open) > :not(#ops-chat-toggle),
 #ops-drawer-root.is-open #ops-chat-toggle,
 .ops-ctx-chip[hidden] { display: none; }

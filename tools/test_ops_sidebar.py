@@ -136,6 +136,35 @@ def test_peer_and_selected_message_steer_same_task(active_service):
     assert len([m for m in messages if m["role"] == "user"]) == 5
 
 
+def _check_sidebar_scrolling(page):
+    # Exercise both ends of a long thread and a thread shorter than the panel.
+    page.locator("main").evaluate("el => el.style.minHeight = '3000px'")
+    page.evaluate("window.scrollTo(0, 500)")
+    chat = page.locator(".ops-transcript")
+    assert page.evaluate("window.scrollY") == 500
+
+    def wheel(target, delta):
+        target.hover()
+        page.mouse.wheel(0, delta)
+        # Wheel input is asynchronous. Let the compositor apply any page scroll.
+        page.wait_for_timeout(150)
+        assert page.evaluate("window.scrollY") == 500
+
+    wheel(chat, 200)
+    wheel(page.locator(".ops-input"), -200)
+    wheel(page.locator(".ops-lead-tabs"), 200)
+    chat.evaluate("el => el.firstElementChild.style.minHeight = '2000px'")
+    chat.evaluate("el => el.scrollTop = 0")
+    wheel(chat, -200)
+    wheel(chat, 200)
+    assert chat.evaluate("el => el.scrollTop") > 0
+    chat.evaluate("el => el.scrollTop = el.scrollHeight")
+    wheel(chat, 200)
+    page.mouse.move(400, 300)
+    page.mouse.wheel(0, 200)
+    page.wait_for_function("window.scrollY > 500")
+
+
 @pytest.mark.parametrize(
     "harness, action", [("agy", "force"), ("agy", "steer"), ("claude", "steer"), ("codex", "steer")]
 )
@@ -211,4 +240,5 @@ def test_sidebar_width_and_queued_button(harness, action):
         pw.expect(button).to_have_count(0)
         assert sent == [f"http://qa/api/ops/chat/{lid}/queued/7/{action}?expected_turn_id=9"]
         assert draft.input_value() == "draft"
+        _check_sidebar_scrolling(page)
         browser.close()
