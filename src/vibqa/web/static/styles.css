@@ -2088,6 +2088,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   gap: 4px;
 }
 
+.ops-order-filters {
+  display: grid;
+  grid-template-columns: minmax(104px, 2fr) minmax(0, 3fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.ops-order-filters select { min-width: 0; }
+
 .ops-lease-list, .ops-list {
   display: flex;
   flex-direction: column;

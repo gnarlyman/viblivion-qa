@@ -19,6 +19,8 @@ const STATE = {
   drawerOpen: localStorage.getItem("vibqa.ops.drawer") === "1",
   attachContext: true,
   currentRouteTab: "overview",
+  orderStatus: "hide-done",
+  orderQueue: "",
   trackerQuery: "",
   trackerPrefix: "",
   trackerRows: null,
@@ -534,21 +536,16 @@ function renderChatPane(ov, { compact = false } = {}) {
     </div>`;
 }
 
-function renderRightPane(ov) {
-  const rtab = STATE.rightTab;
-  const orders = ov?.work_orders || [];
+function queueResults(ov) {
+  const all = ov?.work_orders || [];
+  const orders = all.filter((w) =>
+    (!STATE.orderQueue || w.queue === STATE.orderQueue) &&
+    (STATE.orderStatus === "hide-done" ? w.status !== "done" : !STATE.orderStatus || w.status === STATE.orderStatus)
+  );
   const incidents = ov?.incidents || [];
-  const stacks = ov?.stacks || {};
-  const workers = ov?.workers || [];
-  const bridge = ov?.bridge || {};
-
-  let body = "";
-  if (rtab === "queues") {
-    body = `
-      <div class="ops-section-head">
-        <span class="small muted">Active &amp; Recent Work Orders (${orders.length})</span>
-        <button type="button" class="btn btn-sm" data-ops-do="new-work-order">+ Ticket</button>
-      </div>
+  const total = all.length;
+  const count = orders.length === total ? String(total) : `${orders.length} of ${total}`;
+  const html = `
       <div class="ops-list">
         ${orders.length ? orders.map((w) => `
           <div class="ops-item">
@@ -562,7 +559,7 @@ function renderRightPane(ov) {
             <div class="ops-item-title">${esc(w.title)}</div>
             ${w.summary ? `<div class="small muted">${esc(w.summary.slice(0, 180))}</div>` : ""}
             ${w.claimed_by ? `<div class="small mono muted">claimed by ${esc(w.claimed_by)}${w.claimed_slot ? ` (${esc(w.claimed_slot)})` : ""}</div>` : ""}
-          </div>`).join("") : `<div class="muted small">No work orders queued yet.</div>`}
+          </div>`).join("") : `<div class="muted small">${total ? "No work orders match these filters." : "No work orders queued yet."}</div>`}
       </div>
       <div class="ops-section-head" style="margin-top:12px">
         <span class="small muted">Unreviewed Raw Incidents — Noise Gate (${incidents.length})</span>
@@ -581,6 +578,42 @@ function renderRightPane(ov) {
             </div>
           </div>`).join("") : `<div class="muted small">0 unreviewed watchdog / planner incidents.</div>`}
       </div>`;
+  return { count, html };
+}
+
+function updateQueueResults(pane, ov) {
+  const { count, html } = queueResults(ov);
+  pane.querySelector("[data-order-count]").textContent = count;
+  pane.querySelector("[data-queue-results]").innerHTML = html;
+}
+
+function renderRightPane(ov) {
+  const rtab = STATE.rightTab;
+  const stacks = ov?.stacks || {};
+  const workers = ov?.workers || [];
+  const bridge = ov?.bridge || {};
+
+  let body = "";
+  if (rtab === "queues") {
+    const { count, html } = queueResults(ov);
+    body = `
+      <div class="ops-section-head">
+        <span class="small muted">Work orders (<span data-order-count aria-live="polite">${count}</span>)</span>
+        <button type="button" class="btn btn-sm" data-ops-do="new-work-order">+ Ticket</button>
+      </div>
+      <div class="ops-order-filters" role="group" aria-label="Filter work orders">
+        <select class="ops-select" data-order-filter="status" aria-label="Work order status">
+          ${[["hide-done", "Hide done"], ["", "All statuses"], ["open", "Open"], ["claimed", "Claimed"],
+            ["blocked", "Blocked"], ["done", "Done"], ["cancelled", "Cancelled"]].map(([value, label]) =>
+            `<option value="${value}" ${STATE.orderStatus === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select>
+        <select class="ops-select" data-order-filter="queue" aria-label="Work order queue">
+          ${[["", "All queues"], ["queue:engineering", "Engineering"], ["queue:scenarios-and-gates", "Scenarios and gates"],
+            ["queue:qa-and-play-engineering", "QA and play engineering"]].map(([value, label]) =>
+            `<option value="${value}" ${STATE.orderQueue === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select>
+      </div>
+      <div data-queue-results>${html}</div>`;
   } else if (rtab === "stacks") {
     const stackList = Array.isArray(stacks.stacks) ? stacks.stacks : Object.entries(stacks.stacks || {}).map(([name, info]) => ({ name, ...(typeof info === "object" ? info : { sha: info }) }));
     const vb = stacks.vibqa_build || {};
@@ -735,7 +768,10 @@ function drawOpsPage() {
     const colRight = existingPage.querySelector(".ops-col-right");
     if (colRight) {
       const active = document.activeElement;
-      if (!active || !colRight.contains(active) || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
+      if (STATE.rightTab === "queues" && colRight.contains(active) && active?.matches("[data-order-filter]")) {
+        // Keep the native dropdown open while work orders and incidents refresh.
+        updateQueueResults(colRight, ov);
+      } else if (!active || !colRight.contains(active) || !["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) {
         const prevRightScroll = colRight.querySelector(".ops-right-body")?.scrollTop ?? 0;
         colRight.innerHTML = renderRightPane(ov);
         const nextRightBody = colRight.querySelector(".ops-right-body");
@@ -1139,6 +1175,13 @@ export function initOpsDrawer() {
     },
     true,
   );
+  document.addEventListener("change", (ev) => {
+    const filter = ev.target.dataset?.orderFilter;
+    if (filter === "status") STATE.orderStatus = ev.target.value;
+    else if (filter === "queue") STATE.orderQueue = ev.target.value;
+    else return;
+    updateQueueResults(ev.target.closest(".ops-right-body"), STATE.overview);
+  });
   document.addEventListener("input", (ev) => {
     const ta = ev.target.closest?.("textarea[data-ops-input]");
     if (ta) STATE.draftByLead.set(ta.dataset.opsInput, ta.value);
