@@ -41,3 +41,10 @@ None yet. It showed up once, on quit after a normal session; other quits on buil
 
 - Dump: `F:\ViblivionQA\dumps\kept\batch1_good_095\Oblivion64.exe.3656.dmp`; symbols: `Oblivion64.pdb` of build 399.
 - **This dump is one page off.** The file is 4,096 bytes longer than its memory list accounts for, and at the game's module (and all others checked after it) memory lies `0x1000` further on than listed. cdb therefore shows wrong code and wrong values there and gives no usable stack; its symbol names are right. The values above were read with that correction, checked against the code bytes of the exe.
+
+## Resolution (2026-12-28)
+
+- **Root Cause (confirmed):** `ExteriorCellLoader` constructs `TESPathGridPoint` on a background thread while main-thread `AStarGrid::GetLowestCostLoadedPoint` (`src/Oblivion/Pathfinding/AStarGrid.cpp:189, 206`) constructs/destroys stack-local `TESPathGridPoint` instances, racing non-atomic `iGridPointCount` and leaking `spNormalPointTri`/`spPreferredPointTri` past `NiStaticDataManager::Shutdown()`.
+- **Fork PR:** [gnarlyman/viblivion#112](https://github.com/gnarlyman/viblivion/pull/112) (`fix/g210-pathgrid-static-shutdown`, `9b1b714d`, stacked on `#111`, labels `stack:threading-render,qa-soaking`, `lint` pass).
+- **Verification:** Build `#402` (`pe_audit.ok: true`), `V#15479` (`repro_g210_tpg_quit.txt`, `exit_code: 0`, `clean_quit: true`, `0` dumps), `V#15478` (`s_look_around`, `11/11` shots). Also verified in `qa-live-rc6` Build `#404` (`V#15491` `tpg`+quit, `V#15490` `s_look_around`, `0` dumps).
+- **Ticket:** #14 closed.
