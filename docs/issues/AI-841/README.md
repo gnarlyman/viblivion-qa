@@ -15,3 +15,6 @@ The walk does not learn from it:
 
 ## Fix to make
 A door that answers its use with a message box and stays shut has refused. Remember it like a locked one, so that the next route goes round it, and forget it when it opens.
+
+## Fix 2026-12-27
+Merged in PR #110 (`7521b702`). A gate that refuses by a message is remembered. Covered by tests, not replayed in the game.
