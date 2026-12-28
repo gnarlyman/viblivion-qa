@@ -257,3 +257,15 @@ def test_what_a_quest_asks_for_and_she_carries_is_said():
     s.cur = {}
     assert "in_your_pack" not in quest_guide.consult(s, "Meridia")
     assert "In your pack" not in quest_guide.brief(s)["Meridia"]
+
+
+def test_where_the_ways_part(monkeypatch):
+    """AI-831: "Follow Me" sets stage 75, and the way with the letter begins at 70."""
+    ms10 = 0x17838
+    for stage in (60, 70, 74):
+        ways = quest_guide.parting(ms10, stage, 75)
+        assert len(ways) == 2 and ways[0].startswith("lawful:") and ways[1].startswith("Llevana's way:")
+    assert not quest_guide.parting(ms10, 60, 70)  # Garrus brings her to the fork and no further
+    assert not quest_guide.parting(ms10, 80, 95)  # Ulrich is dead, and only the report is left
+    assert not quest_guide.parting(ms10, 90, 95)  # the letter goes to Garrus
+    assert not quest_guide.parting(0x5, 10, 20)

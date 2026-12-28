@@ -199,14 +199,19 @@ class Gates:
                 break
         return None
 
-    def moves_on(self, speaker: str, topic: str, stages: dict[int, int]) -> int | None:
-        """The quest this person's answer moves on, with the quests at these stages."""
+    def moves_to(self, speaker: str, topic: str, stages: dict[int, int]) -> tuple[int, int] | None:
+        """(the quest this person's answer moves on, the stage it sets), with the quests at these stages."""
         key = speaker.casefold(), " ".join(topic.casefold().split())
         for quest, needs, then in self.moves.get(key, ()):
             at = stages.get(quest)
             if at is not None and then > at and all(_COMPARE[op](at, value) for op, value in needs):
-                return quest
+                return quest, then
         return None
+
+    def moves_on(self, speaker: str, topic: str, stages: dict[int, int]) -> int | None:
+        """The quest alone."""
+        found = self.moves_to(speaker, topic, stages)
+        return found and found[0]
 
     def cost(self, speaker: str, topic: str, stages: dict[int, int] | None = None,
              score: int | None = None) -> tuple[int, bool] | None:

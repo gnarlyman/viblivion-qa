@@ -760,7 +760,7 @@ _TOWN_TOPICS = {"anvil", "bravil", "bruma", "cheydinhal", "chorrol", "kvatch", "
 def _moving_topics(session: Any, menu: dict) -> None:
     """Mark the topics whose answer, by the game's own conditions, moves a quest on now. The game shows them
     lit up. Goodbye names them: a confession heard under another topic had looked like the end of it."""
-    from vibqa.play import quest_log
+    from vibqa.play import quest_guide, quest_log
 
     gates, saved = getattr(session, "dialogue_gates", None), getattr(session, "saved_journal", None)
     catalog, speaker = getattr(session, "quest_catalog", None) or {}, (menu.get("text") or [None])[0]
@@ -775,12 +775,16 @@ def _moving_topics(session: Any, menu: dict) -> None:
     for row in menu["options"]:
         label = str(row.get("label") or "")
         if row.get("heard_from_this_npc") or label.casefold() in _PLAIN_TOPICS or (
-                quest := gates.moves_on(speaker, label, stages)) is None:
+                found := gates.moves_to(speaker, label, stages)) is None:
             continue
+        quest, then = found
         for key in ("already_heard", "heard_before", "heard_from"):
             row.pop(key, None)  # others said something else
         row["moves_quest"] = catalog[quest].title
-        first.append(label)
+        if ways := quest_guide.parting(quest, stages[quest], then):
+            row["commits_you"] = "One of the ways, and no way back: " + " Or: ".join(ways)
+        else:
+            first.append(label)
     if first:
         bye["ask_first"] = first
 

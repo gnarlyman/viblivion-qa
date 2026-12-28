@@ -21,6 +21,7 @@ from vibqa.play import (
     liking,
     loot,
     opportunities,
+    quest_guide,
     quest_log,
     skills,
     sought,
@@ -139,6 +140,21 @@ def win_first(session: Any, menu: dict[str, Any], ref: str | None) -> list[dict[
     return _winnable(session, menu, ref, rows)
 
 
+def committing(session: Any, menu: dict[str, Any]) -> list[dict[str, Any]]:
+    """Topics that are a choice by themselves: asked, they take a quest down one of its ways for good. They
+    are no part of asking about everything (AI-831)."""
+    gates = getattr(session, "dialogue_gates", None)
+    if not getattr(gates, "moves", None) or not (who := dialogue_gates._speaker(menu, gates)):
+        return []
+    stages, out = quest_log.stages_now(session), []
+    for row in menu.get("options") or ():
+        label = " ".join(str(row.get("label") or "").split())
+        found = gates.moves_to(who, label, stages)
+        if found and (ways := quest_guide.parting(found[0], stages[found[0]], found[1])):
+            out.append({"topic": label, "ways": ways})
+    return out
+
+
 def more(session: Any, menu: dict[str, Any], ref: str | None) -> bool:
     """Whether asking on gets her anywhere: something is left to ask, or somebody to win over for it."""
     return bool(topics(session, menu, ref, set()) or _winnable(session, menu, ref, put_off(session, menu))
@@ -214,7 +230,8 @@ def topics(session: Any, menu: dict[str, Any], ref: str | None, asked: set[str])
     moved = has_news(session, ref)
     choices = {t.casefold() for who, t in getattr(_memory(session), "choices", None) or () if who == ref}
     asked = asked | {row["topic"].casefold() for row in (
-        *put_off(session, menu), *win_first(session, menu, ref))}
+        *put_off(session, menu), *win_first(session, menu, ref),
+        *(r for r in committing(session, menu) if not meant(session, r["topic"])))}
     out = []
     for row in menu.get("options") or ():
         label = " ".join(str(row.get("label") or "").split())
@@ -511,6 +528,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     if labels:
         _wants(session, menu, ref)
     sought.note(session, menu if labels else None)
+    # A talk that has closed says nothing about what was left out.
+    hers = [r for r in committing(session, menu) if r["topic"].casefold() not in seen] if labels else []
     lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
     if outcome == "done" and opened and not held:
         hearsay.note(session, ref)
@@ -528,6 +547,10 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                 "rounds, a Charm and the gold for it are used up. " + (
                     f"A Charm to buy: {sold}." if (sold := liking.teachers(session)) else
                     "More gold or Speechcraft would help."))
+    elif hers:
+        hint = (f"You did not ask about {' or '.join(repr(r['topic']) for r in hers)}: that takes the quest "
+                "one of these ways, for good. If it is your way, ask them again with the topic's name in "
+                "your plan.")
     elif lacks:
         hint = ("They have another answer for whoever carries this. It is not in your pack: get it, then ask "
                 "again.")
@@ -542,6 +565,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
                **({"held_back": held} if held else {}),
                **({"not_asked": shy, "now_liked": _standing(session, str(name).casefold())["score"]}
                   if shy and not held else {}),
+               **({"your_choice": hers} if hers else {}),
                **({"told_before": told} if told else {}), **({"needs_item": lacks} if lacks else {}),
                **({"choose": choice} if outcome == "choice" else {}), **({"hint": hint} if hint else {}))
 
