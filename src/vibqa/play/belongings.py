@@ -821,6 +821,22 @@ def carried_pairs(ingredients: dict, counts: dict[str, int], slots: int, limit: 
     return pairs[:limit]
 
 
+def _with_counts(session: Any, source: dict, ingredients: dict, counts: dict[str, int], slots: int
+                 ) -> list[dict]:
+    """The pairs with how many she has of each, those that `brew` takes first. batch1_neutral_047 read four
+    pairs for Restore Health, and `brew` found nothing to do: she had four to seven of each (AI-845)."""
+    from vibqa.play import preparation  # it imports this module
+
+    held = Counter()
+    for fid, n in counts.items():
+        if fid in ingredients:
+            held[ingredients[fid][0]] += n
+    ready = [p["ingredients"] for _, p in preparation._batches(session, source)]
+    rows = [{**p, "carried": [held[n] for n in p["ingredients"]], "brew_takes_it": p["ingredients"] in ready}
+            for p in carried_pairs(ingredients, counts, slots, limit=10**6)]
+    return sorted(rows, key=lambda p: not p["brew_takes_it"])[:4]
+
+
 def _nearby_plants(session, obs: dict) -> dict[str, dict]:
     """Bind a loaded plant to its base record. Presence alone cannot establish yield or ownership."""
     plants = {}
@@ -968,6 +984,8 @@ def _recipe_sources(candidates: list[tuple[dict, dict]], effect: str, has_mortar
 
 def _alchemy(session, source: dict, action: dict) -> dict:
     """Match ingredient effects known at the last saved rank. Brewing still needs the game UI."""
+    from vibqa.play import preparation  # it imports this module
+
     ingredients = getattr(session.magic, "ingredients", None)
     if not ingredients:
         return {"outcome": "unavailable"}
@@ -1034,8 +1052,10 @@ def _alchemy(session, source: dict, action: dict) -> dict:
     )
     if complete and rank is not None and page == 1:
         # Answers "what can I brew right now" without trial and error in the alchemy menu.
-        pairs = carried_pairs(ingredients, counts, slots)
+        pairs = _with_counts(session, source, ingredients, counts, slots)
         result["carried_pairs"] = pairs or "No two carried ingredients share an effect you know yet."
+        if pairs and not all(p["brew_takes_it"] for p in pairs):
+            result["a_batch_takes"] = f"{preparation.batch_size(session)} of each"
     if term and page == 1 and not candidates and 0 < len(matches) <= 2 and (
             grounds := _gathering_grounds(session, ingredients, term, slots, only=term)):
         result["grows"] = grounds
