@@ -42,6 +42,7 @@ LATELY = 5 * P.SHIM_FPS  # MOVES in this time: it is on the move now, not only w
 PACE = 0.6  # of her own way in that time. A bandit strolling at under half her speed does not get away
 LOOK_AHEAD = 700.0  # units between two looks for traps that have come into sight
 LONGEST = 600 * P.SHIM_FPS
+ROOTED, ON_THE_SPOT = 20 * P.SHIM_FPS, 60.0  # frames of walking within so many units: she is held fast
 MEET = 1500.0  # engagement.CONTACT: an enemy farther off than this is no matter yet
 NEAR = 700.0  # one on another floor that sets out towards us matters from here on
 FIT = 0.6  # share of full health below which a hit ends the trip
@@ -117,6 +118,7 @@ class _Trip:
         self.breathless = _short_of_air(obs)
         self.over = False  # she gets nowhere
         self.blocked: list[list[float]] = []  # where she ran into something
+        self.spot: tuple[int, list[float], int] | None = None  # she walks about here: since when, until when
         self.worked: set[str] = set()  # the gates and lifts whose switch she has tried
         self.passed: list[str] = []  # what would have ended the walk before
         self.ended: tuple[Any, list[float]] | None = None  # how and where the last leg did
@@ -175,6 +177,18 @@ class _Trip:
             NO_GAIN_FAR * self.best if math.isfinite(self.best) else 0.0)
         self.over = now - self.fresh >= PATIENCE or now - self.gained >= limit
         return self.over
+
+    def rooted(self, obs: dict[str, Any]) -> bool:
+        """Whether she has walked on one spot for ROOTED, on whatever errand. `stalled` does not look while
+        she is on her way to a switch, and batch1_good_073 pushed at a door for ten minutes (AI-861)."""
+        now, pos = obs.get("world_frame"), obs.get("pos")
+        if not isinstance(now, int) or not pos:
+            return False
+        since, spot, last = self.spot or (now, pos, now)
+        if math.dist(spot[:3], pos[:3]) > ON_THE_SPOT or not 0 <= now - last <= 2 * P.SHIM_FPS:
+            since, spot = now, pos  # elsewhere, or she has stood waiting for something
+        self.spot = since, list(spot), now
+        return now - since >= ROOTED
 
     def another_way(self) -> None:
         """The way was blocked and she takes another: ground she has seen is new again. Before, 2,000 units
@@ -254,6 +268,7 @@ class _Trip:
 
     def stood(self, since: Any) -> None:
         """The time since then was no walking, so it says nothing about how she gets on."""
+        self.spot = None
         if isinstance(self.gained, int) and isinstance(since, int):
             self.fresh = self.session.cur.get("world_frame", since)
             self.gained += self.fresh - since
@@ -390,6 +405,8 @@ def heed(session: Any, obs: dict[str, Any], left: float | None = None) -> dict[s
     # One who sets out like that has been told.
     if breath.ends(session, obs, left=left) and not trip.breathless:
         return {"outcome": "low_breath"}
+    if trip.rooted(obs):
+        return {"outcome": "timeout"}
     if trip.busy:
         return None
     if _quest(obs) != trip.quest:

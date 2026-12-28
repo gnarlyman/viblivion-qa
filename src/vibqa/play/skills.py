@@ -2293,7 +2293,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             sink = sinks.pop(0)  # ... or just below its edge
             hist.clear()
             blocked = False
-        if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following and not pushed:
+        if blocked and ent["type"] == "ACTI" and d <= BLOCKED_REACH and not following and not pushed and not (
+                looked_round and wps):  # on the way round it nobody looks: ten minutes at a door (AI-861)
             # AI-308: the fixture's own body stops us short of low_fixture_reach. Aim from here. The base
             # of the Altar of the Nine stops us 143 from its middle, and nat_01_zn never looked at it.
             # Then from the other side: crates kept onward_try_036 from a painting in Castle Chorrol (AI-434).

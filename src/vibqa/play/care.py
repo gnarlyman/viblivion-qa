@@ -1025,6 +1025,16 @@ class _Recovery:
         was, now = before.get("mp"), self.s.cur.get("mp")
         return _number(was) and _number(now) and now >= was
 
+    def head_out(self) -> bool:
+        """Swim up if she is under water. A heal was refused there, in words that no spell works while she
+        swims. So the plan of batch1_neutral_077 looked for ground "where Restoration works" (AI-860)."""
+        if (self.s.cur.get("body") or {}).get("underwater") == 1:
+            up = skills.surface(self.s)
+            self.steps, self.frames = self.steps + up["steps"], self.frames + up["frames"]
+            self.hp = min(self.hp, self.s.cur.get("hp") or 0)
+            return up["outcome"] == "surfaced"
+        return True
+
     def surface_casts(self) -> str:
         """Cast after cast, for as long as each one lands, the magicka lasts and nobody comes. batch1_good_071
         swam among slaughterfish and needed seven decisions for 140 health, with one cast in each (AI-859)."""
@@ -1168,8 +1178,8 @@ class _Recovery:
             self.hint = MUTE if self.mute() else SILENCED
             return self.drink_potion() or "no_confirmed_spell"
         if surface:
-            reason = self.surface_casts()
-            self.hint = self.hint or (AFLOAT if reason == "unsafe" else None)
+            reason = self.surface_casts() if self.head_out() else "unsafe"
+            self.hint = self.hint or (AT_THE_TOP if reason == "unsafe" else None)
             return reason
         # Allow a previous swing to finish. A key tap during the animation can be lost,
         # but a full-second wind-down after an evade/travel lets pursuers cross the safety
@@ -1215,7 +1225,9 @@ class _Recovery:
         return self.cast_heal(spell) if spell else "no_confirmed_spell"
 
 
-AFLOAT = "You are swimming, and nobody can rest or cast like that. Go to where you can stand first."
+AFLOAT = "You are swimming, and nobody can rest like that. Go to where you can stand first."
+AT_THE_TOP = ("In the water a spell works only with your head out, and not while something hurts you. Come "
+              "up for air, get away from what bites, and heal again.")
 
 
 def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:

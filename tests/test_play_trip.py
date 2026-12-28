@@ -315,6 +315,28 @@ def test_every_enemy_is_watched_at_every_step_and_also_beside_the_way(busy):
     assert trip.heed(game, game.cur) is None  # outside a trip nothing is
 
 
+@pytest.mark.parametrize("how, ends", [("on the spot", 121), ("to and fro", None), ("waits", None)])
+@pytest.mark.parametrize("busy", [True, False])
+def test_nobody_walks_on_one_spot_for_ever(how, ends, busy):
+    """batch1_good_073 was on her way to a switch, and pushed at a door for ten minutes (AI-861)."""
+    game, seen = _Game(), []
+
+    def leg():
+        game._trip.busy = busy
+        for i in range(200):
+            y = 100.0 * (i % 2) if how == "to and fro" else 0.5 * (i % 2)
+            late = 400 if how == "waits" and i % 50 == 0 else 10  # at a bridge that comes down
+            game.cur = {**game.cur, **_at(y), "world_frame": game.cur["world_frame"] + late}
+            game._trip.gained = game._trip.fresh = game.cur["world_frame"]  # not the other check
+            if news := trip.heed(game, game.cur):
+                seen.append((i + 1, news["outcome"]))
+                break
+        return {"outcome": "arrived", "steps": 1, "frames": 10}
+
+    trip.run(game, leg, lambda: GOAL)
+    assert seen == ([(ends, "timeout")] if ends else [])
+
+
 def test_a_trip_that_costs_too_much_health_ends_at_once():
     game, seen = _Game(), []
 
