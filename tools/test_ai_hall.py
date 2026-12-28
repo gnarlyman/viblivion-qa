@@ -248,3 +248,49 @@ def test_cyrodiil_projection_reads_inclusive_world_bounds(tmp_path):
         assert client.get(area["url"]).status_code == 404
     master.write_bytes(master.read_bytes().replace(b"Cyrodiil", b"WrongMap") + b"\0")
     assert ai_map.bounds(master) is None
+
+
+def test_hall_lab_modes_keep_the_last_regular_save(tmp_path, monkeypatch):
+    session(tmp_path, "regular", ms=1000)
+    origin = save(tmp_path, "regular")
+    session(tmp_path, "arena_lab_1", origin, reason="dead", ms=3000)
+    save(tmp_path, "arena_lab_1")
+
+    def saved(path, digest):
+        kills = 5 if path.parent.name == origin else 17
+        return dict(quests=[], stats={"People Killed": 0, "Creatures Killed": kills})
+
+    monkeypatch.setattr(hall, "_saved", saved)
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    regular = hall.hall(data, {})
+    assert (regular["lives"], regular["kills"], regular["deaths"], regular["play"]) == (1, 5, 0, 1000)
+    assert regular["lab_sessions"] == 0
+    all_sessions = hall.hall(data, {"labs": "include"})
+    assert all_sessions["lives"] == 1 and all_sessions["kills"] == 17
+    labs = hall.hall(data, {"labs": "only", "build": "398"})
+    assert (labs["sessions"], labs["kills"], labs["deaths"]) == (1, 12, 1)
+    assert labs["records"]["Longest survival"][0]["value"] == 3000
+    assert hall.hall(data, {"labs": "only", "build": "399"})["sessions"] == 0
+    # The Hall of Fame filter never drops lab evidence from build stability.
+    assert len(stability(tmp_path, {}, lambda *_: None)["sessions"]) == 2
+
+
+def test_lab_flag_legacy_labels_and_existing_index(tmp_path):
+    for sid, options in (
+        ("explicit", {"lab": True}),
+        ("probe", {"lab": False, "label": "AI-480 LAB"}),
+        ("lab-test", {}),
+        ("collaboration", {"label": "label check"}),
+        ("labyrinth", {}),
+    ):
+        session(tmp_path, sid)
+        path = tmp_path / sid / "manifest.json"
+        write(path, dict(json.loads(path.read_bytes()), options=options))
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    assert {p["sid"] for p in data if p["lab"]} == {"explicit", "probe", "lab-test"}
+    assert hall.hall(data, {})["sessions"] == 2
+    for entry in cache["rows"].values():
+        del entry["data"]["lab"]
+    assert hall.history(tmp_path, cache, lambda *_: None) == data

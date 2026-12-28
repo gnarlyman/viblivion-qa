@@ -153,8 +153,16 @@ const sections = {
 };
 function filters(d,params) {
   const fields = {name:"Characters", race:"Races", role:"Classes", alignment:"Alignments", build:"Builds"};
-  return `<form class="hf-filters">${Object.entries(fields).map(([k,label])=>{
+  const labs = params.get("labs");
+  return `<form class="hf-filters">
+  <select class="select select-sm" name="labs" aria-label="Lab sessions">
+    <option value="">Exclude labs</option>
+    <option value="include" ${labs==="include"?"selected":""}>Include labs</option>
+    <option value="only" ${labs==="only"?"selected":""}>Labs only</option>
+  </select>
+  ${Object.entries(fields).map(([k,label])=>{
     const opts = [...d.facets[k]];
+    if (params.get(k) && !opts.includes(params.get(k))) opts.push(params.get(k));
     if (k==="build") opts.sort((a,b)=>Number(b)-Number(a));
     return `<select class="select select-sm" name="${k}" aria-label="${label}"><option value="">All ${label.toLowerCase()}</option>${opts.map(v=>`<option value="${esc(v)}" ${params.get(k)===v?"selected":""}>${esc(k==="build"?"#"+v:v.replaceAll("_"," "))}</option>`).join("")}</select>`;
   }).join("")}
@@ -165,7 +173,7 @@ function filters(d,params) {
 function overview(d) {
   const day = d.stats["Days Passed"];
   return `<div class="hf-metrics">
-    ${tile("Lifetimes",num(d.lives),num(d.sessions)+" sessions")}
+    ${tile("Lifetimes",num(d.lives),num(d.sessions)+" sessions"+(d.lab_sessions?" · "+num(d.lab_sessions)+(d.lab_sessions===1?" lab":" labs"):""))}
     ${tile("Playtime",hrs(d.play),day==null?"Game days unknown":num(day)+" game days")}
     ${tile("Kills",num(d.kills),num(d.stats["Creatures Killed"])+" creatures · "+num(d.stats["People Killed"])+" people")}
     ${tile("Deaths",num(d.deaths),"All attempts")}
@@ -176,7 +184,7 @@ function overview(d) {
     <h2>${d.main==null?"No saved quest history":num(d.main)+" lifetime"+(d.main===1?"":"s")+" with the main quest complete"}</h2>
     <span>${d.measured ? num(d.wins.length)+" recorded completion"+(d.wins.length===1?"":"s") : "No measured progress"}${d.wins.map(p=>` · ${link(p)} <small>${esc(p.value)}</small>`).join("")}</span></div></div>
   <details class="hf-method"><summary>${num(d.measured)} of ${num(d.checkpoints)} sessions with new saves have comparable counters · How totals work</summary>
-  Each terminal save path counts as a lifetime. A retry continues its previous path. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} paths have readable quest flags. Filters apply to the recording session or the last session on a path, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
+  Labs are sessions with the lab flag or the word “lab” or “labs” in their ID or label. Exclude labs is the default. Each terminal save path counts as a lifetime. A retry continues its previous path. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} paths have readable quest flags. Filters apply to the recording session or the last session on a path, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
 }
 
 export function renderHall(root,params) {
