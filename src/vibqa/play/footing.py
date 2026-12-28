@@ -41,6 +41,9 @@ AROUND, BESIDE, BACK_UP = 2500.0, 500.0, 90.0  # round to a foe: so far, so far 
 OVER, GOT_ON = 130.0, 45.0  # over what lies in the way: down so far on, and it has to bring this much
 RUN_UPS: tuple[tuple[tuple[int, str | None], ...], ...] = (
     ((8, None),), ((8, "left"), (8, "right")))  # frames back and a step aside, by the look
+# Down from a place with no other way: the ring halfway up a tower of Oblivion lies 547 over the floor. One
+# fall of 633 took 27 health (batch1_good_080, AI-867).
+FARTHER, HEALTHY = 590.0, 100.0
 KIND = "footing"
 
 
@@ -77,8 +80,9 @@ def _surfaces(session: Any, obs: dict[str, Any], reach: float, keep: bool = True
         return kept[2]
     ground = solid.surfaces(placed, getattr(session, "ground", None), space, P.parse_hex_id(obs["cell_id"]),
                             pos, reach, -math.inf if hot is None else hot - lava.WADE,
-                            deadly=(getattr(world, "deadly", None) or {}).get(
-                                P.fmt_id(P.parse_hex_id(obs["cell_id"])), ()))
+                            deadly=[*(getattr(world, "deadly", None) or {}).get(
+                                P.fmt_id(P.parse_hex_id(obs["cell_id"])), ()),
+                                *(() if space else solid.pits(placed, P.parse_hex_id(obs["cell_id"])))])
     if keep:
         session._ground_map = place, [float(v) for v in pos[:3]], ground
     return ground
@@ -351,6 +355,8 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
                 at = [float(v) for v in obs["pos"][:3]]
             if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=held):
                 break
+        if not found and (obs.get("hp") or 0) >= HEALTHY:
+            found = ground.way(at, _ends(grid, at, wps, goal, reach), fall=FARTHER, avoid=held)
         if not look:
             tried.append((begin["cell_id"], first))
         took = round(time.perf_counter() - clock, 2)

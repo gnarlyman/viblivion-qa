@@ -49,6 +49,11 @@ LEDGE, _LANDING = 90.0, 5  # a jump brings her back up from there. Columns she m
 TOUCH = 40.0
 
 
+# The floor round the pit at the bottom of the towers of Oblivion. The pit is 328 wide and 76 below the piece,
+# the rail round it reaches out to 400 and up to 91: 167 above the bottom, and a jump brings 88.
+PIT_RING, PIT_WIDE, PIT_LOW, PIT_HIGH = "citadelinnerringfloor01.nif", 370.0, -80.0, 100.0
+
+
 class Placed(NamedTuple):
     """Every solid object: where it is filed (`rooms`), its model, and x, y, z, three turns and the scale."""
 
@@ -136,6 +141,18 @@ def load(esm_path: Path, cache_dir: Path) -> Placed:
             tmp.unlink(missing_ok=True)
     with np.load(file) as z:
         return Placed(z["names"].tolist(), z["keys"], z["model"], z["pose"], p.parent)
+
+
+def pits(placed: Placed, room: int) -> list[Zone]:
+    """The pits in this room that nobody gets out of, rail and all. A way that leads down beside one counts
+    the run that she still has when she lands, as it does beside what kills. batch1_good_079 and _080 meant to
+    land on the rail after 475 units, behind one of its posts, and it took them in (AI-867)."""
+    first, last = np.searchsorted(placed.keys[:, 0], [room, room + 1])
+    at = {tuple(round(float(v)) for v in placed.pose[k][:3]) + (float(placed.pose[k][6]),)
+          for k in range(first, last) if placed.models[placed.model[k]].endswith("\\" + PIT_RING)}
+    return [Zone((x, y, z + (PIT_LOW + PIT_HIGH) / 2 * size),
+                 (PIT_WIDE * size, PIT_WIDE * size, (PIT_HIGH - PIT_LOW) / 2 * size), 0.0, True)
+            for x, y, z, size in sorted(at)]
 
 
 def _turn(x: float, y: float, z: float) -> np.ndarray:

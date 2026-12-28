@@ -4,6 +4,7 @@ them (AI-648)."""
 import math
 import random
 import struct
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -233,7 +234,7 @@ def test_pushed_off_a_leg_she_does_not_go_back_to_it(known):
 def test_what_held_her_up_a_while_ago_still_does(known):
     """Two calls at one place: the second does not start from nothing."""
     world, avoided = _walk(known(_block(300.0)), _path((8, 8, 0), (8, 700, 0)), THERE), []
-    world.surfaces.way = lambda at, ends, avoid=(): avoided.append(list(avoid))
+    world.surfaces.way = lambda at, ends, fall=0.0, avoid=(): avoided.append(list(avoid))
     cell = world.cur["cell_id"]
     world._held_up = [(world.seq, cell, [8, 90, 0]), (world.seq - 400, cell, [8, 60, 0]), (
         world.seq, "0x00000777", [8, 70, 0])]
@@ -357,6 +358,7 @@ def test_the_floor_of_shallow_lava_is_on_the_map(monkeypatch, top, limit):
     asked = []
     monkeypatch.setattr(footing.lava, "level", lambda *_: top)
     monkeypatch.setattr(footing.solid, "surfaces", lambda *a, **_: asked.append(a[-1]))
+    monkeypatch.setattr(footing.solid, "pits", lambda *_: [])
     s = SimpleNamespace(_solid="read", world=object())
     footing._surfaces(s, {"cell_id": "0x0004D600", "cflags": 1, "pos": [0.0, 0.0, -334.0]}, 1000.0)
     assert asked == [limit]
@@ -388,6 +390,37 @@ def test_an_area_that_kills_is_not_walked_through_or_fallen_into():
             for p in floor.along(a, b)]
     assert min(math.dist(p[:2], (400.0, 0.0)) for p in legs) > 270.0
     assert not floor.heights(400.0, 0.0)
+
+
+def test_the_pit_of_a_tower_is_no_place_to_come_down_beside():
+    """Its rail is 72 wide. Five of six who meant to land on it after 475 units were in the pit (AI-867)."""
+    names = ["oblivion\\citadel\\" + solid.PIT_RING, "rocks\\stone.nif"]
+    keys = [(7, solid.NO, solid.NO)] * 3 + [(8, solid.NO, solid.NO)] * 2
+    poses = [[0, 0, -256, 0, 0, turn, 1] for turn in (0, 1.57)] + [[90, 0, 0, 0, 0, 0, 1]] * 2 + [
+        [100, 50, 0, 0, 0, 0, 2]]
+    placed = solid.Placed(names, np.array(keys), np.array([0, 0, 1, 1, 0]), np.array(poses, float), Path())
+    pit, = solid.pits(placed, 7)  # eight pieces make one ring
+    assert solid.pits(placed, 9) == [] and solid.pits(placed, 8)[0].half[0] == 2 * pit.half[0]
+    for x, z, inside in ((0, -332, True), (398, -165, True), (424, -248, False), (0, 299, False)):
+        assert (pit.over(x, 0, 30) and abs(z - pit.pos[2]) < pit.half[2]) is inside
+    # A walk beside it, and its rail 475 below: she comes down there no more.
+    walk, rail = _quad((-900, 470, 299), (900, 470, 299), (900, 900, 299), (-900, 900, 299)), _quad(
+        (-900, 340, -176), (900, 340, -176), (900, 460, -176), (-900, 460, -176))
+    start, goal = [0.0, 600.0, 299.0], ([0.0, 350.0, -176.0], 0.0)
+    for deadly, comes in (((), True), ((pit,), False)):
+        floors = solid.Surfaces(np.array([*walk, *rail], float), 0.0, 400.0, 600.0, deadly=deadly)
+        assert bool(floors.way(start, [goal])) is comes
+
+
+@pytest.mark.parametrize(("health", "comes"), [(400.0, True), (60.0, False)])
+def test_where_no_other_way_leads_down_she_falls_a_little_deeper(known, health, comes):
+    walk = _quad((-900, -900, 547), (900, -900, 547), (900, 200, 547), (-900, 200, 547))
+    low = _quad((-900, -900, 0), (900, -900, 0), (900, 900, 0), (-900, 900, 0))
+    ground = known(solid.Surfaces(np.array([*walk, *low], float), 0.0, 0.0, 900.0))
+    world = _walk(ground, _path((8, 400, 0), (8, 700, 0)), THERE, pos=[8.0, 8.0, 547.0])
+    world.cur["hp"] = health
+    out = footing.past(world, world.nav, [[8, 400, 0]], [8, 700, 0])
+    assert bool(out and world.pos[2] < 100.0) is comes
 
 
 @pytest.mark.parametrize("face", [
