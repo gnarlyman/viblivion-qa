@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (101)
+## Open AI Play Issues (102)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1083,6 +1083,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-864](issues/AI-864/README.md)** | AI Play / Navigation | Fixed (PR #129, #131); confirmed live: Anvil's gate closed | To and fro through the same doors of an Oblivion gate: 190 decisions and still inside | PR #129 · PR #131 |
 | **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #132, replaces #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 · PR #132 |
 | **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 |
+| **[AI-867](issues/AI-867/README.md)** | AI play / movement | **OPEN** | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
