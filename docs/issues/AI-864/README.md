@@ -22,3 +22,9 @@ The Scratch Paths join B to the lower floor of Molten Halls. The upper floor of 
 3. **So nobody says that no way back is known.** Taking the Sigil Stone closes the gate and brings them out.
 
 Evidence: `E:\ViblivionQA\ai_sessions\batch1_knight_075\events.jsonl`. Related: AI-568, AI-653.
+
+**Fixed in PR #129** (2026-12-28)
+- The game links a drawn door to its other end once and for good (`TESObjectDOOR::LinkRandomTeleportDoors`). The harness now remembers both ends, also in the save.
+- From a cave the way home leads to the plane's own gate. When no way back is known, the search says so and names the Sigil Stone.
+- Checked on 90 recorded passages and 1,471 pairs of places without a false alarm, and live from the save `batch1_knight_075_t07328` (`lab_ai864_a`): the loop ends after two doors.
+- For Urzara there is in fact no way back known: a 300-unit fall in the Worm Gut Channels (`batch1_knight_070`, turn 6038) cut it off.
