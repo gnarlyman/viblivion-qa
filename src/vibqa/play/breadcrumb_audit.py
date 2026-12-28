@@ -25,7 +25,8 @@ _PRISON_CELL = 0x0001FBB9
 _NATURAL_STOPS = {"exited", "done", "max_turns", "max_active_ms", "dead", "load_menu", "stalled", "give_up"}
 _HASH = re.compile(r"[0-9a-f]{64}")
 _INPUT_LINE = re.compile(
-    r"\d+ (?:key_(?:down|up) 0x[0-9a-f]{2}|mouse_move -?\d+ -?\d+|mouse_button [012] (?:down|up))",
+    r"\d+ (?:key_(?:down|up) 0x[0-9a-f]{2}|mouse_move -?\d+ -?\d+|mouse_button [012] (?:down|up)"
+    r"|mouse_wheel -?\d+)",
     re.IGNORECASE,
 )
 _FORBIDDEN_KEYS = {"0x29", "0x43"}  # grave (console), F9 (quickload)

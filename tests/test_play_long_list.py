@@ -3,7 +3,7 @@
 import re
 from types import SimpleNamespace
 
-from vibqa.play import field_repair, loot, skills, v3
+from vibqa.play import breadcrumb_audit, checkpoints, field_repair, loot, skills, v3
 
 PANE, ROW = 6, 81.0
 
@@ -107,3 +107,17 @@ def test_a_piece_of_her_gear_is_found_whatever_its_place(monkeypatch):
     row = loot._Search(p).show("Yarn", "Miscellaneous tab")
     assert row["label"] == "Yarn" and p.turns == ["wheel"]
     assert loot._Search(p).show("Lockpick", "Miscellaneous tab") is None and p.turns == ["wheel"]
+
+
+def test_a_turn_of_the_wheel_is_a_players_input(monkeypatch):
+    """Veyra's career halted: a save made after the first turn of the wheel was refused (AI-849)."""
+    p, turns = pack(monkeypatch, NAMES), []
+    monkeypatch.setattr(p, "step", lambda turn, kind="", step=p.step: turns.append(turn) or step(turn, kind))
+    skills.bring_up(p, lambda name: name == "Zinc")
+    text = turns[0].text()
+    assert any(" mouse_wheel " in line for line in text.splitlines())
+    row = {"actor": "skill", "action": {"type": "skill_step", "kind": "wheel"}, "attempt": 0, "seq": 5,
+           "compiled": text, "before": {"seq": 5}, "after": {"seq": 6}}
+    assert checkpoints._verify_turn(row, 5) == (6, False)
+    events = [line for line in text.splitlines() if line[:1].isdecimal()]
+    assert all(breadcrumb_audit._INPUT_LINE.fullmatch(line) for line in events)
