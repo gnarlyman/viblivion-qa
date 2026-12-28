@@ -71,6 +71,15 @@ def test_drinking_it_cures_her(monkeypatch):
     assert "Yours: Cure Disease." in potions.drink(s, "Feather")["hint"]
 
 
+def test_she_is_told_what_ends_invisibility(monkeypatch):
+    # batch1_knight_048 drank it in the mine and went out by the door, into the Clannfear (AI-824)
+    monkeypatch.setitem(KNOWN, SEA, {"name": "Veil", "kind": "potion", "effects": [_effect(potions.UNSEEN)]})
+    monkeypatch.setattr(combat_magic, "drink", lambda *a, **k: ("Veil", 3, 30))
+    out = potions.drink(_player(SEA), "Invisibility")
+    assert out["outcome"] == "drunk" and "open a door" in out["hint"]
+    assert "hint" not in potions.drink(_player(WINE), "Light")
+
+
 @pytest.mark.parametrize("ids, ill, more, due", [
     ((CURE,), True, {"cflags": 0}, True),
     ((CURE,), False, {"cflags": 0}, False),

@@ -173,6 +173,40 @@ def test_a_kind_she_has_killed_is_not_too_strong_after_one_bad_exchange(
     assert bool(getattr(s, "too_strong", {})) is stored
 
 
+@pytest.mark.parametrize("did, stored", [
+    ({"swings": 0, "shots": 0}, False),  # batch1_knight_039: her staff never went off (AI-811)
+    ({"swings": 4}, True), ({"swings": 0, "casts": 2}, True), ({}, True)])
+def test_a_fight_without_one_blow_says_nothing_about_the_foe(tmp_path, monkeypatch, did, stored):
+    """It ran from every Clannfear after that, the last time to its death (AI-825)."""
+    foe = dict(ref="0xFF002D3C", base="0x00034EA3", ft=36, pos=[90.0, 0.0, 0.0], hostile=1, dead=0,
+               hp=180.0, hp_base=180.0)
+    saved = []
+    monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda self, *row: saved.append(row))
+    s = SimpleNamespace(cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 308.0, "nearby": [foe]},
+                        name_of=lambda ref, base: "Clannfear", progress=None)
+
+    def fight():
+        s.cur = {**s.cur, "hp": 0.0}
+        return {"outcome": "hp_low", **did}
+
+    odds = PlaySession._watch_fight(s, "FF002D3C", fight)["fight_odds"]
+    assert odds["verdict"] == "losing" and bool(odds.get("no_blow")) is not stored
+    assert bool(getattr(s, "too_strong", {})) is bool(saved) is stored
+
+
+@pytest.mark.parametrize("more, kept", [
+    ({"it_lost_pct": 0}, False), ({"it_lost_pct": 0, "blows": 4}, True), ({"it_lost_pct": 12}, True),
+    ({"it_lost_pct": 0, "regenerates": True, "weapon": "00035DD0"}, True), ({"regenerates": True}, True)])
+def test_an_old_note_that_may_come_from_such_a_fight_is_not_read(tmp_path, monkeypatch, more, kept):
+    path = tmp_path / "fight_memory.json"
+    note = {"name": "Clannfear", "you_lost": 308, "level": 13, **more}
+    path.write_text(json.dumps({"me/x": {"00034EA3": note}}))
+    s = SimpleNamespace(initial_level=13)
+    monkeypatch.setattr(PlaySession, "_fight_memory_file", lambda self: (path, "me/x"))
+    PlaySession._load_fight_memory(s)
+    assert ("00034EA3" in s.too_strong) is kept
+
+
 def test_one_killed_in_somebody_elses_fight_is_beaten_too(monkeypatch):
     gone = []
     monkeypatch.setattr(PlaySession, "_save_fight_memory", lambda self, *row: gone.append(row))

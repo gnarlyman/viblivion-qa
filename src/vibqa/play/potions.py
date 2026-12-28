@@ -12,6 +12,9 @@ from typing import Any
 from vibqa.play import protocol as P
 
 CURE = "Cure Disease"
+UNSEEN = "Invisibility"
+UNSEEN_ENDS = ("It ends as soon as you open a door, strike, cast, or take or use anything. So walk or run "
+               "from here, and do nothing else until you are away from them.")
 HEMOPHILIA = 0x3DB3D  # Porphyric Hemophilia
 SLEEPLESS = ("You have Porphyric Hemophilia. After three midnights with it, counted together with every "
              "earlier time you had it, the next sleep makes you a vampire. Be cured before you sleep")
@@ -103,6 +106,8 @@ def drink(session: Any, query: str) -> dict[str, Any]:
     if not drunk:
         return {**out, "outcome": "not_drunk", "potion": chosen["name"]}
     out.update(outcome="drunk", potion=chosen["name"], left=stock(), effects=chosen["effects"])
+    if UNSEEN in chosen["effects"]:
+        out["hint"] = UNSEEN_ENDS
     if CURE in chosen["effects"]:
         for _ in range(SETTLES):
             if not preparation.diseases(session, session.cur):

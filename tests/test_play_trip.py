@@ -232,9 +232,24 @@ def test_a_run_ends_when_one_at_her_heels_would_kill_her_on_the_way(monkeypatch)
     assert heels.chaser(game) is None
 
 
+@pytest.mark.parametrize("goal,ends", [(150000.0, True), (15000.0, False)])
+def test_a_slow_chase_is_weighed_over_the_whole_way(monkeypatch, goal, ends):
+    # batch1_knight_048: 22 health every few seconds, never three times in ten,
+    # and 150,000 units to go (AI-824)
+    game, errand = _bitten(monkeypatch, every=900, bite=22.0, hp=328.0, goal=goal, bites=20)
+    out = errand()
+    if not ends:
+        assert out["outcome"] == "arrived"
+        return
+    assert out["outcome"] == "hostile_near" and game.cur["hp"] == 328.0 - heels.MANY * 22.0
+    assert heels.chaser(game)["ref"] == "FF00186E"  # what was left of that way still counts
+    assert heels.chaser(game, 1000.0) is None  # to the next door it is not far
+
+
 @pytest.mark.parametrize("more", [
     {"goal": 1500.0},  # she is there before that
-    {"bite": 6.0, "every": 180},  # it hurts little: batch1_good_030 lost 75 on such a run, and got there
+    # It hurts little: batch1_good_030 lost 75 on such a run, and got there.
+    {"bite": 6.0, "every": 180, "goal": 12000.0},
     {"beatable": False},  # turning round would be no better
     {"behind": 600.0}])  # what hurts her is not this one
 def test_a_run_goes_on_when_it_gets_her_there_or_a_fight_would_not_help(monkeypatch, more):

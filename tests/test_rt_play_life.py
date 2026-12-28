@@ -1126,6 +1126,19 @@ def test_the_step_behind_one_that_cannot_be_done_is_no_matter_of_course(flying):
     assert rows[0].key == "plan_1" and p._obvious({"hp": 9, "max_hp": 9}, rows) is rows[0]
 
 
+def test_she_turns_on_the_one_at_her_heels_without_a_question(flying, monkeypatch):
+    # batch1_knight_048: each bite started the question anew, and 90 of 140 health were gone by then (AI-824)
+    s, p = flying(_Mind("quest_1"))
+    wolf = {"ref": "FF003364", "type": "CREA", "name": "Clannfear", "dist": 200, "hostile": True}
+    seen, at = {"nearby": [wolf, {**wolf, "ref": "FF003373", "name": "Scamp"}]}, {"ref": "FF003364"}
+    monkeypatch.setattr(pilot.heels, "chaser", lambda session, *a: at)
+    reply, dec = p.consult(seen, 1, "", nearby_refs={"FF003364", "FF003373"})
+    assert reply["action"]["type"] == "attack" and reply["action"]["ref"] == "FF003364"
+    assert dec["source"] == "obvious" and not s.held  # no second went by
+    at = None
+    assert p.consult(seen, 2, "", nearby_refs={"FF003364", "FF003373"})[1]["source"] == "decision"
+
+
 def test_what_was_looked_up_for_an_older_plan_is_off_the_list(flying):
     s, p = flying(_Mind())
     seen = {"survey_query": "Adrienne", "survey": [{"i": 0, "name": "Adrienne", "dist": 9000}]}
