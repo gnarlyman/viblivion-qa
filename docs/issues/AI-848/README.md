@@ -26,3 +26,8 @@ Nothing was done for her health between turns 237 and 240.
 Merged in PR #110 (`7521b702`). An escape from a fight outdoors no longer counts the door of a dungeon as its way out; it takes the road or another outdoor place. Covered by `tests/test_situation_v1.py`, not replayed in the game.
 
 **Still open:** healing after an escape through a door, before going deeper.
+
+## Fix 2026-12-28, second part
+Turns 238 to 240 were not decided by anybody: the automatic follow-through (`onward`) went on. The run past enemies held for the whole journey and turned off its brakes (a tenth of the health lost, half of it gone, a pursuer). It now ends behind the door, and she decides anew there, with healing among the choices.
+
+Recorded careers: 75 such runs went on behind a door, and 14 of them lost 35 health or more. Unit tests, not replayed in the game.
