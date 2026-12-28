@@ -26,3 +26,8 @@ Reported by the planner (incidents #13 and #14). All four searches of two wisps 
 **What the record offers:** at the end of the fight (8405, 8406) `000C5403` was dead and **under the crosshair**, 40 units off. She was not asked to use it, and `loot` walked away to the middle. `000C5402` was under the crosshair in its last living steps too, at the same distance.
 
 **Fix to make:** search a body that is under the crosshair at once, before anything is walked to. For remains that spread, search around the body's own position and not around what is drawn.
+
+## Verified 2026-12-27
+Merged in PR #110 (`7521b702`). Replay `lab_ai740_b` from `batch1_good_054_t08407`, build 398: the remains of `000C5403` were found about 7,000 units from the place of death, and the Glow Dust was taken (176 steps, 1,662 frames).
+
+**Not proven:** the second wisp, `000C5402`. The save `batch1_good_054_t07249` was made while the remains were still sliding and loads them differently, and she did not find them. From `t08407` this wisp was not searched at all.
