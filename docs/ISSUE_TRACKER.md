@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (98)
+## Open AI Play Issues (99)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1080,6 +1080,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-861](issues/AI-861/README.md)** | AI play / movement | Endless walk fixed (PR #125, #126); the switch itself is still not found | A walk pushes at a door for ten minutes on the way round a switch | PR #125, PR #126 |
 | **[AI-862](issues/AI-862/README.md)** | AI Play / Navigation | Fixed (PR #127); live check pending | She stands still for seconds among enemies while the harness looks for a way round | PR #127, batch1_knight_070 t216 |
 | **[AI-863](issues/AI-863/README.md)** | AI Play / Navigation | Fixed (PR #128); live check pending | Runs into the column of fire for a body that lies in it: the guard counts on a slower runner | batch1_knight_072 t175, AI-788 |
+| **[AI-864](issues/AI-864/README.md)** | AI Play / Navigation | **OPEN** | To and fro through the same doors of an Oblivion gate: 190 decisions and still inside | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
