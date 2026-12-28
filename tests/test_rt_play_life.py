@@ -2393,3 +2393,36 @@ def test_she_does_not_leave_town_while_the_plan_is_rewritten(flying, monkeypatch
     writing("the journal has moved on")
     monkeypatch.setattr(p, "_foes", lambda: True)
     assert p.consult({}, 5, "", nearby_refs=set())[0]["action"]["type"] == "fast_travel"  # away from here
+
+
+def _pack(n, dist=300):
+    return [{"ref": f"000000A{i}", "type": "CREA", "name": "Xivilai", "hostile": True, "dist": dist + i,
+             "health_pct": 100} for i in range(n)]
+
+
+def test_with_a_pack_on_her_she_runs_back_out_and_takes_no_small_steps(flying, monkeypatch):
+    """batch1_good_085 stepped back from one enemy after the other until she was dead (AI-871)."""
+    s, p = flying(_Mind())
+    door = {"ref": "0005D1EB", "type": "DOOR", "dist": 2000}
+    monkeypatch.setattr(pilot.skills, "_find", lambda obs, ref: door if ref == door["ref"] else None)
+    monkeypatch.setattr(pilot.skills, "refuge", lambda session, ref: True)
+    s.name_of, s.came_by = lambda ref, base: "Door to Chapel Undercroft", "0005D1EB"
+
+    def kinds(n, dist=300):
+        rows = p._moves({"nearby": _pack(n, dist)}, lambda a: a)
+        assert any(r.action["type"] == "attack" for r in rows)
+        return {r.action["type"] for r in rows}, [r.action for r in rows if r.key == "way_back"]
+
+    run = {"type": "go_to", "ref": "0005D1EB", "past_enemies": True}
+    few, none = kinds(2)
+    assert "retreat" in few and not none
+    assert "retreat" in kinds(3, dist=900)[0]
+    many, back = kinds(3)
+    assert "retreat" not in many and back == [run]
+    s.keyed_doors = {"0005D1EB"}  # locked behind her: no way out
+    assert kinds(3)[1] == []
+    del s.keyed_doors
+    monkeypatch.setattr(pilot.heels, "no_run", lambda session: True)
+    assert kinds(3)[1] == []
+    s.came_by = None
+    assert kinds(3)[1] == []
