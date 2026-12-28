@@ -473,6 +473,29 @@ def _floor_route(
         session.nav, world, goal_cell, None if room else goal)}
 
 
+def cut_off_from_home(session: Any, obs: dict[str, Any]) -> bool:
+    """Whether she is behind an Oblivion Gate and no way back to it is known."""
+    world, nav, pos = getattr(session, "world", None), getattr(session, "nav", None), obs.get("pos")
+    if nav is None or not pos or not hasattr(world, "gate_of") or not world.behind_gate(obs.get("cell_id")):
+        return False
+    here, plane = P.parse_hex_id(obs["cell_id"]), _came_by_plane(session)
+    gate = world.gate_of(plane)
+    if gate is None or (at := floorroute._front(gate)) is None:
+        return False
+    spot = floorroute.stand(nav, world, here, pos)
+    shut, opened = levers.doors_off(session), levers.stand_open(session)
+    key = spot, tuple(world.fallen.items()), opened, *sorted(shut)
+    known = session.__dict__.setdefault("_cut_off_home", {})
+    if spot[1] is None:  # in the air, or off the paths: as it was in this place
+        return known.get(spot[0], False)
+    if key not in known:
+        known[key] = floorroute.chain(
+            nav, world, here, pos, gate.cell, at, plane, shut, levers.drops(session).values(), opened
+        ) is None and floorroute.no_way(nav, world, here, pos, gate.cell, at)
+    known[spot[0]] = known[key]
+    return known[key]
+
+
 def _came_by_plane(session: Any) -> int | None:
     """The plane of Oblivion she was in last: its caves and towers lead back to it."""
     world = getattr(session, "world", None)

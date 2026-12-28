@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from test_play_tracker import _session
 
-from vibqa.play import afoot, quest_log, talk
+from vibqa.play import afoot, quest_log, talk, vision
 
 HALL, YARD, CHORROL = "0x0002B53B", "0x000A", "0x000B"
 CASTLE = "The Battle for Castle Kvatch"
@@ -102,3 +102,20 @@ def test_errands_open_again_when_she_cannot_go_on(monkeypatch, change):
         from vibqa.play import readiness
         readiness.report(s, s.cur)["needs"]["hammers"]["have"] = 0
     assert _states(s, s.cur)["alchemy"]["state"] == "open"
+
+
+@pytest.mark.parametrize("change", [None, "stalled", "died"])
+def test_with_no_way_back_to_the_gate_the_stone_comes_before_any_errand(monkeypatch, change):
+    """The goals sent Urzara to a smith in Anvil, from where no way led there (AI-864)."""
+    from vibqa.play import tracker
+
+    s = _shara(monkeypatch)
+    monkeypatch.setattr(vision, "cut_off_from_home", lambda session, obs: True)
+    if change == "stalled":
+        tracker.memory(s).update(count=5, rest={"quests": 60})
+    elif change == "died":
+        s.saved_stats["level"] = 6
+        s.opt.career["losses"] = [{"cell": YARD, "level": 6, "reason": "dead"}]
+    rows = _states(s, s.cur)
+    assert next(iter(rows)) == "quests" and "Sigil Stone" in rows["quests"]["goal"]
+    assert rows["quests"]["state"] == "open" and rows["alchemy"]["state"] == "later"

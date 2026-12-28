@@ -1015,6 +1015,8 @@ def view(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None)
     later = readiness.own_life(session)
     packs(session, obs, rep)
     step = afoot.quest(session, obs)
+    if step and step.get("only"):
+        order = []  # nobody sells hammers in there (AI-864)
     if later:
         order = [k for k in order if k != "weight"]  # room for finds is no part of being ready for a fight
     elif "weight" in order and len(order) > 1 and not _can_lighten(session):
