@@ -172,3 +172,9 @@ stack is `g_aspSpeedTreeBranchPasses+0xd8`, its last element. Same cause as befo
 
 - The fix, [fork PR #40](https://github.com/gnarlyman/viblivion/pull/40), is a Draft. So it is not in `integration/qa-live`.
 - Dumps: `F:\ViblivionQA\dumps\kept\batch1_good_051\`.
+
+## Twice more on build 397 (2026-12-27, 21:54)
+`batch1_good_054` (Elara) and `batch1_knight_055` (Urzara), each after 46 minutes of play, crashed on quit after a normal stop. `batch1_neutral_056`, stopped at the same time after the same playing time, did not. Two dumps each, all `0xC0000005` at `Oblivion64+0x6be6c`, the address of the entry above; the stacks were not read this time. Everything had been saved before, no play was lost.
+
+- Fix still in the Draft [fork PR #40](https://github.com/gnarlyman/viblivion/pull/40).
+- Dumps: `F:\ViblivionQA\dumps\kept\batch1_good_054\`, `F:\ViblivionQA\dumps\kept\batch1_knight_055\` (3.3 GB together).
