@@ -413,7 +413,9 @@ def generate_options(
                 None,
             )
             if door_spot is not None:
-                pull_action: dict[str, Any] = {"type": "go_to", "ref": door_spot.ref_id}
+                pull_action: dict[str, Any] = (
+                    {"type": "activate"} if _at_door(state, door_spot)
+                    else {"type": "go_to", "ref": door_spot.ref_id})
                 pull_desc = (
                     f"Pull & isolate {leader.name} via {door_spot.label} ({round(door_spot.dist)}u) "
                     f"to break {len(hostiles)}v1 and kill pursuer 1v1"
@@ -690,6 +692,14 @@ def generate_options(
     return options, exchange
 
 
+def _at_door(state: SituationState, spot: TacticalSpot) -> bool:
+    """She stands before that way out, with it under the crosshair, and only has to use it. batch1_good_066
+    walked to the door that she was at, with three Daedra around her, and lost 126 health there (AI-855)."""
+    ref, aimed = (str(r or "").upper().removeprefix("0X") for r in (spot.ref_id, state.player.target_ref))
+    return ref != "" and ref == aimed and state.player.target_type == "DOOR" and (
+        str(state.player.target_door_state or "").casefold() not in ("open", "opening", "locked"))
+
+
 def _spot_option(
     state: SituationState,
     spot: TacticalSpot,
@@ -717,13 +727,15 @@ def _spot_option(
             },
         )
     if spot.kind in ("doorway", "exit") and spot.ref_id and "withdraw" not in masked:
-        can_escape = spot.travel_s < exchange.ttd_p10_s
+        can_escape, there = spot.travel_s < exchange.ttd_p10_s, _at_door(state, spot)
         return OptionForecast(
             option_id=f"withdraw_via_{spot.spot_id}",
             kind="withdraw",
-            summary=f"Approach {spot.spot_id} ({spot.label}) to funnel or disengage",
+            summary=(f"Leave through {spot.spot_id} ({spot.label}), under the crosshair now" if there else
+                     f"Approach {spot.spot_id} ({spot.label}) to funnel or disengage"),
             # Out of the hull it was 787 units, and each blow she took on the way ended the walk (AI-785).
-            action={"type": "go_to", "ref": spot.ref_id, "past_enemies": True},
+            action={"type": "activate"} if there else {
+                "type": "go_to", "ref": spot.ref_id, "past_enemies": True},
             horizon_s=max(0.5, spot.travel_s),
             expected_hp_delta=-exchange.expected_hp_loss_3s * min(1.0, spot.travel_s / 3.0) * 0.7,
             p_death_10s=exchange.p_death_10s * (0.35 if can_escape else 0.95),
