@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (80)
+## Open AI Play Issues (81)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1062,6 +1062,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-843](issues/AI-843/README.md)** | AI Play / Quests | Open, cause known | Slept twice without the Dreamworld Amulet: five plans said to equip it, and there is no step that does. | batch1_good_054; incident #12 |
 | **[AI-844](issues/AI-844/README.md)** | AI Play / Quests | Open, cause known | After Garrus had taken the Suspicious Letter, the hint sent her back to steal it, until the stage moved on. | batch1_neutral_054; incident #11 |
 | **[AI-845](issues/AI-845/README.md)** | AI Play / Chores | Open, cause known | Low: the lookup names four pairs, brew refuses them as too few, and the planner takes it for a bug. | batch1_neutral_047; incident #8 |
+| **[AI-846](issues/AI-846/README.md)** | AI play / menus | Fix in progress | Each repair pages through all 84 rows of the Misc tab, 15 s. One wheel event can go to any row. | Ticket #6 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
