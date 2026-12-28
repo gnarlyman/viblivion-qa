@@ -25,3 +25,22 @@ Script: counts from `events.jsonl` (place change with a living hostile within 70
 - **It went on:** eleven crossings from decision 114 to 145. Health went from 342 (decision 131, after four healing potions) to 142 (decision 148). Of that, 140 was lost in one fight, which ended as "hopeless".
 - **The time works for the enemy.** The fight results count what the opponent got back: 240 health at decision 131 and 86 at 133. Each pause at a door gives a Spider Daedra time to recover and to summon again.
 - **The fight code does not know about these crossings.** `_followed` compares with where an enemy was left at an escape inside a fight. Doors taken as a move of their own are not recorded, so it still allowed an escape from two enemies that had already followed several times.
+
+## Fixed in PR #147, live check pending
+
+Two more deaths on the same day showed two more faults at doors, fixed together with this one.
+
+**Does a door shake them off?** (crossings with an enemy within 700 units, all `batch1_*` sessions)
+
+| | Crossings | Came again |
+| :-- | --: | --: |
+| None of them had followed before | 154 | 38% |
+| One or more had | 86 | 86% |
+
+Now who has followed is remembered, and a door offered as a way out says so. It stays on the list: the records do not show that fighting is safer there.
+
+**A locked gate as the way out** (`batch1_neutral_093`, Morimath, King of Miscarcand). The gate `00022906` has a Very Hard lock. It was the way out of the fight at decisions 90, 92 and 98. The mark "locked" was taken away as soon as the door was in view without the word for its lock, and that word comes up to 77 frames late. It was lost 56 times in the recorded sessions, 51 times with no text on the screen. Now it needs evidence. And a door marked as locked is no way out any more.
+
+**Stopped on the way to a door** (`batch1_knight_088`, The Brooding Fortress). Seven walks to the door of Sigillum Sanguis, 470 units off, each ended after a few steps because an enemy was near. With three or more enemies within 600 units 38% of 151 walks got there, and 71% of 42 runs. Such a way is a run now, unless the rule for enemies at the heels says that it would be fatal.
+
+**Still open:** a `travel` in a pack has the same trouble (none of 26 arrived), but runs over a longer way cost more: 26 health each, and 13% were dead within three decisions. Not changed.
