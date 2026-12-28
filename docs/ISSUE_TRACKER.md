@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (78)
+## Open AI Play Issues (79)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1060,6 +1060,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-841](issues/AI-841/README.md)** | AI Play / Navigation | Open, cause known | Walks led back to the Iron Gate of the Arcane University 21 times in four sessions: its refusal is a message box, and nothing remembers it. | batch1_knight_042, batch1_neutral_043; incident #4 |
 | **[AI-842](issues/AI-842/README.md)** | AI Play / Navigation | Open, cause partly known | Three walks in a row timed out at the open Iron Gate of the Arcane University: stopped beside the opening, she looked for the leaf and shut the gate. | batch1_good_043; incident #7 |
 | **[AI-843](issues/AI-843/README.md)** | AI Play / Quests | Open, cause known | Slept twice without the Dreamworld Amulet: five plans said to equip it, and there is no step that does. | batch1_good_054; incident #12 |
+| **[AI-844](issues/AI-844/README.md)** | AI Play / Quests | Open, cause known | After Garrus had taken the Suspicious Letter, the hint sent her back to steal it, until the stage moved on. | batch1_neutral_054; incident #11 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
