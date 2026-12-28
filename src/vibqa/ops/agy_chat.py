@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections import deque
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -33,12 +34,25 @@ class AgyTurn:
         self.model = model
         self.prompt = prompt
         self.ready = False
-        self.outstanding: set[int | str] = set()
+        self.prompts: deque[int | str] = deque()
         self.last_message = ""
+        self.last_thought = ""
+
+    @property
+    def outstanding(self) -> set[int | str]:
+        return set(self.prompts)
+
+    @property
+    def active_prompt(self) -> int | str | None:
+        return self.prompts[0] if self.prompts else None
 
     @property
     def finished(self) -> bool:
-        return self.ready and not self.outstanding
+        return self.ready and not self.prompts
+
+    def discard_prompt(self, key: int | str) -> None:
+        if key in self.prompts:
+            self.prompts.remove(key)
 
     def _request(self, key: int | str, method: str, **params: Any) -> None:
         request = {"jsonrpc": "2.0", "method": method, "id": key, "params": params}
@@ -49,7 +63,8 @@ class AgyTurn:
         self._request(1, "initialize", protocolVersion=1, clientCapabilities={})
 
     def steer(self, key: int | str, prompt: str) -> None:
-        self.outstanding.add(key)
+        if key not in self.prompts:
+            self.prompts.append(key)
         self._request(
             key, "session/prompt", sessionId=self.session, prompt=[{"type": "text", "text": prompt}]
         )
@@ -88,8 +103,8 @@ class AgyTurn:
         elif key == 4:
             self.ready = True
             self.steer(5, self.prompt)
-        elif key in self.outstanding:
-            self.outstanding.remove(key)
+        elif key in self.prompts:
+            self.prompts.remove(key)
             if result.get("stopReason") != "end_turn":
                 raise RuntimeError(f"Antigravity stopped: {result.get('stopReason')}")
             output["usage"].update(result.get("usage") or {})
@@ -107,6 +122,15 @@ class AgyTurn:
                 if parts and mid and mid != self.last_message:
                     parts.append("\n\n")
                 self.last_message = mid
+                parts.append(text)
+        elif kind == "agent_thought_chunk":
+            text = (update.get("content") or {}).get("text")
+            if text:
+                mid = update.get("messageId", "")
+                parts = output.setdefault("acc_thoughts", [])
+                if parts and mid and mid != self.last_thought:
+                    parts.append("\n\n")
+                self.last_thought = mid
                 parts.append(text)
         elif kind in ("tool_call", "tool_call_update"):
             calls = output["tool_calls"]

@@ -60,3 +60,41 @@ def test_resume_never_silently_starts_another_session(tmp_path):
     with pytest.raises(RuntimeError, match="different conversation"):
         agy.consume({"id": 2, "result": {"sessionId": "wrong"}}, {})
     assert not pipe.getvalue()
+
+
+def test_overlapping_prompts_fifo_active_prompt_and_thought_chunks(tmp_path):
+    pipe = StringIO()
+    output = {"tool_calls": [], "acc_text": [], "acc_thoughts": [], "usage": {}}
+    agy = AgyTurn(pipe, tmp_path, "existing", "gemini-pro-orchestrator", "first")
+
+    def reply(key, **result):
+        agy.consume({"id": key, "result": result}, output)
+
+    def update(kind, **fields):
+        params = {"sessionId": "existing", "update": {"sessionUpdate": kind, **fields}}
+        agy.consume({"method": "session/update", "params": params}, output)
+
+    agy.start()
+    reply(1)
+    reply(2, sessionId="existing")
+    reply(3)
+    reply(4)
+    assert agy.active_prompt == 5
+    update("agent_thought_chunk", messageId="t1", content={"text": "plan "})
+    update("agent_thought_chunk", messageId="t1", content={"text": "one"})
+    update("agent_thought_chunk", messageId="t2", content={"text": "plan two"})
+    agy.steer("a", "follow-a")
+    agy.steer("bad", "follow-bad")
+    agy.discard_prompt("bad")
+    agy.steer("b", "follow-b")
+    assert agy.active_prompt == 5
+    reply(5, stopReason="end_turn")
+    assert agy.active_prompt == "a"
+    assert not agy.finished
+    reply("a", stopReason="end_turn")
+    assert agy.active_prompt == "b"
+    assert not agy.finished
+    reply("b", stopReason="end_turn")
+    assert agy.active_prompt is None
+    assert agy.finished
+    assert "".join(output["acc_thoughts"]) == "plan one\n\nplan two"

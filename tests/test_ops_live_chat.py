@@ -305,3 +305,123 @@ def test_reading_history_cannot_reconcile_or_spawn(tmp_path, monkeypatch):
     with store._conn() as conn:
         assert not conn.execute("SELECT * FROM chat_requests").fetchall()
     assert store.list_chat_messages("agy-lead")[-1]["status"] == "streaming"
+
+
+_ACP_CHILD = r"""
+import json, sys, time
+from pathlib import Path
+
+gate = Path(sys.argv[1])
+sid = "agy-acp-thread"
+
+def send(obj):
+    print(json.dumps(obj), flush=True)
+
+def read():
+    return json.loads(input())
+
+def update(fields):
+    send({"method": "session/update", "params": {"sessionId": sid, "update": fields}})
+
+assert read()["method"] == "initialize"
+send({"id": 1, "result": {}})
+new_req = read()
+assert new_req["method"] == "session/new"
+send({"id": 2, "result": {"sessionId": sid}})
+assert read()["method"] == "session/set_model"
+send({"id": 3, "result": {}})
+assert read()["method"] == "session/set_mode"
+send({"id": 4, "result": {}})
+first = read()
+assert first["method"] == "session/prompt"
+first_id = first["id"]
+update({"sessionUpdate": "agent_thought_chunk", "messageId": "t0", "content": {"text": "Initial plan"}})
+update({"sessionUpdate": "tool_call", "toolCallId": "c1", "name": "shell", "status": "in_progress"})
+update({"sessionUpdate": "agent_message_chunk", "messageId": "m0", "content": {"text": "Before"}})
+steer = read()
+assert steer["method"] == "session/prompt"
+steer_id = steer["id"]
+# Real agy acp resolves the preceding session/prompt when accepting a steer while keeping steer_id open.
+send({"id": first_id, "result": {"stopReason": "end_turn", "usage": {"thoughtTokens": 10}}})
+update({
+    "sessionUpdate": "agent_thought_chunk",
+    "messageId": "t1",
+    "content": {"text": "Incorporating follow-up"},
+})
+update({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed"})
+deadline = time.monotonic() + 8
+while not gate.exists() and time.monotonic() < deadline:
+    time.sleep(0.02)
+update({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"text": "After"}})
+send({"id": steer_id, "result": {"stopReason": "end_turn", "usage": {"thoughtTokens": 20}}})
+assert not sys.stdin.read()
+"""
+
+
+@pytest.mark.parametrize("stop_mid_turn", [False, True])
+def test_agy_acp_steer_delivers_immediately_streams_thoughts_and_survives_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_mid_turn: bool
+):
+    child = tmp_path / "acp_provider.py"
+    gate = tmp_path / "release_steer"
+    child.write_text(_ACP_CHILD, encoding="utf8")
+    monkeypatch.setattr(chat_harness, "discover_cli_binaries", lambda: {"agy": sys.executable})
+    real_popen = chat_harness.subprocess.Popen
+
+    def fake_popen(cmd, *args, **kwargs):
+        assert cmd[1:3] == ["acp", "--process-per-session"]
+        return real_popen([sys.executable, str(child), str(gate)], *args, **kwargs)
+
+    monkeypatch.setattr(chat_harness.subprocess, "Popen", fake_popen)
+    store = OpsStore(tmp_path / "ops.sqlite", pool_root=tmp_path / "pool")
+    coordinator = LeadChatCoordinator(store, workdir=tmp_path, steer_peers=True, agy_acp=True)
+    lid = "agy-lead"
+    try:
+        first = coordinator.send_user_message(lid, "start")
+        turn_id = first["assistant_message"]["id"]
+        wait_for(coordinator, lid, "native_session_id", "agy-acp-thread")
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if store.list_chat_messages(lid)[1]["content"] == "Before":
+                break
+            time.sleep(0.02)
+        steer = coordinator.send_user_message(lid, "follow-up")
+        steer_id = steer["user_message"]["id"]
+        assert not steer["queued"] and steer["user_message"]["delivery"] == "pending"
+
+        # While steer_id's RPC is STILL open (gate file absent), verify immediate delivery and thoughts.
+        deadline = time.monotonic() + 8
+        mid_msgs = []
+        while time.monotonic() < deadline:
+            mid_msgs = store.list_chat_messages(lid)
+            if (
+                len(mid_msgs) == 4
+                and mid_msgs[2]["delivery"] == "delivered"
+                and "Incorporating follow-up" in mid_msgs[3]["thoughts"]
+            ):
+                break
+            time.sleep(0.02)
+        assert len(mid_msgs) == 4, mid_msgs
+        assert mid_msgs[1]["status"] == "done"
+        assert mid_msgs[1]["content"] == "Before"
+        assert mid_msgs[1]["usage"] == {"thoughtTokens": 10}
+        assert mid_msgs[2]["id"] == steer_id
+        assert mid_msgs[2]["delivery"] == "delivered"
+        assert mid_msgs[3]["status"] == "streaming"
+        assert "Incorporating follow-up" in mid_msgs[3]["thoughts"]
+
+        if stop_mid_turn:
+            assert coordinator.interrupt(lid, expected_turn_id=turn_id)["interrupted"]
+            final_msgs = wait_for(coordinator, lid)
+            assert final_msgs[2]["delivery"] == "delivered"
+            assert final_msgs[3]["status"] == "interrupted"
+        else:
+            gate.write_text("go", encoding="utf8")
+            final_msgs = wait_for(coordinator, lid)
+            assert final_msgs[2]["delivery"] == "delivered"
+            assert final_msgs[3]["status"] == "done"
+            assert final_msgs[3]["content"] == "After"
+            assert final_msgs[3]["usage"] == {"thoughtTokens": 20}
+    finally:
+        gate.write_text("go", encoding="utf8")
+        coordinator.interrupt(lid)
