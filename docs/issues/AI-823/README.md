@@ -16,3 +16,11 @@ In the master file 79 quests have a line that asks for a thing and sets a stage,
 For a lawful character there is a second obstacle. She steals only when the quest has no other way on, and these count as other ways although they are none:
 - line `0003C350` (stage >= 80), which the game never gets to at stage 90, because the earlier line `0003C34C` of the same topic always answers first
 - the deaths of Ulrich, Garrus, Llevana and Aldos
+
+## Fix (PR #96)
+
+- `quest_things` reads what a line of dialogue asks for, for things the game marks as quest items.
+- Another way on no longer counts when an earlier line of the same topic always answers first, or when somebody who starts no fight would have to die for it.
+- Beside such a thing `rt-play` offers "Take", which takes it unseen if it is somebody else's. Before, it offered only to walk to it and to open it.
+
+Checked with the real master file and map: all three characters may take the letter at stage 90.
