@@ -1,0 +1,92 @@
+{
+  "overview": {
+    "before_ms": 4249,
+    "after_ms": [
+      274,
+      319,
+      340
+    ],
+    "median_after_ms": 319,
+    "errors": []
+  },
+  "runs": {
+    "before_ms": 2064,
+    "after_ms": [
+      252,
+      283,
+      317
+    ],
+    "median_after_ms": 283,
+    "errors": []
+  },
+  "compare": {
+    "before_ms": 5579,
+    "after_ms": [
+      1372,
+      948,
+      976
+    ],
+    "median_after_ms": 976,
+    "errors": []
+  },
+  "motion": {
+    "before_ms": 296,
+    "after_ms": [
+      195,
+      218,
+      191
+    ],
+    "median_after_ms": 195,
+    "errors": []
+  },
+  "live": {
+    "before_ms": 530,
+    "after_ms": [
+      270,
+      227,
+      255
+    ],
+    "median_after_ms": 255,
+    "errors": []
+  },
+  "scenarios": {
+    "before_ms": 629,
+    "after_ms": [
+      333,
+      327,
+      258
+    ],
+    "median_after_ms": 327,
+    "errors": []
+  },
+  "ledger": {
+    "before_ms": 4399,
+    "after_ms": [
+      783,
+      315,
+      251
+    ],
+    "median_after_ms": 315,
+    "errors": []
+  },
+  "builds": {
+    "before_ms": 190,
+    "after_ms": [
+      161,
+      142,
+      183
+    ],
+    "median_after_ms": 161,
+    "errors": []
+  },
+  "perf": {
+    "before_ms": 1486,
+    "after_ms": [
+      595,
+      595,
+      655
+    ],
+    "median_after_ms": 595,
+    "errors": []
+  }
+}
