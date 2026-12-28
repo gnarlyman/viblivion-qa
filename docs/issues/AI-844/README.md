@@ -10,3 +10,6 @@ The planner ignored it this time. A plan that follows it goes back to the barrac
 
 ## Fix to make
 A thing that this quest has already taken from her is not waited for any more.
+
+## Fix 2026-12-27
+Merged in PR #110 (`7521b702`). No hint any more for a thing that was just handed over. Covered by tests, not replayed in the game.
