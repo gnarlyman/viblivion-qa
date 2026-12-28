@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import zip_longest
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
@@ -19,7 +20,7 @@ from vibqa.ops.chat_service import ChatClient, ChatUnavailable, EventStore
 from vibqa.ops.cli_handlers import resolve_main_qa_repo
 from vibqa.ops.quotas import read_bridge_and_stack_status, read_quota_snapshot
 from vibqa.ops.store import VALID_QUEUES, certified_build_file, ops_db_path
-from vibqa.ops.tracker import VALID_PREFIXES, IssueTrackerManager
+from vibqa.ops.tracker import TRACKER_PREFIXES, VALID_PREFIXES, IssueTrackerManager
 
 
 class ChatSendBody(BaseModel):
@@ -174,6 +175,14 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             expected_turn_id=body.expected_turn_id,
         )
 
+    @app.post("/api/ops/chat/{lead_id}/queued/{message_id}/steer")
+    def api_ops_steer_queued(lead_id: str, message_id: int, expected_turn_id: int) -> dict[str, Any]:
+        return command("steer_queued", lead_id, message_id=message_id, expected_turn_id=expected_turn_id)
+
+    @app.post("/api/ops/chat/{lead_id}/queued/{message_id}/force")
+    def api_ops_force_queued(lead_id: str, message_id: int, expected_turn_id: int) -> dict[str, Any]:
+        return command("force_queued", lead_id, message_id=message_id, expected_turn_id=expected_turn_id)
+
     @app.post("/api/ops/chat/{lead_id}/interrupt")
     def api_ops_chat_interrupt(lead_id: str, expected_turn_id: int | None = None) -> dict[str, Any]:
         return command("interrupt", lead_id, expected_turn_id=expected_turn_id)
@@ -236,9 +245,27 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
         prefix: str = Query(default=""),
         open_only: bool = Query(default=False),
         limit: int = Query(default=35, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        resolved_only: bool = Query(default=False),
     ) -> dict[str, Any]:
-        rows = tracker.search(q, prefix=prefix, include_resolved=not open_only, limit=limit)
-        return {"count": len(rows), "rows": rows}
+        if open_only and resolved_only:
+            raise HTTPException(status_code=422, detail="Choose either open or resolved issues.")
+        matches = tracker.search(q, prefix=prefix, include_resolved=not open_only, limit=None)
+        if resolved_only:
+            matches = [row for row in matches if row["resolved"]]
+        # The file groups entire sections by prefix. Interleave them before slicing
+        # so a long section cannot fill the first page. Put an exact ID first.
+        groups: dict[str, list[dict[str, Any]]] = {key: [] for key in TRACKER_PREFIXES}
+        for row in matches:
+            groups[row["prefix"]].append(row)
+        for group in groups.values():
+            group.sort(key=lambda row: (row["resolved"], -row["number"]))
+        ordered = [row for batch in zip_longest(*groups.values()) for row in batch if row]
+        if q.strip():
+            query_id = q.strip().upper()
+            ordered.sort(key=lambda row: row["id"] != query_id)
+        rows = ordered[offset : offset + limit]
+        return {"count": len(rows), "total": len(ordered), "rows": rows}
 
     @app.get("/api/ops/tracker/{issue_id}")
     def api_ops_tracker_get(issue_id: str) -> dict[str, Any]:

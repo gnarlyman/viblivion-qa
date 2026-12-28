@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.db import Database
-from vibqa.ops.chat_harness import LeadChatCoordinator
+from vibqa.ops.agy_chat import supports_acp
+from vibqa.ops.chat_harness import LeadChatCoordinator, discover_cli_binaries
 from vibqa.ops.store import OpsStore
 
 LOG = logging.getLogger(__name__)
@@ -57,9 +58,13 @@ class ChatClient:
 
     def status(self) -> dict[str, Any]:
         with self.store._conn() as conn:
-            row = conn.execute("SELECT pid, heartbeat FROM chat_service").fetchone()
+            row = conn.execute(
+                "SELECT s.pid, s.heartbeat, c.steering FROM chat_service s "
+                "LEFT JOIN chat_capabilities c ON c.pid=s.pid"
+            ).fetchone()
         return {
             "pid": row["pid"] if row else None,
+            "steering": json.loads(row["steering"]) if row and row["steering"] else [],
             "online": bool(row and time.time() - row["heartbeat"] < _STALE_SECONDS),
         }
 
@@ -104,10 +109,20 @@ class ChatClient:
         self._start_if_needed()
         deadline = time.monotonic() + _REQUEST_SECONDS
         with self.store._conn() as conn:
-            request_id = conn.execute(
-                "INSERT INTO chat_requests(action,payload,expires_at) VALUES(?,?,?)",
-                (action, json.dumps({"lead_id": lead_id, **params}), time.time() + _REQUEST_SECONDS),
-            ).lastrowid
+            force_queued = action == "force_queued"
+            with conn:
+                if force_queued:
+                    # Reserve the existing prompt before the owner can drain the queue.
+                    # The owner also checks the turn ID when processing the interrupt.
+                    conn.execute("BEGIN IMMEDIATE")
+                    self.store.prioritize_agy_message(
+                        conn, lead_id, params.pop("message_id"), params["expected_turn_id"]
+                    )
+                    action = "interrupt"
+                request_id = conn.execute(
+                    "INSERT INTO chat_requests(action,payload,expires_at) VALUES(?,?,?)",
+                    (action, json.dumps({"lead_id": lead_id, **params}), time.time() + _REQUEST_SECONDS),
+                ).lastrowid
             while True:
                 row = conn.execute("SELECT response FROM chat_requests WHERE id=?", (request_id,)).fetchone()
                 if row and row["response"]:
@@ -122,6 +137,8 @@ class ChatClient:
                     if conn.execute(
                         "DELETE FROM chat_requests WHERE id=? AND claimed=0", (request_id,)
                     ).rowcount:
+                        if force_queued:
+                            raise ChatUnavailable("Message prioritized. Stop timed out. Check chat.")
                         raise ChatUnavailable("Chat service unavailable. Request was not sent.")
                     raise ChatUnavailable("Delivery uncertain. Check the conversation before retrying.")
                 time.sleep(0.025)
@@ -131,6 +148,7 @@ def _dispatch(coordinator: LeadChatCoordinator, action: str, payload: str) -> st
     try:
         handlers = {
             "send": coordinator.send_user_message,
+            "steer_queued": coordinator.steer_queued,
             "interrupt": coordinator.interrupt,
             "reset": coordinator.reset_session,
         }
@@ -158,8 +176,14 @@ def serve(home: Path, workdir: Path, stop: threading.Event | None = None) -> Non
         if not db.db_path.is_file():
             db.init_schema()
         store = EventStore(directory / "ops.sqlite", db)
-        coordinator = LeadChatCoordinator(store, workdir=workdir)
+        coordinator = LeadChatCoordinator(
+            store, workdir=workdir, steer_peers=True, agy_acp=supports_acp(discover_cli_binaries()["agy"])
+        )
         with store._conn() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO chat_capabilities VALUES(1,?,?)",
+                (os.getpid(), json.dumps(sorted(coordinator.steerable))),
+            )
             conn.execute(
                 "UPDATE chat_requests SET response=? WHERE claimed=1 AND response IS NULL",
                 (json.dumps({"type": "error", "error": "Chat service restarted. Check history."}),),

@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, TextIO
 
+from vibqa.ops.agy_chat import AgyTurn
 from vibqa.ops.codex_chat import CodexTurn
 from vibqa.ops.store import OpsStore
 from vibqa.runners.common import kill_process_tree
@@ -100,13 +101,34 @@ class _ClaudeActivity:
     between_replies: bool = False
     queued_id: int | None = None
     close_at: float | None = None
+    streamed_text: bool = False
+
+    def append_text(self, parts: list[str], text: str, *, delta: bool) -> None:
+        # The CLI repeats a streamed block in a final assistant snapshot.
+        if not text or (not delta and self.streamed_text):
+            return
+        if parts and not self.streamed_text:
+            # Separate updates, never individual tokens. Count existing line breaks
+            # even when Claude split them across the last two deltas.
+            tail = "".join(part[-2:] for part in parts[-2:])
+            breaks = len(tail) - len(tail.rstrip("\n")) + len(text) - len(text.lstrip("\n"))
+            if breaks < 2:
+                parts.append("\n" * (2 - breaks))
+        parts.append(text)
+        self.streamed_text = delta
 
     def observe(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
         if kind == "result":
             self.between_replies = True
+            self.streamed_text = False
         elif kind in ("assistant", "stream_event"):
             self.between_replies = False
+            if kind == "stream_event" and (event.get("event") or {}).get("type") in (
+                "message_start",
+                "content_block_start",
+            ):
+                self.streamed_text = False
         elif kind == "system":
             subtype = event.get("subtype")
             if subtype == "background_tasks_changed":
@@ -138,7 +160,19 @@ class _Turn:
 class LeadChatCoordinator:
     """Reserve a lead before spawning. Only its turn thread writes to the native session."""
 
-    def __init__(self, store: OpsStore, *, workdir: Path, auto_drain_queued: bool = True) -> None:
+    def __init__(
+        self,
+        store: OpsStore,
+        *,
+        workdir: Path,
+        auto_drain_queued: bool = True,
+        steer_peers: bool = False,
+        agy_acp: bool = False,
+    ) -> None:
+        self.steer_peers = steer_peers
+        self.steerable = {"claude", "codex"}
+        if agy_acp:
+            self.steerable.add("agy")
         self.store = store
         self.workdir = Path(workdir).resolve()
         self._lock = threading.RLock()
@@ -214,10 +248,10 @@ class LeadChatCoordinator:
             elif turn:
                 live = (
                     delivery == "auto"
-                    and not peer
+                    and (not peer or self.steer_peers)
                     and not turn.closing
                     and not turn.stopped
-                    and lead["harness"] in ("claude", "codex")
+                    and lead["harness"] in self.steerable
                 )
                 status = "pending" if live else "queued"
             if model or effort:
@@ -243,6 +277,20 @@ class LeadChatCoordinator:
                 turn.stopped = True
                 turn.events.put("")
             return {"queued": status in ("queued", "priority"), "user_message": user, "lead": lead}
+
+    def steer_queued(self, lead_id: str, *, message_id: int, expected_turn_id: int) -> dict[str, Any]:
+        """Move one unsent message into this turn without creating a second user row."""
+        with self._lock:
+            lead = self.store.get_chat_lead(lead_id)
+            turn = self._turns.get(lead_id)
+            if not lead or lead["harness"] not in self.steerable:
+                raise ValueError("Live steering is unavailable for this lead.")
+            if not turn or turn.closing or turn.stopped or turn.reply_id != expected_turn_id:
+                raise ValueError("The active task changed. Review the chat before steering.")
+            user = self.store.take_queued_for_steer(lead_id, message_id)
+            turn.pending[message_id] = user
+            turn.events.put("")
+            return {"queued": False, "user_message": user, "lead": lead}
 
     def interrupt(self, lead_id: str, *, expected_turn_id: int | None = None) -> dict[str, Any]:
         with self._lock:
@@ -319,8 +367,10 @@ class LeadChatCoordinator:
         ctx_line = json.dumps(ctx, ensure_ascii=False, separators=(", ", ": "))
         return f"[WebUI Active Context: {ctx_line}]\n\n{text}"
 
-    def _send_pending(self, turn: _Turn, pipe: TextIO, codex: CodexTurn | None) -> None:
-        if codex and not codex.turn_id:
+    def _send_pending(self, turn: _Turn, pipe: TextIO, provider: CodexTurn | AgyTurn | None) -> None:
+        if isinstance(provider, CodexTurn) and not provider.turn_id:
+            return
+        if isinstance(provider, AgyTurn) and not provider.ready:
             return
         while True:
             with self._lock:
@@ -331,8 +381,8 @@ class LeadChatCoordinator:
                 self.store.update_chat_message(mid, delivery="sending")
                 turn.sending[key] = mid
                 prompt = self._format_prompt_with_context(turn.pending.pop(mid))
-            if codex:
-                codex.steer(key, prompt)
+            if provider:
+                provider.steer(key, prompt)
             else:
                 message = {"type": "user", "uuid": key, "message": {"role": "user", "content": prompt}}
                 pipe.write(json.dumps(message) + "\n")
@@ -390,14 +440,21 @@ class LeadChatCoordinator:
         if not (exe := discover_cli_binaries().get(harness)):
             raise RuntimeError(f"CLI executable for harness {harness!r} was not found on PATH.")
         prompt = self._format_prompt_with_context(user)
-        cmd, payload = self._build_command(
-            harness=harness,
-            exe=exe,
-            model=lead["model"],
-            effort=lead["effort"],
-            native_session_id=lead["native_session_id"],
-            prompt=prompt,
-        )
+        acp = harness == "agy" and harness in self.steerable
+        if acp:
+            cmd = [exe, "acp", "--process-per-session", "--dangerously-skip-permissions"]
+            for directory in _default_extra_dirs():
+                cmd.extend(["--add-dir", directory])
+            payload = ""
+        else:
+            cmd, payload = self._build_command(
+                harness=harness,
+                exe=exe,
+                model=lead["model"],
+                effort=lead["effort"],
+                native_session_id=lead["native_session_id"],
+                prompt=prompt,
+            )
         proc = subprocess.Popen(
             cmd,
             cwd=str(self.workdir),
@@ -428,13 +485,25 @@ class LeadChatCoordinator:
         last_flush = 0.0
         dirty = False
         sid = lead["native_session_id"]
+        agy = (
+            AgyTurn(
+                proc.stdin,
+                self.workdir,
+                sid,
+                resolve_agy_model_slug(lead["model"], lead["effort"])[0],
+                prompt,
+            )
+            if acp
+            else None
+        )
+        provider = codex or agy
         claude = _ClaudeActivity() if harness == "claude" else None
         if claude and "--replay-user-messages" in cmd:
             claude.awaiting_initial = json.loads(payload)["uuid"]
         claude_result = False
         try:
-            if codex:
-                codex.start()
+            if provider:
+                provider.start()
             else:
                 proc.stdin.write(payload)
                 proc.stdin.flush()
@@ -458,7 +527,7 @@ class LeadChatCoordinator:
                 if claude and claude.close_at is not None:
                     remaining = max(0, claude.close_at - now)
                     timeout = remaining if timeout is None else min(remaining, timeout)
-                if codex and turn.closing:
+                if provider and turn.closing:
                     timeout = 15
                 try:
                     line = turn.events.get(timeout=timeout)
@@ -466,8 +535,8 @@ class LeadChatCoordinator:
                     if claude and claude.close_at is not None and time.monotonic() >= claude.close_at:
                         claude.close_at = None
                         self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
-                    if codex and turn.closing:
-                        raise RuntimeError("Codex did not exit after completing the turn") from exc
+                    if provider and turn.closing:
+                        raise RuntimeError(f"{harness} did not exit after completing the turn") from exc
                     continue
                 if line is None:
                     break
@@ -475,7 +544,7 @@ class LeadChatCoordinator:
                     if claude:
                         self._claude_input(lid, turn, proc.stdin, claude)
                     else:
-                        self._send_pending(turn, proc.stdin, codex)
+                        self._send_pending(turn, proc.stdin, provider)
                     continue
                 try:
                     event = json.loads(line)
@@ -484,6 +553,35 @@ class LeadChatCoordinator:
                 if not isinstance(event, dict):
                     continue
                 parsed = event or line.strip()
+                if agy:
+                    key = event.get("id")
+                    follow = key in turn.sending and "method" not in event
+                    if follow and event.get("error"):
+                        # A failed follow-up must not abort the original prompt.
+                        agy.outstanding.remove(key)
+                        mid = turn.sending.pop(key)
+                        if event["error"].get("code") in (-32601, -32602):
+                            self.store.update_chat_message(mid, status="queued", delivery="")
+                        else:
+                            self.store.update_chat_message(mid, delivery="unconfirmed")
+                    else:
+                        was_prompt = key in agy.outstanding and "method" not in event
+                        agy.consume(event, output)
+                        if agy.session and agy.session != sid:
+                            sid = agy.session
+                            self.store.update_chat_lead(lid, native_session_id=sid)
+                        if follow:
+                            self.store.update_chat_message(turn.sending.pop(key), delivery="delivered")
+                        if was_prompt and not agy.finished:
+                            # ACP resolves the preceding prompt when steering. Tools can span both.
+                            self._continue_reply(lid, turn, output)
+                        if key == 4 and agy.ready:
+                            self._send_pending(turn, proc.stdin, agy)
+                    if agy.finished:
+                        turn.closing = True
+                        proc.stdin.close()
+                    dirty = True
+                    continue
                 if codex:
                     key = event.get("id")
                     if key in turn.sending and "method" not in event:
@@ -500,7 +598,7 @@ class LeadChatCoordinator:
                         continue
                     normalized = codex.consume(event, output["acc_text"])
                     if event.get("id") == 3:
-                        self._send_pending(turn, proc.stdin, codex)
+                        self._send_pending(turn, proc.stdin, provider)
                     if codex.finished:
                         turn.closing = True
                         proc.stdin.close()
@@ -522,10 +620,7 @@ class LeadChatCoordinator:
                             claude.awaiting_initial = None
                         elif event.get("type") == "result":
                             continue
-                    was_idle = claude.between_replies
                     claude.observe(event)
-                    if was_idle and not claude.between_replies and output["acc_text"]:
-                        output["acc_text"].append("\n\n")
                     if event.get("isReplay") and event.get("uuid") in turn.sending:
                         mid = turn.sending.pop(event["uuid"])
                         self.store.update_chat_message(mid, delivery="delivered")
@@ -539,7 +634,7 @@ class LeadChatCoordinator:
                     if event.get("type") == "result":
                         claude_result = True
                         self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
-                new_sid = self._consume_stream_line(harness, parsed, **output)
+                new_sid = self._consume_stream_line(harness, parsed, claude=claude, **output)
                 if new_sid and new_sid != sid:
                     sid = new_sid
                     self.store.update_chat_lead(lid, native_session_id=sid)
@@ -549,7 +644,7 @@ class LeadChatCoordinator:
                 return
             rc = proc.wait(timeout=15)
             stderr.join(timeout=1)
-            if rc or (codex and not codex.finished) or (harness == "claude" and not claude_result):
+            if rc or (provider and not provider.finished) or (harness == "claude" and not claude_result):
                 raise RuntimeError("".join(errors).strip()[-800:] or f"{harness} exited early (rc={rc})")
         finally:
             turn.closing = True
@@ -652,6 +747,7 @@ class LeadChatCoordinator:
         acc_thoughts: list[str],
         tool_calls: list[dict[str, Any]],
         usage: dict[str, Any],
+        claude: _ClaudeActivity | None = None,
     ) -> str | None:
         try:
             ev = line if isinstance(line, dict) else json.loads(line)
@@ -764,7 +860,11 @@ class LeadChatCoordinator:
             delta = inner.get("delta") or {}
             dtype = delta.get("type")
             if dtype == "text_delta":
-                acc_text.append(str(delta.get("text") or ""))
+                text = str(delta.get("text") or "")
+                if claude:
+                    claude.append_text(acc_text, text, delta=True)
+                elif text:
+                    acc_text.append(text)
             elif dtype == "thinking_delta":
                 acc_thoughts.append(str(delta.get("thinking") or ""))
         elif etype == "assistant":
@@ -786,8 +886,11 @@ class LeadChatCoordinator:
                         )
                 elif btype == "thinking" and not acc_thoughts and blk.get("thinking"):
                     acc_thoughts.append(str(blk["thinking"]))
-                elif btype == "text" and not acc_text and blk.get("text"):
-                    acc_text.append(str(blk["text"]))
+                elif btype == "text" and blk.get("text"):
+                    if claude:
+                        claude.append_text(acc_text, str(blk["text"]), delta=False)
+                    elif not acc_text:
+                        acc_text.append(str(blk["text"]))
         elif etype == "user":
             msg = ev.get("message") or {}
             for blk in msg.get("content") or ():

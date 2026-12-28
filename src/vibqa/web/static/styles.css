@@ -123,7 +123,7 @@ kbd {
 
 .app-shell {
   display: grid;
-  grid-template-columns: var(--nav-w) minmax(0, 1fr);
+  grid-template-columns: var(--nav-w) minmax(0, 1fr) auto;
   min-height: 100vh;
 }
 .app-shell.nav-collapsed { --nav-w: 60px; }
@@ -258,12 +258,12 @@ kbd {
 .app-shell.nav-collapsed #nav-collapse svg { transform: rotate(180deg); }
 
 .app-main {
+  container: workspace / inline-size;
   min-width: 0;
   padding: 22px 28px 56px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 1640px;
   width: 100%;
 }
 .app-main.is-wide { max-width: none; padding: 16px 18px 40px; }
@@ -1778,7 +1778,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 /* Full screen: the picture takes the whole height, the controls move under the turns. */
 .ai-full .app-nav, .ai-full .aiw-top, .ai-full .aiw-more, .ai-full .aiw-panel { display: none; }
-.ai-full .app-shell { grid-template-columns: minmax(0, 1fr); }
+.ai-full .app-shell { grid-template-columns: minmax(0, 1fr) auto; }
 .ai-full .aiw-body { grid-template: "pic side" minmax(0, 1fr) "pic bar" auto / minmax(0, calc(100vh * var(--ar, 1.3333))) minmax(328px, 1fr); }
 .ai-full .aiw-pic { align-self: center; }
 .ai-full .aiw-bar { align-self: end; background: #0c1018; border-left: 1px solid var(--surface-3); }
@@ -1915,7 +1915,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 @media (max-width: 860px) {
   /* The bar of the dashboard hides behind a button. */
-  .app-shell.is-ai { grid-template-columns: minmax(0, 1fr); }
+  .app-shell.is-ai { grid-template-columns: minmax(0, 1fr) auto; }
   .app-shell.is-ai .app-nav { display: none; }
   .app-shell.is-ai.nav-open .app-nav { display: flex; position: fixed; inset: 0 auto 0 0; width: 216px; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6); }
   .app-shell.is-ai.nav-open :is(.brand-text, .nav-label, .worker-label, .sse-label) { display: revert; }
@@ -1949,18 +1949,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 
 /* ==========================================================================
-   Multi-Team Command Center (#ops) + Global Slide-Over Chat Drawer
+   Ops workspace
    ========================================================================== */
 
-@media (min-width: 1081px) {
-  .app-shell:has(.view-root[data-tab="ops"]),
-  .app-main:has(> .view-root[data-tab="ops"]) {
-    height: 100vh;
-    max-height: 100vh;
-    min-height: 0;
-    padding: 0;
-    overflow: hidden;
-  }
+.app-main:has(> .view-root[data-tab="ops"]) {
+  height: 100dvh;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .ops-page {
@@ -1988,31 +1984,16 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 300px minmax(420px, 1fr) 360px;
+  grid-template-columns: clamp(242px, 36%, 320px) minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
 }
 
-@media (max-width: 1320px) {
-  .ops-grid {
-    grid-template-columns: 270px minmax(360px, 1fr) 320px;
-  }
-}
-
-@media (max-width: 1080px) {
-  .app-main:has(> .view-root[data-tab="ops"]) {
-    height: auto;
-    max-height: none;
-    overflow: visible;
-  }
-  .ops-page {
-    height: auto;
-    max-height: none;
-    overflow: visible;
-  }
-  .ops-grid {
-    grid-template-columns: 1fr;
-  }
+@container workspace (max-width: 589px) {
+  .ops-page { padding: 10px; }
+  .ops-page-head > div:first-child .muted { display: none; }
+  .ops-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .ops-col-right { order: -1; }
 }
 
 .ops-col-left, .ops-col-right {
@@ -2025,16 +2006,6 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 .ops-card {
   padding: 12px 14px;
-}
-
-.ops-col-center.ops-card {
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  max-height: 100%;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .ops-quotas-list {
@@ -2088,6 +2059,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   gap: 4px;
 }
 
+.ops-order-filters {
+  display: grid;
+  grid-template-columns: minmax(104px, 2fr) minmax(0, 3fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.ops-order-filters select { min-width: 0; }
+
 .ops-lease-list, .ops-list {
   display: flex;
   flex-direction: column;
@@ -2127,7 +2106,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   margin-top: 4px;
 }
 
-/* Chat Shell (Shared by #ops center pane & global drawer) */
+/* Persistent chat */
 .ops-chat-shell {
   display: flex;
   flex-direction: column;
@@ -2168,15 +2147,16 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   color: var(--accent);
 }
 
-.ops-chat-shell.is-compact .ops-lead-tabs {
-  flex-wrap: nowrap;
-  gap: 2px;
-  padding: 6px 8px;
+.ops-lead-short { display: none; }
+@container chat (max-width: 605px) {
+  .ops-lead-tabs { gap: 2px; padding: 6px; }
+  .ops-lead-tab { padding: 6px; font-size: 11.5px; gap: 4px; }
+  .ops-lead-tab .ops-tab-working { display: none; }
 }
-.ops-chat-shell.is-compact .ops-lead-tab {
-  padding: 5px 7px;
-  font-size: 11.5px;
-  gap: 4px;
+@container chat (max-width: 448px) {
+  .ops-lead-name { display: none; }
+  .ops-lead-short { display: inline; }
+  .ops-lead-tabs .icon-btn { width: 26px; height: 28px; }
 }
 
 .ops-dot {
@@ -2452,11 +2432,15 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 }
 
 .ops-tracker-search {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.ops-tracker-search input { flex: 1 1 auto; }
+.ops-tracker-search input { grid-column: span 2; min-width: 0; }
+.ops-tracker-search select { min-width: 0; }
+.ops-tracker-search select:last-child { grid-column: span 2; }
+[data-tracker-results] .mono { white-space: nowrap; }
 .ops-issue-md { max-height: 520px; }
 
 .ops-modal-form {
@@ -2470,41 +2454,98 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   gap: 4px;
 }
 
-/* Global Floating Pill & Right-Hand Docked Drawer */
-.ops-float-toggle {
-  position: fixed;
-  bottom: 18px;
-  right: 18px;
-  z-index: 65;
-  display: inline-flex;
+/* A sticky grid column keeps the page and chat independently scrollable. */
+#ops-drawer-root {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  align-self: start;
+  display: flex;
+  width: 36px;
+  min-width: 0;
+  background: var(--surface-sunk);
+}
+#ops-drawer-root.is-open {
+  width: var(--chat-width, 440px);
+  /* Contain wheel and touch scrolling even over the composer or a short thread. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+#ops-drawer-root:not(.is-open) > :not(#ops-chat-toggle),
+#ops-drawer-root.is-open #ops-chat-toggle,
+.ops-ctx-chip[hidden] { display: none; }
+#ops-chat-toggle {
+  writing-mode: vertical-rl;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 13px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  color: var(--text);
-  font-weight: 600;
-  font-size: 12.5px;
+  gap: 9px;
+  padding: 18px 0;
+  width: 100%;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font: 600 13px var(--sans);
   cursor: pointer;
 }
-.ops-float-toggle:hover {
-  border-color: var(--accent);
-}
-
-.ops-drawer-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(430px, 94vw);
-  z-index: 70;
+#ops-chat-toggle:hover { background: var(--surface-2); color: var(--accent); }
+#ops-drawer-panel {
+  container: chat / inline-size;
+  flex: 1;
+  min-width: 0;
   background: var(--surface);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
-  display: flex;
-  flex-direction: column;
+}
+.ops-splitter {
+  flex: none;
+  width: 10px;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  border-inline: 1px solid var(--border);
+}
+.ops-splitter::after {
+  content: "";
+  width: 3px;
+  height: 44px;
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+.ops-splitter:is(:hover, :focus-visible, .is-dragging) { background: var(--accent-dim); }
+.ops-splitter:is(:hover, :focus-visible, .is-dragging)::after { background: var(--accent); }
+.ops-ctx-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-msg-head { flex-wrap: wrap; }
+.ops-msg-head .btn { margin-left: auto; }
+.ops-lead-controls .ops-select { min-width: 0; }
+.ops-lead-controls [data-ops-field="model"] { max-width: min(240px, 53cqi); }
+.ops-lead-controls { max-width: 100%; }
+.ops-chat-shell { overflow-wrap: anywhere; }
+@media (max-width: 839px) {
+  /* Below two usable columns, chat gets the workspace until collapsed. */
+  .app-shell:has(#ops-drawer-root.is-open) { grid-template-columns: var(--nav-w) minmax(0, 1fr); }
+  .app-shell.is-ai:has(#ops-drawer-root.is-open) { grid-template-columns: minmax(0, 1fr); }
+  .app-shell:has(#ops-drawer-root.is-open) .app-main, .ops-splitter { display: none; }
+  #ops-drawer-root.is-open { width: 100%; }
+}
+@container workspace (max-width: 930px) {
+  .grid-2, .split-layout, .scope-grid, .cmp-layout, .ai-launch-form { grid-template-columns: minmax(0, 1fr); }
+  .split-side, .cmp-sidebar { position: static; }
+  .cmp-sidebar { max-height: 320px; }
+  .cmp-subtabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sc-row-main { grid-template-columns: 96px minmax(0, 1fr) auto; }
+  .sc-result { grid-column: 2 / 4; }
+  .sc-thumb { width: 96px; }
+  .sc-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .run-row { grid-template-columns: 112px minmax(0, 1fr) 150px auto; }
+  .run-when { display: none; }
+  .run-thumb-img { width: 112px; }
+}
+@container workspace (max-width: 700px) {
+  .settings-form, .onboard-steps { grid-template-columns: minmax(0, 1fr); }
+  .run-row { grid-template-columns: 90px minmax(0, 1fr) auto; }
+  .run-thumb-img { width: 90px; }
+  .run-row > :last-child { grid-column: 2 / -1; }
 }
 
 @keyframes opsPulse {
