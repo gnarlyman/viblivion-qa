@@ -36,3 +36,8 @@ Merged in PR #110 (`7521b702`). Same save (`batch1_good_059_t07965`, build 398),
 | Frames for the whole action | 980 | 147 |
 
 Tests: `tests/test_play_long_list.py`. The careers need `shims\play_scroll\vib_sdl2_shim.dll`; with an older shim they drag as before.
+
+## Seen live 2026-12-27
+All three careers run with the new shim since 23:44 (`batch1_neutral_063`, `batch1_knight_059`, `batch1_good_061`). By 23:48 they had made 33 wheel moves and no drag of the scrollbar.
+
+**Left as it is:** when a potion is mixed, the list of ingredients is still gone through page by page (`batch1_knight_059`, turns 534-565: three wheel steps of about 10 frames each per ingredient). Small, and the game stands still meanwhile.
