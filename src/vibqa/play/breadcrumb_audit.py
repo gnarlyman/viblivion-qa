@@ -115,11 +115,12 @@ def _launch(folder: Path, manifest: dict, result: dict, *, resumed: bool = False
         raise ValueError("attempt timestamps do not agree")
     final = _object(result["game"]["final"])
     stops = _NATURAL_STOPS | {"complete"} if resumed else _NATURAL_STOPS
+    # A game left running for the character's next session did not quit, and did not crash (AI-880).
+    parked = final.get("parked") is True and final["exit_code"] is None
     if (
         result["stop_reason"] not in stops
-        or final["clean_exit"] is not True
-        or final["killed"] is not False
-        or final["exit_code"] != 0
+        or not parked and (
+            final["clean_exit"] is not True or final["killed"] is not False or final["exit_code"] != 0)
         or result["oblivion_processes_after"] != []
     ):
         raise ValueError("attempt did not finish cleanly on its own")

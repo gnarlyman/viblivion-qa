@@ -31,12 +31,14 @@ function summary(name,d,ai,hasDumps) {
     <h3>${name}<span>${exposure}</span></h3>
     <div class="bs-counts"><div><strong>${d.total}</strong>${ai?"Sessions":"Runs"}</div>
     <div><strong>${c.clean||0}</strong>${ai?"Clean exits":"Passed"}</div>
+    ${c.kept?`<div><strong>${c.kept}</strong>Kept running</div>`:""}
     <div><strong class="${d.exits?"bs-alert":""}">${d.exits}</strong>Crash exits</div>
     <div><strong>${c.timeout||0}</strong>Timeouts</div>
     ${ai?`<div><strong>${c.forced||0}</strong>Forced</div>`:""}
     <div><strong>${c.other||0}</strong>Other</div></div>
     <div class="bs-last">Last crash exit &nbsp;${recent?`<a href="${esc(href(recent))}" title="${esc(fmtTime(recent.end))}">${esc(fmtRelative(recent.end))} · ${esc(recent.sid||"Run #"+recent.id)}</a>`:"<span>None recorded</span>"}</div>
     <p>${ai ? hours(d.since)+" of clean play" : (d.clean_since ?? "—")+" passing runs"} ${hasDumps?"since the last crash affecting this count":recent?"since the last crash":"on record"}</p>
+    ${d.longest?`<p>Longest game without a restart: <a href="${esc(sessionHref(d.longest.sid))}">${hours(d.longest.ms)}</a> · ${d.longest.sessions} ${d.longest.sessions===1?"session":"sessions"} · ${d.longest.loads} ${d.longest.loads===1?"save":"saves"} loaded in it${d.longest.crashed?" · it crashed":""}</p>`:""}
     ${recent?`<details><summary>Crash history · latest ${d.recent.length}</summary>${d.recent.map(p=>`<div class="bs-event">
     <a href="${esc(href(p))}">${esc(p.sid||"Run #"+p.id)}</a> · ${esc(fmtTime(p.end))} · ${esc(p.reason||"")}
     ${p.crashes.map(x=>`<div>${x.code==null?"":("0x"+(x.code>>>0).toString(16).toUpperCase())} ${esc(x.at||"")} ${x.dump?"· dump recorded":""}</div>`).join("")}</div>`).join("")}</details>`:""}
@@ -53,7 +55,7 @@ export function renderStability(root, builds, initial) {
     <div class="bs-status" role="status">Reading game exits and crash dumps…</div>
     <div class="bs-overview"></div>
     <div class="bs-grid"></div>
-    <details class="bs-note"><summary>How stability is measured</summary>Finished AI sessions and scenario runs are tracked separately. A crash requires a dump or Windows exception exit code. Timeouts, forced quits and other failures are separate. Crashes include shutdown and retry exits. Exit times use the finish of the affected session or run. Additional dumps use the file timestamp. Each group counts clean results that started after its latest crash exit or any newer additional dump. Simultaneous games contribute separately. Small samples can hide rare crashes.</details>`;
+    <details class="bs-note"><summary>How stability is measured</summary>Finished AI sessions and scenario runs are tracked separately. A crash requires a dump or Windows exception exit code. Timeouts, forced quits and other failures are separate. "Kept running" sessions ended, for example by a death, while the game played on for the next session. They count as clean. Crashes include shutdown and retry exits. Exit times use the finish of the affected session or run. Additional dumps use the file timestamp. Each group counts clean results that started after its latest crash exit or any newer additional dump. Simultaneous games contribute separately. Small samples can hide rare crashes.</details>`;
   const picker=root.querySelector("select");
   const box=root.querySelector(".bs-grid");
   const overview=root.querySelector(".bs-overview");

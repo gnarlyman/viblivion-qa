@@ -1,0 +1,364 @@
+"""One running game for many sessions of a character (AI-880).
+
+A player who dies loads a save and plays on in the same game. A session used to quit the game instead, so
+neither a load in a running game nor hours in one process was ever tested. Now a session that is over parks
+its game: the shim holds it still, and lets the next session take it over. That one loads the save it begins
+from through the game's own menus, in a mailbox of its own, and then starts at turn 0 as every session does.
+A new build, another shim or a crash still means a new process.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from vibqa.crash_dumps import is_crash_exit_code
+from vibqa.play import protocol as P
+from vibqa.play import store
+from vibqa.procinfo import probe_process
+from vibqa.sandbox import safe_remove_sandbox
+
+# How a session ends whose game is still good to play on with.
+KEPT = frozenset(("dead", "load_menu", "stalled", "give_up", "loop_guard", "max_turns", "max_active_ms",
+                  "wall_limit", "complete", "exited", "done"))
+# What a start gives the game that belongs to one session, or only matters while it starts.
+OWN_ENV = frozenset((
+    "TES4_USER_DIR", "VIBQA_SHIM_LOG", "VIBQA_TURN_DIR", "VIBQA_TURN_VITALS", "VIBQA_TURN_WATCH",
+    "VIBQA_TURN_OWNER_PID", "VIBQA_ANCHOR_MODE", "VIBQA_TURN_NEW_GAME", "ALSOFT_DRIVERS"))
+START_INI = frozenset(("sintrosequence", "smainmenumovieintro", "smainmenumovie", "fharnessquitafter",
+                       "sharnessloadsave", "fharnessloaddelay"))
+PARK_S, ADOPT_S = 20.0, 60.0
+SAVE_NAME = "weye"  # the save a sandbox starts from; it is not kept with a session's own
+LOAD_MENU, PAUSE_MENU, MESSAGE = 1038, 1013, 1001
+LOAD_STEPS = 60
+ESCAPE, TAB = 0x01, P.KEY_DIK["tab"]
+STEP_FRAMES = 30
+
+
+class CannotTakeOver(Exception):
+    """The game cannot be played on with. A new one can."""
+
+
+class GameDied(Exception):
+    """The game ended while a save was loaded in it."""
+
+
+class Attached:
+    """A game that another process started, with what a session uses of `subprocess.Popen`."""
+
+    def __init__(self, pid: int, exe: str) -> None:
+        self.pid, self.args, self.returncode = pid, [exe], None
+        self._handle: Any = None
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            self._k32.OpenProcess.restype = wintypes.HANDLE
+            self._k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            self._k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            self._k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+            # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+            self._handle = self._k32.OpenProcess(0x00100000 | 0x1000, False, pid)
+            if not self._handle:
+                raise CannotTakeOver(f"process {pid} cannot be opened")
+
+    def poll(self) -> int | None:
+        if self.returncode is None and self._handle and not self._k32.WaitForSingleObject(self._handle, 0):
+            import ctypes
+            from ctypes import wintypes
+
+            code = wintypes.DWORD(0)
+            self._k32.GetExitCodeProcess(self._handle, ctypes.byref(code))
+            self.returncode = int(code.value)
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        end = None if timeout is None else time.monotonic() + timeout
+        while (code := self.poll()) is None:
+            if end is not None and time.monotonic() >= end:
+                raise subprocess.TimeoutExpired(self.args, timeout or 0.0)
+            time.sleep(0.05)
+        return code
+
+
+def usage(pid: int) -> dict[str, int]:
+    """What the process holds now: memory in MB and handles. A leak shows over the hours."""
+    if sys.platform != "win32":
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                "peak_set", "set", "a", "b", "c", "d", "pagefile", "peak_pagefile", "private")]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD)
+    k32.GetProcessHandleCount.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return {}
+    try:
+        out: dict[str, int] = {}
+        memory, handles = Counters(cb=ctypes.sizeof(Counters)), wintypes.DWORD(0)
+        if k32.K32GetProcessMemoryInfo(handle, ctypes.byref(memory), memory.cb):
+            out.update(private_mb=memory.private >> 20, working_set_mb=memory.set >> 20)
+        if k32.GetProcessHandleCount(handle, ctypes.byref(handles)):
+            out["handles"] = int(handles.value)
+        return out
+    finally:
+        k32.CloseHandle(handle)
+
+
+def alive(game: dict[str, Any]) -> bool:
+    state, born = probe_process(int(game["pid"]))
+    return state == "alive" and (game.get("born") is None or born is None or born == game["born"])
+
+
+def differs(game: dict[str, Any], *, build: Any, shim: str, env: dict[str, str],
+            ini: list[Any], size: tuple[int, int]) -> str | None:
+    """Why a session cannot go on in this game: what it was started with is not what the session asks for."""
+    if game.get("build") != build:
+        return "another build"
+    if game.get("shim") != shim:
+        return "another shim"
+    if tuple(game.get("size") or ()) != size:
+        return "another window size"
+
+    def lasting(e: dict[str, str]) -> dict[str, str]:
+        return {k: v for k, v in e.items() if k.startswith(("VIBQA_", "TES4_")) and k not in OWN_ENV}
+
+    def settings(rows: list[Any]) -> dict[tuple[str, str], str]:
+        return {(s.casefold(), k.casefold()): str(v) for s, k, v in rows if k.casefold() not in START_INI}
+
+    launch = game.get("launch") or {}
+    if lasting(launch.get("env") or {}) != lasting(env):
+        return "other settings of the shim"
+    if settings(launch.get("ini_overrides") or []) != settings(ini):
+        return "other settings of the game"
+    return None
+
+
+def _put(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="ascii")
+    store.replace_retry(tmp, path)
+
+
+def park(mailbox: Path, place: Path, proc: Any, *, timeout_s: float = PARK_S) -> bool:
+    """Hold the game still for another session. False: it does not (an older shim), or it is gone."""
+    note = place / "parked.json"
+    for old in (note, place / "adopt.txt", place / "stop"):
+        old.unlink(missing_ok=True)  # in the sandbox, no record of a session
+    _put(mailbox / "park", f"{place}\n")
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end and proc.poll() is None:
+        if note.is_file():
+            return True
+        time.sleep(0.01)
+    if note.is_file() and proc.poll() is None:
+        return True
+    _put(place / "stop", "stop\n")  # should it park yet, it quits
+    return False
+
+
+def adopt(place: Path, mailbox: Path, proc: Any, *, log: Path, vitals: Path | None = None, watch: str = "",
+          timeout_s: float = ADOPT_S) -> None:
+    """Take a parked game over into this mailbox. Its first look is on its way when this returns."""
+    lines = [f"dir {mailbox}", f"owner {os.getpid()}", f"log {log}"]
+    if vitals:
+        lines.append(f"vitals {vitals}")
+    if watch:
+        lines.append(f"watch {watch}")
+    _put(place / "adopt.txt", "\n".join([*lines, "end", ""]))
+    end = time.monotonic() + timeout_s
+    while (place / "parked.json").exists():
+        if proc.poll() is not None:
+            raise GameDied(f"exit code {proc.poll()} while parked")
+        if time.monotonic() > end:
+            raise CannotTakeOver("the parked game does not answer")
+        time.sleep(0.005)
+
+
+def quit_parked(game: dict[str, Any], *, timeout_s: float = 40.0,
+                on_crash: Callable[[int], None] = lambda code: None) -> bool:
+    """End a parked game that nobody takes over, and clear its folder. Only that very process, and only while
+    it is parked: another session may be playing in it."""
+    place, proc = Path(game["place"]), None
+    if alive(game) and (place / "parked.json").exists():
+        with contextlib.suppress(CannotTakeOver):
+            proc = Attached(int(game["pid"]), game.get("exe") or "Oblivion64.exe")
+        _put(place / "stop", "stop\n")
+        end = time.monotonic() + timeout_s
+        while (alive(game) or proc is not None and proc.poll() is None) and time.monotonic() < end:
+            time.sleep(0.1)
+    if alive(game):
+        return False
+    if proc is not None and is_crash_exit_code(proc.poll()):
+        on_crash(int(proc.returncode or 0))
+    for _ in range(20):  # Windows lets go of the files of a process a moment after it is gone
+        try:
+            safe_remove_sandbox(place)
+            break
+        except (OSError, RuntimeError):
+            time.sleep(0.25)
+    return True
+
+
+class Hand:
+    """Steps in a mailbox of its own: they are no part of the session's record of play."""
+
+    def __init__(self, box: Path, proc: Any, size: tuple[int, int], timeout_s: float) -> None:
+        self.box, self.proc, self.size, self.timeout_s = box, proc, size, timeout_s
+        self.seq, self.told = 0, []
+        self.obs = self._look()
+
+    def _look(self) -> dict[str, Any]:
+        path, end = self.box / f"obs_{self.seq:06d}.json", time.monotonic() + self.timeout_s
+        while True:
+            if path.is_file():
+                try:
+                    return json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+            if self.proc.poll() is not None:
+                raise GameDied(f"exit code {self.proc.poll()} while loading a save")
+            if (self.box / "gate_error.json").is_file() or (self.box / "shim_exit.json").is_file():
+                raise CannotTakeOver("the shim gave up")
+            if time.monotonic() > end:
+                raise CannotTakeOver(f"no answer from the game for {self.timeout_s:.0f} s")
+            time.sleep(0.005)
+
+    def step(self, what: str, lines: list[str] | None = None, frames: int = STEP_FRAMES) -> dict[str, Any]:
+        _put(self.box / f"act_{self.seq:06d}.txt", P.TurnFile(self.seq, frames, False, lines or []).text())
+        self.seq += 1
+        self.obs = self._look()
+        self.told.append({"did": what, "mode": self.obs.get("mode"), "menu": top_menu(self.obs),
+                          "hp": self.obs.get("hp"), "cell": self.obs.get("cell_id")})
+        return self.obs
+
+    def press(self, dik: int, what: str) -> None:
+        self.step(what, [f"0 key_down 0x{dik:02X}", f"4 key_up 0x{dik:02X}"])
+
+    def click(self, tile: dict[str, Any], what: str) -> None:
+        from vibqa.play.skills import _mouse_lines
+        from vibqa.play.v3 import _px_scale
+
+        sx, sy = _px_scale(*self.size)
+        goal = ((tile["x"] + tile["w"] / 2) * sx, (tile["y"] + tile["h"] / 2) * sy)
+        if (self.obs.get("cursor") or [0, 0]) == [0, 0]:  # after a load it is not told before it moves
+            self.step("find the cursor", ["0 mouse_move 1 1"], 6)
+        at = self.obs.get("cursor")
+        if not at:
+            raise CannotTakeOver("no cursor in the menu")
+        lines, n = _mouse_lines(round(goal[0] - at[0]), round(goal[1] - at[1]))
+        press = [f"{n + 4} mouse_button 0 down", f"{n + 8} mouse_button 0 up"]
+        self.step(what, [*lines, *press], n + STEP_FRAMES)
+
+
+def top_menu(obs: dict[str, Any]) -> int:
+    return int(obs.get("menu_class") or obs.get("top_menu") or 0) if obs.get("mode") != 1 else 0
+
+
+def tile_named(obs: dict[str, Any], *words: str) -> dict[str, Any] | None:
+    """The thing to click whose own words, or those written on it, begin with one of these."""
+    tiles = [t for t in obs.get("menu_tiles") or () if t.get("v")]
+    by_i = {t["i"]: t for t in tiles}
+    for word in words:
+        for t in tiles:
+            first = str(t.get("s") or "").strip().casefold().split("\n")[0]
+            if first != word.casefold():
+                continue
+            while t is not None and not t.get("tg"):
+                t = by_i.get(t.get("p"))
+            if t is not None:
+                return t
+    return None
+
+
+def load_save(hand: Hand) -> None:
+    """Load SAVE_NAME as a player does: the pause menu, Load, the save, Yes. The list is read when the menu
+    opens, so one that is open already (the game shows it after a death) is closed first."""
+    listed = asked = False
+    escapes = 0
+    for _ in range(LOAD_STEPS):
+        obs, menu = hand.obs, top_menu(hand.obs)
+        if obs.get("mode") == 1:
+            if asked and (obs.get("hp") or 0) > 0 and obs.get("cell_id"):
+                return
+            if asked or (obs.get("hp") or 0) <= 0:
+                hand.step("wait", frames=STEP_FRAMES)  # it loads, or the menu comes by itself after a death
+            else:
+                hand.press(ESCAPE, "open the pause menu")
+        elif menu == LOAD_MENU:
+            if not listed:
+                button = tile_named(obs, "return")
+                if button is None:
+                    raise CannotTakeOver("the Load menu has no way back")
+                hand.click(button, "close the old list")
+            elif row := tile_named(obs, SAVE_NAME):
+                hand.click(row, "choose the save")
+            else:
+                raise CannotTakeOver("the save is not in the list")
+        elif menu == PAUSE_MENU:
+            button = tile_named(obs, "load")
+            if button is None:
+                raise CannotTakeOver("the pause menu has no Load")
+            hand.click(button, "open the list of saves")
+            listed = True
+        elif menu == MESSAGE:
+            button = tile_named(obs, "yes") if listed else tile_named(obs, "ok", "done", "no", "continue")
+            if button is None:
+                raise CannotTakeOver("a message without a known answer")
+            hand.click(button, "yes, load it" if listed else "close a message")
+            asked = asked or listed
+        elif asked:
+            hand.step("wait", frames=STEP_FRAMES)
+        else:
+            escapes += 1
+            if escapes > 6:
+                raise CannotTakeOver(f"menu {menu} stays open")
+            if goodbye := tile_named(obs, "goodbye"):
+                hand.click(goodbye, "say goodbye")
+            else:
+                hand.press(TAB if escapes % 2 else ESCAPE, "close a menu")
+    raise CannotTakeOver(f"no save loaded after {LOAD_STEPS} steps")
+
+
+def take_over(game: dict[str, Any], save: Path, folder: Path, mailbox: Path, proc: Any, *, vitals: Path,
+              log: Path, watch: str, timeout_s: float,
+              on_box: Callable[[Path], None] = lambda box: None) -> dict[str, Any]:
+    """Load this save in the parked game and hand the game to the mailbox. Returns what was done."""
+    place, began = Path(game["place"]), time.monotonic()
+    target = place / "Saves" / f"{SAVE_NAME}.ess"
+    shutil.copyfile(save, target)
+    os.utime(target)  # the newest is the first in the list
+    box = folder / "loading"
+    box.mkdir(parents=True)
+    on_box(box)
+    adopt(place, box, proc, log=log)
+    hand = Hand(box, proc, tuple(game["size"]), timeout_s)
+    try:
+        load_save(hand)
+    finally:
+        (folder / "loading.json").write_text(json.dumps(hand.told), encoding="utf-8")
+    if not park(box, place, proc):
+        if proc.poll() is not None:
+            raise GameDied(f"exit code {proc.poll()} after the load")
+        raise CannotTakeOver("does not park again")
+    on_box(mailbox)
+    adopt(place, mailbox, proc, log=log, vitals=vitals, watch=watch)
+    return {"steps": hand.seq, "seconds": round(time.monotonic() - began, 1)}

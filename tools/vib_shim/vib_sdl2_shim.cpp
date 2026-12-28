@@ -4390,6 +4390,141 @@ static void TurnSetError(const char* reason, const char* detail) {
         TurnWriteFile("gate_error.json", buf, (size_t)n);
 }
 
+// One game for many sessions (AI-880). A file `park` in the mailbox, whose text is a folder, ends the session but
+// not the game: the game stands still, the session's files are closed, and `parked.json` appears in that folder.
+// Another session then writes `adopt.txt` there (`dir`, `owner`, `log`, `vitals`, `watch`, `end`) and goes on
+// from turn 0 in a mailbox of its own. Nobody owns the game meanwhile, so it quits by itself after a while.
+static const ULONGLONG kParkTimeoutMs = 20ull * 60ull * 1000ull;
+static bool g_turnVitalsFresh = true;     // a new vitals file starts with the values of now
+static void TurnParseWatch(const char* raw);
+
+static void TurnCloseSessionFiles() {
+    if (g_turnVitalsFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_turnVitalsFile);
+        g_turnVitalsFile = INVALID_HANDLE_VALUE;
+    }
+    HANDLE log = g_logFile;
+    g_logFile = INVALID_HANDLE_VALUE;
+    if (log != INVALID_HANDLE_VALUE)
+        CloseHandle(log);
+}
+
+static bool TurnReadSmall(const char* path, char* out, size_t n) {
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD rd = 0;
+    BOOL ok = ReadFile(h, out, (DWORD)(n - 1), &rd, nullptr);
+    CloseHandle(h);
+    out[ok ? rd : 0] = '\0';
+    return ok && rd > 0;
+}
+
+// The new session's folders and process. False: the text is not whole yet, or its owner is gone.
+static bool TurnAdopt(char* text) {
+    char dir[MAX_PATH] = {}, log[MAX_PATH] = {}, vitals[MAX_PATH] = {}, watch[512] = {};
+    DWORD owner = 0;
+    bool whole = false;
+    char* next = nullptr;
+    for (char* line = strtok_s(text, "\r\n", &next); line; line = strtok_s(nullptr, "\r\n", &next)) {
+        if (strncmp(line, "dir ", 4) == 0)
+            strncpy_s(dir, sizeof(dir), line + 4, _TRUNCATE);
+        else if (strncmp(line, "log ", 4) == 0)
+            strncpy_s(log, sizeof(log), line + 4, _TRUNCATE);
+        else if (strncmp(line, "vitals ", 7) == 0)
+            strncpy_s(vitals, sizeof(vitals), line + 7, _TRUNCATE);
+        else if (strncmp(line, "watch ", 6) == 0)
+            strncpy_s(watch, sizeof(watch), line + 6, _TRUNCATE);
+        else if (strncmp(line, "owner ", 6) == 0)
+            owner = (DWORD)strtoul(line + 6, nullptr, 10);
+        else if (strcmp(line, "end") == 0)
+            whole = true;
+    }
+    if (!whole || !dir[0] || !owner)
+        return false;
+    HANDLE who = OpenProcess(SYNCHRONIZE, FALSE, owner);
+    if (!who)
+        return false;
+    if (g_turnOwner)
+        CloseHandle(g_turnOwner);
+    g_turnOwner = who;
+    g_turnOwnerPid = owner;
+    strcpy_s(g_turnDir, sizeof(g_turnDir), dir);
+    if (log[0])
+        g_logFile = CreateFileA(log, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (vitals[0])
+        g_turnVitalsFile = CreateFileA(vitals, FILE_APPEND_DATA,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                       OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_turnVitalsFresh = true;
+    TurnParseWatch(watch);
+    g_turnSeq = 0;
+    g_turnFramesRun = g_turnSettle = g_turnGap = 0;
+    g_turnSettleTimeout = false;
+    g_turnHoldNext = g_turnShotNext = true;
+    g_turnKeepBtns = g_turnCarryN = g_turnCarryNextN = 0;
+    strcpy_s(g_turnStopReason, sizeof(g_turnStopReason), "start");
+    g_turnState = TS_SETTLE;
+    return true;
+}
+
+// True: the session of this gate pass is over. The next pass belongs to another one, or the game quits.
+static bool TurnParked() {
+    if (!TurnFileExists("park"))
+        return false;
+    char path[MAX_PATH], place[MAX_PATH] = {};
+    TurnPath(path, sizeof(path), "park");
+    if (!TurnReadSmall(path, place, sizeof(place)))
+        return false;
+    place[strcspn(place, "\r\n")] = '\0';
+    vkcap::g_turnShotArmed = false;
+    g_numEvents = g_evCursor;
+    g_turnCarryN = 0;
+    TurnReleaseAll();
+    FlowSetPace(1);
+    LARGE_INTEGER held, go;
+    g_realQPC(&held);
+    ShimLog("TURN parked f=%lld seq=%lld place='%s'", (long long)g_frame, (long long)g_turnSeq, place);
+    char last[MAX_PATH];   // where the end of this game is told if nobody comes
+    strcpy_s(last, sizeof(last), g_turnDir);
+    TurnCloseSessionFiles();
+    strcpy_s(g_turnDir, sizeof(g_turnDir), place);
+    char adopt[MAX_PATH], note[128];
+    TurnPath(adopt, sizeof(adopt), "adopt.txt");
+    int n = _snprintf_s(note, sizeof(note), _TRUNCATE, "{\"v\":1,\"pid\":%lu,\"frame\":%lld}\n",
+                        (unsigned long)GetCurrentProcessId(), (long long)g_frame);
+    TurnWriteFile("parked.json", note, (size_t)n);
+    ULONGLONG t0 = GetTickCount64(), pumped = t0;
+    static char text[4096];
+    for (;;) {
+        ULONGLONG now = GetTickCount64();
+        if (TurnFileExists("stop") || now - t0 > kParkTimeoutMs) {
+            TurnExit(TurnFileExists("stop") ? "stop_file" : "park_timeout");
+            return true;
+        }
+        if (TurnReadSmall(adopt, text, sizeof(text)) && TurnAdopt(text)) {
+            DeleteFileA(adopt);
+            char gone[MAX_PATH];
+            _snprintf_s(gone, sizeof(gone), _TRUNCATE, "%s\\parked.json", place);
+            DeleteFileA(gone);
+            break;
+        }
+        if (now - pumped >= 50 && g_realSdlPumpEvents) {
+            g_realSdlPumpEvents();
+            pumped = now;
+        }
+        Sleep(5);
+    }
+    g_realQPC(&go);
+    if (g_flowClock)
+        g_flowSkew += go.QuadPart - held.QuadPart;   // a hold is no time
+    ShimLog("TURN adopted f=%lld dir='%s' owner_pid=%lu parked_ms=%llu before='%s'", (long long)g_frame, g_turnDir,
+            (unsigned long)g_turnOwnerPid, (unsigned long long)(GetTickCount64() - t0), last);
+    return true;
+}
+
 // Exit conditions checked at every gate pass and every 2 ms of a hold; returns the reason or nullptr.
 static const char* TurnExitCheck() {
     if (TurnFileExists("stop"))
@@ -5293,8 +5428,9 @@ static void PublishTurnVitals(const TurnSample& t) {
     }
     static bool hasPrevious = false;
     static int previous[6];
-    if (hasPrevious && memcmp(previous, vitals, sizeof(vitals)) == 0)
+    if (hasPrevious && !g_turnVitalsFresh && memcmp(previous, vitals, sizeof(vitals)) == 0)
         return;
+    g_turnVitalsFresh = false;
 
     char line[160];
     int n = _snprintf_s(line, sizeof(line), _TRUNCATE,
@@ -6405,6 +6541,8 @@ static void TurnHold(const TurnSample& t) {
     ULONGLONG t0 = GetTickCount64();
     ULONGLONG lastPump = t0;
     for (;;) {
+        if (TurnParked())
+            return;
         const char* reason = TurnExitCheck();
         if (reason) {
             TurnExit(reason);
@@ -6489,6 +6627,8 @@ static void TurnGate() {
         TurnExit("gate_error");
         return;
     }
+    if (TurnParked())
+        return;
     if (const char* reason = TurnExitCheck()) {
         TurnExit(reason);
         return;

@@ -1156,7 +1156,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
 
     heroes = Report(root, "hall", lambda *args: history(*args, master=master))
     cfg = getattr(app.state, "cfg", None)
-    exits = Report(root, "stability-exits", lambda *args: stability(*args, cfg=cfg))
+    exits = Report(root, "stability-exits-kept", lambda *args: stability(*args, cfg=cfg))
 
     @app.get("/api/ai/hall")
     def ai_hall(request: Request) -> Response:
