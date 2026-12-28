@@ -41,3 +41,9 @@ Stepping back from one enemy makes room only when the others are not in reach. W
 Fixed in PR #143: an enemy counts as a follower when it turns up in another place than where it was left; a kill after an escape renews the three escapes of a place; the run goes on past the rest of the pack.
 
 Still open: back-steps from single enemies in the middle of a pack, and a run to a way out farther off than 1,200 units (the case above, `batch1_good_085`).
+
+### 2026-12-28, second part fixed
+
+- 659 recorded steps back: with three or more enemies within 600 units (163) 72% ended under a blow within seconds, and three moves later 35 health were gone. With one or two near they cost none on average.
+- PR #144: a step back is not offered with three or more that near. The door the character came in by is offered as a run past the enemies, as far as the game reports it. It was missing because the list of what is near ends with the twelfth thing.
+- Live so far: `batch1_knight_086`, decision 32, left a fight through a door ("outnumbered"), one enemy followed and was killed alone (343 to 257 health). It was the first escape of that session, so it does not show the change of PR #143 yet.

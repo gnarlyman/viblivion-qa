@@ -1089,7 +1089,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | Fixed (PR #137), confirmed live: batch1_neutral_091, batch1_good_087, batch1_knight_085 repair with hammers, enchanted pieces too | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | PR #137 |
 | **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Fixed, confirmed live: 29 casts in batch1_neutral_091 and batch1_good_087, 0 to 0.8 health lost a cast (4 to 12 before) | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
 | **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | Open; first 54 lab fights show no clear difference between dagger, shortsword and longsword | Weapons are ranked by damage times speed, though fights are limited by openings | - |
-| **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | Partly fixed (PR #143), live check pending; back-steps in a pack and far ways out open | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
+| **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | Fixed (PR #143, #144), live check pending | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
 | **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | Fixed (PR #139, #141, #142); way round confirmed live, lever not reached yet | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | gnarlyman/viblivion-qa#139 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
