@@ -1070,7 +1070,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-851](issues/AI-851/README.md)** | AI Play | Fixed on main, live check pending | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | PR #114 (6b6b2242) |
 | ~~**[AI-852](issues/AI-852/README.md)**~~ | AI Play | Fixed on main (PR #117) | She walks into the lake for a chest that is reached through Wellspring Cave | PR #117 (8b40bab5) |
 | ~~**[AI-853](issues/AI-853/README.md)**~~ | AI Play | Fixed, live check pending | heal refuses as unsafe while a curse or poison drains health, although nobody is near | PR #115 (690d0521) · PR #121 |
-| **[AI-854](issues/AI-854/README.md)** | AI Play | Jump fixed on main (PR #117), live check pending | She jumps off the end of a broken bridge into the lava, because the guard takes only the forward key away | PR #117 (8b40bab5) |
+| **[AI-854](issues/AI-854/README.md)** | AI Play | Fixed, live check pending | She jumps off the end of a broken bridge into the lava, because the guard takes only the forward key away | PR #117 (8b40bab5) · PR #122 |
 | **[AI-855](issues/AI-855/README.md)** | AI Play | Fixed on main (PR #119), live check pending | In a fight with three she stands at the way out and does not use it | PR #119 (e5931fa7) |
 | **[AI-856](issues/AI-856/README.md)** | AI play / dialogue | Fixed, live check pending | ask names the wanted person as speaker even when the conversation window shows somebody else | incident #15, batch1_neutral_069 · PR #120 |
 
