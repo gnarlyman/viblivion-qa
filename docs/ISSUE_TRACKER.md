@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (96)
+## Open AI Play Issues (97)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1078,6 +1078,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-859](issues/AI-859/README.md)**~~ | AI play / healing | Resolved: confirmed in a career on build 398 | In the water every heal step is a single cast | PR #124 |
 | **[AI-860](issues/AI-860/README.md)** | AI play / healing | Fixed in PR #125 (unit tests); live check pending | Under water a heal is refused, with a hint that is not true | PR #125 |
 | **[AI-861](issues/AI-861/README.md)** | AI play / movement | Endless walk fixed (PR #125, #126); the switch itself is still not found | A walk pushes at a door for ten minutes on the way round a switch | PR #125, PR #126 |
+| **[AI-862](issues/AI-862/README.md)** | AI Play / Navigation | **OPEN** | She stands still for seconds among enemies while the harness looks for a way round | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
