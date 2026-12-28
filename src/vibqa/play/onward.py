@@ -34,6 +34,7 @@ from vibqa.play import (
     creation,
     dialogue_gates,
     errands,
+    field_repair,
     floorroute,
     free_gear,
     gather,
@@ -184,7 +185,7 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     if out := (_scene(session, seen) or creation.first_room(session, seen) or _air(session, seen)
                or _make_peace(session, seen)
                or _off_it(session, seen) or _arm(session, seen) or _rest(session, seen)
-               or _leave_it(session, seen)
+               or _mend(session, seen) or _leave_it(session, seen)
                or _level_up(session, seen)
                or _persuade(session, seen) or _hear_out(session, seen) or _only_answer(session, seen)
                or _charm_them(session, seen) or _win_over(seen) or _trusted(session, seen)
@@ -245,6 +246,19 @@ def _off_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
         return None
     session._onward = None  # what she asked for lies beyond it
     return {"action": {"type": "rejoin_path"}, "why": hurting.WHY}
+
+
+def _mend(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
+    """What she wears is falling apart, she has hammers, and nobody is near. batch1_neutral_044 was told of a
+    helmet at 0 percent, went on with the plan and met the next troll (AI-818)."""
+    obs = getattr(session, "cur", None) or {}
+    if (seen.get("mode") != "game" or any(seen.get(k) for k in ("busy", "stalled", "pursuit"))
+            or skills._submerged(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR)
+            or not (why := field_repair.due(session))):
+        return None
+    session._onward = None
+    session._mend_goes = getattr(session, "_mend_goes", 0) + 1  # `field_repair.tried` clears it
+    return {"action": {"type": "repair"}, "why": why}
 
 
 def _leave_it(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:

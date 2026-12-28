@@ -1400,7 +1400,7 @@ def test_pull_and_isolate_uses_doorway_and_suppresses_indoor_escape_travel() -> 
         assert control["pull_and_isolate"].action == {"type": "go_to", "ref": "0001D126"}
     s_2v1.player.target_ref = None
 
-    # When 1 foe is close (140u) and the other is far (700u), spatial isolation boosts engage_tactical
+    # One foe is close (140u) and the other 700u off: a second and a half away, so she is not alone (AI-816)
     raw_split = _raw_obs(
         world_frame=120,
         cell_id="0x0001D0C8",
@@ -1453,8 +1453,24 @@ def test_pull_and_isolate_uses_doorway_and_suppresses_indoor_escape_travel() -> 
     s_split = tracker.update(raw_split, mod_split)
     opts_split, _ = generate_options(s_split, mod_split)
     opt_split_map = {o.option_id: o for o in opts_split}
-    assert "ISOLATED 1v1" in opt_split_map["engage_tactical"].summary
-    assert "engage_guarded" not in opt_split_map
+    said = opt_split_map["engage_tactical"].summary
+    assert "ISOLATED" not in said and "NOT ALONE: Dremora Caitiff 700u; the first can be here in 1 s" in said
+    assert "OVER BUDGET: 2 foes" in said
+    assert {"engage_guarded", "pull_and_isolate"} <= set(opt_split_map)
+
+    # Who can pay for both takes the near one first, and is still told of the other
+    rich = {**raw_split, "world_frame": 150, "hp": 400.0,
+            "possessions": {**(raw_split.get("possessions") or {}), "max_hp": 400.0}}
+    able, _ = generate_options(tracker.update(rich, {**mod_split, "hp": 400.0}), {**mod_split, "hp": 400.0})
+    said = {o.option_id: o for o in able}
+    assert "NOT ALONE" in said["engage_tactical"].summary and "OVER" not in said["engage_tactical"].summary
+    assert said["engage_tactical"].progress_score > said["pull_and_isolate"].progress_score
+
+    # With the near one all but dead she finishes it first
+    raw_split["nearby"][0]["hp"] = 2.0
+    dying, _ = generate_options(tracker.update({**raw_split, "world_frame": 180}, mod_split), mod_split)
+    said = {o.option_id: o for o in dying}
+    assert "ISOLATED 1v1" in said["engage_tactical"].summary and "pull_and_isolate" not in said
 
 
 def test_wall_stuck_detected_on_low_displacement_move() -> None:

@@ -27,6 +27,7 @@ from typing import Any
 from vibqa.play import (
     bestiary,
     bodies,
+    breath,
     companions,
     disarmed,
     immunity,
@@ -1723,6 +1724,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     mend_t = -10**9
     mend_mp: float | None = None
     mends = mended = 0
+    airs: list[str] = []  # how each rise for air ended
+    choking = False  # her air was gone with the last frame she was seen alive
     counts: dict[str, int] = {}  # steps and frames spent in the Magic menu (paused) selecting spells
     mend_why = "off"
     mend_name: str | None = None
@@ -1923,6 +1926,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["drank_health"] = round(drunk_health)
         if star_cast:
             out["star"] = star_cast
+        if airs:
+            out["up_for_air"] = airs
         if boosts:
             out["power_used"] = [b["name"] for b in boosts]
         hp_now = obs.get("hp")
@@ -1952,6 +1957,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                                     "margin": None if margin is None else round(margin, 1)}) + "\n")
             trace.close()
         return out
+
+    def afresh() -> None:
+        """After a gap. Never infer a hit, a recoil or a release across it. Keep learned reach, opponent
+        commitment and spell cooldowns, then reassess health and threats."""
+        nonlocal prev, strike, swing_ref, swing_hp, dodge_from
+        nonlocal dodge_left, idle_frames, stuck_frames, last_opp_d
+        prev = strike = swing_ref = swing_hp = dodge_from = None
+        dodge_left = idle_frames = stuck_frames = 0
+        windup_mp.clear()
+        released.clear()
+        act_seen.clear()
+        act_age.clear()
+        last_opp_d = None
 
     while True:
         sr = str(obs.get("stop_reason", ""))
@@ -1983,22 +2001,15 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     return done("hp_low")
                 if obs.get("mode") != 1 or obs.get("fade_lock") or obs.get("top_menu"):
                     return done("menu_opened")
-                # Never infer a hit, a recoil or a release across the gap. Keep learned reach,
-                # opponent commitment and spell cooldowns, then reassess health and threats.
-                prev = strike = swing_ref = swing_hp = dodge_from = None
-                dodge_left = idle_frames = stuck_frames = 0
-                windup_mp.clear()
-                released.clear()
-                act_seen.clear()
-                act_age.clear()
-                last_opp_d = None
+                afresh()
                 continue
         if steps and sr.startswith(("menu_opened", "invalid_sample")):
             return done(sr.split("+")[0])
         if obs.get("mode") not in (1, None):
             return done("menu_opened")
         if _dead_now(obs):
-            return done("hp_low", dead=True)
+            return done("hp_low", dead=True, **({"drowned": True} if choking else {}))
+        choking = breath.drowning(obs)
         e = _raw(obs, ref)
         if e is None:
             return done("lost")
@@ -2017,6 +2028,24 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         ppos = obs.get("pos")
         if not ppos:
             return done("invalid_sample")
+        if breath.must_rise(session, obs):
+            # Up for air, and on with the fight from there. batch1_neutral_043 fought on until she had drowned
+            # (AI-817).
+            hp = obs.get("hp")
+            if shield_held:
+                lower = P.TurnFile(session.seq, 2, False, ["0 mouse_button 1 up"])
+                obs = session.step(lower, "duel_lower_shield")
+                steps, frames, shield_held = steps + 1, frames + int(obs.get("frames_run", 0)), False
+            rose = breath.rise(session)
+            airs.append(rose["outcome"])
+            steps, frames, obs = steps + rose["steps"], frames + rose["frames"], session.cur
+            if isinstance(hp, (int, float)) and isinstance(obs.get("hp"), (int, float)):
+                lost_total += max(0.0, hp - obs["hp"])
+            choking = choking or breath.drowning(obs)
+            afresh()
+            if obs.get("mode") == 1 and not _dead_now(obs) and rose["outcome"] not in breath.AIR:
+                return done("low_breath")
+            continue
         if companions.turned(session, obs):
             return done("friend_hit")  # her blow hit a friend, who fights her now (AI-614)
         if lava.inside(session, obs):

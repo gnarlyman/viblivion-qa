@@ -632,7 +632,9 @@ class Progress:
         base, name = P.fmt_id(P.parse_hex_id(raw.get("base"))), shown.get("name") or "creature"
         if not base:
             return
-        if odds := go.get("fight_odds"):
+        if (odds := go.get("fight_odds")) and odds.get("verdict") == "drowned":
+            return  # not the foe's doing (AI-817)
+        if odds:
             self.too_strong[base] = {"name": name, "you_lost": odds.get("you_lost_hp", 0),
                                      "it_lost_pct": odds.get("it_lost_pct", 0)}
         elif go.get("outcome") == "killed" and isinstance(raw.get("hp_base"), (int, float)):
