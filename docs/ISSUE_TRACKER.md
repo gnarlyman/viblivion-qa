@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (84)
+## Open AI Play Issues (85)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1066,6 +1066,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-847](issues/AI-847/README.md)** | AI play / aiming | Fixed on main, live check pending | In 50 of 81 pickups from one spot the view was levelled in between, and looks stop at every neighbour. | Ticket #7 · PR #110 (7521b702) |
 | **[AI-848](issues/AI-848/README.md)** | AI play / fights | First part fixed on main, second part open | Elara fled from two enemies into a goblin mine at 275 of 399 health and died there. | batch1_good_059 turns 236-241 · PR #110 (7521b702) |
 | **[AI-849](issues/AI-849/README.md)** | AI Play | Fixed on main | A career halts at its next start once the mouse wheel was used | PR #112 (0ec78a07) |
+| **[AI-850](issues/AI-850/README.md)** | AI Play | Fix in progress | With a second copy in the pack, worn-out gear is never noticed and the copy is never sold | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
