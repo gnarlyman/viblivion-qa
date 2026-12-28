@@ -86,6 +86,21 @@ def test_what_all_of_them_would_cost_is_said_when_it_is_more_than_she_has():
     assert "fight_outlook" not in far  # on another floor
 
 
+def test_a_bag_full_of_potions_does_not_hide_what_a_fight_costs(monkeypatch):
+    """batch1_good_082 had brewed 60 potions, read of no danger, and died with most of them (AI-866)."""
+    bag = [{"total": 64.0, "count": 60}, {"total": 30.0, "count": 9}]
+    monkeypatch.setattr(prospects.combat_magic, "healing_potions", lambda session, obs: bag)
+    s = _session(*[(SCAMP, 120.0, 300.0 + n, 0.0) for n in range(4)], pace=[600.0, 100.0, 300.0, 100.0])
+    assert prospects._healing(s, s.cur) == 128.0  # half of the four that work at once
+    said = _seen(s)["fight_outlook"]
+    assert "828 health. You have 300, and time in it for potions that heal about 128" in said
+    assert prospects.too_much(s)
+    bag[0]["count"] = 1
+    assert prospects._healing(s, s.cur) == 77.0  # one strong and three weak ones
+    bag.clear()
+    assert _seen(s)["fight_outlook"].endswith("You have 300")
+
+
 def test_a_move_says_what_the_whole_fight_costs_and_not_its_first_seconds():
     """"Costs about 19 health" stood beside a blow at two ogres. It took 1,421 (AI-836)."""
     whole = "To kill all 2 would take about 290 s and cost you about 751 health. You have 311"
