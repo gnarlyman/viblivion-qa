@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (69)
+## Open AI Play Issues (70)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1050,6 +1050,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-832](issues/AI-832/README.md)** | AI Play / Fighting | **OPEN** | A summoner that keeps its distance and heals drags a fight out for minutes | - |
 | **[AI-833](issues/AI-833/README.md)** | AI Play / Fighting | Fixed (PR #104, merged); loaded for all careers 21:08, live check pending | She attacks an enemy although the list says beside it that she cannot kill it | PR #104 |
 | **[AI-834](issues/AI-834/README.md)** | AI play | **OPEN** | Moves that are about to be refused ("Running is not working") are still offered, and the retreat hint says the opposite | - |
+| **[AI-835](issues/AI-835/README.md)** | AI play | **OPEN** | She leaves for another town while the plan is being rewritten: the jailor opened the gate, and she was off to Chorrol | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
