@@ -8,7 +8,7 @@ import pytest
 from test_play_loot import _row, _world
 from test_play_quest_spots import _group, _rec, _sub
 
-from vibqa.play import alignment, career, loot, quest_log, quest_things, talk, tracker
+from vibqa.play import alignment, career, loot, quest_log, quest_things, skills, talk, tracker
 
 
 def test_there_are_nine_and_each_has_its_words():
@@ -157,6 +157,26 @@ def test_noticed_is_not_seen(monkeypatch):
     s, _ = _room(monkeypatch, seen=2)
     out = loot.loot(s, "00000A01")
     assert out["took"] == {"Black Soul Gem": 1} and not out.get("skipped")
+
+
+@pytest.mark.parametrize("comes_back", [True, False])
+def test_crouched_she_aims_again_before_she_takes_it(monkeypatch, comes_back):
+    """Crouching lowers the view, and the crosshair lies on the thing beside it (AI-830)."""
+    s, log = _room(monkeypatch)
+    aimed, go_to, at = [], skills.go_to, skills._target_ref
+
+    def walk(session, ref):
+        aimed.append(s.cur["body"]["sneaking"])
+        return go_to(session, ref)
+
+    monkeypatch.setattr(skills, "go_to", walk)
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: "00000B0B" if obs["body"]["sneaking"] and not (
+        comes_back and 1 in aimed) else at(obs))
+    out = loot.loot(s, "00000A01")
+    assert out["took"] == ({"Black Soul Gem": 1} if comes_back else {})
+    assert 1 in aimed and any(e[0] == "loot_open" for e in log if isinstance(e, tuple)) is comes_back
+    assert comes_back or out["skipped"] == {"out of reach": 1}
+    assert s.cur["body"]["sneaking"] == 0
 
 
 def test_what_no_quest_needs_only_the_evil_take(monkeypatch):
