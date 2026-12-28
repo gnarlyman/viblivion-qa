@@ -1149,6 +1149,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         return {"recent": [{**card, "decisions": calls.of(card["session_id"])} for card in cards
                            if card and not card["active"]]}
 
+    from vibqa.web import ai_map
     from vibqa.web.ai_hall import hall, history
     from vibqa.web.ai_reports import Report
     from vibqa.web.build_stability import build_report, stability
@@ -1161,8 +1162,17 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_hall(request: Request) -> Response:
         data, status = heroes.snapshot()
         report = hall(data, dict(request.query_params)) if data is not None else None
+        if report is not None:
+            report["map"] = ai_map.bounds(master)
         body = dict(status=status, report=report)
         return _json(request, body, _etag(body))
+
+    @app.get("/api/ai/hall/cyrodiil.jpg")
+    def cyrodiil() -> Response:
+        image = ai_map.backdrop(master)
+        if not image:
+            raise HTTPException(404, "Cyrodiil map unavailable")
+        return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/builds/{build_id}/stability")
     def build_stability(request: Request, build_id: int) -> Response:

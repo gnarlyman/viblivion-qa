@@ -40,18 +40,105 @@ function combat(d) {
 }
 
 function explore(d) {
+  const all = [...d.points, ...d.fatalities];
+  const range = Math.max(52, ...all.flatMap(p=>p.xy.map(v=>Math.abs(v)+3)));
+  // MapMenu positions icons in usable pixels, not fractions of the square DDS.
+  // The original texture's painted area ends at row 1672. Keep its native scale.
+  const {west,north,columns,rows,width,height} = d.map ||
+    {west:-range,north:range,columns:2*range,rows:2*range,width:2048,height:2048};
+  const dx=width/columns, dy=height/rows;
   const marks = (items,dead)=>items.map(p=>{
     const [x,y] = p.xy;
-    return `<a href="${esc(sessionHref(p.sid))}"><circle class="${dead?"hf-dead":""}" cx="${x}" cy="${-y}" r="${(dead?1.35:.52)+Math.log2(p.n)*0.4}"><title>${esc(p.label)} (${x}, ${y}) · ${p.n} ${dead?"deaths":"sessions"}</title></circle></a>`;
+    const cx=(x+.5-west)*dx, cy=(north-y-.5)*dy;
+    const radius=(dead ? 9 : 4.4) + Math.log2(p.n)*1.8;
+    const title=`${p.label} (${x}, ${y}) · ${p.n} ${dead ? (p.n===1?"death":"deaths") : (p.n===1?"session":"sessions")}`;
+    return `<a href="${esc(sessionHref(p.sid))}" aria-label="${esc(title)}" data-cell="${esc(title)}">
+      <circle cx="${cx}" cy="${cy}" r="${radius}"><title>${esc(title)}</title></circle></a>`;
   }).join("");
-  const dots = marks(d.points,false)+marks(d.fatalities,true);
-  const range = Math.max(52,...[...d.points,...d.fatalities].flatMap(p=>p.xy.map(v=>Math.abs(v)+3)));
-  const map = `<svg class="hf-map" viewBox="${-range} ${-range} ${range*2} ${range*2}" aria-label="Tamriel exterior cells, north up">
-    <path d="M-${range} 0H${range}M0 -${range}V${range}" stroke="#35435a" stroke-width=".35"/>
-    <text x="0" y="${4-range}" fill="#9caecc" text-anchor="middle" font-size="3">N</text>${dots}</svg>`;
-  return panel("Tamriel · " + d.points.length + " exterior cells",dots ? map : empty,
-    "Blue marks checkpoints and red marks recorded deaths in exterior cells. Larger dots mean more sessions. Select a dot to open a session.") +
+  const layer=(name,label,n)=>`<button type="button" data-layer="${name}" aria-pressed="true">${label} · ${num(n)}</button>`;
+  const deaths=d.fatalities.reduce((sum,p)=>sum+p.n,0);
+  const heightPx=d.map ? Math.max(1672,...all.map(p=>(north-p.xy[1])*dy+12)) : 2048;
+  const map=`<div class="hf-map-tools">
+      ${layer("visits","Visited cells",d.points.length)}${layer("deaths","Deaths",deaths)}
+      <div><button type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="0" aria-label="Reset map zoom">100%</button>
+        <button type="button" data-zoom="1" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="hf-viewport" tabindex="0" aria-label="Cyrodiil map">
+      <svg class="hf-map" viewBox="0 0 2048 ${heightPx}" aria-label="Tamriel exterior cells, north up">
+        ${d.map ? `<image href="${esc(d.map.url)}" width="2048" height="2048"/>` : ""}
+        <g class="hf-visits">${marks(d.points,false)}</g>
+        <g class="hf-deaths">${marks(d.fatalities,true)}</g>
+      </svg>
+    </div>
+    <p class="hf-readout"></p>`;
+  return `<section class="hf-atlas"><h2>Cyrodiil</h2>
+    <p>Markers show exterior cell centers. Larger dots mean more sessions or deaths. Select a dot to open a session.</p>
+    ${all.length ? map : empty}</section>` +
     panel("Places visited · "+d.areas.length,bars(d.areas),"Number of sessions that recorded each area.");
+}
+
+function bindMap(grid,state) {
+  const viewport=grid.querySelector(".hf-viewport");
+  if (!viewport) return;
+  const svg=viewport.querySelector("svg");
+  const readout=grid.querySelector(".hf-readout");
+  let hint="Hover over a cell for details. Zoom in and drag to move the map.";
+  const fallback=()=>{
+    hint="Local map unavailable. Showing exterior cells on a coordinate grid.";
+    readout.textContent=hint;
+  };
+  const image=svg.querySelector("image");
+  if (image) image.addEventListener("error",fallback);
+  else fallback();
+  readout.textContent=hint;
+  for (const button of grid.querySelectorAll("[data-layer]")) {
+    const key=button.dataset.layer;
+    const apply=()=>{
+      button.setAttribute("aria-pressed",String(state[key]));
+      svg.querySelector(".hf-"+key).style.display=state[key]?"":"none";
+    };
+    button.onclick=()=>{state[key]=!state[key];apply();};
+    apply();
+  }
+  const controls=grid.querySelectorAll("[data-zoom]");
+  function zoom(step) {
+    const x=(viewport.scrollLeft+viewport.clientWidth/2)/svg.clientWidth;
+    const y=(viewport.scrollTop+viewport.clientHeight/2)/svg.clientHeight;
+    if (step!==undefined) state.zoom=step===0 ? 1 : Math.min(4,Math.max(1,state.zoom*2**step));
+    svg.style.width=state.zoom*100+"%";
+    viewport.classList.toggle("can-pan",state.zoom>1);
+    viewport.scrollLeft=x*svg.clientWidth-viewport.clientWidth/2;
+    viewport.scrollTop=y*svg.clientHeight-viewport.clientHeight/2;
+    controls[0].disabled=state.zoom===1;
+    controls[1].textContent=state.zoom*100+"%";
+    controls[2].disabled=state.zoom===4;
+  }
+  controls.forEach(b=>b.onclick=()=>zoom(Number(b.dataset.zoom)));
+  zoom();
+  viewport.scrollTo(state.left,state.top);
+  viewport.onscroll=()=>{state.left=viewport.scrollLeft;state.top=viewport.scrollTop;};
+  let pan=null, moved=false;
+  viewport.onpointerdown=e=>{
+    moved=false;
+    if(state.zoom>1 && e.button===0 && e.pointerType==="mouse") {
+      pan={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
+      e.preventDefault();
+    }
+  };
+  viewport.onpointermove=e=>{
+    if(pan && (moved || Math.hypot(pan.x-e.clientX,pan.y-e.clientY)>4)) {
+      moved=true;
+      viewport.setPointerCapture(e.pointerId);
+      viewport.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);
+    }
+    readout.textContent=e.target.closest("[data-cell]")?.dataset.cell || hint;
+  };
+  viewport.onpointerup=viewport.onpointercancel=()=>{pan=null;};
+  viewport.onpointerleave=()=>{if(!moved) pan=null;readout.textContent=hint;};
+  viewport.onlostpointercapture=()=>{pan=null;};
+  viewport.onclick=e=>{if(moved && e.detail) e.preventDefault();};
+  viewport.onfocusin=e=>{readout.textContent=e.target.closest("[data-cell]")?.dataset.cell || hint;};
 }
 
 function leaders(d) {
@@ -100,20 +187,33 @@ export function renderHall(root,params) {
   const status = root.querySelector(".hf-status");
   const query = new URLSearchParams(params);
   query.delete("hall");
+  query.delete("section");
   const url = "/api/ai/hall?"+query;
-  let selected = "Achievements", pending = true, data;
+  const mapState={zoom:1,left:0,top:0,visits:true,deaths:true};
+  let selected = params.get("section")==="exploration"?"Exploration":"Achievements", pending = true, data;
   function show() {
     content.querySelectorAll("[data-section]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.section===selected)));
-    content.querySelector(".hf-grid").innerHTML = sections[selected](data);
+    const grid=content.querySelector(".hf-grid");
+    grid.classList.toggle("hf-explore",selected==="Exploration");
+    grid.innerHTML = sections[selected](data);
+    content.querySelector(".hf-filters a").href=selected==="Exploration"?"#ai?hall=1&section=exploration":"#ai?hall=1";
+    if(selected==="Exploration") bindMap(grid,mapState);
   }
   root.addEventListener("click",e=>{
     if (e.target.closest("[data-do=menu]")) window.dispatchEvent(new CustomEvent("vibqa:menu"));
     const tab = e.target.closest("[data-section]");
-    if (tab) { selected=tab.dataset.section; show(); }
+    if (tab) {
+      selected=tab.dataset.section;
+      if(selected==="Exploration") params.set("section","exploration");
+      else params.delete("section");
+      history.replaceState(null,"","#ai?"+params);
+      show();
+    }
   });
   content.addEventListener("change",e=>{
     const form = new FormData(e.target.form);
     const q = new URLSearchParams({hall:1});
+    if (selected==="Exploration") q.set("section","exploration");
     for (const [k,v] of form) if(v) q.set(k,v);
     location.hash = "#ai?"+q;
   });
@@ -131,6 +231,7 @@ export function renderHall(root,params) {
         `<div class="hf-tabs">${Object.keys(sections).map(k=>`<button type="button" data-section="${k}">${k}</button>`).join("")}</div><div class="hf-grid"></div>` :
         emptyState("No sessions match","Choose different filters or reset the selection."));
       if(d.sessions) show();
+      else if (selected==="Exploration") content.querySelector(".hf-filters a").href="#ai?hall=1&section=exploration";
     } catch { status.textContent="Could not load history. Retrying…"; }
   }
   tick().then(()=>poll(root,()=>pending?1800:30000,tick));

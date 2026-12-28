@@ -221,3 +221,30 @@ def test_dumps_without_results_and_duplicate_wer_reports(tmp_path, monkeypatch):
     (folder / "new.dmp").touch()
     stability(root, cache, lambda *_: None, cfg)
     assert len(calls) == 2
+
+
+def test_cyrodiil_projection_reads_inclusive_world_bounds(tmp_path):
+    import struct
+
+    from vibqa.web import ai_map
+
+    master = tmp_path / "Oblivion.esm"
+    archive = tmp_path / ai_map._ARCHIVE
+    assert ai_map.bounds(master) is None
+    archive.touch()
+    icon = b"Menus\\Map\\world\\Cyrodiil_Resized.dds\0"
+    mnam = struct.pack("<II4h", 2055, 1830, -59, 47, 59, -58)
+    record = struct.pack("<4sH", b"ICON", len(icon)) + icon + struct.pack("<4sH", b"MNAM", len(mnam)) + mnam
+    master.write_bytes(struct.pack("<4s4I", b"WRLD", len(record), 0, 0x3C, 0) + record)
+    area = ai_map.bounds(master)
+    assert area["west"] == -59 and area["north"] == 48
+    assert area["columns"] == 119 and area["rows"] == 106
+    assert area["width"] == 2055 and area["height"] == 1830
+    assert area["url"].startswith("/api/ai/hall/cyrodiil.jpg?v=")
+    # A missing texture must not turn a request into an arbitrary file read.
+    app = FastAPI()
+    register_ai_routes(app, tmp_path, master=master)
+    with TestClient(app) as client:
+        assert client.get(area["url"]).status_code == 404
+    master.write_bytes(master.read_bytes().replace(b"Cyrodiil", b"WrongMap") + b"\0")
+    assert ai_map.bounds(master) is None
