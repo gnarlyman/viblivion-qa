@@ -1264,6 +1264,7 @@ class PlaySession:
                     row["failed_approaches"] = n
         if self_directed:
             belongings.annotate_pickup(visible, obs)
+            quest_things.mark(self, visible)
         if self.new_game:
             if self_directed and visible.get("menu"):
                 opportunities.mark_magic_repairs(self, obs, visible["menu"])

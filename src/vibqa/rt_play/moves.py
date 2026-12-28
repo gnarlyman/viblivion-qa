@@ -345,6 +345,9 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
                      "here")]
     if kind == "CONT":
         return [Move(f"open_{key}", f"Search {called}, {_far(row)}", {"type": "loot", "ref": ref}, "here")]
+    if row.get("take_it"):
+        return [Move(f"take_{key}", f"Take {called}, {_far(row)}: a quest waits for it",
+                     {"type": "loot", "ref": ref}, "here")]
     if ref == at_hand and (row.get("quest_item") or kind == "ACTI" and name and not row.get("used")
                            and not any(row.get(k) for k in GATE)):
         opens = f": it opens the {row['opens']}" if row.get("opens") else ""

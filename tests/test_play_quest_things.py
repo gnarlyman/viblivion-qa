@@ -252,3 +252,108 @@ def test_a_later_thing_is_not_named_while_an_earlier_step_is_open(tmp_path):
     for name, talk, at in (("b", "setstage MG02 95", 80.0), ("c", "setstage MG02 85", 20.0)):
         needs = quest_things.load(_master(tmp_path / f"{name}.esm", talk, [(0, at, 58)]))
         assert quest_things.waiting(_session(needs, rank=1), TITLE), name
+
+
+# --- a thing that only a line of dialogue asks for (AI-823) ---
+
+LETTER, DESK_TOP, ULRICH = 0x3C37E, 0x3C37F, 0x31C24
+DIES = "scn UlrichScript\nbegin ondeath\nif getstage MS10 >= 90\nsetstage MS10 150\nendif\nend\n"
+FIGHTS = DIES.replace("begin ondeath", "begin gamemode")
+ASKS = (47, 0, 1.0, LETTER, 2)
+
+
+def _line(form, script, *conditions, once=0):
+    """(function, operator, value, what it is about, flags) for each condition."""
+    return _rec(b"INFO", form, _sub(b"DATA", bytes([0, 0, once])), _sub(b"QSTI", _id(QUEST)),
+                *(_sub(b"CTDA", bytes([op << 5 | flags, 0, 0, 0])
+                       + struct.pack("<fHHIII", value, fn, 0, about, 0, 0))
+                  for fn, op, value, about, flags in conditions), _text(b"SCTX", script))
+
+
+def _at(stage):
+    return 58, 3, float(stage), QUEST, 0
+
+
+def _garrus(path, *lines, kept=0x400, script=DIES, aggression=5):
+    letter = bytearray(_rec(b"BOOK", LETTER, _text(b"EDID", "MS10UlrichLetter"),
+                            _text(b"FULL", "Suspicious Letter")))
+    letter[8:12] = _id(kept)
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(b"SCPT", 0, _rec(b"SCPT", 0x12, _text(b"SCTX", script)))
+        + _group(b"BOOK", 0, bytes(letter))
+        + _group(b"NPC_", 0, _rec(b"NPC_", ULRICH, _text(b"FULL", "Ulrich"), _sub(b"SCRI", _id(0x12)),
+                                  _sub(b"AIDT", bytes([aggression, 50, 50, 50]) + bytes(8))))
+        + _group(b"QUST", 0, _rec(b"QUST", QUEST, _text(b"EDID", "MS10"), _text(b"FULL", TITLE)))
+        + _group(b"DIAL", 0, _rec(b"DIAL", 0x200), _group(_id(0x200), 7, *lines))
+        + _group(_id(HALL), 6, _placed(b"REFR", DESK_TOP, LETTER, (10.0, 20.0, 30.0), 0x800)))
+    return quest_things.load(path)
+
+
+GIVEN = _line(0x201, "player.removeitem MS10UlrichLetter 1\nsetstage MS10 95", _at(90), ASKS)
+NOTHING = _line(0x202, "", _at(90))
+EARLIER = _line(0x203, "setstage MS10 95", _at(80))
+
+
+def test_a_line_of_dialogue_says_what_the_quest_waits_for(tmp_path):
+    """batch1_knight_038 stood before the letter and was told that taking it is theft. Garrus sent her back
+    for it three times."""
+    session = _serving("either", _garrus(tmp_path / "a.esm", GIVEN, NOTHING, EARLIER), stage=90)
+    session.world._owners = {f"{DESK_TOP:08X}": [ULRICH, None]}
+    for who in ("lawful good", "chaotic good", "neutral"):
+        session.alignment = alignment.parse(who)
+        assert quest_things.to_take(session, f"{DESK_TOP:08X}") == ("Suspicious Letter", TITLE), who
+    assert "Suspicious Letter" in quest_things.how(session, TITLE)
+    # Before that stage nobody asks for it, and with it in the pack there is nothing left to get.
+    assert not quest_things.waiting(_session(session.quest_things, stage=80), TITLE)
+    held = {"items": [{"id": f"0x{LETTER:08X}", "count": 1}]}
+    assert not quest_things.waiting(_session(session.quest_things, stage=90, possessions=held), TITLE)
+
+
+def test_only_a_thing_of_the_quest_that_she_has_to_have_counts(tmp_path):
+    def asked(name, *conditions, **more):
+        needs = _garrus(tmp_path / f"{name}.esm", _line(0x201, "setstage MS10 95", *conditions), **more)
+        return [(t.name, t.count, t.stage) for t in needs[QUEST].things] if QUEST in needs else []
+
+    assert asked("a", _at(90), ASKS) == [("Suspicious Letter", 1, 95)]
+    assert asked("more", _at(90), (47, 2, 1.0, LETTER, 2)) == [("Suspicious Letter", 2, 95)]
+    assert not asked("goods", _at(90), ASKS, kept=0)  # gold, or a bear pelt
+    assert not asked("any", ASKS)  # nobody knows when
+    assert not asked("without", _at(90), (47, 0, 0.0, LETTER, 2))
+    assert not asked("theirs", _at(90), (47, 0, 1.0, LETTER, 0))  # the one who speaks has it
+    either = (47, 0, 1.0, LETTER, 3)
+    assert not asked("or", _at(90), either, (14, 0, 1.0, 0, 0))
+    assert not asked("or then", _at(90), (14, 0, 1.0, 0, 1), ASKS)
+
+
+def test_what_the_lawful_may_count_on_instead(tmp_path):
+    def other(name, *lines, **more):
+        needs = _garrus(tmp_path / f"{name}.esm", *lines, **more)
+        return quest_things._other_way(_session(needs, stage=90), TITLE)
+
+    assert not other("a", GIVEN, NOTHING, EARLIER)
+    # The line for 80 and up is heard when no other comes before it, or only now and then.
+    assert other("alone", GIVEN, EARLIER)
+    assert other("first", GIVEN, EARLIER, NOTHING)
+    assert other("once", GIVEN, _line(0x202, "", _at(90), once=4), EARLIER)
+    assert other("elsewhere", GIVEN, _line(0x202, "", _at(90), (72, 0, 1.0, ULRICH, 0)), EARLIER)
+    # To kill someone who starts no fight is no better than a theft. A bandit is another matter.
+    assert other("bandit", GIVEN, NOTHING, aggression=50)
+    assert other("script", GIVEN, NOTHING, script=FIGHTS)
+
+
+def test_the_thing_before_her_is_taken_and_not_only_read(tmp_path):
+    from vibqa.rt_play import moves
+
+    def offered(stage=90, who="lawful good", side="either", **more):
+        session = _serving(side, _garrus(tmp_path / "a.esm", GIVEN, NOTHING), stage=stage, **more)
+        session.alignment = alignment.parse(who)
+        row = {"ref": f"{DESK_TOP:08X}", "type": "BOOK", "name": "Suspicious Letter", "dist": 53,
+               "quest_item": "not in your pack"}
+        quest_things.mark(session, {"nearby": [row, {"ref": "00000001", "type": "BOOK"}]})
+        return moves._thing(row, None, at_hand=row["ref"])[0].action
+
+    assert offered() == {"type": "loot", "ref": f"{DESK_TOP:08X}"}
+    # Before the quest asks for it she reads it, which is what takes the quest to that stage.
+    assert offered(stage=70) == {"type": "activate"}
+    # And she does not steal for a quest that serves the other side.
+    assert offered(side="evil") == {"type": "activate"}

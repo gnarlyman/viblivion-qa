@@ -289,6 +289,8 @@ static LONG64 g_lastQpcFrame = -1;
 static uint32_t g_sameFrameQpcCalls = 0;
 static LONG64 g_lastTickFrame = -1;
 static uint32_t g_sameFrameTickCalls = 0;
+static LONG64   g_sleptFrame = -1;      // AI play, main thread: the frame it last slept in, and for how long
+static LONG64   g_sleptMs = 0;
 
 static bool   g_worldAnchored = false;
 static LONG64 g_worldAnchorFrame = 0;
@@ -1554,6 +1556,22 @@ static DWORD FlowSleepMs(DWORD ms) {
     return g_flowClock && g_flowPace != 1 && ms != INFINITE && IsMainThread() ? (DWORD)(ms / g_flowPace) : ms;
 }
 
+// H-518, AI play before the real clock starts: a sleep of the main thread takes time on its clock too. Within a
+// frame that clock stands still. When FpsUnlock::LimitFrame's schedule got one frame ahead at the switch to rt
+// mode, it slept 15 ms per look at the clock and needed over 64 looks: two seconds for every frame, and it
+// never falls back. The load then took longer than the 180 s the harness waits for it.
+static void SleptOnFrameClock(DWORD ms) {
+    if (!g_turn || g_flowClock || ms == INFINITE || !IsMainThread())
+        return;
+    if (g_sleptFrame != g_frame) {
+        g_sleptFrame = g_frame;
+        g_sleptMs = 0;
+    }
+    g_sleptMs += ms;
+}
+
+static LONG64 SleptMs(LONG64 frame) { return g_sleptFrame == frame ? g_sleptMs : 0; }
+
 static bool TurnSyncDue();   // this frame's image or hold needs every earlier frame shown and the workers idle
 
 // H-280 (main thread, rt mode, at HarnessTick): wait until the render thread has presented every job handed off.
@@ -1697,6 +1715,7 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_sameFrameQpcCalls > 64) {
         val += (LONGLONG)(g_sameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
     }
+    val += SleptMs(f) * (g_realQpf / 1000LL);
     if (lpPerfCount)
         lpPerfCount->QuadPart = val;
     return TRUE;
@@ -1730,7 +1749,7 @@ static DWORD WINAPI HkGetTickCount(void) {
     if (g_sameFrameTickCalls > 64) {
         ms += (ULONGLONG)(g_sameFrameTickCalls - 64);
     }
-    return (DWORD)ms;
+    return (DWORD)(ms + (ULONGLONG)SleptMs(f));
 }
 
 static ULONGLONG WINAPI HkGetTickCount64(void) {
@@ -1743,7 +1762,7 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
         return g_baseTick + (ULONGLONG)((FlowQpc() - g_baseQpc) / (g_realQpf / 1000));
     LONG64 f = g_frame;
     ULONGLONG ms = GameTickForFrame(f);
-    return ms;
+    return ms + (ULONGLONG)SleptMs(f);
 }
 
 // Fixed wall-clock matching Retail standin binkw32.cpp (OBLIVION_FIXED_CLOCK=1):
@@ -7695,6 +7714,7 @@ static VOID WINAPI DrHkSleep(DWORD ms) {
     DrainWorker* w = DrainSelf();
     if (!w || ms == 0) {
         g_realSleep(FlowSleepMs(ms));
+        SleptOnFrameClock(ms);
         return;
     }
     DrainEnter(w, 0, nullptr, FALSE);
