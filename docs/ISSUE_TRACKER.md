@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (56)
+## Open AI Play Issues (57)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1037,6 +1037,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-819](issues/AI-819/README.md)** | AI Play / Fleeing | Fixed in PR #91; not yet loaded by the running careers, live check pending | Urzara (`batch1_knight_043`, build 393) went through one door five times while a Spriggan and a bear followed. Then she ran for Bruma with three enemies within 80 units and moved 64 units in all while losing 162 health. The way led back to that same door, although the other exit was 96 units longer. | Related AI-682, AI-801, AI-816 · `batch1_knight_043` t9-t31 · PR #91 |
 | **[AI-820](issues/AI-820/README.md)** | AI Play / Talking | Fixed in PR #91; not yet loaded by the running careers, live check pending | Elara fetched the journal that Carius wanted to see, walked up to him three times and never spoke. Having the thing does not count as news, only a quest that has moved on does, and somebody asked less than three hours ago is left alone. 43 decisions lost. | Related AI-456, AI-565, AI-607, AI-808 · `batch1_good_043` t477-t533 · PR #91 |
 | **[AI-821](issues/AI-821/README.md)** | AI Play / Navigation | **OPEN** | She gives up a thing behind a wall though a door in the same area leads to it (Suspicious Letter) | - |
+| **[AI-822](issues/AI-822/README.md)** | AI Play / Planning | **OPEN** | A plan step she lacks the thing for still runs when the step before it is used up | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
