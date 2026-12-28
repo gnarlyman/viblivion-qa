@@ -883,6 +883,8 @@ class RtPilot(SituationController):
             return "no batch: too few of two ingredients that go together"
         if kind == "heal" and (hp := seen.get("hp")) and hp >= (seen.get("max_hp") or math.inf):
             return "her health is full"
+        if kind == "heal" and care.no_heal_now(self.session) == "silenced":
+            return care.MUTE
         if kind == "drink":
             query = str(x.action.get("query"))
             if not potions.find(self.session.cur, getattr(self.session, "magic", None), query):

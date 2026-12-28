@@ -451,6 +451,8 @@ STILL = "What you drank is still at work: about {:.0f} health to come. Keep out 
 WAITS = 30  # seconds she gives what she drank to work
 HALF = 0.5  # share of health from which she goes on meanwhile
 SILENCED = "You are silenced: no spell works. Only a potion heals you until that is over."
+MUTE = ("You are silenced: no spell works, and no healing potion is due: they are for when you are nearly "
+        "dead. With no enemy near, wait_hour heals you.")
 LOST_KEYS = 2  # casts to repeat because the key came while the sword was still swinging
 LOOKS, LOOK = 9, 10  # looks at her health after a cast, and the frames between two
 ENDING, ENDS = 3, 24  # the arm is still in the last cast or blow (duel.ACT_FOLLOW), and the most looks at it
@@ -895,6 +897,11 @@ class _Recovery:
                 names.add(name.casefold())
         return names
 
+    def mute(self) -> bool:
+        """No spell works, and no potion is due. In Henantier's dream batch1_good_069 heard from `heal`
+        that only a potion helps, and from `drink` that `heal` does, eight times in turn (AI-853)."""
+        return combat_magic.silenced(self.s.cur) and bool(self.s.magic) and not self.may_have_potion()
+
     def drink_potion(self) -> str | None:
         if reason := self.stop():
             return reason
@@ -1084,7 +1091,9 @@ class _Recovery:
                 working >= AT_ONCE or not preparation.nearly_dead(self.s, coming)) else None
         if reason := self.stop():
             return reason
-        return "effect_active" if working and not self.waits() else None
+        if working and not self.waits():
+            return "effect_active"
+        return "silenced" if not working and self.mute() else None
 
     def waits(self) -> bool:
         """Badly hurt, with nobody about: worth standing still until what she drank has worked."""
@@ -1133,7 +1142,7 @@ class _Recovery:
             if reason := self.let_it_work():
                 return reason
         if combat_magic.silenced(self.s.cur):
-            self.hint = SILENCED
+            self.hint = MUTE if self.mute() else SILENCED
             return self.drink_potion() or "no_confirmed_spell"
         if surface:
             reason = self.surface_cast()

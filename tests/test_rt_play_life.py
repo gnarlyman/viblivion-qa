@@ -610,14 +610,26 @@ def test_a_door_she_has_gone_through_ends_the_place_before_it(flying):
 
 
 @pytest.mark.parametrize("hp, left", [(277.0, ["travel"]), (200.0, ["heal", "travel"])])
-def test_healing_is_no_step_at_full_health_and_does_not_hide_the_place_she_is_in(flying, hp, left):
+def test_healing_is_no_step_at_full_health_and_does_not_hide_the_place_she_is_in(
+        flying, monkeypatch, hp, left):
     """rt_shara_08 went into the tower first, healed nothing there, and then left it to enter it again."""
     s, p = flying(_Mind())
+    monkeypatch.setattr(pilot.care, "no_heal_now", lambda session: None)
     p.plan = pilot.Plan("Climb.", [pilot.Step({"type": "heal"}, ""), _travel("The Fury Spike"),
                                    _travel("Sigillum Sanguis")], journal=p._journal())
     p._settle({"interior": True, "place": "The Fury Spike", "hp": hp, "max_hp": 277.0})
     assert [x.action["type"] for x in p.plan.open] == left
     assert p.plan.open[-1].action["query"] == "Sigillum Sanguis"
+
+
+def test_a_heal_that_silence_forbids_is_told_to_the_planner(flying, monkeypatch):
+    """The plan of batch1_good_069 wanted it over and over (AI-853)."""
+    s, p = flying(_Mind())
+    monkeypatch.setattr(pilot.care, "no_heal_now", lambda session: "silenced")
+    p.plan = pilot.Plan("On.", [pilot.Step({"type": "heal"}, ""), _travel("Vidkun")], journal=p._journal())
+    p._settle({"hp": 200.0, "max_hp": 277.0})
+    assert [x.action["type"] for x in p.plan.open] == ["travel"]
+    assert "wait_hour" in " ".join(p.since_plan)
 
 
 @pytest.mark.parametrize("why", ["unsafe", "effect_active", None])
