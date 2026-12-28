@@ -136,3 +136,32 @@ def test_motion_defers_full_buffer_and_revalidates_review(tmp_path):
     assert "preloadTimer=setTimeout" in review.read_text(encoding="utf8")
     review.write_text("truncated", encoding="utf8")
     assert client.get("/api/motion/root/review.html").status_code == 404
+
+
+def test_disk_only_history_survives_restart_and_rechecks_files(tmp_path, monkeypatch):
+    from tests.test_comparison_history import _cache
+    from vibqa.web import comparison_history
+
+    cfg = _make_test_cfg(tmp_path)
+    db = create_app(cfg).state.db
+    base, cand = _pair(db, "s_look_around")
+    report = _cache(cfg, base, cand, mtime="2026-12-18T00:00:00+00:00")
+    history = comparison_history.ComparisonHistory
+    expected = history(cfg, db).completed([])
+    assert len(expected) == 1
+    original = comparison_history._read_cache
+    reads = []
+
+    def read(*args):
+        reads.append(args[1])
+        return original(*args)
+
+    monkeypatch.setattr(comparison_history, "_read_cache", read)
+    assert history(cfg, db).completed([]) == expected and not reads
+    _cache(cfg, base, cand, mtime="2026-12-19T00:00:00+00:00")
+    assert history(cfg, db).completed([]) != expected and reads == [(base, cand)]
+    index = db.db_path.with_name("web-comparison-index-v1.json")
+    index.write_text("partial", encoding="utf8")
+    assert len(history(cfg, db).completed([])) == 1 and len(reads) == 2
+    report.unlink()
+    assert history(cfg, db).completed([]) == []
