@@ -127,6 +127,44 @@ def test_found_gear_is_put_on_but_a_mace_stays_in_the_pack(monkeypatch):
     assert s.cur["mode"] == 1
 
 
+def test_a_staff_is_looked_for_among_the_weapons(monkeypatch):
+    """The catalog has no staff, for it does no damage of its own. Two plans of batch1_neutral_075 had her
+    look for one among the armor (AI-858)."""
+    s = _session([dict(id="000914D0", ft=33, count=1, equipped=False),
+                  dict(id="00000032", ft=20, count=1, equipped=False)])
+    s.name_of = lambda ref, base: {"000914D0": "Greater Staff of Fire", "00000032": "Steel Boots"}.get(base)
+    s.cur["body"] = {"act": next(iter(loot.BLOW))}
+    shown, waited = {"tab": "Weapons tab"}, []
+
+    def menu_of(obs, **kw):
+        tabs = ["Weapons tab", "Armor and clothing tab"]
+        rows = {"Weapons tab": "Greater Staff of Fire", "Armor and clothing tab": "Steel Boots"}
+        return {"kind": "inventory", "options": [dict(i=0, label=rows[shown["tab"]]), *(
+            dict(i=n + 5, label=t) for n, t in enumerate(tabs) if t != shown["tab"])]}
+
+    def menu_select(session, i):
+        if i >= 5:
+            shown["tab"] = ("Weapons tab", "Armor and clothing tab")[i - 5]
+        else:
+            s.cur["possessions"]["items"][shown["tab"] != "Weapons tab"]["equipped"] = True
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    def step(turn, kind):
+        if kind == "blow_over":
+            waited.append(kind)
+            s.cur["body"] = {}
+        else:
+            s.cur["mode"] = 2 if kind == "loot_wear" else 1
+        return {"frames_run": 1}
+
+    s.step = step
+    monkeypatch.setattr(skills, "menu_select", menu_select)
+    monkeypatch.setattr(v3, "menu_of", menu_of)
+    assert loot._Search(s).wear(["Steel Boots", "Greater Staff of Fire"], blunt=True) == [
+        "Steel Boots", "Greater Staff of Fire"]
+    assert waited == ["blow_over"]  # "You cannot change weapons while attacking"
+
+
 def test_what_the_game_says_about_a_thing_she_puts_on_is_closed(monkeypatch):
     """The Bands of the Chosen "glow red briefly as they lock around your wrists"."""
     s = _session([dict(id="0003C803", ft=20, count=1, equipped=False)])
