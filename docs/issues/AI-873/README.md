@@ -50,3 +50,9 @@ Now who has followed is remembered, and a door offered as a way out says so. It 
 `batch1_knight_090`, decision 36, Sancre Tor: with two Faded Wraiths at 182 and 188, `travel` with `past_enemies` out through the door to the outside. Arrived with no enemy near, at 346 health. This session ran the code of PR #147. The way out was the planner's own choice, so it does not prove the new rules by itself. The note about followers, the locked doors and the run to a door in a pack have not been seen yet.
 
 **Correction to the note above:** the locked doors *have* been seen live. `batch1_neutral_095` kept both gates (`00022906`, `00024E76`) marked as locked at 14 of the decisions listed between 87 and 139. Before the fix the mark was lost at the next prompt. Still not seen: the note about followers and the run to a door in a pack.
+
+## The note about followers, live (2026-12-28)
+
+`batch1_knight_092`, decision 109, Sancre Tor: the option to run to the Old Wooden Door `00096A34` said "[Wraith followed you through a door before and will most likely ...]". Urzara took it all the same, as the way on.
+
+The run to a door in a pack was seen twice in `batch1_neutral_097` (decisions 10 and 11). Both ended early between the zombies, 137 and 71 health lost (see AI-876). Two cases are too few against the 71% of recorded runs.
