@@ -24,3 +24,9 @@ After three misses (`DRINK_FAILS`) `duel.py` takes it that the menu gives none, 
 ## Evidence
 - Replay of the three recorded packs: one turn of 3 rows up instead of 12 turns.
 - `tests/test_play_long_list.py::test_a_healing_potion_is_found_wherever_the_pack_was_left`: 5 of 6 cases fail on the old code.
+
+## Merged and seen in a career (2026-12-28)
+
+PR #157; all three careers restarted on it at 16:23 to 16:29. First drink with the new code: `batch1_good_099`, steps 62 to 66, "Cure Disease": pack open, Alchemy tab, one turn of 6 rows, one click, drunk (2 to 1 left).
+
+Still to be seen: a healing potion in a fight.
