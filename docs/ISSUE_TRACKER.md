@@ -1052,7 +1052,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-833](issues/AI-833/README.md)** | AI Play / Fighting | Fixed (PR #104, merged); loaded for all careers 21:08, live check pending | She attacks an enemy although the list says beside it that she cannot kill it | PR #104 |
 | **[AI-834](issues/AI-834/README.md)** | AI play | **OPEN** | Moves that are about to be refused ("Running is not working") are still offered, and the retreat hint says the opposite | - |
 | **[AI-835](issues/AI-835/README.md)** | AI play | **FIXED in code and tests** (PR #105). Live check pending. | She leaves for another town while the plan is being rewritten: the jailor opened the gate, and she was off to Chorrol | PR #105 |
-| **[AI-836](issues/AI-836/README.md)** | AI play | **OPEN** | She walked back to two ogres that had killed her: the plan did not know, and the move said "costs about 19 health" | - |
+| **[AI-836](issues/AI-836/README.md)** | AI play | **FIXED in code and tests** (PR #106). Live check pending. | She walked back to two ogres that had killed her: the plan did not know, and the move said "costs about 19 health" | PR #106 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
