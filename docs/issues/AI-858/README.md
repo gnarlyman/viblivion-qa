@@ -9,3 +9,6 @@
 **Fix:** a thing she carries whose form is a weapon is looked for on the weapons tab, and a blow is finished first, as for other weapons.
 
 **Not this bug:** `batch1_good_069` failed three times with the Ring of the Vipereye. She was inside Henantier's dream, and her pack held only the Dreamworld Amulet.
+
+## Fixed 2026-12-28 (PR #123)
+Replays from `batch1_neutral_075_t03489` on build 398: with the old code (`lab_ai858_old2`) the `wear` step ends `not_put_on`, with the new code (`lab_ai858_new2`) the Greater Staff of Fire is in hand. Not yet seen in a career.
