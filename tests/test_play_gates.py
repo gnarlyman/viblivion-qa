@@ -133,6 +133,19 @@ def test_a_plate_on_her_side_is_stepped_on(monkeypatch):
     assert out["outcome"] == levers.OVER and steps == [POINTS[2]] and levers.is_open(hall, gate) is True
 
 
+def test_a_wall_that_the_game_may_have_opened_hides_no_plate():
+    """The King of Miscarcand had come out of his chamber, and the plate in it opens the way out. For over 100
+    decisions batch1_neutral_095 heard that no switch was known (AI-874)."""
+    chamber, gate = _shut("000000F9", 2, called=True), _shut(at=5, plates=[POINTS[3]])
+    hall, _ = _hall(chamber, gate)
+    assert levers.is_open(hall, chamber) is None
+    assert levers._plates_here(hall, gate) == [POINTS[3]] and levers.barred(hall, POINTS[6]) is None
+    levers._note(hall, chamber.ref, False)  # she has been there, and it is shut
+    assert levers._plates_here(hall, gate) == [] and levers.barred(hall, POINTS[6]) is not None
+    hall, _ = _hall(_shut("000000F9", 2), gate)  # and what no script opens is shut until she opens it
+    assert levers._plates_here(hall, gate) == []
+
+
 def test_a_plate_walked_over_in_passing_opens_its_gates():
     """rt_life_29 stepped on the plate in Morimath on her way to a chest, and held one of its three walls for
     shut for twenty minutes (AI-675)."""

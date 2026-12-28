@@ -1128,8 +1128,12 @@ def _reach(session: Any, floor: _Floor) -> tuple[Any, set[Gate]]:
     kept = session.__dict__.get("_reached")
     if kept and kept[0] == key:
         return kept[1]
-    free, shut = floor.opened_from(start, {gate for gate, now in state.items() if _bars(session, gate)
-                                           or now is None and gate.first and not gate.called})
+    # One that a script works may stand open when nobody has met it shut since the quest moved on: no wall for
+    # `walls` below, and none on the way to a switch. The King of Miscarcand had come out through his, the
+    # plate behind it opens the way out, and batch1_neutral_095 heard that no switch was known (AI-874).
+    free, shut = floor.opened_from(start, {
+        gate for gate, now in state.items() if not (now is None and gate.called) and (
+            _bars(session, gate) or now is None and gate.first)})
     walls = {gate for gate in shut if (opens := floor.openers(gate)) and None not in opens
              and (state[gate] is False or _starts_shut(gate) and not gate.called)}
     session._reached = key, (free, walls)
