@@ -2340,3 +2340,27 @@ def test_the_step_behind_a_used_up_one_is_checked_too(flying, monkeypatch):
     monkeypatch.setattr(p, "_used_up", lambda what, *a, **k: ("Corruption" in what, []))
     texts = [r.text for r in p._moves({}, lambda a: a) if r.key.startswith("plan_")]
     assert len(texts) == 1 and "Nexus" in texts[0]
+
+
+@pytest.mark.parametrize("tries", [0, 1])  # the obvious next step, and one that the decision model picks
+def test_she_does_not_leave_town_while_the_plan_is_rewritten(flying, monkeypatch, tries):
+    """The jailor of Bruma went to open the gate, and batch1_knight_055 set out for Chorrol (AI-835)."""
+    s, p = flying(_Mind(*["plan_1"] * 6), _Planner())
+    monkeypatch.setattr(p, "_allowed", lambda *a: lambda action: action)
+    trip = pilot.Step({"type": "fast_travel", "query": "Chorrol"}, "If he refuses.", tries=tries)
+    done = threading.Event()
+
+    def writing(why):
+        p.plan = pilot.Plan("Ask the jailor.", [trip], turn=1, journal=p._journal())
+        p.planning, p._asked, p._patience = SimpleNamespace(done=done), (1, why, p._journal()), 0.05
+
+    writing("the journal has moved on")
+    with pytest.raises(P.Overtaken):
+        p.consult({}, 2, "", nearby_refs=set())
+    assert p._doing is None and p._patience <= 0
+    assert p.consult({}, 3, "", nearby_refs=set())[0]["action"]["type"] == "fast_travel"  # not for ever
+    writing(pilot.LAST_STEP)  # ordered because she sets out: this trip is what comes before it
+    assert p.consult({}, 4, "", nearby_refs=set())[0]["action"]["type"] == "fast_travel"
+    writing("the journal has moved on")
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    assert p.consult({}, 5, "", nearby_refs=set())[0]["action"]["type"] == "fast_travel"  # away from here
