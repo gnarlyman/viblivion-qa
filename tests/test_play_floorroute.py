@@ -395,3 +395,27 @@ def test_round_by_the_cave_when_there_is_water_between(monkeypatch, floor, door)
            "static": False}
     vision._interior_detour(s, hit, "stone chest")
     assert hit.get("getting_there", {}).get("ref") == door
+
+
+@pytest.mark.parametrize("at, goal, plane, blocked", [
+    (0.0, 10000.0, True, True), (0.0, 650.0, True, False),
+    (0.0, 10000.0, False, False),  # in the open country many a door without a path was reached all the same
+    (10900.0, 11000.0, True, False),  # it is right there
+    (50000.0, 10000.0, True, False)])  # she stands off the map, which says nothing about the door
+def test_a_door_beyond_a_broken_bridge(at, goal, plane, blocked):
+    """batch1_good_065 went to the tower door over the gap, and fell into the lava (AI-854)."""
+    s = _lake()
+    space, doors = (True, 0x3C), [s.world._by_ref[ref] for ref in (21, 23)]
+    s.world = SimpleNamespace(plane=lambda cell: 0x3C if plane else None, _space=lambda cell: space,
+                              _edges={space: [((False, 1), door) for door in doors]})
+    obs = {"cell_id": "0x0000000A", "pos": [at, 0.0, 0.0]}
+    assert vision._no_path(s, obs, [goal, 0.0, 0.0]) is blocked
+
+
+def test_of_doors_with_one_name_the_one_with_a_way_comes_first():
+    def door(ref, name, **more):
+        return {"ref": ref, "type": "DOOR", "name": name, **more}
+
+    hits = [door("1", "Portal", no_way="x"), door("2", "Shrine", no_way="x"), door("3", "Well"),
+            door("4", "Shrine")]
+    assert [h["ref"] for h in vision._with_a_way_first(hits)] == ["1", "4", "3", "2"]
