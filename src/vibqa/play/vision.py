@@ -545,6 +545,45 @@ def _cut_off_outside(session: Any, ways: list, space: Any, goal: Any) -> set[int
     return {ref for ref, length in lengths.items() if length is None}
 
 
+BROKEN = "no path is known to it from here, though there is one to another door"
+_BY_IT = 600.0  # units: this near, a path that ends short of the door says nothing
+
+
+def _no_path(session: Any, obs: dict[str, Any], point: Any) -> bool:
+    """Whether no path of this plane of Oblivion leads to a door, when one leads to another door. That one
+    says that she stands on the map at all. Of the recorded walks to such a door one in eight arrived, of
+    those with a path 138 in 163. batch1_good_065 took a broken bridge to a tower, and fell into the lava
+    (AI-854)."""
+    world, nav, pos = getattr(session, "world", None), getattr(session, "nav", None), obs.get("pos")
+    cell = P.parse_hex_id(obs.get("cell_id"))
+    if not pos or not hasattr(nav, "for_world") or not hasattr(world, "_edges") or not world.plane(cell) or (
+            math.dist(pos[:2], point[:2]) <= _BY_IT):
+        return False
+    space = world._space(cell)
+    ground = nav.for_world(space[1])
+    if not hasattr(ground, "anchored_route"):
+        return False
+
+    def path(goal: Any) -> bool:
+        return bool(ground.anchored_route(list(pos[:3]), list(goal[:3]), off_factor=skills.OFF_GRID_LAND))
+
+    return not path(point) and any(
+        path(at) for _, door in world._edges.get(space, ()) if (at := floorroute.landing(door) or door.pos))
+
+
+def _with_a_way_first(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Of several with one name, those she can get to come first. The rest of the list stays as it is."""
+    out = list(hits)
+    alike: dict[Any, list[int]] = {}
+    for i, hit in enumerate(hits):
+        alike.setdefault((hit.get("type"), hit.get("name")), []).append(i)
+    for places in alike.values():
+        for i, hit in zip(places, sorted((hits[i] for i in places), key=lambda h: bool(h.get("no_way"))),
+                          strict=True):
+            out[i] = hit
+    return out
+
+
 def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
              ) -> list[dict[str, Any]] | None:
     """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
@@ -1141,7 +1180,7 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             for hit in hits]
     # The number is the place in the list. shara_after_027 paid for a room, asked for option 5, and was led to
     # two strangers' doors: the beds had been sorted after they were numbered.
-    return [{**hit, "i": i} for i, hit in enumerate(_beds(session, hits))]
+    return [{**hit, "i": i} for i, hit in enumerate(_with_a_way_first(_beds(session, hits)))]
 
 
 def _in_town(session: Any, query: str, hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1561,6 +1600,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             row.update(can_approach=False, no_way=lava.SUNK)
         elif row["can_approach"] and floorroute.cut_off(session, obs, point):
             row["no_way"] = NO_WAY
+        elif row["can_approach"] and leg["type"] == "DOOR" and _no_path(session, obs, point):
+            row["no_way"] = BROKEN
         if leg["type"] == "DOOR":
             if row["can_approach"] and skills.steep_route(session, obs, point[:3]) == []:
                 row["can_approach"] = False
