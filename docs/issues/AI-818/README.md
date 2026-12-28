@@ -52,3 +52,7 @@ She walked on, met the third troll at turn 113 ("hopeless", 348 to 187 health), 
 So there are two gaps: the late reading (turn 108), and a known break that does not outrank a plan step when nobody is near (turn 111). The second is the worse one. Whether whole armor would have saved her is not known.
 
 Possible fix for the second (not tried): with a worn piece broken, hammers in the pack and no enemy near, repair before the next plan step, or have the plan made again.
+
+## Confirmed in live play (2026-12-27)
+
+`batch1_good_045` turn 17 (build 397): "something she wears is at 15%, and nobody is near: mended before she goes on". Four pieces were repaired in one action: Steel War Axe from 15%, Orcish Helmet from 77%, Dwarven Greaves from 81%, Orcish Boots from 82%. No crash and no repeat.
