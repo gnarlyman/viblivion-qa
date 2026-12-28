@@ -423,10 +423,12 @@ class LeadChatCoordinator:
             content="".join(output["acc_text"]).strip(),
             thoughts="".join(output["acc_thoughts"]),
             tool_calls=[t for t in tools if t["status"] != "running"],
+            usage=dict(output["usage"]),
             status="done",
         )
         output["acc_text"].clear()
         output["acc_thoughts"].clear()
+        output["usage"].clear()
         output["tool_calls"] = [t for t in tools if t["status"] == "running"]
         turn.continuation_id = self.store.add_chat_message(
             lead_id=lid, role="assistant", status="streaming", tool_calls=output["tool_calls"]
@@ -558,14 +560,14 @@ class LeadChatCoordinator:
                     follow = key in turn.sending and "method" not in event
                     if follow and event.get("error"):
                         # A failed follow-up must not abort the original prompt.
-                        agy.outstanding.remove(key)
+                        agy.discard_prompt(key)
                         mid = turn.sending.pop(key)
                         if event["error"].get("code") in (-32601, -32602):
                             self.store.update_chat_message(mid, status="queued", delivery="")
                         else:
                             self.store.update_chat_message(mid, delivery="unconfirmed")
                     else:
-                        was_prompt = key in agy.outstanding and "method" not in event
+                        was_prompt = key in agy.prompts and "method" not in event
                         agy.consume(event, output)
                         if agy.session and agy.session != sid:
                             sid = agy.session
@@ -574,6 +576,11 @@ class LeadChatCoordinator:
                             self.store.update_chat_message(turn.sending.pop(key), delivery="delivered")
                         if was_prompt and not agy.finished:
                             # ACP resolves the preceding prompt when steering. Tools can span both.
+                            next_key = agy.active_prompt
+                            if next_key in turn.sending:
+                                self.store.update_chat_message(
+                                    turn.sending.pop(next_key), delivery="delivered"
+                                )
                             self._continue_reply(lid, turn, output)
                         if key == 4 and agy.ready:
                             self._send_pending(turn, proc.stdin, agy)
@@ -810,6 +817,8 @@ class LeadChatCoordinator:
                 state = str(su.get("state") or "")
                 if stype == "agent_response" and su.get("text_delta"):
                     acc_text.append(str(su["text_delta"]))
+                elif stype in ("thought", "thinking", "agent_thought") and su.get("text_delta"):
+                    acc_thoughts.append(str(su["text_delta"]))
                 elif stype == "tool":
                     tinfo = su.get("tool_info") or {}
                     cid = f"step-{su.get('step_index', len(tool_calls))}"
