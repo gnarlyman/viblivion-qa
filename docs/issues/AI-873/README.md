@@ -44,3 +44,7 @@ Now who has followed is remembered, and a door offered as a way out says so. It 
 **Stopped on the way to a door** (`batch1_knight_088`, The Brooding Fortress). Seven walks to the door of Sigillum Sanguis, 470 units off, each ended after a few steps because an enemy was near. With three or more enemies within 600 units 38% of 151 walks got there, and 71% of 42 runs. Such a way is a run now, unless the rule for enemies at the heels says that it would be fatal.
 
 **Still open:** a `travel` in a pack has the same trouble (none of 26 arrived), but runs over a longer way cost more: 26 health each, and 13% were dead within three decisions. Not changed.
+
+## Live (2026-12-28)
+
+`batch1_knight_090`, decision 36, Sancre Tor: with two Faded Wraiths at 182 and 188, `travel` with `past_enemies` out through the door to the outside. Arrived with no enemy near, at 346 health. This session ran the code of PR #147. The way out was the planner's own choice, so it does not prove the new rules by itself. The note about followers, the locked doors and the run to a door in a pack have not been seen yet.
