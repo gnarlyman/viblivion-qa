@@ -15,6 +15,7 @@ from vibqa.play import (
     belongings,
     commerce,
     errands,
+    field_repair,
     kit,
     leveling,
     loot,
@@ -194,22 +195,25 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     names = Counter(session.name_of(None, f) for f, _ in items)
     taken = {session.name_of(None, f) for f, i in items if i.get("equipped")}
+    # The worse copies of what she wears. The list of a shop shows the condition, and so which one is hers.
+    # A Daedric Cuirass worth 4800 stayed in the pack for good, as "a worn thing" (AI-850).
+    second = {fid for fid, _, worn, spare in field_repair.copies(session) if spare < worn}
     for fid, item in items:
         # A home-made potion gets an ID of its own, and only the save knows its name. Shara carried 65 of
         # them, practice brews nobody drinks.
         own = (magic.describe(fid) or {}).get("name") if magic and fid.startswith("FF") else None
         name, kind = session.name_of(None, fid) or own, P.FORM_TYPES.get(item.get("ft"))
         count = item.get("count")
-        if fid in keep and type(count) is int:
+        if fid in keep | second and type(count) is int:
             count -= 1
-        if (not name or item.get("equipped") or type(count) is not int or count < 1 or name in taken | about
-                or fid in bound(session)):
+        if (not name or type(count) is not int or count < 1 or name in about or fid in bound(session)
+                or fid not in second and (item.get("equipped") or name in taken)):
             continue  # a worn thing of the same name could be sold in its place
         price, why = prices.get(fid) or {}, None
         known = gear.weapons.get(fid) or gear.by_id.get(fid)
         if price.get("enchanted") or price.get("scripted") or known and known.enchanted:
             continue
-        if fid in keep:  # an enchanted one of the same name could be sold in its place
+        if fid in keep | second:  # an enchanted one of the same name could be sold in its place
             why = "one of them is enough" if price and names[name] == 1 else None
         elif kind == "AMMO" and PLAIN_ARROW.search(name):
             why = "no bow"
@@ -235,7 +239,8 @@ def unused(session: Any) -> dict[str, dict[str, Any]]:
             held = out.get(name, {}).get("count", 0)  # two brews of one name are two IDs
             out[name] = {"why": why, "count": held + count, "buyer": buyer,
                          "weight": price.get("weight") or (BREW_WEIGHT if own else 0.0),
-                         "value": price.get("base_value") or (BREW_VALUE if own else 0)}
+                         "value": price.get("base_value") or (BREW_VALUE if own else 0),
+                         **({"second": True} if fid in second else {})}
     return out
 
 
@@ -1021,6 +1026,7 @@ def sell(session: Any) -> dict[str, Any]:
                     break
                 continue
             row = next((o for o in menu["options"] if o.get("label") in rows and scrolled < 99
+                        and (not rows[o["label"]].get("second") or _worse(menu, o))
                         and tried.get(stack(o), 0) < TRIES and still(o["label"]) > 0
                         and not o.get("equipped") and (o.get("category") or o.get("stats"))), None)
             if row is not None:
@@ -1055,6 +1061,13 @@ def sell(session: Any) -> dict[str, Any]:
     return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "sold": sold,
             **({"gold_gained": now - gold} if type(now) is int and type(gold) is int else {}),
             **({"not_bought_here": left[:8]} if left else {})}
+
+
+def _worse(menu: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Whether a better copy of it is in view too. The best one is on her."""
+    state = [(o.get("stats") or {}).get("condition") for o in (row, *(
+        o for o in menu["options"] if o is not row and o.get("label") == row["label"]))]
+    return len(state) > 1 and None not in state and state[0] < max(state[1:]) and state[0] == min(state)
 
 
 def _option(menu: dict[str, Any], *labels: str) -> int | None:

@@ -84,14 +84,18 @@ def player_inventory(save: EssSaveData, record: ChangeRecord) -> tuple[dict[str,
 
 
 def inventory_and_wear(path: Path) -> tuple[dict[str, int], dict[str, float | None]]:
-    """Read counts and single worn copies together. None means full health, absent means unknown."""
+    """Read counts and the wear of what is worn together. None means full health, absent means unknown.
+
+    Of several copies the save marks the one that is worn. They were left out here, and batch1_good fought on
+    in a cuirass, greaves and gauntlets at 0, with a sound copy of each in the pack (AI-850)."""
     items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
     result: dict[str, float | None] = {}
     for base, count, stacks in items:
-        if count != 1 or len(stacks) != 1:
+        on = [stack for stack in stacks if any(tag in (0x1B, 0x1C) for tag, _ in stack)]
+        if count < 1 or len(on) != 1:
             continue
-        worn = [v for tag, v in stacks[0] if tag in (0x1B, 0x1C)]
-        health = [v for tag, v in stacks[0] if tag == 0x2B]
+        worn = [v for tag, v in on[0] if tag in (0x1B, 0x1C)]
+        health = [v for tag, v in on[0] if tag == 0x2B]
         if worn == [True] and not health:
             result[f"{base:08X}"] = None
         elif worn == [True] and len(health) == 1 and math.isfinite(health[0]) and health[0] >= 0:
@@ -116,6 +120,23 @@ def worn_whole(path: Path) -> set[str]:
     except (OSError, ValueError, IndexError, struct.error):
         return set()
     return {key for key, value in worn.items() if value is None}
+
+
+def spare_health(path: Path) -> dict[str, float | None]:
+    """Of what is worn and carried once more, the health of the best copy in the pack. None: it is whole."""
+    try:
+        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
+    except (OSError, ValueError, IndexError, struct.error):
+        return {}
+    out: dict[str, float | None] = {}
+    for base, count, stacks in items:
+        off = [stack for stack in stacks if not any(tag in (0x1B, 0x1C) for tag, _ in stack)]
+        if count < 2 or len(stacks) - len(off) != 1:
+            continue
+        health = [next((v for tag, v in stack if tag == 0x2B), None) for stack in off]
+        # A copy with nothing to say about it has no entry.
+        out[f"{base:08X}"] = None if count > len(stacks) or None in health else max(health)
+    return out
 
 
 def broken_gear(path: Path) -> set[str]:

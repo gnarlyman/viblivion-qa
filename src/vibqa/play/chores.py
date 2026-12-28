@@ -318,7 +318,8 @@ def better_carried(session: Any) -> list[str]:
         if piece.base > sum(worn[w] for w in under):
             out.append(piece.name)
             filled |= piece.mask
-    return out
+    # And the better copy of what she wears.
+    return out + [n for n in field_repair.better_copies(session) if n not in out]
 
 
 def empty_hand(session: Any) -> str | None:

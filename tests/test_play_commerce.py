@@ -57,7 +57,7 @@ def test_equipment_recall_prices_one_repair_tool_only_for_relevant_saved_damage(
     assert not read()
 
 
-def test_damaged_equipment_matches_only_saved_and_current_single_worn_items(tmp_path, monkeypatch):
+def test_damaged_equipment_matches_only_what_was_and_is_worn(tmp_path, monkeypatch):
     armor = struct.pack("<HIIf", 200, 8, 75, 2)
     blade = struct.pack("<IffIIIfH", 0, 1, 1, 0, 25, 144, 10, 10)
     master = tmp_path / "items.esm"
@@ -72,7 +72,7 @@ def test_damaged_equipment_matches_only_saved_and_current_single_worn_items(tmp_
     monkeypatch.setattr(probe_saves, "_read_record", lambda *_: (None, None))
     monkeypatch.setattr(probe_saves, "_player_contents", lambda *_, **__: (rows, ()))
     saved = probe_saves.worn_health(tmp_path)
-    assert saved == {"00000001": 4.315, "00000002": 27.9}
+    assert saved == {"00000001": 4.315, "00000002": 27.9, "00000004": 4.315}
     assert probe_saves.worn_whole(tmp_path) == set()
     rows += [(8, 1, [((0x1B, True),)]), (9, 1, [((0x12, 0),)])]
     assert probe_saves.worn_whole(tmp_path) == {"00000008"}
@@ -90,9 +90,10 @@ def test_damaged_equipment_matches_only_saved_and_current_single_worn_items(tmp_
     ]
     assert read(shield)["repair_hammers"] == 0
     assert not read(shield, complete=False)
-    for item in (dict(shield, count=2), dict(shield, equipped=False), dict(shield, ft=33)):
+    for item in (dict(shield, count=0), dict(shield, equipped=False), dict(shield, ft=33)):
         assert not read(item)
     assert not read(shield, shield)
+    assert read(dict(shield, count=2)) == dict(read(shield))  # a second copy in the pack hides nothing
     saved["00000001"] = 75
     assert not read(shield)
 

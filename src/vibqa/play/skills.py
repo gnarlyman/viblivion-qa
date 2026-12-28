@@ -4976,7 +4976,8 @@ def _wheel(session: Any, menu: dict[str, Any], rows: int) -> dict[str, Any]:
 def bring_up(session: Any, wanted: Any, *, below: bool = False) -> dict[str, Any]:
     """Bring the first row of the open list that is `wanted` (a name, a set of names or a test) into view,
     in one move. `absent`: the list does not have it, and there is nothing to look through. `unknown`: this
-    shim does not tell. `below`: only look further down than what is in view.
+    shim does not tell. `below`: only look further down than what is in view. Of several copies of a thing,
+    which stand together, all come into view: one was broken, and the sound one a row below (AI-850).
 
     Elara went through the 84 rows of her pack for a hammer 21 pages at a time, 15 seconds each, on every
     repair (AI-846)."""
@@ -4998,11 +4999,17 @@ def bring_up(session: Any, wanted: Any, *, below: bool = False) -> dict[str, Any
         if not view:  # a short list has no bar, and every row of it is in view
             return {"outcome": "shown" if any(test(o["label"]) for o in menu["options"]) else "unknown",
                     "steps": steps, "frames": frames}
-        if any(li == place for li, _ in view):
+        names, last, rows = dict(menu["_rows"]), place, place - (view[0][0] + 1)
+        while names.get(last + 1) == names[place]:
+            last += 1
+        there = {li for li, _ in view}
+        if place in there and (last in there or rows <= 0):
             return {"outcome": "shown", "steps": steps, "frames": frames}
-        out = _wheel(session, menu, place - (view[0][0] + 1))  # one row above it stays: others follow it
+        out = _wheel(session, menu, rows)  # one row above it stays: others follow it
         steps, frames = steps + out["steps"], frames + out["frames"]
         if out["outcome"] != "scrolled":
+            if place in there and out["outcome"] == "no_change":
+                return {"outcome": "shown", "steps": steps, "frames": frames}
             break
     return {"outcome": "unknown", "steps": steps, "frames": frames}
 

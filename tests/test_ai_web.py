@@ -292,7 +292,7 @@ def test_equipped_durability_tracks_verified_save_and_unique_live_copies(tmp_pat
     items.append({**items[1], "equipped": False})
     write_turn()
     eq = client.get(url).json()["equipment"]
-    assert eq["weapons"][0]["durability_pct"] is None
+    assert eq["weapons"][0]["durability_pct"] == 0  # two of it, and the save marks the worn one (AI-850)
     assert eq["armor"][0]["durability_pct"] is None
 
 

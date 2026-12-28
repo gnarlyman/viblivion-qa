@@ -665,7 +665,7 @@ def item_count(source: dict, base: int) -> int | None:
 
 
 def maintenance(saved: dict, training, inventory: dict) -> dict:
-    """Match the last save to single copies still equipped. The live Repair menu is authoritative."""
+    """Match the last save to what is still worn. The live Repair menu is authoritative."""
     items = inventory.get("items")
     if not saved or inventory.get("items_complete") is not True or not isinstance(items, list):
         return {}
@@ -676,7 +676,7 @@ def maintenance(saved: dict, training, inventory: dict) -> dict:
         key = item.get("id")
         if (
             key not in saved or key not in gear or counts[key] != 1 or item.get("equipped") is not True
-            or type(item.get("count")) is not int or item["count"] != 1
+            or type(item.get("count")) is not int or item["count"] < 1
         ):
             continue
         kind, name, maximum, enchanted = gear[key]

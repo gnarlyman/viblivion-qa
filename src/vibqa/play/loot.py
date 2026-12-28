@@ -21,6 +21,7 @@ from vibqa.play import (
     care,
     disarmed,
     errands,
+    field_repair,
     free_gear,
     gather,
     hazards,
@@ -480,11 +481,12 @@ class _Search:
             if row is None:
                 self.s.__dict__.setdefault("_not_listed", {})[name] = _hours(self.s)
             else:
-                if not row.get("equipped"):
+                if changed := not row.get("equipped"):
                     self.pick(row["i"])
                 self.read_message()
-                if _equipped(self.s, name):
+                if _equipped(self.s, name) and (changed or name not in field_repair.better_copies(self.s)):
                     put_on.append(name)
+                    field_repair.swapped(self.s, name)
         if not self.close() and self.read_message():
             self.close()
         return put_on
@@ -533,11 +535,16 @@ class _Search:
         The tab that is open has no button. nat_01_u took five pieces of steel and put none on: the armor tab
         was open, its button was looked for in vain, and that was the end of it."""
         moves = [tab, "Scroll down", "Scroll up"] if onward else [tab, "Scroll up", "Scroll down"]
+        whole = False
         for _ in range(16):
             menu = _menu(self.s)
             if menu.get("kind") != "inventory":
                 return None
             alike = [o for o in menu["options"] if o.get("label") == name]
+            if alike and len(alike) < sum(n == name for _, n in menu.get("_rows") or ()) and not whole:
+                whole = True  # the others are just out of view
+                self.bring_up(name)
+                continue
             if alike:
                 return max(alike, key=lambda o: (worn and bool(o.get("equipped")),
                                                  (o.get("stats") or {}).get("condition") or 0))
