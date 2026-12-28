@@ -107,7 +107,8 @@ def test_the_map_is_not_looked_at_again_while_someone_is_after_her(monkeypatch):
     monkeypatch.setattr(trip, "_short_of_air", lambda obs: False)
     s = _session(_row(BOAR, 1900, ft=36, hostile_game=1, away="no_way"))
     s._trip = SimpleNamespace(fit=lambda *a: True, busy=False, quest=None, breathless=False,
-                              stalled=lambda *a: False, sees_something=lambda obs: False)
+                              stalled=lambda *a: False, rooted=lambda obs: False,
+                              sees_something=lambda obs: False)
     s._map_refused_at = [-9000.0, 0.0, 0.0]
     assert trip.heed(s, s.cur) is None
     s.cur["nearby"] = []
