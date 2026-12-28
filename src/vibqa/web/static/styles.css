@@ -2864,3 +2864,12 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 @container (max-width:490px) { .hf-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .hf-filters .hf-dates { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .hf-map .hf-dead { fill:#ff9a87; stroke:#211318; stroke-width:.28; }
+
+.bs-total { display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 15px; margin:12px 0; font-size:13px; color:var(--text-2); }
+.bs-total strong { color:#7ed9b2; font-size:17px; }
+.bs-total .bs-alert { color:#ff928b; }
+.bs-dumps { padding:12px 14px; margin-bottom:12px; background:var(--surface-2); border-radius:8px; font-size:12px; }
+.bs-dumps summary { cursor:pointer; font-size:13px; font-weight:600; }
+.bs-dumps p,.bs-dump { color:var(--text-2); line-height:1.5; }
+.bs-dump { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:3px 12px; padding:6px 0; border-top:1px solid var(--border-strong); overflow-wrap:anywhere; }
+.bs-dump .mono { color:var(--text); }

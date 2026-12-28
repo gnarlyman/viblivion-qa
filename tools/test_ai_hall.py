@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vibqa.web import ai_hall as hall
+from vibqa.web import build_stability as tracker
 from vibqa.web.ai import register_ai_routes
 from vibqa.web.build_stability import build_report, stability
 
@@ -157,3 +158,66 @@ def test_lazy_report_etag_and_empty_history(tmp_path):
                 time.sleep(0.01)
             assert response.json()["report"]
             assert client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
+
+
+def test_dumps_without_results_and_duplicate_wer_reports(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    root = tmp_path / "ai_sessions"
+    folder = tmp_path / "dumps"
+    folder.mkdir()
+    session(root, "early", day=1)
+    session(root, "later", day=4)
+    session(root, "abort", day=2, game={"final": {"exit_code": 0x40000015}})
+    session(root, "trap", day=2, game={"final": {"exit_code": 0x80000003}})
+    write(root / "lost" / "manifest.json", {"session_id": "lost", "build": {"id": 398}})
+    write(root / "lost" / "status.json", {"session_id": "lost", "state": "lost"})
+    cfg = SimpleNamespace(repo_root=tmp_path)
+    stamp = tracker._time("2026-12-03T01:00:00Z")
+
+    def dump(pid, owner, suffix="", **kwargs):
+        return dict(
+            {
+                "dump": f"private/Oblivion64.exe{suffix}.{pid}.dmp",
+                "code": "0x40000015",
+                "state": "kept",
+                "at": "OpenAL32.dll+0x27714b",
+                "issue": "G-209",
+                "build": 398,
+                "who": owner,
+                "when": stamp,
+                "ours": False,
+            },
+            **kwargs,
+        )
+
+    calls = []
+
+    def listing(*args, **kwargs):
+        calls.append(1)
+        return [
+            dump(1, "abort", ours=True),
+            dump(1, "abort", "(1)"),
+            dump(2, "ai_lost"),
+            dump(2, "ai_lost", "(1)"),
+            dump(3, "ai_lost", build=397),
+            dump(4, "unattributed", build=None),
+        ]
+
+    monkeypatch.setattr(tracker, "local_dump_folder", lambda _: folder)
+    monkeypatch.setattr(tracker.crashes, "listing", listing)
+    cache = {}
+    data = stability(root, cache, lambda *_: None, cfg)
+    result = build_report(data, tmp_path / "none", 398)
+    assert result["ai"]["exits"] == 2
+    assert result["total_crashes"] == 3
+    assert result["ai"]["since"] == 5000
+    assert tracker._time(result["latest"]) == stamp
+    assert [d["sid"] for d in result["extra"]] == ["lost"]
+    assert "private" not in json.dumps(result)
+    assert build_report(data, tmp_path / "none", 397)["extra"][0]["sid"] == ""
+    stability(root, cache, lambda *_: None, cfg)
+    assert len(calls) == 1
+    (folder / "new.dmp").touch()
+    stability(root, cache, lambda *_: None, cfg)
+    assert len(calls) == 2

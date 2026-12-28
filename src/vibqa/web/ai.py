@@ -1154,7 +1154,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     from vibqa.web.build_stability import build_report, stability
 
     heroes = Report(root, "hall", lambda *args: history(*args, master=master))
-    exits = Report(root, "stability", stability)
+    cfg = getattr(app.state, "cfg", None)
+    exits = Report(root, "stability-exits", lambda *args: stability(*args, cfg=cfg))
 
     @app.get("/api/ai/hall")
     def ai_hall(request: Request) -> Response:

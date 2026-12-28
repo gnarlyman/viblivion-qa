@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import sqlite3
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from vibqa.crash_dumps import is_crash_exit_code
-from vibqa.web.ai import _local_file
+from vibqa import crashes
+from vibqa.config import AppConfig
+from vibqa.crash_dumps import is_crash_exit_code, local_dump_folder
+from vibqa.play import store
+from vibqa.web.ai import _local_file, _sig
 from vibqa.web.ai_lifetime import Row, _dict, _num
 from vibqa.web.ai_reports import _read, _scan
 
@@ -80,11 +86,13 @@ def _time(value: str | None) -> float | None:
         return None
 
 
-def _summary(rows: list[Row]) -> Row:
+def _summary(rows: list[Row], latest_dump: float | None = None) -> Row:
     counts = Counter(row["kind"] for row in rows)
     crashes = [row for row in rows if row["kind"] == "crash"]
     crashes.sort(key=lambda row: _time(row["end"]) or 0, reverse=True)
     last = _time(crashes[0]["end"]) if crashes else None
+    if latest_dump is not None:
+        last = max(last or 0, latest_dump)
     # Exclude overlapping games, unconfirmed exits and any undated crash from the clean exposure.
     known = all(_time(row["end"]) is not None for row in crashes)
     clean = [
@@ -103,8 +111,72 @@ def _summary(rows: list[Row]) -> Row:
     )
 
 
-def stability(root: Path, cache: Row, progress) -> dict[str, list[Row]]:
-    return {"sessions": _scan(root, cache, progress, _attempt) if root.is_dir() else []}
+def _dump_key(row: Row) -> tuple[str, str, str]:
+    # WER can write both Oblivion64.exe.PID.dmp and Oblivion64.exe(1).PID.dmp
+    # for the same fault. Preserve the owner directory and PID in the key.
+    path = re.sub(r"(?i)(\.exe)\(\d+\)(?=\.\d+\.dmp$)", r"\1", row["dump"])
+    return path.casefold(), row["at"].casefold(), row["code"].casefold()
+
+
+def _unlinked(root: Path, listing: list[Row]) -> list[Row]:
+    """Additional build evidence only. Session exits and scenario exits already have their own counts."""
+    seen = {_dump_key(row) for row in listing if row.get("ours", True) and row["dump"]}
+    out = []
+    for row in listing:
+        if row.get("ours", True) or not row.get("build") or row.get("state") not in ("kept", "rotates"):
+            continue
+        key = _dump_key(row)
+        if key in seen or row.get("code") == "cut off":
+            continue
+        seen.add(key)
+        owner = row["who"]
+        sid = owner.removeprefix("ai_")
+        # A sandbox name is only a hint. Require a local manifest for this build
+        # and a watchable session before offering a link.
+        if not store.SESSION_ID_RE.fullmatch(sid) or sid.startswith(("_", ".")):
+            sid = ""
+        if sid:
+            manifest = _read(_local_file(root, sid, "manifest.json"))
+            if _dict(manifest.get("build")).get("id") != row["build"] or not any(
+                _local_file(root, sid, f) for f in store.STATUS_FILES
+            ):
+                sid = ""
+        out.append(
+            dict(
+                build=row["build"],
+                sid=sid,
+                owner=owner,
+                end=datetime.fromtimestamp(row["when"], UTC).isoformat(),
+                at=row["at"],
+                code=row["code"],
+                issue=row.get("issue", ""),
+                state=row["state"],
+            )
+        )
+    return out
+
+
+def _extra_dumps(cfg: AppConfig, root: Path, cache: Row, sessions: list[Row]) -> list[Row]:
+    """A full crash listing reads every result and scenario summary. Reuse it between dump changes."""
+    folder = local_dump_folder("Oblivion64.exe")
+    if not folder:
+        return []
+    signature = hashlib.blake2s()
+    for pattern in ("*.dmp", "kept/*/*.dmp"):
+        for path in sorted(folder.glob(pattern)):
+            signature.update(repr((str(path), _sig(path))).encode())
+    signature.update(repr([(p["sid"], p["end"]) for p in sessions if p["crashes"]]).encode())
+    current = signature.hexdigest()
+    if current != cache.get("signature") or time.time() - cache.get("scanned", 0) > 900:
+        rows = crashes.listing(cfg, cfg.repo_root / "docs", dumps=folder)
+        cache.update(signature=current, scanned=time.time(), extra=_unlinked(root, rows))
+    return cache["extra"]
+
+
+def stability(root: Path, cache: Row, progress, cfg: AppConfig | None = None) -> dict[str, list[Row]]:
+    sessions = _scan(root, cache, progress, _attempt) if root.is_dir() else []
+    extra = _extra_dumps(cfg, root, cache, sessions) if cfg else []
+    return {"sessions": sessions, "extra": extra}
 
 
 def build_report(data: dict[str, list[Row]], db: Path, build: int) -> Row:
@@ -132,4 +204,20 @@ def build_report(data: dict[str, list[Row]], db: Path, build: int) -> Row:
                 )
         finally:
             conn.close()
-    return dict(build=build, ai=_summary(sessions), runs=_summary(runs))
+    extra = [d for d in data.get("extra", []) if d["build"] == build]
+    last_dump = max((_time(d["end"]) or 0 for d in extra), default=None)
+    ai = _summary(sessions, last_dump)
+    scenarios = _summary(runs, last_dump)
+    latest = max(
+        (p["end"] for p in [*extra, *ai["recent"], *scenarios["recent"]] if p["end"]),
+        key=lambda end: _time(end) or 0,
+        default=None,
+    )
+    return dict(
+        build=build,
+        ai=ai,
+        runs=scenarios,
+        extra=extra,
+        total_crashes=ai["exits"] + scenarios["exits"] + len(extra),
+        latest=latest,
+    )

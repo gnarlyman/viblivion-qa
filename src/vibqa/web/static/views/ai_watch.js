@@ -326,6 +326,23 @@ export async function renderWatch(root, sid) {
     if (page.isConnected && panel === "Lifetime") paintPanel();
   }
 
+  let crashData=null, crashPending=false, crashNext=0;
+  async function refreshCrashes() {
+    const build=data?.session?.build_id;
+    if (!build || panel!=="Incidents" || crashPending || performance.now()<crashNext) return;
+    const url="/api/builds/"+encodeURIComponent(build)+"/stability";
+    crashPending=true;
+    try {
+      const result=(await getIfChanged(url))||lastBodies.get(url);
+      crashData=result?.report;
+    } catch { /* retry when the WebUI is back */ }
+    finally {
+      crashNext=performance.now()+(crashData?30000:2500);
+      crashPending=false;
+    }
+    if (page.isConnected && panel==="Incidents") paintPanel();
+  }
+
   function paintPanel() {
     page.classList.toggle("has-panel", !!panel);
     panelEl.hidden = !panel;
@@ -345,7 +362,8 @@ export async function renderWatch(root, sid) {
       shownNode = data.character?.node_id;
       shownError = lifeError;
     }
-    let parts = panelParts(panel, data, { previous: previousPage, view, ask, lifetime, lifeError });
+    if (panel === "Incidents") refreshCrashes();
+    let parts = panelParts(panel, data, { previous: previousPage, view, ask, lifetime, lifeError, crashData });
     if (!parts.some(([, html]) => html)) parts = [["nothing", '<p class="aip-note">Nothing to show yet.</p>']];
     const have = new Map([...panelBody.children].map((el) => [el.dataset.part, el]));
     parts.forEach(([key, html], i) => {
@@ -537,6 +555,7 @@ export async function renderWatch(root, sid) {
   poll(root, () => (ended() ? TABS_MS : DETAIL_MS), async () => {
     if (performance.now() - tabsAt >= TABS_MS) await refreshTabs().catch(() => {});
     refreshLifetime();
+    refreshCrashes();
     if (ended() && performance.now() - askedAt < FINISHED_MS) return;
     askedAt = performance.now();
     const d = await getIfChanged(url());
