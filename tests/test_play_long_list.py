@@ -131,3 +131,32 @@ def test_all_copies_of_a_thing_come_into_view(monkeypatch):
     assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]
     assert [o["label"] for o in v3.menu_of(p.cur)["options"]].count("Cuirass") == 2
     assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]
+
+
+def chest(rows, whole=True):
+    """The player's side of a chest, as `batch1_neutral_100` saw it on turn 15037: each row has the id 51."""
+    def tile(i, p, n, id=-1, li=-1, s=None, y=300.0, tg=0):
+        return dict(i=i, p=p, n=n, id=id, li=li, x=200.0, y=y, w=400.0, h=81.0, v=1, vt=2, tg=tg, a=255,
+                    **({"s": s} if s else {}))
+
+    tiles = [tile(4, -1, "cont_icon_cont_off", 43, y=787.0, tg=1), tile(5, -1, "cont_list_contents", 13)]
+    for k, name in enumerate(("Iron Dagger", "Lesser Staff of Dispel")):
+        i = 10 * (k + 1)
+        tiles += [tile(i, 5, name.replace(" ", "_"), 51, 9 + k, y=300.0 + 81 * k, tg=1),
+                  tile(i + 1, i, "cont_item_name", s=name, y=300.0 + 81 * k)]
+    return {"mode": 2, "top_menu": 1008, "menu_class": 1008, "menu_tiles_ok": 1, "menu_tiles": tiles,
+            "cursor": [204.0, 412.0], "menu_rows": rows, "menu_rows_all": whole}
+
+
+def test_an_empty_list_next_to_rows_in_view_is_not_the_whole_list():
+    """AI-881: the shim named no row of a chest and called that the whole list, so nothing was ever stored."""
+    def read(obs):
+        return v3.menu_of(obs, width=640, height=480, clean=True)
+
+    assert {"Iron Dagger", "Lesser Staff of Dispel"} <= {o["label"] for o in read(chest([]))["options"]}
+    assert "_rows" not in read(chest([]))
+    told = [[10, 51, "Lesser Staff of Dispel"], [9, 51, "Iron Dagger"], [30, 51, "Apron of Adroitness"]]
+    assert read(chest(told))["_rows"][-1] == (30, "Apron of Adroitness")
+    empty = chest([])
+    empty["menu_tiles"] = empty["menu_tiles"][:2]
+    assert read(empty)["_rows"] == []  # an empty pack is one

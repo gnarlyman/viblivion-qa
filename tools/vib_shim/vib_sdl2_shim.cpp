@@ -5745,6 +5745,13 @@ static constexpr bool SkipOffscreenGearRow(int cls, float li, float y, float h) 
     return IsGearList(cls) && li >= 0 && h > 0 &&
            (y >= 960.0f || y + h <= 0.0f);
 }
+// Every row of a chest or a merchant has the id 51 (ContainerMenu::eItem). Rows of the other side and of other tabs
+// stay in its list at the place 99999, or below 0. The rows of the other two menus have ids above 1000.
+static constexpr bool IsGearRow(int cls, float li, float id) {
+    return IsGearList(cls) && li >= 0 && li < 90000.0f && (cls == 1008 ? id == 51.0f : id > 1000.0f);
+}
+static_assert(IsGearRow(1008, 3, 51) && !IsGearRow(1008, 99999, 51), "container rows of the open side");
+static_assert(IsGearRow(1002, 3, 1043) && !IsGearRow(1002, 3, 51), "inventory rows");
 static_assert(SkipOffscreenGearRow(1002, 29, 2562, 81), "offscreen inventory row");
 static_assert(!SkipOffscreenGearRow(1002, 6, 699, 81), "keep a row behind the footer for tab lookup");
 static_assert(!SkipOffscreenGearRow(1008, 1, -20, 81), "partially visible container row");
@@ -5856,7 +5863,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             // the visible name field. The visibility trait hides the entire subtree.
             if (g_turnVision && hidden)
                 continue;
-            if (g_turnVision && hasLi && li >= 0 && id > 1000.0f && IsGearList(*outClass))
+            if (g_turnVision && hasLi && IsGearRow(*outClass, li, id))
                 AddMenuRow(tile, (int)li, (int)id);
             if (g_turnVision && hasLi && SkipOffscreenGearRow(*outClass, li, y + cur.oy, h))
                 continue;

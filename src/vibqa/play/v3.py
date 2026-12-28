@@ -1255,7 +1255,10 @@ def menu_of(
                 if geometry:
                     out["_scroll_state"] = geometry
     # What the whole list holds, as (place, name), where the shim tells it. The sample has the rows in view.
-    if clean and obs.get("menu_rows_all") is True:
+    # Up to AI-881 it named no row of a chest or a merchant and called that the whole list: nobody
+    # stored a thing.
+    if clean and obs.get("menu_rows_all") is True and (obs.get("menu_rows") or not any(
+            t.get("v") and str(t.get("n")).endswith("_item_name") for t in tiles)):
         out["_rows"] = sorted((int(li), str(name)) for li, _, name in obs.get("menu_rows") or ())
 
     seen_labels: set[str] = set()
