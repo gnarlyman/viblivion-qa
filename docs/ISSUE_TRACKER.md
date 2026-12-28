@@ -1086,7 +1086,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-867](issues/AI-867/README.md)** | AI play / movement | Pit fixed (PR #134), seen in replays; the push off the walkway is open | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | PR #134 |
 | **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | Fixed (PR #137); live check pending | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | PR #137 |
 | **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Heal part fixed (PR #138); live check pending. Shield part: fight lab shows no gain from striking into the wind-up, shield stays | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
-| **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | **OPEN** | Weapons are ranked by damage times speed, though fights are limited by openings | - |
+| **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | Open; first 54 lab fights show no clear difference between dagger, shortsword and longsword | Weapons are ranked by damage times speed, though fights are limited by openings | - |
 | **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | **OPEN** | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
 | **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | **OPEN** | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | - |
 

@@ -17,3 +17,15 @@ The faster dagger is not swung more often than the shortsword. So damage per blo
 It did Elara no harm so far: in `batch1_good_078`-`084` the only blade it came across that would be better by damage was one Glass Longsword (20).
 
 **Open:** how much speed and reach are worth. There are no recorded fights with a longsword to take it from, so this needs trials in the fight lab, which is off.
+
+## Fight lab, 2026-12-28: no clear loser among the three lengths
+
+Same 54 fights as in AI-869, plain Daedric blades, Blade skill of Elara, 18 fights each. With the shield-first style in use (6 each):
+
+| Blade | damage Ã— speed | Damage a second | per landed blow | Blows landed a second | Health lost |
+| --- | --- | --- | --- | --- | --- |
+| Dagger (reach 0.6) | 26.6 | 13.6 | 17.5 | 0.78 | 70 |
+| Shortsword (0.8) | 25.2 | 13.0 | 17.8 | 0.73 | 64 |
+| Longsword (1.0) | 24.0 | 14.1 | 21.4 | 0.66 | 56 |
+
+The longsword is a little ahead on both counts, the opposite of our ranking, but the gaps are far smaller than the spread between fights. Six fights each do not settle it. The suspicion of this issue (a dagger is ranked too high) is neither confirmed nor refuted. What it would take: the same with about 30 fights per blade, only in the style in use.
