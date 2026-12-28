@@ -30,3 +30,5 @@ Evidence: `E:\ViblivionQA\ai_sessions\batch1_knight_075\events.jsonl`. Related: 
 - For Urzara there is in fact no way back known: a 300-unit fall in the Worm Gut Channels (`batch1_knight_070`, turn 6038) cut it off.
 
 **Second part in PR #131** (2026-12-28). In `batch1_knight_077` the loop was gone, but the goals still asked for a smith in Anvil. When no way back is known, the Sigil Stone is now the first goal and errands wait.
+
+**Live, 2026-12-28:** `batch1_knight_078` went from the Wastes to the Dead Halls of the tower in 13 decisions, straight for the Sigil Stone, with no door taken twice.
