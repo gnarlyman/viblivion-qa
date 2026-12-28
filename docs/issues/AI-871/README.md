@@ -49,3 +49,9 @@ Still open: back-steps from single enemies in the middle of a pack, and a run to
 - Live so far: `batch1_knight_086`, decision 32, left a fight through a door ("outnumbered"), one enemy followed and was killed alone (343 to 257 health). It was the first escape of that session, so it does not show the change of PR #143 yet.
 
 Correction: the second part is PR #145, not #144.
+
+## Live check, 2026-12-28 (sessions with PR #143 and #145)
+
+- **No small steps back in a pack:** `batch1_knight_087` and `batch1_neutral_093` took 12 decisions with three or more enemies within 600 units. None was a step back.
+- **Run out:** at decision 117 of `batch1_knight_087` Urzara, 163 health, three enemies within 130 units, ran for the door (37 units) and was through for 2 health. The move was already on the list as "Approach P1", so the new line was not needed there.
+- **Not seen yet:** a second escape from the same enemies after one of them has followed (the change of PR #143), and the new line itself.
