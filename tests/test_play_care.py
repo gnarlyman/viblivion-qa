@@ -470,7 +470,7 @@ def test_a_swimmer_waits_for_her_arm_too(monkeypatch):
         return obs
 
     s.step = still_busy
-    assert care.heal(s)["outcome"] == "partial" and s.log[:4] == ["heal_arm"] * 3 + ["heal_cast"]
+    assert care.heal(s)["outcome"] == "restored" and s.log[:4] == ["heal_arm"] * 3 + ["heal_cast"]
 
 
 def test_a_heal_that_did_some_good_says_so(monkeypatch):
@@ -723,7 +723,7 @@ def test_a_swimmer_is_told_why_the_heal_did_nothing(monkeypatch):
     "partial", "restored", "no_gain", "no_air", "unknown", "wrong_selection", "hostile",
     "incomplete", "hurt", "submerge", "menu", "timed", "legacy", "not_healing", "low_mp",
 ])
-def test_surface_heal_only_taps_a_verified_selected_spell_once(monkeypatch, case):
+def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
     s = _session(monkeypatch, hp=72 if case == "restored" else 56, potion=True,
                  gain=0 if case == "no_gain" else 8)
     _learned_heal(s, complete=case != "incomplete",
@@ -758,7 +758,11 @@ def test_surface_heal_only_taps_a_verified_selected_spell_once(monkeypatch, case
 
     s.step = step
     result = care.heal(s)
-    if case in {"partial", "restored", "no_gain"}:
+    if case == "partial":  # cast after cast, until the magicka is spent (AI-859)
+        assert result["outcome"] in ("partial", "restored") and set(s.log) == {"heal_cast", "heal_settle"}
+        assert s.log.count("heal_cast") == len(result["uses"]) > 1
+        assert all(b["hp"][0] == a["hp"][1] for a, b in zip(result["uses"], result["uses"][1:], strict=False))
+    elif case in {"restored", "no_gain"}:
         assert result["outcome"] == case
         assert result["uses"][0]["hp"] == [s.cur["hp"] - (0 if case == "no_gain" else 8), s.cur["hp"]]
         assert s.log.count("heal_cast") == 1 and set(s.log) == {"heal_cast", "heal_settle"}
@@ -767,6 +771,51 @@ def test_surface_heal_only_taps_a_verified_selected_spell_once(monkeypatch, case
         assert result["outcome"] in {"unsafe", "interrupted"} and s.log == ["heal_cast"]
     else:
         assert not s.log and not result["uses"]
+
+
+def test_a_cast_that_was_lost_in_the_water_is_made_again(monkeypatch):
+    """lab_ai859_old: the first key did nothing, no magicka went, and that was the whole step."""
+    s = _session(monkeypatch, hp=72, gain=8)
+    _learned_heal(s)
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
+    s.cur["possessions"]["selected_spell"], s.selected, s.new_game, s.turns = "00000136", True, True, []
+    raw_step = s.step
+
+    def step(tf, kind):
+        was = dict(s.cur)
+        obs = raw_step(tf, kind)
+        if s.log.count("heal_cast") == 1:
+            obs.update(hp=was["hp"], mp=was["mp"])
+        return obs
+
+    s.step = step
+    result = care.heal(s)
+    assert result["outcome"] == "restored" and s.log.count("heal_cast") == 2 and len(result["uses"]) == 1
+
+
+@pytest.mark.parametrize("comes, casts", [("a foe", 2), ("a blow", 2), ("no magicka", 1)])
+def test_she_stops_healing_in_the_water_when_something_comes_up(monkeypatch, comes, casts):
+    s = _session(monkeypatch, hp=56, gain=8)
+    _learned_heal(s)
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
+    s.cur["possessions"]["selected_spell"], s.selected, s.new_game, s.turns = "00000136", True, True, []
+    raw_step = s.step
+
+    def step(tf, kind):
+        obs = raw_step(tf, kind)
+        if comes == "no magicka":
+            obs["mp"] = 1.0
+        elif kind == "heal_cast" and s.log.count(kind) == 2:
+            if comes == "a foe":
+                obs["nearby"] = [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [600, 0, 0]}]
+            else:
+                obs["hp"] = 50
+        return obs
+
+    s.step = step
+    result = care.heal(s)
+    assert s.log.count("heal_cast") == len(result["uses"]) == casts
+    assert result["outcome"] == ("unsafe" if comes == "a blow" else "partial")
 
 
 def test_safe_learned_heal_conserves_a_potion_by_using_magic_first(monkeypatch):

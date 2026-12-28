@@ -1025,6 +1025,29 @@ class _Recovery:
         was, now = before.get("mp"), self.s.cur.get("mp")
         return _number(was) and _number(now) and now >= was
 
+    def surface_casts(self) -> str:
+        """Cast after cast, for as long as each one lands, the magicka lasts and nobody comes. batch1_good_071
+        swam among slaughterfish and needed seven decisions for 140 health, with one cast in each (AI-859)."""
+        first, lost = self.hp, 0
+        try:
+            for _ in range(MAX_CASTS):
+                before = self.s.cur
+                reason = self.surface_cast()
+                if reason == "no_gain" and lost < LOST_KEYS and self.not_cast(before):
+                    lost += 1  # as on land: the key came too early
+                    self.uses.pop()
+                    continue
+                if reason != "partial":
+                    break
+                was, left = self.uses[-1]["mp"]
+                if not _number(left) or left < was - left or skills._hostiles(self.s.cur, UNDER_FIRE):
+                    break
+                self.hp = self.s.cur["hp"]  # the next one has to add to this
+        finally:
+            self.hp = first
+        return "partial" if reason in ("unsafe", "no_gain") and self.s.cur.get("mode") == 1 and (
+            self.helped() and self.s.cur["hp"] > first) else reason
+
     def surface_cast(self) -> str:
         """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
         if not self.arm_free(afloat=True):
@@ -1145,7 +1168,7 @@ class _Recovery:
             self.hint = MUTE if self.mute() else SILENCED
             return self.drink_potion() or "no_confirmed_spell"
         if surface:
-            reason = self.surface_cast()
+            reason = self.surface_casts()
             self.hint = self.hint or (AFLOAT if reason == "unsafe" else None)
             return reason
         # Allow a previous swing to finish. A key tap during the animation can be lost,
