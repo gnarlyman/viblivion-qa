@@ -27,6 +27,7 @@ from vibqa.play import (
     sought,
     whereabouts,
 )
+from vibqa.play import protocol as P
 
 MOST = 10  # topics per action
 SERVICES = ("Barter", "Repair", "Training", "Spells", "Buy spells")
@@ -385,6 +386,16 @@ def _off_duty(session: Any, ref: str | None, labels: list[str]) -> str | None:
                f"until {(again + 1) % 24}." if again is not None else ""))
 
 
+def _stood_before(session: Any, ref: str | None, shown: str | None) -> str | None:
+    """Who answers in place of `ref`, by the window. batch1_neutral_069 spoke to Velwyn Benirus, but
+    Jesan Sextius stood in the same spot and answered. She took it for all Velwyn had to say (AI-856)."""
+    if not ref or not shown or shown == session.name_of(ref, None):
+        return None
+    return next((r["ref"] for r in sorted(P.nearby_raw(session.cur), key=lambda r: r["dist"])
+                 if r["type"] in ("NPC_", "CREA") and r["ref"] != ref and not r["dead"]
+                 and session.name_of(r["ref"], r["base"]) == shown), None)
+
+
 def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Ask the speaker in an open conversation, or walk up to `ref`, ask and leave."""
     run = loot._Search(session)
@@ -401,8 +412,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             ref = to_charm
     start = session.cur
 
+    missed: dict[str, Any] = {}
+
     def end(outcome: str, **more: Any) -> dict[str, Any]:
-        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **more}
+        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, "rules": RULES, **missed,
+                **more}
 
     if start.get("mode") == 1:
         if not ref:
@@ -450,7 +464,11 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     lines = [*heard, *lines]
     menu = loot._menu(session)
     name = (menu.get("text") or [None])[-1] if menu.get("kind") == "dialogue" else None
-    if memory_name := ((getattr(_memory(session), "contacts", None) or {}).get(ref) or {}).get("person"):
+    if opened and (other := _stood_before(session, ref, name)):
+        missed["not_reached"] = (f"{session.name_of(ref, None) or 'The one you wanted'} was not asked: "
+                                 f"{name} stood in front and answered. Ask again from another side.")
+        ref = other
+    elif memory_name := ((getattr(_memory(session), "contacts", None) or {}).get(ref) or {}).get("person"):
         name = memory_name
     elif opened:
         name = session.name_of(ref, None) or name

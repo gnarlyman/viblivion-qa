@@ -709,3 +709,23 @@ def test_part_of_what_they_want_is_no_news(monkeypatch):
     for held, news in ((4, False), (9, False), (10, True)):
         pack[7] = held
         assert talk.has_news(s, REF) is news
+
+
+@pytest.mark.parametrize("near, answers", [
+    ({"0000BC83": "Sabine Laul"}, "0000BC83"),  # the window names whoever stood in front
+    ({"0000BC83": "Jesan Sextius"}, "00003A98"), ({}, "00003A98")])  # nobody here goes by that name
+def test_whoever_answers_in_place_of_another_is_the_one_who_was_asked(monkeypatch, near, answers):
+    """Velwyn Benirus was spoken to, and Jesan Sextius stood in the same spot and answered (AI-856)."""
+    who = {"00003A98": "Velwyn Benirus", **near}
+    s = _session(monkeypatch, {"Anvil": ("I sing here.", None, "list")}, mode=1)
+    s.name_of = lambda ref, base: who.get(ref)
+    monkeypatch.setattr(talk.P, "nearby_raw", lambda obs: [
+        dict(ref=r, base=None, type="NPC_", dead=0, hostile=0, dist=60.0, pos=[0, 0, 0]) for r in who])
+    s.progress.curiosity.contacts["00003A98"] = {"person": "Velwyn Benirus"}
+    out = talk.ask(s, "00003A98")
+    assert out["speaker"] == {"ref": answers, "name": who[answers]}
+    assert ("Velwyn Benirus was not asked" in out.get("not_reached", "")) is (answers != "00003A98")
+    memory = s.progress.curiosity
+    memory.observe(dict(action=dict(type="ask", ref="00003A98"), result=dict(go_to=out),
+                        model_obs=dict(place="Inn"), model_obs_after=dict(mode="game", place="Inn")))
+    assert bool(memory.contacts["00003A98"].get("asked")) is (answers == "00003A98")
