@@ -17,3 +17,6 @@ What stops her at (38211, 48390). The leaf is drawn around (38171, 48281), so it
 
 ## Fix to make
 Step back in line with the opening before walking on, instead of shutting an open gate that is not in the way.
+
+## Fix 2026-12-28
+It was the post: the middle of the gate is at (38146, 48323), and she stood 79 units beside it. She now goes before the middle first. Replay from `batch1_good_043_t12961`, build 398: before (`lab_ai842_old`) two timeouts at the same spot as in the career, after (`lab_ai842_new`) through the gate on step 36.
