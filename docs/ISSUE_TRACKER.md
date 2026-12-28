@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (86)
+## Open AI Play Issues (87)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1068,6 +1068,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-849](issues/AI-849/README.md)** | AI Play | Fixed on main | A career halts at its next start once the mouse wheel was used | PR #112 (0ec78a07) |
 | **[AI-850](issues/AI-850/README.md)** | AI Play | Fixed on main, selling still to be seen live | With a second copy in the pack, worn-out gear is never noticed and the copy is never sold | PR #113 (c8b4d868) |
 | **[AI-851](issues/AI-851/README.md)** | AI Play | Open, cause known | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | - |
+| **[AI-852](issues/AI-852/README.md)** | AI Play | Open, cause not found yet | She walks into the lake for a chest that is reached through Wellspring Cave | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
