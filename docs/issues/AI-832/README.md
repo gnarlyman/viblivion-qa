@@ -18,3 +18,6 @@ She goes for the summoner first (AI-639), but it backs off to 400-1100 units, he
 
 ## Next
 See whether it happens again. If it does: let `caster_off` lapse after a while, and test that on the recorded fights.
+
+## Second occurrence: `batch1_neutral_056`, turns 143-149 (build 397, Fort Blueblood)
+A Marauder Battlemage kept its distance and summoned two more Scamps. Three attacks on it ended in `timeout` (143, 145, 148); the fourth killed it (149). Between them two Scamps were killed (144, 146). Health stayed between 316 and 368 of 368 the whole time, so it cost time, not safety. Still not fixed: act if such a fight becomes dangerous or is not won.
