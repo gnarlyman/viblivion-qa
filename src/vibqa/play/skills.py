@@ -1268,6 +1268,7 @@ class _GateWalk:
         self.tried: set[str] = set()
         self.passed: set[str] = set()  # those of them she went through
         self.shut: set[str] = set()  # doors whose open leaf stood in her way
+        self.lined: set[str] = set()  # doors before whose middle she went first
         self.events: list[dict] = []
         self.waited = [0, 0]  # steps and frames of the last use but for its last step, for the walk's count
         self.nav = getattr(session, "navigation", None) if enabled else None
@@ -1329,6 +1330,30 @@ class _GateWalk:
         self.events.append(dict(ref=door, source="walk", delivered=True, outcome="shut"))
         return after
 
+    def _in_line(self, gate: str, obs: dict, aim: list[float]) -> list[list[float]]:
+        """Before the middle of a door that swung away from her, and behind it, when she stands to its side.
+        batch1_good_043 opened the gate of the Arcane University from 79 units beside its middle, and walked
+        into the post. Then it looked for the open leaf until the gate fell shut, three times (AI-842)."""
+        row = next((r for r in obs.get("nearby") or () if P.fmt_id(P.parse_hex_id(r.get("ref"))) == gate), {})
+        shut, pos = (getattr(self.session, "_doorways", None) or {}).get(gate), obs.get("pos")
+        at, mid = row.get("pos"), row.get("mid")
+        if row.get("open_state") != 1 or gate in self.lined or not (shut and pos and at and mid):
+            return []
+        nx, ny = mid[0] - shut[0], mid[1] - shut[1]  # both wings of a gate together swing straight ahead
+        if (half := _dist_xy(at, shut)) >= 20.0:  # one leaf, on a hinge
+            ux, uy = (shut[0] - at[0]) / half, (shut[1] - at[1]) / half
+            side = math.copysign(1.0, ux * ny - uy * nx)
+            nx, ny = -uy * side, ux * side
+        if (length := math.hypot(nx, ny)) < 0.5 or _dist_xy(mid, shut) < 20.0:
+            return []
+        nx, ny = nx / length, ny / length
+        x, y = pos[0] - shut[0], pos[1] - shut[1]
+        if x * nx + y * ny >= 0 or not BESIDE_IT <= abs(x * ny - y * nx) <= PICK_DIST or (
+                (aim[0] - shut[0]) * nx + (aim[1] - shut[1]) * ny <= 0):
+            return []
+        self.lined.add(gate)
+        return [[shut[0] + n * nx, shut[1] + n * ny, pos[2]] for n in (-BEFORE_IT, BEFORE_IT)]
+
     def _leaf(self, obs: dict, aim: list[float], blocked: bool) -> str | None:
         """The open door that holds her up, by where it is drawn, or because she stands still with its leaf
         before her eyes. rt_life_28 pushed at the leaf of a gate of two wings for 20 seconds, while a Skeleton
@@ -1349,6 +1374,10 @@ class _GateWalk:
             return obs
         leaf = self._leaf(obs, aim, blocked)
         if leaf and leaf not in self.shut and not _hostiles(obs, ATTACK_REACH):
+            if line := self._in_line(leaf, obs, aim):
+                self.realign, self.align_until = line, steps + 8
+                self.events.append(dict(ref=leaf, source="walk", delivered=False, outcome="realigned"))
+                return obs
             return self._shut(leaf)
         if not new:
             return None
@@ -1401,6 +1430,9 @@ class _GateWalk:
                 self.align_until = steps + self.waited[0] + 6
                 self.session.__dict__.setdefault("gate_lines", {})[gate] = self.realign[-1]
                 event["realign"] = [[round(x) for x in p] for p in self.realign]
+            elif line := self._in_line(gate, after, aim):
+                self.realign, self.align_until = line, steps + self.waited[0] + 8
+                event["realign"] = [[round(x) for x in p] for p in line]
         self.events.append(event)
         if after.get("mode") == 1 and after.get("cell_id") == obs.get("cell_id"):
             self.nav.record(event, obs, self.session.seq, aim)
@@ -2788,6 +2820,7 @@ def shut_door_between(
 
 
 LEAF_NEAR, LEAF_FRAME = 90.0, 40.0  # units to an open leaf she is stopped at, and of frame at its hinge
+BESIDE_IT, BEFORE_IT = 35.0, 80.0  # units from the middle of an open door: to the side, and to walk from
 
 
 def open_leaf_between(session: Any, obs: dict[str, Any], goal: list[float]) -> str | None:

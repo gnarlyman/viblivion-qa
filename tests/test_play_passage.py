@@ -465,6 +465,27 @@ def test_the_wing_of_a_gate_that_holds_her_up_is_shut(monkeypatch, blocked, foe,
     assert (out is not None) is shuts is (s.inputs.count("open_gate") == 1)
 
 
+@pytest.mark.parametrize("pos,aim,lines_up", [
+    ([192, 401], [900, -210], True), ([105, 392], [900, -210], False),  # beside its middle, and before it
+    ([192, 401], [900, 800], False), ([192, 240], [900, -210], False)])  # not through it, and behind it
+def test_beside_an_open_gate_she_goes_before_its_middle_first(monkeypatch, pos, aim, lines_up):
+    """batch1_good_043 at the gate of the Arcane University, its numbers less (38000, 48000) (AI-842)."""
+    s = Hall()
+    s.gate_known, s.open, s._doorways = {GATE: "open"}, True, {GATE: [146, 323, 170]}
+    s.cur["nearby"][0].update(pos=[146, 323, 242], mid=[171, 281, 170], rad=252, open_state=1)
+    s.cur.update(pos=[*pos, 0], target=dict(ref=GATE, form_type=24))
+    monkeypatch.setattr(skills, "_aim", lambda session, ref, obs, steps, frames, done: done("arrived"))
+    walk = skills._GateWalk(s, EXIT)
+    walk.tried.add(GATE)
+    out = walk.attempt(s.cur, [*aim, 0], 3, blocked=True)
+    assert (out is s.cur and "open_gate" not in s.inputs) is lines_up
+    if lines_up:
+        assert [[round(v) for v in p] for p in walk.realign] == [[105, 392, 0], [187, 254, 0]]
+        walk.realign = []
+        assert walk.attempt(s.cur, [*aim, 0], 9, blocked=True) is not None  # that did not help: shut it
+        assert "open_gate" in s.inputs
+
+
 def test_a_box_that_comes_up_ends_the_aiming():
     s = Hall()
     s.cur["target"] = None
