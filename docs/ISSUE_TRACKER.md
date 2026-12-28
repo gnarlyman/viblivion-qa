@@ -402,7 +402,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (72)
+## Open Harness / QA / Oracle Issues (73)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -483,6 +483,7 @@
 | **[H-182](issues/H-182/README.md)** | Harness / QA Runner & Scripts (process) | **OPEN** | Uncommitted Scenario Edits Leak Into Concurrent Sweeps | - |
 | **[H-189](issues/H-189/README.md)** | Harness / QA Shim & Runner | **OPEN (fixed for `vibqa play --senses 2` only; scripted runs still lack `hp`/`mp`)** | Shim Telemetry Never Reports `hp` / `mp`: the PDB Resolver Lacks the `fPCBaseHealthMult` / `fPCBaseMagickaMult` RVAs | AI play `T2_a`, build 135 |
 | **[H-521](issues/H-521/README.md)** | Harness / QA Runner & Scripts | **OPEN**, low priority | test_live_video: a new resolution test fails now and then under load | - |
+| **[H-522](issues/H-522/README.md)** | Harness / QA Issue | **OPEN** | s_wave2_magic_vampire_shrine selects the player with a click when the view is third person, disables them and crashes the game | - |
 
 ---
 
