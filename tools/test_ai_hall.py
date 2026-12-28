@@ -85,9 +85,16 @@ def test_fork_counts_gains_once_and_retains_inherited_quest(tmp_path, monkeypatc
     cache = {}
     data = hall.history(root, cache, lambda *_: None)
     result = hall.hall(data, {})
-    assert result["lives"] == result["main"] == 2
+    assert result["lives"] == 1
+    assert result["branches"] == result["main"] == 2
     assert len(result["wins"]) == result["completed"] == 1
     assert result["wins"][0]["sid"] == "origin"
+    assert result["main_shared"]
+    inherited = hall.hall(data, {"build": "398"})
+    assert (inherited["lives"], inherited["branches"]) == (1, 2)
+    assert inherited["main"] == 2 and not inherited["wins"] and not inherited["main_shared"]
+    unrelated = [dict(p, start="missing_t00001") if p["sid"] == "left" else p for p in data]
+    assert not hall.hall(unrelated, {})["main_shared"]
     assert result["kills"] == 16
     assert result["deaths"] == 1 and result["play"] == 20000
     assert result["foes"] == [("Rat", 4)]
@@ -100,6 +107,23 @@ def test_fork_counts_gains_once_and_retains_inherited_quest(tmp_path, monkeypatc
     assert hall.hall(data, {"role": "Mage"})["sessions"] == 0
     assert hall.history(root, cache, lambda *_: None) == data
     assert len(calls) == 3
+
+
+def test_origins_distinguish_new_games_and_group_repeated_seed_loads(tmp_path):
+    for sid in ("fresh1", "fresh2", "import1", "import2", "import3"):
+        session(tmp_path, sid)
+        save(tmp_path, sid)
+        if sid.startswith("import"):
+            path = tmp_path / sid / "manifest.json"
+            digest = ("b" if sid == "import3" else "a") * 64
+            write(path, dict(json.loads(path.read_bytes()), seed_save_sha256=digest))
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    report = hall.hall(data, {})
+    assert (report["lives"], report["branches"], report["sessions"]) == (4, 5, 5)
+    for entry in cache["rows"].values():
+        del entry["data"]["seed"]
+    assert hall.history(tmp_path, cache, lambda *_: None) == data
 
 
 def test_missing_start_and_retry(tmp_path, monkeypatch):
@@ -115,7 +139,7 @@ def test_missing_start_and_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(hall, "_attempt", lambda r, s, m: ("first" if s == "second" else None, {}, None))
     data = hall.history(tmp_path, {}, lambda *_: None)
     result = hall.hall(data, {})
-    assert result["lives"] == result["deaths"] == result["main"] == 1
+    assert result["lives"] == result["branches"] == result["deaths"] == result["main"] == 1
     assert result["kills"] == 0 and not result["wins"]
     assert result["measured"] == 1
     assert data[-1]["streak"] == 5000
@@ -248,3 +272,49 @@ def test_cyrodiil_projection_reads_inclusive_world_bounds(tmp_path):
         assert client.get(area["url"]).status_code == 404
     master.write_bytes(master.read_bytes().replace(b"Cyrodiil", b"WrongMap") + b"\0")
     assert ai_map.bounds(master) is None
+
+
+def test_hall_lab_modes_keep_the_last_regular_save(tmp_path, monkeypatch):
+    session(tmp_path, "regular", ms=1000)
+    origin = save(tmp_path, "regular")
+    session(tmp_path, "arena_lab_1", origin, reason="dead", ms=3000)
+    save(tmp_path, "arena_lab_1")
+
+    def saved(path, digest):
+        kills = 5 if path.parent.name == origin else 17
+        return dict(quests=[], stats={"People Killed": 0, "Creatures Killed": kills})
+
+    monkeypatch.setattr(hall, "_saved", saved)
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    regular = hall.hall(data, {})
+    assert (regular["lives"], regular["kills"], regular["deaths"], regular["play"]) == (1, 5, 0, 1000)
+    assert regular["lab_sessions"] == 0
+    all_sessions = hall.hall(data, {"labs": "include"})
+    assert all_sessions["lives"] == 1 and all_sessions["kills"] == 17
+    labs = hall.hall(data, {"labs": "only", "build": "398"})
+    assert (labs["sessions"], labs["kills"], labs["deaths"]) == (1, 12, 1)
+    assert labs["records"]["Longest survival"][0]["value"] == 3000
+    assert hall.hall(data, {"labs": "only", "build": "399"})["sessions"] == 0
+    # The Hall of Fame filter never drops lab evidence from build stability.
+    assert len(stability(tmp_path, {}, lambda *_: None)["sessions"]) == 2
+
+
+def test_lab_flag_legacy_labels_and_existing_index(tmp_path):
+    for sid, options in (
+        ("explicit", {"lab": True}),
+        ("probe", {"lab": False, "label": "AI-480 LAB"}),
+        ("lab-test", {}),
+        ("collaboration", {"label": "label check"}),
+        ("labyrinth", {}),
+    ):
+        session(tmp_path, sid)
+        path = tmp_path / sid / "manifest.json"
+        write(path, dict(json.loads(path.read_bytes()), options=options))
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    assert {p["sid"] for p in data if p["lab"]} == {"explicit", "probe", "lab-test"}
+    assert hall.hall(data, {})["sessions"] == 2
+    for entry in cache["rows"].values():
+        del entry["data"]["lab"]
+    assert hall.history(tmp_path, cache, lambda *_: None) == data

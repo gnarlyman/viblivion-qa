@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import mmap
+import re
 import struct
 from collections import Counter
 from functools import lru_cache
@@ -121,6 +122,19 @@ def _tamriel(master: Path, signature: tuple[int, int]) -> dict[int, tuple[int, i
     return cells
 
 
+# Fight labs use the explicit flag. Other lab runners identify their
+# sessions by name or label, including sessions launched with lab=False.
+_LAB = re.compile(r"\blabs?\b", re.IGNORECASE)
+
+
+def _is_lab(sid: str, manifest: Row) -> bool:
+    options = _dict(manifest.get("options"))
+    return options.get("lab") is True or any(
+        _LAB.search(value.replace("_", " "))
+        for value in (sid, _text(manifest.get("label")), _text(options.get("label")))
+    )
+
+
 def _row(root: Path, sid: str, cache: Row) -> Row:
     manifest = _read(_local_file(root, sid, "manifest.json"))
     st = _read(_local_file(root, sid, "status.json"))
@@ -165,7 +179,9 @@ def _row(root: Path, sid: str, cache: Row) -> Row:
     )
     return dict(
         sid=sid,
+        lab=_is_lab(sid, manifest),
         start=parent.get("node_id"),
+        seed=_text(manifest.get("seed_save_sha256")) if not parent else "",
         tip=tip.get("node_id") if own else None,
         retry=retry if parent else None,
         day=_text(manifest.get("created_at"))[:10],
@@ -197,15 +213,43 @@ def _row(root: Path, sid: str, cache: Row) -> Row:
     )
 
 
+def _origins(by_id: dict[str, Row]) -> dict[str, str]:
+    """Resolve ancestry before filtering, including forks from intermediate checkpoints."""
+    origins = {}
+    for sid in by_id:
+        path = set()
+        while sid not in origins:
+            if sid in path or sid not in by_id:
+                # A cycle or a missing session ends the trace at the last known ID.
+                origins[sid] = sid
+                break
+            path.add(sid)
+            row = by_id[sid]
+            if not row["start"]:
+                # Independent new games can have identical names. Repeated imports
+                # of the same external save, however, share a single starting point.
+                origins[sid] = "seed:" + row["seed"] if row["seed"] else sid
+                break
+            sid = row["start"].rpartition("_t")[0]
+        for child in path:
+            origins[child] = origins[sid]
+    return origins
+
+
 def history(root: Path, cache: Row, progress, master: Path | None = None) -> list[Row]:
     rows = _scan(root, cache, progress, _row, career=True) if root.is_dir() else []
     cells = _tamriel(master, _sig(master)) if master and master.is_file() else {}
-    consumed = {p["start"] for p in rows if p["tip"]}
-    retries = {p["retry"] for p in rows if p["tip"]}
+    # Upgrade old indexes without reparsing the archived saves.
+    for p in rows:
+        if "lab" not in p or ("seed" not in p and not p["start"]):
+            manifest = _read(_local_file(root, p["sid"], "manifest.json"))
+            p["lab"] = _is_lab(p["sid"], manifest)
+            p["seed"] = _text(manifest.get("seed_save_sha256")) if not p["start"] else ""
     by_id = {p["sid"]: p for p in rows}
+    origins = _origins(by_id)
     cuts = cache.setdefault("cuts", {})
 
-    def streak(row: Row) -> int | None:
+    def streak(row: Row, *, same_group: bool = False) -> int | None:
         # Follow the save actually loaded. A death after that save belongs to
         # another attempt unless this was an explicit retry of the death.
         elapsed = row["ms"]
@@ -219,6 +263,8 @@ def history(root: Path, cache: Row, progress, master: Path | None = None) -> lis
             parent = start.rpartition("_t")[0]
             if parent not in by_id:
                 return None
+            if same_group and by_id[parent]["lab"] != row["lab"]:
+                break
             if start not in cuts:
                 cuts[start] = _cut(root, parent, start).get("time_ms")
             if cuts[start] is None:
@@ -230,10 +276,11 @@ def history(root: Path, cache: Row, progress, master: Path | None = None) -> lis
     return [
         dict(
             p,
+            origin=origins[p["sid"]],
             visited=sorted({cells[c] for c in p["cells"] if c in cells}),
             fatal=cells.get(p["death_cell"]),
-            leaf=bool(p["tip"] and p["tip"] not in consumed and p["sid"] not in retries),
             streak=streak(p),
+            group_streak=streak(p, same_group=True),
         )
         for p in rows
     ]
@@ -262,6 +309,27 @@ def _rank(rows: list[Row], key, ascending=False) -> list[Row]:
     return sorted(best.values(), key=lambda x: x["value"], reverse=not ascending)[:10]
 
 
+def _shared_main_win(data: list[Row], wins: list[Row], journals: list[Row]) -> bool:
+    """Only attribute branches to a win we can trace through the loaded saves."""
+    completed = [p for p in journals if MAIN in p["quests"]]
+    if len(wins) != 1 or len(completed) < 2:
+        return False
+    by_id = {p["sid"]: p for p in data}
+    origin = wins[0]["sid"]
+    for branch in completed:
+        seen = set()
+        while branch["sid"] != origin:
+            start = branch["start"]
+            if not start or start in seen or MAIN in branch["gained"]:
+                return False
+            seen.add(start)
+            parent = by_id.get(start.rpartition("_t")[0])
+            if not parent or MAIN not in (parent["quests"] or []):
+                return False
+            branch = parent
+    return True
+
+
 def hall(data: list[Row], filters: Row) -> Row:
     def matches(p):
         return (
@@ -270,8 +338,16 @@ def hall(data: list[Row], filters: Row) -> Row:
             and (not filters.get("until") or bool(p["day"] and p["day"] <= filters["until"]))
         )
 
+    # A lab that loads a career's last save must not hide the career's
+    # terminal path when labs are excluded. Other filters still select
+    # recording sessions and terminal paths within the chosen population.
+    labs = filters.get("labs")
+    if labs != "include":
+        data = [p for p in data if p["lab"] == (labs == "only")]
+    consumed = {p["start"] for p in data if p["tip"]}
+    retries = {p["retry"] for p in data if p["tip"]}
     rows = [p for p in data if matches(p)]
-    tips = [p for p in rows if p["leaf"]]
+    tips = [p for p in rows if p["tip"] and p["tip"] not in consumed and p["sid"] not in retries]
     deaths = [p for p in rows if p["dead"]]
     wins = [p for p in rows if MAIN in p["gained"]]
     journals = [p for p in tips if p["quests"] is not None]
@@ -299,7 +375,7 @@ def hall(data: list[Row], filters: Row) -> Row:
         "Highest level": _rank(rows, lambda p: p["level"]),
         "Most kills": _rank(rows, lambda p: _kills(p["stats"])),
         "Most gold": _rank(rows, lambda p: p["gold"]),
-        "Longest survival": _rank(rows, lambda p: p["streak"]),
+        "Longest survival": _rank(rows, lambda p: p["streak" if labs == "include" else "group_streak"]),
         "Most quests": _rank(rows, lambda p: len(p["quests"] or [])),
         "Most books read": _rank(rows, lambda p: p["stats"].get("Books Read")),
         "Largest bounty": _rank(rows, lambda p: p["stats"].get("Largest Bounty")),
@@ -314,7 +390,9 @@ def hall(data: list[Row], filters: Row) -> Row:
     return dict(
         facets={k: sorted({p[k] for p in data if p[k]}) for k in FACETS},
         sessions=len(rows),
-        lives=len(tips),
+        lab_sessions=sum(p["lab"] for p in rows),
+        lives=len({p["origin"] for p in tips}),
+        branches=len(tips),
         deaths=len(deaths),
         journals=len(journals),
         saved=len(saved),
@@ -326,6 +404,7 @@ def hall(data: list[Row], filters: Row) -> Row:
         stats=stats,
         completed=gains.total(),
         main=quests[MAIN] if journals else None,
+        main_shared=_shared_main_win(data, wins, journals),
         wins=[_leader(p, p["day"]) for p in wins],
         milestones=[[title, quests[f] if journals else None, gains[f]] for f, title in QUESTS.items()],
         levels=[[n, sum((p["level"] or 0) >= n for p in tips)] for n in (10, 20, 30, 40, 50)],

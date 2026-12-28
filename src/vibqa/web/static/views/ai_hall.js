@@ -22,10 +22,10 @@ function bars(items, label="") {
 
 function achievements(d) {
   const rows = d.milestones.map(([title, count, gains]) => `<div class="hf-quest"><span class="${count || gains ? 'earned' : ''}">${count || gains ? "◆" : "◇"} &nbsp;${esc(title)}</span><strong>${num(count)}</strong><strong>${num(d.measured ? gains : null)}</strong></div>`).join("");
-  return panel("Quest milestones", `<div class="hf-quest hf-label"><span>Quest line or chapter</span><span>Paths</span><span>Earned</span></div>${rows}`,
-    "Paths include inherited wins. Earned counts a completion once, even if the save branches.") +
-    `<div class="hf-stack">${panel("Level milestones",bars(d.levels,"Level "),"Saved paths at or above each level.")}
-    ${panel("Life experiences",bars(d.feats))}${panel("Skills mastered",bars(d.skills),"Saved paths with a base skill of 100.")}</div>`;
+  return panel("Quest milestones", `<div class="hf-quest hf-label"><span>Quest line or chapter</span><span>Branches</span><span>Earned</span></div>${rows}`,
+    "Branches include inherited wins. Earned counts a completion once, even if the save branches.") +
+    `<div class="hf-stack">${panel("Level milestones",bars(d.levels,"Level "),"Saved branches at or above each level.")}
+    ${panel("Life experiences",bars(d.feats))}${panel("Skills mastered",bars(d.skills),"Saved branches with a base skill of 100.")}</div>`;
 }
 
 function combat(d) {
@@ -153,8 +153,16 @@ const sections = {
 };
 function filters(d,params) {
   const fields = {name:"Characters", race:"Races", role:"Classes", alignment:"Alignments", build:"Builds"};
-  return `<form class="hf-filters">${Object.entries(fields).map(([k,label])=>{
+  const labs = params.get("labs");
+  return `<form class="hf-filters">
+  <select class="select select-sm" name="labs" aria-label="Lab sessions">
+    <option value="">Exclude labs</option>
+    <option value="include" ${labs==="include"?"selected":""}>Include labs</option>
+    <option value="only" ${labs==="only"?"selected":""}>Labs only</option>
+  </select>
+  ${Object.entries(fields).map(([k,label])=>{
     const opts = [...d.facets[k]];
+    if (params.get(k) && !opts.includes(params.get(k))) opts.push(params.get(k));
     if (k==="build") opts.sort((a,b)=>Number(b)-Number(a));
     return `<select class="select select-sm" name="${k}" aria-label="${label}"><option value="">All ${label.toLowerCase()}</option>${opts.map(v=>`<option value="${esc(v)}" ${params.get(k)===v?"selected":""}>${esc(k==="build"?"#"+v:v.replaceAll("_"," "))}</option>`).join("")}</select>`;
   }).join("")}
@@ -162,21 +170,39 @@ function filters(d,params) {
   <a href="#ai?hall=1">Reset</a></div></form>`;
 }
 
+const questDate = new Intl.DateTimeFormat("en-US", {dateStyle:"long", timeZone:"UTC"});
+
+function mainQuest(d) {
+  const count = d.wins.length;
+  const headline = count ? `${num(count)} main quest completion${count===1?"":"s"}`
+    : d.measured ? "No main quest completions recorded" : "No measured main quest progress";
+  const winners = d.wins.map(p => {
+    const date = new Date(p.value+"T00:00:00Z");
+    const when = Number.isNaN(date.getTime()) ? "" : ` · <time datetime="${esc(p.value)}">${questDate.format(date)}</time>`;
+    return `<div class="hf-winner">${link(p)}${when}</div>`;
+  }).join("");
+  let note = "";
+  if (d.main > 1 && d.main_shared) note = `${num(d.main)} lifetime branches share this achievement.`;
+  else if (d.main > 0 && (!count || d.main !== count)) {
+    note = `${num(d.main)} lifetime ${d.main===1?"branch has":"branches have"} the main quest complete.`;
+  }
+  return `<div class="hf-banner">${trophy}<div><small>MAIN QUEST &nbsp; / &nbsp; LIGHT THE DRAGONFIRES</small>
+    <h2>${headline}</h2>${winners}${note ? `<em>${note}</em>` : ""}</div></div>`;
+}
+
 function overview(d) {
   const day = d.stats["Days Passed"];
   return `<div class="hf-metrics">
-    ${tile("Lifetimes",num(d.lives),num(d.sessions)+" sessions")}
+    ${tile("Lifetimes",num(d.lives),`${num(d.sessions)} ${d.sessions===1?"session":"sessions"}${d.lab_sessions?` · ${num(d.lab_sessions)} ${d.lab_sessions===1?"lab":"labs"}`:""}<br>${num(d.branches)} ${d.branches===1?"branch":"branches"}`)}
     ${tile("Playtime",hrs(d.play),day==null?"Game days unknown":num(day)+" game days")}
     ${tile("Kills",num(d.kills),num(d.stats["Creatures Killed"])+" creatures · "+num(d.stats["People Killed"])+" people")}
     ${tile("Deaths",num(d.deaths),"All attempts")}
     ${tile("Quests",num(d.measured ? d.completed : null),"Saved completions")}
     ${tile("Gates closed",num(d.stats["Oblivion Gates Shut"]),num(d.stats["Places Discovered"])+" places discovered")}
   </div>
-  <div class="hf-banner">${trophy}<div><small>MAIN QUEST &nbsp; / &nbsp; LIGHT THE DRAGONFIRES</small>
-    <h2>${d.main==null?"No saved quest history":num(d.main)+" lifetime"+(d.main===1?"":"s")+" with the main quest complete"}</h2>
-    <span>${d.measured ? num(d.wins.length)+" recorded completion"+(d.wins.length===1?"":"s") : "No measured progress"}${d.wins.map(p=>` · ${link(p)} <small>${esc(p.value)}</small>`).join("")}</span></div></div>
+  ${mainQuest(d)}
   <details class="hf-method"><summary>${num(d.measured)} of ${num(d.checkpoints)} sessions with new saves have comparable counters · How totals work</summary>
-  Each terminal save path counts as a lifetime. A retry continues its previous path. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} paths have readable quest flags. Filters apply to the recording session or the last session on a path, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
+  Labs are sessions with the lab flag or the word “lab” or “labs” in their ID or label. Exclude labs is the default. Each new game or distinct imported starting save counts as one lifetime. Each saved path at its last checkpoint counts as a branch, including a lifetime with no forks. Retries continue the same branch. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} branches have readable quest flags. Filters apply to the recording session or the last session on a branch, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
 }
 
 export function renderHall(root,params) {
