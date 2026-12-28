@@ -2419,6 +2419,13 @@ def test_with_a_pack_on_her_she_runs_back_out_and_takes_no_small_steps(flying, m
     assert "retreat" in kinds(3, dist=900)[0]
     many, back = kinds(3)
     assert "retreat" not in many and back == [run]
+    pack = _pack(3)
+    for near, said in ((300, True), (900, False)):  # one of them came along before (AI-873)
+        pack[0].update(followed_her=True, dist=near)
+        row, = [r for r in M.no_escape([pilot.M.Move("way_back", "Run", run, "here")], {"nearby": pack})]
+        assert ("Xivilai followed you" in row.text) is said and row.action == run
+    others = [M.Move("engage_guarded", "Fight", {"type": "attack"}, "situation")]
+    assert M.no_escape(others, {"nearby": [{**pack[0], "dist": 100}]}) == others
     s.keyed_doors = {"0005D1EB"}  # locked behind her: no way out
     assert kinds(3)[1] == []
     del s.keyed_doors

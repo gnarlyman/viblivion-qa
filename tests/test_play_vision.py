@@ -1325,6 +1325,26 @@ def test_a_door_found_locked_is_marked_from_afar_until_she_has_the_key(monkeypat
     assert [r.get("locked") for r in seen["nearby"]] == [True, None, None]
 
 
+def test_a_lock_is_forgotten_only_on_evidence():
+    """batch1_neutral_093 closed the lockpick menu, the word for the lock was not there yet, and the Very Hard
+    gate counted as open: twice more it was the way out of the fight in which it died (AI-873)."""
+    gate, door = "00022906", {"ref": "00022906", "type": "DOOR", "name": "Gate", "leads_to": "Morimath"}
+    s = SimpleNamespace(keyed_doors={gate}, cur={"nearby": []})
+
+    def open_by_now(frame, hud=(), target=door):
+        return skills.no_lock_on(s, {"world_frame": frame, "hud": list(hud)}, target)
+
+    assert not open_by_now(1000) and not open_by_now(1000 + skills.PROMPT_FRAMES - 1)
+    assert not open_by_now(1050, ["Quicksaving..."])
+    assert open_by_now(1000 + skills.PROMPT_FRAMES)  # it had the time to show, and did not
+    assert not open_by_now(2000)
+    assert open_by_now(2010, target={**door, "ref": "000000C3"})  # another door, never found locked
+    assert not open_by_now(2000 + skills.PROMPT_FRAMES)  # looked away in between: from the start
+    assert open_by_now(2130, ["Morimath"])
+    s.cur["nearby"] = [{"ref": "0x00022906", "ft": 24, "open_state": 1}]
+    assert open_by_now(3000)
+
+
 def _way(name, walk, pos, back=False, type="DOOR", can=True):
     return {"name": name, "type": type, "estimated_walk": walk, "pos": pos, "can_approach": can,
             **({"back_to_previous": True} if back else {})}

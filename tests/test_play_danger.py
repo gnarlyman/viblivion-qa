@@ -90,6 +90,20 @@ def test_pursuit_depends_on_nearby_live_hostiles_and_an_interior_door():
         assert not guard.pending(arrival)
 
 
+def test_who_came_through_a_door_after_her_is_known_from_then_on():
+    """batch1_knight_087 used two doors eleven times with the same two Spider Daedra behind (AI-873)."""
+    guard = danger.Pursuit()
+    here = dict(sample(140, 100, enemy(), enemy("00000098")), cflags=1)
+    there = dict(sample(150, 100, cell="0x00000043"), cflags=1)
+    refs = [a["ref"] for a in danger.nearby_raw(here)]
+    assert len(refs) == 2 and not any(guard.followed(here, ref) for ref in refs)
+    guard.crossed(here, there, 1500)
+    assert guard.followed(there, refs[0])
+    guard.crossed(there, here, 1500)  # back where the other one has stayed
+    assert guard.followed(here, refs[0]) and not guard.followed(here, refs[1])
+    assert not guard.followed(there, None) and not guard.followed(there, "000000EE")
+
+
 @pytest.mark.parametrize(
     "update,reason",
     [

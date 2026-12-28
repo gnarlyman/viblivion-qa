@@ -50,12 +50,26 @@ class Move:
         return same(self.action)
 
 
+CLOSE = 700.0  # units: an enemy this near comes along through a door
+
+
 def surrounded(seen: dict[str, Any]) -> bool:
     """Whether she has a pack on her. In 163 of 659 recorded steps back three or more enemies were within 600
     units: 72% ended under a blow within seconds, and three moves later 35 health were gone. With one or two
     near it cost none (AI-871)."""
     return sum(bool(row.get("hostile") and not row.get("dead") and row.get("dist", math.inf) < AROUND)
                for row in seen.get("nearby") or ()) >= PACK
+
+
+def no_escape(rows: list[Move], seen: dict[str, Any]) -> list[Move]:
+    """Say of each door offered as a way out that those on her have come through one before (AI-873)."""
+    who = [str(row.get("name") or "someone") for row in seen.get("nearby") or ()
+           if row.get("followed_her") and row.get("dist", math.inf) < CLOSE]
+    if not who:
+        return rows
+    note = f" [{', '.join(dict.fromkeys(who))} followed you through a door before and will most likely again]"
+    return [Move(row.key, row.text + note, row.action, row.source)
+            if row.key == "way_back" or row.key.startswith("withdraw_via_") else row for row in rows]
 
 
 def on_the_way(rows: list[Move], doors: list[dict[str, Any]] | None) -> list[Move]:
