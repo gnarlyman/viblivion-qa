@@ -34,3 +34,10 @@ Armor at 0 protects from nothing. The game's own lists agree: in `batch1_good_06
 - Hammers go to the best copy, which is the one she wears.
 - The worse copies are for sale. In a shop only a row that shows a lower condition than another one of the same name is sold.
 - The gear panel shows the durability of the worn copy.
+
+## Verified 2026-12-28
+Merged in PR #113 (`c8b4d868`). Replay `lab_ai850_a` of `batch1_good_061_t07072`, build 398: one `repair` put on the sound cuirass, greaves and gauntlets (0 before, 100 after) and the better boots (3 before, 95 after).
+
+**Live:** the careers were restarted with it at 00:26. In the first save of each session everything worn is at 95 or better, but for the sword of `batch1_knight_061` (64). The gear panel shows a value for every piece (`batch1_good_063`, `batch1_neutral_068`, `batch1_knight_061`).
+
+**Not yet seen:** the sale of a worse copy in a shop. Covered by tests only.
