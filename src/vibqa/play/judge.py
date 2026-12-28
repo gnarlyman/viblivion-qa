@@ -332,7 +332,7 @@ def judge_exit_transition(
                     or (count == 0 and t.get("actor") == "model" and decision.get("source") in OWN)
                 )
                 and not re.search(
-                    r"(?im)\b(?:key_down|mouse_button|mouse_move)\b", str(t.get("compiled", ""))
+                    r"(?im)\b(?:key_down|mouse_button|mouse_move|mouse_wheel)\b", str(t.get("compiled", ""))
                 )
             )
             # start_01_002 clicked "Finished", and the save that was due came before the next cell. It ended

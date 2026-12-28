@@ -50,7 +50,7 @@ SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
 NOTICE = 1011  # a text and "Continue", over the world
 _ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]+")
-_INPUT_VERBS = {"key_down", "key_up", "mouse_move", "mouse_button"}
+_INPUT_VERBS = {"key_down", "key_up", "mouse_move", "mouse_button", "mouse_wheel"}
 _SHORTCUT_KEYS = {0x29, 0x43}  # console, quickload (DIK)
 
 
