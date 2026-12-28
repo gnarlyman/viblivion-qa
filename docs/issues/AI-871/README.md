@@ -57,3 +57,12 @@ Correction: the second part is PR #145, not #144.
 - **Not seen yet:** a second escape from the same enemies after one of them has followed (the change of PR #143), and the new line itself.
 
 **Second escape seen (corrects "Not seen yet" above):** in `batch1_knight_087`, Urzara escaped at decision 116 from `FF004E08` and `FF004E09`, another one followed and was killed. At decision 130 a second escape from the same two was allowed, and the Spiderling that followed was killed (health 149 before, 148 after, with a potion and a heal). The old rule would have refused it. The gain was small: both Spider Daedra lived and came after Urzara again (AI-873). The new line "Run back out" itself has not been chosen yet.
+
+## The line "Run back out" in play (2026-12-28)
+
+Chosen twice since the fix:
+
+- `batch1_knight_087`, decision 156: chosen at 98 health with 40 m to go. Died on the way.
+- `batch1_neutral_093`, decision 96: stopped on the way by the rule "it keeps up with you", 298 to 242 health.
+
+Two cases are too few to judge the line. The first one was chosen late, not wrongly built.
