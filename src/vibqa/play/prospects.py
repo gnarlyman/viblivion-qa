@@ -24,6 +24,7 @@ NEAR, FLOOR = 1500.0, 300.0  # who is in it: so far off, and so far up or down
 POTIONS = 0.5  # of what her potions heal, the share that a fight leaves her time for
 DEAR = 0.8  # a fight that costs more than this share of what she has is worth a word
 NO_CHOICE = "Running is no choice now"
+CANNOT = "you cannot kill"  # said of one that heals as fast as she can hurt it, see moves._no_lost_cause
 IN_THE_WAY = 170.0  # somebody nearer than this stands where she would have to walk
 
 
@@ -162,10 +163,10 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
         if row.get("ref") in each and each[row["ref"]] is None:
             grows = bestiary.kind(foes[row["ref"]]["base"], bestiary.level_of(session)).takes_back
             row["outlook"] = (
-                "healed as fast as you hurt it when you fought it with this weapon: you cannot kill it with "
+                f"healed as fast as you hurt it when you fought it with this weapon: {CANNOT} it with "
                 "what is in your hand. Go past it or leave"
                 if row["ref"] in stood else
-                f"heals {round(grows, 1):g} health a second and you deal about {dealt:.0f}: you cannot kill "
+                f"heals {round(grows, 1):g} health a second and you deal about {dealt:.0f}: {CANNOT} "
                 "it with what is in your hand. Go past it or leave"
                 if grows else
                 f"takes minutes to kill at the {dealt:.0f} health a second you deal")
