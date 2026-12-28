@@ -91,6 +91,7 @@ from vibqa.play import (
     lava,
     ledges,
     levers,
+    liking,
     locks,
     loot,
     magic,
@@ -1744,7 +1745,7 @@ class PlaySession:
             return None
         self._ck_at = time.monotonic()
         trigger = {"stages_done": self._ck_due, "deferred_by": self._ck_wait}
-        if self.new_game and self.pursuit.pending(self.cur):
+        if self.new_game and (self.pursuit.pending(self.cur) or checkpoints.hunted(self.cur)):
             trigger["hunted"] = checkpoints.health_share(self.cur)
         extra = {}
         if self.new_game:
@@ -5098,7 +5099,7 @@ class PlaySession:
         if typ == "protect":
             return lambda: care.protect(self)
         if typ == "charm":
-            return lambda: care.charm(self, action["ref"])
+            return lambda: liking.cast_or_say_why(self, action["ref"])
         if typ == "recover_magicka":
             return lambda: care.recover_magicka(self)
         if typ == "wait_hour" and "until" in action:

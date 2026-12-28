@@ -218,7 +218,8 @@ def _sampled(faces: np.ndarray, x0: float, y0: float, n: int) -> tuple[np.ndarra
     size = np.linalg.norm(normal, axis=1)
     good = size > 1e-3
     flat = np.where(good, np.abs(normal[:, 2]) / np.maximum(size, 1e-9), 0.0) >= STEEP
-    columns, heights, stand = [], [], []
+    # Not empty: a sliver between the middles is in none of them, and that ended a session (AI-814).
+    columns, heights, stand = [np.zeros(0, np.int64)], [np.zeros(0)], [np.zeros(0, bool)]
     # Faces seen from above: every column middle inside.
     low = np.clip(np.ceil((faces[:, :, :2].min(1) - (x0, y0)) / GRAIN - 0.5), 0, n).astype(np.int64)
     high = np.clip(np.floor((faces[:, :, :2].max(1) - (x0, y0)) / GRAIN - 0.5) + 1, 0, n).astype(np.int64)

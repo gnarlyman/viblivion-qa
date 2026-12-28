@@ -387,3 +387,14 @@ def test_an_area_that_kills_is_not_walked_through_or_fallen_into():
             for p in floor.along(a, b)]
     assert min(math.dist(p[:2], (400.0, 0.0)) for p in legs) > 270.0
     assert not floor.heights(400.0, 0.0)
+
+
+@pytest.mark.parametrize("face", [
+    [[0.1, 0.1, 0], [0.5, 0.1, 0], [0.1, 0.5, 0]],  # between the middles of the columns
+    [[900, 900, 0], [950, 900, 0], [900, 950, 0]],  # outside of the square
+])
+def test_a_face_that_no_column_meets_is_no_error(face):
+    """It ended batch1_knight_040 on open land (AI-814)."""
+    columns, heights, stand = solid._sampled(np.array([face], np.float32), 0.0, 0.0, 8)
+    assert len(columns) == len(heights) == len(stand) == 0
+    solid.Surfaces(np.array([face], np.float32), 0.0, 0.0, 64.0)

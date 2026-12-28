@@ -35,9 +35,10 @@ MOST = 120 * P.SHIM_FPS
 BLIND = 6 * P.SHIM_FPS  # nobody in sight for so long: over to the blade
 DRINK_AT, ENOUGH = 0.25, 0.4  # of full health: a potion, until this much is in hand or on its way
 DUDS = 8  # shots that did nothing to anybody
-TO_BLADE = ("empty", "no_effect", "lost_sight", "timeout")  # the sword goes on from there
+NO_SHOT, HURT = 5 * P.SHIM_FPS, 0.15  # so long without a shot, and this share of her health gone meanwhile
+TO_BLADE = ("empty", "no_effect", "lost_sight", "no_shot", "timeout")  # the sword goes on from there
 FELT = 0.3  # share of a shot that must reach the enemy for the staff to be worth it
-SELF = 40.0  # units of a foot of area, and she keeps twice that away from where a ball bursts
+FOOT = 22.0  # units of a foot of area (fMagicUnitsPerFoot)
 
 
 def _name(session: Any) -> str | None:
@@ -61,6 +62,16 @@ def take(session: Any, name: str) -> bool:
         run.pick(row["i"])
     run.close()
     return row is not None and bool(row.get("equipped") or loot._equipped(session, name))
+
+
+def _bystander(obs: dict[str, Any], at: list[float], area: int) -> bool:
+    """Somebody who is no enemy would stand in the blast. She herself does not count: the game leaves out who
+    cast it (FindExplosionLOS). For fear of her own blast she held the Staff of Storms at a Clannfear until
+    she was dead, and never fired (AI-811)."""
+    return area > 0 and any(
+        r["type"] in ("NPC_", "CREA") and not r["dead"] and r["hostile"] != 1 and r.get("pos")
+        and P.parse_hex_id(r["ref"]) != 0x14 and math.dist(r["pos"][:3], at[:3]) <= FOOT * area + ROOM
+        for r in P.nearby_raw(obs))
 
 
 def choose(session: Any, ref: str) -> tuple[staffs.Staff, int, bool] | None:
@@ -200,6 +211,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
     click_t, shot_t, casting, misfires = -10**9, -10**9, False, 0
     sight_t, way, keys_held, kills = 0, None, False, []
     max_hp = (obs.get("possessions") or {}).get("max_hp") or obs.get("hp") or 100.0
+    quiet, quiet_t, quiet_lost = 0, 0, 0.0  # shots, frame and health lost when she last fired
     healing: list[tuple[float, float]] = []
     drinks: list[str] = []
     top = float(session.cur.get("hp") or 0.0)
@@ -280,6 +292,10 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
             return done("empty")
         if shots >= DUDS and not hits:
             return done("no_effect")
+        if quiet != shots:
+            quiet, quiet_t, quiet_lost = shots, now, lost
+        elif not casting and now - quiet_t >= NO_SHOT and lost - quiet_lost >= HURT * max_hp:
+            return done("no_shot")
         # Whoever falls soonest, and of those the nearest.
         opp = min(sees or foes, key=lambda f: (math.ceil((f["hp"] or 100.0) / max(1, staff.damage)), f["d"]))
         near = min(foes, key=lambda f: f["d"] - f["reach"])
@@ -334,7 +350,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         # With somebody at her heels and room to run to, she turns her back and runs until there is time.
         flee = not casting and spare < 40.0 and worth > 0.0 and act not in (duel.ACT_RECOIL, duel.ACT_STAGGER)
         ready = (not casting and act in (duel.ACT_NONE, None) and left > 0 and opp in sees
-                 and abs(turn) < 90.0 and opp["d"] > 2 * SELF * staff.area
+                 and abs(turn) < 90.0 and not _bystander(obs, at, staff.area)
                  and _clear(obs, me, at, set()))
         kind = "staff_run" if flee and not ready else "staff_aim"
         lines: list[str] = []

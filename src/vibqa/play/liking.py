@@ -40,8 +40,23 @@ def cast(session: Any, ref: str) -> dict[str, Any]:
     """Charm them, and forget what they thought of her: the next look at it tells."""
     out = care.charm(session, ref)
     seen = getattr(session, "dispositions_seen", None)
+    if out["outcome"] == "unavailable":
+        return out
     if seen:
         seen.pop(str(session.name_of(ref, None)).casefold(), None)
+    session.__dict__.setdefault("_ask_anew", set()).add(ref)  # what they held back, whatever the score
+    return out
+
+
+def cast_or_say_why(session: Any, ref: str) -> dict[str, Any]:
+    """The Charm as a step of its own. Five of nine of batch1_knight_042 came back as "unavailable" and no
+    more, and it took that for a wrong reference (AI-808)."""
+    out = cast(session, ref)
+    if out["outcome"] == "unavailable":
+        known = care._known_charm((session.cur or {}).get("possessions") or {}, session.magic,
+                                  getattr(session, "saved_stats", None))
+        out["hint"] = ("They have to stand right before you, calm, with no enemy near. The person is not the "
+                       "problem: go up to them first." if known else "You know no Charm that you can cast.")
     return out
 
 

@@ -178,3 +178,21 @@ def test_a_mace_that_hangs_still_does_not_stop_her():
         obs = {"mode": 1, "world_frame": frame, "pos": [5824, 1454, 15200], "nearby": [
             {"ref": "0x" + HEAP, "pos": ROCKS, "mid": [5996.0, 1624.0, 15400.0], "rad": 60.0}]}
         assert swings.pause(s, obs, [[5956, 1548, 15166], [6050, 1617, 15166]]) == 0
+
+
+def test_below_them_she_goes_back_the_way_she_came():
+    """batch1_knight_041 stopped 150 units from the middle of a heap 250 wide, and died there (AI-815)."""
+    s = SimpleNamespace(world=SimpleNamespace(hazards={HEAP: {"effect": "impact", "name": "CTrapCaveIn01"}}))
+    came = [(78168, 5533, 1366, 15762), (78179, 5624, 1376, 15762), (78192, 5697, 1399, 15762),
+            (78203, 5763, 1424, 15762), (78214, 5839, 1464, 15754), (78221, 5874, 1482, 15740)]
+    held = []
+    for frame, x, y, up in came:
+        obs = {"mode": 1, "world_frame": frame, "pos": [x, y, 15190.0], "nearby": [
+            {"ref": "0x" + HEAP, "pos": ROCKS, "mid": [5997.0, 1624.0, up], "rad": 247.5}]}
+        held.append((swings.pause(s, obs, [[5956, 1548, 15166], [6050, 1617, 15166]]), s._swing_back))
+    assert not any(hold for hold, _ in held[:4])
+    hold, back = held[4]
+    assert hold and math.dist(back[:2], [5997.0, 1624.0]) >= 347.5 and back[0] == 5697
+    obs = {**obs, "world_frame": 78228, "pos": back}  # and there she waits
+    obs["nearby"][0]["mid"] = [5997.0, 1624.0, 15719.0]
+    assert swings.pause(s, obs, [[5956, 1548, 15166], [6050, 1617, 15166]]) and s._swing_back is None

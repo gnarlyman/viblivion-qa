@@ -126,3 +126,38 @@ def test_a_staff_with_a_shot_left_stays_in_her_hand(monkeypatch):
     s = _session(_foe(MINOTAUR, 300.0, 80.0), held=True, goal="own_life")
     assert chores.ready_weapon(s, MINOTAUR) is None
     assert duel.hostiles(s.cur, 400.0)
+
+
+def test_her_own_blast_does_her_nothing_but_a_bystander_counts():
+    """The game leaves out who cast it (FindExplosionLOS), and a foot is 22 units (AI-811)."""
+    at = [300.0, 0.0, 0.0]
+    her = {**_foe("00000014", 0.0, 50.0), "ft": 35, "hostile": 0}
+    citizen = {**_foe("00000222", 600.0, 50.0), "ft": 35, "hostile": 0}
+    assert not ranged._bystander({"pos": [0.0] * 3, "nearby": [her, _foe(MINOTAUR, 300.0, 9.0)]}, at, 15)
+    assert ranged._bystander({"pos": [0.0] * 3, "nearby": [citizen]}, at, 15)
+    assert not ranged._bystander({"pos": [0.0] * 3, "nearby": [citizen]}, at, 0)
+    assert not ranged._bystander({"pos": [0.0] * 3, "nearby": [{**citizen, "dead": 1}]}, at, 15)
+
+
+def test_with_no_shot_and_her_health_going_the_blade_goes_on(monkeypatch):
+    """batch1_knight_039 held a staff at a Clannfear for 264 steps, fired nothing, and died."""
+    storm = staffs.Staff("000914B8", "Staff of Storms", 30, "shock", 15, 15)
+    s = _session(_foe(MINOTAUR, 300.0, 180.0), held=True)
+    s.cur |= {"hp": 308.0, "body": {"weapon_out": 1, "act": duel.ACT_NONE}, "cell_id": "0x1",
+              "world_frame": 0, "possessions": {"max_hp": 308.0}, "rot": [0.0, math.pi / 2]}
+    s.seq = 0
+    monkeypatch.setattr(ranged, "_clear", lambda *a: False)  # something is always in the way
+    monkeypatch.setattr(duel, "_trace_file", lambda session: None)
+    monkeypatch.setattr(ranged.skills, "nav_for", lambda *a: None)
+    monkeypatch.setattr(ranged.combat_magic, "drink_health", lambda session: (None, 0, 0))
+
+    def step(turn, kind):
+        assert kind != "staff_shoot"
+        s.cur = {**s.cur, "hp": s.cur["hp"] - 1.5, "world_frame": s.cur["world_frame"] + turn.frames,
+                 "frames_run": turn.frames}
+        return s.cur
+
+    s.step = step
+    out = ranged._shoot(s, MINOTAUR, storm, 15)
+    assert out["outcome"] == "no_shot" and out["outcome"] in ranged.TO_BLADE
+    assert ranged.NO_SHOT <= out["frames"] < 2 * ranged.NO_SHOT and s.cur["hp"] > 150.0
