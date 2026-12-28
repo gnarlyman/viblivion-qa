@@ -2395,6 +2395,37 @@ def run_viblivion_scenario(
                 dump = keep_dump(dump, exe_dst.name, proc.pid, art_out_dir / "crash", f"vib_run_{run_id}")
                 crash_dump, crash = str(dump), crash_place(dump)
 
+        if (
+            (is_crash_exit_code(exit_code) or crash_dump)
+            and "repro " not in json.dumps(user_overrides)
+            and (exit_code is None or (int(exit_code) & 0xFFFFFFFF) != 0xFFFFFFFF or crash_dump)
+        ):
+            try:
+                from vibqa.ops.crash_dispatch import notify_and_enqueue_crash
+                from vibqa.ops.store import certified_build_file
+
+                cert_file = certified_build_file(cfg)
+                cert_bid = (
+                    json.loads(cert_file.read_text(encoding="utf-8")).get("build_id")
+                    if cert_file.is_file()
+                    else None
+                )
+                if cert_bid is not None and int(build_id) == int(cert_bid):
+                    notify_and_enqueue_crash(
+                        cfg,
+                        who=f"V#{run_id}",
+                        build_id=int(build_id),
+                        exit_code=exit_code,
+                        crash_at=str(crash.get("at") or ""),
+                        dump_path=crash_dump,
+                        phase=scenario_name,
+                        source="qa-runner",
+                        evidence_path=str(art_out_dir),
+                        auto_message_agy=True,
+                    )
+            except Exception:
+                pass
+
         after_snap = snapshot_host_dirs(watch_roots)
         host_changed = diff_host_snapshots(before_snap, after_snap)
 

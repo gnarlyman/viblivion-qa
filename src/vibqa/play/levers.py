@@ -476,7 +476,7 @@ def _note(session: Any, ref: str, is_open: bool) -> None:
     before = _known(session).get(ref) or {}
     if not is_open and before.get("open") is False and before.get("quests") == row["quests"]:
         row["again"] = min(HOURS, 2 * before.get("again", AGAIN))
-    row.update({k: before[k] for k in ("lock", "pos", "cell", "name", "passage") if k in before})
+    row.update({k: before[k] for k in ("lock", "pos", "cell", "name", "passage", "doors") if k in before})
     _known(session)[ref] = row
 
 
@@ -657,8 +657,25 @@ def here(session: Any) -> tuple[Gate, ...]:
     cell = P.parse_hex_id((getattr(session, "cur", None) or {}).get("cell_id"))
     plane = getattr(getattr(session, "world", None), "plane", None) if levers.walls else None
     own = levers.cells.get(cell) or levers.cells.get(plane(cell) if plane else None, ())
+    if land := _in_the_open(session, levers, cell):
+        own = (*own, *(gate for gate in land if gate not in own))
     locked = tuple(gate for gate in _locked(session).values() if gate.cell == cell)
     return (*own, *locked) if locked else own
+
+
+def _in_the_open(session: Any, levers: Levers, cell: int | None) -> tuple[Gate, ...]:
+    """The gates on the paths of this whole land. The map has a cell for each square of it, and the gate of
+    Castle Kvatch is in the next one to the spot before it. batch1_knight_083 ran against it for 20 minutes
+    (AI-872)."""
+    cells = getattr(getattr(session, "world", None), "_cells", None) or {}
+    land = cells[cell].world if cell in cells else None
+    if land is None:
+        return ()
+    made = session.__dict__.setdefault("_land_gates", {})
+    if land not in made:
+        made[land] = tuple(gate for at, gates in levers.cells.items() if at in cells
+                           and cells[at].world == land for gate in gates if gate.marked and gate.points)
+    return made[land]
 
 
 def stand_open(session: Any) -> frozenset[str]:
@@ -907,8 +924,12 @@ def _floor(session: Any, bare: bool = False) -> _Floor | None:
 
     gates, obs = here(session), session.cur
     grid = skills.nav_for(session, obs) if gates and obs.get("pos") else None
-    if grid is None or getattr(grid, "z_tol", None) is None or not hasattr(grid, "near"):
+    if grid is None or not hasattr(grid, "near"):
         return None
+    if getattr(grid, "z_tol", None) is None:  # an open land: `floorroute` knows its great gates
+        gates = _in_the_open(session, session.levers, P.parse_hex_id(obs.get("cell_id")))
+        if not gates:
+            return None
     floor = _floor_of(grid, gates)
     return floor if floor.of or bare else None
 
@@ -1289,9 +1310,29 @@ def _behind(session: Any) -> set[str]:
     if not any(gate.first or is_open(session, gate) is False for gate in here(session)) or (
             not hasattr(world := getattr(session, "world", None), "_by_ref")):
         return set()
-    cell = P.parse_hex_id(session.cur.get("cell_id"))
-    return {P.fmt_id(door.ref) for door in floorroute._doors_by_cell(world).get(cell, ())
-            if (front := floorroute._front(door)) and barred(session, front)}
+    cell, off = floorroute._space(world, P.parse_hex_id(session.cur.get("cell_id"))), {}
+    for door in floorroute._doors_by_cell(world).get(cell, ()):
+        if (front := floorroute._front(door)) and (gate := barred(session, front)):
+            off[P.fmt_id(door.ref)] = gate.ref
+    if (floor := _floor(session)) and floor.spot(session.cur["pos"]) is not None:
+        for gate in dict.fromkeys(floor.of.values()):
+            if (row := _known(session).get(gate.ref)) is not None:
+                row["doors"] = sorted(door for door, by in off.items() if by == gate.ref)
+    return set(off)
+
+
+def doors_behind(session: Any) -> frozenset[int]:
+    """The doors that a gate she found shut kept her from, wherever she is now. Out of the chapel, the
+    nearest way into the passage of Castle Kvatch is the trap door behind its gate again (AI-872)."""
+    levers = getattr(session, "levers", None)
+    if not isinstance(levers, Levers):
+        return frozenset()
+    rows = {ref: row for ref, row in _known(session).items() if row.get("doors")}
+    if not rows:
+        return frozenset()
+    gates = {gate.ref: gate for own in levers.cells.values() for gate in own if gate.ref in rows}
+    return frozenset(P.parse_hex_id(door) for ref, gate in gates.items() if is_open(session, gate) is False
+                     for door in rows[ref]["doors"])
 
 
 def settle(session: Any, goal: Any) -> None:

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import crash_place, is_crash_exit_code, local_dump_folder
+from vibqa.crash_dumps import crash_place, is_crash_exit_code, local_dump_folder, pe_image_timestamp
 
 KEPT, ROTATES, GONE, NONE = "kept", "rotates", "gone", "none"
 EXE = "Oblivion64.exe+"
@@ -89,39 +89,90 @@ def of_sessions(cfg: AppConfig) -> list[dict[str, Any]]:
     return out
 
 
-def of_nobody(folder: Path | None, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The dumps no run or session of ours names. 75 lay there on 2026-12-24, and the list said nothing."""
-    named, out = {Path(row["dump"]).name for row in rows if row["dump"]}, []
-    for path in sorted(folder.glob("*.dmp")) if folder else ():
+def of_nobody(
+    folder: Path | None,
+    rows: list[dict[str, Any]],
+    *,
+    stamp_to_build: dict[int, int] | None = None,
+    sessions_root: Path | None = None,
+) -> list[dict[str, Any]]:
+    """The dumps no run or session of ours names (including preserved dumps under `<dumps>/kept/`)."""
+    named = {Path(row["dump"]).name for row in rows if row["dump"]}
+    candidates: list[tuple[Path, str]] = []
+    if folder:
+        candidates.extend((p, ROTATES) for p in sorted(folder.glob("*.dmp")))
+        kept = folder / "kept"
+        if kept.is_dir():
+            candidates.extend((p, KEPT) for p in sorted(kept.glob("*/*.dmp")))
+    out: list[dict[str, Any]] = []
+    for path, state in candidates:
         if path.name in named:
             continue
         place = crash_place(path)
         home = Path(place.get("exe") or "?").parent
-        out.append({"who": home.name or "?", "when": path.stat().st_mtime, "what": f"started from {home}",
-                    "build": None, "code": place.get("code") or "cut off", "phase": "",
-                    "at": place.get("at") or "", "dump": str(path), "state": ROTATES, "ours": False})
+        stamp = int(place.get("image") or 0)
+        build_id = (stamp_to_build or {}).get(stamp) if stamp else None
+        if build_id is None and sessions_root and home.name.startswith("ai_"):
+            manifest = sessions_root / home.name.removeprefix("ai_") / "manifest.json"
+            if manifest.is_file():
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf-8", errors="replace"))
+                    bid = (data.get("build") or {}).get("id")
+                    if isinstance(bid, int):
+                        build_id = bid
+                except (OSError, ValueError):
+                    pass
+        who = path.parent.name if state == KEPT else (home.name or "?")
+        out.append({
+            "who": who,
+            "when": path.stat().st_mtime,
+            "what": f"started from {home}",
+            "build": build_id,
+            "code": place.get("code") or "cut off",
+            "phase": "",
+            "at": place.get("at") or "",
+            "dump": str(path),
+            "state": state,
+            "ours": False,
+        })
     return out
 
 
 def issues(docs: Path) -> dict[str, str]:
-    """{offset in the game's file: the issue whose page names it}"""
+    """{module+offset (casefolded): the issue whose page names it}."""
     out: dict[str, str] = {}
     for page in sorted((docs / "issues").glob("G-*/README.md")):
         try:
             text = page.read_text(encoding="utf-8")
         except OSError:
             continue
+        for mod, offset in re.findall(r"\b([A-Za-z0-9_.-]+\.(?:exe|dll))\+0x([0-9a-fA-F]{3,})\b", text):
+            out.setdefault(f"{mod.casefold()}+0x{offset.casefold()}", page.parent.name)
         for offset in re.findall(r"\+0x([0-9a-fA-F]{4,})\b", text):
-            out.setdefault(f"{EXE}0x{offset.casefold()}", page.parent.name)
+            out.setdefault(f"{EXE.casefold()}0x{offset.casefold()}", page.parent.name)
     return out
 
 
 def listing(cfg: AppConfig, docs: Path, dumps: Path | None = None) -> list[dict[str, Any]]:
     """All crashes, the newest first. `dumps`: where Windows writes them."""
     known = issues(docs)
+    stamp_to_build: dict[int, int] = {}
+    for build_id, exe in _ask(cfg, "SELECT id, exe_path FROM builds ORDER BY id"):
+        if exe:
+            stamp = pe_image_timestamp(Path(exe))
+            if stamp > 0:
+                stamp_to_build[stamp] = int(build_id)
     rows = [*of_runs(cfg), *of_sessions(cfg)]
-    rows += of_nobody(dumps or local_dump_folder(EXE.rstrip("+")), rows)
-    return [{**row, "issue": known.get(row["at"], "")} for row in sorted(rows, key=lambda r: -r["when"])]
+    rows += of_nobody(
+        dumps or local_dump_folder(EXE.rstrip("+")),
+        rows,
+        stamp_to_build=stamp_to_build,
+        sessions_root=cfg.artifacts_root / "ai_sessions",
+    )
+    return [
+        {**row, "issue": known.get(str(row["at"]).casefold(), "")}
+        for row in sorted(rows, key=lambda r: -r["when"])
+    ]
 
 
 def report(rows: list[dict[str, Any]], limit: int) -> str:

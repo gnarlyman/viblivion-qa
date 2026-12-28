@@ -749,3 +749,40 @@ def test_the_short_way_out_of_a_ruin_is_no_way_in(tmp_path, plate, round_it, x, 
         assert [s["ref"] for s in way or ()] == (["000000A2"] if round_it else [])
         levers._opened(hall, next(g for g in hall.levers.cells[1] if g.ref == GATE))
         assert not levers.doors_off(hall)
+
+
+def _open_land(monkeypatch, x):
+    """The hall without a roof: a land in two squares, the gate on the other one, and a door behind it."""
+    adj = [[j for j in (i - 1, i + 1) if 0 <= j < 9] for i in range(9)]
+    grid = navgrid.NavGrid(pts=list(POINTS), adj=adj)
+    gate = levers.Gate(GATE, "Gate Lever", 2, (POINTS[4],), ())
+    door = SimpleNamespace(ref=0xD0, cell=2, link=0xD1, pos=(1600.0, 0.0, 0.0), approach=None)
+    inside = SimpleNamespace(ref=0xD1, cell=3, link=0xD0, pos=(0.0, 0.0, 0.0), approach=None)
+    world = SimpleNamespace(
+        _cells={1: SimpleNamespace(world=9), 2: SimpleNamespace(world=9), 3: SimpleNamespace(world=None)},
+        _by_ref={0xD0: door, 0xD1: inside}, in_pieces=frozenset({9}))
+    monkeypatch.setattr(skills, "nav_for", lambda s, obs: grid if obs["cell_id"] != "0x00000003" else None)
+    return SimpleNamespace(
+        world=world, nav=SimpleNamespace(), levers=levers.Levers({2: (gate,)}, {}), _stash={"hours": 5.0},
+        cur={"mode": 1, "cell_id": "0x00000001", "pos": [x, 0.0, 0.0], "world_frame": 0, "nearby": []})
+
+
+def test_a_gate_in_the_next_square_of_an_open_land_is_known_there_too(monkeypatch):
+    """AI-872: batch1_knight_083 ran against the gate of Castle Kvatch for 20 minutes. Its lever and the trap
+    door it was sent to are behind it."""
+    s = _open_land(monkeypatch, 700.0)
+    assert not levers.doors_off(s) and not levers.doors_behind(s)  # not met yet: it may stand open
+    assert levers.met(s, {"outcome": "stuck"}, GOAL).ref == GATE
+    assert levers.doors_off(s) == {"000000D0"} and levers.doors_behind(s) == {0xD0}
+    s.cur = {**s.cur, "cell_id": "0x00000003", "pos": [0.0, 0.0, 0.0]}  # in the chapel it is still shut
+    assert levers.doors_behind(s) == {0xD0}
+    levers._note(s, GATE, True)
+    assert not levers.doors_behind(s)
+
+
+def test_from_behind_the_gate_its_doors_count_again(monkeypatch):
+    s = _open_land(monkeypatch, 700.0)
+    levers.met(s, {"outcome": "stuck"}, GOAL)
+    levers.doors_off(s)
+    s.cur = {**s.cur, "pos": [1500.0, 0.0, 0.0]}  # she came through the passage
+    assert not levers.doors_off(s) and not levers.doors_behind(s)

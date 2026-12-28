@@ -1639,3 +1639,24 @@ def test_the_middle_square_of_a_land_is_stored_without_its_coordinates(tmp_path)
     hit, = index.search("Element of Courage", "00000001", [0, 0, 0])
     assert hit["cell"] == "00000029" and hit["getting_there"]["ref"] == "00000015"
     assert index.door_destination("00000015") == "00000029"
+
+
+def test_no_way_leads_through_a_door_behind_a_gate_she_found_shut(tmp_path):
+    """AI-872: a land with two doors to one house. The near one is behind a shut gate."""
+    def door(ref, x, link):
+        return _placed(ref, 0x50, (x, 0.0, 0.0), link=link)
+
+    path = tmp_path / "gate.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"DOOR", _rec(b"DOOR", 0x50, _full("Trap Door")))
+        + _group(0, b"CELL", _cell(0x10, "Yard", door(0x100, 100.0, 0x200), door(0x101, 5000.0, 0x201)),
+                 _cell(0x20, "Passage", door(0x200, 0.0, 0x100), door(0x201, 900.0, 0x101))))
+    land = world.load(path, tmp_path)
+    goal = (False, 0x20)
+
+    def nearest():
+        return min(land._routes(0x10, [0.0, 0.0, 0.0], {goal})[goal], key=lambda a: a.walk).first.ref
+
+    assert nearest() == 0x100
+    land.barred = frozenset({0x100})
+    assert nearest() == 0x101
