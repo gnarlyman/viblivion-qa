@@ -1522,6 +1522,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
                     )
                 )
     else:
+        if world:
+            world.barred = levers.doors_behind(session)
         hits = _live(session, term)
         # A room can have more corpses than fit on the page. Prioritize surviving
         # matches before truncation and path preview. Hostility is independent.
@@ -1547,8 +1549,8 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             hits = [_aimed(hit, aims, shut) for hit in hits]
             if aims:
                 people["quests"] = aims
-            if shut:
-                people["over"] = shut
+            if closed := {*shut, *getattr(world, "barred", ())}:
+                people["over"] = closed
             if near:
                 people["near"] = near
             mapped = world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT, **people)
@@ -1639,7 +1641,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         row = {**hit, "i": i, "can_approach": bool(local and point) and not hit.get("no_way")}
         if hasattr(world, "hangs") and world.hangs(leg.get("ref")):
             row["no_way"] = NO_WAY
-        if row["can_approach"] and P.is_interior(obs) and (gate := levers.barred(session, point[:3])):
+        if row["can_approach"] and (gate := levers.barred(session, point[:3])):
             row.update(can_approach=False, shut_off=f"by the {gate.name}, and no switch for it is known")
         elif seal := told.on_the_way(session, hit):
             row.update(can_approach=False, shut_off=seal)

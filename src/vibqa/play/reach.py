@@ -134,6 +134,20 @@ def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, An
     return row["over"]
 
 
+def _above_her(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
+    """Whether she has no way to this enemy of her companion, who is a storey above or below her. The path
+    test of the game is for whom it is after, so our map tells. Four Dremora on the wall of Castle Kvatch
+    shot at the soldiers with batch1_knight_083, who went for them 20 times without a swing (AI-872)."""
+    rows, now, spot = session.__dict__.setdefault("_above_her", {}), obs.get("world_frame"), actor.get("pos")
+    if not isinstance(now, int) or not obs.get("pos") or not spot or not apart(obs, actor):
+        rows.pop(ref, None)
+        return False
+    row = rows.get(ref)
+    if row is None or not 0 <= now - row["at"] < SETTLE:
+        row = rows[ref] = {"at": now, "no_way": not _mapped(session, obs, spot)}
+    return row["no_way"]
+
+
 def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
     """Whether a shut gate keeps their blows from each other. One that landed counts for a while."""
     rows = session.__dict__.setdefault("_behind_bars", {})
@@ -228,6 +242,9 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
         stands_off = _stands_off(session, obs, ref, actor) or _over_an_edge(session, ref, actor, no_way)
         if _barred(session, obs, ref, actor):
             actor.update(hostile=0, hostile_game=1, away=BEHIND)
+            continue
+        if actor.get("at_companion") and _above_her(session, obs, ref, actor):
+            actor.update(hostile=0, hostile_game=1, away=NO_WAY)
             continue
         if not pos or not actor.get("pos") or actor.get("at_companion") or (
                 math.dist(pos[:3], actor["pos"][:3]) <= CLOSE and not stands_off):

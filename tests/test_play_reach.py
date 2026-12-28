@@ -302,3 +302,16 @@ def test_a_near_enemy_beyond_an_edge_is_left_while_it_hangs_there(stop, later, l
     after = _obs(1010 + reach.SETTLE, **{**hangs, **later})
     reach.observe(s, after)
     assert bool(reach.away(after, "FF00186E")) is left
+
+
+@pytest.mark.parametrize(("mapped", "pos", "counts"), [
+    (False, (0.0, 900.0, 750.0), False), (True, (0.0, 900.0, 750.0), True),  # a stair leads up there
+    (False, (0.0, 900.0, 50.0), True)])  # on her level: she may get there where no path is
+def test_an_archer_on_the_wall_is_let_go_though_it_shoots_at_a_friend(monkeypatch, mapped, pos, counts):
+    """AI-872: 20 attacks on four Dremora on the wall of Castle Kvatch, without a swing."""
+    monkeypatch.setattr(reach.companions, "observe", lambda session, obs: {0x732D4})
+    monkeypatch.setattr(reach, "_mapped", lambda session, obs, spot: mapped)
+    s, obs = SimpleNamespace(), _obs(1000, can=1, after="0x000732D4", pos=pos)
+    reach.observe(s, obs)
+    assert bool(skills._hostiles(obs, 1500.0)) is counts
+    assert (reach.refusal(obs, "FF00186E") is None) is counts

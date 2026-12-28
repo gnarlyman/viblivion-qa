@@ -48,6 +48,14 @@ FOES = {
     # AI-361: the gate's summoning Caitiff (Dremora1CaitiffMage). "dremora_caitiff" (00000FCE) never
     # summoned in 315 lab sessions; this one casts from LL0DremoraMageSummonLvl100 (Scamp .. Clannfear).
     "caitiff_mage": ("00092D9A", "Dremora Caitiff"),
+    # AI-869/AI-870: what characters meet around level 30.
+    "daedroth": ("000C8BCE", "Daedroth"),
+    "xivilai": ("00000FE3", "Xivilai"),
+    "clannfear_30": ("000C8BCD", "Clannfear"),
+    "brown_bear": ("000CA003", "Brown Bear"),
+    "ogre": ("0009F98C", "Ogre"),
+    "markynaz": ("000146C0", "Dremora Markynaz"),
+    "valkynaz": ("000146C9", "Dremora Valkynaz"),
 }
 # What caitiff_mage may summon: these hostiles are part of its fight, not a stray foe.
 SUMMON_NAMES = {
