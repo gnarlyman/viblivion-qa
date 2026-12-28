@@ -90,8 +90,8 @@ def drink(session: Any, query: str) -> dict[str, Any]:
     if chosen["effects"] == [CURE] and not preparation.diseases(session, session.cur):
         return {**out, "outcome": "not_needed", "hint": "You have no disease. Keep the potion."}
     if set(chosen["effects"]) == {"Restore Health"} and not care.health_potion_allowed(session):
-        return {**out, "outcome": "not_needed",
-                "hint": "Healing potions are a last resort. Use heal: it casts first and drinks if it must."}
+        return {**out, "outcome": "not_needed", "hint": care.MUTE if combat_magic.silenced(session.cur) else (
+            "Healing potions are a last resort. Use heal: it casts first and drinks if it must.")}
     name = _key(chosen["name"])
     alike = any(_key(p["name"]) == name and p["id"] != chosen["id"] for p in carried(session.cur, magic))
 

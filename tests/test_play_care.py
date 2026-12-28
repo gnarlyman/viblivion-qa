@@ -2174,3 +2174,24 @@ def test_a_spot_where_healing_came_to_nothing_is_left(monkeypatch, after, moved,
     monkeypatch.setattr(care.danger, "assess", lambda obs, turns: {
         "recent_damage_hp": hit, "in_danger": False})
     assert care.no_heal_now(s) == says
+
+
+@pytest.mark.parametrize("due, says", [(False, "silenced"), (True, None)])
+def test_silenced_with_no_potion_due_heal_and_drink_say_the_same(monkeypatch, due, says):
+    """Each sent batch1_good_069 to the other, eight times in turn (AI-853)."""
+    from vibqa.play import potions
+
+    s = _sipping(monkeypatch, 60)
+    s.new_game = True
+    s.cur["possessions"]["effects"] = [
+        {"code": "SLNC", "active": True, "state": "ongoing", "remaining_s": None}]
+    monkeypatch.setattr(care, "health_potion_allowed", lambda session: due)
+    s.cur["possessions"]["items_complete"] = False  # what is not known may be a potion
+    assert care.no_heal_now(s) == says
+    if not due:
+        monkeypatch.setattr(potions, "find", lambda *a: {
+            "name": "Potion of Healing", "effects": ["Restore Health"]})
+        assert care.heal(s)["hint"] == potions.drink(s, "healing")["hint"] == care.MUTE
+        assert "heal_cast" not in s.log
+        s.cur["possessions"]["effects"] = []
+        assert care.no_heal_now(s) is None
