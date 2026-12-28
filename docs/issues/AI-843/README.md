@@ -12,3 +12,6 @@ There is no step for it. The planner's list of actions (`rt_play/minds.py`) has 
 
 ## Fix to make
 A step `wear {"item"}` that puts on one carried thing by its name, for every character and driver. What it displaces goes back on when the quest no longer needs the other. Any quest that wants something worn needs this.
+
+## Verified 2026-12-27
+Merged in PR #110 (`7521b702`). Replay `lab_ai843`, build 398: the `wear` step put on the Dreamworld Amulet, and resting then took her into the dream world.
