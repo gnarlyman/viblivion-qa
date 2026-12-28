@@ -21,6 +21,7 @@ from vibqa.play import (
     climb,
     companions,
     danger,
+    deadly,
     edges,
     engagement,
     esm_names,
@@ -1708,6 +1709,11 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         return {
             "outcome": "plant_given_up", "steps": 0, "frames": 0, "ref": ref,
             "hint": "Already tried twice. Survey for another plant of this kind or a different ingredient.",
+        }
+    if _target_ref(obs) != ref and deadly.holds(session, initial.get("pos")):
+        return {
+            "outcome": "target_given_up", "steps": 0, "frames": 0, "ref": ref,
+            "hint": "It lies in a column of fire that kills at a touch. Leave it.",
         }
     counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
     if (

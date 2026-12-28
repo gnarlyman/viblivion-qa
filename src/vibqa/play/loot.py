@@ -19,6 +19,7 @@ from vibqa.play import (
     bonuses,
     books,
     care,
+    deadly,
     disarmed,
     errands,
     field_repair,
@@ -835,7 +836,7 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
     rows = P.nearby_raw(session.cur if obs is None else obs)
     if ref:  # however far: she named it. shara_after_061 was told that the body with the key was not there
         return [r for r in rows if r["ref"] == ref and ref not in _stores(session)]
-    rows = [r for r in rows if r["dist"] <= REACH]
+    rows = [r for r in rows if r["dist"] <= REACH and not deadly.holds(session, r.get("pos"))]
     pack = _Pack(session)
     # Nobody robs a dead person who was no enemy before the eyes of others. shara_after_048 went through the
     # pockets of the victim beside his widow and a guard, and was told that the next time is a crime (AI-441).

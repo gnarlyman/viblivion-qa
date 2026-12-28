@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, loot, protocol, skills, v3
+from vibqa.play import apparel, loot, protocol, skills, v3, zones
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000031": "Mythic Dawn Robe",
          "00000032": "Steel Boots", "000105E3": "Novice Mortar & Pestle", "000000C1": "Bandit",
@@ -684,3 +684,15 @@ def test_the_body_at_her_feet_is_searched_with_an_enemy_near(monkeypatch, far, d
     assert loot._at_her_feet(s, "0001BC2B") is worth
     assert loot._worth_the_risk(s, "0001BC2B") is worth
     assert not loot._at_her_feet(s, "0001D21B")  # the one she fights
+
+
+def test_a_body_in_the_column_of_fire_is_left_there():
+    """batch1_knight_072 went for one at 348 of 348 health (AI-863)."""
+    bodies = [dict(ref=ref, base="000000C1", ft=35, pos=pos, dead=1, hostile=0) for ref, pos in (
+        ("000000D1", [70.0, -191.0, -322.0]), ("000000D2", [70.0, -900.0, -250.0]))]
+    s = _session()
+    s.cur |= {"cell_id": "0x00051890", "pos": [11.0, -640.0, -250.0], "nearby": bodies}
+    assert {r["ref"] for r in loot.places(s)} == {"000000D1", "000000D2"}
+    s.world = SimpleNamespace(deadly={"00051890": [
+        zones.Zone((0.0, 0.0, 0.0), (279.3, 273.1, 1017.9), 0.0, True)]})
+    assert [r["ref"] for r in loot.places(s)] == ["000000D2"]

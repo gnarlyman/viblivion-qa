@@ -133,3 +133,41 @@ def test_no_step_leads_into_an_area_that_kills(pos, kind, keys, left):
     got, rows = _toward(pos, kind, *keys)
     assert got == left
     assert [r["why"] for r in rows] == (["deadly"] if got != set(keys) else [])
+
+
+def _tower():
+    """The Flesh Spire, where batch1_knight_072 burned (AI-863)."""
+    column = zones.Zone((0.0, 0.0, 0.0), (279.3, 273.1, 1017.9), 0.0, True)
+    return SimpleNamespace(seq=7, world=SimpleNamespace(deadly={"00051890": [column]}))
+
+
+def _at(pos, frame, heading=320.0):
+    return {"mode": 1, "pos": list(pos), "cell_id": "0x00051890", "rot": [0.0, math.radians(heading)],
+            "world_frame": frame}
+
+
+@pytest.mark.parametrize("made, left", [(48, {W}), (95, set())])
+def test_how_far_a_step_leads_is_her_own_speed(made, left):
+    s, turn = _tower(), lambda: P.TurnFile(7, 10, False, [f"0 key_down 0x{W:02X}"])
+    # A run far from the fire, then the step toward it from where hers began.
+    for n in range(3):
+        deadly.mind(s, _at((1500 - made * n, 1500, -250), 100 + 11 * n), turn(), "walk")
+    out = deadly.mind(s, _at((180, -323, -151), 200), turn(), "walk")
+    assert {int(line.split()[2], 16) for line in out.lines} == left
+
+
+def test_a_fall_through_a_door_is_no_speed():
+    s = _tower()
+    deadly.pace(s, _at((1500, 1500, 0), 100))
+    assert deadly.pace(s, _at((-1500, 1500, 0), 110)) == 5.0  # carried off
+    assert deadly.pace(s, {**_at((-1400, 1500, 0), 121), "cell_id": "0x00051891"}) == 5.0
+
+
+def test_she_does_not_go_for_what_lies_in_the_fire():
+    s = _tower()
+    s.cur = _at((11, -1467, -162), 100)
+    assert deadly.holds(s, [70, -191, -322])  # the body she wanted
+    assert not deadly.holds(s, [70, -260, -250])  # in reach from outside
+    assert not deadly.holds(s, [70, -191, 1500]) and not deadly.holds(s, None)
+    s.cur["cell_id"] = "0x00051891"
+    assert not deadly.holds(s, [70, -191, -322])

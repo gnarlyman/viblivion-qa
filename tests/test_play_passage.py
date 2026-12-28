@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import loot, passage, skills, vision
+from vibqa.play import loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
 
 EXIT, GATE = "000000A1", "000000B2"
@@ -330,6 +330,15 @@ def test_fourth_failed_target_is_refused_without_moving():
     assert result["outcome"] == "target_given_up" and result["steps"] == 0 and not s.inputs
     s.stuck_targets[EXIT] = skills.TARGET_GIVE_UP - 1
     assert skills.go_to(s, EXIT)["outcome"] != "target_given_up"
+
+
+def test_what_lies_in_the_column_of_fire_is_refused_without_moving():
+    s = Hall()  # AI-863
+    at = next(r["pos"] for r in P.nearby_raw(s.cur) if r["ref"] == EXIT)
+    s.world = SimpleNamespace(deadly={P.fmt_id(P.parse_hex_id(s.cur["cell_id"])): [
+        zones.Zone(tuple(at), (280.0, 280.0, 900.0), 0.0, True)]})
+    result = skills.go_to(s, EXIT)
+    assert result["outcome"] == "target_given_up" and "fire" in result["hint"] and not s.inputs
 
 
 def test_failed_load_door_is_not_given_up_unless_seen_locked():
