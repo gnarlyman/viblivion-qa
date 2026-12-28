@@ -527,10 +527,12 @@ class _Search:
         arm = chores.empty_hand(self.s)
         return self.wear(names, arm=None if arm and _not_listed(self.s, arm) else arm) if names or arm else []
 
-    def show(self, name: str, tab: str, worn: bool = False, onward: bool = False) -> dict[str, Any] | None:
+    def show(self, name: str, tab: str, worn: bool = False, onward: bool = False,
+             stack: int = 0) -> dict[str, Any] | None:
         """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
         one in the best condition, or the `worn` one. `onward`: down first, for things asked for in the order
-        of the list. Up first for each of twenty things was 135 clicks (AI-538).
+        of the list. Up first for each of twenty things was 135 clicks (AI-538). `stack`: how many there are
+        of the one that is meant, for two brews can have one name (AI-875).
 
         The tab that is open has no button. nat_01_u took five pieces of steel and put none on: the armor tab
         was open, its button was looked for in vain, and that was the end of it."""
@@ -546,7 +548,8 @@ class _Search:
                 self.bring_up(name)
                 continue
             if alike:
-                return max(alike, key=lambda o: (worn and bool(o.get("equipped")),
+                return max(alike, key=lambda o: (stack == ((o.get("stats") or {}).get("count") or 1),
+                                                 worn and bool(o.get("equipped")),
                                                  (o.get("stats") or {}).get("condition") or 0))
             there = self.bring_up(name)
             if there == "shown":

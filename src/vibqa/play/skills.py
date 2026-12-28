@@ -4903,8 +4903,12 @@ def set_quantity(session: Any, count: int) -> dict[str, Any]:
     return _set_slider(session, count, quantity=True)
 
 
+SLIDER_TURNS = 8  # of 32 taps each
+
+
 def _set_slider(session: Any, goal: int, *, quantity: bool) -> dict[str, Any]:
-    """Adjust the visible slider with arrow taps. Leave confirmation to the player."""
+    """Adjust the visible slider with arrow taps, as long as they bring it nearer. Leave confirmation to the
+    player."""
     from vibqa.play import v3 as V3
 
     menu_id = 1016 if quantity else 1012
@@ -4935,11 +4939,12 @@ def _set_slider(session: Any, goal: int, *, quantity: bool) -> dict[str, Any]:
     x = (knob["x"] + knob["w"] / 2) * sx
     y = (knob["y"] + knob["h"] / 2) * sy
     lines, n = _mouse_lines(round(x - obs["cursor"][0]), round(y - obs["cursor"][1]))
-    # The first tap can focus the slider. Correct once from the displayed
+    # The first tap can focus the slider. Correct from the displayed
     # value, without another mouse movement that could take focus again.
     frames = 0
     actual = int(current)
-    for step in (1, 2):
+    for step in range(1, SLIDER_TURNS + 1):
+        away = abs(goal - actual)
         key = "0xCD" if goal > actual else "0xCB"
         n += 3
         for _ in range(min(32, abs(goal - actual))):
@@ -4958,8 +4963,10 @@ def _set_slider(session: Any, goal: int, *, quantity: bool) -> dict[str, Any]:
         actual = int(text)
         if actual == goal:
             return dict(outcome="set", frames=frames, steps=step, **{field: actual})
+        if step > 1 and abs(goal - actual) >= away:
+            break
         lines, n = [], 0
-    return dict(outcome="unconfirmed", frames=frames, steps=2, **{field: actual})
+    return dict(outcome="unconfirmed", frames=frames, steps=step, **{field: actual})
 
 
 PAST_END = 6.0  # pixels beyond the track, held: the thumb stops at the end by itself

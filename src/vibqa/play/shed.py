@@ -17,6 +17,7 @@ MOST = 3  # things put down at once
 NEAR = 1500.0  # she goes back for them this far
 WAIT_S = 45.0  # for the Burden to wear off before she takes them back: it lasts half a minute
 LIGHTEST = 1.0  # not worth a click in a fight
+IN_VAIN = 2  # clicks on one thing that let nothing fall: the first may only move the list
 BALLAST, WORTH = 30.0, 2.0  # of one thing, and the gold each unit must bring to go to a shop
 _TABS = {**dict.fromkeys(("WEAP", "AMMO"), "Weapons tab"),
          **dict.fromkeys(("ARMO", "CLOT"), "Armor and clothing tab"),
@@ -249,26 +250,34 @@ def lay_down(session: Any, what: str) -> dict[str, Any]:
 
 
 def _let_fall(session: Any, run: Any, todo: list[tuple[int, str, str, str]], down: dict[str, int]) -> None:
+    """Two brews can have one name, so the row is found by the size of its stack too. batch1_knight_090 wanted
+    to let go of some of 87 potions of Restore Fatigue in a fight, clicked the other 7 of that name, could not
+    set the number, cancelled and began again, once for each potion (AI-875)."""
     from vibqa.play import loot, market, skills
 
     for count, name, tab, fid in sorted(todo, key=lambda row: (row[2], row[1])):  # as the pack lists them
         before, had = loot.belongings_counts(session).get(fid, 0), down.get(name, 0)
+        gone = vain = 0
         for _ in range(count):  # a click drops one, or asks how many
-            row = run.show(name, tab, onward=True)
+            row = run.show(name, tab, onward=True, stack=before - gone)
             if row is None or row.get("equipped"):
                 break
             out = skills.menu_select(session, row["i"], drop=True)
             run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
             asked = loot._menu(session)
             if asked.get("kind") == "quantity":
-                out = skills.set_quantity(session, count)
+                most = next((int(t) for t in asked.get("text") or () if str(t).isdigit()), count)
+                out = skills.set_quantity(session, min(count - gone, most))
                 run.steps, run.frames = run.steps + out["steps"], run.frames + out["frames"]
                 answer = market._option(loot._menu(session), "ok" if out["outcome"] == "set" else "cancel")
                 if answer is not None:
                     run.pick(answer)
-            if (gone := before - loot.belongings_counts(session).get(fid, 0)) > 0:
+            already, gone = gone, before - loot.belongings_counts(session).get(fid, 0)
+            if gone > 0:
                 down[name] = had + gone
-            if gone >= count or out["outcome"] in ("no_option", "no_cursor", "menu_closed"):
+            vain = 0 if gone > already else vain + 1
+            if (gone >= count or vain >= IN_VAIN
+                    or out["outcome"] in ("no_option", "no_cursor", "menu_closed")):
                 break
 
 

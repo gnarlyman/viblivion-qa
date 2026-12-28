@@ -346,3 +346,85 @@ def test_wear_is_a_step_for_every_planner():
     plan, _, _ = pilot.read_plan({"strategy": "Sleep.", "steps": [
         {"action": {"type": "wear", "item": "Dreamworld Amulet"}, "why": "to dream"}]})
     assert plan.steps[0].action == {"type": "wear", "item": "Dreamworld Amulet"}
+
+
+MANY, FEW = "FF0042E5", "FF004642"
+
+
+def _two_brews(monkeypatch, most=999):
+    """batch1_knight_090: 87 potions and 7 others, both called Restore Fatigue. The menu asks how many."""
+    left, asked, answers = {MANY: 87, FEW: 7}, {}, []
+    s = SimpleNamespace(cur={"mode": 2})
+    rows = {4: FEW, 5: MANY}
+
+    def menu(session):
+        if asked:
+            return {"kind": "quantity", "text": ["How Many?", str(left[asked["of"]])],
+                    "options": [{"i": 0, "label": "Ok"}, {"i": 1, "label": "Cancel"}]}
+        return {"kind": "inventory", "_rows": [(n, "Restore Fatigue") for n in rows], "options": [
+            {"i": i, "label": "Restore Fatigue", "stats": {"weight": 0.2, "count": left[f]}}
+            for i, f in rows.items()]}
+
+    def select(session, i, drop=False):
+        asked.update(of=rows[i])
+        return {"steps": 1, "frames": 6, "outcome": "clicked"}
+
+    def quantity(session, count):
+        asked["count"] = count
+        fits = count <= min(most, left[asked["of"]])
+        return {"steps": 1, "frames": 6, "outcome": "set" if fits else "unconfirmed"}
+
+    def pick(self, i):
+        if i == 0:
+            left[asked["of"]] -= asked["count"]
+        answers.append((asked["of"], ("Ok", "Cancel")[i]))
+        asked.clear()
+        return "clicked"
+
+    monkeypatch.setattr(loot, "_menu", menu)
+    monkeypatch.setattr(loot, "belongings_counts", lambda session: dict(left))
+    monkeypatch.setattr(loot._Search, "pick", pick)
+    monkeypatch.setattr(skills, "menu_select", select)
+    monkeypatch.setattr(skills, "set_quantity", quantity)
+    return s, left, answers
+
+
+@pytest.mark.parametrize("form, count", [(MANY, 60), (MANY, 5), (FEW, 7), (FEW, 2)])
+def test_of_two_brews_with_one_name_the_right_stack_goes(monkeypatch, form, count):
+    s, left, answers = _two_brews(monkeypatch)
+    had, down = dict(left), {}
+    shed._let_fall(s, loot._Search(s), [(count, "Restore Fatigue", "Alchemy tab", form)], down)
+    assert answers == [(form, "Ok")] and down == {"Restore Fatigue": count}
+    assert left == {**had, form: had[form] - count}
+
+
+def test_what_does_not_fall_is_not_clicked_once_for_each_of_it(monkeypatch):
+    """AI-875: 87 rounds of the same four clicks with two wraiths in the room."""
+    s, left, answers = _two_brews(monkeypatch, most=3)
+    down = {}
+    shed._let_fall(s, loot._Search(s), [(60, "Restore Fatigue", "Alchemy tab", MANY)], down)
+    assert answers == [(MANY, "Cancel")] * shed.IN_VAIN and not down and left[MANY] == 87
+
+
+@pytest.mark.parametrize("start, goal, moves, outcome", [
+    (87, 5, True, "set"),  # 82 taps: two turns of 32 were the end of it
+    (87, 60, True, "set"), (7, 7, True, "set"), (87, 5, False, "unconfirmed")])
+def test_the_slider_is_moved_as_long_as_it_comes_nearer(start, goal, moves, outcome):
+    def tiles(n):
+        return [dict(n="quantity_count_text", s=str(n), v=1), dict(n="quantity_button_okay", tg=1, v=1),
+                dict(n="horizontal_scroll_marker", tg=1, v=1, x=1, y=1, w=9, h=9)]
+
+    s = SimpleNamespace(seq=0, opt=SimpleNamespace(width=640, height=480), now=start, turns=0,
+                        cur=dict(mode=2, top_menu=1016, cursor=[9, 9], menu_tiles=tiles(start)))
+
+    def step(turn, kind):
+        s.turns += 1
+        taps = [line for line in turn.lines if "key_down" in line]
+        s.now += moves * sum(1 if "0xCD" in line else -1 for line in taps)
+        s.cur = dict(s.cur, menu_tiles=tiles(s.now), frames_run=9)
+        return s.cur
+
+    s.step = step
+    out = skills.set_quantity(s, goal)
+    assert out["outcome"] == outcome and s.turns <= 3
+    assert outcome != "set" or s.now == goal
