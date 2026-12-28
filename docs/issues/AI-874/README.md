@@ -17,3 +17,13 @@ Both use the first answer now. If the wall is shut after all, the walk ends at i
 **Checked** with the map data and the saved state of `batch1_neutral_095_t02674`: before, no plate in reach and the door to Miscarcand barred. After, the plate is in reach and the door is not barred. The route from the hall to the plate has four points.
 
 Test: `tests/test_play_gates.py`.
+
+## Confirmed live (2026-12-28)
+
+`batch1_good_092` (Elara, build 399, code of PR #148) left Morimath with the Great Welkynd Stone:
+
+- Decisions 23-24: on the way to the exits the walk led over the plate (step 2353, at -2380, 3002) and on into the passage behind it.
+- Decision 31: the door to Miscarcand `000162FC`, opened with the Miscarcand Key.
+- Decision 35: in Miscarcand, 374 health.
+
+The King was dead by then (decision 14). `batch1_neutral_095`, on the code before the fix, stalled in the same hall after 143 decisions.
