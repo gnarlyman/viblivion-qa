@@ -452,6 +452,25 @@ def to_take(session: Any, ref: str) -> tuple[str, str] | None:
     return kept if kept and steals(session, kept[1]) else None
 
 
+def before_her(session: Any, ref: str) -> bool:
+    """Whether this very thing, lying there, is what an open quest waits for, and she would take it. She is
+    near it already, so nothing is asked of the map."""
+    if not _ready(session):
+        return False
+    return any(place.ref == ref and not place.holder and (_hers(session, place) and not place.later
+                                                          or steals(session, title))
+               for _, title, _ in quest_spots.open_stages(session)
+               for thing in waiting(session, title) for place in thing.places)
+
+
+def mark(session: Any, view: dict[str, Any]) -> None:
+    """Say of a quest's thing nearby that one action takes it. batch1_knight_038 stood before the letter that
+    Garrus wants, opened it, was told to leave it there, and closed it again, twice (AI-823)."""
+    for row in view.get("nearby") or ():
+        if row.get("quest_item") and before_her(session, str(row.get("ref"))):
+            row["take_it"] = "loot with its ref takes it, unseen if it is somebody else's"
+
+
 def _shut(session: Any, row: dict[str, Any]) -> str | None:
     from vibqa.play import locks
 

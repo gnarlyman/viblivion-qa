@@ -339,3 +339,21 @@ def test_what_the_lawful_may_count_on_instead(tmp_path):
     # To kill someone who starts no fight is no better than a theft. A bandit is another matter.
     assert other("bandit", GIVEN, NOTHING, aggression=50)
     assert other("script", GIVEN, NOTHING, script=FIGHTS)
+
+
+def test_the_thing_before_her_is_taken_and_not_only_read(tmp_path):
+    from vibqa.rt_play import moves
+
+    def offered(stage=90, who="lawful good", side="either", **more):
+        session = _serving(side, _garrus(tmp_path / "a.esm", GIVEN, NOTHING), stage=stage, **more)
+        session.alignment = alignment.parse(who)
+        row = {"ref": f"{DESK_TOP:08X}", "type": "BOOK", "name": "Suspicious Letter", "dist": 53,
+               "quest_item": "not in your pack"}
+        quest_things.mark(session, {"nearby": [row, {"ref": "00000001", "type": "BOOK"}]})
+        return moves._thing(row, None, at_hand=row["ref"])[0].action
+
+    assert offered() == {"type": "loot", "ref": f"{DESK_TOP:08X}"}
+    # Before the quest asks for it she reads it, which is what takes the quest to that stage.
+    assert offered(stage=70) == {"type": "activate"}
+    # And she does not steal for a quest that serves the other side.
+    assert offered(side="evil") == {"type": "activate"}
