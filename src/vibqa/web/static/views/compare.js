@@ -353,7 +353,7 @@ function setPairLabels(item) {
 
 let buildsCache = null;
 async function buildsById() {
-  if (!buildsCache) buildsCache = apiGet("/api/builds?limit=500").then((j) => new Map((j.builds || []).map((b) => [Number(b.id), b])));
+  if (!buildsCache) buildsCache = apiGet("/api/builds?compact=true&limit=500").then((j) => new Map((j.builds || []).map((b) => [Number(b.id), b])));
   return buildsCache;
 }
 function buildLabelOf(builds, id) {
@@ -2621,7 +2621,7 @@ function applyIndex(payload, runsPayload) {
 }
 
 function historyUrl(version = "") {
-  const qs = new URLSearchParams({ history: "true", limit: "500", include_scenarios: "true" });
+  const qs = new URLSearchParams({ history: "true", compact: "true", limit: "500", include_scenarios: "true" });
   if (version) qs.set("history_version", version);
   return `/api/comparisons?${qs}`;
 }
@@ -2644,7 +2644,7 @@ async function refreshComparisonsIndexQuiet() {
   try {
     const [payload, runsPayload] = await Promise.all([
       apiGet(historyUrl(viewState.historyVersion)),
-      refreshRuns ? apiGet("/api/runs?limit=500").catch(() => null) : null,
+      refreshRuns ? apiGet("/api/runs?limit=500&compact=true").catch(() => null) : null,
     ]);
     if (page !== viewState.pageSeq || !document.getElementById("cmp-layout")) return;
     if (!payload.comparisons && !refreshRuns && !payload.running?.length && !viewState.running.length) return;
@@ -2755,7 +2755,7 @@ export async function renderCompare(root) {
 
   const [payload, runsPayload, buildsMap] = await Promise.all([
     apiGet(historyUrl()),
-    apiGet("/api/runs?limit=500").catch(() => ({ runs: [] })),
+    apiGet("/api/runs?limit=500&compact=true").catch(() => ({ runs: [] })),
     buildsById().catch(() => new Map()),
   ]);
   if (page !== viewState.pageSeq || !root.isConnected) return;

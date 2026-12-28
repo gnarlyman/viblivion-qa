@@ -6,6 +6,7 @@ import json
 import re
 import stat
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -64,23 +65,35 @@ def _review(root: Path, lab: str) -> tuple[tuple[str, ...], Path] | None:
     if parts is None or (page := _local_path(root, *parts, "motion", "review.html")) is None:
         return None
     try:
+        info = page.stat()
+        if _complete(page, info.st_mtime_ns, info.st_size, info.st_ino):
+            return parts, page
+    except OSError:
+        pass
+    return None
+
+
+@lru_cache(maxsize=64)
+def _complete(page: Path, mtime_ns: int, size: int, inode: int) -> bool:
+    # Validate paths on every request, but avoid rereading 128 KiB of
+    # unchanged HTML for every individual frame during playback.
+    try:
         # The motion generator writes its data marker inline in the template.
         # Read both ends so discovery skips incomplete generated pages without
         # loading their measurements.
         with page.open("rb") as stream:
             prefix = stream.read(65536)
-            size = stream.seek(0, 2)
             stream.seek(max(0, size - 65536))
             suffix = stream.read()
         if not prefix.lower().startswith(b"<!doctype html>") or b"<script>" not in prefix:
-            return None
+            return False
         if not re.search(rb"const data=\s*\[\s*\{", prefix):
-            return None
+            return False
         if not re.search(rb"</script>\s*</html>\s*$", suffix, re.I) or _FRAME_PREFIX.encode() not in suffix:
-            return None
+            return False
     except OSError:
-        return None
-    return parts, page
+        return False
+    return True
 
 
 def _viewer(page: Path) -> str | None:
@@ -98,6 +111,10 @@ def _viewer(page: Path) -> str | None:
     # Measurements are embedded in the script. Keep their text from terminating
     # the script element, and scope its artifact URLs to the selected lab.
     encoded = json.dumps(data).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    # The standalone viewer eagerly buffers both recordings on selection.
+    # On the web this ties up the browser's connections for hundreds of PNGs.
+    # Show the requested frame immediately and let Play start the full buffer.
+    after = after.replace("preloadTimer=setTimeout(()=>{if(!document.hidden)prepare()},180);", "")
     return before + marker + encoded + after.replace(_FRAME_PREFIX, "'artifacts/vib_run_'", 1)
 
 

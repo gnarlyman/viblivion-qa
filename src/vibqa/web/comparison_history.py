@@ -13,6 +13,7 @@ from typing import Any
 
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.sandbox import is_retail_oracle_stale
 
 _PAIR_DIR = re.compile(r"cmp_([1-9][0-9]*)_([1-9][0-9]*)")
 _CACHE_FILENAME = "compare_report_cache.json"
@@ -109,7 +110,9 @@ class ComparisonHistory:
             and bool(base["weather_sync"]) == bool(cand["weather_sync"])
         )
 
-    def completed(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def completed(
+        self, entries: list[dict[str, Any]], *, oracle: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Return every completed ordered pair, newest first."""
         with self._db.connect() as conn:
             runs = {
@@ -117,6 +120,12 @@ class ComparisonHistory:
                 for row in conn.execute(
                     """
                     SELECT r.id, r.engine_kind, r.scenario_name,
+                           CASE WHEN r.engine_kind = 'retail'
+                                THEN json_extract(r.summary_json, '$.oracle_fingerprint') END AS fingerprint,
+                           CASE WHEN json_extract(r.summary_json, '$.console_errors.scanned')
+                             THEN COALESCE(
+                                json_extract(r.summary_json, '$.console_errors.ref_error_count'), 0)
+                           END AS ref_errors,
                            json_extract(r.summary_json, '$.weather_sync') AS weather_sync,
                            COALESCE(NULLIF(b.label, ''), r.engine_kind) AS build_label,
                            s.subsystem
@@ -135,6 +144,14 @@ class ComparisonHistory:
                 """
             ).fetchall()
 
+        if oracle is not None:
+            # The Compare picker needs run badges and scores, not the checks,
+            # thumbnails and full scorecards used by Board and Annotations.
+            for run in runs.values():
+                if run["engine_kind"] == "retail":
+                    fp = run.pop("fingerprint")
+                    actual = json.loads(fp) if isinstance(fp, str) and fp.startswith("{") else None
+                    run["stale"] = is_retail_oracle_stale(actual, oracle)
         saved = {}
         for row in summaries:
             fields = dict(row)
@@ -152,6 +169,11 @@ class ComparisonHistory:
             compared_at, fields = completed[pair]
             base, cand = (runs[run_id] for run_id in pair)
             previous = items.get(pair, {})
+            if oracle is not None and base["engine_kind"] == "retail":
+                previous = {
+                    "retail_oracle_stale": base["stale"],
+                    "ref_errors": {"retail": base["ref_errors"], "viblivion": cand["ref_errors"]},
+                }
             out.append(
                 {
                     **fields,

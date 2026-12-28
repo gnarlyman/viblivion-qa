@@ -93,7 +93,7 @@ function renderBuildCompareBody(rep) {
 }
 
 export async function renderBuilds(root) {
-  const data = await apiGet("/api/builds");
+  const data = await apiGet("/api/builds?compact=true");
   const builds = data.builds || [];
   const vibBuilds = builds.filter((b) => b.engine_kind === "viblivion" && b.status === "ready");
   const defaultVib = vibBuilds[0] || null;

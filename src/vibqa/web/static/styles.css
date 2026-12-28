@@ -848,6 +848,9 @@ table { width: 100%; border-collapse: collapse; }
    Scenarios
    ========================================================================== */
 
+/* Defer layout of long, offscreen lists. Remember actual heights after scrolling. */
+.sc-row:not(.is-open) { content-visibility: auto; contain-intrinsic-block-size: auto 114px; }
+.ann-card:not(:has([aria-expanded="true"])) { content-visibility: auto; contain-intrinsic-block-size: auto 48px; }
 .sc-list { display: flex; flex-direction: column; gap: 8px; }
 .sc-row { border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); transition: border-color 0.12s; }
 .sc-row:hover { border-color: var(--border-strong); }

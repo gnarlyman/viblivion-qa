@@ -6,7 +6,9 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -230,14 +232,34 @@ def append_scenario(scenarios_dir: Path, entry: dict, *, original: bytes) -> Non
         temp.unlink(missing_ok=True)
 
 
+# The WebUI checks hundreds of captures against the same input files in one request.
+# Runners outside this scope still read fresh, independently mutable documents.
+_manifest_cache: ContextVar[dict[Path, Any] | None] = ContextVar("scenario_manifests", default=None)
+
+
+@contextmanager
+def scenario_manifest_snapshot() -> Iterator[None]:
+    token = _manifest_cache.set({})
+    try:
+        yield
+    finally:
+        _manifest_cache.reset(token)
+
+
 def load_scenario_index(scenarios_dir: Path) -> list[dict[str, object]]:
     """Read scenarios/index.json if present."""
     index_path = scenarios_dir / "index.json"
+    cache = _manifest_cache.get()
+    if cache is not None and index_path in cache:
+        return cache[index_path]
     if not index_path.is_file():
         return []
     data = json.loads(index_path.read_text(encoding="utf-8"))
     items = data.get("scenarios", [])
-    return items if isinstance(items, list) else []
+    result = items if isinstance(items, list) else []
+    if cache is not None:
+        cache[index_path] = result
+    return result
 
 
 def get_current_scenario(db: Any, scenarios_dir: Path, name: str) -> dict[str, Any] | None:
