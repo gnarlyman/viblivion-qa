@@ -152,6 +152,13 @@ def test_before_the_eyes_of_others_she_leaves_it(monkeypatch):
     assert s.cur["body"]["sneaking"] == 0
 
 
+def test_noticed_is_not_seen(monkeypatch):
+    """The game calls nobody a witness below "seen" (AI-829)."""
+    s, _ = _room(monkeypatch, seen=2)
+    out = loot.loot(s, "00000A01")
+    assert out["took"] == {"Black Soul Gem": 1} and not out.get("skipped")
+
+
 def test_what_no_quest_needs_only_the_evil_take(monkeypatch):
     s, _ = _room(monkeypatch, wants=None)
     assert loot.loot(s, "00000A01")["skipped"] == {"owned": 1}
