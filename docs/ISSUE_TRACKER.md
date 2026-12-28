@@ -1044,7 +1044,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-826](issues/AI-826/README.md)** | AI Play / navigation | Fixed in PR #98; loaded 2026-12-27 19:54, live check pending | A move to cover ends after one step because of the enemy she runs from | PR #98 |
 | **[AI-827](issues/AI-827/README.md)** | AI Play / navigation | Fixed in PR #100; loaded 2026-12-27 20:22, live check pending | A move to cover goes to another spot than the one she chose, or nowhere | batch1_knight_051 · PR #100 |
 | **[AI-828](issues/AI-828/README.md)** | AI Play / Fighting | **OPEN** | Against two equal enemies she spreads her blows and kills neither | - |
-| **[AI-829](issues/AI-829/README.md)** | AI Play / Theft | **OPEN** | She leaves a quest's thing because somebody might have noticed her, which the game does not call a witness | - |
+| **[AI-829](issues/AI-829/README.md)** | AI Play / Theft | Fixed (PR #101, merged); loaded for batch1_knight 20:5x, live check pending | She leaves a quest's thing because somebody might have noticed her, which the game does not call a witness | PR #101 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
