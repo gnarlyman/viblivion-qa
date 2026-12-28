@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (94)
+## Open AI Play Issues (95)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1076,6 +1076,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-857](issues/AI-857/README.md)** | AI play / hazards | Open: four replays, no reliable way past yet | HallwayTrackBladeTrap in citadel halls hits on nearly every pass, 45 to 59 health each; swings.py skips it | batch1_knight_068, batch1_good_060 |
 | **[AI-858](issues/AI-858/README.md)** | AI play / inventory | Fixed in PR #123, replay confirmed; live check pending | A plan's staff is never put in hand: it is looked for among the armor | PR #123 |
 | ~~**[AI-859](issues/AI-859/README.md)**~~ | AI play / healing | Resolved: confirmed in a career on build 398 | In the water every heal step is a single cast | PR #124 |
+| **[AI-860](issues/AI-860/README.md)** | AI play / healing | **OPEN** | Under water a heal is refused, with a hint that is not true | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
