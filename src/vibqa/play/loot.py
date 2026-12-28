@@ -894,6 +894,22 @@ def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:
         session._walk_under_fire, session._fetching = before, False
 
 
+def _hide_at(run: _Search, ref: str, risky: bool) -> str | None:
+    """Crouch unseen with the thing under the crosshair, or say why not. Crouching lowers the view:
+    batch1_neutral_054 aimed at a letter, crouched, and opened the container beside it (AI-830)."""
+    for _ in range(2):
+        if not run.hide():
+            return "watched"
+        if skills._target_ref(run.s.cur) == ref:
+            return None
+        walk = _walk_to(run.s, ref, risky)
+        run.steps += walk.get("steps", 0)
+        run.frames += walk.get("frames", 0)
+        if walk.get("outcome") != "arrived":
+            break
+    return "out of reach"
+
+
 def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
     """Search `ref`, or everything in reach. Stops for danger with what it has."""
     run = _Search(session)
@@ -993,8 +1009,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
         elif obs.get("crime_warning") is not False and (
                 obs.get("crime_warning") is None or (stolen := to_steal(session, row, bool(ref))) is None):
             why = "owned"
-        elif stolen is not None and not run.hide():
-            why = "watched"
+        elif stolen is not None and (why := _hide_at(run, row["ref"], risky)):
+            pass
         elif skills.locked_target(obs) == row["ref"] or row["type"] == "CONT" and any(
                 str(line).strip().casefold() in P.LOCK_PROMPTS for line in obs.get("hud") or ()):
             level = next((t for line in obs.get("hud") or ()
@@ -1013,6 +1029,8 @@ def loot(session: Any, ref: str | None = None) -> dict[str, Any]:
                     gear.append(name)
             else:
                 why = "not picked up"
+                if session.cur.get("mode") == 2:
+                    run.close()  # something else opened in its place
         elif not run.open():
             why, run.locked = "locked" if run.locked else "did not open", False
         if row["type"] not in ("NPC_", "CREA"):
