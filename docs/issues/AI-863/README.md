@@ -26,3 +26,7 @@
 **Not changed:** the guards for lava and edges count on 5 units a frame too. Lava has 60 units of room on top. Edges have none on a walk.
 
 Evidence: `E:\ViblivionQA\ai_sessions\batch1_knight_072`, `turns.jsonl.xz` rows 5328 to 5339, `edges.jsonl` last row.
+
+## Status
+
+Fixed in PR #128, 2026-12-28. Loaded into the careers by a restart. Live check pending.
