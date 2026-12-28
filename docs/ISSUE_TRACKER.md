@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (62)
+## Open AI Play Issues (63)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1043,6 +1043,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-825](issues/AI-825/README.md)** | AI Play / Fighting | Fixed in PR #97; loaded 2026-12-27 19:54, live check pending | A fight in which she never struck counts as proof that the enemy is too strong | PR #97 |
 | **[AI-826](issues/AI-826/README.md)** | AI Play / navigation | Fixed in PR #98; loaded 2026-12-27 19:54, live check pending | A move to cover ends after one step because of the enemy she runs from | PR #98 |
 | **[AI-827](issues/AI-827/README.md)** | AI Play / navigation | Fixed in PR #100; loaded 2026-12-27 20:22, live check pending | A move to cover goes to another spot than the one she chose, or nowhere | batch1_knight_051 · PR #100 |
+| **[AI-828](issues/AI-828/README.md)** | AI Play / Fighting | **OPEN** | Against two equal enemies she spreads her blows and kills neither | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
