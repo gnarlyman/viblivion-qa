@@ -1082,7 +1082,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-863](issues/AI-863/README.md)** | AI Play / Navigation | Fixed (PR #128); live check pending | Runs into the column of fire for a body that lies in it: the guard counts on a slower runner | batch1_knight_072 t175, AI-788 |
 | **[AI-864](issues/AI-864/README.md)** | AI Play / Navigation | Fixed (PR #129, #131); confirmed live: Anvil's gate closed | To and fro through the same doors of an Oblivion gate: 190 decisions and still inside | PR #129 · PR #131 |
 | **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #132, replaces #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 · PR #132 |
-| **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 |
+| **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133 had no effect live, corrected by PR #135); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 · PR #135 |
 | **[AI-867](issues/AI-867/README.md)** | AI play / movement | Pit fixed (PR #134), seen in replays; the push off the walkway is open | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | PR #134 |
 | **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | **OPEN** | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | - |
 | **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | **OPEN** | Runs at the enemy while a heal holds the hands, and does not strike | - |
