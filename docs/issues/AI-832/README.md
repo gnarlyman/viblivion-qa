@@ -61,3 +61,21 @@ Six fights from the save `batch1_good_096_t15860` on build 404, a minute before 
 So neither rule wins this fight; the choice of target is not what decides it. The code is kept in the local branch `claude/ai-832-one-summoner` (`ff015525`).
 
 **Next idea:** measure whether a fight gets anywhere. Attacks here ran about 11,000 frames each without a net result. When the named foes do not lose health over a longer stretch, leave the fight (door, stairs, another way) instead of drinking on.
+
+## How much would "leave a fight that gets nowhere" bring? (2026-12-28)
+
+All recorded career fights (369 sessions, 4,339 fights):
+
+| Frames | Fights | Ended in a kill | Died in this fight or the next | Potions per fight |
+|---|---|---|---|---|
+| 0 to 1,500 | 2,873 | 75% | 2.2% | 0.0 |
+| 1,500 to 3,000 | 982 | 77% | 4.1% | 0.3 |
+| 3,000 to 6,000 | 374 | 83% | 4.3% | 1.1 |
+| 6,000 to 9,000 | 61 | 77% | 4.9% | 2.8 |
+| over 9,000 | 49 | 47% | 14.3% (7) | 7.8 |
+
+A plain time limit would save few lives (7 of 128) and give up many wins.
+
+**The gap in the present check:** `hopeless` in `duel.py` measures `dealt_total - regrown` over all foes. Example `batch1_knight_096` against the King of Miscarcand: 12,151 frames, 83 swings, 22 potions, 883 net damage in total, but the King himself went from 300 to 235. Damage to zombies that regenerate or are called again passed for progress.
+
+**If built:** count only what lasts, that is health the foes still standing have lost for good and foes killed that nobody can call again. Test it on the 49 long fights: it should end the lost ones and keep the 23 wins.
