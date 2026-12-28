@@ -7,3 +7,6 @@
 **Cause:** `care._Recovery.surface_cast` casts once by design. On land `cast_heal` goes on until she is healed.
 
 **Fix:** go on casting in the water for as long as each cast helps, the magicka is enough for another, and no enemy is within 1200 units. All checks before and after each cast stay as they are.
+
+## Fixed 2026-12-28 (PR #124)
+Replays from `batch1_good_071_t03682` on build 398. Old code (`lab_ai859_old`): two steps gave one lost cast and one cast for 23 health. New code: `lab_ai859_e` went from 230 to 391 health with eight casts in one step, `lab_ai859_f` from 196 to 357 with seven. In both the first key was lost and pressed again. Not yet seen in a career.

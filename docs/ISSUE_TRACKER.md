@@ -1075,7 +1075,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-856](issues/AI-856/README.md)** | AI play / dialogue | Fixed, live check pending | ask names the wanted person as speaker even when the conversation window shows somebody else | incident #15, batch1_neutral_069 · PR #120 |
 | **[AI-857](issues/AI-857/README.md)** | AI play / hazards | Open: four replays, no reliable way past yet | HallwayTrackBladeTrap in citadel halls hits on nearly every pass, 45 to 59 health each; swings.py skips it | batch1_knight_068, batch1_good_060 |
 | **[AI-858](issues/AI-858/README.md)** | AI play / inventory | Fixed in PR #123, replay confirmed; live check pending | A plan's staff is never put in hand: it is looked for among the armor | PR #123 |
-| **[AI-859](issues/AI-859/README.md)** | AI play / healing | **OPEN** | In the water every heal step is a single cast | - |
+| **[AI-859](issues/AI-859/README.md)** | AI play / healing | Fixed in PR #124, replays confirmed; live check pending | In the water every heal step is a single cast | PR #124 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
