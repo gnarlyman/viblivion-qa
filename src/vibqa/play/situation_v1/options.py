@@ -79,10 +79,25 @@ def fight_cost(name: str, hp: float | None = None) -> float:
     return FIGHT_COST_DEFAULT if hp is None else min(FIGHT_COST_DEFAULT, COST_BASE + COST_PER_HP * hp)
 
 
-def fight_budget(state: SituationState, hostiles: list[Any]) -> tuple[float, int]:
-    """Health left after fighting every alerted foe on this floor, at their bad-case costs; and how many."""
+def fight_budget(state: SituationState, hostiles: list[Any], behind: list[dict[str, Any]] = ()
+                 ) -> tuple[float, int]:
+    """Health left after fighting every alerted foe on this floor, and those who come after her through a
+    door, at their bad-case costs; and how many."""
     pack = [h for h in hostiles if abs(getattr(h, "dz", 0.0)) < 180.0 and h.dist <= 1500.0]
-    return state.player.hp - sum(fight_cost(h.name, h.hp) for h in pack), len(pack)
+    return state.player.hp - sum(fight_cost(h.name, h.hp) for h in pack) - sum(
+        fight_cost(str(b.get("name")), b.get("hp")) for b in behind), len(pack) + len(behind)
+
+
+FOLLOWS = 300.0  # units behind her at a door. In 183 passages, 85 of 150 as near as that came after her
+
+
+def followers(model_obs: dict[str, Any], hostiles: list[Any]) -> list[dict[str, Any]]:
+    """Who was close behind her at the door she has just come through, and is not here yet. batch1_knight_046
+    was told to finish a bear, "isolated", with a Minotaur 69 units behind her and a wisp at 282. Both came
+    after her, and she went from 182 health to none (AI-816)."""
+    here = {h.ref_id for h in hostiles}
+    return [b for b in model_obs.get("behind_the_door") or ()
+            if b.get("ref") not in here and (b.get("dist") or 0) <= FOLLOWS]
 
 
 def alone_with(primary: Any, others: list[Any]) -> tuple[bool, str]:
@@ -304,17 +319,21 @@ def generate_options(
             )
 
         # Tactical / backpedal / guarded engagement on Smith-rule primary target
-        isolated_pursuer = len(hostiles) == 1 and state.discontinuity == "cell_change"
+        behind = followers(model_obs, hostiles)
+        isolated_pursuer = len(hostiles) == 1 and state.discontinuity == "cell_change" and not behind
         close_hostiles = [h for h in hostiles if h.dist <= 450.0 and abs(h.dz) < 180.0]
         alone, others_near = alone_with(primary, [h for h in hostiles if h.ref_id != primary.ref_id])
-        spatially_isolated = len(hostiles) >= 2 and alone
+        spatially_isolated = len(hostiles) >= 2 and alone and not behind
+        if behind:
+            names = ", ".join(f"{b['name']} {b['dist']}u" for b in behind[:3])
+            others_near += f" [NOT ALONE: close behind you at the door: {names}; most follow within seconds]"
         isolated_1v1 = isolated_pursuer or spatially_isolated
         outnumbered_close = len(close_hostiles) >= 2
         best_style = "tactical" if ("tactical" not in masked and "backpedal" not in masked) else "guarded"
         styles_to_emit = [best_style]
         if best_style == "tactical" and "guarded" not in masked and not isolated_1v1:
             styles_to_emit.append("guarded")
-        budget, pack_n = fight_budget(state, hostiles)
+        budget, pack_n = fight_budget(state, hostiles, behind)
         over_budget = pack_n >= 2 and budget < BUDGET_MARGIN
         for style in styles_to_emit:
             if style in masked:
@@ -348,7 +367,8 @@ def generate_options(
                 prog = min(prog, 0.3)
                 worst = round(state.player.hp - budget)
                 advice = (f"the same pair followed both ways through {failed}. "
-                          "Try another exit or defend here" if failed else "split them through a door first")
+                          "Try another exit or defend here" if failed else
+                          "get away from this door first" if behind else "split them through a door first")
                 iso_tag += (f" [OVER BUDGET: {pack_n} foes cost ~{worst} HP at worst, "
                             f"you have {round(state.player.hp)}: {advice}]")
             options.append(

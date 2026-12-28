@@ -80,6 +80,8 @@ def test_pursuit_depends_on_nearby_live_hostiles_and_an_interior_door():
         assert not guard.pending(no_door)
     guard.crossed(start, arrival, 1500)
     assert guard.pending(arrival)
+    assert [a["ref"] for a in guard.to_come(arrival)] == list(guard.refs)
+    assert guard.to_come(dict(arrival, nearby=[enemy()])) == [] and guard.refs  # it is here now
     assert guard.pending(dict(arrival, world_frame=150 + 4 * danger.SHIM_FPS - 1))
     assert not guard.pending(dict(arrival, world_frame=150 + 4 * danger.SHIM_FPS))
     for frame in (None, 130):

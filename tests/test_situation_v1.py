@@ -7,6 +7,8 @@ import ast
 import json
 from pathlib import Path
 
+import pytest
+
 from vibqa.play.cli import add_play_parser
 from vibqa.play.session import PlayOptions, driver_rules
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
@@ -1471,6 +1473,28 @@ def test_pull_and_isolate_uses_doorway_and_suppresses_indoor_escape_travel() -> 
     dying, _ = generate_options(tracker.update({**raw_split, "world_frame": 180}, mod_split), mod_split)
     said = {o.option_id: o for o in dying}
     assert "ISOLATED 1v1" in said["engage_tactical"].summary and "pull_and_isolate" not in said
+
+
+@pytest.mark.parametrize("behind, tag", [
+    ([], "ISOLATED 1v1 PURSUER"),
+    ([{"ref": "FF003343", "name": "Minotaur", "dist": 69, "hp": 280.0}], "at the door: Minotaur 69u"),
+    ([{"ref": "FF003343", "name": "Minotaur", "dist": 900, "hp": 280.0}], "ISOLATED 1v1 PURSUER"),
+    ([{"ref": "FF003354", "name": "Black Bear", "dist": 60, "hp": 170.0}], "ISOLATED 1v1 PURSUER")])
+def test_who_was_right_behind_her_at_the_door_counts(behind, tag):
+    """batch1_knight_046 fought a bear "isolated", the Minotaur came after it, and she died (AI-816)."""
+    tracker = SituationTracker()
+    tracker.update(_raw_obs(), _model_obs())
+    raw = _raw_obs(world_frame=120, cell_id="0x0001D0C7", nearby=[{
+        "ref": "0xFF003354", "ft": 36, "pos": [0.0, 45.0, 0.0], "dist": 45.0, "hostile": 1, "dead": 0,
+        "hp": 110.0}])
+    seen = {**_model_obs(nearby=[{
+        "ref": "FF003354", "type": "CREA", "name": "Black Bear", "dist": 45.0, "bearing_deg": 0.0, "dz": 0.0,
+        "hostile": True, "dead": False}]), "behind_the_door": behind}
+    state = tracker.update(raw, seen)
+    assert state.discontinuity == "cell_change"
+    said = next(o.summary for o in generate_options(state, seen)[0] if o.option_id == "engage_tactical")
+    assert tag in said and ("ISOLATED" in said) == ("ISOLATED" in tag)
+    assert ("OVER BUDGET: 2 foes" in said) == ("at the door" in tag)
 
 
 def test_wall_stuck_detected_on_low_displacement_move() -> None:

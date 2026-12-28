@@ -99,6 +99,7 @@ class Pursuit:
 
     def __init__(self) -> None:
         self.refs: set[str] = set()
+        self.behind: list[dict[str, Any]] = []  # the same ones as they stood when she went through
         self.start = 0
 
     def crossed(self, before: dict, after: dict, radius: float) -> None:
@@ -112,13 +113,13 @@ class Pursuit:
         ):
             self.refs.clear()
             return
-        self.refs = {
-            actor["ref"]
-            for actor in nearby_raw(before)
+        self.behind = sorted((
+            actor for actor in nearby_raw(before)
             if actor.get("hostile") == 1
             and actor.get("dead") == 0
             and math.dist(before["pos"], actor["pos"]) <= radius
-        }
+        ), key=lambda actor: actor["dist"])
+        self.refs = {actor["ref"] for actor in self.behind}
         self.start = frame
 
     def pending(self, obs: dict) -> bool:
@@ -132,6 +133,11 @@ class Pursuit:
         # subject to the normal proximity check even after the grace period.
         self.refs.difference_update(a["ref"] for a in nearby_raw(obs) if a.get("dead") == 1)
         return bool(self.refs)
+
+    def to_come(self, obs: dict) -> list[dict[str, Any]]:
+        """Those who were behind her at the door and are not here yet."""
+        here = {a["ref"] for a in nearby_raw(obs)}
+        return [a for a in self.behind if a["ref"] in self.refs - here] if self.pending(obs) else []
 
 
 def _number(value: Any) -> float | None:
