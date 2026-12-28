@@ -1898,6 +1898,16 @@ def _parser() -> argparse.ArgumentParser:
     cr = sub.add_parser("crashes", help="List the game's crashes: where each happened, its dump, its issue")
     cr.add_argument("--limit", type=int, default=20, help="How many to show, the newest first (default 20)")
     cr.add_argument("--json", action="store_true", help="Print all of them as JSON")
+    cr.add_argument(
+        "--sync",
+        action="store_true",
+        help="Preserve unclaimed dumps, enqueue tickets, and check Event 1000",
+    )
+    cr.add_argument(
+        "--notify-agy",
+        action="store_true",
+        help="With --sync, send deduplicated alerts to @agy-lead",
+    )
 
     bs = sub.add_parser("build-standins", help="Compile the 32-bit Retail Oblivion stand-in DLLs")
     bs.add_argument("--out-dir", type=Path, default=None, help="Optional output directory")
@@ -2679,8 +2689,23 @@ def _main(argv: list[str] | None = None) -> int:
         return 0 if rep["ok"] else 1
 
     if args.cmd == "crashes":
+        sync_res = None
+        if args.sync:
+            from vibqa.ops.crash_dispatch import sync_crashes
+
+            sync_res = sync_crashes(cfg, notify_agy=bool(args.notify_agy))
         found = crashes.listing(cfg, cfg.repo_root / "docs")
-        print(json.dumps(found, indent=2) if args.json else crashes.report(found, args.limit))
+        if args.json:
+            out = {"sync": sync_res, "crashes": found} if sync_res is not None else found
+            print(json.dumps(out, indent=2))
+        else:
+            if sync_res is not None:
+                print(
+                    f"sync: min_build={sync_res['min_build_id']} preserved={sync_res['preserved_count']} "
+                    f"dispatched={sync_res['dispatched_count']} event1000={sync_res['event1000_checked']} "
+                    f"unmatched={len(sync_res['unmatched_event1000'])}"
+                )
+            print(crashes.report(found, args.limit))
         return 0
 
     if args.cmd == "audit-x64":

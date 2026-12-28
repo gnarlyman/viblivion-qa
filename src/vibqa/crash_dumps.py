@@ -38,8 +38,35 @@ def report_crashes() -> None:
 
 
 def is_crash_exit_code(code: int | None) -> bool:
-    """NTSTATUS error codes (0xC0000000 and up), as returned for an access violation or heap corruption."""
-    return code is not None and (int(code) & 0xFFFFFFFF) >= 0xC0000000
+    """True for fatal NTSTATUS/Win32 crash codes, including abort/terminate (0x40000015) and breakpoints."""
+    if code is None:
+        return False
+    u = int(code) & 0xFFFFFFFF
+    return u >= 0xC0000000 or u in FATAL_NTSTATUS_CODES
+
+
+FATAL_NTSTATUS_CODES = frozenset({
+    0x40000015,  # STATUS_FATAL_APP_EXIT (C++ abort / std::terminate / OpenAL __condvar)
+    0x80000001,  # STATUS_GUARD_PAGE_VIOLATION
+    0x80000002,  # STATUS_DATATYPE_MISALIGNMENT
+    0x80000003,  # STATUS_BREAKPOINT
+    0x80000004,  # STATUS_SINGLE_STEP
+})
+
+
+def pe_image_timestamp(exe_path: Path) -> int:
+    """Return the PE COFF TimeDateStamp from an EXE header, or 0 on any error."""
+    try:
+        with exe_path.open("rb") as fh:
+            head = fh.read(1024)
+        if len(head) < 0x40 or head[:2] != b"MZ":
+            return 0
+        (pe_off,) = struct.unpack_from("<I", head, 0x3C)
+        if pe_off + 12 > len(head) or head[pe_off : pe_off + 4] != b"PE\0\0":
+            return 0
+        return int(struct.unpack_from("<I", head, pe_off + 8)[0])
+    except (OSError, struct.error, ValueError):
+        return 0
 
 
 def local_dump_folder(exe_name: str) -> Path | None:

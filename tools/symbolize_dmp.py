@@ -1,9 +1,9 @@
-"""Report an x64 Oblivion64 WER exception and symbolized stack candidates.
+"""Report an x64 Oblivion64 WER exception (in the EXE or any loaded DLL) and symbolized stacks.
 
-Usage: python tools/symbolize_dmp.py dump.dmp path/to/Oblivion64.pdb
+Usage: python tools/symbolize_dmp.py [--all-threads] dump.dmp path/to/Oblivion64.pdb
 Needs Windows and the matching EXE next to its PDB. The exception is authoritative.
-The following rows are aligned values on the exception thread's stack pointing
-into the game image. They may include stale pointers and data, not just callers.
+The following rows are aligned values on the thread stack pointing into loaded modules.
+They may include stale pointers and data, not just callers.
 """
 
 from __future__ import annotations
@@ -15,9 +15,10 @@ import struct
 from ctypes import wintypes
 from pathlib import Path
 
-EXCEPTION_STREAM = 6
+THREAD_LIST_STREAM = 3
 MODULE_LIST_STREAM = 4
 MEMORY_LIST_STREAM = 5
+EXCEPTION_STREAM = 6
 MEMORY64_LIST_STREAM = 9
 
 SYMOPT_UNDNAME = 0x00000002
@@ -34,7 +35,7 @@ class _SymInfoW(ctypes.Structure):
         ("Size", wintypes.ULONG),
         ("ModBase", ctypes.c_uint64),
         ("Flags", wintypes.ULONG),
-        ("Value", ctypes.c_uint64),
+        ("Value", wintypes.ULONG),
         ("Address", ctypes.c_uint64),
         ("Register", wintypes.ULONG),
         ("Scope", wintypes.ULONG),
@@ -79,7 +80,6 @@ def _memory(data, streams):
 
 
 def _read(data, ranges, addr, length):
-    # A small stack often ends before RSP + length. Keep the available prefix.
     for start, size, offset in ranges:
         delta = addr - start
         if 0 <= delta < size:
@@ -87,24 +87,39 @@ def _read(data, ranges, addr, length):
     return b""
 
 
-def _image(data, pos, exe):
+def _modules(data, pos):
     (count,) = struct.unpack_from("<I", data, pos)
+    mods = []
     for i in range(count):
         mod = pos + 4 + 108 * i
-        base, size, _, timestamp, name = struct.unpack_from("<QIIII", data, mod)
-        (length,) = struct.unpack_from("<I", data, name)
-        path = data[name + 4 : name + 4 + length].decode("utf-16le")
-        if Path(path).name.lower() != "oblivion64.exe":
-            continue
+        base, size, _, timestamp, name_rva = struct.unpack_from("<QIIII", data, mod)
+        (length,) = struct.unpack_from("<I", data, name_rva)
+        path = data[name_rva + 4 : name_rva + 4 + length].decode("utf-16le", errors="replace")
         cv_size, cv = struct.unpack_from("<II", data, mod + 76)
-        rsds = data[cv : cv + 24]
+        mods.append({
+            "base": base,
+            "size": size,
+            "timestamp": timestamp,
+            "path": path,
+            "name": Path(path).name,
+            "cv_size": cv_size,
+            "cv": cv,
+        })
+    return mods
+
+
+def _image(mods, data, exe):
+    for m in mods:
+        if m["name"].lower() != "oblivion64.exe":
+            continue
+        rsds = data[m["cv"] : m["cv"] + 24]
         (pe,) = struct.unpack_from("<I", exe, 0x3C)
         if (
             exe[pe : pe + 4] != b"PE\0\0"
             or struct.unpack_from("<H", exe, pe + 4)[0] != 0x8664
-            or timestamp != struct.unpack_from("<I", exe, pe + 8)[0]
-            or size != struct.unpack_from("<I", exe, pe + 80)[0]
-            or cv_size < 24
+            or m["timestamp"] != struct.unpack_from("<I", exe, pe + 8)[0]
+            or m["size"] != struct.unpack_from("<I", exe, pe + 80)[0]
+            or m["cv_size"] < 24
             or not rsds.startswith(b"RSDS")
             or rsds not in exe
         ):
@@ -112,16 +127,22 @@ def _image(data, pos, exe):
         (n,) = struct.unpack_from("<H", exe, pe + 6)
         (optional,) = struct.unpack_from("<H", exe, pe + 20)
         sections = [struct.unpack_from("<III", exe, pe + 24 + optional + 40 * i + 12) for i in range(n)]
-        return base, size, sections, rsds
+        return m["base"], m["size"], sections, rsds
     raise ValueError("Oblivion64.exe is missing from the dump")
 
 
-def report(data, exe, exe_path):
+def _find_mod(mods, va):
+    for m in mods:
+        if m["base"] <= va < m["base"] + m["size"]:
+            return m
+    return None
+
+
+def report(data, exe, exe_path, *, all_threads=False):
     streams = _streams(data)
-    base, size, sections, rsds = _image(data, streams[MODULE_LIST_STREAM], exe)
+    mods = _modules(data, streams[MODULE_LIST_STREAM])
+    base, size, sections, rsds = _image(mods, data, exe)
     pdb_path = exe_path.with_suffix(".pdb")
-    # DbgHelp loads a named PDB directly without checking it against the EXE.
-    # The PDB info stream starts with version, signature, age, then GUID.
     with pdb_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as pdb:
         if pdb.find(rsds[20:24] + rsds[4:20]) < 0:
             raise ValueError("PDB age/GUID does not match the dump")
@@ -129,9 +150,10 @@ def report(data, exe, exe_path):
     ex = streams[EXCEPTION_STREAM]
     tid, code, fault = struct.unpack_from("<I4xI12xQ", data, ex)
     ctx_size, ctx = struct.unpack_from("<II", data, ex + 160)
-    if ctx_size < 256 or not base <= fault < base + size:
-        raise ValueError("Expected an x64 exception in Oblivion64.exe")
+    if ctx_size < 256:
+        raise ValueError("Expected an x64 exception context")
     (rsp,) = struct.unpack_from("<Q", data, ctx + 0x98)
+
     dbghelp = ctypes.WinDLL("dbghelp")
     dbghelp.SymSetOptions(SYMOPT_UNDNAME | SYMOPT_LOAD_LINES | SYMOPT_EXACT_SYMBOLS)
     h = wintypes.HANDLE(0x1337BEEF)
@@ -167,52 +189,115 @@ def report(data, exe, exe_path):
     if not dbghelp.SymInitializeW(h, str(exe_path.parent), False):
         raise RuntimeError("SymInitializeW failed")
     try:
-        loaded = dbghelp.SymLoadModuleExW(h, None, str(pdb_path), None, base, size, None, 0)
-        if not loaded:
+        if not dbghelp.SymLoadModuleExW(h, None, str(pdb_path), None, base, size, None, 0):
             raise RuntimeError(f"SymLoadModuleExW failed for {pdb_path}")
+        for m in mods:
+            if m["name"].lower() == "oblivion64.exe":
+                continue
+            p = Path(m["path"])
+            if p.is_file():
+                dbghelp.SymLoadModuleExW(h, None, str(p), m["name"], m["base"], m["size"], None, 0)
 
         def describe(va):
-            rva = va - base
+            mod = _find_mod(mods, va)
+            if mod is None:
+                return f"0x{va:x} ?"
+            rva = va - mod["base"]
             match = "N/A"
-            for start, raw_size, offset in sections:
-                delta = rva - start
-                if 0 <= delta <= raw_size - 16:
-                    chunk = _read(data, ranges, va, 16)
-                    if len(chunk) == 16:
-                        match = "OK" if chunk == exe[offset + delta : offset + delta + 16] else "DIFF"
-                    break
+            if mod["name"].lower() == "oblivion64.exe":
+                for start, raw_size, offset in sections:
+                    delta = rva - start
+                    if 0 <= delta <= raw_size - 16:
+                        chunk = _read(data, ranges, va, 16)
+                        if len(chunk) == 16:
+                            match = "OK" if chunk == exe[offset + delta : offset + delta + 16] else "DIFF"
+                        break
             si = _SymInfoW()
-            # SYMBOL_INFOW includes a one-character name and trailing x64 padding.
             si.SizeOfStruct = (_SymInfoW.Name.offset + ctypes.sizeof(ctypes.c_wchar) + 7) & ~7
             si.MaxNameLen = 1024
             disp = ctypes.c_uint64()
             symbol = "?"
             if dbghelp.SymFromAddrW(h, va, ctypes.byref(disp), ctypes.byref(si)):
                 symbol = f"{si.Name}+0x{disp.value:x}"
-            elif va == fault:
+            elif va == fault and mod["name"].lower() == "oblivion64.exe":
                 raise RuntimeError("Fault symbol unavailable. Check the matching PDB and EXE.")
             line = _ImagehlpLineW64()
             line.SizeOfStruct = ctypes.sizeof(line)
             loc = ""
-            if dbghelp.SymGetLineFromAddrW64(h, va, ctypes.byref(wintypes.DWORD()), ctypes.byref(line)):
+            if mod["name"].lower() == "oblivion64.exe" and dbghelp.SymGetLineFromAddrW64(
+                h, va, ctypes.byref(wintypes.DWORD()), ctypes.byref(line)
+            ):
                 loc = f" {Path(line.FileName).name}:{line.LineNumber}"
-            return f"rva 0x{rva:x} [bytes={match}] {symbol}{loc}"
+            return f"{mod['name']}+0x{rva:x} [bytes={match}] {symbol}{loc}"
 
         label = "ExceptionCode.EXCEPTION_ACCESS_VIOLATION" if code == 0xC0000005 else f"0x{code:08x}"
-        print(f"code {label} at {describe(fault)}")
+        print(f"code {label} (tid={tid}) at {describe(fault)}")
         stack = _read(data, ranges, rsp, 0x4000)
         if not stack:
             raise ValueError(f"No captured stack for exception thread {tid}")
+
+        game_frames = 0
+        fault_mod = _find_mod(mods, fault)
+        fault_in_exe = fault_mod is not None and fault_mod["name"].lower() == "oblivion64.exe"
+        sys_mods = {
+            "openal32.dll",
+            "ntdll.dll",
+            "kernel32.dll",
+            "kernelbase.dll",
+            "msvcrt.dll",
+            "ucrtbase.dll",
+            "vib_sdl2_shim.dll",
+        }
         for off in range(0, len(stack) - 7, 8):
             (va,) = struct.unpack_from("<Q", stack, off)
-            if base <= va < base + size:
+            mod = _find_mod(mods, va)
+            if mod is None:
+                continue
+            low = mod["name"].lower()
+            if low == "oblivion64.exe":
+                game_frames += 1
                 print(f"  [0x{off:04x}] {describe(va)}")
+            elif not fault_in_exe and low in sys_mods:
+                print(f"  [0x{off:04x}] {describe(va)}")
+
+        if (all_threads or game_frames == 0) and THREAD_LIST_STREAM in streams:
+            tpos = streams[THREAD_LIST_STREAM]
+            (tcount,) = struct.unpack_from("<I", data, tpos)
+            printed_hdr = False
+            for i in range(tcount):
+                ttid, _, _, _, _, st_start, st_sz, st_rva, tctx_sz, tctx_rva = struct.unpack_from(
+                    "<IIIIQQIIII", data, tpos + 4 + 48 * i
+                )
+                if ttid == tid or tctx_sz < 256:
+                    continue
+                (trsp,) = struct.unpack_from("<Q", data, tctx_rva + 0x98)
+                tstack = _read(data, ranges, trsp, 0x4000)
+                if not tstack and st_sz > 0 and st_rva > 0:
+                    tstack = data[st_rva : st_rva + min(st_sz, 0x4000)]
+                hits = []
+                for off in range(0, len(tstack) - 7, 8):
+                    (va,) = struct.unpack_from("<Q", tstack, off)
+                    if base <= va < base + size:
+                        hits.append((off, va))
+                if not hits:
+                    continue
+                if not printed_hdr:
+                    print("== Other threads with Oblivion64.exe stack frames")
+                    printed_hdr = True
+                print(f"  -- thread tid={ttid} ({len(hits)} frame(s))")
+                for off, va in hits[:20]:
+                    print(f"    [0x{off:04x}] {describe(va)}")
     finally:
         dbghelp.SymCleanup(h)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--all-threads",
+        action="store_true",
+        help="Also unwind non-faulting threads with game frames",
+    )
     parser.add_argument("dump", type=Path)
     parser.add_argument("image", type=Path, help="Oblivion64.exe or its adjacent PDB")
     args = parser.parse_args()
@@ -221,7 +306,7 @@ def main():
         parser.error("Matching PDB required next to the EXE")
     print(f"== {args.dump}")
     with args.dump.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        report(data, exe.read_bytes(), exe)
+        report(data, exe.read_bytes(), exe, all_threads=args.all_threads)
 
 
 if __name__ == "__main__":

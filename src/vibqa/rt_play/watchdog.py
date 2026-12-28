@@ -309,15 +309,15 @@ class QaWatchdog:
             cand = find_crash_dump(self.exe_name, self.game_pid, wait_s=15.0)
             if cand is not None and dump_written_since(cand, self.started_epoch):
                 crash_dir = self.packager.recorder.session_dir / "crash"
-                kept, info = keep_dump(cand, crash_dir)
-                dump_file = kept or cand
-                at_symbol = str((info or crash_place(dump_file)).get("at") or "")
+                owner = self.packager.recorder.session_id
+                dump_file = keep_dump(cand, self.exe_name, self.game_pid, crash_dir, owner)
+                at_symbol = str(crash_place(dump_file).get("at") or "")
 
         code_hex = f"0x{(exit_code or 0) & 0xFFFFFFFF:08X}"
         summary = f"Process crashed with exit code {code_hex}"
         if at_symbol:
             summary += f" at {at_symbol}"
-        return self.packager.package(
+        rec = self.packager.package(
             kind="crash",
             severity="critical",
             fatal=True,
@@ -327,6 +327,32 @@ class QaWatchdog:
             crash_at=at_symbol,
             exit_code=exit_code,
         )
+        try:
+            import os
+
+            ops_env = os.environ.get("VIBQA_OPS_DB")
+            default_ops = self.packager.recorder.session_dir.parents[1] / "db" / "ops.sqlite"
+            if ops_env or default_ops.is_file():
+                from vibqa.config import load_config
+                from vibqa.ops.crash_dispatch import notify_and_enqueue_crash
+
+                cfg = load_config()
+                bid = (rec.metadata.get("build") or {}).get("id")
+                notify_and_enqueue_crash(
+                    cfg,
+                    who=self.packager.recorder.session_id,
+                    build_id=int(bid) if isinstance(bid, int) else None,
+                    exit_code=exit_code,
+                    crash_at=at_symbol,
+                    dump_path=str(dump_file or ""),
+                    phase="in play",
+                    source="watchdog",
+                    evidence_path=str(rec.folder),
+                    auto_message_agy=True,
+                )
+        except Exception:
+            pass
+        return rec
 
     def _capture_hang(
         self,
