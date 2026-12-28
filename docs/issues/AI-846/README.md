@@ -26,3 +26,13 @@ Ten sessions on builds 397/398 (`batch1_good_054`-`059`, `batch1_neutral_060`-`0
 ## Options not taken
 - Wheel steps after a coarse drag: not needed, since one wheel event is already exact.
 - Writing the list position into memory: same result, but not something a player can do.
+
+## Verified 2026-12-27
+Merged in PR #110 (`7521b702`). Same save (`batch1_good_059_t07965`, build 398), one `repair` with the pack as the career had it:
+
+| | Old shim (`lab_ai846_old`) | New shim (`lab_ai846_new`) |
+|---|---|---|
+| Moves to reach the Repair Hammer | 21 drags | 1 wheel event |
+| Frames for the whole action | 980 | 147 |
+
+Tests: `tests/test_play_long_list.py`. The careers need `shims\play_scroll\vib_sdl2_shim.dll`; with an older shim they drag as before.
