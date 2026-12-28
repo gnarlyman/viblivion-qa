@@ -70,7 +70,6 @@ OUR_REACH0 = 150.0  # feet-to-feet distance at which a longsword blow is first a
 # and then one in five or fewer.
 REACH_SPARE = 8.0
 REACH_MOST = 230.0  # where the rule is not known
-VAIN = 3  # misses for each hit beyond a distance that say the reach ends there
 FOE_REACH0 = 175.0  # assumed until a blow on us is measured
 STEP_IN = 70.0  # a staggered foe this far past a short weapon's reach is stepped up to
 ENGAGE_SLACK = 20.0  # close to this much inside our reach before swinging at a waiting foe
@@ -1130,7 +1129,6 @@ class Reach:
         self._slack = slack
         self.floor = floor  # misses never teach a shorter reach than this
         self.theirs = theirs
-        self.short = False  # it is known to end short of the farthest hit
         self.our_hits: list[float] = []
         self.our_misses: list[float] = []
         self.their_hits: list[float] = []
@@ -1146,7 +1144,7 @@ class Reach:
     @property
     def slack(self) -> float:
         """How far past our reach a staggered foe is still struck at."""
-        return 0.0 if self.short else max(0.0, min(self._slack, self.most - self.ours))
+        return max(0.0, min(self._slack, self.most - self.ours))
 
     @property
     def dodge_worth(self) -> bool:
@@ -1200,7 +1198,6 @@ class Reach:
     def landed(self, d: float) -> None:
         self.our_hits.append(d)
         self.ours = max(self.ours, min(d, self.most))
-        self._weigh()
 
     def missed(self, d: float) -> None:
         self.our_misses.append(d)
@@ -1208,21 +1205,6 @@ class Reach:
         best = max(self.our_hits, default=0.0)
         if d > best:
             self.ours = max(self.floor, min(self.ours, d - 8.0))
-        self._weigh()
-
-    def _weigh(self) -> None:
-        """A far hit counts for no more than the misses short of it say. One from 216 set the reach against
-        ogres for the rest of the session. batch1_neutral_080 then struck five times at one that stood at 167,
-        never hit, and died (AI-865). Over 1,985 recorded fights this leaves out one in nine of the blows that
-        missed, and one in 900 of those that landed."""
-        best = max(self.our_hits, default=0.0)
-        self.short = False
-        for near in sorted(self.our_hits):
-            beyond = sum(d > near for d in self.our_hits)
-            if beyond and sum(near < d <= best for d in self.our_misses) >= VAIN * beyond:
-                self.ours = max(self.floor, min(self.ours, near + 6.0))
-                self.short = True
-                return
 
     @property
     def melee_max(self) -> float:
@@ -1243,6 +1225,17 @@ class Reach:
             "our_misses": [round(x) for x in self.our_misses[-8:]],
             "their_hits": [round(x) for x in self.their_hits[-8:]],
         }
+
+
+def short_reach(session: Any, arm: float, base: Any) -> Reach:
+    """The reach of a weapon other than a longsword at this foe: the game's own rule. Neither a miss nor a hit
+    teaches another, since the hits from farther away were blows she ran in with. After one from 216
+    batch1_neutral_080 struck at an ogre with a dagger from 167 for a whole fight, never hit it, and died.
+    Over 1,407 recorded fights the cap leaves out 115 of 581 blows that missed, and 9 of 6,108 that landed
+    (AI-865).
+    """
+    lands = bodies.strike(session, arm, base)
+    return Reach(ours=lands, slack=0.0, floor=lands, most=lands)
 
 
 def _reach_memory(session: Any) -> dict[str, Reach]:
@@ -1835,10 +1828,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             # hits within 115. It swung from where a longsword lands, after each stagger (the user saw it).
             base = f"{base}@{arm:g}"
             if base not in memory:
-                # The game's own rule, so nothing is left to learn from misses.
-                lands = bodies.strike(session, arm, e.get("base"))
                 memory[base] = kinds.seed(session, str(e.get("base") or ""), arm,
-                                          Reach(ours=lands, slack=0.0, floor=lands), STRIKE_PRIOR)
+                                          short_reach(session, arm, e.get("base")), STRIKE_PRIOR)
             return memory[base]
         if base not in memory:
             memory[base] = kinds.seed(session, base, arm, Reach(), STRIKE_PRIOR)

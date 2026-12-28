@@ -343,41 +343,14 @@ def test_one_lucky_lunge_teaches_no_longer_reach_than_the_game_has():
     assert big.ours == 225.0
 
 
-def test_misses_short_of_one_far_hit_say_that_the_reach_ends_before_it():
-    """batch1_neutral_080 struck at an ogre 167 away for a whole fight, and never hit it (AI-865)."""
-    r = duel.Reach()
-    r.holds(217.0)
-    for d in (81.0, 83.0, 97.0, 117.0, 124.0, 143.0, 216.0):
-        r.landed(d)
-    assert r.ours == 216.0
-    r.missed(161.0)
-    r.missed(169.0)
-    assert r.ours == 216.0 and not r.short  # two may have had another reason
-    r.missed(180.0)
-    assert (r.ours, r.slack) == (149.0, 0.0)
-    r.landed(210.0)  # a second one from there, and three misses are no proof any more
-    assert r.ours == 210.0
-    for d in (176.0, 193.0, 203.0):
-        r.missed(d)
-    assert (r.ours, r.slack) == (149.0, 0.0)
-    r.landed(155.0)
-    assert r.ours == 155.0
-
-
-def test_misses_among_the_hits_do_not_shorten_the_reach():
-    r = duel.Reach()
-    for d in (90.0, 110.0, 130.0, 140.0, 150.0, 155.0):
-        r.landed(d)
-    for d in (100.0, 120.0, 135.0, 145.0, 152.0):
-        r.missed(d)
-    assert r.ours == 155.0
-    # A short weapon keeps the reach that the game's rule gives it.
-    dagger = duel.Reach(ours=112.0, slack=0.0, floor=112.0)
-    dagger.landed(60.0)
-    dagger.landed(118.0)
-    for d in (80.0, 90.0, 100.0):
-        dagger.missed(d)
-    assert dagger.ours == 112.0
+def test_a_short_weapon_keeps_the_reach_that_the_game_gives_it():
+    """A dagger hit an ogre once from 216, and struck at it from 167 for the next whole fight (AI-865)."""
+    ogre = "0007B7D6"
+    r = duel.short_reach(SimpleNamespace(bodies={ogre: (76.0, 63.6)}), 0.6, f"0x{ogre}")
+    r.landed(216.0)
+    r.missed(120.0)
+    r.missed(240.0)
+    assert (r.ours, r.slack) == (158.0, 0.0)
 
 
 def test_finish_margin_keeps_a_won_fight():
