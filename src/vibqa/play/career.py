@@ -518,6 +518,25 @@ def told(losses: list[dict[str, Any]], cell: Any, turn: int, level: Any = None,
     return text + "Do it differently this time, or do something else first and come back."
 
 
+def deadly(losses: list[dict[str, Any]], level: Any = None) -> list[str]:
+    """The places that killed her and that she has not outgrown, the last one first.
+
+    `told` speaks up on the spot. batch1_neutral_057 planned its way to a coffin in Fort Blueblood Halls, and
+    read there, with both ogres upon it, that they had killed it before. The plan after that death knew of
+    them, and stayed away (AI-836)."""
+    rows: dict[Any, tuple[int, dict[str, Any]]] = {}
+    for r in reversed(losses):
+        if r.get("alive") or r.get("reason") not in ("dead", "load_menu") or not r.get("place"):
+            continue
+        if type(level) is int and type(r.get("level")) is int and level > r["level"] + 1:
+            continue
+        times, last = rows.get(r.get("cell") or r["place"], (0, r))
+        rows[r.get("cell") or r["place"]] = times + 1, last
+    return [f"{r['place']}: died there {'once' if n == 1 else f'{n} times'}, last with "
+            + (" and ".join(f"{k} {name}" for name, k in (r.get("foes") or {}).items()) or "no enemy")
+            + " near" for n, r in rows.values()]
+
+
 def briefing(state: dict[str, Any]) -> dict[str, Any]:
     """What a session is told of the life before it. `again`: the last session ended in the last loss."""
     losses, sessions = state["losses"][-8:], state["sessions"]

@@ -67,6 +67,19 @@ def test_what_all_of_them_would_cost_is_said_when_it_is_more_than_she_has():
     assert "fight_outlook" not in far  # on another floor
 
 
+def test_a_move_says_what_the_whole_fight_costs_and_not_its_first_seconds():
+    """"Costs about 19 health" stood beside a blow at two ogres. It took 1,421 (AI-836)."""
+    whole = "To kill all 2 would take about 290 s and cost you about 751 health. You have 311"
+    strike = {"id": "engage_guarded", "summary": "Guarded on Ogre", "horizon_s": 3.5,
+              "expected_hp_delta": -19.1, "action": {"type": "attack", "ref": "000000A1"}}
+    walk = {**strike, "id": "funnel_to_P1", "summary": "Move to P1", "action": {"type": "evade", "option": 0}}
+    seen = {"situation": {"options": [strike, walk]}, "fight_outlook": whole}
+    texts = {m.key: m.text for m in moves.listed(seen)}
+    assert texts["engage_guarded"] == f"Guarded on Ogre ({whole})"
+    assert texts["funnel_to_P1"] == "Move to P1 (costs about 19 health)"
+    assert moves._card(strike, {}) == "Guarded on Ogre (costs about 19 health in the first 4 s)"
+
+
 def test_some_that_stay_up_among_others_are_no_fight_to_stay_for():
     seen = _seen(_session((TROLL, 200.0, 300.0, 0.0), (SCAMP, 50.0, 400.0, 0.0),
                           pace=[200.0, 100.0, 100.0, 100.0]))

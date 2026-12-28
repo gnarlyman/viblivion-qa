@@ -190,6 +190,21 @@ def test_she_is_told_where_she_died_at_the_start_and_when_she_is_back():
     assert career.told([], 9, 0) is None
 
 
+def test_the_planner_knows_every_place_that_killed_her():
+    """batch1_neutral_057 planned its way to two ogres that had killed it before (AI-836)."""
+    halls = {"reason": "dead", "cell": "0003379A", "place": "Fort Blueblood Halls", "level": 22,
+             "foes": {"Ogre": 2}}
+    ship = {"reason": "dead", "cell": "0004BD3F", "place": "Emma May Mid Deck", "level": 22,
+            "foes": {"Gloom Wraith": 4}}
+    fall = {"reason": "load_menu", "cell": "00000009", "place": "Black Rock Caverns", "level": 22}
+    stuck, alive = {**fall, "reason": "stalled", "cell": "1"}, {**fall, "alive": True, "cell": "2"}
+    assert career.deadly([halls, stuck, alive, fall, ship, halls], 22) == [
+        "Fort Blueblood Halls: died there 2 times, last with 2 Ogre near",
+        "Emma May Mid Deck: died there once, last with 4 Gloom Wraith near",
+        "Black Rock Caverns: died there once, last with no enemy near"]
+    assert career.deadly([halls, ship], 24) == [] == career.deadly([], 1)  # two levels on she may try again
+
+
 def test_the_loss_names_living_enemies_close_by():
     state = life()
     last = {"cell_id": "0x00000009", "pos": [0, 0, 0], "nearby_ok": 1, "nearby": [
