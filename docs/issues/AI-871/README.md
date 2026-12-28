@@ -47,3 +47,5 @@ Still open: back-steps from single enemies in the middle of a pack, and a run to
 - 659 recorded steps back: with three or more enemies within 600 units (163) 72% ended under a blow within seconds, and three moves later 35 health were gone. With one or two near they cost none on average.
 - PR #144: a step back is not offered with three or more that near. The door the character came in by is offered as a run past the enemies, as far as the game reports it. It was missing because the list of what is near ends with the twelfth thing.
 - Live so far: `batch1_knight_086`, decision 32, left a fight through a door ("outnumbered"), one enemy followed and was killed alone (343 to 257 health). It was the first escape of that session, so it does not show the change of PR #143 yet.
+
+Correction: the second part is PR #145, not #144.
