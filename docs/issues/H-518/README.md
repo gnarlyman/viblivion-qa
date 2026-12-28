@@ -40,3 +40,15 @@ Same picture: no first state in 180 seconds, `shim.log` ends at frame 102, `Harn
 1. Write the game's data segments into `freeze.dmp` as well (`MiniDumpWithDataSegs`, 0x1, in `runners/freeze_dump.py`). Then `pSaveLoadGame`, the menu mode and the player's cell can be read the next time.
 2. Take two dumps some seconds apart, or read the frame counter, to prove that the loop turns.
 3. Give up on a start sooner than 180 seconds when `load started` is not followed by `in world`.
+
+## Cause found: harness, not game (2026-12-27)
+
+`batch1_good_046` and `_047` hung in a row on build 397, and `_048` then started normally: same save, build and shim DLL. Two dumps of `_046`, 27 seconds apart, show `FpsUnlock::LimitFrame::s_iNext` 13 frames further on. **The game was not frozen. It ran at one frame in two seconds.**
+
+- Until the world is entered, the shim's clock for the main thread stands still within a frame. Only after 64 looks at it does it creep on, by 0.1 ms per look.
+- At the switch to rt mode (frame 13) the frame limiter's schedule can end up one frame ahead. It then waits in every frame, sleeping up to 15 ms per look. The limiter corrects a schedule that is behind, but never one that is ahead.
+- The harness begins the load about 90 frames later. At two seconds each that is 180 seconds, when the session gives up. That is why every log ended at frame 102: the bad starts reach the load at 102, the good ones at 103.
+
+So the earlier reading "the load was waiting for something nobody was doing" was wrong. The load had only just begun.
+
+**Fixed in [PR #96](https://github.com/gnarlyman/viblivion-qa/pull/96):** in AI play, a sleep of the main thread moves that clock. Comparison runs keep theirs. The slip was forced with test builds of the shim, from the same save: the old one was still booting when the session with the fixed one had finished, after 65 seconds.
