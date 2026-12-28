@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (79)
+## Open AI Play Issues (80)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1061,6 +1061,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-842](issues/AI-842/README.md)** | AI Play / Navigation | Open, cause partly known | Three walks in a row timed out at the open Iron Gate of the Arcane University: stopped beside the opening, she looked for the leaf and shut the gate. | batch1_good_043; incident #7 |
 | **[AI-843](issues/AI-843/README.md)** | AI Play / Quests | Open, cause known | Slept twice without the Dreamworld Amulet: five plans said to equip it, and there is no step that does. | batch1_good_054; incident #12 |
 | **[AI-844](issues/AI-844/README.md)** | AI Play / Quests | Open, cause known | After Garrus had taken the Suspicious Letter, the hint sent her back to steal it, until the stage moved on. | batch1_neutral_054; incident #11 |
+| **[AI-845](issues/AI-845/README.md)** | AI Play / Chores | Open, cause known | Low: the lookup names four pairs, brew refuses them as too few, and the planner takes it for a bug. | batch1_neutral_047; incident #8 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
