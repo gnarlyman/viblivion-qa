@@ -1068,7 +1068,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-849](issues/AI-849/README.md)** | AI Play | Fixed on main | A career halts at its next start once the mouse wheel was used | PR #112 (0ec78a07) |
 | **[AI-850](issues/AI-850/README.md)** | AI Play | Fixed on main, selling still to be seen live | With a second copy in the pack, worn-out gear is never noticed and the copy is never sold | PR #113 (c8b4d868) |
 | **[AI-851](issues/AI-851/README.md)** | AI Play | Fixed on main, live check pending | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | PR #114 (6b6b2242) |
-| **[AI-852](issues/AI-852/README.md)** | AI Play | Open, cause not found yet | She walks into the lake for a chest that is reached through Wellspring Cave | - |
+| ~~**[AI-852](issues/AI-852/README.md)**~~ | AI Play | Fixed on main (PR #117) | She walks into the lake for a chest that is reached through Wellspring Cave | PR #117 (8b40bab5) |
 | ~~**[AI-853](issues/AI-853/README.md)**~~ | AI Play | Fixed on main (PR #115) | heal refuses as unsafe while a curse or poison drains health, although nobody is near | PR #115 (690d0521) |
 | **[AI-854](issues/AI-854/README.md)** | AI Play | **OPEN** | She jumps off the end of a broken bridge into the lava, because the guard takes only the forward key away | - |
 

@@ -16,3 +16,10 @@
 **To find out:** why `World._routes` prefers the first door, and whether the walk after it is known to cross water. Saves: `batch1_knight_058_t03895`, `_t04521`.
 
 Related: AI-590 (the way to that cave).
+
+## Cause and fix, 2026-12-28
+- `_outward` counted at most 6,000 units of the ground outside, so the door beside her won, although no path leads from there to the chest.
+- `_interior_detour` skipped the chest, because the game itself listed it, and it only looked within 110 units of a door.
+- All three are fixed. The way through a cave is now also found from a distance, when there is water between.
+
+Replay `lab_ai852b` from `batch1_knight_058_t07688`, build 398: through the cave to the chest in 8 actions, no swimming, 338 of 338 health. `lab_ai852`, without the rule for the distance: stuck below the cliff.
