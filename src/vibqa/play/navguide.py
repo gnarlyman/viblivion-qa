@@ -24,6 +24,7 @@ COVER_HOSTILE_RADIUS = 1800.0
 COVER_MIN_ROUTE = 90.0
 COVER_MAX_ROUTE = 3000.0
 COVER_MIN_CLEARANCE = 110.0
+TAKEN = 250.0  # units: an enemy this near to a spot makes it no cover
 HEAL_DANGER_MARGIN = 60.0
 
 
@@ -267,7 +268,7 @@ def cover_candidates(
             for _, enemy_pos, _ in threats
         ):
             continue
-        if any(math.dist(goal[:3], enemy_pos[:3]) < 250 for _, enemy_pos, _ in threats):
+        if any(math.dist(goal[:3], enemy_pos[:3]) < TAKEN for _, enemy_pos, _ in threats):
             continue
         route_length = round(
             sum(math.dist(a[:3], b[:3]) for a, b in zip(points, points[1:], strict=False))
@@ -767,13 +768,23 @@ def _away(session: Any, goal: list[float]) -> dict[str, Any]:
 
 
 def evade(session: Any, option: int) -> dict[str, Any]:
-    """Walk the pathgrid route to one of the current observation's cover candidates."""
+    """Walk the pathgrid route to one of the cover candidates that she was shown.
+
+    That very one. They were worked out anew here, by where the enemies had come to meanwhile, and only the
+    number was the same. Of 32 such moves 7 went to another spot, one of them to the other end of the hall.
+    In 6 there was none left, twice with six enemies around batch1_knight_051 (AI-827)."""
     obs = session.cur
     if int(obs.get("mode", 1) or 0) != 1:
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
-    candidates = cover_candidates(session, obs)
+    cell, candidates = getattr(session, "_cover_shown", None) or (None, [])
+    if not candidates or cell != obs.get("cell_id"):
+        candidates = cover_candidates(session, obs)
     if not 0 <= option < len(candidates):
         return {"outcome": "no_option", "steps": 0, "frames": 0, "options": len(candidates)}
+    spot = candidates[option]["node"]
+    if any(r.get("hostile") and not r.get("dead") and math.dist(r["pos"][:3], spot) < TAKEN
+           for r in P.nearby_raw(obs)):
+        return {"outcome": "no_option", "steps": 0, "frames": 0, "hint": "An enemy stands there by now."}
     goal = [float(v) for v in candidates[option]["node"]]
     result = _away(session, goal)
     result.update(candidate=option, cover_goal=candidates[option]["node"])
@@ -788,5 +799,6 @@ def annotate(session: Any, visible: dict[str, Any], obs: dict[str, Any]) -> None
     if status is not None:
         visible["pathgrid"] = status
     candidates = cover_candidates(session, obs)
+    session._cover_shown = (obs.get("cell_id"), candidates)
     if candidates:
         visible["cover_candidates"] = candidates

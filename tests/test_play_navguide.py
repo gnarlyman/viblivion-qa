@@ -84,6 +84,26 @@ def test_evade_walks_the_pathgrid_route_to_the_chosen_candidate(monkeypatch) -> 
     assert navguide.evade(session, 99)["outcome"] == "no_option"
 
 
+def test_evade_goes_to_the_spot_that_was_shown_and_not_to_its_number(monkeypatch) -> None:
+    """batch1_knight_051 chose the second of three, and by then there was none left, twice (AI-827)."""
+    session, obs = _world()
+    session.cur = obs
+    seen = []
+    monkeypatch.setattr(navguide.skills, "travel", lambda s, goal: seen.append(goal) or {
+        "outcome": "arrived", "steps": 2, "frames": 20})
+    monkeypatch.setattr(navguide, "path_status", lambda *a: None)
+    visible: dict = {}
+    navguide.annotate(session, visible, obs)
+    shown = [row["node"] for row in visible["cover_candidates"]]
+    monkeypatch.setattr(navguide, "cover_candidates", lambda *a, **k: [])  # the enemy has come nearer
+    assert navguide.evade(session, 1)["outcome"] == "arrived" and seen == [shown[1]]
+    foe = {**obs["nearby"][0], "pos": list(shown[1])}
+    session.cur = {**obs, "nearby": [foe]}
+    assert "stands there" in navguide.evade(session, 1)["hint"] and len(seen) == 1
+    session.cur = {**obs, "cell_id": "0x0000DEF"}  # through a door: what was shown is no more
+    assert navguide.evade(session, 1)["outcome"] == "no_option"
+
+
 def test_rejoin_path_returns_to_the_nearest_node_and_reports_rejoined(monkeypatch) -> None:
     session, obs = _world()
     session.cur = {**obs, "pos": [100.0, 100.0, 0.0]}
