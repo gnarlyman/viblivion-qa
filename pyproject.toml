@@ -32,7 +32,7 @@ vibqa = "vibqa.cli:main"
 packages = ["src/vibqa"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "tools/test_claude_monitor.py"]
 pythonpath = ["src"]
 
 [tool.ruff]
