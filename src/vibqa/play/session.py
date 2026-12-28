@@ -1095,6 +1095,10 @@ class PlaySession:
                 visible["enemies_near"] = who  # AI-409: what the game refuses, and because of whom
             if visible["mode"] == "game" and self.pursuit.pending(obs):
                 visible["pursuit"] = "A nearby hostile may follow through the door. Check for pursuit."
+                if behind := self.pursuit.to_come(obs):
+                    visible["behind_the_door"] = [
+                        {"ref": a["ref"], "name": self.name_of(a["ref"], a["base"]) or "someone",
+                         "dist": round(a["dist"]), "hp": a.get("hp")} for a in behind]
             if visible["mode"] == "game" and (lost := self.progress.encounter.missing(obs)):
                 visible["recent_encounter"] = lost
             if visible["mode"] == "game" and (doors := floorroute.pending(self, obs)):
