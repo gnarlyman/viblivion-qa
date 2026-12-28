@@ -488,7 +488,7 @@
 
 ---
 
-## Open AI Play Issues (109)
+## Open AI Play Issues (110)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1093,6 +1093,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | Fixed (PR #139, #141, #142); way round confirmed live, lever not reached yet | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | gnarlyman/viblivion-qa#139 |
 | **[AI-873](issues/AI-873/README.md)** | AI Play Issue / Tactics, doors | Fixed (PR #147), live check pending | Goes back and forth through a door although the same enemies follow each time: 38 cases in the recorded careers, mean loss 47 health | batch1_knight_087 · PR #147 |
 | **[AI-874](issues/AI-874/README.md)** | AI Play Issue / Routes, gates | Fixed (PR #148), live check pending | A wall that a script opens counted as shut on the way to a plate, so no way out of Morimath was known | batch1_neutral_095 · PR #148 |
+| **[AI-875](issues/AI-875/README.md)** | AI Play / drop chore | Fixed (PR #149), live check pending | Over-encumbered in a fight, Urzara wanted to drop some of 87 potions, clicked the 7 others of the same name, could not set the number, and began again once for each potion | PR #149, batch1_knight_090 steps 5513-5874 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
