@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (90)
+## Open AI Play Issues (91)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1072,6 +1072,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-853](issues/AI-853/README.md)**~~ | AI Play | Fixed on main (PR #115) | heal refuses as unsafe while a curse or poison drains health, although nobody is near | PR #115 (690d0521) |
 | **[AI-854](issues/AI-854/README.md)** | AI Play | Jump fixed on main (PR #117), live check pending | She jumps off the end of a broken bridge into the lava, because the guard takes only the forward key away | PR #117 (8b40bab5) |
 | **[AI-855](issues/AI-855/README.md)** | AI Play | Fixed on main (PR #119), live check pending | In a fight with three she stands at the way out and does not use it | PR #119 (e5931fa7) |
+| **[AI-856](issues/AI-856/README.md)** | AI play / dialogue | Fix in review | ask names the wanted person as speaker even when the conversation window shows somebody else | incident #15, batch1_neutral_069 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
