@@ -697,7 +697,7 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         if neighbours else idx
     )
     target = [float(v) for v in grid.pts[target_idx]]
-    result = skills.travel(session, target)
+    result = _away(session, target)
     after = path_status(session, session.cur) or {}
     result.update(
         via_node=[round(v, 1) for v in nearest],
@@ -754,6 +754,18 @@ def snap_pathgrid(session: Any) -> dict[str, Any]:
     return result
 
 
+def _away(session: Any, goal: list[float]) -> dict[str, Any]:
+    """A walk that only an enemy ends that was not after her when she set out. batch1_good_049 ran for cover
+    from four soldiers. The nearest came within 450 units on the first step, passed for a new one, and the
+    walk was over, twice. The one time it went on, she gained 200 units on them (AI-826)."""
+    session._running_from = {
+        r["ref"] for r in P.nearby_raw(session.cur) if r.get("hostile") and not r.get("dead")}
+    try:
+        return skills.travel(session, goal)
+    finally:
+        session._running_from = set()
+
+
 def evade(session: Any, option: int) -> dict[str, Any]:
     """Walk the pathgrid route to one of the current observation's cover candidates."""
     obs = session.cur
@@ -763,7 +775,7 @@ def evade(session: Any, option: int) -> dict[str, Any]:
     if not 0 <= option < len(candidates):
         return {"outcome": "no_option", "steps": 0, "frames": 0, "options": len(candidates)}
     goal = [float(v) for v in candidates[option]["node"]]
-    result = skills.travel(session, goal)
+    result = _away(session, goal)
     result.update(candidate=option, cover_goal=candidates[option]["node"])
     return result
 

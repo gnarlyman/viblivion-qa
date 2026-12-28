@@ -3238,7 +3238,7 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
     start_cell = obs.get("cell_id")
     start_interior = P.is_interior(obs)
     hp0 = obs.get("hp")
-    near0 = _hostiles(obs, HOSTILE_NEAR)
+    near0 = _hostiles(obs, HOSTILE_NEAR) | getattr(session, "_running_from", set())
     grid = nav_for(session, obs)
     hazards.prepare(session, obs, grid)
     levers.shut_off(session, goal)

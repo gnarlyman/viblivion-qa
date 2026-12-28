@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
+from vibqa.play import navguide, skills
 from vibqa.play import protocol as P
-from vibqa.play import skills
 from vibqa.play.session import PlaySession
 from vibqa.play.situation_v1.runner import SituationController
 
@@ -331,3 +331,21 @@ def test_a_ledge_without_a_path_is_not_left_towards_a_door_far_below(at, way, go
             skills.go_to(s, "00026C41")
     else:
         assert skills.go_to(s, "00026C41")["outcome"] == "no_safe_route"
+
+
+@pytest.mark.parametrize("newcomer, outcome", [(False, "arrived"), (True, "hostile_near")])
+def test_running_for_cover_goes_on_with_the_pursuer_getting_near(monkeypatch, newcomer, outcome):
+    """batch1_good_049: the first step brought it from 505 to 408 units, and the walk was over (AI-826)."""
+    def soldier(ref, y):
+        return {"ref": ref, "ft": 35, "hostile": 1, "dead": 0, "pos": [0, y, 0]}
+
+    room = Room()
+    room.cur["nearby"] = [soldier("0x0003AA6F", -505)]
+    room.event = {"nearby": [soldier("0x0003AA6F", -400)] + [soldier("0x0003AA6A", 200)] * newcomer}
+    monkeypatch.setattr(navguide, "cover_candidates", lambda *a: [{"node": [0.0, 900.0, 0.0]}])
+    result = navguide.evade(room, 0)
+    assert result["outcome"] == outcome and result.get("hostile") == ("0003AA6A" if newcomer else None)
+    # An ordinary walk still stops for the one that comes near.
+    event, room = room.event, Room()
+    room.cur["nearby"], room.event = [soldier("0x0003AA6F", -505)], event
+    assert skills.travel(room, [0.0, 2500.0, 0.0])["outcome"] == "hostile_near"
