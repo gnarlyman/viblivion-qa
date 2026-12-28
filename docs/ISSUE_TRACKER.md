@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (74)
+## Open AI Play Issues (75)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1056,6 +1056,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-837](issues/AI-837/README.md)** | AI play | **FIXED** (PR #107), verified in the game by a scripted replay | A bar before the crosshair ended the visit to a prisoner: talk between the bars | PR #107, AI-835, AI-436 |
 | **[AI-838](issues/AI-838/README.md)** | AI play | **FIXED in code and tests** (PR #108). Live check pending. | Nearly dead in the water with fourteen potions: heal refused to drink | PR #108 |
 | **[AI-839](issues/AI-839/README.md)** | AI Play / navigation | **OPEN** | The plan named the day jailor, and she asked the night jailor of the same name | - |
+| **[AI-840](issues/AI-840/README.md)** | AI Play / combat | **OPEN** | Died with 24 healing potions: the game's limit of four at once counted as a failed drink | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
