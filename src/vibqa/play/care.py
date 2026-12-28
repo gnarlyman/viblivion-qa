@@ -1927,7 +1927,7 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
         if result["outcome"] == "outnumbered" or (result["outcome"] == "hp_low" and result.get("door")):
             # AI-352: under the engagement planner an hp_low exit carries the verified way back to cleared
             # ground; take it here instead of handing a live fight to the model.
-            cell0 = session.cur.get("cell_id")
+            cell0, here = session.cur.get("cell_id"), _duel.space(session.cur)
             # AI-352: two or more on us and losing. Through the door, fight whoever follows alone; with
             # nobody following, wait there to full health before the model comes back for them.
             esc = _duel.escape(session, result["door"])
@@ -1938,9 +1938,11 @@ def _strike(session: Any, ref: str, style: str) -> dict[str, Any]:
                 # sig_p44 t5282-t5559: both Blood Feast beasts followed through the door three times in a
                 # row; each follow-up duel left "outnumbered" again and the ping-pong took 166 HP to 0 with
                 # nothing dealt. A foe that follows through doors is not shaken off by another: fight it.
-                followers = session.__dict__.setdefault("_door_followers", set())
-                followers.update([esc["first"], *(result.get("engaged") or [])])
+                session.__dict__.setdefault("_door_followers", set()).add(esc["first"])
+                _duel.leave_behind(session, result.get("engaged") or [], here)  # the others may come yet
                 second = _duel.duel(session, esc["first"])
+                if second["outcome"] == "killed":  # one less: this is no running to and fro
+                    session.__dict__.get("_escapes", {}).pop(str(cell0), None)
                 second["escape"] = result["escape"]
                 second["before"] = {k: result.get(k) for k in ("outcome", "engaged", "projected_left")}
                 for key in ("steps", "frames"):

@@ -497,7 +497,8 @@ def test_escape_fights_the_first_to_follow_and_rests_when_none_do(monkeypatch):
 
 def test_foes_that_follow_through_a_door_are_fought_not_fled_again(monkeypatch):
     # sig_p44 t5282-t5559: both Blood Feast beasts followed three escapes in a row; each follow-up duel
-    # left "outnumbered" again and the ping-pong took 166 HP to 0. After one pull, both count as followers.
+    # left "outnumbered" again and the ping-pong took 166 HP to 0. The one that came counts at once, the
+    # other as soon as it is on this side too, and not where it was left (AI-871: batch1_knight_084).
     from types import SimpleNamespace
 
     from vibqa.play import care
@@ -517,10 +518,36 @@ def test_foes_that_follow_through_a_door_are_fought_not_fled_again(monkeypatch):
                                                           "frames": 20, "escape": door})
     monkeypatch.setattr(care, "_duel_mode", lambda s: True)
     monkeypatch.setattr(care, "_after_kill", lambda s, r: None)
-    s = SimpleNamespace(cur={"cell_id": "0x0001D0C8", "mode": 1})
+    s = SimpleNamespace(cur={"cell_id": "0x0001D0C8", "mode": 1, "interior": 1},
+                        _escapes={"0x0001D0C8": 3, "0x00000001": 2})
+    monkeypatch.setattr(duel.P, "is_interior", lambda obs: bool(obs.get("interior")))
     out = care.attack(s, "FF0020D9", style="duel")
     assert out["outcome"] == "killed" and calls == ["FF0020D9", "FF0020D9"]
-    assert s._door_followers == {"FF0020D9", "FF0020DB"}
+    assert s._door_followers == {"FF0020D9"} and s._escapes == {"0x00000001": 2}
+    assert duel._followed(s, s.cur, "FF0020D9") and not duel._followed(s, s.cur, "FF0020DB")
+    outside = {"cell_id": "0x00021072", "mode": 1}
+    assert duel._followed(s, outside, "FF0020DB") and duel._followed(s, s.cur, "FF0020DB")
+
+
+def test_who_stayed_outside_is_no_follower_in_the_next_square_of_the_land():
+    from types import SimpleNamespace
+
+    s, land = SimpleNamespace(), {"cell_id": "0x0005CF74", "interior": 0}
+    duel.leave_behind(s, ["FF0049C7"], duel.space(land))
+    assert not duel._followed(s, {**land, "cell_id": "0x0005CF72"}, "FF0049C7")
+
+
+def test_an_escape_does_not_stop_for_the_next_of_the_pack(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import skills, trip
+
+    seen = []
+    monkeypatch.setattr(skills, "go_to", lambda s, door: seen.append(trip.rushing(s)) or {
+        "outcome": "stuck", "steps": 1, "frames": 9})
+    s = SimpleNamespace(cur={"cell_id": "0x0001D0C8", "mode": 1})
+    assert duel.escape(s, "0001D11A")["outcome"] == "escape_stuck"
+    assert seen == [True] and not trip.rushing(s)
 
 
 def _failed_escape(monkeypatch, esc_outcome, after):
