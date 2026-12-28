@@ -18,7 +18,12 @@ const STATE = {
   orderQueue: "",
   trackerQuery: "",
   trackerPrefix: "",
+  trackerStatus: "",
   trackerRows: null,
+  trackerTotal: 0,
+  trackerOffset: 0,
+  trackerError: "",
+  trackerScroll: 0,
   selectedIssue: null,
   selectedWorker: null,
   pageRoot: null,
@@ -596,6 +601,76 @@ function updateQueueResults(pane, ov) {
   pane.querySelector("[data-queue-results]").innerHTML = html;
 }
 
+const TRACKER_PAGE_SIZE = 35;
+let trackerTimer;
+let trackerRequest = 0;
+
+function trackerResults() {
+  const { trackerRows: rows, trackerTotal: total, trackerOffset: offset, selectedIssue: issue } = STATE;
+  if (issue) {
+    return `<div class="ops-issue-preview">
+      <div class="ops-section-head">
+        <strong class="mono">${esc(issue.id)}</strong>
+        <button type="button" class="btn btn-sm" data-ops-do="close-issue">Back to list</button>
+      </div>
+      <div class="ops-md ops-issue-md">${issue.readme_markdown
+        ? renderMarkdown(issue.readme_markdown)
+        : esc(issue.row?.summary || "No issue description.")}</div>
+    </div>`;
+  }
+  if (STATE.trackerError) return `<div role="alert">${esc(STATE.trackerError)}</div>`;
+  if (!rows) return `<div class="muted small" role="status">Searching issues&hellip;</div>`;
+  if (!total) return `<div class="muted small" role="status">No issues match these filters.</div>`;
+  return `
+    <div class="ops-section-head">
+      <span class="small muted" role="status">${offset + 1}&ndash;${offset + rows.length} of ${total} issues</span>
+      <div class="ops-send-buttons">
+        <button type="button" class="btn btn-sm" data-ops-do="tracker-prev" ${offset ? "" : "disabled"}>Previous</button>
+        <button type="button" class="btn btn-sm" data-ops-do="tracker-next" ${offset + rows.length < total ? "" : "disabled"}>Next</button>
+      </div>
+    </div>
+    <div class="ops-list">
+      ${rows.map((r) => `
+        <button type="button" class="ops-worker-btn" data-ops-do="open-issue" data-issue="${esc(r.id)}" title="${esc(r.summary)}">
+          <span class="mono">${r.resolved ? `<s>${esc(r.id)}</s>` : esc(r.id)}</span>
+          <span class="small ops-trunc">${esc(r.summary)}</span>
+        </button>`).join("")}
+    </div>`;
+}
+
+function updateTrackerResults(scroll = 0) {
+  const target = STATE.pageRoot?.querySelector("[data-tracker-results]");
+  if (!target) return;
+  target.innerHTML = trackerResults();
+  target.closest(".ops-right-body").scrollTop = scroll;
+}
+
+async function searchTracker(offset = 0) {
+  clearTimeout(trackerTimer);
+  const request = ++trackerRequest;
+  STATE.selectedIssue = null;
+  STATE.trackerError = "";
+  STATE.trackerRows = null;
+  STATE.trackerOffset = offset;
+  updateTrackerResults();
+  const params = new URLSearchParams({
+    q: STATE.trackerQuery.trim(), prefix: STATE.trackerPrefix,
+    open_only: STATE.trackerStatus === "open", resolved_only: STATE.trackerStatus === "resolved",
+    limit: TRACKER_PAGE_SIZE, offset,
+  });
+  try {
+    const result = await apiGet(`/api/ops/tracker/search?${params}`);
+    if (request !== trackerRequest) return;
+    if (offset > 0 && !result.rows.length) return searchTracker();
+    STATE.trackerRows = result.rows;
+    STATE.trackerTotal = result.total ?? result.rows.length;
+  } catch (err) {
+    if (request !== trackerRequest) return;
+    STATE.trackerError = `Search failed. ${err.message}`;
+  }
+  updateTrackerResults();
+}
+
 function renderRightPane(ov) {
   const rtab = STATE.rightTab;
   const stacks = ov?.stacks || {};
@@ -688,33 +763,22 @@ function renderRightPane(ov) {
           </div>
         </div>` : ""}`;
   } else if (rtab === "tracker") {
-    const rows = STATE.trackerRows || [];
-    const issue = STATE.selectedIssue;
     body = `
       <form class="ops-tracker-search" data-ops-tracker-form>
-        <input type="search" class="ops-input-sm" placeholder="Search ISSUE_TRACKER.md (e.g. G-208, SaveGame, disarmed)…"
+        <input type="search" class="ops-input-sm" placeholder="Search ID or text" aria-label="Search issues"
           value="${esc(STATE.trackerQuery)}" data-ops-field="tracker-q">
-        <select class="ops-select" data-ops-field="tracker-prefix" aria-label="Issue prefix">
-          <option value="">All</option>
-          ${["G", "AI", "H", "S"].map((p) => `<option value="${p}" ${STATE.trackerPrefix === p ? "selected" : ""}>${p}-*</option>`).join("")}
-        </select>
         <button type="submit" class="btn btn-sm">Find</button>
+        <select class="ops-select" data-ops-field="tracker-prefix" aria-label="Issue prefix">
+          <option value="">All prefixes</option>
+          ${["G", "AI", "H", "S", "I", "R", "GH"].map((p) => `<option value="${p}" ${STATE.trackerPrefix === p ? "selected" : ""}>${p}-*</option>`).join("")}
+        </select>
+        <select class="ops-select" data-ops-field="tracker-status" aria-label="Issue status">
+          <option value="">All statuses</option>
+          <option value="open" ${STATE.trackerStatus === "open" ? "selected" : ""}>Open</option>
+          <option value="resolved" ${STATE.trackerStatus === "resolved" ? "selected" : ""}>Resolved</option>
+        </select>
       </form>
-      ${issue ? `
-        <div class="ops-issue-preview">
-          <div class="ops-section-head">
-            <strong class="mono">${esc(issue.id)}</strong>
-            <button type="button" class="btn btn-sm" data-ops-do="close-issue">Back to list</button>
-          </div>
-          <div class="ops-md ops-issue-md">${renderMarkdown(issue.readme_markdown || "_No README.md content._")}</div>
-        </div>` : `
-        <div class="ops-list">
-          ${rows.map((r) => `
-            <button type="button" class="ops-worker-btn" data-ops-do="open-issue" data-issue="${esc(r.id)}">
-              <span class="mono">${r.resolved ? `<s>${esc(r.id)}</s>` : esc(r.id)}</span>
-              <span class="small ops-trunc">${esc(r.summary)}</span>
-            </button>`).join("") || `<div class="muted small">Search to inspect live Markdown issues on main.</div>`}
-        </div>`}`;
+      <div data-tracker-results>${trackerResults()}</div>`;
   }
 
   return `
@@ -738,7 +802,7 @@ export async function renderOps(root) {
   await Promise.all([
     ensureOverview(false),
     ensureLeadHistory(STATE.activeLeadId),
-    STATE.trackerRows === null ? apiGet("/api/ops/tracker/search?open_only=true&limit=25").then((r) => { STATE.trackerRows = r.rows || []; }).catch(() => {}) : Promise.resolve(),
+    STATE.rightTab === "tracker" && !STATE.selectedIssue ? searchTracker(STATE.trackerOffset) : null,
   ]);
   if (!root.isConnected) return;
   drawOpsPage();
@@ -775,6 +839,8 @@ function drawOpsPage() {
 
     const colRight = existingPage.querySelector(".ops-col-right");
     if (colRight) {
+      // Tracker results update independently. Leave controls and previews intact on live events.
+      if (STATE.rightTab === "tracker" && colRight.querySelector("[data-tracker-results]")) return;
       const active = document.activeElement;
       if (STATE.rightTab === "queues" && colRight.contains(active) && active?.matches("[data-order-filter]")) {
         // Keep the native dropdown open while work orders and incidents refresh.
@@ -1050,15 +1116,27 @@ async function handleOpsClick(ev) {
     STATE.rightTab = btn.dataset.rtab;
     localStorage.setItem("vibqa.ops.rtab", STATE.rightTab);
     refreshVisibleSurfaces();
+    if (STATE.rightTab === "tracker" && !STATE.selectedIssue) await searchTracker(STATE.trackerOffset);
   } else if (action === "peek-worker") {
     STATE.selectedWorker = await apiGet(`/api/ops/workers/${encodeURIComponent(btn.dataset.worker)}`);
     refreshVisibleSurfaces();
+  } else if (action === "tracker-prev" || action === "tracker-next") {
+    const step = action === "tracker-next" ? TRACKER_PAGE_SIZE : -TRACKER_PAGE_SIZE;
+    await searchTracker(Math.max(0, STATE.trackerOffset + step));
   } else if (action === "open-issue") {
-    STATE.selectedIssue = await apiGet(`/api/ops/tracker/${encodeURIComponent(btn.dataset.issue)}`);
-    refreshVisibleSurfaces();
+    const request = ++trackerRequest;
+    STATE.trackerScroll = btn.closest(".ops-right-body").scrollTop;
+    try {
+      const issue = await apiGet(`/api/ops/tracker/${encodeURIComponent(btn.dataset.issue)}`);
+      if (request !== trackerRequest) return;
+      STATE.selectedIssue = issue;
+      updateTrackerResults();
+    } catch (err) {
+      if (request === trackerRequest) showToast(err.message, "error");
+    }
   } else if (action === "close-issue") {
     STATE.selectedIssue = null;
-    refreshVisibleSurfaces();
+    updateTrackerResults(STATE.trackerScroll);
   } else if (action === "dismiss-inc") {
     await apiPost(`/api/ops/incidents/${encodeURIComponent(btn.dataset.inc)}`, { status: "dismissed" });
     await ensureOverview(false);
@@ -1076,14 +1154,7 @@ async function handleOpsSubmit(ev) {
   const trackerForm = ev.target.closest("[data-ops-tracker-form]");
   if (trackerForm) {
     ev.preventDefault();
-    const q = trackerForm.querySelector("[data-ops-field='tracker-q']")?.value || "";
-    const pfx = trackerForm.querySelector("[data-ops-field='tracker-prefix']")?.value || "";
-    STATE.trackerQuery = q;
-    STATE.trackerPrefix = pfx;
-    STATE.selectedIssue = null;
-    const res = await apiGet(`/api/ops/tracker/search?q=${encodeURIComponent(q)}&prefix=${encodeURIComponent(pfx)}&limit=35`);
-    STATE.trackerRows = res.rows || [];
-    refreshVisibleSurfaces();
+    await searchTracker();
     return;
   }
 
@@ -1228,6 +1299,13 @@ export function initOpsDrawer() {
   );
   document.addEventListener("change", (ev) => {
     if (ev.target.dataset?.opsField === "attach-ctx") STATE.attachContext = ev.target.checked;
+    const field = ev.target.dataset?.opsField;
+    if (field === "tracker-prefix" || field === "tracker-status") {
+      if (field === "tracker-prefix") STATE.trackerPrefix = ev.target.value;
+      else STATE.trackerStatus = ev.target.value;
+      searchTracker();
+      return;
+    }
     const filter = ev.target.dataset?.orderFilter;
     if (filter === "status") STATE.orderStatus = ev.target.value;
     else if (filter === "queue") STATE.orderQueue = ev.target.value;
@@ -1235,6 +1313,13 @@ export function initOpsDrawer() {
     updateQueueResults(ev.target.closest(".ops-right-body"), STATE.overview);
   });
   document.addEventListener("input", (ev) => {
+    if (ev.target.dataset?.opsField === "tracker-q") {
+      STATE.trackerQuery = ev.target.value;
+      ++trackerRequest;
+      clearTimeout(trackerTimer);
+      trackerTimer = setTimeout(searchTracker, 250);
+      return;
+    }
     const ta = ev.target.closest?.("textarea[data-ops-input]");
     if (ta) STATE.draftByLead.set(ta.dataset.opsInput, ta.value);
   });

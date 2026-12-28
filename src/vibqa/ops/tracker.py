@@ -21,6 +21,11 @@ VALID_PREFIXES = ("G", "H", "AI", "S", "I")
 ISSUE_ID_RE = re.compile(r"\b(G|H|AI|S|I)-(\d+)\b")
 ROW_ID_RE = re.compile(r"^\|\s*(?:~~)?\*\*\[(G|H|AI|S|I)-(\d+)\]\([^)]+\)\*\*(?:~~)?\s*\|")
 
+# Historical tracker rows also include plain IDs, previous IDs after a <br>,
+# and archived R/GH links. Read these without expanding the set of writable IDs.
+TRACKER_PREFIXES = (*VALID_PREFIXES, "R", "GH")
+_TRACKER_ID = re.compile(r"^(?:~~)?\*\*\[?(G|H|AI|S|I|R|GH)-#?(\d+)(?:\]|\*\*)")
+
 SECTION_BY_PREFIX: dict[str, str] = {
     "G": "## Open Game Issues",
     "I": "## Open Game Issues",
@@ -99,11 +104,14 @@ class IssueTrackerManager:
             if raw.startswith("## "):
                 section = raw[3:].strip()
                 continue
-            m = ROW_ID_RE.match(raw)
-            if not m:
+            if not raw.startswith("|"):
                 continue
             parts = [c.strip() for c in raw.strip().strip("|").split("|")]
-            iid = f"{m.group(1)}-{m.group(2)}"
+            if not parts or not (m := _TRACKER_ID.match(parts[0])):
+                continue
+            # GH-#8 links to docs/issues/GH-08.
+            number = m.group(2).zfill(2) if m.group(1) == "GH" else m.group(2)
+            iid = f"{m.group(1)}-{number}"
             crossed = "~~" in parts[0]
             rows.append(
                 {
@@ -111,6 +119,7 @@ class IssueTrackerManager:
                     "prefix": m.group(1),
                     "number": int(m.group(2)),
                     "line": idx,
+                    "label": m.group(0).strip("~*[]") + parts[0].partition("<br>")[2],
                     "section": section,
                     "resolved": crossed,
                     "domain": parts[1] if len(parts) > 1 else "",
@@ -123,7 +132,7 @@ class IssueTrackerManager:
         return rows
 
     def search(
-        self, query: str = "", *, prefix: str = "", include_resolved: bool = True, limit: int = 50
+        self, query: str = "", *, prefix: str = "", include_resolved: bool = True, limit: int | None = 50
     ) -> list[dict[str, Any]]:
         q = str(query or "").strip().lower()
         pfx = str(prefix or "").strip().upper()
@@ -133,7 +142,7 @@ class IssueTrackerManager:
                 continue
             if not include_resolved and r["resolved"]:
                 continue
-            hay = f"{r['id']} {r['domain']} {r['status']} {r['summary']} {r['refs']}".lower()
+            hay = f"{r['id']} {r['label']} {r['domain']} {r['status']} {r['summary']} {r['refs']}".lower()
             if not q or q in hay:
                 matches.append(r)
             elif r["readme_exists"]:
@@ -147,7 +156,7 @@ class IssueTrackerManager:
                         matches.append(r)
                 except OSError:
                     pass
-            if len(matches) >= limit:
+            if limit is not None and len(matches) >= limit:
                 break
         return matches
 

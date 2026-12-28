@@ -2432,11 +2432,15 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 }
 
 .ops-tracker-search {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.ops-tracker-search input { flex: 1 1 auto; }
+.ops-tracker-search input { grid-column: span 2; min-width: 0; }
+.ops-tracker-search select { min-width: 0; }
+.ops-tracker-search select:last-child { grid-column: span 2; }
+[data-tracker-results] .mono { white-space: nowrap; }
 .ops-issue-md { max-height: 520px; }
 
 .ops-modal-form {
