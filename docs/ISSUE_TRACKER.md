@@ -1048,7 +1048,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-830](issues/AI-830/README.md)** | AI Play / Theft | Fixed (PR #102, merged); loads at each career's next start, live check pending | Crouching moves the crosshair off the thing she wants to take, and she opens the one beside it | PR #102 |
 | **[AI-831](issues/AI-831/README.md)** | AI Play / Quests | Fixed (PR #103, merged); loads at each career's next start, live check pending | Asking somebody about everything also picks the topic that commits a quest to one of two ways | PR #103 |
 | **[AI-832](issues/AI-832/README.md)** | AI Play / Fighting | **OPEN** | A summoner that keeps its distance and heals drags a fight out for minutes | - |
-| **[AI-833](issues/AI-833/README.md)** | AI Play / Fighting | **OPEN** | She attacks an enemy although the list says beside it that she cannot kill it | - |
+| **[AI-833](issues/AI-833/README.md)** | AI Play / Fighting | Fixed (PR #104, merged); loads at each career's next start, live check pending | She attacks an enemy although the list says beside it that she cannot kill it | PR #104 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
