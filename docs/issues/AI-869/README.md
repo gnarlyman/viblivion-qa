@@ -22,3 +22,5 @@ The game reports a cast with the same action codes as a blow (2, then 3). The ru
 
 ## The shield
 Shield up and moving forward is 2 to 4.5 % of the fight time. A raised shield near the enemy is meant: its blow meets the shield, it recoils, and then comes the blow. Of 1,651 blocks 836 were followed by one within 2 s. In most others the enemy went on striking (388) or its blow staggered the character (244). Whether to strike into the enemy's wind-up with a fast weapon instead needs trials in the fight lab. Those are off.
+
+**Fix:** PR #138. The table is from six sessions (555 casts), the counts of run-ups from four.

@@ -1085,7 +1085,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133 had no effect live, corrected by PR #135); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 · PR #135 |
 | **[AI-867](issues/AI-867/README.md)** | AI play / movement | Pit fixed (PR #134), seen in replays; the push off the walkway is open | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | PR #134 |
 | **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | Fixed (PR #137); live check pending | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | PR #137 |
-| **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | **OPEN** | Runs at the enemy while a heal holds the hands, and does not strike | - |
+| **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Heal part fixed (PR #138); live check pending. Shield part needs fight-lab trials | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
 | **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | **OPEN** | Weapons are ranked by damage times speed, though fights are limited by openings | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
