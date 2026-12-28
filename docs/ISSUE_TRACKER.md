@@ -488,7 +488,7 @@
 
 ---
 
-## Open AI Play Issues (110)
+## Open AI Play Issues (111)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1094,6 +1094,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-873](issues/AI-873/README.md)** | AI Play Issue / Tactics, doors | Fixed (PR #147); locked doors confirmed live, followers and pack pending | Goes back and forth through a door although the same enemies follow each time: 38 cases in the recorded careers, mean loss 47 health | batch1_knight_087 · PR #147 |
 | **[AI-874](issues/AI-874/README.md)** | AI Play Issue / Routes, gates | Fixed (PR #148), live check pending | A wall that a script opens counted as shut on the way to a plate, so no way out of Morimath was known | batch1_neutral_095 · PR #148 |
 | **[AI-875](issues/AI-875/README.md)** | AI Play / drop chore | Fixed (PR #149), live check pending | Over-encumbered in a fight, Urzara wanted to drop some of 87 potions, clicked the 7 others of the same name, could not set the number, and began again once for each potion | PR #149, batch1_knight_090 steps 5513-5874 |
+| **[AI-876](issues/AI-876/README.md)** | AI Play / escape options | Open, low | An escape option led to a gate with a Very Hard lock that this session had not looked at yet; the game data has the lock | AI-873, batch1_neutral_097 decision 10 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
