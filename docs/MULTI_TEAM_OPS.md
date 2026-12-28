@@ -102,7 +102,7 @@ uv run vibqa ops wait-jobs --all-active --timeout 1800
 
 Both chat surfaces use the same controls. **Shift+Enter** inserts a new line.
 
-- **Claude and Codex** accept **Enter** or **Send now** during the current task. Claude reads live input at its next opportunity, which can be after a foreground tool returns. Codex steers the active turn by ID. **Queue for later** starts a separate turn. Peer messages also wait in the queue.
+- **Claude and Codex** accept **Enter** or **Send now** during the current task. Claude reads live input at its next opportunity, which can be after a foreground tool returns. Codex steers the active turn by ID. **Queue for later** starts a separate turn. Peer messages also wait in the queue. With a Claude background monitor active, the next queued message starts after the current reply. The monitor can continue running across replies.
 - **Antigravity** queues **Enter** during work. Confirming **Force send** cancels the displayed task and runs your message first, then drains the existing queue in order. The interrupted task does not resume automatically. A stale confirmation leaves the new task alone.
 - **Stop** cancels the current task and can terminate its tools. Queued work still runs. **New** starts a fresh conversation when idle.
 - **Delivered** means the provider acknowledged the follow-up. **Delivery unconfirmed** means the connection ended without an acknowledgment. Check the transcript before resending. Unsent messages and explicitly rejected steers fall back to the queue when the active turn ends normally.

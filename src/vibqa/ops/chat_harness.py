@@ -92,6 +92,38 @@ def discover_cli_binaries() -> dict[str, str | None]:
 
 
 @dataclass
+class _ClaudeActivity:
+    """Claude can finish a response while a Monitor keeps the CLI alive."""
+
+    background: set[str] = field(default_factory=set)
+    between_replies: bool = False
+    queued_id: int | None = None
+    close_at: float | None = None
+
+    def observe(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        if kind == "result":
+            self.between_replies = True
+        elif kind in ("assistant", "stream_event"):
+            self.between_replies = False
+        elif kind == "system":
+            subtype = event.get("subtype")
+            if subtype == "background_tasks_changed":
+                self.background = {t["task_id"] for t in event.get("tasks") or () if t.get("task_id")}
+            elif subtype == "task_started" and event.get("is_backgrounded") and event.get("task_id"):
+                self.background.add(event["task_id"])
+            elif subtype == "task_notification":
+                self.background.discard(event.get("task_id"))
+            elif subtype == "status" and event.get("status") == "requesting":
+                self.between_replies = False
+        if self.background or not self.between_replies:
+            self.close_at = None
+        elif kind == "system" and event.get("subtype") in ("task_notification", "background_tasks_changed"):
+            # The final task notification can trigger another request (and a new monitor).
+            self.close_at = time.monotonic() + 1.0
+
+
+@dataclass
 class _Turn:
     reply_id: int
     continuation_id: int | None = None
@@ -204,6 +236,8 @@ class LeadChatCoordinator:
             if status == "pending":
                 turn.pending[user["id"]] = user
                 turn.events.put("")  # Wake the reader even if a tool is silent.
+            elif status == "queued" and lead["harness"] == "claude":
+                turn.events.put("")  # A live Monitor can be waiting for its next input.
             elif status == "priority":
                 turn.stopped = True
                 turn.events.put("")
@@ -214,8 +248,8 @@ class LeadChatCoordinator:
             turn = self._turns.get(lead_id)
             if (
                 not turn
-                or turn.closing
                 or turn.stopped
+                or (turn.closing and lead_id != "claude-lead")
                 or (expected_turn_id is not None and expected_turn_id != turn.reply_id)
             ):
                 return {"interrupted": False, "lead_id": lead_id}
@@ -303,10 +337,34 @@ class LeadChatCoordinator:
                 pipe.write(json.dumps(message) + "\n")
                 pipe.flush()
 
+    def _claude_input(
+        self, lid: str, turn: _Turn, pipe: TextIO, activity: _ClaudeActivity, *, after_result: bool = False
+    ) -> None:
+        with self._lock:
+            if turn.stopped or turn.closing:
+                return
+            if activity.between_replies and not turn.pending and not turn.sending:
+                if activity.background:
+                    # Feed exactly one separate prompt per response boundary. A monitor
+                    # can stay alive for hours and never reach process EOF.
+                    queued = self.store.pop_next_queued_user_message(lid, delivery="pending")
+                    if queued:
+                        activity.queued_id = queued["id"]
+                        turn.pending[queued["id"]] = queued
+                        self.store.update_chat_lead(lid, status="running")
+                elif after_result:
+                    turn.closing = True
+                    pipe.close()
+                    return
+            if turn.pending:
+                activity.between_replies = False
+                activity.close_at = None
+        self._send_pending(turn, pipe, None)
+
     def _continue_reply(self, lid: str, turn: _Turn, output: dict[str, Any]) -> None:
         """Keep pre-steer text above the follow-up and subsequent output below it.
 
-        The original reply ID stays stable for Stop, even across multiple follow-ups.
+        Stop keeps targeting the same turn across follow-ups. Dequeued tasks get a new turn ID.
         """
         tools = output["tool_calls"]
         self.store.update_chat_message(
@@ -369,6 +427,7 @@ class LeadChatCoordinator:
         last_flush = 0.0
         dirty = False
         sid = lead["native_session_id"]
+        claude = _ClaudeActivity() if harness == "claude" else None
         claude_result = False
         try:
             if codex:
@@ -393,18 +452,27 @@ class LeadChatCoordinator:
                     )
                 # Flush a trailing delta even if the next tool is silent for minutes.
                 timeout = max(0, last_flush + 0.08 - now) if dirty else None
+                if claude and claude.close_at is not None:
+                    remaining = max(0, claude.close_at - now)
+                    timeout = remaining if timeout is None else min(remaining, timeout)
                 if codex and turn.closing:
                     timeout = 15
                 try:
                     line = turn.events.get(timeout=timeout)
                 except Empty as exc:
+                    if claude and claude.close_at is not None and time.monotonic() >= claude.close_at:
+                        claude.close_at = None
+                        self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
                     if codex and turn.closing:
                         raise RuntimeError("Codex did not exit after completing the turn") from exc
                     continue
                 if line is None:
                     break
                 if not line:
-                    self._send_pending(turn, proc.stdin, codex)
+                    if claude:
+                        self._claude_input(lid, turn, proc.stdin, claude)
+                    else:
+                        self._send_pending(turn, proc.stdin, codex)
                     continue
                 try:
                     event = json.loads(line)
@@ -437,16 +505,26 @@ class LeadChatCoordinator:
                     if not normalized and event.get("method") != "item/agentMessage/delta":
                         continue
                     parsed = normalized or {}
-                elif harness == "claude":
+                elif claude:
+                    was_idle = claude.between_replies
+                    claude.observe(event)
+                    if was_idle and not claude.between_replies and output["acc_text"]:
+                        output["acc_text"].append("\n\n")
                     if event.get("isReplay") and event.get("uuid") in turn.sending:
-                        self.store.update_chat_message(turn.sending.pop(event["uuid"]), delivery="delivered")
+                        mid = turn.sending.pop(event["uuid"])
+                        self.store.update_chat_message(mid, delivery="delivered")
                         self._continue_reply(lid, turn, output)
+                        if mid == claude.queued_id:
+                            with self._lock:
+                                claude.queued_id = None
+                                assert turn.continuation_id is not None
+                                turn.reply_id = turn.continuation_id
+                                self.store.update_chat_lead(lid, active_turn_id=turn.reply_id)
                     if event.get("type") == "result":
                         claude_result = True
-                        turn.closing = True
-                        proc.stdin.close()
                         if event.get("is_error"):
                             raise RuntimeError(event.get("result") or "Claude turn failed")
+                        self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
                 new_sid = self._consume_stream_line(harness, parsed, **output)
                 if new_sid and new_sid != sid:
                     sid = new_sid

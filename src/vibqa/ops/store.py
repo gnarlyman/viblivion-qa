@@ -1111,7 +1111,7 @@ class OpsStore:
             ).fetchall()
         return [self._unpack_msg(row) for row in rows]
 
-    def pop_next_queued_user_message(self, lead_id: str) -> dict[str, Any] | None:
+    def pop_next_queued_user_message(self, lead_id: str, *, delivery: str = "") -> dict[str, Any] | None:
         with self._lock, self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -1124,8 +1124,8 @@ class OpsStore:
                     conn.execute("COMMIT")
                     return None
                 conn.execute(
-                    "UPDATE chat_messages SET status = 'done', delivery = '', updated_at = ? WHERE id = ?",
-                    (_now_iso(), int(row["id"])),
+                    "UPDATE chat_messages SET status = 'done', delivery = ?, updated_at = ? WHERE id = ?",
+                    (delivery, _now_iso(), int(row["id"])),
                 )
                 updated = conn.execute(
                     "SELECT * FROM chat_messages WHERE id = ?", (int(row["id"]),)
