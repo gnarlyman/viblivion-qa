@@ -2,6 +2,7 @@
 them (AI-648)."""
 
 import math
+import random
 import struct
 from types import SimpleNamespace
 
@@ -398,3 +399,45 @@ def test_a_face_that_no_column_meets_is_no_error(face):
     columns, heights, stand = solid._sampled(np.array([face], np.float32), 0.0, 0.0, 8)
     assert len(columns) == len(heights) == len(stand) == 0
     solid.Surfaces(np.array([face], np.float32), 0.0, 0.0, 64.0)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_steps_worked_out_at_once_are_those_of_the_rules_one_by_one(seed):
+    """batch1_knight_070 stood still for 4 seconds among enemies, for a search spot by spot (AI-862)."""
+    dice, faces = random.Random(seed), [*_box(-300, -300, 300, 300, -20, 0)]
+    for _ in range(14):  # stairs, ledges, rails, low roofs
+        x, y, z = dice.randrange(-300, 200), dice.randrange(-300, 200), dice.choice((0, 0, 24, 60, 100, 180))
+        faces += _box(x, y, x + dice.randrange(16, 200), y + dice.randrange(16, 200), z,
+                      z + dice.choice((8, 24, 30, 60, 110, 160)))
+    faces += _quad((-300, 100, 0), (-100, 100, 0), (-100, 300, 171.3), (-300, 300, 171.3))
+    n = 2 * math.ceil(256.0 / solid.GRAIN)
+    hill = np.fromfunction(lambda i, j: 0.7 * solid.GRAIN * i - 180.37, (n, n))  # never right at a limit
+    ground = solid.Surfaces(
+        np.array(faces, np.float32), 0.0, 0.0, 256.0, land=(hill, np.full((n, n), 0.7)),
+        deadly=[zones.Zone((100.0, 0.0, 0.0), (40.0, 40.0, 90.0), 0.0, True)])
+    net, tight, hard = ground._net, 0, 0
+    assert net.spots == sorted((*divmod(c, n), h) for c, hs in ground.floors.items() for h in hs)
+    for k, (i, j, z) in enumerate(net.spots):
+        want = []
+        for a, b in solid._ROUND:
+            if not (0 <= i + a < n and 0 <= j + b < n):
+                continue
+            far = solid.GRAIN * (1.4142 if a and b else 1.0)
+            for h in ground.floors.get((i + a) * n + j + b, ()):
+                if not -solid.STEP - 4.0 <= h - z <= solid.STEP:
+                    continue
+                price = math.hypot(far, h - z)
+                if h - z > solid.SLOW * far and ((i + a) * n + j + b, h) in ground._hill:
+                    price += solid._TOIL * (h - z - solid.SLOW * far)
+                    hard += 1
+                if not ground.free(i + a, j + b, h):
+                    tight += 1
+                    if a and b or ground._blocked(i + a, j + b, h):
+                        continue
+                    price += 40.0
+                want.append(((i + a, j + b, h), price))
+        got = [(net.spots[to], price) for to, price in net.walks(k)]
+        assert [to for to, _ in got] == [to for to, _ in want]
+        assert [price for _, price in got] == pytest.approx([price for _, price in want])
+        assert not net.even[k] or not ground._leaps(i, j, z) and not ground._drops(i, j, z, solid.FALL)
+    assert tight and hard and 0 < sum(net.even) < len(net.even)

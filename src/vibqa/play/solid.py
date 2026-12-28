@@ -12,8 +12,9 @@ import heapq
 import math
 import struct
 import uuid
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -259,6 +260,74 @@ def _sampled(faces: np.ndarray, x0: float, y0: float, n: int) -> tuple[np.ndarra
     return np.concatenate(columns), np.concatenate(heights), np.concatenate(stand)
 
 
+class _Net:
+    """Every spot of a map and where a step leads from it, worked out for all of them at once. One by one it
+    took a search 4 seconds, up to 15 on a big map, and the game does not wait: batch1_knight_070 stood still
+    for it with two enemies on her, and lost 72 health (AI-862)."""
+
+    def __init__(self, ground: Surfaces) -> None:
+        n = ground.n
+        rows = [(c, h) for c in sorted(ground.floors) for h in dict.fromkeys(sorted(ground.floors[c]))]
+        self.z = [h for _, h in rows]
+        self.spots = [(*divmod(c, n), h) for c, h in rows]
+        self.of = {spot: k for k, spot in enumerate(self.spots)}
+        self.at: dict[int, list[int]] = {}
+        for k, (c, _) in enumerate(rows):
+            self.at.setdefault(c, []).append(k)
+        column, z = np.array([c for c, _ in rows], np.int64), np.array(self.z, np.float64)
+        i, j = np.divmod(column, n)
+        tall = np.repeat(np.arange(n * n), np.diff(ground.first)) * _APART + ground.all
+        key, count = column * _APART + z, len(rows)
+
+        def blocked(a: int, b: int) -> np.ndarray:
+            """`_blocked` in the column beside every spot, at the height of the spot."""
+            there = (i + a >= 0) & (i + a < n) & (j + b >= 0) & (j + b < n)
+            c = column + a * n + b
+            low, high = z + STEP + 4.0, z + BODY - 8.0
+            out = np.zeros(count, bool)
+            at = c[there] * _APART
+            out[there] = np.searchsorted(tall, at + low[there]) < np.searchsorted(tall, at + high[there])
+            if ground._deadly:
+                for k in np.flatnonzero(there & np.isin(c, list(ground._deadly))):
+                    out[k] = out[k] or any(low[k] < top and high[k] > foot for foot, top in
+                                           ground._deadly[int(c[k])])
+            return out
+
+        shut = blocked(0, 0)
+        tight = blocked(1, 0) | blocked(-1, 0) | blocked(0, 1) | blocked(0, -1)
+        hill = np.array([row in ground._hill for row in rows], bool)
+        even, steps = np.ones(count, bool), []
+        for turn, (a, b) in enumerate(_ROUND):
+            for k in (1, 2):
+                there = (i + a * k >= 0) & (i + a * k < n) & (j + b * k >= 0) & (j + b * k < n)
+                at = (column + (a * n + b) * k) * _APART + z
+                first = np.searchsorted(key, at - STEP)
+                last = np.searchsorted(key, at + STEP, side="right")
+                even &= ~there | (last > first)
+                if k > 1:
+                    continue
+                even &= ~there | (np.searchsorted(key, at + JUMP, side="right") == last)
+                first = np.searchsorted(key, at - STEP - 4.0)
+                many = np.where(there, last - first, 0)
+                here = np.repeat(np.arange(count), many)
+                to = np.arange(len(here)) - np.repeat(np.cumsum(many) - many, many) + np.repeat(first, many)
+                rise = z[to] - z[here]
+                far = GRAIN * (1.4142 if a and b else 1.0)
+                price = np.hypot(far, rise) + np.where(hill[to] & (rise > SLOW * far), _TOIL * (
+                    rise - SLOW * far), 0.0) + 40.0 * tight[to]  # tight: only where nothing else leads on
+                ok = ~(tight[to] & shut[to]) & ~(tight[to] if a and b else np.zeros(len(to), bool))
+                steps.append((here[ok], np.full(int(ok.sum()), turn), to[ok], price[ok]))
+        self.even = even.tolist()
+        here, turn, to, price = (np.concatenate(rows) for rows in zip(*steps, strict=True))
+        order = np.lexsort((to, turn, here))
+        self._first = np.searchsorted(here[order], np.arange(count + 1)).tolist()
+        self._steps = list(zip(to[order].tolist(), price[order].tolist(), strict=True))
+
+    def walks(self, k: int) -> list[tuple[int, float]]:
+        """The spots one step away from this one, each with what the step costs."""
+        return self._steps[self._first[k]:self._first[k + 1]]
+
+
 class Surfaces:
     """The floors around (x, y), `reach` to each side."""
 
@@ -287,6 +356,7 @@ class Surfaces:
         column, height, stand = column[order], height[order], stand[order]
         self.first = np.searchsorted(column, np.arange(n * n + 1))
         self.all = height  # everything in the way, column by column, from below
+        self._first, self._all = self.first.tolist(), height.tolist()  # for one look at a time
         # A floor has room above it, but for what is no higher than a step: the front of the next stair, or
         # another floor. That one counts instead.
         key = column * _APART + height
@@ -334,9 +404,9 @@ class Surfaces:
         c = i * self.n + j
         if self._deadly and any(low < top and high > foot for foot, top in self._deadly.get(c, ())):
             return True
-        a, b = self.first[c], self.first[c + 1]
-        k = a + np.searchsorted(self.all[a:b], low)
-        return bool(k < b and self.all[k] < high)
+        b = self._first[c + 1]
+        k = bisect_left(self._all, low, self._first[c], b)
+        return k < b and self._all[k] < high
 
     def _blocked(self, i: int, j: int, z: float) -> bool:
         """Something in this column would be in the way of somebody whose feet are at `z`."""
@@ -385,10 +455,11 @@ class Surfaces:
         """Whether something in this column is too high to jump over from `z`, or hangs too low over it. The
         rail round the pit of the Anguish Keep ends 156 above its floor, and the way led through it."""
         c = i * self.n + j
-        a, b = self.first[c], self.first[c + 1]
-        low, high = a + np.searchsorted(self.all[a:b], (z - STEP, z + JUMP))
-        feet = max(z, float(self.all[high - 1]) if high > low else z)
-        return bool(high < b and self.all[high] < feet + BODY - 8.0)
+        a, b = self._first[c], self._first[c + 1]
+        low = bisect_left(self._all, z - STEP, a, b)
+        high = bisect_left(self._all, z + JUMP, low, b)
+        feet = max(z, self._all[high - 1]) if high > low else z
+        return high < b and self._all[high] < feet + BODY - 8.0
 
     def _drops(self, i: int, j: int, z: float, fall: float) -> list[tuple[int, int, float, int]]:
         """Where she lands when she walks off an edge there: a little way out, for the wall below the edge is
@@ -498,51 +569,49 @@ class Surfaces:
         spot she comes from."""
         # On ground too steep to stand on she slides: from the floor beside it.
         begin = self._near(start, 60.0, 80.0, 2) or self._near(start, 60.0, 120.0, 6)
+        if not begin:
+            return
         shut = self._shut(avoid)
 
         def held(u: int, v: int, h: float) -> float:
             return _HELD_PRICE if shut and _is_shut(shut, u, v, h) else 0.0
 
-        cost: dict[tuple[int, int, float], float] = {}
-        heap: list[tuple[float, tuple[int, int, float]]] = []
+        net = self._net
+        dear = {k for u, v in shut for k in net.at.get(u * self.n + v, ()) if _is_shut(shut, u, v, net.z[k])}
+        spots, even, walks = net.spots, net.even, net.walks
+        cost = [math.inf] * len(spots)
+        came: list[int] = [-1] * len(spots)
+        done = bytearray(len(spots))
+        heap: list[tuple[float, int]] = []
         for spot in begin[:9]:
-            cost[spot] = math.dist(self.spot(*spot), start[:3])
-            back[spot] = None
-            heapq.heappush(heap, (cost[spot], spot))
-        done: set[tuple[int, int, float]] = set()
+            k = net.of[spot]
+            cost[k] = math.dist(self.spot(*spot), start[:3])
+            heapq.heappush(heap, (cost[k], k))
         while heap:
             spent, at = heapq.heappop(heap)
-            if at in done:
+            if done[at]:
                 continue
-            done.add(at)
-            yield spent, at
-            i, j, z = at
-            for u, v, h, k in [*(self._leaps(i, j, z) if leaps else ()), *self._drops(i, j, z, fall)]:
-                price = spent + GRAIN * k + abs(h - z) + (_JUMP_PRICE if h > z else _FALL_PRICE) + held(
-                    u, v, h)
-                if price < cost.get((u, v, h), math.inf):
-                    cost[u, v, h], back[u, v, h] = price, at
-                    heapq.heappush(heap, (price, (u, v, h)))
-            for a, b in _ROUND:
-                u, v = i + a, j + b
-                if not (0 <= u < self.n and 0 <= v < self.n):
-                    continue
-                far = GRAIN * (1.4142 if a and b else 1.0)
-                for h in self.floors.get(u * self.n + v, ()):
-                    rise = h - z
-                    if abs(rise) > STEP + (4.0 if rise < 0 else 0.0):
-                        continue
-                    price = spent + math.hypot(far, rise) + held(u, v, h)
-                    if rise > SLOW * far and (u * self.n + v, h) in self._hill:
-                        price += _TOIL * (rise - SLOW * far)
-                    if not self.free(u, v, h):
-                        price += 40.0  # tight: only where nothing else leads on
-                        if a and b or self._blocked(u, v, h):
-                            continue
-                    to = (u, v, h)
-                    if price < cost.get(to, math.inf):
-                        cost[to], back[to] = price, at
+            done[at] = 1
+            back[spots[at]] = spots[came[at]] if came[at] >= 0 else None
+            yield spent, spots[at]
+            if not even[at]:  # on even ground there is nothing to jump onto or to walk off
+                i, j, z = spots[at]
+                for u, v, h, far in [*(self._leaps(i, j, z) if leaps else ()), *self._drops(i, j, z, fall)]:
+                    to = net.of[u, v, h]
+                    price = spent + GRAIN * far + abs(h - z) + (_JUMP_PRICE if h > z else _FALL_PRICE) + held(
+                        u, v, h)
+                    if price < cost[to]:
+                        cost[to], came[to] = price, at
                         heapq.heappush(heap, (price, to))
+            for to, price in walks(at):
+                price += spent + (_HELD_PRICE if to in dear else 0.0)
+                if price < cost[to]:
+                    cost[to], came[to] = price, at
+                    heapq.heappush(heap, (price, to))
+
+    @cached_property
+    def _net(self) -> _Net:
+        return _Net(self)
 
     def _shut(self, avoid: list[list[float]] | tuple) -> dict[tuple[int, int], list[float]]:
         """The columns round the spots she was held up at, each with their heights."""
