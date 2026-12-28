@@ -173,7 +173,8 @@ def without(turn: P.TurnFile, shut: set[int]) -> P.TurnFile:
 
 
 def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
-    """The same step without the keys that lead into lava."""
+    """The same step without the keys that lead into lava. Without the jump too, which carries a runner on:
+    batch1_good_065 ran to the broken end of a bridge, and with no key but that one flew over it (AI-854)."""
     pressed = {int(line.split()[2], 16) for line in turn.lines if " key_down " in line} & set(ARROWS)
     if not pressed or not (here := _map(session, obs)) or inside(session, obs):
         return turn
@@ -182,7 +183,7 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
     if not shut:
         return turn
     session._lava_ahead = obs.get("world_frame")
-    return without(turn, shut)
+    return without(turn, shut | {P.KEY_DIK["jump"]})
 
 
 def stopped(session: Any) -> bool:
