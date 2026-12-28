@@ -46,6 +46,11 @@ An enemy without a way is a matter of its own while it is near: it may yet hop o
 between the two. A Dremora in `fall_lab_7` was knocked off a platform and hung in a gap 120 units below the
 edge, 1,060 above the ground. She went for it 78 times, was held back at the edge every time, and stood there
 for 36 seconds without a blow, while others came for her (AI-789).
+
+An enemy that paces its room comes nearer with every second turn. A Dread Zombie behind the walls of Morimath
+counted as on its way each time and ended the walks of batch1_neutral_097 for 14 decisions. So what tells is
+whether it gets nearer than it has been: of 463 such in 157 sessions 191 were beside her within 20 seconds, of
+398 that walked where they had walked before 40 (AI-877).
 """
 
 from __future__ import annotations
@@ -69,7 +74,7 @@ CLOSE = 300.0  # units in 3D: this near it matters whatever its path test says
 # Frames of neither getting nearer nor hurting it. At 360 it cut twice as many later wins. VIBQA_STAND_OFF=0
 # switches it off.
 STAND_OFF = 480 if os.environ.get("VIBQA_STAND_OFF", "1") != "0" else math.inf
-NEARER = 40.0  # units nearer than ever before: the two are getting together
+NEARER = 40.0  # units nearer than ever before: the two are getting together, or it breaks new ground
 DETOUR = 2.0  # times the straight distance: a longer way on our map is no way for a fight
 IN_THE_DOOR = 120.0  # units from the way: a shut door this near stands in it
 STOREY = 250.0  # units up or down between us and an enemy that seldom comes (see `apart`)
@@ -80,6 +85,12 @@ HELD_BACK = 60  # steps for which a stop at an edge says that the ground ends on
 def _nearer(then: Any, now: Any, us: Any) -> float:
     """How much nearer to where we stand now an enemy came between two of its places."""
     return math.dist(then[:3], us[:3]) - math.dist(now[:3], us[:3]) if then and now and us else 0.0
+
+
+def _new_ground(been: list[tuple[int, Any]], until: int, spot: Any, us: Any) -> bool:
+    """Whether it is nearer to us now than it would have been at any place where it was up to that frame."""
+    old = [math.dist(at[:3], us[:3]) for frame, at in been if frame <= until and at] if spot and us else []
+    return bool(old) and min(old) - math.dist(spot[:3], us[:3]) >= NEARER
 
 
 def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
@@ -96,9 +107,12 @@ def apart(obs: dict[str, Any], actor: dict[str, Any]) -> bool:
 
 
 def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
-    """Whether our map of paths leads there without a long way round or a shut door in it."""
+    """Whether our map of paths leads there without a long way round, a shut door in it or a gate that nobody
+    has seen open. The game has looked at the gate: it says that there is no way (AI-877)."""
     from vibqa.play import engagement, skills
 
+    if _same_place(session, obs) and levers.between(session, spot)[0]:
+        return False
     pos, grid = obs["pos"], skills.nav_for(session, obs)
     route = grid.anchored_route(list(pos), list(spot)) if hasattr(grid, "anchored_route") else None
     if not route:
@@ -179,11 +193,13 @@ def _over_an_edge(session: Any, ref: str, actor: dict[str, Any], no_way: bool) -
     return ref in rows
 
 
+def _same_place(session: Any, obs: dict[str, Any]) -> bool:
+    return (getattr(session, "cur", None) or {}).get("cell_id") == obs.get("cell_id")
+
+
 def _shut_off(session: Any, obs: dict[str, Any], spot: Any) -> bool:
     """Whether a gate that is known to be shut, and that nothing here opens, lies before it."""
-    before = getattr(session, "cur", None) or {}
-    return bool(spot) and before.get("cell_id") == obs.get("cell_id") and (
-        levers.barred(session, spot) is not None)
+    return bool(spot) and _same_place(session, obs) and levers.barred(session, spot) is not None
 
 
 def observe(session: Any, obs: dict[str, Any] | None) -> None:
@@ -230,14 +246,16 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
             began = since.get(ref)
             if began is None or not 0 <= now - began["at"] <= KEPT:
                 began = since[ref] = {"at": now, "pos": spot, "no_way": _shut_off(session, obs, spot),
-                                      "track": []}
+                                      "track": [], "been": []}
+            been = began["been"] = [t for t in began["been"] if now - t[0] <= KEPT] + [(now, spot)]
             track = began["track"] = [t for t in began["track"] if now - t[0] <= LATELY] + [(now, spot)]
             if now - began["at"] >= SETTLE:
                 coming = (_nearer(began["pos"], spot, pos) >= COMING
-                          or _nearer(track[0][1], spot, pos) >= SETS_OUT)
+                          or _nearer(track[0][1], spot, pos) >= SETS_OUT) and (
+                    _new_ground(been, began["at"], spot, pos))
                 no_way = not coming and (
                     _shut_off(session, obs, spot) or not (pos and spot and _mapped(session, obs, spot)))
-                since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track}
+                since[ref] = {"at": now, "pos": spot, "no_way": no_way, "track": track, "been": been}
         no_way = ref in since and since[ref]["no_way"]
         stands_off = _stands_off(session, obs, ref, actor) or _over_an_edge(session, ref, actor, no_way)
         if _barred(session, obs, ref, actor):
