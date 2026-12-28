@@ -37,3 +37,10 @@ Last 45 career sessions, 684 attacks: 50 ended stuck, unreachable, lost or timed
 ## Merged
 
 PR #139 (`dfc308fa`). Counted again: from decision 61 on 20 attacks on the four on the wall, without a swing (two of them died by other hands). On the recorded steps they are let go in all but 92, 0, 79 and 80 of the last 3,361.
+
+### 2026-12-28, live check and two follow-ups
+
+- `batch1_knight_084` (first session on PR #139): attacks on the archers on the wall were refused at once, the gate was recognised at decision 10, and at decision 35 Urzara had passed the chapel and the Undercroft and stood behind it.
+- On the way the survey led back to the gate twice (decisions 15 to 19). Walking away from the gate had counted as walking through it, because the nearest path point there is one of a scrap of 7 points that hangs on the gate's point alone. Fixed in PR #142. Checked on the game's map from eight positions: walking away leaves the gate shut, walking through it opens it.
+- The first survey after the gate is found shut still used the old doors. Fixed in PR #141.
+- Not reached yet: the trap door `0005D0AB` and the lever. Urzara died outside the Undercroft against six Daedra (AI-871) and is on another quest now.
