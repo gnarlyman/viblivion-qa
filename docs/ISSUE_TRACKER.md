@@ -1056,7 +1056,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-837](issues/AI-837/README.md)** | AI play | **FIXED** (PR #107), verified in the game by a scripted replay | A bar before the crosshair ended the visit to a prisoner: talk between the bars | PR #107, AI-835, AI-436 |
 | **[AI-838](issues/AI-838/README.md)** | AI play | **FIXED in code and tests** (PR #108). Live check pending. | Nearly dead in the water with fourteen potions: heal refused to drink | PR #108 |
 | **[AI-839](issues/AI-839/README.md)** | AI Play / navigation | **Fixed** in code and tests, replayed in the game | The plan named the day jailor, and she asked the night jailor of the same name | PR #109, `lab_ai839_new` |
-| **[AI-840](issues/AI-840/README.md)** | AI Play / combat | **OPEN** | Died with 24 healing potions: the game's limit of four at once counted as a failed drink | - |
+| **[AI-840](issues/AI-840/README.md)** | AI Play / combat | **Fixed** in code and tests, not yet seen live | Died with 24 healing potions: the game's limit of four at once counted as a failed drink | PR #109, `batch1_good_057` |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
