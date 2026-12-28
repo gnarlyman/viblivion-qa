@@ -21,3 +21,7 @@ Why this one run was in third person. About 240 runs went through the machine in
 ## Fix
 
 Set the view first, or select by reference (`prid`) instead of by a click.
+
+### Correction
+
+That the `disable` at frame 12677 hit the player is inferred, not seen: it belongs to an earlier click than the one in `vib_f13807.png`. The view was third person before it as well (`vib_f12666.png`), and nothing else in the script takes the player's process away.
