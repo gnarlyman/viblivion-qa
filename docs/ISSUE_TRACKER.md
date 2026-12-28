@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (55)
+## Open AI Play Issues (56)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1036,6 +1036,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-818](issues/AI-818/README.md)** | AI Play / repairs | Fixed in PR #90, loaded by the batch1 careers since 2026-12-27 18:24; live check pending | Veyra (`batch1_neutral_044`, build 393) twice walked from one troll fight to the next without repairing, with hammers in the pack and nobody near. The first time the wear was not known yet, because it is only read from saves. The second time she was told 0 percent, and the old plan outscored the repair. The third troll killed her. | Related AI-375, AI-535, AI-556 · `batch1_neutral_044` t107-t110 · `batch1_neutral_044` t111 · PR #90 |
 | **[AI-819](issues/AI-819/README.md)** | AI Play / Fleeing | Fixed in PR #91; not yet loaded by the running careers, live check pending | Urzara (`batch1_knight_043`, build 393) went through one door five times while a Spriggan and a bear followed. Then she ran for Bruma with three enemies within 80 units and moved 64 units in all while losing 162 health. The way led back to that same door, although the other exit was 96 units longer. | Related AI-682, AI-801, AI-816 · `batch1_knight_043` t9-t31 · PR #91 |
 | **[AI-820](issues/AI-820/README.md)** | AI Play / Talking | Fixed in PR #91; not yet loaded by the running careers, live check pending | Elara fetched the journal that Carius wanted to see, walked up to him three times and never spoke. Having the thing does not count as news, only a quest that has moved on does, and somebody asked less than three hours ago is left alone. 43 decisions lost. | Related AI-456, AI-565, AI-607, AI-808 · `batch1_good_043` t477-t533 · PR #91 |
+| **[AI-821](issues/AI-821/README.md)** | AI Play / Navigation | **OPEN** | She gives up a thing behind a wall though a door in the same area leads to it (Suspicious Letter) | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
