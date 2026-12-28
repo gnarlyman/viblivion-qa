@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (92)
+## Open AI Play Issues (93)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1074,6 +1074,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-855](issues/AI-855/README.md)** | AI Play | Fixed on main (PR #119), live check pending | In a fight with three she stands at the way out and does not use it | PR #119 (e5931fa7) |
 | **[AI-856](issues/AI-856/README.md)** | AI play / dialogue | Fixed, live check pending | ask names the wanted person as speaker even when the conversation window shows somebody else | incident #15, batch1_neutral_069 · PR #120 |
 | **[AI-857](issues/AI-857/README.md)** | AI play / hazards | Open: four replays, no reliable way past yet | HallwayTrackBladeTrap in citadel halls hits on nearly every pass, 45 to 59 health each; swings.py skips it | batch1_knight_068, batch1_good_060 |
+| **[AI-858](issues/AI-858/README.md)** | AI play / inventory | **OPEN** | A plan's staff is never put in hand: it is looked for among the armor | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
