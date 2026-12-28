@@ -15,3 +15,6 @@ checkpoints.py, _verify_turn: ValueError: non-physical input in New Game turn hi
 **Lost:** nothing but time. The saves are sound.
 
 **Fix:** the wheel counts as a player's input in the three places that read the compiled turns (`checkpoints`, `breadcrumb_audit`, `judge`). Test: `tests/test_play_long_list.py::test_a_turn_of_the_wheel_is_a_players_input`, which checks a turn that `skills.bring_up` really makes.
+
+## Verified 2026-12-28
+Merged in PR #112 (`0ec78a07`). The refused save `batch1_neutral_063_t03280` loads again, and `batch1_neutral_067` plays from it. `batch1_good` and `batch1_knight` were restarted before they could run into it.
