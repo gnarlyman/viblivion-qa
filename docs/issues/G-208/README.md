@@ -76,3 +76,8 @@ save g208_after
   - Verified on `s_g208_worn_marks` (`V#15239`, Build `#394`, `TES4_GUARD_HEAP=1`): `00000C0D` Iron Shortsword on `00017826` stays at `1` `ExtraWorn` list (`282 -> 294` bytes, `+12` bytes solely for `00019171` Iron Dagger; previously `1 -> 21` lists and `277 -> 349` bytes in `V#15115`).
 - **`TESSaveLoadGame::SaveGame` & `UnloadForm` + `InventoryChanges::GetSaveSize32`:** Compute 32-bit record size and serialize inside a bounded `ScopedBoundedSaveBuffer` before writing `SaveFormHeader`. Records exceeding `65,535` bytes are omitted and logged to `SaveErrors.log`.
   - Verified under `TES4_GUARD_HEAP=1` with a `67,854`-byte container record (`g208_over64k.txt`): Build `#393` (`V#15369`) crashes immediately on `save` with `0xC0000005` (`3221225477`) at frame `331`, while Build `#394` (`V#15379`) skips `FF0008FD`, logs `SaveGame: skipped oversized form FF0008FD (type 31, flags 08000002, 67854 bytes > 65535)` to `SaveErrors.log`, and finishes cleanly (`exit_code=0`, `Repro.log: DONE`).
+
+### 2026-12-28, three guard-heap crashes of 27 December belong here
+
+- `V#15255` (build 393), `V#15264` (394) and `V#15369` (393) ran with `--guard-heap 1` and ended in `memcpy`, called from `TESSaveLoadGame::LoadGameData` or `SaveGameData` under `InventoryChanges` and `ExtraDataList`: past the end of the save buffer.
+- Repeated with the same settings on build 399, which has `fix/g208-save-buffer-worn-marks`: `V#15446` and `V#15450` (`s_g208_worn_marks`) and `V#15447` (`s_look_around`) end clean.

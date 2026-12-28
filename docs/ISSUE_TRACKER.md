@@ -116,8 +116,8 @@
 | ~~**[G-205](issues/G-205/README.md)**~~ | Game Issue (`viblivion`) / Rendering, map menu | **FIXED by [#86](https://github.com/gnarlyman/viblivion/pull/86) + #74**, clean on build 374; in the source of 385, not run there yet. | ~~Crash when the local map is drawn while the render thread works on the same scene (`+0x58b1b4`, `NiNode.cpp:138`).~~ | `s_mod_c_minimap_1080p`, `V#14598` |
 | ~~**[G-206](issues/G-206/README.md)**~~ | Game Issue (`viblivion`) / UI, built-in MenuQue | **FIXED** by the next build each time (364, 365, 371). | ~~Three menu crashes in development builds (`+0x28a0b8`, `+0x289f80`, `Oblivion.exe+0x7e7c78`).~~ | `V#14054`, `V#14056`, `V#14732` |
 | ~~**[G-207](issues/G-207/README.md)**~~ | Game Issue (`viblivion`) / Rendering, Vulkan start | **FIXED by [gnarlyman/viblivion#91](https://github.com/gnarlyman/viblivion/pull/91)**, in build 392. Cause proven from dump, log and source; not reproduced by hand yet. | ~~When the graphics device cannot be created (here: `shaderc_shared.dll` missing), the cleanup releases pointers that were never set and the game crashes (`+0x7a49a8`, `VkFront.cpp:201`) instead of saying why.~~ | `V#15031` |
-| ~~**[G-208](issues/G-208/README.md)**~~ | Game Issue (`viblivion`, also Retail) / Saves, inventory | **FIXED by [gnarlyman/viblivion#92](https://github.com/gnarlyman/viblivion/pull/92)** (onto stack/1-save-extradata), verified in build 394. | Autosave crash (`0xC0000374`) in long sessions: each weapon given to a far-away person adds a "worn" mark, two duelists of New Sheoth do it every frame, and the save record passes its 16-bit size (86,425 bytes into a buffer of 20,889). | `V#15115` / `R#15114`, `V#15112` / `R#15113` · V#15239, V#15369, V#15379, fork#92 |
-| ~~**[G-209](issues/G-209/README.md)**~~ | Game Issue (`viblivion`) / Shutdown, audio | Fixed in fork PR #93 (stack/5-render-ui-audio, 14a915ac) | OpenAL aborts on quit (`0x40000015`, `OpenAL32.dll+0x27714b`): one of its threads was still waiting when the library was cleaned up. | AI session `lion_lab_new3` · gnarlyman/viblivion#93, Build #395, V#15433 |
+| ~~**[G-208](issues/G-208/README.md)**~~ | Game Issue (`viblivion`, also Retail) / Saves, inventory | **FIXED by [gnarlyman/viblivion#92](https://github.com/gnarlyman/viblivion/pull/92)** (onto stack/1-save-extradata), verified in build 394. | Autosave crash (`0xC0000374`) in long sessions: each weapon given to a far-away person adds a "worn" mark, two duelists of New Sheoth do it every frame, and the save record passes its 16-bit size (86,425 bytes into a buffer of 20,889). | `V#15115` / `R#15114`, `V#15112` / `R#15113` · V#15239, V#15369, V#15379, fork#92 · V#15446, V#15447, V#15450 |
+| ~~**[G-209](issues/G-209/README.md)**~~ | Game Issue (`viblivion`) / Shutdown, audio | Fixed in fork PRs #93 & #111 (stack:threading-render); certified in Build #399 (qa-live-rc5) | OpenAL aborts on quit (`0x40000015`, `OpenAL32.dll+0x27714b`): one of its threads was still waiting when the library was cleaned up. | AI session `lion_lab_new3` · gnarlyman/viblivion#93, Build #395, V#15433 · gnarlyman/viblivion#111, Build #399, V#15444, V#15445 |
 
 ---
 
@@ -402,7 +402,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (72)
+## Open Harness / QA / Oracle Issues (74)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -483,6 +483,8 @@
 | **[H-182](issues/H-182/README.md)** | Harness / QA Runner & Scripts (process) | **OPEN** | Uncommitted Scenario Edits Leak Into Concurrent Sweeps | - |
 | **[H-189](issues/H-189/README.md)** | Harness / QA Shim & Runner | **OPEN (fixed for `vibqa play --senses 2` only; scripted runs still lack `hp`/`mp`)** | Shim Telemetry Never Reports `hp` / `mp`: the PDB Resolver Lacks the `fPCBaseHealthMult` / `fPCBaseMagickaMult` RVAs | AI play `T2_a`, build 135 |
 | **[H-521](issues/H-521/README.md)** | Harness / QA Runner & Scripts | **OPEN**, low priority | test_live_video: a new resolution test fails now and then under load | - |
+| **[H-522](issues/H-522/README.md)** | Harness / QA Issue | **OPEN** | s_wave2_magic_vampire_shrine selects the player with a click when the view is third person, disables them and crashes the game | - |
+| **[H-523](issues/H-523/README.md)** | Harness / QA Issue | **OPEN** | tools/symbolize_dmp.py gives up on dumps whose symbols load: "Fault symbol unavailable" | - |
 
 ---
 
@@ -1084,11 +1086,11 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #132, replaces #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 · PR #132 |
 | **[AI-866](issues/AI-866/README.md)** | AI play / fight outlook | Fixed (PR #133 had no effect live, corrected by PR #135); live check pending | The fight outlook takes every foe to hit equally hard | PR #133 · PR #135 |
 | **[AI-867](issues/AI-867/README.md)** | AI play / movement | Pit fixed (PR #134), seen in replays; the push off the walkway is open | Pushed off a tower ledge in a fight, then no way out of the pool at the bottom | PR #134 |
-| **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | Fixed (PR #137); live check pending | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | PR #137 |
-| **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Heal part fixed (PR #138); live check pending. Shield part: fight lab shows no gain from striking into the wind-up, shield stays | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
+| **[AI-868](issues/AI-868/README.md)** | AI Play / Gear | Fixed (PR #137), confirmed live: batch1_neutral_091, batch1_good_087, batch1_knight_085 repair with hammers, enchanted pieces too | Gear is not mended: too few hammers, enchanted pieces left out, worn-out ones preferred | PR #137 |
+| **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Fixed, confirmed live: 29 casts in batch1_neutral_091 and batch1_good_087, 0 to 0.8 health lost a cast (4 to 12 before) | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
 | **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | Open; first 54 lab fights show no clear difference between dagger, shortsword and longsword | Weapons are ranked by damage times speed, though fights are limited by openings | - |
-| **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | **OPEN** | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
-| **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | Fixed (PR #139); live check pending | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | gnarlyman/viblivion-qa#139 |
+| **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | Partly fixed (PR #143), live check pending; back-steps in a pack and far ways out open | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
+| **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | Fixed (PR #139, #141, #142); way round confirmed live, lever not reached yet | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | gnarlyman/viblivion-qa#139 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

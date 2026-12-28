@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from vibqa.play import (
@@ -2166,7 +2166,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             ESCAPE and eng is None and len(on_us) >= 2 and margin is not None and margin < ESCAPE_MARGIN
             and isinstance(hp, (int, float)) and hp >= ESCAPE_HP * max_hp and not dying
             and session.__dict__.get("_escapes", {}).get(str(obs.get("cell_id")), 0) < ESCAPE_MAX
-            and not any(v.ref in session.__dict__.get("_door_followers", ()) for v in on_us)
+            and not any(_followed(session, obs, v.ref) for v in on_us)
             and (door := escape_door(session, obs)) is not None
         ):
             return done("outnumbered", door=door, engaged=[v.ref for v in on_us][:4],
@@ -3861,6 +3861,26 @@ def escape_door(session: Any, obs: dict[str, Any]) -> str | None:
     return doors[0]["ref"] if doors else None
 
 
+def space(obs: dict[str, Any]) -> str:
+    """The room, or the open land: its squares are one place to whoever walks."""
+    return str(obs.get("cell_id")) if P.is_interior(obs) else "outside"
+
+
+def leave_behind(session: Any, refs: Iterable[str], where: str) -> None:
+    """She takes a door away from these, who are here with her."""
+    session.__dict__.setdefault("_left_at", {}).update(dict.fromkeys(refs, where))
+
+
+def _followed(session: Any, obs: dict[str, Any], ref: str) -> bool:
+    """Whether a door does not shake this one off: it is somewhere else than where she left it. All four that
+    were on batch1_knight_084 counted, though one had followed. Outside again the door was 133 units away, and
+    the fight went on against the other three until the end (AI-871)."""
+    followers = session.__dict__.setdefault("_door_followers", set())
+    if session.__dict__.get("_left_at", {}).get(ref, here := space(obs)) != here:
+        followers.add(ref)
+    return ref in followers
+
+
 def _alert_others(obs: dict[str, Any], pursuer: str) -> dict[str, list[float]]:
     """Alert, live foes other than `pursuer` and the player: ref -> pos."""
     out = {}
@@ -4201,11 +4221,13 @@ def escape(session: Any, door: str, *, ref: str | None = None, wait: int | None 
     start_cell = str(session.cur.get("cell_id"))
     counts = session.__dict__.setdefault("_escapes", {})
     counts[start_cell] = counts.get(start_cell, 0) + 1
-    session._walk_under_fire = True
+    # Another one of the pack in sight is no reason to stop: that ended 18 of 88 escapes (AI-871).
+    before = getattr(session, "_past_enemies", False)
+    session._walk_under_fire = session._past_enemies = True
     try:
         res = skills.go_to(session, door)
     finally:
-        session._walk_under_fire = False
+        session._walk_under_fire, session._past_enemies = False, before
     out: dict[str, Any] = {
         "escape": door, "steps": int(res.get("steps", 0)), "frames": int(res.get("frames", 0))}
     if res.get("outcome") != "arrived" or str(session.cur.get("cell_id")) != start_cell:
