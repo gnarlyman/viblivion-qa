@@ -402,7 +402,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (71)
+## Open Harness / QA / Oracle Issues (72)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -482,6 +482,7 @@
 | **[H-181](issues/H-181/README.md)** | Harness / QA Runner & Scripts | **OPEN** | `s_wave2_magic_vampire_shrine` Never Actually Sleeps in the Unowned Bed | - |
 | **[H-182](issues/H-182/README.md)** | Harness / QA Runner & Scripts (process) | **OPEN** | Uncommitted Scenario Edits Leak Into Concurrent Sweeps | - |
 | **[H-189](issues/H-189/README.md)** | Harness / QA Shim & Runner | **OPEN (fixed for `vibqa play --senses 2` only; scripted runs still lack `hp`/`mp`)** | Shim Telemetry Never Reports `hp` / `mp`: the PDB Resolver Lacks the `fPCBaseHealthMult` / `fPCBaseMagickaMult` RVAs | AI play `T2_a`, build 135 |
+| **[H-521](issues/H-521/README.md)** | Harness / QA Runner & Scripts | **OPEN**, low priority | test_live_video: a new resolution test fails now and then under load | - |
 
 ---
 
