@@ -100,7 +100,13 @@ async function ensureOverview(refreshQuotas = false) {
 
 async function ensureLeadHistory(leadId) {
   const data = await apiGet(`/api/ops/chat/${encodeURIComponent(leadId)}`);
-  STATE.messagesByLead.set(leadId, data.messages || []);
+  // A delta can arrive while the history request is in flight.
+  const history = new Map((data.messages || []).map(m => [m.id, m]));
+  const newest = data.messages?.at(-1)?.id || 0;
+  for (const msg of STATE.messagesByLead.get(leadId) || []) {
+    if (msg.id > newest || history.get(msg.id)?.updated_at < msg.updated_at) history.set(msg.id, msg);
+  }
+  STATE.messagesByLead.set(leadId, [...history.values()]);
   if (STATE.overview && Array.isArray(STATE.overview.leads)) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === leadId);
     if (idx >= 0 && data.lead) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...data.lead };
@@ -1045,11 +1051,20 @@ async function handleOpsSubmit(ev) {
 // ---- 60 fps Coalesced Live SSE Patching ----------------------------------------------------
 
 export function patchOpsLiveEvent(topic, payload) {
+  if (topic === "ready") {
+    // The event stream starts at the newest ID after reconnect. Recover the missing interval.
+    if (STATE.overview && (STATE.drawerOpen || STATE.currentRouteTab === "ops")) {
+      Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)])
+        .then(refreshVisibleSurfaces).catch(() => {});
+    }
+    return;
+  }
   if (topic === "ops_chat_message" || topic === "ops_chat_delta") {
     const msg = payload?.message;
     if (msg && msg.lead_id) {
       const list = STATE.messagesByLead.get(msg.lead_id) || [];
       const idx = list.findIndex((m) => m.id === msg.id);
+      if (idx >= 0 && list[idx].updated_at > msg.updated_at) return;
       if (idx >= 0) list[idx] = msg;
       else list.push(msg);
       STATE.messagesByLead.set(msg.lead_id, list);

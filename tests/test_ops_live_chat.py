@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -85,7 +86,7 @@ else:
 
 
 @pytest.fixture
-def chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def fake_providers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     child = tmp_path / "provider.py"
     child.write_text(_CHILD, encoding="utf8")
     monkeypatch.setattr(
@@ -108,6 +109,10 @@ def chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return [sys.executable, str(child), kwargs["harness"], kwargs["native_session_id"]], payload
 
     monkeypatch.setattr(LeadChatCoordinator, "_build_command", staticmethod(command))
+
+
+@pytest.fixture
+def chat(tmp_path: Path, fake_providers):
     store = OpsStore(tmp_path / "ops.sqlite", pool_root=tmp_path / "pool")
     coordinator = LeadChatCoordinator(store, workdir=tmp_path)
     yield coordinator
@@ -210,3 +215,93 @@ def test_restart_recovers_only_unsent_inputs(tmp_path):
     first, second = store.list_chat_messages("claude-lead")
     assert first["status"] == "queued"
     assert second["delivery"] == "unconfirmed"
+
+
+def test_ui_restart_preserves_live_input_queued_work_and_events(tmp_path, fake_providers, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from vibqa.config import AppConfig
+    from vibqa.db import Database
+    from vibqa.ops.chat_service import ChatClient, serve
+    from vibqa.web.ops import register_ops_routes
+
+    cfg = AppConfig(
+        repo_root=tmp_path,
+        artifacts_root=tmp_path / "var",
+        game_dir=tmp_path / "game",
+        retail_exe=tmp_path / "game" / "Oblivion.exe",
+        standins_dir=tmp_path / "standins",
+        viblivion_repo=tmp_path / "viblivion",
+    )
+    db = Database(cfg.db_path)
+    db.init_schema()
+    store = OpsStore(cfg.artifacts_root / "db" / "ops.sqlite")
+    client = ChatClient(store, tmp_path)
+    stop = threading.Event()
+    owner = threading.Thread(target=serve, args=(cfg.artifacts_root, tmp_path, stop), daemon=True)
+    owner.start()
+    for _ in range(200):
+        if client.status()["online"]:
+            break
+        time.sleep(0.02)
+    assert client.status()["online"]
+
+    def new_web():
+        app = FastAPI()
+        register_ops_routes(app, cfg, db)
+        return TestClient(app)
+
+    def no_spawn(*args, **kwargs):
+        pytest.fail("A second chat service was started")
+
+    monkeypatch.setattr(
+        ChatClient, "_start_if_needed", lambda self: None if self.status()["online"] else no_spawn()
+    )
+    url = "/api/ops/chat/claude-lead"
+    try:
+        with new_web() as web:
+            first = web.post(url + "/send", json={"text": "start"}).json()
+            turn = first["assistant_message"]["id"]
+            assert web.post(url + "/send", json={"text": "later", "delivery": "queue"}).json()["queued"]
+        # A duplicate owner must exit before trying to reconcile the running turn.
+        duplicate = threading.Thread(target=serve, args=(cfg.artifacts_root, tmp_path, stop), daemon=True)
+        duplicate.start()
+        duplicate.join(timeout=2)
+        assert not duplicate.is_alive()
+        with new_web() as web:
+            assert web.get(url).json()["lead"]["active_turn_id"] == turn
+            assert web.post(url + "/reset").status_code == 409
+            assert web.post(url + "/interrupt?expected_turn_id=999").json()["interrupted"] is False
+            assert web.post(url + "/send", json={"text": "bad", "delivery": "force"}).status_code == 422
+            assert not web.post(url + "/send", json={"text": "follow"}).json()["queued"]
+        messages = wait_for(client, "claude-lead")
+        assert [m["content"] for m in messages if m["role"] == "assistant"] == ["Before", "After", "complete"]
+        assert all(m["status"] == "done" for m in messages)
+        assert [m["content"] for m in messages if m["delivery"] == "delivered"] == ["follow"]
+        assert any(e["topic"] == "ops_chat_delta" for e in db.fetch_events_since(0, 100))
+        with new_web() as web:
+            assert web.get(url).json()["messages"] == messages
+            assert web.post(url + "/reset").json()["lead"]["native_session_id"] == ""
+    finally:
+        stop.set()
+        owner.join(timeout=3)
+    assert not client.status()["online"]
+
+
+def test_reading_history_cannot_reconcile_or_spawn(tmp_path, monkeypatch):
+    from vibqa.ops import chat_service
+    from vibqa.ops.chat_service import ChatClient, ChatUnavailable
+
+    store = OpsStore(tmp_path / "db" / "ops.sqlite")
+    entry = store.add_chat_message(lead_id="agy-lead", role="assistant", status="streaming")
+    store.update_chat_lead("agy-lead", status="running", active_turn_id=entry["id"])
+    client = ChatClient(store, tmp_path)
+    assert not client.status()["online"]
+    monkeypatch.setattr(client, "_start_if_needed", lambda: None)
+    monkeypatch.setattr(chat_service, "_REQUEST_SECONDS", 0.05)
+    with pytest.raises(ChatUnavailable, match="not sent"):
+        client.request("interrupt", "agy-lead", expected_turn_id=entry["id"])
+    with store._conn() as conn:
+        assert not conn.execute("SELECT * FROM chat_requests").fetchall()
+    assert store.list_chat_messages("agy-lead")[-1]["status"] == "streaming"

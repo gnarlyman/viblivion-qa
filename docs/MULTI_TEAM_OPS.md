@@ -107,6 +107,14 @@ Both chat surfaces use the same controls. **Shift+Enter** inserts a new line.
 - **Stop** cancels the current task and can terminate its tools. Queued work still runs. **New** starts a fresh conversation when idle.
 - **Delivered** means the provider acknowledged the follow-up. **Delivery unconfirmed** means the connection ended without an acknowledgment. Check the transcript before resending. Unsent messages and explicitly rejected steers fall back to the queue when the active turn ends normally.
 
+### Restarting the WebUI during a chat
+
+The `viblivion-qa-chat` task owns Claude, Codex and Antigravity. It keeps reading provider output, handling live inputs and draining queues even while the HTTP server is offline. Restart only the web task with `service\start-web.ps1 -Restart`. An open browser reconnects and refreshes the transcript, including replies posted during the outage. Wait for reconnection before submitting a new message. A full browser reload can discard unsent drafts.
+
+- Check `GET /api/ops/overview` before and after a restart. The `chat_service.pid` and active turn IDs should stay the same for ongoing work. A service restart can interrupt work. Wait until leads are idle to update the chat service itself.
+- For an initial installation, wait for any older web-owned chats to finish. Install with `service\install-service.ps1 -WithChat` for separate logon tasks. Portable installs start the service on the first chat command. To start it explicitly, use `python -m vibqa.ops.chat_service` from the QA checkout. Use a separate `VIBQA_HOME` for tests. One owner per artifacts directory is enforced with an OS-backed lock.
+- For a local preview, export `src/vibqa/web`, `src/vibqa/ops` and `service/run-local.py` together from the tested revision. Launch the script using the main checkout as the working directory and its virtual environment. Use the `web` argument for the HTTP task and `chat` for the independent chat task. A later UI-only release can update just the web task.
+
 ---
 
 ## 6. Fork PR Stacks & Career Build/Mod Rollover

@@ -122,7 +122,7 @@ class LeadChatCoordinator:
                     continue
                 for msg in self.store.unfinished_chat_messages(lid):
                     if msg["status"] == "streaming":
-                        note = "\n\n_(Interrupted by WebUI service restart)_"
+                        note = "\n\n_(Interrupted by chat service restart)_"
                         body = (str(msg.get("content") or "").rstrip() + note).strip()
                         self.store.update_chat_message(msg["id"], content=body, status="interrupted")
                     else:

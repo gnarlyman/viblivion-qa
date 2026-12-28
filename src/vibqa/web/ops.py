@@ -11,14 +11,14 @@ from pydantic import BaseModel, Field
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.ops.chat_harness import (
-    LeadChatCoordinator,
     discover_cli_binaries,
     list_recent_worker_peeks,
     read_worker_tail,
 )
+from vibqa.ops.chat_service import ChatClient, ChatUnavailable, EventStore
 from vibqa.ops.cli_handlers import resolve_main_qa_repo
 from vibqa.ops.quotas import read_bridge_and_stack_status, read_quota_snapshot
-from vibqa.ops.store import VALID_QUEUES, OpsStore, certified_build_file, ops_db_path
+from vibqa.ops.store import VALID_QUEUES, certified_build_file, ops_db_path
 from vibqa.ops.tracker import VALID_PREFIXES, IssueTrackerManager
 
 
@@ -61,22 +61,19 @@ class IncidentActionBody(BaseModel):
 
 
 def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
-    store = OpsStore(ops_db_path(cfg))
-    # Forward ops events onto the shared `vibqa.sqlite` SSE stream (`/api/events`) so the browser
-    # uses a single multiplexed EventSource across every route and `tools/ui_check.py` reaches idle.
-    orig_emit = store.emit_event
+    store = EventStore(ops_db_path(cfg), db)
+    chat = ChatClient(store, cfg.repo_root)
 
-    def _bridged_emit(topic: str, payload: dict[str, Any], *, conn: Any = None) -> int:
-        eid = orig_emit(topic, payload, conn=conn)
+    def command(action: str, lead_id: str, **params: Any) -> dict[str, Any]:
         try:
-            db.emit_event(f"ops_{topic}", {"ops_event_id": eid, **payload})
-        except Exception:
-            pass
-        return eid
+            return chat.request(action, lead_id, **params)
+        except ChatUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409 if action == "reset" else 422, detail=str(exc)) from exc
 
-    store.emit_event = _bridged_emit  # type: ignore[method-assign]
-
-    chat = LeadChatCoordinator(store, workdir=cfg.repo_root)
     tracker = IssueTrackerManager(
         resolve_main_qa_repo(cfg),
         lock_path=cfg.artifacts_root / "ops" / "tracker.lock",
@@ -110,6 +107,7 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
         gpu_used = len(active_runs) + len(ai_sessions)
         return {
             "leads": store.list_chat_leads(),
+            "chat_service": chat.status(),
             "cli_binaries": discover_cli_binaries(),
             "leases": store.list_leases(),
             "work_orders": store.list_work_orders(limit=40),
@@ -165,33 +163,24 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             )
             return {"ticket": wo, "system_message": sys_msg}
 
-        try:
-            return chat.send_user_message(
-                lead_id,
-                raw,
-                context=body.context,
-                model=body.model,
-                effort=body.effort,
-                delivery=body.delivery,
-                expected_turn_id=body.expected_turn_id,
-            )
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return command(
+            "send",
+            lead_id,
+            text=raw,
+            context=body.context,
+            model=body.model,
+            effort=body.effort,
+            delivery=body.delivery,
+            expected_turn_id=body.expected_turn_id,
+        )
 
     @app.post("/api/ops/chat/{lead_id}/interrupt")
     def api_ops_chat_interrupt(lead_id: str, expected_turn_id: int | None = None) -> dict[str, Any]:
-        return chat.interrupt(lead_id, expected_turn_id=expected_turn_id)
+        return command("interrupt", lead_id, expected_turn_id=expected_turn_id)
 
     @app.post("/api/ops/chat/{lead_id}/reset")
     def api_ops_chat_reset(lead_id: str) -> dict[str, Any]:
-        try:
-            return {"lead": chat.reset_session(lead_id)}
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"lead": command("reset", lead_id)}
 
     @app.get("/api/ops/workers/{worker_id:path}")
     def api_ops_worker_peek(worker_id: str, lines: int = Query(default=30, ge=5, le=120)) -> dict[str, Any]:
