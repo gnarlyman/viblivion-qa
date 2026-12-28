@@ -73,6 +73,15 @@ def test_no_key_leads_into_it():
     assert [line for line in lava.mind(s, s.cur, turn).lines if "key_" in line]
 
 
+@pytest.mark.parametrize("y,jumps", [(1500, True), (2080, False)])
+def test_a_runner_does_not_jump_where_the_way_ahead_is_shut(y, jumps):
+    """batch1_good_065 fell off the end of a broken bridge like that, 850 units down (AI-854)."""
+    s = _session([2000, y, 300 if jumps else -40])
+    turn = P.compile_move({"dir": "forward", "stop_on_target": False}, 0, frames=10)
+    turn.lines += [f"0 key_down 0x{P.KEY_DIK['jump']:02X}", f"4 key_up 0x{P.KEY_DIK['jump']:02X}"]
+    assert any(f"0x{P.KEY_DIK['jump']:02X}" in line for line in lava.mind(s, s.cur, turn).lines) is jumps
+
+
 def test_a_bridge_is_no_lava_and_from_high_up_the_edge_is_too_late():
     assert _walks(_session([3000, 2500, 300]))  # on the bridge
     assert not _walks(_session([3000, 2500, 300], yaw=90.0), frames=30)  # over its side
