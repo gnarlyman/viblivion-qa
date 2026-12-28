@@ -34,3 +34,21 @@ After a fight with many blows taken, blocked or landed, either save before the n
 `E:\ViblivionQA\ai_sessions\batch1_neutral_044`: `events.jsonl` turns 107 to 110, `situation\choices.jsonl` turn 108 (scored choices `plan_1`, `found_0`, `loot_Painted_Troll`, `activate_target`, `plan_2`), and `_nodes\batch1_neutral_044_t05587\node.json` (`created_at`).
 
 Related: AI-375, AI-535, AI-556.
+
+## Later in the same session: she was told, and still did not repair
+
+She killed the second troll at turn 110. The save at 00:16:58 UTC shows the Dwarven Helmet at 0 of 400 and the Orcish Gauntlets at 122 of 600. The sword was not broken.
+
+At turn 111 nobody was near, her card said `condition 0%/85%`, and the repair was among the choices:
+
+| Choice | Score |
+| --- | --- |
+| `plan_1` (travel to the Bosmer Thief) | 0.427 |
+| `prepare_repair` | 0.232 |
+| `loot_Painted_Troll` | 0.173 |
+
+She walked on, met the third troll at turn 113 ("hopeless", 348 to 187 health), and died at 00:20 UTC. The plan was made at turn 105, when the wear was not known, and had no repair step. Nothing made it again when the helmet broke.
+
+So there are two gaps: the late reading (turn 108), and a known break that does not outrank a plan step when nobody is near (turn 111). The second is the worse one. Whether whole armor would have saved her is not known.
+
+Possible fix for the second (not tried): with a worn piece broken, hammers in the pack and no enemy near, repair before the next plan step, or have the plan made again.
