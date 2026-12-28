@@ -217,6 +217,34 @@ def test_an_enemy_on_its_way_has_a_way_whatever_the_flag_says(step, counts):
     assert (obs["nearby"][0]["hostile"] == 1) is counts
 
 
+@pytest.mark.parametrize("nearest, counts", [(1200.0, False), (700.0, True)])
+def test_one_that_paces_its_room_is_not_on_its_way(nearest, counts):
+    """AI-877: a Dread Zombie behind the walls of Morimath walked up and down, and every second turn ended the
+    walks of batch1_neutral_097. One that then comes on past the end of its beat is on its way."""
+    s, seen = SimpleNamespace(), []
+    for frame in range(1000, 1000 + 14 * reach.SETTLE, 10):
+        beat = abs((frame - 1000) / reach.SETTLE % 4 - 2) / 2  # 1 at the far end, 0 at the near one
+        near = nearest if frame >= 1000 + 8 * reach.SETTLE else 1200.0
+        obs = _obs(frame, pos=(0.0, near + 440.0 * beat, 0.0))
+        reach.observe(s, obs)
+        if frame >= 1000 + 5 * reach.SETTLE:  # it has walked its beat once
+            seen.append(obs["nearby"][0]["hostile"] == 1)
+    assert any(seen) is counts
+
+
+@pytest.mark.parametrize("gate, counts", [(True, False), (False, True)])
+def test_a_way_through_a_gate_that_nobody_saw_open_is_none(monkeypatch, gate, counts):
+    """AI-877: the map led to the zombie through three walls that only a plate opens."""
+    route = SimpleNamespace(anchored_route=lambda a, b: [b])
+    monkeypatch.setattr(skills, "nav_for", lambda session, obs: route)
+    monkeypatch.setattr(reach.levers, "between", lambda session, foe, still=False: (gate, {}))
+    s = SimpleNamespace(cur=_obs(990))
+    for frame in (1000, 1000 + reach.SETTLE):
+        obs = _obs(frame, pos=(0.0, 900.0, 0.0))
+        reach.observe(s, obs)
+    assert (obs["nearby"][0]["hostile"] == 1) is counts
+
+
 def test_our_own_steps_are_not_the_enemy_coming():
     s = SimpleNamespace()
     for frame in range(1000, 1000 + 3 * reach.SETTLE, 10):
