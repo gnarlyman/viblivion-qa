@@ -1067,7 +1067,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-848](issues/AI-848/README.md)** | AI play / fights | First part fixed on main, second part open | Elara fled from two enemies into a goblin mine at 275 of 399 health and died there. | batch1_good_059 turns 236-241 · PR #110 (7521b702) |
 | **[AI-849](issues/AI-849/README.md)** | AI Play | Fixed on main | A career halts at its next start once the mouse wheel was used | PR #112 (0ec78a07) |
 | **[AI-850](issues/AI-850/README.md)** | AI Play | Fixed on main, selling still to be seen live | With a second copy in the pack, worn-out gear is never noticed and the copy is never sold | PR #113 (c8b4d868) |
-| **[AI-851](issues/AI-851/README.md)** | AI Play | Open, cause known | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | - |
+| **[AI-851](issues/AI-851/README.md)** | AI Play | Fixed on main, live check pending | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | PR #114 (6b6b2242) |
 | **[AI-852](issues/AI-852/README.md)** | AI Play | Open, cause not found yet | She walks into the lake for a chest that is reached through Wellspring Cave | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)

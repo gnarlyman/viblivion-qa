@@ -25,3 +25,6 @@
 **Fix to make:** as an escape counts only a door, or a place at least 2,000 units away. With neither, the way to a town is looked for, as it is without any survey. And nothing is picked with enemies that near.
 
 Related: AI-848 (the same option led into a dungeon).
+
+## Fix 2026-12-28
+Merged in PR #114. An escape goes only through a door or to a place at least 2,000 units away, else the way to a town is looked for. No plant is offered with an enemy within 1,500 units. Covered by `tests/test_situation_v1.py`, not replayed in the game.
