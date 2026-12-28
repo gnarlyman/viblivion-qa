@@ -7,7 +7,7 @@ import { clock, size } from "./ai_video.js";
 import { PURPOSES, ago, count, duration, money, pace, sessionHref, titled, vitalsHtml } from "./ai_shared.js";
 import { VERDICTS, capital, didWords, placeWords, plain, resultWords, stopWords } from "./ai_words.js";
 
-export const PANELS = ["Goals", "Character", "Gear", "Tactics", "Incidents", "Guide", "Run"];
+export const PANELS = ["Goals", "Character", "Lifetime", "Gear", "Tactics", "Incidents", "Guide", "Run"];
 
 const toned = (text, tone) => `<span${tone ? ` class="tone-text-${tone}"` : ""}>${esc(text)}</span>`;
 const number = (v) => (Number.isFinite(v) ? v.toLocaleString() : String(v ?? "–"));
@@ -88,9 +88,6 @@ function characterPanel(d) {
   const pairs = (list) => list.map(([name, value]) => row(name, esc(number(value))));
   const who = [c.name, c.race, c.class_name, Number.isFinite(c.level) ? `level ${c.level}` : ""].filter(Boolean).join(", ");
   const progress = c.skill_advance_count;
-  const records = Object.entries(c.records || {});
-  const crime = /Killed|Bounty|Murder|Stolen|Pickpocket|Assault|Trespass|Jail|Fame|Infamy/i;
-  const craft = /Skill|Training|Potions|Ingredients|Books|Souls|Lock/i;
   return [
     ["who", section(who || "Character", [
       progress != null ? row(c.ready_to_level_up ? "Ready to level up" : "Major skill increases", `${esc(progress)} / 10`, { share: progress / 10 }) : "",
@@ -102,10 +99,83 @@ function characterPanel(d) {
     ["majors", majors.size ? section("Major skills", pairs(skills.filter(([n]) => majors.has(n))), { columns: true }) : ""],
     ["minors", section(majors.size ? "Minor skills" : "Skills", pairs(skills.filter(([n]) => !majors.has(n))), { columns: true })],
     ["guilds", section("Guilds", (c.guilds || []).map((g) => row(g.name, esc(g.title || `Rank ${g.rank}`))), { note: c.guilds?.length ? "" : "Not in a guild." })],
+    ...recordSections(c.records),
+    ["source", `<p class="aip-note">From the last save${c.location ? ` at ${esc(c.location)}` : ""}: <span class="mono">${esc(c.node_id)}</span></p>`],
+  ];
+}
+
+function recordSections(saved) {
+  const pairs = (list) => list.map(([name, value]) => row(name, esc(number(value))));
+  const records = Object.entries(saved || {});
+  const crime = /Killed|Bounty|Murder|Stolen|Pickpocket|Assault|Trespass|Jail|Fame|Infamy/i;
+  const craft = /Skill|Training|Potions|Ingredients|Books|Souls|Lock/i;
+  return [
     ["combat", section("Combat and crime", pairs(records.filter(([n]) => crime.test(n))), { columns: true })],
     ["training", section("Training and crafts", pairs(records.filter(([n]) => !crime.test(n) && craft.test(n))), { columns: true })],
     ["daily", section("Exploration and daily life", pairs(records.filter(([n]) => !crime.test(n) && !craft.test(n))), { columns: true })],
-    ["source", `<p class="aip-note">From the last save${c.location ? ` at ${esc(c.location)}` : ""}: <span class="mono">${esc(c.node_id)}</span></p>`],
+  ];
+}
+
+// ---- Lifetime ----
+function lifetimePanel(d, life, error) {
+  const notice = error ? '<p class="aip-note">Couldn’t refresh lifetime stats. Retrying…</p>' : "";
+  if (!life) return [["loading", notice || '<p class="aip-note" role="status">Tracing saves and retries…</p>']];
+  const { history, total, survival, issues } = life;
+  const { deaths, places } = survival;
+  const first = history[0], current = history.at(-1);
+  const c = d.character?.node_id === life.checkpoint ? d.character : null;
+  const skills = Object.entries(life.first_skills).filter(([key, value]) =>
+    Number.isFinite(value) && Number.isFinite(c?.skills?.[key]));
+  skills.sort(([a, x], [b, y]) => (c.skills[b] - y) - (c.skills[a] - x));
+  const title = [c?.name || d.session.name, c?.level && `Level ${c.level}`, c?.records?.["Days Passed"] != null && `${number(c.records["Days Passed"])} days passed`].filter(Boolean).join(" · ");
+  const time = (ms) => duration(ms) || "–";
+  const link = (id) => `<a href="${esc(sessionHref(id))}">${esc(id)}</a>`;
+  const date = (iso) => Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  const metric = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+  const details = (key, label, content) => `<details data-key="${key}"><summary>${esc(label)}</summary>${content}</details>`;
+  const origin = String(first.from).startsWith("new_game:") ? "New game" : String(first.from).startsWith("seed:") ? "Imported save" : "First recorded session";
+  const warnings = issues.length ? `<p class="aip-note tone-text-warn">${esc(issues.slice(0, 2).join(" "))}${issues.length > 2 ? ` (+${issues.length - 2} more)` : ""}</p>` : "";
+  return [
+    ["overview", `${notice}<h3>${esc(title || current.sid)}</h3>
+      <dl class="aip-life">${metric("Time on this path", time(total.time_ms))}${metric("Deaths", deaths.length)}
+      ${metric("Sessions", history.length)}${metric("Checkpoints", number(life.saves))}</dl>
+      <p class="aip-note">${esc(origin)} · ${link(first.sid)}<br>${esc(date(first.started))}</p>${warnings}`],
+    ["survival", section("Survival", [
+      row(deaths.length ? "Since last death" : "Time alive", time(survival.current_ms)),
+      row("Longest streak", time(survival.longest_ms)),
+      deaths.length >= 2 && row("Average between deaths", time(survival.average_ms)),
+      places.length && row("Most deaths", "", { sub: places.map(([place, count]) => `${esc(place)} ×${count}`).join(" · ") }),
+    ], { note: "Includes time spent on failed attempts before a retry." })],
+    ["deaths", deaths.length ? details("deaths", `Death history (${deaths.length})`, section("Most recent first", [...deaths].reverse().map((death) => {
+      const foes = Object.entries(death.foes).map(([name, n]) => `${esc(name)}${n > 1 ? ` ×${esc(n)}` : ""}`);
+      const facts = [death.level && `Level ${death.level}`, date(death.at)].filter(Boolean);
+      return row(death.place || "Unknown location", `${time(death.survived_ms)} alive`, {
+        sub: [link(death.sid), ...facts.map(esc)].join(" · ") + (foes.length ? `<br>Nearby foes · ${foes.join(", ")}` : ""),
+      });
+    }))) : ""],
+    ["progress", section("Progress", [
+      first.first_level && c?.level && row("Level", `${esc(first.first_level)} → ${esc(c.level)}`),
+      row("Distinct cells with saves", number(life.cells)),
+      ...["Skill Increases", "Training Sessions", "Creatures Killed", "People Killed", "Places Discovered"].map((key) =>
+        c?.records?.[key] != null && row(key, esc(number(c.records[key])))),
+    ], { note: c?.records && Object.keys(c.records).length ? `Counters at ${esc(c.location || "the latest save")}.` : "Gameplay counters are unavailable for this save." })],
+    ["skills", skills.length ? details("skills", "Skill progression", section("First save → latest save",
+      skills.map(([key, value]) => row(key, `${value} → ${c.skills[key]}`)))) : ""],
+    ["records", c?.records && Object.keys(c.records).length ? details("records", "All saved statistics", recordSections(c.records).map(([, html]) => html).join("")) : ""],
+    ["usage", section("Time and AI usage", [
+      row("Wall time", time(total.wall_s == null ? null : total.wall_s * 1000)),
+      row("Decisions", number(total.turns)), row("Model calls", number(total.calls)),
+      row("Input tokens", number(total.input)), row("Output tokens", number(total.output)),
+      row("Estimated cost", total.cost == null ? "Unavailable" : money(total.cost)),
+    ], { note: "Earlier sessions count only up to the save that was loaded. This session counts through its latest turn." })],
+    ["history", details("history", `Session history (${history.length})`, section("Oldest first", history.map((h) => {
+      const info = [h.build && `Build #${h.build}`, h.level && `Level ${h.level}`, h.forked_from ? "Fork of " + h.forked_from : h.shared && "Shared starting save", h.earlier_save && "Continued from an earlier save", date(h.started)].filter(Boolean);
+      const start = h === first ? origin : h.from;
+      const end = h.checkpoint || "No new save";
+      return row(h.sid === current.sid ? "This session" : time(h.usage.time_ms), link(h.sid), {
+        sub: `${esc(info.join(" · "))}<br>${esc(start)} → ${esc(end)}`,
+      });
+    })))],
   ];
 }
 
@@ -497,6 +567,7 @@ export function panelParts(name, d, ctx) {
   switch (name) {
     case "Goals": return goalsPanel(d);
     case "Character": return characterPanel(d);
+    case "Lifetime": return lifetimePanel(d, ctx.lifetime, ctx.lifeError);
     case "Gear": return gearPanel(d);
     case "Tactics": return tacticsPanel(d);
     case "Incidents": return incidentsPanel(d);
