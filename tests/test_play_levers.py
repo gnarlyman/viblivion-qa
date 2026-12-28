@@ -773,7 +773,8 @@ def test_a_gate_in_the_next_square_of_an_open_land_is_known_there_too(monkeypatc
     s = _open_land(monkeypatch, 700.0)
     assert not levers.doors_off(s) and not levers.doors_behind(s)  # not met yet: it may stand open
     assert levers.met(s, {"outcome": "stuck"}, GOAL).ref == GATE
-    assert levers.doors_off(s) == {"000000D0"} and levers.doors_behind(s) == {0xD0}
+    assert levers.doors_behind(s) == {0xD0}  # at once: the first survey after it led to the trap door again
+    assert levers.doors_off(s) == {"000000D0"}
     s.cur = {**s.cur, "cell_id": "0x00000003", "pos": [0.0, 0.0, 0.0]}  # in the chapel it is still shut
     assert levers.doors_behind(s) == {0xD0}
     levers._note(s, GATE, True)

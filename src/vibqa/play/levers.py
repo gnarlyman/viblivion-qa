@@ -1327,6 +1327,8 @@ def doors_behind(session: Any) -> frozenset[int]:
     levers = getattr(session, "levers", None)
     if not isinstance(levers, Levers):
         return frozenset()
+    if getattr(session, "cur", None):
+        _behind(session)  # she may have found it shut a moment ago
     rows = {ref: row for ref, row in _known(session).items() if row.get("doors")}
     if not rows:
         return frozenset()
