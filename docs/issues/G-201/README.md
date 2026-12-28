@@ -69,3 +69,14 @@ Save to start from: `E:\ViblivionQA\ai_sessions\_nodes\batch1_good_010_t04851\sa
 ## Seen again
 
 2026-12-27 09:07, `batch1_neutral_038` (Veyra), build 385, the same place `Oblivion64.exe+0x10062f`. Dump: `F:\ViblivionQA\dumps\kept\batch1_neutral_038\Oblivion64.exe.4388.dmp`. Build 392 has the fix (`93af3ead`), and all three characters play on it since 09:10.
+
+## Not in build 396 (`qa-live-rc2`, `0a89ea38`), certified 2026-12-27 17:33
+
+Build 396 was made without draft PRs, and [#63](https://github.com/gnarlyman/viblivion/pull/63) is still a draft. Builds 392 and 393 have the fix, 396 does not:
+
+| Build | Longer added lines of `93af3ead` found in the source |
+| --- | --- |
+| 393 (`d5e05832`) | 40 of 40 checked |
+| 396 (`0a89ea38`) | 12 of the same 40 (common lines such as `#ifdef` guards and prefixes match anyway) |
+
+The careers move to the certified build by themselves at their next session, so this crash can come back there. It has not been seen on 396 so far. A crash of this kind on 396 is this issue, not a new one.
