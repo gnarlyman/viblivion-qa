@@ -470,14 +470,13 @@ class _Search:
             names.append(arm)
         if not names or self.s.cur.get("mode") != 1:
             return put_on
-        if any(n.casefold() in catalog.weapons_by_name for n in names):
+        if any(_arm(self.s, n) for n in names):
             self.finish_blow()
         if not self.open_pack():
             self.close()
             return put_on
         for name in names:
-            weapon = name.casefold() in catalog.weapons_by_name
-            row = self.show(name, "Weapons tab" if weapon else "Armor and clothing tab")
+            row = self.show(name, "Weapons tab" if _arm(self.s, name) else "Armor and clothing tab")
             if row is None:
                 self.s.__dict__.setdefault("_not_listed", {})[name] = _hours(self.s)
             else:
@@ -605,6 +604,16 @@ def can_pick(session: Any, level: Any, skill: Any = None, picks: Any = None, nee
         return picks > 0 and bool(locks.chance(level, skill))
     now = leveling.plan(leveling.current(session))
     return locks.worth_it(level, skill, picks, door=False) and not (now.get("open") or now).get("hold")
+
+
+def _arm(session: Any, name: str) -> bool:
+    """Whether this is a weapon. The catalog leaves out those without damage of their own, and that is every
+    staff: they were looked for among the armor, and no plan ever got one in hand (AI-858)."""
+    if name.casefold() in session.apparel.weapons_by_name:
+        return True
+    return any(P.FORM_TYPES.get(i.get("ft")) == "WEAP"
+               and session.name_of(None, P.fmt_id(P.parse_hex_id(i.get("id")))) == name
+               for i in (session.cur.get("possessions") or {}).get("items") or ())
 
 
 def _equipped(session: Any, name: str) -> bool:
