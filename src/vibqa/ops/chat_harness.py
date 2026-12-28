@@ -100,13 +100,34 @@ class _ClaudeActivity:
     between_replies: bool = False
     queued_id: int | None = None
     close_at: float | None = None
+    streamed_text: bool = False
+
+    def append_text(self, parts: list[str], text: str, *, delta: bool) -> None:
+        # The CLI repeats a streamed block in a final assistant snapshot.
+        if not text or (not delta and self.streamed_text):
+            return
+        if parts and not self.streamed_text:
+            # Separate updates, never individual tokens. Count existing line breaks
+            # even when Claude split them across the last two deltas.
+            tail = "".join(part[-2:] for part in parts[-2:])
+            breaks = len(tail) - len(tail.rstrip("\n")) + len(text) - len(text.lstrip("\n"))
+            if breaks < 2:
+                parts.append("\n" * (2 - breaks))
+        parts.append(text)
+        self.streamed_text = delta
 
     def observe(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
         if kind == "result":
             self.between_replies = True
+            self.streamed_text = False
         elif kind in ("assistant", "stream_event"):
             self.between_replies = False
+            if kind == "stream_event" and (event.get("event") or {}).get("type") in (
+                "message_start",
+                "content_block_start",
+            ):
+                self.streamed_text = False
         elif kind == "system":
             subtype = event.get("subtype")
             if subtype == "background_tasks_changed":
@@ -522,10 +543,7 @@ class LeadChatCoordinator:
                             claude.awaiting_initial = None
                         elif event.get("type") == "result":
                             continue
-                    was_idle = claude.between_replies
                     claude.observe(event)
-                    if was_idle and not claude.between_replies and output["acc_text"]:
-                        output["acc_text"].append("\n\n")
                     if event.get("isReplay") and event.get("uuid") in turn.sending:
                         mid = turn.sending.pop(event["uuid"])
                         self.store.update_chat_message(mid, delivery="delivered")
@@ -539,7 +557,7 @@ class LeadChatCoordinator:
                     if event.get("type") == "result":
                         claude_result = True
                         self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
-                new_sid = self._consume_stream_line(harness, parsed, **output)
+                new_sid = self._consume_stream_line(harness, parsed, claude=claude, **output)
                 if new_sid and new_sid != sid:
                     sid = new_sid
                     self.store.update_chat_lead(lid, native_session_id=sid)
@@ -652,6 +670,7 @@ class LeadChatCoordinator:
         acc_thoughts: list[str],
         tool_calls: list[dict[str, Any]],
         usage: dict[str, Any],
+        claude: _ClaudeActivity | None = None,
     ) -> str | None:
         try:
             ev = line if isinstance(line, dict) else json.loads(line)
@@ -764,7 +783,11 @@ class LeadChatCoordinator:
             delta = inner.get("delta") or {}
             dtype = delta.get("type")
             if dtype == "text_delta":
-                acc_text.append(str(delta.get("text") or ""))
+                text = str(delta.get("text") or "")
+                if claude:
+                    claude.append_text(acc_text, text, delta=True)
+                elif text:
+                    acc_text.append(text)
             elif dtype == "thinking_delta":
                 acc_thoughts.append(str(delta.get("thinking") or ""))
         elif etype == "assistant":
@@ -786,8 +809,11 @@ class LeadChatCoordinator:
                         )
                 elif btype == "thinking" and not acc_thoughts and blk.get("thinking"):
                     acc_thoughts.append(str(blk["thinking"]))
-                elif btype == "text" and not acc_text and blk.get("text"):
-                    acc_text.append(str(blk["text"]))
+                elif btype == "text" and blk.get("text"):
+                    if claude:
+                        claude.append_text(acc_text, str(blk["text"]), delta=False)
+                    elif not acc_text:
+                        acc_text.append(str(blk["text"]))
         elif etype == "user":
             msg = ev.get("message") or {}
             for blk in msg.get("content") or ():

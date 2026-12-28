@@ -149,3 +149,40 @@ def test_resumed_cleanup_result_before_initial_replay_keeps_input_open(chat):
     assert [m["content"] for m in rows] == ["resume", "working", "still there?", "yes"]
     assert rows[2]["delivery"] == "delivered"
     assert all(m["status"] == "done" for m in rows)
+
+
+def test_paragraphs_between_claude_updates():
+    activity = chat_harness._ClaudeActivity()
+    parts = []
+
+    def send(kind, **fields):
+        event = {"type": kind, **fields}
+        activity.observe(event)
+        LeadChatCoordinator._consume_stream_line(
+            "claude", event, claude=activity, acc_text=parts, acc_thoughts=[], tool_calls=[], usage={}
+        )
+
+    def stream(kind, **fields):
+        send("stream_event", event={"type": kind, **fields})
+
+    def block(*chunks):
+        stream("content_block_start", content_block={"type": "text", "text": ""})
+        for chunk in chunks:
+            stream("content_block_delta", delta={"type": "text_delta", "text": chunk})
+        send("assistant", message={"content": [{"type": "text", "text": "".join(chunks)}]})
+        stream("content_block_stop")
+
+    stream("message_start")
+    block("Checking", " the ", "status.")
+    send("assistant", message={"content": [{"type": "tool_use", "id": "read"}]})
+    stream("message_stop")
+    send("user", message={"content": [{"type": "tool_result", "tool_use_id": "read"}]})
+    stream("message_start")
+    stream("content_block_start", content_block={"type": "thinking"})
+    assert "".join(parts) == "Checking the status."
+    block("**Gre", "en**", "\n")
+    block("One\n", "two\n\n")
+    stream("message_stop")
+    send("result", result="One\ntwo")
+    send("assistant", message={"content": [{"type": "text", "text": "Another update."}]})
+    assert "".join(parts) == "Checking the status.\n\n**Green**\n\nOne\ntwo\n\nAnother update."
