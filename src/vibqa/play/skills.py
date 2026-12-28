@@ -560,6 +560,36 @@ def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> floa
     return max(-60.0, min(60.0, want - cur))
 
 
+STILL = P.ITEM_TYPES | {"FLOR", "CONT"}  # what lies or stands where it is until she takes it
+
+
+def next_at_hand(obs: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`rows` with those she reaches from where she stands first, the smallest turn of the view before the
+    others. By distance alone the view went to and fro between things that lay side by side (AI-847)."""
+    if not obs.get("pos"):
+        return rows
+    yaw = P.yaw_deg_of(obs) or 0.0
+
+    def turn(row: dict[str, Any]) -> float | None:
+        spot = drawn_at(row) or row["pos"]
+        eye = (*obs["pos"][:2], eye_z(obs))
+        if not spot or row["dist"] > ARRIVE_DIST or math.dist(eye, spot) > PICK_DIST:
+            return None
+        return abs(P.bearing_deg(obs["pos"], yaw, spot)) + abs(aim_pitch_deg(obs, row, row["dist"]))
+
+    near = {id(row): turn(row) for row in rows}
+    return sorted(rows, key=lambda row: (near[id(row)] is None, near[id(row)] or 0.0))
+
+
+def _view_on(obs: dict[str, Any], ent: dict[str, Any], bearing: float, pitch: float) -> float:
+    """`pitch`, or for the last steps to a thing that keeps still: on it, and not level. She looked up for
+    every two steps between two plants, and down again at the next (AI-847)."""
+    if ent["type"] not in STILL or ent["dist"] > 2 * PICK_DIST or (
+            abs(bearing) > WALK_MAX_BEARING or swims(obs)):
+        return pitch
+    return aim_pitch_deg(obs, ent, max(LOW_FIXTURE_MIN, ent["dist"] - CLOSE))
+
+
 # Aim points around the ref, as (yaw, pitch) offsets in degrees from the line of sight to it.
 AIM_OFFSETS = ((0.0, 0.0), (-10.0, 0.0), (10.0, 0.0), (0.0, 12.0), (0.0, -12.0), (-20.0, 0.0), (20.0, 0.0))
 AIM_MAX_STEPS = 12
@@ -793,8 +823,11 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
         if abs(dyaw) < 0.3 and abs(dpitch) < 0.3:
             i += 1
             continue
+        # The first look goes to the middle of it, past whatever lies on the way: stopping there took a
+        # second look in 111 of 125 (AI-847). The others search, and stop at the first bit of it.
         tf = P.compile_action(
-            {"type": "look", "yaw_deg": dyaw, "pitch_deg": dpitch, "stop_on_target": True}, session.seq
+            {"type": "look", "yaw_deg": dyaw, "pitch_deg": dpitch, "stop_on_target": i > 0 or hidden},
+            session.seq,
         )
         before, obs = obs, session.step(tf, "aim")
         n += 1
@@ -2383,6 +2416,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             deep = bool(start_interior and (diving or _submerged(obs)) and (wps or aim is not ent["pos"]))
             pitch = (swim_pitch(obs, aim, distance, SWIM_EYE + sink) if deep
                      else swim_pitch(obs, ent["pos"], d))
+            if not (wps or following) and aim is ent["pos"]:
+                pitch = _view_on(obs, ent, b, pitch)
             if hold := swings.pause(session, obs, [aim, *wps]):
                 obs, spent = _before_the_blade(session, hold, ref)
                 steps, frames = steps + 1, frames + spent
@@ -4903,6 +4938,75 @@ WHOLE_LIST = "All items tab"
 LIST_DRAGS = 8  # tries to bring a row of a list into view, a quarter of a second each
 
 
+WHEEL_SETTLE = 6  # frames after the wheel: the list has moved in the frame that reads it
+
+
+def _open_list(session: Any) -> dict[str, Any] | None:
+    """The open menu, if the shim tells its whole list. Such a shim also turns the wheel."""
+    from vibqa.play import v3 as V3
+
+    menu = V3.menu_of(session.cur or {}, width=session.opt.width, height=session.opt.height,
+                      clean=getattr(session, "new_game", False))
+    return menu if menu and menu.get("_rows") is not None else None
+
+
+def _in_view(menu: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """The rows of the open list that can be clicked as they are, with their places."""
+    return sorted(((o["_place"], o) for o in menu["options"]
+                   if o.get("_place") is not None and not o.get("_scroll_px") and not o.get("_clipped")),
+                  key=lambda r: r[0])
+
+
+def _wheel(session: Any, menu: dict[str, Any], rows: int) -> dict[str, Any]:
+    """Turn the wheel over the open list: down by `rows`, all in one frame. The game moves a list one row a
+    notch, and takes any number of notches at once (AI-846)."""
+    view, cursor = _in_view(menu), session.cur.get("cursor")
+    if not rows or not view or not cursor:
+        return {"outcome": "no_change", "steps": 0, "frames": 0}
+    x, y = view[len(view) // 2][1]["_px"]  # the menu under the cursor gets it
+    lines, n = _mouse_lines(round(x - cursor[0]) or 1, round(y - cursor[1]))
+    lines.append(f"{n + 1} mouse_wheel {-rows}")
+    obs = session.step(P.TurnFile(session.seq, n + 2 + WHEEL_SETTLE, False, lines), "wheel")
+    now = _open_list(session)
+    moved = now and now["kind"] == menu["kind"] and [r[0] for r in _in_view(now)] != [r[0] for r in view]
+    return {"outcome": "scrolled" if moved else "no_change" if now else "menu_changed",
+            "steps": 1, "frames": int(obs.get("frames_run", 0))}
+
+
+def bring_up(session: Any, wanted: Any, *, below: bool = False) -> dict[str, Any]:
+    """Bring the first row of the open list that is `wanted` (a name, a set of names or a test) into view,
+    in one move. `absent`: the list does not have it, and there is nothing to look through. `unknown`: this
+    shim does not tell. `below`: only look further down than what is in view.
+
+    Elara went through the 84 rows of her pack for a hammer 21 pages at a time, 15 seconds each, on every
+    repair (AI-846)."""
+    if isinstance(wanted, str):
+        wanted = {wanted}
+    test = wanted if callable(wanted) else lambda name: name in wanted
+    steps = frames = 0
+    place = None
+    for _ in range(ROW_TRIES):
+        menu = _open_list(session)
+        if menu is None:
+            return {"outcome": "unknown", "steps": steps, "frames": frames}
+        view = _in_view(menu)
+        if place is None or not below:
+            place = next((li for li, name in menu["_rows"] if test(name) and not (
+                below and (not view or li <= view[-1][0]))), None)
+        if place is None:
+            return {"outcome": "absent", "steps": steps, "frames": frames}
+        if not view:  # a short list has no bar, and every row of it is in view
+            return {"outcome": "shown" if any(test(o["label"]) for o in menu["options"]) else "unknown",
+                    "steps": steps, "frames": frames}
+        if any(li == place for li, _ in view):
+            return {"outcome": "shown", "steps": steps, "frames": frames}
+        out = _wheel(session, menu, place - (view[0][0] + 1))  # one row above it stays: others follow it
+        steps, frames = steps + out["steps"], frames + out["frames"]
+        if out["outcome"] != "scrolled":
+            break
+    return {"outcome": "unknown", "steps": steps, "frames": frames}
+
+
 def _drag_next(asked: dict[str, Any], before: dict[str, Any], now: dict[str, Any] | None, end: float,
                tried: dict[str, float]) -> float | None:
     """How far to drag the thumb of a list next, when the row is still out of view after a drag to `end`.
@@ -5012,6 +5116,24 @@ def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, A
                 return dict(outcome="no_cursor", steps=1, frames=frames)
             selected = menu_select(session, option, drop=drop)
             return {**selected, "steps": 1 + selected["steps"], "frames": frames + selected["frames"]}
+        whole = initial.get("_rows") is not None and _in_view(initial)
+        if whole and requested.get("_scroll_only"):
+            if drop:
+                return {"outcome": "not_inventory", "steps": 0, "frames": 0}
+            page = max(1, len(whole) - 1)  # the last row in view stays in view
+            return _wheel(session, initial, page if requested["label"] == "Scroll down" else -page)
+        if whole and requested.get("_place") is not None and (
+                requested.get("_scroll_px") or requested.get("_clipped")):
+            above = requested["_place"] < whole[0][0]
+            moved = _wheel(session, initial, requested["_place"] - whole[0 if above else -1][0])
+            rows = [r for r in (read_menu(session.cur) or {}).get("options") or ()
+                    if r.get("_place") == requested["_place"] and r["label"] == requested["label"]
+                    and not r.get("_scroll_px") and not r.get("_clipped")]
+            if moved["outcome"] != "scrolled" or len(rows) != 1:
+                return {**moved, "outcome": "recheck_list"}
+            chosen = menu_select(session, rows[0]["i"], drop=drop)
+            return {**chosen, "steps": moved["steps"] + chosen["steps"],
+                    "frames": moved["frames"] + chosen["frames"]}
         if requested.get("_scroll_px"):
             if drop and requested.get("_scroll_only"):
                 return {"outcome": "not_inventory", "steps": 0, "frames": 0}

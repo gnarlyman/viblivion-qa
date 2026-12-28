@@ -323,7 +323,7 @@ def test_a_loose_hammer_on_another_level_is_fetched_and_owned_things_are_left(mo
         return {"outcome": "arrived", "steps": 2, "frames": 20}
 
     def step(turn, kind):
-        assert kind == "loot_pick_up" and turn.frames == 30  # not three seconds
+        assert kind == "loot_pick_up" and turn.frames == 8  # not three seconds
         s.cur["possessions"]["items"].append(dict(id="0000000C", ft=27, count=1))
         return {"frames_run": 6}
 

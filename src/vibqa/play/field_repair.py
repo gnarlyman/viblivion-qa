@@ -163,6 +163,14 @@ class _Visit:
             menu = self.menu()
             if menu.get("kind") != "inventory":
                 return "interrupted"
+            tab = _row(menu, "Miscellaneous tab")
+            if not _row(menu, "Repair Hammer"):
+                there = skills.bring_up(self.session, "Repair Hammer")
+                for key in ("steps", "frames"):
+                    self.result[key] += there[key]
+                if there["outcome"] == "absent" and not tab:
+                    break
+                menu = self.menu()
             hammer = _row(menu, "Repair Hammer")
             if hammer.get("category") == "Misc":
                 picked = self.select(hammer)

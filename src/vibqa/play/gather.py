@@ -28,6 +28,7 @@ GATHER_MAX = 12  # plants per action, so the model regains control regularly
 # wall cost life_01_007 about 370 each, six times.
 LOST_WALK = 600
 PICK_FRAMES = 30  # the game hands it over at once. The usual 180 had her stand there for three seconds
+PICK_LOOK = 8  # so look after these, and give the rest only to a plant that has given nothing yet (AI-847)
 
 
 def _key(ref: Any) -> str:
@@ -229,7 +230,9 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         if not plants:
             outcome = "none_left" if visited else "no_plants"
             break
-        _, ref, name, _ = min(plants, key=lambda plant: plant[:2])
+        plants.sort(key=lambda plant: plant[:2])
+        first = skills.next_at_hand(obs, [plant[3] for plant in plants])[0]
+        _, ref, name, _ = next(plant for plant in plants if plant[3] is first)
         picked.add(_key(ref))
         walk = skills.go_to(session, P.fmt_id(P.parse_hex_id(ref)) or ref)
         steps += walk.get("steps", 0)
@@ -254,10 +257,15 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
             outcome = "hostile_near"  # picking holds still for three seconds: nat_01_s lost 17 health to it
             break
         have = belongings._ingredient_counts(obs.get("possessions") or {})
-        press = dataclasses.replace(P.compile_action({"type": "activate"}, session.seq), frames=PICK_FRAMES)
+        press = dataclasses.replace(P.compile_action({"type": "activate"}, session.seq), frames=PICK_LOOK)
         obs = session.step(press, "gather_activate")
         steps += 1
         frames += int(obs.get("frames_run", 0))
+        if int(obs.get("mode", 1) or 0) == 1 and have == belongings._ingredient_counts(
+                obs.get("possessions") or {}):
+            obs = session.step(P.TurnFile(session.seq, PICK_FRAMES - PICK_LOOK, False), "gather_wait")
+            steps += 1
+            frames += int(obs.get("frames_run", 0))
         if int(obs.get("mode", 1) or 0) != 1:
             outcome = "menu_opened"
             break

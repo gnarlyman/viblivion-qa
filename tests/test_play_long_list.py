@@ -1,0 +1,109 @@
+"""AI-846: a row of a long list is brought into view in one move, or known to be missing without any."""
+
+import re
+from types import SimpleNamespace
+
+from vibqa.play import field_repair, loot, skills, v3
+
+PANE, ROW = 6, 81.0
+
+
+class Pack:
+    """A list of the game: six rows in view, one row a notch of the wheel, clamped at both ends."""
+
+    def __init__(self, names, whole=True):
+        self.names, self.top, self.whole, self.turns = names, 0, whole, []
+        self.opt = SimpleNamespace(width=1280, height=720)
+        self.new_game, self.seq, self.magic = True, 1, None
+        self.cur = self.obs()
+
+    def obs(self):
+        out = {"cursor": [300.0, 300.0], "frames_run": 9, "top": self.top, "mode": 2}
+        if self.whole:
+            out.update(menu_rows=[[i, 1000 + i, n] for i, n in enumerate(self.names)], menu_rows_all=True)
+        return out
+
+    def step(self, turn, kind):
+        self.turns.append(kind)
+        for line in turn.lines:
+            if m := re.fullmatch(r"\d+ mouse_wheel (-?\d+)", line):
+                self.top = max(0, min(max(0, len(self.names) - PANE), self.top - int(m[1])))
+        self.cur = self.obs()
+        return self.cur
+
+
+def menu_of(pack):
+    def read(obs, **kw):
+        top = obs["top"]
+        rows = [{"label": n, "_place": top + k, "_px": [300.0, 200.0 + 50 * k],
+                 "stats": {}, "category": "Misc", "_tile": k}
+                for k, n in enumerate(pack.names[top:top + PANE])]
+        rows += [{"label": label, "_scroll_only": True, "_scroll_px": [500.0, 200.0, 300.0],
+                  "_px": [500.0, 200.0]}
+                 for label, on in (("Scroll up", top), ("Scroll down", top + PANE < len(pack.names))) if on]
+        for i, o in enumerate(rows):
+            o["i"] = i
+        out = {"kind": "inventory", "text": [], "options": rows}
+        if obs.get("menu_rows_all"):
+            out["_rows"] = [(li, n) for li, _, n in obs["menu_rows"]]
+        return out
+    return read
+
+
+def pack(monkeypatch, names, whole=True):
+    p = Pack(names, whole)
+    monkeypatch.setattr(v3, "menu_of", menu_of(p))
+    return p
+
+
+NAMES = [f"Book {i:02}" for i in range(80)] + ["Repair Hammer", "Yarn", "Yarn 2", "Zinc"]
+
+
+def test_a_row_far_down_comes_into_view_in_one_move(monkeypatch):
+    p = pack(monkeypatch, NAMES)
+    out = skills.bring_up(p, "Repair Hammer")
+    assert out["outcome"] == "shown" and p.turns == ["wheel"]
+    assert "Repair Hammer" in [o["label"] for o in v3.menu_of(p.cur)["options"]]
+    assert skills.bring_up(p, "Book 00")["outcome"] == "shown" and p.top == 0 and len(p.turns) == 2
+
+
+def test_what_is_not_in_the_list_is_not_looked_for(monkeypatch):
+    p = pack(monkeypatch, NAMES)
+    assert skills.bring_up(p, "Lockpick") == {"outcome": "absent", "steps": 0, "frames": 0} and not p.turns
+
+
+def test_a_shim_that_does_not_tell_leaves_it_to_the_pages(monkeypatch):
+    p = pack(monkeypatch, NAMES, whole=False)
+    assert skills.bring_up(p, "Repair Hammer")["outcome"] == "unknown" and not p.turns
+
+
+def test_further_down_means_below_what_is_in_view(monkeypatch):
+    p = pack(monkeypatch, NAMES)
+    test = lambda name: name in ("Book 02", "Book 40", "Zinc")  # noqa: E731
+    seen = []
+    while skills.bring_up(p, test, below=True)["outcome"] == "shown":
+        seen.append(p.top)
+    assert seen == [39, 78]
+
+
+def test_a_page_keeps_one_row_in_view(monkeypatch):
+    p = pack(monkeypatch, NAMES)
+    down = next(o["i"] for o in v3.menu_of(p.cur)["options"] if o["label"] == "Scroll down")
+    assert skills.menu_select(p, down)["outcome"] == "scrolled" and p.top == PANE - 1
+
+
+def test_a_pack_without_a_hammer_is_known_at_a_glance(monkeypatch):
+    p = pack(monkeypatch, [n for n in NAMES if n != "Repair Hammer"])
+    job = object.__new__(next(c for c in vars(field_repair).values()
+                              if isinstance(c, type) and hasattr(c, "open_hammer")))
+    job.session, job.result, job.cell = p, {"steps": 0, "frames": 0}, None
+    monkeypatch.setattr(job, "press", lambda key: None)
+    monkeypatch.setattr(job, "menu", lambda: v3.menu_of(p.cur))
+    assert job.open_hammer() == "hammer_unavailable" and not p.turns
+
+
+def test_a_piece_of_her_gear_is_found_whatever_its_place(monkeypatch):
+    p = pack(monkeypatch, NAMES)
+    row = loot._Search(p).show("Yarn", "Miscellaneous tab")
+    assert row["label"] == "Yarn" and p.turns == ["wheel"]
+    assert loot._Search(p).show("Lockpick", "Miscellaneous tab") is None and p.turns == ["wheel"]

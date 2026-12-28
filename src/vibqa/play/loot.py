@@ -235,13 +235,20 @@ class _Search:
     def step(self, action: dict[str, Any] | None, kind: str, frames: int = 6) -> None:
         turn = P.compile_action(action, self.s.seq) if action else P.TurnFile(self.s.seq, frames, False)
         if kind == "loot_pick_up":
-            turn = dataclasses.replace(turn, frames=gather.PICK_FRAMES)
+            turn = dataclasses.replace(turn, frames=gather.PICK_LOOK)
         obs = self.s.step(turn, kind)
         self.steps += 1
         self.frames += int(obs.get("frames_run", 0))
 
     def pick(self, i: int) -> str:
         out = skills.menu_select(self.s, i)
+        self.steps += out["steps"]
+        self.frames += out["frames"]
+        return out["outcome"]
+
+    def bring_up(self, wanted: Any, below: bool = False) -> str:
+        """`skills.bring_up`: "shown", "absent" from this list, or "unknown"."""
+        out = skills.bring_up(self.s, wanted, below=below)
         self.steps += out["steps"]
         self.frames += out["frames"]
         return out["outcome"]
@@ -534,6 +541,11 @@ class _Search:
             if alike:
                 return max(alike, key=lambda o: (worn and bool(o.get("equipped")),
                                                  (o.get("stats") or {}).get("condition") or 0))
+            there = self.bring_up(name)
+            if there == "shown":
+                continue
+            if there == "absent":  # not in this list: only the tab of its kind may still have it
+                moves = [m for m in moves if m == tab]
             while moves:
                 i = next((o["i"] for o in menu["options"] if o.get("label") == moves[0]), None)
                 if i is not None and self.pick(i) in ("clicked", "scrolled"):
@@ -821,6 +833,7 @@ def places(session: Any, ref: str | None = None, obs: dict[str, Any] | None = No
              or alignment.of(session).for_gain and _alone(session))]
     if found and (behind := hazards.trapped(session, session.cur if obs is None else obs, found)):
         found = [r for r in found if r["ref"] not in behind]
+    found = skills.next_at_hand(session.cur if obs is None else obs, found)
     if pack.hammers < HAMMERS_FIRST:
         # A hammer in plain sight before a barrel that may hold one. nat_01_za searched 282 steps' worth of
         # containers on the floor below, and left one lying 625 away (Codex).

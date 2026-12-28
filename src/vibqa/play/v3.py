@@ -1254,6 +1254,9 @@ def menu_of(
                 inventory_scroll, geometry = _inventory_scroll(track, markers[0], tiles, by_i, sy, gear)
                 if geometry:
                     out["_scroll_state"] = geometry
+    # What the whole list holds, as (place, name), where the shim tells it. The sample has the rows in view.
+    if clean and obs.get("menu_rows_all") is True:
+        out["_rows"] = sorted((int(li), str(name)) for li, _, name in obs.get("menu_rows") or ())
 
     seen_labels: set[str] = set()
     ingredient_list = clean and top == 1035 and any(
@@ -1369,6 +1372,8 @@ def menu_of(
             "_px": [round((x + w / 2.0) * sx, 1), round((y + h / 2.0) * sy, 1)],
             "_tile": int(t["i"]),
         }
+        if gear and pane_name == f"{gear}_list_contents" and int(t.get("li", -1)) >= 0:
+            opt["_place"] = int(t["li"])
         if bar:
             # The pane moves with its rows once scrolled, so its own y is the list's top only at rest.
             # nat_01_d clicked Conjuration above the skill list, nat_01_h Flour below the ingredients.

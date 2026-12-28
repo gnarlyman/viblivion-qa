@@ -271,7 +271,7 @@ def test_a_plant_can_be_retried_after_a_fight_but_not_a_failed_walk(monkeypatch,
         return
     assert first["outcome"] == "hostile_near"
     assert gather.gather(s)["outcome"] == "none_left"
-    assert walks == [ref, ref] and activations == ["gather_activate"]
+    assert walks == [ref, ref] and activations == ["gather_activate", "gather_wait"]
     assert gather.gather(s)["outcome"] == "no_plants"  # an empty harvest still counts
 
 
