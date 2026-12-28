@@ -23,3 +23,11 @@ Leave out the dead in `_to_ask`. When the one she came to is a body, the next st
 
 **Code:** `src/vibqa/play/onward.py` (`_to_ask`).
 **Related:** [AI-470](../AI-470/README.md).
+
+## Seen again, and no longer low priority
+
+Veyra, `batch1_neutral_044` (build 393), same quest and same body, with one Painted Troll on her. From turn 116 to 141 she asked the dead thief **eight** times (116, 121, 126, 129, 132, 135, 138, 141), each `hostile_near`. Between the asks she surveyed for him and walked up to him again. Her health went from 136.6 to 77.0 in that time, and she died at turn 149.
+
+She tried `loot` once (118). That is refused too while an enemy is near, so naming the right action is only half of it: the loop goes on because "arrived, then refused because of the enemy" does not count as a failed step.
+
+Possible fix, besides leaving out the dead: when the action at the end of the way is refused for an enemy, do not offer the same way again until that enemy is dead or away.
