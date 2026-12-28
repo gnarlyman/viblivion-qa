@@ -785,6 +785,9 @@ export function startSse(onEvent, onStatus) {
       "compare_finished",
       "build_finished",
       "doctor_refreshed",
+      "ops_chat_message",
+      "ops_chat_delta",
+      "ops_lead_updated",
     ]) {
       es.addEventListener(topic, (ev) => {
         try {

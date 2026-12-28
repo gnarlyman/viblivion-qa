@@ -13,9 +13,14 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
+from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from queue import Empty, Queue
+from typing import Any, TextIO
 
+from vibqa.ops.codex_chat import CodexTurn
 from vibqa.ops.store import OpsStore
 from vibqa.runners.common import kill_process_tree
 
@@ -86,52 +91,98 @@ def discover_cli_binaries() -> dict[str, str | None]:
     }
 
 
+@dataclass
+class _ClaudeActivity:
+    """Claude can finish a response while a Monitor keeps the CLI alive."""
+
+    awaiting_initial: str | None = None
+    background: set[str] = field(default_factory=set)
+    between_replies: bool = False
+    queued_id: int | None = None
+    close_at: float | None = None
+
+    def observe(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        if kind == "result":
+            self.between_replies = True
+        elif kind in ("assistant", "stream_event"):
+            self.between_replies = False
+        elif kind == "system":
+            subtype = event.get("subtype")
+            if subtype == "background_tasks_changed":
+                self.background = {t["task_id"] for t in event.get("tasks") or () if t.get("task_id")}
+            elif subtype == "task_started" and event.get("is_backgrounded") and event.get("task_id"):
+                self.background.add(event["task_id"])
+            elif subtype == "task_notification":
+                self.background.discard(event.get("task_id"))
+            elif subtype == "status" and event.get("status") == "requesting":
+                self.between_replies = False
+        if self.background or not self.between_replies:
+            self.close_at = None
+        elif kind == "system" and event.get("subtype") in ("task_notification", "background_tasks_changed"):
+            # The final task notification can trigger another request (and a new monitor).
+            self.close_at = time.monotonic() + 1.0
+
+
+@dataclass
+class _Turn:
+    reply_id: int
+    continuation_id: int | None = None
+    stopped: bool = False
+    closing: bool = False
+    pending: dict[int, dict[str, Any]] = field(default_factory=dict)
+    sending: dict[str, int] = field(default_factory=dict)
+    events: Queue[str | None] = field(default_factory=Queue)
+
+
 class LeadChatCoordinator:
-    """Manages persistent streaming sessions and queues for @agy-lead, @claude-lead, and @codex-lead."""
+    """Reserve a lead before spawning. Only its turn thread writes to the native session."""
 
     def __init__(self, store: OpsStore, *, workdir: Path, auto_drain_queued: bool = True) -> None:
         self.store = store
         self.workdir = Path(workdir).resolve()
         self._lock = threading.RLock()
-        self._procs: dict[str, subprocess.Popen[str]] = {}
-        self._interrupted: set[str] = set()
+        self._turns: dict[str, _Turn] = {}
         self.reconcile_orphaned_turns(drain_queued=auto_drain_queued)
 
     def reconcile_orphaned_turns(self, *, drain_queued: bool = True) -> list[str]:
-        """Clean up `running`/`streaming` DB rows orphaned by a prior WebUI server restart."""
+        """Replay only unsent inputs after restart. A lost acknowledgement is ambiguous."""
         cleaned: list[str] = []
-        for lead in self.store.list_chat_leads():
-            lid = lead["lead_id"]
-            proc_dead = lid not in self._procs or self._procs[lid].poll() is not None
-            if lead["status"] == "running" and proc_dead:
-                cleaned.append(lid)
-                for msg in self.store.list_chat_messages(lid, limit=10):
-                    if msg.get("status") == "streaming":
-                        note = "\n\n_(Interrupted by WebUI service restart)_"
+        with self._lock:
+            for lead in self.store.list_chat_leads():
+                lid = lead["lead_id"]
+                if lid in self._turns:
+                    continue
+                for msg in self.store.unfinished_chat_messages(lid):
+                    if msg["status"] == "streaming":
+                        note = "\n\n_(Interrupted by chat service restart)_"
                         body = (str(msg.get("content") or "").rstrip() + note).strip()
                         self.store.update_chat_message(msg["id"], content=body, status="interrupted")
-                self.store.update_chat_lead(lid, status="idle", active_turn_id=None)
-
-            if drain_queued and int(lead.get("queued_count") or 0) > 0:
-                with self._lock:
-                    busy = lid in self._procs and self._procs[lid].poll() is None
-                    if not busy:
-                        next_user = self.store.pop_next_queued_user_message(lid)
-                        if next_user is not None:
-                            reply = self.store.add_chat_message(
-                                lead_id=lid, role="assistant", content="", status="streaming"
-                            )
-                            self.store.update_chat_lead(
-                                lid, status="running", active_turn_id=reply["id"], last_error=""
-                            )
-                            t = threading.Thread(
-                                target=self._run_turn_loop,
-                                args=(lid, next_user, int(reply["id"])),
-                                daemon=True,
-                                name=f"ops-chat-{lid}",
-                            )
-                            t.start()
+                    else:
+                        if msg["delivery"] == "pending":
+                            self.store.update_chat_message(msg["id"], status="queued", delivery="")
+                        else:
+                            self.store.update_chat_message(msg["id"], delivery="unconfirmed")
+                if lead["status"] == "running":
+                    cleaned.append(lid)
+                    self.store.update_chat_lead(lid, status="idle", active_turn_id=None)
+                if drain_queued and (msg := self.store.pop_next_queued_user_message(lid)):
+                    self._start(lid, msg)
         return cleaned
+
+    def _start(self, lead_id: str, user: dict[str, Any]) -> dict[str, Any]:
+        reply = self.store.add_chat_message(lead_id=lead_id, role="assistant", status="streaming")
+        turn = self._turns[lead_id] = _Turn(reply["id"])
+        lead = self.store.update_chat_lead(
+            lead_id, status="running", active_turn_id=reply["id"], last_error=""
+        )
+        threading.Thread(
+            target=self._run_turn,
+            args=(lead, user, turn),
+            daemon=True,
+            name=f"ops-chat-{lead_id}",
+        ).start()
+        return {"queued": False, "user_message": user, "assistant_message": reply, "lead": lead}
 
     def send_user_message(
         self,
@@ -141,99 +192,124 @@ class LeadChatCoordinator:
         context: dict[str, Any] | None = None,
         model: str | None = None,
         effort: str | None = None,
+        delivery: str = "auto",
+        expected_turn_id: int | None = None,
     ) -> dict[str, Any]:
-        lead = self.store.get_chat_lead(lead_id)
-        if lead is None:
-            raise KeyError(f"Unknown lead_id: {lead_id!r}")
         clean = str(text or "").strip()
         if not clean:
             raise ValueError("Message text must not be empty")
-
-        if model or effort:
-            lead = self.store.update_chat_lead(
-                lead_id,
-                **({"model": model} if model else {}),
-                **({"effort": effort} if effort else {}),
-            )
-
         with self._lock:
-            busy = lead_id in self._procs and self._procs[lead_id].poll() is None
-            user_msg = self.store.add_chat_message(
+            lead = self.store.get_chat_lead(lead_id)
+            if lead is None:
+                raise KeyError(f"Unknown lead_id: {lead_id!r}")
+            turn = self._turns.get(lead_id)
+            peer = (context or {}).get("peer_from")
+            status = "done"
+            if delivery == "force":
+                if peer or lead["harness"] != "agy":
+                    raise ValueError("Only an operator can force send to Antigravity")
+                if not turn or turn.closing or turn.stopped or turn.reply_id != expected_turn_id:
+                    raise ValueError("The active task changed. Review the chat before sending again.")
+                status = "priority"
+            elif turn:
+                live = (
+                    delivery == "auto"
+                    and not peer
+                    and not turn.closing
+                    and not turn.stopped
+                    and lead["harness"] in ("claude", "codex")
+                )
+                status = "pending" if live else "queued"
+            if model or effort:
+                lead = self.store.update_chat_lead(
+                    lead_id, model=model or lead["model"], effort=effort or lead["effort"]
+                )
+            user = self.store.add_chat_message(
                 lead_id=lead_id,
                 role="user",
                 content=clean,
                 context=context or {},
-                status="queued" if busy else "done",
+                status="queued" if status in ("priority", "queued") else "done",
+                delivery=status if status in ("priority", "pending") else "",
             )
-            if busy:
-                return {"queued": True, "user_message": user_msg, "lead": lead}
+            if not turn:
+                return self._start(lead_id, user)
+            if status == "pending":
+                turn.pending[user["id"]] = user
+                turn.events.put("")  # Wake the reader even if a tool is silent.
+            elif status == "queued" and lead["harness"] == "claude":
+                turn.events.put("")  # A live Monitor can be waiting for its next input.
+            elif status == "priority":
+                turn.stopped = True
+                turn.events.put("")
+            return {"queued": status in ("queued", "priority"), "user_message": user, "lead": lead}
 
-            assistant_msg = self.store.add_chat_message(
-                lead_id=lead_id,
-                role="assistant",
-                content="",
-                status="streaming",
-            )
-            self.store.update_chat_lead(
-                lead_id, status="running", active_turn_id=assistant_msg["id"], last_error=""
-            )
-            t = threading.Thread(
-                target=self._run_turn_loop,
-                args=(lead_id, user_msg, assistant_msg["id"]),
-                daemon=True,
-                name=f"ops-chat-{lead_id}",
-            )
-            t.start()
-            return {
-                "queued": False,
-                "user_message": user_msg,
-                "assistant_message": assistant_msg,
-                "lead": lead,
-            }
-
-    def interrupt(self, lead_id: str) -> dict[str, Any]:
+    def interrupt(self, lead_id: str, *, expected_turn_id: int | None = None) -> dict[str, Any]:
         with self._lock:
-            proc = self._procs.get(lead_id)
-            if proc is None or proc.poll() is not None:
-                self.store.update_chat_lead(lead_id, status="idle", active_turn_id=None)
+            turn = self._turns.get(lead_id)
+            if (
+                not turn
+                or turn.stopped
+                or (turn.closing and lead_id != "claude-lead")
+                or (expected_turn_id is not None and expected_turn_id != turn.reply_id)
+            ):
                 return {"interrupted": False, "lead_id": lead_id}
-            self._interrupted.add(lead_id)
-            kill_process_tree(proc.pid)
+            turn.stopped = True
+            turn.events.put("")
             return {"interrupted": True, "lead_id": lead_id}
 
     def reset_session(self, lead_id: str) -> dict[str, Any]:
-        self.interrupt(lead_id)
-        lead = self.store.update_chat_lead(
-            lead_id, native_session_id="", status="idle", active_turn_id=None, last_error=""
-        )
-        self.store.add_chat_message(
-            lead_id=lead_id,
-            role="system",
-            content="Started a fresh Lead conversation thread.",
-            status="done",
-        )
-        return lead
+        with self._lock:
+            if lead_id in self._turns:
+                raise ValueError("Stop the active task before starting a new session.")
+            lead = self.store.update_chat_lead(
+                lead_id, native_session_id="", status="idle", active_turn_id=None, last_error=""
+            )
+            self.store.add_chat_message(
+                lead_id=lead_id, role="system", content="Started a fresh Lead conversation thread."
+            )
+            return lead
 
-    def _run_turn_loop(self, lead_id: str, first_user_msg: dict[str, Any], first_reply_id: int) -> None:
-        current_user = first_user_msg
-        reply_id = first_reply_id
-        while True:
-            self._execute_single_turn(lead_id, current_user, reply_id)
-            with self._lock:
-                next_user = self.store.pop_next_queued_user_message(lead_id)
-                if next_user is None:
-                    self._procs.pop(lead_id, None)
-                    self.store.update_chat_lead(lead_id, status="idle", active_turn_id=None)
-                    return
-                next_reply = self.store.add_chat_message(
-                    lead_id=lead_id,
-                    role="assistant",
-                    content="",
-                    status="streaming",
+    def _run_turn(self, lead: dict[str, Any], user: dict[str, Any], turn: _Turn) -> None:
+        lid = lead["lead_id"]
+        output: dict[str, Any] = {"acc_text": [], "acc_thoughts": [], "tool_calls": [], "usage": {}}
+        error = ""
+        try:
+            if not turn.stopped:
+                self._stream(lead, user, turn, output)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        with self._lock:
+            for mid in turn.pending:
+                self.store.update_chat_message(
+                    mid, status="interrupted" if turn.stopped else "queued", delivery=""
                 )
-                reply_id = int(next_reply["id"])
-                self.store.update_chat_lead(lead_id, status="running", active_turn_id=reply_id)
-                current_user = next_user
+            for mid in turn.sending.values():
+                self.store.update_chat_message(mid, delivery="unconfirmed")
+            body = "".join(output["acc_text"]).strip()
+            if turn.stopped:
+                status = "interrupted"
+                body = body or "_(Interrupted by operator)_"
+            elif error:
+                status = "error"
+                body = f"{body}\n\n{error}".strip()
+                self.store.update_chat_lead(lid, last_error=error[:240])
+            else:
+                status = "done"
+                body = body or "_(Completed with no text output)_"
+            self.store.update_chat_message(
+                turn.continuation_id or turn.reply_id,
+                content=body,
+                thoughts="".join(output["acc_thoughts"]),
+                tool_calls=output["tool_calls"],
+                usage=output["usage"],
+                status=status,
+            )
+            del self._turns[lid]
+            if next_user := self.store.pop_next_queued_user_message(lid):
+                self._start(lid, next_user)
+            else:
+                self.store.update_chat_lead(lid, status="idle", active_turn_id=None)
 
     def _format_prompt_with_context(self, user_msg: dict[str, Any]) -> str:
         ctx = user_msg.get("context") or {}
@@ -243,21 +319,78 @@ class LeadChatCoordinator:
         ctx_line = json.dumps(ctx, ensure_ascii=False, separators=(", ", ": "))
         return f"[WebUI Active Context: {ctx_line}]\n\n{text}"
 
-    def _execute_single_turn(self, lead_id: str, user_msg: dict[str, Any], reply_id: int) -> None:
-        lead = self.store.get_chat_lead(lead_id)
-        if lead is None:
+    def _send_pending(self, turn: _Turn, pipe: TextIO, codex: CodexTurn | None) -> None:
+        if codex and not codex.turn_id:
             return
-        harness = lead["harness"]
-        bins = discover_cli_binaries()
-        exe = bins.get(harness)
-        if not exe:
-            err = f"CLI executable for harness {harness!r} was not found on PATH."
-            self.store.update_chat_message(reply_id, content=f"⚠️ {err}", status="error")
-            self.store.update_chat_lead(lead_id, last_error=err)
-            return
+        while True:
+            with self._lock:
+                if turn.stopped or turn.closing or not turn.pending:
+                    return
+                mid = next(iter(turn.pending))
+                key = str(uuid.uuid4())
+                self.store.update_chat_message(mid, delivery="sending")
+                turn.sending[key] = mid
+                prompt = self._format_prompt_with_context(turn.pending.pop(mid))
+            if codex:
+                codex.steer(key, prompt)
+            else:
+                message = {"type": "user", "uuid": key, "message": {"role": "user", "content": prompt}}
+                pipe.write(json.dumps(message) + "\n")
+                pipe.flush()
 
-        prompt = self._format_prompt_with_context(user_msg)
-        cmd, stdin_payload = self._build_command(
+    def _claude_input(
+        self, lid: str, turn: _Turn, pipe: TextIO, activity: _ClaudeActivity, *, after_result: bool = False
+    ) -> None:
+        with self._lock:
+            if turn.stopped or turn.closing:
+                return
+            if activity.between_replies and not turn.pending and not turn.sending:
+                if activity.background:
+                    # Feed exactly one separate prompt per response boundary. A monitor
+                    # can stay alive for hours and never reach process EOF.
+                    queued = self.store.pop_next_queued_user_message(lid, delivery="pending")
+                    if queued:
+                        activity.queued_id = queued["id"]
+                        turn.pending[queued["id"]] = queued
+                        self.store.update_chat_lead(lid, status="running")
+                elif after_result:
+                    turn.closing = True
+                    pipe.close()
+                    return
+            if turn.pending:
+                activity.between_replies = False
+                activity.close_at = None
+        self._send_pending(turn, pipe, None)
+
+    def _continue_reply(self, lid: str, turn: _Turn, output: dict[str, Any]) -> None:
+        """Keep pre-steer text above the follow-up and subsequent output below it.
+
+        Stop keeps targeting the same turn across follow-ups. Dequeued tasks get a new turn ID.
+        """
+        tools = output["tool_calls"]
+        self.store.update_chat_message(
+            turn.continuation_id or turn.reply_id,
+            content="".join(output["acc_text"]).strip(),
+            thoughts="".join(output["acc_thoughts"]),
+            tool_calls=[t for t in tools if t["status"] != "running"],
+            status="done",
+        )
+        output["acc_text"].clear()
+        output["acc_thoughts"].clear()
+        output["tool_calls"] = [t for t in tools if t["status"] == "running"]
+        turn.continuation_id = self.store.add_chat_message(
+            lead_id=lid, role="assistant", status="streaming", tool_calls=output["tool_calls"]
+        )["id"]
+
+    def _stream(
+        self, lead: dict[str, Any], user: dict[str, Any], turn: _Turn, output: dict[str, Any]
+    ) -> None:
+        lid = lead["lead_id"]
+        harness = lead["harness"]
+        if not (exe := discover_cli_binaries().get(harness)):
+            raise RuntimeError(f"CLI executable for harness {harness!r} was not found on PATH.")
+        prompt = self._format_prompt_with_context(user)
+        cmd, payload = self._build_command(
             harness=harness,
             exe=exe,
             model=lead["model"],
@@ -265,115 +398,171 @@ class LeadChatCoordinator:
             native_session_id=lead["native_session_id"],
             prompt=prompt,
         )
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(self.workdir),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        assert proc.stdin and proc.stdout and proc.stderr
+        errors: deque[str] = deque(maxlen=16)
 
-        acc_text: list[str] = []
-        acc_thoughts: list[str] = []
-        tool_calls: list[dict[str, Any]] = []
-        usage: dict[str, Any] = {}
-        discovered_sid = lead["native_session_id"]
+        def read_lines(stream: TextIO) -> None:
+            try:
+                for line in stream:
+                    turn.events.put(line)
+            finally:
+                turn.events.put(None)
+
+        reader = threading.Thread(target=read_lines, args=(proc.stdout,), daemon=True)
+        stderr = threading.Thread(target=errors.extend, args=(proc.stderr,), daemon=True)
+        reader.start()
+        stderr.start()
+        codex = CodexTurn(proc.stdin, lead, self.workdir, prompt) if harness == "codex" else None
         last_flush = 0.0
-
-        def flush_delta(*, force: bool = False) -> None:
-            nonlocal last_flush
-            now = time.monotonic()
-            if not force and (now - last_flush) < 0.08:
-                return
-            last_flush = now
-            self.store.update_chat_message(
-                reply_id,
-                content="".join(acc_text),
-                thoughts="".join(acc_thoughts),
-                tool_calls=tool_calls,
-                status="streaming",
-                usage=usage,
-            )
-
+        dirty = False
+        sid = lead["native_session_id"]
+        claude = _ClaudeActivity() if harness == "claude" else None
+        if claude and "--replay-user-messages" in cmd:
+            claude.awaiting_initial = json.loads(payload)["uuid"]
+        claude_result = False
         try:
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(self.workdir),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            with self._lock:
-                self._procs[lead_id] = proc
-                self._interrupted.discard(lead_id)
-
-            assert proc.stdin is not None
-            proc.stdin.write(stdin_payload)
-            proc.stdin.close()
-
-            assert proc.stdout is not None
-            for raw_line in proc.stdout:
-                line = raw_line.strip()
-                if not line:
+            if codex:
+                codex.start()
+            else:
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+                if harness == "agy":
+                    proc.stdin.close()
+            while not turn.stopped:
+                now = time.monotonic()
+                if dirty and now - last_flush >= 0.08:
+                    dirty = False
+                    last_flush = now
+                    self.store.update_chat_message(
+                        turn.continuation_id or turn.reply_id,
+                        content="".join(output["acc_text"]),
+                        thoughts="".join(output["acc_thoughts"]),
+                        tool_calls=output["tool_calls"],
+                        usage=output["usage"],
+                        status="streaming",
+                    )
+                # Flush a trailing delta even if the next tool is silent for minutes.
+                timeout = max(0, last_flush + 0.08 - now) if dirty else None
+                if claude and claude.close_at is not None:
+                    remaining = max(0, claude.close_at - now)
+                    timeout = remaining if timeout is None else min(remaining, timeout)
+                if codex and turn.closing:
+                    timeout = 15
+                try:
+                    line = turn.events.get(timeout=timeout)
+                except Empty as exc:
+                    if claude and claude.close_at is not None and time.monotonic() >= claude.close_at:
+                        claude.close_at = None
+                        self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
+                    if codex and turn.closing:
+                        raise RuntimeError("Codex did not exit after completing the turn") from exc
                     continue
-                sid = self._consume_stream_line(
-                    harness,
-                    line,
-                    acc_text=acc_text,
-                    acc_thoughts=acc_thoughts,
-                    tool_calls=tool_calls,
-                    usage=usage,
-                )
-                if sid and sid != discovered_sid:
-                    discovered_sid = sid
-                    self.store.update_chat_lead(lead_id, native_session_id=discovered_sid)
-                flush_delta(force=False)
-
-            stderr_text = (proc.stderr.read() if proc.stderr else "").strip()
+                if line is None:
+                    break
+                if not line:
+                    if claude:
+                        self._claude_input(lid, turn, proc.stdin, claude)
+                    else:
+                        self._send_pending(turn, proc.stdin, codex)
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = {}
+                if not isinstance(event, dict):
+                    continue
+                parsed = event or line.strip()
+                if codex:
+                    key = event.get("id")
+                    if key in turn.sending and "method" not in event:
+                        # A rejected steer never reached this turn. Only retry explicit rejections.
+                        accepted = (event.get("result") or {}).get("turnId") == codex.turn_id
+                        state = "queued" if event.get("error") else "delivered" if accepted else "unconfirmed"
+                        self.store.update_chat_message(
+                            turn.sending.pop(key),
+                            status="queued" if state == "queued" else "done",
+                            delivery="" if state == "queued" else state,
+                        )
+                        if state == "delivered":
+                            self._continue_reply(lid, turn, output)
+                        continue
+                    normalized = codex.consume(event, output["acc_text"])
+                    if event.get("id") == 3:
+                        self._send_pending(turn, proc.stdin, codex)
+                    if codex.finished:
+                        turn.closing = True
+                        proc.stdin.close()
+                        continue
+                    if not normalized and event.get("method") != "item/agentMessage/delta":
+                        continue
+                    parsed = normalized or {}
+                elif claude:
+                    if event.get("type") == "result" and event.get("is_error"):
+                        raise RuntimeError(event.get("result") or "Claude turn failed")
+                    if claude.awaiting_initial:
+                        # --resume can finish orphaned tasks before starting our prompt.
+                        # Their results must not close stdin or advance the user queue.
+                        if (
+                            event.get("type") == "user"
+                            and event.get("isReplay")
+                            and event.get("uuid") == claude.awaiting_initial
+                        ):
+                            claude.awaiting_initial = None
+                        elif event.get("type") == "result":
+                            continue
+                    was_idle = claude.between_replies
+                    claude.observe(event)
+                    if was_idle and not claude.between_replies and output["acc_text"]:
+                        output["acc_text"].append("\n\n")
+                    if event.get("isReplay") and event.get("uuid") in turn.sending:
+                        mid = turn.sending.pop(event["uuid"])
+                        self.store.update_chat_message(mid, delivery="delivered")
+                        self._continue_reply(lid, turn, output)
+                        if mid == claude.queued_id:
+                            with self._lock:
+                                claude.queued_id = None
+                                assert turn.continuation_id is not None
+                                turn.reply_id = turn.continuation_id
+                                self.store.update_chat_lead(lid, active_turn_id=turn.reply_id)
+                    if event.get("type") == "result":
+                        claude_result = True
+                        self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
+                new_sid = self._consume_stream_line(harness, parsed, **output)
+                if new_sid and new_sid != sid:
+                    sid = new_sid
+                    self.store.update_chat_lead(lid, native_session_id=sid)
+                dirty = True
+            turn.closing = True
+            if turn.stopped:
+                return
             rc = proc.wait(timeout=15)
-
-            was_interrupted = lead_id in self._interrupted
-            if was_interrupted:
-                self.store.update_chat_message(
-                    reply_id,
-                    content="".join(acc_text) or "_(Interrupted by operator)_",
-                    thoughts="".join(acc_thoughts),
-                    tool_calls=tool_calls,
-                    status="interrupted",
-                    usage=usage,
-                )
-                return
-
-            if rc != 0 and not "".join(acc_text).strip():
-                err_msg = stderr_text[:800] or f"{harness} exited with code {rc}"
-                self.store.update_chat_message(
-                    reply_id,
-                    content=f"⚠️ `{harness}` error (rc={rc}):\n```\n{err_msg}\n```",
-                    thoughts="".join(acc_thoughts),
-                    tool_calls=tool_calls,
-                    status="error",
-                    usage=usage,
-                )
-                self.store.update_chat_lead(lead_id, last_error=err_msg[:240])
-                return
-
-            self.store.update_chat_message(
-                reply_id,
-                content="".join(acc_text).strip() or "_(Completed with no text output)_",
-                thoughts="".join(acc_thoughts),
-                tool_calls=tool_calls,
-                status="done",
-                usage=usage,
-            )
-        except Exception as exc:
-            err = f"{type(exc).__name__}: {exc}"
-            self.store.update_chat_message(
-                reply_id,
-                content=("".join(acc_text) + f"\n\n⚠️ {err}").strip(),
-                thoughts="".join(acc_thoughts),
-                tool_calls=tool_calls,
-                status="error",
-                usage=usage,
-            )
-            self.store.update_chat_lead(lead_id, last_error=err[:240])
+            stderr.join(timeout=1)
+            if rc or (codex and not codex.finished) or (harness == "claude" and not claude_result):
+                raise RuntimeError("".join(errors).strip()[-800:] or f"{harness} exited early (rc={rc})")
+        finally:
+            turn.closing = True
+            if proc.poll() is None:
+                kill_process_tree(proc)
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=15)
+            reader.join(timeout=1)
+            stderr.join(timeout=1)
+            proc.stdin.close()
+            proc.stdout.close()
+            proc.stderr.close()
 
     @staticmethod
     def _build_command(
@@ -398,6 +587,7 @@ class LeadChatCoordinator:
                 "--output-format",
                 "stream-json",
                 "--include-partial-messages",
+                "--replay-user-messages",
                 "--forward-subagent-text",
                 "--dangerously-skip-permissions",
             ]
@@ -409,7 +599,16 @@ class LeadChatCoordinator:
                 cmd += ["--effort", effort]
             if native_session_id:
                 cmd += ["--resume", native_session_id]
-            ndjson = json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"
+            ndjson = (
+                json.dumps(
+                    {
+                        "type": "user",
+                        "uuid": str(uuid.uuid4()),
+                        "message": {"role": "user", "content": prompt},
+                    }
+                )
+                + "\n"
+            )
             return cmd, ndjson
 
         if harness == "agy":
@@ -417,6 +616,8 @@ class LeadChatCoordinator:
             # a prompt flag value and consumes `"--input-format"` as the prompt (exiting rc=2).
             cmd = [
                 exe,
+                # Keep the orchestrator in this process tree so Force send also stops its work.
+                "--no-server",
                 "--input-format",
                 "stream-json",
                 "--output-format",
@@ -438,41 +639,14 @@ class LeadChatCoordinator:
             return cmd, ndjson
 
         if harness == "codex":
-            if native_session_id:
-                cmd = [
-                    exe,
-                    "exec",
-                    "resume",
-                    "--dangerously-bypass-approvals-and-sandbox",
-                    "--json",
-                ]
-                if model:
-                    cmd += ["-m", model]
-                if effort:
-                    cmd += ["-c", f'model_reasoning_effort="{effort}"']
-                cmd += [native_session_id, "-"]
-            else:
-                cmd = [
-                    exe,
-                    "exec",
-                    "--dangerously-bypass-approvals-and-sandbox",
-                    "--json",
-                ]
-                for d in dirs:
-                    cmd += ["--add-dir", d]
-                if model:
-                    cmd += ["-m", model]
-                if effort:
-                    cmd += ["-c", f'model_reasoning_effort="{effort}"']
-                cmd.append("-")
-            return cmd, prompt + "\n"
+            return [exe, "app-server", "--listen", "stdio://"], ""
 
         raise ValueError(f"Unsupported harness: {harness!r}")
 
     @staticmethod
     def _consume_stream_line(
         harness: str,
-        line: str,
+        line: str | dict[str, Any],
         *,
         acc_text: list[str],
         acc_thoughts: list[str],
@@ -480,7 +654,7 @@ class LeadChatCoordinator:
         usage: dict[str, Any],
     ) -> str | None:
         try:
-            ev = json.loads(line)
+            ev = line if isinstance(line, dict) else json.loads(line)
         except ValueError:
             acc_text.append(line + "\n")
             return None
@@ -544,11 +718,7 @@ class LeadChatCoordinator:
                     tinfo = su.get("tool_info") or {}
                     cid = f"step-{su.get('step_index', len(tool_calls))}"
                     tname = str(su.get("tool_name") or tinfo.get("name") or "tool")
-                    tstatus = (
-                        "error"
-                        if tinfo.get("error")
-                        else ("done" if state == "DONE" else "running")
-                    )
+                    tstatus = "error" if tinfo.get("error") else ("done" if state == "DONE" else "running")
                     targs = (
                         json.dumps(tinfo.get("parameters") or {}, ensure_ascii=False)[:240]
                         if tinfo.get("parameters")
@@ -627,7 +797,7 @@ class LeadChatCoordinator:
                         if t.get("id") == cid:
                             t["status"] = "error" if blk.get("is_error") else "done"
         elif etype == "result":
-            if not acc_text and isinstance(ev.get("result"), str):
+            if not acc_text and isinstance(ev.get("result"), str) and ev["result"]:
                 acc_text.append(ev["result"])
             if isinstance(ev.get("usage"), dict):
                 usage.update(ev["usage"])
@@ -735,6 +905,7 @@ def list_recent_worker_peeks(limit: int = 12) -> list[dict[str, Any]]:
     _PEEK_CACHE["ts"] = now
     _PEEK_CACHE["items"] = items
     return items[:limit]
+
 
 def read_worker_tail(worker_id: str, max_lines: int = 30) -> dict[str, Any]:
     """Read-only tail of a discovered background worker JSONL transcript (redacting raw env/secrets)."""

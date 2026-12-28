@@ -13,6 +13,7 @@ const STATE = {
   activeLeadId: localStorage.getItem("vibqa.ops.lead") || "agy-lead",
   messagesByLead: new Map(),
   draftByLead: new Map(),
+  submitting: new Set(),
   leftTab: localStorage.getItem("vibqa.ops.ltab") || "pools",
   rightTab: localStorage.getItem("vibqa.ops.rtab") || "queues",
   drawerOpen: localStorage.getItem("vibqa.ops.drawer") === "1",
@@ -99,7 +100,13 @@ async function ensureOverview(refreshQuotas = false) {
 
 async function ensureLeadHistory(leadId) {
   const data = await apiGet(`/api/ops/chat/${encodeURIComponent(leadId)}`);
-  STATE.messagesByLead.set(leadId, data.messages || []);
+  // A delta can arrive while the history request is in flight.
+  const history = new Map((data.messages || []).map(m => [m.id, m]));
+  const newest = data.messages?.at(-1)?.id || 0;
+  for (const msg of STATE.messagesByLead.get(leadId) || []) {
+    if (msg.id > newest || history.get(msg.id)?.updated_at < msg.updated_at) history.set(msg.id, msg);
+  }
+  STATE.messagesByLead.set(leadId, [...history.values()]);
   if (STATE.overview && Array.isArray(STATE.overview.leads)) {
     const idx = STATE.overview.leads.findIndex((l) => l.lead_id === leadId);
     if (idx >= 0 && data.lead) STATE.overview.leads[idx] = { ...STATE.overview.leads[idx], ...data.lead };
@@ -240,6 +247,24 @@ function renderToolChip(t) {
     </div>`;
 }
 
+function deliveryBadge(m) {
+  switch (m.delivery || m.status) {
+    case "pending":
+    case "sending": return badge("running", "Sending");
+    case "delivered": return tag("Delivered", { tone: "success", title: "Accepted by the active session" });
+    case "unconfirmed": return tag("Delivery unconfirmed", { tone: "danger", title: "Check before resending" });
+    case "priority": return badge("queued", "Next after stop");
+    case "queued": return badge("queued", "Queued");
+    case "streaming": return badge("running", "Responding");
+    case "done": return "";
+    default: return badge(m.status, m.status);
+  }
+}
+
+function emptySegment(m) {
+  return m.role === "assistant" && m.status === "done" && !m.content && !m.thoughts && !m.tool_calls?.length;
+}
+
 function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } = {}) {
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
@@ -263,7 +288,7 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
       <header class="ops-msg-head">
         <span class="ops-msg-author">${esc(authorLabel)}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
-        ${m.status && m.status !== "done" ? badge(m.status === "streaming" ? "running" : m.status, m.status) : ""}
+        ${deliveryBadge(m)}
       </header>
       ${ctx && !peerFrom ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
       ${m.thoughts ? `
@@ -293,6 +318,7 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
 }
 
 function renderMessageBubble(m) {
+  if (emptySegment(m)) return "";
   const isStreaming = m.status === "streaming";
   const isPeer = Boolean(m.context?.peer_from);
   return `
@@ -302,6 +328,7 @@ function renderMessageBubble(m) {
 }
 
 function updateMessageElementInPlace(el, m) {
+  if (emptySegment(m)) return el.remove();
   const isStreaming = m.status === "streaming";
   const isPeer = Boolean(m.context?.peer_from);
   const thoughtsOpen = Boolean(el.querySelector("details.ops-thoughts")?.open);
@@ -382,9 +409,31 @@ function renderChatLeadBarInner(ov, lead) {
             ${["low", "medium", "high", "xhigh"].map((e) => `<option value="${e}" ${e === lead.effort ? "selected" : ""}>${e}</option>`).join("")}
           </select>
           ${lead.status === "running"
-            ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="interrupt-lead" data-lead="${esc(lead.lead_id)}">Interrupt</button>`
+            ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="interrupt-lead" data-lead="${esc(lead.lead_id)}" data-turn="${lead.active_turn_id}" title="Cancel the current task">Stop</button>`
             : `<button type="button" class="btn btn-sm" data-ops-do="reset-lead" data-lead="${esc(lead.lead_id)}" title="Start a clean session">New</button>`}
         </div>`;
+}
+
+function renderEmptyChat(lead) {
+  const help = lead.harness === "agy"
+    ? "While Antigravity is busy, Enter queues your message. Force send stops the current task."
+    : "While the agent is busy, send a follow-up to the current task or queue a separate task for later.";
+  return `<div class="ops-empty muted"><strong>${esc(lead.title)}</strong><p>${help}</p>
+    <p class="small">Use <code>/ticket &lt;title&gt;</code> to create a work order.</p></div>`;
+}
+
+function renderSendActions(lead) {
+  const busy = lead.status === "running";
+  const agy = busy && lead.harness === "agy";
+  const hint = agy ? "Enter queues. Force send stops this task."
+    : busy ? "Enter sends to the active task." : "Enter to send.";
+  return `
+    <span class="small muted">${hint} Shift+Enter for a new line.</span>
+    <div class="ops-send-buttons">
+      ${agy ? `<button type="submit" value="force" class="btn text-danger" data-turn="${lead.active_turn_id}">Force send</button>` : ""}
+      ${busy && !agy ? `<button type="submit" value="queue" class="btn">Queue for later</button>` : ""}
+      <button type="submit" value="auto" class="btn btn-primary">${agy ? "Queue" : busy ? "Send now" : "Send"}</button>
+    </div>`;
 }
 
 function patchChatShellInPlace(shell, ov, { compact = false } = {}) {
@@ -399,8 +448,11 @@ function patchChatShellInPlace(shell, ov, { compact = false } = {}) {
     barEl.innerHTML = renderChatLeadBarInner(ov, lead);
   }
 
-  const submitBtn = shell.querySelector('.ops-composer button[type="submit"]');
-  if (submitBtn) submitBtn.textContent = lead.status === "running" ? "Queue" : "Send";
+  const actions = shell.querySelector(".ops-send-actions");
+  if (actions && actions.dataset.turn !== String(lead.active_turn_id || "")) {
+    actions.dataset.turn = lead.active_turn_id || "";
+    actions.innerHTML = renderSendActions(lead);
+  }
 
   const box = shell.querySelector(".ops-transcript");
   if (box) {
@@ -417,10 +469,7 @@ function syncTranscriptMessagesInPlace(box, leadId, msgs) {
     if (!msgs.length) {
       if (!box.querySelector(".ops-empty")) {
         const lead = resolveActiveLead(STATE.overview);
-        box.innerHTML = `<div class="ops-empty muted">
-          <p>Direct persistent pipe to <strong>${esc(lead.title)}</strong> (<code>${esc(lead.harness)}</code> · <code>CREATE_NO_WINDOW</code>).</p>
-          <p class="small">Messages stream live via <code>stream-json</code> / JSONL and resume the same native session ID across turns. Prefix with <code>/ticket &lt;title&gt;</code> to drop a work order with zero LLM tokens.</p>
-        </div>`;
+        box.innerHTML = renderEmptyChat(lead);
       }
       return;
     }
@@ -464,10 +513,7 @@ function renderChatPane(ov, { compact = false } = {}) {
       <div class="ops-transcript" data-ops-transcript="${esc(lead.lead_id)}">
         ${msgs.length
           ? msgs.map(renderMessageBubble).join("")
-          : `<div class="ops-empty muted">
-               <p>Direct persistent pipe to <strong>${esc(lead.title)}</strong> (<code>${esc(lead.harness)}</code> · <code>CREATE_NO_WINDOW</code>).</p>
-               <p class="small">Messages stream live via <code>stream-json</code> / JSONL and resume the same native session ID across turns. Prefix with <code>/ticket &lt;title&gt;</code> to drop a work order with zero LLM tokens.</p>
-             </div>`}
+          : renderEmptyChat(lead)}
       </div>
 
       <form class="ops-composer" data-ops-form="${esc(lead.lead_id)}">
@@ -478,10 +524,12 @@ function renderChatPane(ov, { compact = false } = {}) {
           </label>` : ""}
         <div class="ops-composer-row">
           <textarea class="ops-input" rows="${compact ? 2 : 3}"
-            placeholder="Message ${esc(lead.title)} (Enter to send, Shift+Enter for newline, or /ticket …)"
+            placeholder="Message ${esc(lead.title)} or use /ticket to create a work order"
+            aria-label="Message ${esc(lead.title)}"
             data-ops-input="${esc(lead.lead_id)}">${esc(draft)}</textarea>
-          <button type="submit" class="btn btn-primary">${lead.status === "running" ? "Queue" : "Send"}</button>
         </div>
+        <div class="ops-send-actions" data-turn="${lead.active_turn_id || ""}">${renderSendActions(lead)}</div>
+        <div class="text-danger small" role="alert" hidden></div>
       </form>
     </div>`;
 }
@@ -898,7 +946,8 @@ async function handleOpsClick(ev) {
     await ensureOverview(false);
     refreshVisibleSurfaces();
   } else if (action === "interrupt-lead") {
-    await apiPost(`/api/ops/chat/${encodeURIComponent(btn.dataset.lead)}/interrupt`);
+    if (!window.confirm("Stop this task? Running tools may be cancelled. Queued messages will still run.")) return;
+    await apiPost(`/api/ops/chat/${encodeURIComponent(btn.dataset.lead)}/interrupt?expected_turn_id=${btn.dataset.turn}`);
     await Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]);
     refreshVisibleSurfaces();
   } else if (action === "reset-lead") {
@@ -964,18 +1013,36 @@ async function handleOpsSubmit(ev) {
   const effort = shell?.querySelector("[data-ops-field='effort']")?.value || null;
   const ctxCheck = chatForm.querySelector("[data-ops-field='attach-ctx']");
   const attach = ctxCheck ? ctxCheck.checked : false;
-  STATE.attachContext = attach;
+  if (ctxCheck) STATE.attachContext = attach;
   const ctx = attach ? (currentRouteContext() || {}) : {};
 
-  STATE.draftByLead.set(leadId, "");
-  if (ta) ta.value = "";
+  if (STATE.submitting.has(leadId)) return;
+  const delivery = text.startsWith("/ticket ") ? "auto" : ev.submitter?.value || "auto";
+  if (delivery === "force" && !window.confirm(
+    "Stop Antigravity's current task and send this message first? Running tools may be cancelled. The interrupted task will not resume automatically."
+  )) return;
 
-  await apiPost(`/api/ops/chat/${encodeURIComponent(leadId)}/send`, {
-    text,
-    context: ctx,
-    model,
-    effort,
-  });
+  const error = chatForm.querySelector('[role="alert"]');
+  error.hidden = true;
+  STATE.submitting.add(leadId);
+  try {
+    await apiPost(`/api/ops/chat/${encodeURIComponent(leadId)}/send`, {
+      text, context: ctx, model, effort, delivery,
+      expected_turn_id: delivery === "force" ? Number(ev.submitter.dataset.turn) : null,
+    });
+    if (STATE.draftByLead.get(leadId)?.trim() === text) {
+      STATE.draftByLead.set(leadId, "");
+      document.querySelectorAll(`textarea[data-ops-input="${CSS.escape(leadId)}"]`).forEach((input) => {
+        if (input.value.trim() === text) input.value = "";
+      });
+    }
+  } catch (err) {
+    error.textContent = `Send failed. Your draft is saved. ${err.message}`;
+    error.hidden = false;
+    return;
+  } finally {
+    STATE.submitting.delete(leadId);
+  }
   await Promise.all([ensureOverview(false), ensureLeadHistory(leadId)]);
   refreshVisibleSurfaces();
   scrollTranscriptToEnd(shell);
@@ -984,11 +1051,20 @@ async function handleOpsSubmit(ev) {
 // ---- 60 fps Coalesced Live SSE Patching ----------------------------------------------------
 
 export function patchOpsLiveEvent(topic, payload) {
+  if (topic === "ready") {
+    // The event stream starts at the newest ID after reconnect. Recover the missing interval.
+    if (STATE.overview && (STATE.drawerOpen || STATE.currentRouteTab === "ops")) {
+      Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)])
+        .then(refreshVisibleSurfaces).catch(() => {});
+    }
+    return;
+  }
   if (topic === "ops_chat_message" || topic === "ops_chat_delta") {
     const msg = payload?.message;
     if (msg && msg.lead_id) {
       const list = STATE.messagesByLead.get(msg.lead_id) || [];
       const idx = list.findIndex((m) => m.id === msg.id);
+      if (idx >= 0 && list[idx].updated_at > msg.updated_at) return;
       if (idx >= 0) list[idx] = msg;
       else list.push(msg);
       STATE.messagesByLead.set(msg.lead_id, list);
@@ -1075,9 +1151,10 @@ export function initOpsDrawer() {
       return;
     }
     const ta = ev.target.closest?.("textarea[data-ops-input]");
-    if (ta && ev.key === "Enter" && !ev.shiftKey) {
+    if (ta && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
-      ta.closest("form")?.requestSubmit();
+      const form = ta.closest("form");
+      form?.requestSubmit(form.querySelector('button[value="auto"]'));
     }
   });
 

@@ -329,7 +329,10 @@ const COMPARE_TOPICS = [
 
 startSse(
   (topic, envelope) => {
-    if (topic === "ready") return;
+    if (topic === "ready") {
+      patchOpsLiveEvent(topic, {});
+      return;
+    }
     const payload = envelope?.payload || envelope || {};
     window.__vibqaEvents.unshift({
       id: envelope?.id || "",

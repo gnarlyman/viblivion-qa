@@ -458,7 +458,7 @@ def test_coordinator_reconciles_orphaned_turns_on_restart(tmp_path: Path) -> Non
     assert lead is not None and lead["status"] == "idle" and lead["active_turn_id"] is None
     msgs = store.list_chat_messages("agy-lead")
     assert msgs[-1]["status"] == "interrupted"
-    assert "Interrupted by WebUI service restart" in msgs[-1]["content"]
+    assert "Interrupted by chat service restart" in msgs[-1]["content"]
 
 
 def test_wait_for_vibqa_jobs_and_orchestrator_default(tmp_path: Path) -> None:
