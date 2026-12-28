@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (58)
+## Open AI Play Issues (59)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1039,6 +1039,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-821](issues/AI-821/README.md)** | AI Play / Navigation | Fixed in PR #94; loaded 2026-12-27 19:14, live check pending | The Suspicious Letter in Cheydinhal lies in a room whose only door leads back into the same cell. In 25 sessions all three characters stopped at the wall and gave it up. | PR #94 |
 | **[AI-822](issues/AI-822/README.md)** | AI Play / Planning | Fixed in PR #94; loaded 2026-12-27 19:14, live check pending | Veyra (batch1_neutral_048 t32, build 397) went to hand over a letter she did not have: a step's conditions were not checked when the step before it was used up. | PR #94 |
 | **[AI-823](issues/AI-823/README.md)** | AI Play / Quests | Fixed in PR #96; not yet loaded, live check pending | A thing that a quest asks for only in a conversation is refused as theft | PR #96 |
+| **[AI-824](issues/AI-824/README.md)** | AI Play / Combat | **OPEN** | A long run past enemies goes on although one of them stays on her heels | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
