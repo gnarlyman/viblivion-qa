@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (95)
+## Open AI Play Issues (96)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1077,6 +1077,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-858](issues/AI-858/README.md)** | AI play / inventory | Fixed in PR #123, replay confirmed; live check pending | A plan's staff is never put in hand: it is looked for among the armor | PR #123 |
 | ~~**[AI-859](issues/AI-859/README.md)**~~ | AI play / healing | Resolved: confirmed in a career on build 398 | In the water every heal step is a single cast | PR #124 |
 | **[AI-860](issues/AI-860/README.md)** | AI play / healing | **OPEN** | Under water a heal is refused, with a hint that is not true | - |
+| **[AI-861](issues/AI-861/README.md)** | AI play / movement | **OPEN** | A walk pushes at a door for ten minutes on the way round a switch | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
