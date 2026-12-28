@@ -560,6 +560,10 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     if use := _press(session, obs, plan, seen) or _examine(session, obs, plan, seen):
         return use
+    if plan["next"] == "through" and obs.get("cell_id") != plan["cells"][-1]:
+        # She ran past those on that side. batch1_good_059 lost 124 health to four outside a mine, and ran on
+        # past the Goblin Warlords in it, with all her magicka and no other decision (AI-848).
+        plan["foot"].pop("past_enemies", None)
     if (hp < trip.PRESSED * full or heels.no_run(session)) if plan["foot"].get("past_enemies") else (
             seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):

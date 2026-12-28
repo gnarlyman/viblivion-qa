@@ -110,11 +110,25 @@ def test_past_enemies_she_goes_through_the_door_too(monkeypatch):
         s.cur["hp"] = 0.4 * s.cur["possessions"]["max_hp"]
         out = onward.decide(s, seen(pursuit={"ref": "FF003600"}), "n")
         assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
+
+
+@pytest.mark.parametrize("left,comes,goes_on", [
+    (1.0, None, True), (0.69, None, False), (1.0, "FF003600", False)])
+def test_behind_the_door_the_run_past_enemies_is_over(monkeypatch, left, comes, goes_on):
+    """batch1_good_059 ran on past the Goblin Warlords in the mine, at 69% of her health (AI-848)."""
+    monkeypatch.setattr(onward.trip, "coming", lambda session, obs: "FF003600")
+    s = player([smith(via=GATE)])
+    onward.asked(s, {"type": "travel", "option": 0, "past_enemies": True}, s.cur)
+    s.cur = world(HALL, GATE)
+    assert onward.decide(s, seen(), "n")[0]["action"] == {"type": "activate"}
+    monkeypatch.setattr(onward.trip, "coming", lambda session, obs: comes)
     s.cur = world(STREET)
-    assert onward.decide(s, seen(None), "n")[0]["action"]["type"] == "survey"
-    s.survey = [smith(via=DOOR)]
-    assert onward.decide(s, seen("searched"), "n")[0]["action"] == {
-        "type": "travel", "option": 0, "past_enemies": True}
+    s.cur["hp"] = left * s.cur["possessions"]["max_hp"]
+    out = onward.decide(s, seen(None), "n")
+    assert (out and out[0]["action"]["type"]) == ("survey" if goes_on else None)
+    if goes_on:
+        s.survey = [smith(via=DOOR)]
+        assert onward.decide(s, seen("searched"), "n")[0]["action"] == {"type": "travel", "option": 0}
 
 
 @pytest.mark.parametrize("obs, view", [

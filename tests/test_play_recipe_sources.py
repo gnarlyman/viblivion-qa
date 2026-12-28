@@ -165,6 +165,18 @@ def test_carried_pairs_list_what_can_be_brewed_now():
     assert reply["carried_pairs"] == "No two carried ingredients share an effect you know yet."
 
 
+@pytest.mark.parametrize("leaves,caps,ready", [(12, 4, False), (12, 10, True)])
+def test_each_carried_pair_says_how_many_and_whether_brew_takes_it(leaves, caps, ready):
+    session = _session()  # AI-845
+    session.cur["possessions"]["items"] += [
+        dict(ft=25, id="00000010", count=leaves), dict(ft=25, id="00000011", count=caps)]
+    reply = _recipe(session)
+    assert reply["carried_pairs"] == [{
+        "ingredients": [_LEAF, "Cairn Bolete Cap"], "effects": ["Restore Health"], "carried": [leaves, caps],
+        "brew_takes_it": ready}]
+    assert reply.get("a_batch_takes") == (None if ready else "10 of each")
+
+
 def test_carried_pairs_do_not_match_different_restore_attribute_targets():
     agility = dict(_EFFECT, effect="Restore Attribute", code="REST", attribute="Agility")
     personality = dict(_EFFECT, effect="Restore Attribute", code="REST", attribute="Personality")
