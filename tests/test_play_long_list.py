@@ -3,7 +3,9 @@
 import re
 from types import SimpleNamespace
 
-from vibqa.play import breadcrumb_audit, checkpoints, field_repair, loot, skills, v3
+import pytest
+
+from vibqa.play import breadcrumb_audit, care, checkpoints, combat_magic, field_repair, loot, skills, v3
 
 PANE, ROW = 6, 81.0
 
@@ -57,6 +59,36 @@ def pack(monkeypatch, names, whole=True):
 
 
 NAMES = [f"Book {i:02}" for i in range(80)] + ["Repair Hammer", "Yarn", "Yarn 2", "Zinc"]
+
+
+@pytest.mark.parametrize("whole", [True, False])
+@pytest.mark.parametrize("top", [0, 21, 60])
+def test_a_healing_potion_is_found_wherever_the_pack_was_left(monkeypatch, whole, top):
+    """AI-882: it stood just above the pane, and she closed the pack three times without it."""
+    names = [f"Potion {i:02}" for i in range(20)] + ["Restore Health"] + [f"Root {i:02}" for i in range(60)]
+    p = pack(monkeypatch, names, whole)
+    p.top, stock, real = top, [30], skills.menu_select
+    p.cur = p.obs()
+
+    def select(session, i, **kw):
+        row = v3.menu_of(session.cur)["options"][i]
+        if row.get("_scroll_only"):
+            if whole:
+                return real(session, i, **kw)
+            session.top = max(0, min(len(names) - PANE, session.top + (5 if "down" in row["label"] else -5)))
+            session.cur = session.obs()
+            return {"outcome": "scrolled", "steps": 1, "frames": 1}
+        assert row["label"] == "Restore Health"
+        stock[0] -= 1
+        return {"outcome": "clicked", "steps": 1, "frames": 1}
+
+    monkeypatch.setattr(skills, "menu_select", select)
+    monkeypatch.setattr(care, "annotate", lambda *a: None)
+    drunk, _, _ = combat_magic.drink(p, "Restore Health", stock=lambda: stock[0], names={"restore health"},
+                                     fits=lambda row: row["label"] == "Restore Health")
+    assert drunk == "Restore Health" and stock == [29]
+    if whole:
+        assert p.turns.count("wheel") <= 1
 
 
 def test_a_row_far_down_comes_into_view_in_one_move(monkeypatch):

@@ -243,6 +243,7 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
 
 SELECT_TRIES = 6
 LIST_PAGES = 12  # a quarter of the track each, or one row of a long list
+DRINK_PAGES = 16  # to the end of a full pack, and from there back to its top
 
 
 def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
@@ -383,7 +384,7 @@ def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] |
         return row.get("category") == "Potions" and _key(row["label"]) == want and (
             want not in alike or ((row.get("stats") or {}).get("count") or 1) == best["count"])
 
-    _, steps, frames = drink(session, "Restore Health", fits=fits,
+    _, steps, frames = drink(session, "Restore Health", fits=fits, names={want},
                              stock=lambda: sum(p["count"] for p in counts().values()))
     after = counts()
     drunk = next((p for fid, p in before.items() if after.get(fid, {}).get("count", 0) < p["count"]), None)
@@ -391,12 +392,15 @@ def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] |
 
 
 def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
-          answer: str | None = None) -> tuple[str | None, int, int]:
+          names: set[str] | None = None, answer: str | None = None,
+          ) -> tuple[str | None, int, int]:
     """Drink one carried potion whose only effect is the beneficial self effect `effect` (for example
     "Restore Magicka"), through the inventory (the game is paused while it is open). Returns the
     potion's name (None when none was drunk), steps and frames. `fits` and `stock` choose another kind of
-    row and its count (see drink_health). `answer`: what to say to the question that comes up (poisons)."""
+    row and its count (see drink_health), and `names` what it is called. `answer`: what to say to the
+    question that comes up (poisons)."""
     from vibqa.play.care import annotate, self_restoration
+    from vibqa.play.magic import _key
 
     steps = frames = 0
 
@@ -417,17 +421,22 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
     def restores(row: dict) -> bool:
         return row.get("category") == "Potions" and self_restoration(row.get("effects"), effect)
 
-    def carried() -> int | None:
+    def restoring() -> list[tuple[int, str]] | None:
         book = session.cur.get("possessions") or {}
         if not book.get("items_complete") or not isinstance(book.get("items"), list):
             return None
-        return sum(
-            item["count"] for item in book["items"]
-            if item.get("ft") == 40 and item.get("count")
-            and self_restoration(session.magic.describe(item.get("id")).get("effects"), effect)
-        )
+        told = ((item["count"], session.magic.describe(item.get("id"))) for item in book["items"]
+                if item.get("ft") == 40 and item.get("count"))
+        return [(count, str(info.get("name") or "")) for count, info in told
+                if self_restoration(info.get("effects"), effect)]
+
+    def carried() -> int | None:
+        rows = restoring()
+        return None if rows is None else sum(count for count, _ in rows)
 
     session._potions_full = False
+    if fits is None:
+        names = {_key(name) for _, name in restoring() or () if name}
     fits, stock = fits or restores, stock or carried
     before = stock()
     if not before:
@@ -443,8 +452,15 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
             rows = menu()
     # c28 t4791. Restore Magicka was just below the visible Restore Fatigue
     # stacks. The inventory remembers its scroll position across visits.
-    for direction in ("Scroll down", "Scroll up"):
-        for _ in range(6):
+    # Veyra's 30 Restore Health stood just above the pane. Six pages down and six up again brought the list
+    # back to where it was, and the pack was closed at 88 of 488 health, three times in a row (AI-882).
+    there = "unknown"
+    if names and rows and not any(fits(r) for r in rows):
+        out = skills.bring_up(session, lambda name: _key(name) in names)
+        there, steps, frames = out["outcome"], steps + out["steps"], frames + out["frames"]
+        rows = menu()
+    for direction in ("Scroll down", "Scroll up") if there != "absent" else ():
+        for _ in range(DRINK_PAGES):
             if any(fits(r) or r["label"] == "Alchemy tab" for r in rows):
                 break
             scroll = next((r for r in rows if r["label"] == direction and r.get("_scroll_only")), None)

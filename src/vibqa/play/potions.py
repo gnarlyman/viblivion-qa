@@ -102,7 +102,8 @@ def drink(session: Any, query: str) -> dict[str, Any]:
     def stock() -> int:
         return next((p["count"] for p in carried(session.cur, magic) if p["id"] == chosen["id"]), 0)
 
-    drunk, out["steps"], out["frames"] = combat_magic.drink(session, query, fits=fits, stock=stock)
+    drunk, out["steps"], out["frames"] = combat_magic.drink(
+        session, query, fits=fits, stock=stock, names={name})
     if not drunk:
         return {**out, "outcome": "not_drunk", "potion": chosen["name"]}
     out.update(outcome="drunk", potion=chosen["name"], left=stock(), effects=chosen["effects"])

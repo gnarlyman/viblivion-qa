@@ -53,7 +53,7 @@ def test_a_potion_is_found_by_its_name_or_by_what_it_does(query, found):
 def test_drinking_it_cures_her(monkeypatch):
     s = _player(CURE)
 
-    def drink(session, effect, *, fits, stock):
+    def drink(session, effect, *, fits, stock, names):
         assert fits({"category": "Potions", "label": "Cure Disease"}) and stock() == 3
         assert not fits({"category": "Potions", "label": "Restore Health"})
         s.cur["possessions"]["items"][0]["count"] = 2
