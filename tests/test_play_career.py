@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vibqa.play import alignment, career, cli, readiness
+from vibqa.play import alignment, career, checkpoints, cli, readiness
 from vibqa.play.judge import load_goal
 
 
@@ -342,3 +342,11 @@ def test_a_save_tells_whether_she_was_losing_a_fight(tmp_path, trigger, lost_one
     (node / "node.json").write_text(json.dumps({"cell_id": "0x00033912", "trigger": trigger}),
                                     encoding="utf-8")
     assert career.about(tmp_path, "a_t1").get("lost", False) is lost_one
+
+
+@pytest.mark.parametrize("row, hunts", [
+    ({}, True), ({"dead": 1}, False), ({"hostile": 0}, False), ({"ref": "0x00000014"}, False),
+    ({"ft": 24}, False)])
+def test_a_save_with_an_enemy_in_view_says_so(row, hunts):
+    ogre = {"ref": "0xFF0030EE", "ft": 36, "hostile": 1, "dead": 0, "pos": [2400.0, 0.0, 0.0], **row}
+    assert checkpoints.hunted({"pos": [0.0, 0.0, 0.0], "nearby": [ogre]}) is hunts

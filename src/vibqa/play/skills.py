@@ -452,6 +452,12 @@ def close_step(seq: int, bearing: float, dist: float, pace: float = CLOSE_PACE) 
 def _before_the_blade(session: Any, hold: int, ref: str | None) -> tuple[dict[str, Any], int]:
     """Stand still until it has swung past."""
     since = session.cur.get("world_frame")
+    if (back := session.__dict__.get("_swing_back")) and session.cur.get("pos"):
+        trip.because(session, "rocks come down over her: back the way she came", ref)
+        bearing = P.bearing_deg(session.cur["pos"], P.yaw_deg_of(session.cur) or 0.0, back)
+        obs = session.step(walk_step(session.seq, bearing), "swing_back")
+        trip.waited(session, since)
+        return obs, int(obs.get("frames_run", 0))
     trip.because(session, "a trap moves across the way: waits for it to pass", ref)
     obs = session.step(P.TurnFile(session.seq, hold, False), "swing_wait")
     trip.waited(session, since)

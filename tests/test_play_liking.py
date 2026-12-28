@@ -204,3 +204,29 @@ def test_somebody_who_has_told_everything_else_gets_one_hint(accused):
     accused._asked_at = {(REF, "mice"): 0.0}
     out = talk.ask(accused, REF)
     assert out["asked"] == [] and out["told_before"] == ["Mice"] and "Persuasion" in out["hint"]
+
+
+@pytest.mark.parametrize("score, asks", [(None, True), (57, False)])
+def test_after_a_charm_what_was_held_back_is_asked_again(monkeypatch, quest, score, asks):
+    """Phintias tells of Seridur from 60. She charmed him for it and then left it out (AI-808)."""
+    s = _session(monkeypatch, {"Seridur": ("He is a customer.", None, "list")}, mode=1)
+    s.dialogue_gates = dialogue_gates.Gates({WHO: {"Seridur": 60}}, {"seridur": (
+        dialogue_gates.Reply(WHO, needs=60, quest=QUEST), dialogue_gates.Reply(WHO, quest=QUEST))})
+    s.progress.curiosity._answers[REF, "Seridur"] = curiosity._Answer("Not to strangers.", False, 4)
+    s.dispositions_seen = {} if score is None else {WHO: score}
+    s._ask_anew = {REF}
+    monkeypatch.setattr(liking, "charm", lambda session, ref: None)
+    out = talk.ask(s, REF)
+    assert [a["topic"] for a in out["asked"]] == (["Seridur"] if asks else [])
+    assert REF not in s._ask_anew  # once
+
+
+def test_a_charm_that_was_not_cast_changes_nothing(monkeypatch):
+    s = SimpleNamespace(cur={"target": {}, "nearby": [], "pos": [0, 0, 0]}, magic=None, saved_stats=None,
+                        dispositions_seen={"olav": 48}, name_of=lambda ref, base: "Olav")
+    monkeypatch.setattr(care, "charm", lambda *a: {"outcome": "unavailable", "steps": 0, "frames": 0})
+    liking.cast(s, "7")
+    assert s.dispositions_seen == {"olav": 48} and not getattr(s, "_ask_anew", None)
+    assert "no Charm" in liking.cast_or_say_why(s, "7")["hint"]
+    monkeypatch.setattr(care, "_known_charm", lambda *a: SPELL)
+    assert "right before you" in liking.cast_or_say_why(s, "7")["hint"]

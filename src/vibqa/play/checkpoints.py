@@ -206,6 +206,13 @@ def why_not_quiet(obs: dict[str, Any]) -> str | None:
     return None
 
 
+def hunted(obs: dict[str, Any]) -> bool:
+    """An enemy is in view, however far. batch1_neutral_041 was saved at 38 percent of her health with an Ogre
+    after her and no word of it. She began there again, and lived 103 seconds (AI-782)."""
+    return any(isinstance(n, dict) and n.get("hostile") == 1 and not n.get("dead") and n.get("ft") in (35, 36)
+               and _ref(n.get("ref")) != PLAYER_REF for n in obs.get("nearby") or ())
+
+
 def node_id(session_id: str, turn: int) -> str:
     return f"{session_id}_t{turn:05d}"
 

@@ -21,6 +21,7 @@ start at any moment.
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Any, NamedTuple
 
 from vibqa.play import protocol as P
@@ -55,6 +56,8 @@ FALL_PATIENCE = 900
 COMING = ("ctrapcavein", "oblivionavalanch", "ruinstraphallwcolumn", "ruinstraproomcolm", "ctrapswing",
           "push logs")  # things that move once, when somebody comes, by the start of their name
 MOVED = 3.0  # units between two looks
+CLEAR_OF, SPREAD = 100.0, 400.0  # units beyond the rocks, and as wide as they are taken to be
+TRAIL = 60  # places she came by
 ROUND, SPOTTED, TOO_NEAR = 150.0, 340.0, 100.0  # units: from her way, along it, and nearer she runs through
 QUIET, COME_PATIENCE = 25, 240  # frames it lies still before she goes on, and that she waits in all
 
@@ -174,6 +177,12 @@ def _to(path: list[list[float]], at: list[float], before: float = BEFORE, beside
 def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
     """Frames to wait before something that has begun to come down, or to swing, over the way."""
     rows, now, hold = getattr(getattr(session, "world", None), "hazards", None), obs.get("world_frame"), 0
+    trail = session.__dict__.setdefault("_swing_trail", deque(maxlen=TRAIL))
+    if trail and math.dist(trail[-1][:3], path[0][:3]) > 2 * SPOTTED:
+        trail.clear()  # through a door
+    if not trail or math.dist(trail[-1][:3], path[0][:3]) >= CLEAR_OF / 4:
+        trail.append(path[0])
+    session._swing_back = None
     for row in (obs.get("nearby") or ()) if isinstance(rows, dict) and isinstance(now, int) else ():
         ref, at, mid = _id(row.get("ref")), row.get("pos"), row.get("mid")
         if ref not in rows or not at or not mid or not str(rows[ref].get("name") or "").casefold().startswith(
@@ -193,6 +202,12 @@ def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
         far = [f for q in (at, mid) if (f := _to(path, q, SPOTTED, ROUND)) is not None]
         if far and min(far) > TOO_NEAR:
             hold = STEP
+            # Not below them. batch1_knight_041 stopped 150 units from the middle of a heap 250 wide, and died
+            # there (AI-815). Back the way she came, to where they do not reach.
+            wide = min(float(row.get("rad") or 0.0), SPREAD) + CLEAR_OF
+            if math.dist(path[0][:2], mid[:2]) < wide:
+                session._swing_back = next((p for p in reversed(trail) if math.dist(
+                    p[:2], mid[:2]) >= wide), None)
     return hold
 
 

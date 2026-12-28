@@ -93,12 +93,18 @@ def opened(session: Any, menu: dict[str, Any], ref: str | None) -> set[str]:
     now = _standing(session, who)
     carries = {topic for topic, (held, _) in _to_show(session, menu, ref).items() if held}
     # A persuasion that changed anything sets the count of every answer back.
-    put_off = session.__dict__.get("_put_off", ())
+    waits = session.__dict__.get("_put_off", ())
     needed = {**gates.gated(who, now["stages"], now["score"]),
               **{t: needs for t, (needs, _) in gates.leads(who, now["stages"]).items()}}
     asked = {t.casefold(): answers[who, t].count for who, t in answers if who == ref}
+    # After a Charm nobody knows the score. batch1_neutral_041 charmed Phintias for "Seridur" and then left it
+    # out as already heard (AI-808). What would end the talk waits for a look at the score.
+    anew = set()
+    if now["score"] is None and ref in session.__dict__.get("_ask_anew", ()):
+        anew = {t.casefold() for t in gates.gated(who, now["stages"], None)} - {
+            row["topic"].casefold() for row in put_off(session, menu)}
     return {key for key, needs in ((t.casefold(), n) for t, n in needed.items())
-            if (now["score"] or 0) >= needs and ((ref, key) in put_off or asked.get(key) == 0)} | {
+            if (now["score"] or 0) >= needs and ((ref, key) in waits or asked.get(key) == 0)} | anew | {
         t.casefold() for speaker, t in answers
         if speaker == ref and t.casefold() in carries and answers[ref, t].count < dialogue_gates.SAME}
 
@@ -473,6 +479,7 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
             outcome, choice = "choice", [o["label"] for o in menu.get("options") or ()]
             session._asking = ref  # see `on_with_it`
             break
+    session.__dict__.get("_ask_anew", set()).discard(ref)
     trade: dict[str, Any] = {}
     held: list[dict[str, Any]] = []
     shy: list[dict[str, Any]] = []
