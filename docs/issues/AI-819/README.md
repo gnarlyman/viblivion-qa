@@ -39,3 +39,5 @@ Whether she could have lived at turn 29. She had 174 of 318 health and three ene
 `E:\ViblivionQA\ai_sessions\batch1_knight_043`: `events.jsonl` turns 9 to 31, `turns.jsonl.xz` rows 1177 to 1215 (survey rows in row 1214).
 
 Related: AI-682, AI-801, AI-816.
+
+**Correction:** the five passes through the door took 70 seconds (17:58 to 19:08), not 76.
