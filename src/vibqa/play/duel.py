@@ -1897,7 +1897,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             out["foes"] = round(near_foes / near_ticks, 1)
         if swings:
             prospects.note(session, dealt_total, lost_total, frames / P.SHIM_FPS,
-                           near_foes / near_ticks if near_ticks else 1.0)
+                           near_foes / near_ticks if near_ticks else 1.0, (first or {}).get("base"))
         if kills:
             out["also_killed"] = kills
         if draw_legs:

@@ -40,7 +40,8 @@ def beatable(session: Any, obs: dict[str, Any], row: dict[str, Any]) -> bool:
     seconds = prospects.takes(session, row["base"], float(row["hp"]))
     return (seconds is not None and not prospects._stood(session, obs, row["base"], float(row["hp"]))
             and not immunity.hopeless(session, row["base"])
-            and prospects.pace(session)[1] * seconds <= obs["hp"] + prospects._healing(session, obs))
+            and prospects.pace(session)[1] * prospects.weight(row["base"]) * seconds
+            <= obs["hp"] + prospects._healing(session, obs))
 
 
 class Heels:

@@ -48,6 +48,25 @@ def test_the_pace_is_that_of_her_latest_fights():
     assert dealt < 2.5 and lost > 4.0 and s._stash["fight_pace"]  # and the save keeps it
 
 
+def test_one_that_hits_hard_costs_more_than_one_that_does_not(monkeypatch):
+    """An ogre took 8 health a second and a goblin 1, and the same was said of both (AI-866)."""
+    blows = {TROLL[2:]: 40.0, SCAMP[2:]: 3.0}
+    monkeypatch.setattr(prospects.bestiary, "kind", lambda base, level=None: bestiary.Kind(
+        blow=blows[base.removeprefix("0x")]))
+    pace = [500.0, 100.0, 230.0, 100.0]
+    ogre, goblin = ((base, 200.0, 300.0, 0.0) for base in (TROLL, SCAMP))
+    alone = _seen(_session(ogre, hp=250.0, pace=pace))["fight_outlook"]
+    assert "about 40 s and cost you about 224 health" in alone
+    assert "fight_outlook" not in _seen(_session(goblin, hp=250.0, pace=pace))
+    # Both at once: the first to fall takes the share of its own kind out of the rest.
+    both = _seen(_session(ogre, (SCAMP, 100.0, 300.0, 0.0), hp=250.0, pace=pace))["fight_outlook"]
+    assert "about 60 s and cost you about 376 health" in both
+    # And a hard fight with the one that hits hard says nothing of how the next goblin will hit.
+    s = _session()
+    prospects.note(s, 100.0, prospects.LOST * prospects.weight(TROLL) * 60.0, 60.0, 1.0, TROLL)
+    assert prospects.pace(s)[1] == pytest.approx(prospects.LOST, abs=0.01)
+
+
 @pytest.mark.parametrize("dealt, falls", [(2.1, False), (6.0, True)])
 def test_one_that_heals_as_fast_as_she_hurts_it_is_said_to_stay_up(dealt, falls):
     seen = _seen(_session((TROLL, 200.0, 300.0, 0.0), pace=[dealt * 100, 100.0, 100.0, 100.0]))
@@ -62,7 +81,7 @@ def test_what_all_of_them_would_cost_is_said_when_it_is_more_than_she_has():
     one = _seen(_session((SCAMP, 120.0, 300.0, 0.0), pace=pace))
     many = _seen(_session(*[(SCAMP, 120.0, 300.0 + n, 0.0) for n in range(4)], pace=pace))
     assert "fight_outlook" not in one
-    assert "all 4" in many["fight_outlook"] and "600 health" in many["fight_outlook"]
+    assert "all 4" in many["fight_outlook"] and "828 health" in many["fight_outlook"]
     far = _seen(_session((SCAMP, 120.0, 300.0, 0.0), *[(SCAMP, 120.0, 300.0, 900.0)] * 3, pace=pace))
     assert "fight_outlook" not in far  # on another floor
 
