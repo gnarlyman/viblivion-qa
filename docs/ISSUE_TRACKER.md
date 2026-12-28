@@ -1101,7 +1101,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-878](issues/AI-878/README.md)** | AI Play / fights | Open, rare | With three enemies taking turns a blow is always coming, so the block never ends: 237 to 56 health with a Warlord of 20 health in front | batch1_good_093 decision 99 |
 | **[AI-879](issues/AI-879/README.md)** | AI Play / choice of places | Fixed (PR #151), live check pending | The search marked the herb patches where two Goblin Warlords had won, but the options did not show it, and the nearest patch lay just over a cell border without a mark | PR #151, batch1_good_093, batch1_good_094 decisions 129-133 |
 | **[AI-880](issues/AI-880/README.md)** | AI Play / session life cycle | In progress | Wanted: careers keep one game process and load the last save inside it after a death | - |
-| **[AI-881](issues/AI-881/README.md)** | AI Play | In progress | 0 of 5 stores worked since 2026-12-28; the shim's row list (AI-846) misses the chest screen, whose rows all have the id 51 | batch1_neutral_100 turns 425-426; AI-846 |
+| **[AI-881](issues/AI-881/README.md)** | AI Play | Fixed (PR #156), career check pending | 0 of 5 stores worked since 2026-12-28; the shim's row list (AI-846) misses the chest screen, whose rows all have the id 51 | batch1_neutral_100 turns 425-426; AI-846 · PR #156 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

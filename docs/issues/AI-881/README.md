@@ -22,3 +22,17 @@ At a merchant the same answer made `sell` skip goods that were not in view.
 
 - DLL: a row of that screen is a tile with id 51 at a real place. The game keeps rows of the other side and of other tabs at place 99999 or below 0; these are left out.
 - Reader (`v3.menu_of`): an empty list next to rows in view is not taken as the whole list. That also repairs careers that run with an older DLL.
+
+## Fixed (2026-12-28, PR #156)
+
+- `v3.py` no longer takes an empty row list as the whole list while item names are visible.
+- The shim lists the rows of the chest and merchant screen too (`shims\play_chest`, sha `daa318dafb57`).
+
+Checked in the game on build 404, from the same save at the same cupboard (`0001D3D3`), with the same two items:
+
+| Session | Shim | Result |
+|---|---|---|
+| `lab_ai881_fixed2` | with chest rows | both stored, 152 frames |
+| `lab_ai881_oldshim2` | as before | both stored, 379 frames |
+
+Still to be seen in a career: a store into a chest, and a sale with goods scrolled out of view.
