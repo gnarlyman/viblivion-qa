@@ -1049,7 +1049,7 @@ class _Recovery:
 
         coming, working = combat_magic.healing_to_come(self.s.cur)
         if self.afloat():
-            return "effect_active" if working and self.s.magic else None
+            return "effect_active" if working and self.s.magic and not self.going_under() else None
         if self.under_fire():
             return "effect_active" if working and (
                 working >= AT_ONCE or not preparation.nearly_dead(self.s, coming)) else None
@@ -1079,9 +1079,20 @@ class _Recovery:
                 return "unsafe"
         return "partial" if self.s.cur["hp"] > self.hp else "effect_active"
 
+    def going_under(self) -> bool:
+        """Swimming, nearly dead, and with a potion. The pack stops the game in the water as well.
+
+        batch1_neutral_059 chose its potion with 26 health left and fourteen of them in its pack. It heard
+        that nobody can cast while swimming, and died. So it went six times out of six (AI-838)."""
+        from vibqa.play import preparation
+
+        return self.afloat() and bool(self.s.magic) and bool(
+            combat_magic.healing_potions(self.s, self.s.cur)) and preparation.nearly_dead(
+            self.s, combat_magic.healing_to_come(self.s.cur)[0])
+
     def run(self) -> str:
         surface = self.afloat()
-        if not surface and self.under_fire():
+        if surface and self.going_under() or not surface and self.under_fire():
             return self.potion_under_fire()
         if not surface and (reason := self.stop()):
             return reason
