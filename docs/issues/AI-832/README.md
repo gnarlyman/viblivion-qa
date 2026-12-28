@@ -39,3 +39,25 @@ Damage is summed from step to step, so a change of target hides a part of it.
 **Cause, new:** `_who_called` takes the *nearest* summoner every time. It does not look at whom she is fighting or who is already wounded. The shamans kept changing places, so she changed between them all the time (`C -> F -> C -> F` within ten steps). All three were wounded and none died, and each went on summoning.
 
 **Next:** stay with the summoner she has begun on, and prefer a wounded one, as long as it can be got at. Test it on this recording and on the two above.
+
+## Rule "stay on one summoner" tested, not merged (2026-12-28)
+
+Six fights from the save `batch1_good_096_t15860` on build 404, a minute before the three Goblin Shamans and the Warlord. Same code except `duel.py`. All six have a `duel_trace.jsonl`. (Fights `_1` to `_4` do not count: they ended before the shamans or ran in classic mode, which does not use `duel.py`.)
+
+| Session | Rule | Shamans killed | Damage to shamans | Healed back | Potions | End |
+|---|---|---|---|---|---|---|
+| `lab_ai832_new_5` | new | 1 | 749 | 305 | 17 | died |
+| `lab_ai832_new_6` | new | 0 | 873 | 420 | 8 | time limit |
+| `lab_ai832_new_7` | new | 0 | 1128 | 472 | 16 | time limit |
+| `lab_ai832_old_5` | old | 0 | 476 | 40 | 6 | time limit |
+| `lab_ai832_old_6` | old | 1 | 669 | 137 | 7 | time limit |
+| `lab_ai832_old_7` | old | 0 | 525 | 108 | 9 | time limit |
+
+**Why more damage does not give more kills**
+- She walks after shamans about 750 units away while a summoned zombie stands beside her. In almost every slice where she blocks, another foe is within 180 units. In the first long attack she swung 7 and 21 times in about 11,000 frames (old rule 45 to 76).
+- Shamans at 5 to 80 of 308 health get out of her reach and heal.
+- With the old rule most of the time goes to the zombies, which are called again.
+
+So neither rule wins this fight; the choice of target is not what decides it. The code is kept in the local branch `claude/ai-832-one-summoner` (`ff015525`).
+
+**Next idea:** measure whether a fight gets anywhere. Attacks here ran about 11,000 frames each without a net result. When the named foes do not lose health over a longer stretch, leave the fight (door, stairs, another way) instead of drinking on.
