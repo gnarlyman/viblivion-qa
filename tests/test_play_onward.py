@@ -112,6 +112,19 @@ def test_past_enemies_she_goes_through_the_door_too(monkeypatch):
         assert (out and out[0]["action"]) == ({"type": "activate"} if on else None)
 
 
+@pytest.mark.parametrize("target,uses", [(GATE, True), (None, False)])
+def test_with_three_around_her_at_the_door_she_uses_it(monkeypatch, target, uses):
+    """batch1_good_066 had reached it, and no run was possible any more: she stayed (AI-855)."""
+    monkeypatch.setattr(onward.heels, "no_run", lambda session: True)
+    s = player()
+    monkeypatch.setattr(onward.P, "nearby_raw", lambda obs: [{"ref": GATE, "type": "DOOR"}])
+    onward.asked(s, {"type": "go_to", "ref": GATE, "past_enemies": True}, s.cur)
+    s.cur = world(HALL, target)
+    s.cur["hp"] = 12.0
+    out = onward.decide(s, seen(), "n")
+    assert (out and out[0]["action"]) == ({"type": "activate"} if uses else None)
+
+
 @pytest.mark.parametrize("left,comes,goes_on", [
     (1.0, None, True), (0.69, None, False), (1.0, "FF003600", False)])
 def test_behind_the_door_the_run_past_enemies_is_over(monkeypatch, left, comes, goes_on):

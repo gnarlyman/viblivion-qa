@@ -564,7 +564,11 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         # She ran past those on that side. batch1_good_059 lost 124 health to four outside a mine, and ran on
         # past the Goblin Warlords in it, with all her magicka and no other decision (AI-848).
         plan["foot"].pop("past_enemies", None)
-    if (hp < trip.PRESSED * full or heels.no_run(session)) if plan["foot"].get("past_enemies") else (
+    # At the door there is nothing left to run: one key, and she is out (AI-855).
+    there = plan["next"] == "walk" and plan["door"] and skills._target_ref(obs) == plan["door"] and (
+        (seen.get("last") or {}).get("result") or {}).get("outcome") in THERE
+    if (not there and (hp < trip.PRESSED * full or heels.no_run(session))) if (
+            plan["foot"].get("past_enemies")) else (
             seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None

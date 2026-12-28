@@ -574,6 +574,13 @@ def test_the_way_out_comes_before_a_dead_end_and_no_blow_ends_the_run_for_it() -
     ways = [o for o in generate_options(state, seen)[0] if o.option_id.startswith("withdraw_via_")]
     assert ways[0].action == {"type": "go_to", "ref": "0x000000D2", "past_enemies": True}
     assert ways[0].progress_score == max(o.progress_score for o in ways) > ways[-1].progress_score
+    # Before the door already: use it, do not walk to it (AI-855).
+    state.player.target_ref, state.player.target_type = "000000D2", "DOOR"
+    for shut, action in ((None, "activate"), ("closed", "activate"), ("open", "go_to"), ("locked", "go_to")):
+        state.player.target_door_state = shut
+        way = next(o for o in generate_options(state, seen)[0] if o.option_id == ways[0].option_id)
+        assert way.action["type"] == action and ("under the crosshair" in way.summary) is (action != "go_to")
+    state.player.target_ref = state.player.target_door_state = None
     outdoors = TacticalField().build_spots(state, {**seen, "current_area": "open world"})
     assert not any(s.leads for s in outdoors)
     rows[2]["into_oblivion"] = True  # a gate to more of them is no way out of a fight (AI-800)
