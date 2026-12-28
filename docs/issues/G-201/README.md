@@ -80,3 +80,10 @@ Build 396 was made without draft PRs, and [#63](https://github.com/gnarlyman/vib
 | 396 (`0a89ea38`) | 12 of the same 40 (common lines such as `#ifdef` guards and prefixes match anyway) |
 
 The careers move to the certified build by themselves at their next session, so this crash can come back there. It has not been seen on 396 so far. A crash of this kind on 396 is this issue, not a new one.
+
+## Promoted to Ready & certified in Build `#397` (`qa-live-rc3`, `94a45be0`, 2026-12-27)
+
+- Rebased [gnarlyman/viblivion#63](https://github.com/gnarlyman/viblivion/pull/63) (`fix/wave3-modelloader-shutdown-helmet`, `bf08e044`) onto `stack:threading-render` (`fix/g209-openal-shutdown-condvar`), marked it **Ready** (`needs-verification` replaced by `stack:threading-render`, `qa-soaking`; `lint.py` `0` problems in 4 files), and merged into `integration/qa-live` (`94a45be071167e8ada5e288dbaed82449fb34793`).
+- Built, staged (`E:\ViblivionQA\builds\qa-live-rc3\Oblivion64.exe`), `pe-audit` verified (`ok: true`), and registered as **Build `#397`** (`qa-live-rc3`).
+- Smoke runs passed: `s_look_around` (`V#15434`, `status=ok`, `exit=0`, `clean_quit=true`, `11/11` shots, `0` ref/script errors) and `s_npc_brawl --guard-heap 1` (`V#15435`, `status=ok`, `exit=0`, `clean_quit=true`, `9/9` shots, `0` ref/script errors).
+- Published `Build #397` (`qa-live-rc3`) to `E:\ViblivionQA\ops\certified_build.json` (replacing `396`) so `batch1` careers keep the `G-201` fix on rollover.
