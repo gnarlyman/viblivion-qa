@@ -585,6 +585,8 @@ def test_the_way_out_comes_before_a_dead_end_and_no_blow_ends_the_run_for_it() -
     assert not any(s.leads for s in outdoors)
     rows[2]["into_oblivion"] = True  # a gate to more of them is no way out of a fight (AI-800)
     assert not any(s.ref_id == "0x000000D2" for s in TacticalField().build_spots(state, seen))
+    rows[1]["locked"] = True  # nor is one that she found locked (AI-873)
+    assert [s.ref_id for s in TacticalField().build_spots(state, seen)] == ["0x000000D3"]
 
 
 def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:

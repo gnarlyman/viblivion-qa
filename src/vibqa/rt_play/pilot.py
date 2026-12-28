@@ -668,6 +668,7 @@ class RtPilot(SituationController):
             if (back := self._way_back(off)) and not any(row.same == back.same for row in rows):
                 rows.append(back)
             rows = [row for row in rows if row.action["type"] != "retreat"] or rows
+        rows = M.no_escape(rows, seen) if in_world else rows
         if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
                 alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
             rows = [row for row in rows if row.action["type"] != "attack" or (

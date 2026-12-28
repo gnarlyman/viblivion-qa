@@ -94,6 +94,11 @@ class EncounterMemory:
         return None
 
 
+def _space(obs: dict) -> str:
+    """The room, or the open land as one place."""
+    return str(obs.get("cell_id")) if is_interior(obs) else "outside"
+
+
 class Pursuit:
     """A pursuer can load several seconds after we pass through an interior door."""
 
@@ -101,6 +106,8 @@ class Pursuit:
         self.refs: set[str] = set()
         self.behind: list[dict[str, Any]] = []  # the same ones as they stood when she went through
         self.start = 0
+        self.left: dict[str, str] = {}  # enemy -> the place she left it in
+        self.followers: set[str] = set()  # those seen in another place than that
 
     def crossed(self, before: dict, after: dict, radius: float) -> None:
         frame = after.get("world_frame")
@@ -120,7 +127,16 @@ class Pursuit:
             and math.dist(before["pos"], actor["pos"]) <= radius
         ), key=lambda actor: actor["dist"])
         self.refs = {actor["ref"] for actor in self.behind}
+        self.left.update(dict.fromkeys(self.refs, _space(before)))
         self.start = frame
+
+    def followed(self, obs: dict, ref: str | None) -> bool:
+        """Whether this one has come through a door after her. In the recorded careers a door shook off 62% of
+        those who had not, and 14% of the others: batch1_knight_087 went through the same two doors eleven
+        times with the same two Spider Daedra behind (AI-873)."""
+        if ref and self.left.get(ref, here := _space(obs)) != here:
+            self.followers.add(ref)
+        return ref in self.followers
 
     def pending(self, obs: dict) -> bool:
         if not self.refs:

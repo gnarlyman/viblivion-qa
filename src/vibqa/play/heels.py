@@ -19,6 +19,7 @@ from typing import Any
 from vibqa.play import immunity, prospects
 from vibqa.play import protocol as P
 
+PACK, AROUND = 3, 600.0  # so many this near are a pack
 HEELS = 250.0  # somebody this near when it hurts has struck her
 BITES, LATELY = 3, 10 * P.SHIM_FPS  # so many by the same one in this time, and it keeps up with her
 AHEAD = 20 * P.SHIM_FPS  # nobody can tell what a chase costs later than this, by the last few bites
@@ -128,6 +129,18 @@ def hemmed_in(session: Any) -> bool:
 def no_run(session: Any) -> bool:
     """Whether to run past them now would be her death, or no run at all."""
     return hemmed_in(session) or bool(chaser(session))
+
+
+def runs_to(session: Any, ref: str | None) -> bool:
+    """Whether the way to this door is a run, asked for or not: in a pack a walk ends at each of them.
+    batch1_knight_088 set out seven times for a door 470 units off, was stopped each time after a few steps,
+    and died there. Of 151 recorded walks in a pack 38% got there, of 42 runs 71% (AI-873)."""
+    from vibqa.play import skills
+
+    obs = getattr(session, "cur", None) or {}
+    door = skills._find(obs, ref) if ref and obs.get("pos") else None
+    return bool(door) and door["type"] == "DOOR" and not no_run(session) and sum(
+        r["dist"] < AROUND for r in prospects._foes(obs).values()) >= PACK
 
 
 def annotate(session: Any, visible: dict[str, Any]) -> None:

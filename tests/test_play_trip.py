@@ -218,6 +218,20 @@ def test_a_run_that_gets_nowhere_among_them_ends(monkeypatch, step, loss, ends):
         assert not heels.no_run(game)  # nobody is beside her any more
 
 
+def test_with_a_pack_on_her_the_way_to_a_door_is_a_run(monkeypatch):
+    """batch1_knight_088 was stopped seven times on the way to a door 470 units off, and died (AI-873)."""
+    door = {"ref": "0x00047D13", "ft": 24, "base": "0x00000001", "pos": [0.0, 470.0, 0.0]}
+    pack = [{**_foe([200.0 + n, 0.0, 0.0]), "ref": f"0xFF00000{n}"} for n in range(3)]
+    game = SimpleNamespace(cur=_at(0.0, nearby=[door, *pack], hp=250.0))
+    assert heels.runs_to(game, "00047D13")
+    assert not heels.runs_to(game, "FF000001") and not heels.runs_to(game, None)  # only a door ends it
+    monkeypatch.setattr(heels, "no_run", lambda session: True)
+    assert not heels.runs_to(game, "00047D13")
+    monkeypatch.undo()
+    pack[0]["pos"] = [heels.AROUND + 1, 0.0, 0.0]
+    assert not heels.runs_to(game, "00047D13")
+
+
 def test_a_run_ends_when_one_at_her_heels_would_kill_her_on_the_way(monkeypatch):
     game, errand = _bitten(monkeypatch)
     out = errand()

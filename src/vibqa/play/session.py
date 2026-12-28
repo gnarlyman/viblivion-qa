@@ -1193,6 +1193,7 @@ class PlaySession:
                 if aids := hazards.nearby(self, obs, limit=1200, restorative=True):
                     visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
                 if block := skills.locked_target(obs):
+                    self.__dict__.pop("_no_prompt", None)
                     visible["locked_door"] = block
                     # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
                     self.__dict__.setdefault("keyed_doors", set()).add(block)
@@ -1202,7 +1203,8 @@ class PlaySession:
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
                     levers.no_passage(self, block)
-                elif (target := visible.get("target")) and target["type"] == "DOOR":
+                elif (target := visible.get("target")) and target["type"] == "DOOR" and (
+                        skills.no_lock_on(self, obs, target)):
                     self.blocked_gates.pop(target["ref"], None)
                     levers.unlocked(self, target["ref"])
                     self.__dict__.get("keyed_doors", set()).discard(target["ref"])  # it is open by now
@@ -1257,8 +1259,11 @@ class PlaySession:
                     if visible["hp"] >= care.WELL * target and care.heals_on_the_go(self, obs):
                         visible["injury"]["heals_as_you_go"] = True
                     care.advise_heal_spell(visible, obs, self.magic)
+        if visible.get("mode") != "game":
+            self.__dict__.pop("_no_prompt", None)  # nothing is shown at a door behind a menu
         self._label_road_signs(visible)
         self._mark_locked_doors(visible)
+        self._mark_followers(visible)
         self._mark_other_levels(visible)
         self_directed = self.new_game and self.goal.get("self_directed") is True
         if self_directed and visible.get("mode") == "game" and (fight := danger.engagement(visible)):
@@ -3350,6 +3355,12 @@ class PlaySession:
             if row.get("ref") in shut:
                 key = skills.lock_hint(self, self.cur, row["ref"]) or {}
                 row.update({} if key.get("carried") else {"locked": True})
+
+    def _mark_followers(self, visible: dict[str, Any]) -> None:
+        """An enemy that has come through a door after her: the next door will hardly end it (AI-873)."""
+        for row in visible.get("nearby") or ():
+            if row.get("hostile") and not row.get("dead") and self.pursuit.followed(self.cur, row.get("ref")):
+                row["followed_her"] = True
 
     def _mark_other_levels(self, visible: dict[str, Any]) -> None:
         """What is on a level of this place that no known way leads to. It is no thing at hand (AI-573)."""
@@ -5448,6 +5459,8 @@ class PlaySession:
         if typ == "go_to":
             if "marker" in action:
                 return lambda: skills.go_to_marker(self, int(action["marker"]))
+            if self.new_game and heels.runs_to(self, action["ref"]):
+                past = {"past_enemies": True}
             return lambda: trip.errand(self, lambda: skills.go_to(self, action["ref"]), **past)
         if typ == "attack":
             if self.new_game:

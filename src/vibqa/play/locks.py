@@ -195,6 +195,8 @@ def pick(session: Any, option: int, menu_now: Any) -> dict[str, Any]:
         if click["outcome"] != "clicked" or not auto(menu, option) or refusal(session, menu):
             break
     still = menu_now().get("kind") == "lockpick"
+    if not still and (at := (session.cur.get("target") or {}).get("ref")):  # no prompt to wait for (AI-873)
+        getattr(session, "__dict__", {}).get("keyed_doors", set()).discard(P.fmt_id(P.parse_hex_id(at)))
     return {**out, "tries": tries, "opened": not still, "picks_broken": max(0, had - picks_carried(session)),
             **({"hint": "It is still shut. Close it and look for the key, or come back later."} if still
                else {})}

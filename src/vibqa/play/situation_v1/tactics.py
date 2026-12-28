@@ -87,7 +87,8 @@ class TacticalField:
 
         # 2. Nearby doors / exits (chokepoints + escape routes)
         for row in model_obs.get("nearby") or []:
-            if row.get("type") != "DOOR" or row.get("into_oblivion"):  # no refuge (AI-800)
+            # No refuge (AI-800), and none that she cannot open (AI-873).
+            if row.get("type") != "DOOR" or row.get("into_oblivion") or row.get("locked"):
                 continue
             ref = str(row.get("ref") or "")
             if not ref:

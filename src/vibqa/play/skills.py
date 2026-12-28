@@ -2990,6 +2990,28 @@ def locked_target(obs: dict[str, Any]) -> str | None:
     return None
 
 
+PROMPT_FRAMES = 120  # the word for its lock has come up to 77 frames after the door was in view
+
+
+def no_lock_on(session: Any, obs: dict[str, Any], target: dict[str, Any]) -> bool:
+    """Whether the door before her, for which the game shows no lock, has none. The word may only not be there
+    yet: after the lockpick menu batch1_neutral_093 took the Very Hard gate for open, and was sent to it as
+    the way out of the fight in which it died (AI-873)."""
+    ref, frame = target["ref"], obs.get("world_frame")
+    since = session.__dict__.setdefault("_no_prompt", {})
+    first = since.get(ref, frame)
+    since.clear()
+    if ref not in (session.__dict__.get("keyed_doors") or ()) or _open_state(session, ref) in (1, 2):
+        return True
+    names = f"{target.get('name')} {target.get('leads_to')}".casefold()
+    if any(str(line).strip() and str(line).strip().casefold() in names for line in obs.get("hud") or ()):
+        return True  # it shows where the door leads
+    if type(frame) is not int or frame - first >= PROMPT_FRAMES:
+        return True
+    since[ref] = first
+    return False
+
+
 def shut_to_her(session: Any, obs: dict[str, Any], ref: str) -> bool:
     """A door she has seen locked and carries no key for. It is no way out of a fight.
 
