@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (57)
+## Open AI Play Issues (58)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1038,6 +1038,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-820](issues/AI-820/README.md)** | AI Play / Talking | Fixed in PR #91, loaded 2026-12-27 18:40; live check pending | Elara fetched the journal that Carius wanted to see, walked up to him three times and never spoke. Having the thing does not count as news, only a quest that has moved on does, and somebody asked less than three hours ago is left alone. 43 decisions lost. | Related AI-456, AI-565, AI-607, AI-808 · `batch1_good_043` t477-t533 · PR #91 |
 | **[AI-821](issues/AI-821/README.md)** | AI Play / Navigation | Fixed in PR #94; live check pending | The Suspicious Letter in Cheydinhal lies in a room whose only door leads back into the same cell. In 24 sessions all three characters stopped at the wall and gave it up. | PR #94 |
 | **[AI-822](issues/AI-822/README.md)** | AI Play / Planning | Fixed in PR #94; live check pending | Veyra (batch1_neutral_048 t32, build 397) went to hand over a letter she did not have: a step's conditions were not checked when the step before it was used up. | PR #94 |
+| **[AI-823](issues/AI-823/README.md)** | AI Play / Quests | **OPEN** | A thing that a quest asks for only in a conversation is refused as theft | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
