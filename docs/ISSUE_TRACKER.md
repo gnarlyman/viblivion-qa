@@ -1046,7 +1046,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-828](issues/AI-828/README.md)** | AI Play / Fighting | **OPEN** | Against two equal enemies she spreads her blows and kills neither | - |
 | ~~**[AI-829](issues/AI-829/README.md)**~~ | AI Play / Theft | Fixed (PR #101), confirmed live: batch1_neutral_054 turn 2 took the letter at "noticed", no crime message, no guard reacted | She leaves a quest's thing because somebody might have noticed her, which the game does not call a witness | PR #101 |
 | **[AI-830](issues/AI-830/README.md)** | AI Play / Theft | Fixed (PR #102, merged); loads at each career's next start, live check pending | Crouching moves the crosshair off the thing she wants to take, and she opens the one beside it | PR #102 |
-| **[AI-831](issues/AI-831/README.md)** | AI Play / Quests | **OPEN** | Asking somebody about everything also picks the topic that commits a quest to one of two ways | - |
+| **[AI-831](issues/AI-831/README.md)** | AI Play / Quests | Fixed (PR #103, merged); loads at each career's next start, live check pending | Asking somebody about everything also picks the topic that commits a quest to one of two ways | PR #103 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
