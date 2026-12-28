@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (53)
+## Open AI Play Issues (54)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1034,6 +1034,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-816](issues/AI-816/README.md)** | AI Play / Fighting | **Open. Cause found, not fixed. Repeats, two deaths.** | Veyra (`batch1_neutral_041` t713, build 393) was offered a "1v1" with a Black Bear, an Ogre and a Spriggan 456 and 594 units away. She fought three at once, drank 20 potions and died soon after. A gap of 280 units counts as isolated and hides the warning about several foes. The label was wrong in 13 of 26 chosen attacks. | Related AI-360, AI-369, AI-811 · `batch1_knight_042` t712, t721 |
 | **[AI-817](issues/AI-817/README.md)** | AI Play / Fighting | **Open. Cause found, not fixed.** | Veyra (`batch1_neutral_043` t130, build 393) fought one slaughterfish from full health until her air was gone, and kept swinging while she lost 239 health in 3.6 seconds. `duel.py` never looks at the breath. The older fight loop and all walks do. | Related AI-493, AI-779, AI-637 |
 | **[AI-818](issues/AI-818/README.md)** | AI Play / repairs | **Open. Causes found, not fixed.** One session, ended in a death. | Veyra (`batch1_neutral_044`, build 393) twice walked from one troll fight to the next without repairing, with hammers in the pack and nobody near. The first time the wear was not known yet, because it is only read from saves. The second time she was told 0 percent, and the old plan outscored the repair. The third troll killed her. | Related AI-375, AI-535, AI-556 · `batch1_neutral_044` t107-t110 · `batch1_neutral_044` t111 |
+| **[AI-819](issues/AI-819/README.md)** | AI Play / Fleeing | **Open. Causes found, not fixed.** Seen once, a death. | Urzara (`batch1_knight_043`, build 393) went through one door five times while a Spriggan and a bear followed. Then she ran for Bruma with three enemies within 80 units and moved 64 units in all while losing 162 health. The way led back to that same door, although the other exit was 96 units longer. | Related AI-682, AI-801, AI-816 · `batch1_knight_043` t9-t31 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
