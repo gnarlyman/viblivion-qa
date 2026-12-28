@@ -10,6 +10,7 @@ Both numbers are hers and of now: a sword that is worn down and out of charge do
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Any
 
@@ -25,8 +26,11 @@ MEMORY_S = 240.0  # what she did longer ago than this in fighting time says litt
 BLOW_S = 3.4  # from one blow that lands to the next: the middle of 608 fights of `batch1`
 LONG_S = 150.0  # one that would take longer than this is not brought down
 NEAR, FLOOR = 1500.0, 300.0  # who is in it: so far off, and so far up or down
-POTIONS = 0.5  # of what her potions heal, the share that a fight leaves her time for
-DEAR = 0.8  # a fight that costs more than this share of what she has is worth a word
+# Of what her potions heal, the share that a fight leaves her time for, and how many bottles work at once in
+# the game. In 2,388 of 2,565 fights she drank none, and 2 in the middle of the hard ones. Half of all that
+# she carried hid every warning from who had brewed 60 (batch1_good_082, AI-866).
+POTIONS, AT_ONCE = 0.5, 4
+DEAR = 0.8  # a fight that costs more than this share of her health is worth a word: potions are for need
 NO_CHOICE = "Running is no choice now"
 CANNOT = "you cannot kill"  # said of one that heals as fast as she can hurt it, see moves._no_lost_cause
 IN_THE_WAY = 170.0  # somebody nearer than this stands where she would have to walk
@@ -125,7 +129,9 @@ def _price(session: Any, each: dict[str, float | None],
 
 
 def _healing(session: Any, obs: dict[str, Any]) -> float:
-    return POTIONS * sum(p["total"] * p["count"] for p in combat_magic.healing_potions(session, obs))
+    bottles = (p["total"] for p in combat_magic.healing_potions(session, obs)
+               for _ in range(min(p["count"], AT_ONCE)))
+    return POTIONS * sum(itertools.islice(bottles, AT_ONCE))  # the strongest come first
 
 
 def too_much(session: Any) -> bool:
@@ -189,11 +195,11 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
     if stays and len(each) > 1:
         visible["fight_outlook"] = (f"{stays} of the {len(each)} enemies here cannot be killed with what is "
                                     "in your hand. Do not stay for this fight: go on past them, or leave")
-    elif cost > DEAR * (hp + healing):
+    elif cost > DEAR * hp:
         visible["fight_outlook"] = (
             f"To kill {f'all {len(each)}' if len(each) > 1 else 'it'} would take about {clock:.0f} s and "
             f"cost you about {cost:.0f} health. You have {hp:.0f}"
-            + (f", and potions for {healing:.0f} more" if healing else ""))
+            + (f", and time in it for potions that heal about {healing:.0f}" if healing else ""))
     if rows := hemmed(session):
         visible.pop("fight_outlook", None)
         visible["hemmed_in"] = _hemmed_in(session, rows)
