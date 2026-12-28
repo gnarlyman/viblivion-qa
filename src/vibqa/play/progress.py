@@ -634,6 +634,8 @@ class Progress:
             return
         if (odds := go.get("fight_odds")) and odds.get("verdict") == "drowned":
             return  # not the foe's doing (AI-817)
+        if odds and odds.get("no_blow"):
+            return  # she never struck it (AI-825)
         if odds:
             self.too_strong[base] = {"name": name, "you_lost": odds.get("you_lost_hp", 0),
                                      "it_lost_pct": odds.get("it_lost_pct", 0)}

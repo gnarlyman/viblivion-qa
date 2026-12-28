@@ -2753,6 +2753,8 @@ class PlaySession:
         # Judge each way of fighting on its own record. Haiku v17y (`20261218_171711_2ea2` t432)
         # switched from the sword to Cold Touch as advised; the sword's losses still said "losing"
         # after its first good cast, and it went back to retreating.
+        landed = [result[k] for k in ("swings", "shots", "casts") if isinstance(result.get(k), (int, float))]
+        row["blows"] = row.get("blows", 0) + (sum(landed) if landed else 1)  # not told: there was one
         method = "magic" if result.get("casts") else "melee" if result.get("swings") else row.get("method")
         if method and row.get("method") and method != row["method"]:
             row.update(you_lost=0.0, it_lost=0.0)
@@ -2786,13 +2788,17 @@ class PlaySession:
         name = self.name_of(ref, actor.get("base")) or "this creature"
         # AI-505: she had killed Flame Atronachs when one more was put down as too strong. One bad exchange
         # does not undo a kill of the same kind, a death does. The advice for this fight stands all the same.
-        if hp1 <= 0 or (actor.get("base") or ref) not in (self.__dict__.get("beaten") or {}):
+        # And where she did not strike once, nothing was learned about it. The staff in the hand of
+        # batch1_knight_039 never went off (AI-811), so it ran from every Clannfear, to its death (AI-825).
+        won = (actor.get("base") or ref) in (self.__dict__.get("beaten") or {})
+        if row["blows"] and (hp1 <= 0 or not won):
             too_strong = self.__dict__.setdefault("too_strong", {})
             cell = PlaySession._cell_key((self.cur or {}).get("cell_id"))
             prior = too_strong.get(actor.get("base") or ref) or {}
             too_strong[actor.get("base") or ref] = {
                 "name": name, "you_lost": round(row["you_lost"] / many),
-                "it_lost_pct": round(100 * row["it_lost"]), "armor": PlaySession._armor_on(self.cur),
+                "it_lost_pct": round(100 * row["it_lost"]), "blows": row["blows"],
+                "armor": PlaySession._armor_on(self.cur),
                 "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
                 **{k: prior[k] for k in ("regenerates", "weapon") if prior.get(k)},
                 **PlaySession._now_at(self),
@@ -2819,7 +2825,7 @@ class PlaySession:
         result["fight_odds"] = {
             "you_lost_hp": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "its_health_pct": round(100 * it1), "your_hp": round(hp1),
-            "verdict": "losing",
+            "verdict": "losing", **({} if row["blows"] else {"no_blow": True}),
             "hint": losing + advice,
         }
         return result
@@ -2991,7 +2997,10 @@ class PlaySession:
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
                 continue
-            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates", "weapon", "armor")
+            if not (entry.get("it_lost_pct", 1) or entry.get("blows") or entry.get("regenerates")):
+                continue  # from before AI-825: perhaps she never struck it
+            keep = ("name", "you_lost", "it_lost_pct", "blows", "cells", "level", "regenerates", "weapon",
+                    "armor")
             strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
 
     @staticmethod

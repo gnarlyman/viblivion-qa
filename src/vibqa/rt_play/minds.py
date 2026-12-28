@@ -204,7 +204,8 @@ Actions for `steps`:
 - `sell` and `buy` work in an open Barter menu. `buy {"item"}` also learns a spell, by its name, from a mage
   who sells it.
 - `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is
-  ill, "Water Breathing" right before a dive. For health use `heal`.
+  ill, "Water Breathing" right before a dive. For health use `heal`. Invisibility ends as soon as she opens a
+  door, strikes, casts, or takes or uses anything: drink it on the far side of the door, not before it.
 - `drop {"item"}` puts one thing she carries, by its name, on the ground where she stands: for a quest that
   wants it left somewhere. First the step that goes to that exact place.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk

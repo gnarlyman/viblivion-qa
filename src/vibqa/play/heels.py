@@ -3,7 +3,12 @@
 batch1_neutral_034 ran on to the next town with a mountain lion at its heels. It bit twelve times, 20 health
 each, from 223 to nothing in fourteen seconds, and was never struck back. It had 160 health, less than she had
 when the third bite landed (AI-801). Of 116 such runs in 170 sessions three were like that, and none of the
-three got to where it was going."""
+three got to where it was going.
+
+A slow chase kills as well. batch1_knight_048 set out for a chapel 150,000 units off with a Clannfear behind
+it. Between two groups of bites it was free for 24 seconds, so each count began anew, and it ran on from 328
+health to 140 (AI-824). So the whole run is weighed too. In 394 recorded runs that ends that one at 184, three
+others that got nowhere, and none that got there."""
 
 from __future__ import annotations
 
@@ -16,7 +21,8 @@ from vibqa.play import protocol as P
 
 HEELS = 250.0  # somebody this near when it hurts has struck her
 BITES, LATELY = 3, 10 * P.SHIM_FPS  # so many by the same one in this time, and it keeps up with her
-AHEAD = 20 * P.SHIM_FPS  # nobody can tell what a chase costs later than this
+AHEAD = 20 * P.SHIM_FPS  # nobody can tell what a chase costs later than this, by the last few bites
+MANY, PAUSE = 4, 30 * P.SHIM_FPS  # so many with no longer rest between them tell it for the whole way
 BITE = 5.0  # health: less is no blow
 KEPT = 60 * P.SHIM_FPS  # how long she remembers that running from this one did not help
 SLOWEST = 1.5  # units a frame: she has to count as moving at all
@@ -41,7 +47,7 @@ class Heels:
     """Who has struck her on this run: (enemy, frame, health lost, where she was)."""
 
     def __init__(self, hp: Any) -> None:
-        self.hp, self.bites = hp, []
+        self.hp, self.bites = hp, []  # all by the same one, with no long rest between two of them
         self.track: deque[tuple[int, list[float], float]] = deque()
 
     def hemmed(self, session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
@@ -77,27 +83,37 @@ class Heels:
         near = min((r for r in prospects._foes(obs).values() if r["dist"] <= HEELS),
                    key=lambda r: r["dist"], default=None)
         if before - hp >= BITE and near is not None:
-            self.bites = [b for b in self.bites if b[0] == near["ref"] and 0 <= now - b[1] <= LATELY]
+            if self.bites and (self.bites[-1][0] != near["ref"] or not 0 <= now - self.bites[-1][1] <= PAUSE):
+                self.bites = []
             self.bites.append((near["ref"], now, before - hp, list(pos)))
-            if len(self.bites) >= BITES:
-                first, took = self.bites[0], max(1, now - self.bites[0][1])
-                session._at_her_heels = {
-                    "ref": near["ref"], "frame": now, "rate": sum(b[2] for b in self.bites[1:]) / took,
-                    "speed": max(SLOWEST, math.dist(first[3][:2], pos[:2]) / took)}
+            for bites, least, ahead in (([b for b in self.bites if now - b[1] <= LATELY], BITES, AHEAD),
+                                        (self.bites, MANY, math.inf)):
+                if len(bites) >= least:
+                    took = max(1, now - bites[0][1])
+                    session.__dict__.setdefault("_at_her_heels", {})[ahead] = {
+                        "ref": near["ref"], "frame": now, "rate": sum(b[2] for b in bites[1:]) / took,
+                        "speed": max(SLOWEST, math.dist(bites[0][3][:2], pos[:2]) / took)}
+        for kept in (getattr(session, "_at_her_heels", None) or {}).values():
+            kept["far"] = far
         return chaser(session, far, obs)
 
 
-def chaser(session: Any, far: float = math.inf, obs: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """The enemy that ran her down a moment ago, still about, when a run of `far` would be her death."""
-    kept, obs = getattr(session, "_at_her_heels", None), obs or getattr(session, "cur", None) or {}
+def chaser(session: Any, far: float | None = None,
+           obs: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The enemy that ran her down a moment ago, still about, when a run of `far` would be her death. Without
+    a distance it is what was left of the run on which it did."""
+    obs = obs or getattr(session, "cur", None) or {}
     now, hp = obs.get("world_frame"), obs.get("hp")
-    if not kept or not isinstance(now, int) or not isinstance(hp, (int, float)) or not (
-            0 <= now - kept["frame"] <= KEPT):
+    if not isinstance(now, int) or not isinstance(hp, (int, float)):
         return None
-    row = prospects._foes(obs).get(kept["ref"])
-    if row is None or kept["rate"] * min(far / kept["speed"], AHEAD) < hp or not beatable(session, obs, row):
-        return None
-    return row
+    for ahead, kept in (getattr(session, "_at_her_heels", None) or {}).items():
+        way = kept.get("far", math.inf) if far is None else far
+        if not 0 <= now - kept["frame"] <= KEPT or kept["rate"] * min(way / kept["speed"], ahead) < hp:
+            continue
+        row = prospects._foes(obs).get(kept["ref"])
+        if row is not None and beatable(session, obs, row):
+            return row
+    return None
 
 
 def hemmed_in(session: Any) -> bool:

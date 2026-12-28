@@ -407,6 +407,12 @@ class RtPilot(SituationController):
         """The move that needs no question: the next step of the plan, or to wait for the plan."""
         if seen.get("menu"):
             return self._at_counter(seen, rows[0])
+        # Each bite calls the question off and starts it again, and she runs on meanwhile. batch1_knight_048
+        # lost 90 of its last 140 health so, before it had an answer (AI-824).
+        if (foe := heels.chaser(self.session)) and (fight := next((
+                row for row in rows if row.action["type"] == "attack" and row.action.get("ref") == foe["ref"]
+                and not self._used_up(self._what(row, seen), TRIES)[0]), None)):
+            return fight
         if self.minds.planner is None or self._foes() or (
                 seen.get("situation") or {}).get("hostiles") or seen.get("stalled"):
             return None
