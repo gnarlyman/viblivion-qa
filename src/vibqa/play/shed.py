@@ -176,19 +176,11 @@ def lighten(session: Any) -> dict[str, Any]:
                **({"over_by": left} if left else {}))
 
 
-def lay_down(session: Any, what: str) -> dict[str, Any]:
-    """The `drop` action with the name of a thing: one of it goes on the ground where she stands.
+def named(session: Any, what: str) -> list[tuple[int, bool, str, str, str]]:
+    """The things in her pack that this name can mean: (words the name has more, in use, name, tab, form)."""
+    from vibqa.play import belongings
 
-    A quest can want that. Four Everscamps follow whoever carries their staff, until it lies at the shrine in
-    Darkfathom Cave. The planner of batch1_knight wrote "drop the staff at the altar" for hours and had no
-    step for it, so she stood there, looked for the altar six times and left again (AI-796)."""
-    from vibqa.play import belongings, loot
-
-    run, want, held = loot._Search(session), belongings._name_words(what), []
-
-    def end(outcome: str, **more: Any) -> dict[str, Any]:
-        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, **more}
-
+    want, held = belongings._name_words(what), []
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
         name = session.name_of(None, fid) or ""
@@ -196,6 +188,49 @@ def lay_down(session: Any, what: str) -> dict[str, Any]:
         if want and want <= words and item.get("count"):
             tab = _TABS.get(P.FORM_TYPES.get(item.get("ft")), "Miscellaneous tab")
             held.append((len(words - want), bool(item.get("equipped")), name, tab, fid))
+    return held
+
+
+def to_wear(session: Any, what: str) -> tuple[str, bool] | None:
+    """(name, whether it is on) of what she can put on or take in hand by this name, or None."""
+    held = [(more, not on, name) for more, on, name, tab, _ in named(session, what)
+            if tab in ("Weapons tab", "Armor and clothing tab")]
+    return (min(held)[2], not min(held)[1]) if held else None
+
+
+def put_on(session: Any, what: str) -> dict[str, Any]:
+    """The `wear` action: she puts on one thing she carries, by its name, whatever it is worth as gear.
+
+    A quest can want that. Kud-Ei's Dreamworld Amulet works only on somebody who sleeps with it on. Five plans
+    of batch1_good_054 said to equip it, no step did, and she slept twice for nothing (AI-843)."""
+    from vibqa.play import loot
+
+    run = loot._Search(session)
+    got = to_wear(session, what)
+    if got is None:
+        return {"outcome": "not_carried", "steps": 0, "frames": 0,
+                "hint": f"She carries nothing to wear or wield that is called {what}."}
+    name, on = got
+    if on:
+        return {"outcome": "not_needed", "steps": 0, "frames": 0, "hint": f"{name} is on already."}
+    worn = run.wear([name], blunt=True)
+    return {"outcome": "done" if name in worn else "not_put_on", "steps": run.steps, "frames": run.frames,
+            **({"put_on": worn} if worn else {"hint": f"The game did not put {name} on."})}
+
+
+def lay_down(session: Any, what: str) -> dict[str, Any]:
+    """The `drop` action with the name of a thing: one of it goes on the ground where she stands.
+
+    A quest can want that. Four Everscamps follow whoever carries their staff, until it lies at the shrine in
+    Darkfathom Cave. The planner of batch1_knight wrote "drop the staff at the altar" for hours and had no
+    step for it, so she stood there, looked for the altar six times and left again (AI-796)."""
+    from vibqa.play import loot
+
+    run, held = loot._Search(session), named(session, what)
+
+    def end(outcome: str, **more: Any) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": run.steps, "frames": run.frames, **more}
+
     if not held:
         return end("not_carried", hint=f"She carries nothing called {what}.")
     _, worn, name, tab, fid = min(held)

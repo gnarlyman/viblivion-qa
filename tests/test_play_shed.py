@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import chores, loot, shed, skills
+from vibqa.play import protocol as P
 
 AXE, KATANA, BOOTS, WORN, BOOK, STAFF = "00035E6E", "000977C9", "00000B01", "00000B02", "00000B03", "00000B04"
 NAMES = {AXE: "Steel War Axe", KATANA: "Akaviri Katana", BOOTS: "Leather Boots", WORN: "Silver Shortsword",
@@ -285,3 +286,63 @@ def test_the_name_of_a_thing_goes_with_drop():
 
     assert v3._KEYS_V3["drop"] == {"type": True, "option": False, "item": False}
     assert P.FORM_TYPES[33] == "WEAP"
+
+
+RING, POTION = "0002CDC6", "00000B05"
+
+
+def _dressed(monkeypatch, refuses=False):
+    names = {RING: "Dreamworld Amulet", POTION: "Dreamworld Potion", KATANA: "Akaviri Katana"}
+    kinds = {RING: "CLOT", POTION: "ALCH", KATANA: "WEAP"}
+    ft = {name: number for number, name in P.FORM_TYPES.items()}
+    s = SimpleNamespace(name_of=lambda ref, base: names.get(base), cur={"mode": 1, "possessions": {"items": [
+        dict(id=f"0x{f}", ft=ft[kinds[f]], count=1, equipped=f == KATANA) for f in names]}})
+    asked = []
+
+    def wear(gear, blunt=False):
+        asked.append((gear, blunt))
+        return [] if refuses else gear
+
+    monkeypatch.setattr(loot, "_Search", lambda session: SimpleNamespace(steps=3, frames=30, wear=wear))
+    return s, asked
+
+
+@pytest.mark.parametrize("what, outcome, asked", [
+    ("Dreamworld Amulet", "done", [(["Dreamworld Amulet"], True)]),
+    ("the dreamworld amulet", "done", [(["Dreamworld Amulet"], True)]),
+    ("Dreamworld", "done", [(["Dreamworld Amulet"], True)]),  # not the potion
+    ("Akaviri Katana", "not_needed", []),
+    ("Dreamworld Potion", "not_carried", []),
+    ("Amulet of Kings", "not_carried", []),
+])
+def test_she_puts_on_what_the_plan_names(monkeypatch, what, outcome, asked):
+    """AI-843: a quest wanted an amulet worn, five plans said so, and there was no step for it."""
+    s, clicks = _dressed(monkeypatch)
+    out = shed.put_on(s, what)
+    assert out["outcome"] == outcome and clicks == asked
+    assert out.get("put_on") == (["Dreamworld Amulet"] if outcome == "done" else None)
+
+
+def test_what_the_game_does_not_put_on_is_no_success(monkeypatch):
+    s, _ = _dressed(monkeypatch, refuses=True)
+    out = shed.put_on(s, "Dreamworld Amulet")
+    assert out["outcome"] == "not_put_on" and "put_on" not in out
+
+
+def test_wear_is_a_step_for_every_planner():
+    from vibqa.play import v3
+    from vibqa.rt_play import minds, pilot
+
+    step = {"action": {"type": "wear", "item": " Dreamworld Amulet "}, "why": "", "note": ""}
+    assert v3.validate_reply_v3(step, clean=True)["action"] == {"type": "wear", "item": "Dreamworld Amulet"}
+    for bad in ({"type": "wear"}, {"type": "wear", "item": ""}, {"type": "wear", "item": 7}):
+        with pytest.raises(P.ActionError):
+            v3.validate_reply_v3({**step, "action": bad}, clean=True)
+    with pytest.raises(P.ActionError):
+        v3.validate_reply_v3(step, clean=True, menu_kind="dialogue")
+    assert "wear" in minds.STEPS and '`wear {"item"}`' in minds.PLANNER
+    shapes = minds.closed_plan()["properties"]["steps"]["items"]["properties"]["action"]["anyOf"]
+    assert any("wear" in x["properties"]["type"]["enum"] and "item" in x["required"] for x in shapes)
+    plan, _, _ = pilot.read_plan({"strategy": "Sleep.", "steps": [
+        {"action": {"type": "wear", "item": "Dreamworld Amulet"}, "why": "to dream"}]})
+    assert plan.steps[0].action == {"type": "wear", "item": "Dreamworld Amulet"}

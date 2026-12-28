@@ -64,6 +64,7 @@ ACTION_TYPES_CLEAN = (
     "set_hours",
     "set_quantity",
     "drop",
+    "wear",
     "follow",
     "yield",
     "retreat",
@@ -123,6 +124,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": False, "item": False},
+    "wear": {"type": True, "item": True},
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -549,13 +551,15 @@ def validate_reply_v3(
         if type(hours) is not int or not 1 <= hours <= 24:
             raise P.ActionError("hours must be an integer from 1 to 24")
         out["hours"] = hours
+    elif typ == "wear":
+        if menu_kind is not None:
+            raise P.ActionError("wear works in the world, with no menu open")
+        out["item"] = _thing(action["item"], typ)
     elif typ == "drop" and action.get("option") is None:
         if menu_kind not in (None, "inventory"):
             raise P.ActionError("drop without an option works in the world and in the inventory")
         if "item" in action:
-            if not isinstance(action["item"], str) or not 1 <= len(action["item"].strip()) <= 60:
-                raise P.ActionError("drop item must be the name of one thing you carry")
-            out["item"] = action["item"].strip()
+            out["item"] = _thing(action["item"], typ)
     elif typ in ("menu_select", "drop"):
         if typ == "drop" and menu_kind != "inventory":
             raise P.ActionError("drop requires inventory")
@@ -568,6 +572,12 @@ def validate_reply_v3(
             raise P.ActionError("action.name must contain 1 to 16 ASCII letters")
         out["name"] = name
     return {"action": out, "why": why, "note": note}
+
+
+def _thing(raw: Any, typ: str) -> str:
+    if not isinstance(raw, str) or not 1 <= len(raw.strip()) <= 60:
+        raise P.ActionError(f"{typ} item must be the name of one thing you carry")
+    return raw.strip()
 
 
 def _ref(raw: Any, nearby_refs: set[str] | None) -> str:

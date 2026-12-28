@@ -59,6 +59,7 @@ from vibqa.play import (
     quest_targets,
     quest_things,
     quest_uses,
+    shed,
     skills,
     stash,
     talk,
@@ -122,7 +123,7 @@ ON_THE_SPOT = frozenset({  # a step for the place the step before it went to
     "loot", "gather", "ask", "sell", "buy", "sit", "listen", "charm", "follow", "attack", "go_to", "drop"})
 PERSONAL = frozenset({"ask", "follow", "charm"})  # a step with somebody
 OF_THE_PLACE = frozenset({"loot", "gather", "listen", "go_to", "attack", "activate"})  # for where she is now
-ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour"})
+ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", "wear"})
 # What may be worth more than the next step of the plan. Barrels, guards and her own pack are not
 AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
@@ -161,6 +162,7 @@ SETTLED = frozenset({
 # ran into the same two gates again and again, because each new plan named what lay behind them (AI-584).
 NO_WAY = frozenset({
     "stuck", "timeout", "same_blocked_route", "target_given_up", "no_safe_route", "no_route", "out_of_reach",
+    "gate_refused",
     levers.SHUT})
 BROKEN_OFF = frozenset({"partial", "cast_limit", "unsafe"})  # a heal that helped, or that an enemy ended
 NOTHING = frozenset({"locked", "found_nothing", "not_reached", "nothing_here"})  # of a search
@@ -889,6 +891,12 @@ class RtPilot(SituationController):
             what = str(x.action.get("item") or "")
             if not what or belongings.lacks(self.session, what):
                 return f"she does not carry it: {what}" if what else "it does not say what"
+        if kind == "wear":
+            what = str(x.action.get("item") or "")
+            if not (got := shed.to_wear(self.session, what)):
+                return f"she carries nothing to wear that is called {what}"
+            if got[1]:
+                return f"she has it on: {got[0]}"
         if kind == "repair":
             return self._sound()
         if kind == "stash" and not stash.next_step(self.session, self.session.cur, seen):

@@ -112,3 +112,35 @@ def test_a_body_she_names_is_walked_to_from_anywhere():
     session._stash = {}
     session.world = None
     assert [r["ref"] for r in loot.places(session, f"{BODY:08X}")] == [f"{BODY:08X}"]
+
+
+def test_a_body_that_slid_from_its_glow_lies_on_the_far_rim():
+    """AI-740: the two wisps of batch1_good_054, by the numbers in its record."""
+    near = {"point": [111690.5, 139254.9, 21481.1], "mid": [112073.1, 139531.5, 21404.7], "rad": 515.7,
+            "dead": True}
+    far = {"point": [108480.0, 139928.4, 22149.3], "mid": [110705.3, 142246.8, 21085.7], "rad": 3452.3,
+           "dead": True}
+    assert [round(v) for v in skills.slid(near)] == [112456, 139808, 21328]
+    assert [round(v) for v in skills.slid(far)] == [112931, 144565, 20022]
+    assert skills.slid({**near, "dead": False}) is None and skills.slid(None) is None
+    assert skills.slid({**near, "mid": near["point"]}) is None  # pieces on all sides
+    assert skills.slid({**near, "rad": 95.0}) is None  # it did not go anywhere
+
+
+def test_she_goes_to_where_it_slid_first(monkeypatch):
+    went = []
+
+    def travel(session, pos, **_):
+        went.append(list(pos))
+        row = session.cur["nearby"][0]
+        if len(went) == 1:  # it slid on while she was on her way
+            row.update(mid=[500.0, 0.0, 0.0], rad=520.0)
+        if len(went) == 2:
+            session.cur["target"] = {"ref": row["ref"]}
+        return {"outcome": "stuck" if len(went) == 1 else "arrived", "steps": 1, "frames": 10}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    wisp = _Hall([(0.0, 0.0)], rock=0.0, rad=320.0)
+    wisp.cur["nearby"][0].update(pos=[0.0, 0.0, 0.0], mid=[300.0, 0.0, 0.0])
+    assert skills.rummage(wisp, f"{BODY:08X}")["outcome"] == "arrived"
+    assert went == [[600.0, 0.0, 0.0], [1000.0, 0.0, 0.0]]

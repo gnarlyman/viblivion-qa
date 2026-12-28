@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import passage, skills, vision
+from vibqa.play import loot, passage, skills, vision
 from vibqa.play import protocol as P
 
 EXIT, GATE = "000000A1", "000000B2"
@@ -487,3 +487,65 @@ def test_a_wall_before_the_thing_sends_her_to_the_door(monkeypatch):
     s.stuck_targets = {}
     out = skills.go_to(s, EXIT)
     assert (out["outcome"], out["via_ref"]) == ("wrong_floor", "00000F95") and not s.stuck_targets
+
+
+def _refusing(monkeypatch, answers=1, opens=False):
+    """A gate that brings up a message when it is used, and stays shut."""
+    from vibqa.play import care
+
+    s = Hall()
+    s.cur["nearby"][0].update(pos=[0, 60, 0], mid=[0, 60, 60], rad=190, open_state=3)
+    s.cur.update(pos=[0, -40, 0], target=dict(ref=GATE, form_type=24), game_hour=10.0)
+
+    def step(tf, kind, real=s.step):
+        after = real(tf, kind)
+        if kind == "open_gate":
+            after["mode"] = 2
+            after["nearby"] = [dict(after["nearby"][0], open_state=2 if opens else 3), *after["nearby"][1:]]
+        return after
+
+    def close(session):
+        if answers != 1:
+            return 0  # a question, which is not for the walk to answer
+        session.cur["mode"] = 1
+        return 1
+
+    s.step = step
+    monkeypatch.setattr(care, "_close_message", close)
+    return s
+
+
+def test_a_gate_that_answers_with_a_message_has_refused(monkeypatch):
+    """AI-841: "No matter how hard you try, the gate will not move." 21 walks went to it again."""
+    s = _refusing(monkeypatch)
+    walk = skills._GateWalk(s, EXIT)
+    after = walk.attempt(s.cur, [0, 150, 0], 3)
+    assert walk.events[-1]["outcome"] == "refused" and after["mode"] == 1
+    assert GATE in s.refused_gates and s.inputs.count("open_gate") == 1
+    # The next walk does not try it.
+    again = skills._GateWalk(s, EXIT)
+    assert again.attempt(s.cur, [0, 150, 0], 3) is s.cur
+    assert again.events[-1]["outcome"] == "refused" and s.inputs.count("open_gate") == 1
+    # Once it stands open, that is over.
+    s.cur["nearby"] = [dict(s.cur["nearby"][0], open_state=1), *s.cur["nearby"][1:]]
+    assert not skills._turned_away(s, GATE) and not s.refused_gates
+
+
+def test_routes_go_round_a_gate_that_refused(monkeypatch):
+    s = _refusing(monkeypatch)
+    skills._GateWalk(s, EXIT).attempt(s.cur, [0, 150, 0], 3)
+    asked = []
+    grid = SimpleNamespace(detour=lambda here, goal, avoid, gates: asked.append(gates) or [[1.0, 2.0, 3.0]])
+    s.new_game = True
+    assert skills.detour(s, grid, s.cur, [0, 900, 0], []) and [g[:2] for g in asked[0]] == [[0, 60]]
+    assert not skills.detour(s, grid, s.cur, [0, -900, 0], [])  # on this side of it
+    monkeypatch.setattr(loot, "_hours", lambda session: s.refused_gates[GATE][2] + skills.REFUSED_FOR)
+    assert not skills.detour(s, grid, s.cur, [0, 900, 0], [])  # she may be let in by now
+
+
+@pytest.mark.parametrize("how", [dict(answers=2), dict(opens=True)])
+def test_a_question_or_a_gate_that_moves_is_no_refusal(monkeypatch, how):
+    s = _refusing(monkeypatch, **how)
+    walk = skills._GateWalk(s, EXIT)
+    walk.attempt(s.cur, [0, 150, 0], 3)
+    assert walk.events[-1]["outcome"] != "refused" and not getattr(s, "refused_gates", None)
