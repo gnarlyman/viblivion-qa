@@ -65,3 +65,14 @@ Call a foe isolated only when the others need clearly longer to arrive than the 
 `E:\ViblivionQA\ai_sessions\batch1_neutral_041`: `events.jsonl` turns 709 to 735, `situation\choices.jsonl` turn 713.
 
 Related: AI-360, AI-369, AI-811.
+
+## Seen again: she died in the very fight that was called a 1v1
+
+Urzara, `batch1_knight_042` (build 393), Serpent's Trail:
+
+| Turn | Label | Others in view | Result |
+| --- | --- | --- | --- |
+| 712 | "ISOLATED 1v1" on a Mountain Lion, 690 units | Pale Pass Ogre Stonewrecker 1,062 | 2.3 foes on average, 283 to 216 health |
+| 721 | "ISOLATED 1v1" on a Timber Wolf, 207 units | Black Bear 616, Spriggan 750 | 2.4 foes on average, 72 blows taken, 5 potions, **dead** from 248 health |
+
+At turn 721 the gap was 409 units, so both parts of the rule held (`primary.dist <= 240 and min_other_dist >= 380`, and a gap of 280 or more with 78 percent health). She had just retreated twice from the same three foes to pull them apart, and the label told her that this had worked.
