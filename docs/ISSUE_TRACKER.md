@@ -1081,7 +1081,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-862](issues/AI-862/README.md)** | AI Play / Navigation | Fixed (PR #127); live check pending | She stands still for seconds among enemies while the harness looks for a way round | PR #127, batch1_knight_070 t216 |
 | **[AI-863](issues/AI-863/README.md)** | AI Play / Navigation | Fixed (PR #128); live check pending | Runs into the column of fire for a body that lies in it: the guard counts on a slower runner | batch1_knight_072 t175, AI-788 |
 | **[AI-864](issues/AI-864/README.md)** | AI Play / Navigation | Fixed (PR #129); live check pending | To and fro through the same doors of an Oblivion gate: 190 decisions and still inside | PR #129 |
-| **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | **OPEN** | Strikes at air for a whole fight: one far hit sets the reach of the weapon | - |
+| **[AI-865](issues/AI-865/README.md)** | AI Play / Combat | Fixed (PR #130); live check pending | Strikes at air for a whole fight: one far hit sets the reach of the weapon | PR #130 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

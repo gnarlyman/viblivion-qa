@@ -15,3 +15,5 @@
 **Measured** on 9,926 blows of 1,985 recorded fights: most kinds follow the game's rule. Ogres and `0001E5EF` do not.
 
 Related: AI-618.
+
+**Fixed in PR #130** (2026-12-28). Three misses short of a far hit now outweigh it. On the recorded fights this leaves out 101 of 892 vain blows and 9 of 7,782 that landed.
