@@ -17,7 +17,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from vibqa.play import onward, potions, vision
+from vibqa.play import onward, potions, prospects, vision
 from vibqa.play.skills import KEY_NOTE
 
 MOST = 60  # of one list
@@ -28,6 +28,7 @@ FAR = 2500.0  # units: nobody walks farther to talk
 CHORES = re.compile(r"\bUse (repair|practice|spar|brew|gather)\b")  # in the `how` of a goal
 LIGHTEN = "Drop the spare things worth least until you can walk again, in one action"
 PAGES = {"inventory", "container", "item_selection", "magic"}
+LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  # a fight behind her
 WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
          "spar"}
 WEDGED = {"stuck", "blocked", "no_path", "motion_blocked", "wrong_floor"}
@@ -105,7 +106,18 @@ def listed(
         known |= {what, same({k: v for k, v in action.items() if k != "past_enemies"})}
         keys.add(key)
         out.append(Move(key, row.text, action, row.source))
-    return out[:most]
+    return _no_lost_cause(seen, out)[:most]
+
+
+def _no_lost_cause(seen: dict[str, Any], rows: list[Move]) -> list[Move]:
+    """Without the blows at what heals as fast as she can hurt it, as long as she can go somewhere. It said so
+    beside each of them, and batch1_neutral_054 struck at a Gloom Wraith all the same. Of seven such fights
+    three were her death, and the one she won was the plan's: the troll was all but dead (AI-833)."""
+    lost = {r["ref"] for r in seen.get("nearby") or () if prospects.CANNOT in str(r.get("outlook"))}
+    if not lost or seen.get("menu") or not any(r.action["type"] in LEAVES for r in rows):
+        return rows
+    return [r for r in rows if r.source == "plan" or r.action["type"] != "attack"
+            or r.action.get("ref") not in lost]
 
 
 # --- in a menu ---

@@ -223,6 +223,25 @@ def test_running_is_refused_and_not_offered_while_she_is_held():
     assert {m.action["type"] for m in free} == {"attack", "retreat", "travel"}
 
 
+def test_no_blows_are_offered_at_what_she_cannot_kill_while_she_can_leave():
+    """batch1_neutral_054 read "you cannot kill it", struck at it, and died of four Gloom Wraiths (AI-833)."""
+    wraith, rat = ({"ref": ref, "type": "CREA", "name": name, "hostile": True, "dist": 80}
+                   for ref, name in (("000000A1", "Gloom Wraith"), ("000000A2", "Rat")))
+    wraith["outlook"] = f"heals 4 health a second and you deal about 4: {prospects.CANNOT} it with what is in"
+
+    def struck(plan=(), **more):
+        rows = moves.listed({"nearby": [wraith, rat], **more}, plan=plan)
+        assert more or "retreat" in {m.action["type"] for m in rows}
+        return {m.action["ref"] for m in rows if m.action["type"] == "attack"}
+
+    assert struck() == {"000000A2"}
+    assert struck(hemmed_in="x") == {"000000A1", "000000A2"}  # there is nowhere to go
+    planned = {"type": "attack", "ref": "000000A1"}
+    assert struck(plan=[("plan_1", "It has 32 health left", planned)]) == {"000000A1", "000000A2"}
+    wraith["outlook"] = "takes minutes to kill at the 4 health a second you deal"
+    assert struck() == {"000000A1", "000000A2"}
+
+
 def test_a_long_run_is_not_offered_with_one_at_her_heels():
     foe = {"ref": "000000A2", "type": "CREA", "name": "Mountain Lion", "hostile": True, "dist": 120}
     plan = [("plan_1", "Go on", {"type": "travel", "query": "Belletor's Folly", "past_enemies": True})]
