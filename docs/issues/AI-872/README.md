@@ -33,3 +33,7 @@
 ## How common are fights without a blow?
 
 Last 45 career sessions, 684 attacks: 50 ended stuck, unreachable, lost or timed out without a swing, about 10 of 288 minutes; 11 of them here. Outside this session, 15 stretches of a chase led nowhere, nearly all with the enemy 180â€“300 units below an edge or far above. Two of those were calm people 1,600 and 2,600 units overhead (`batch1_knight_081`). Not fixed here.
+
+## Merged
+
+PR #139 (`dfc308fa`). Counted again: from decision 61 on 20 attacks on the four on the wall, without a swing (two of them died by other hands). On the recorded steps they are let go in all but 92, 0, 79 and 80 of the last 3,361.
