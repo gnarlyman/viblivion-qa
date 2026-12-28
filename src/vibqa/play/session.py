@@ -638,6 +638,7 @@ class PlaySession:
         self.saved_stats: dict[str, Any] = {}
         self.saved_wear: dict[str, float] = {}
         self.saved_whole: set[str] = set()  # worn and at full health
+        self.saved_spare: dict[str, float | None] = {}  # the best copy in the pack of what is worn
         self.broken_items: set[str] = set()
         self.quest_catalog: dict[int, quest_log.Quest] = {}
         self.dialogue_gates: dialogue_gates.Gates | None = None
@@ -786,6 +787,7 @@ class PlaySession:
                     self.saved_stats = advancement.snapshot(Path(self.node["save"]))
                     self.saved_wear = probe_saves.worn_health(Path(self.node["save"]))
                     self.saved_whole = probe_saves.worn_whole(Path(self.node["save"]))
+                    self.saved_spare = probe_saves.spare_health(Path(self.node["save"]))
                     self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
@@ -1790,6 +1792,7 @@ class PlaySession:
                 whereabouts.saved(self, earned)
                 self.saved_wear = probe_saves.worn_health(earned)
                 self.saved_whole = probe_saves.worn_whole(earned)
+                self.saved_spare = probe_saves.spare_health(earned)
                 self._blows = self._mend_goes = 0  # wear is read now
                 self.broken_items = probe_saves.broken_gear(earned)
                 self.progress.practice.checkpoint(earned)

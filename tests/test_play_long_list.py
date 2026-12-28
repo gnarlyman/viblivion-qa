@@ -121,3 +121,13 @@ def test_a_turn_of_the_wheel_is_a_players_input(monkeypatch):
     assert checkpoints._verify_turn(row, 5) == (6, False)
     events = [line for line in text.splitlines() if line[:1].isdecimal()]
     assert all(breadcrumb_audit._INPUT_LINE.fullmatch(line) for line in events)
+
+
+def test_all_copies_of_a_thing_come_into_view(monkeypatch):
+    """The replay for AI-850 put on three sound copies. Of the fourth only the broken one was in view."""
+    names = [f"Book {i:02}" for i in range(5)] + ["Cuirass", "Cuirass"] + [f"Rope {i}" for i in range(9)]
+    p = pack(monkeypatch, names)
+    assert "Cuirass" in [o["label"] for o in v3.menu_of(p.cur)["options"]]  # the first one, at the edge
+    assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]
+    assert [o["label"] for o in v3.menu_of(p.cur)["options"]].count("Cuirass") == 2
+    assert skills.bring_up(p, "Cuirass")["outcome"] == "shown" and p.turns == ["wheel"]

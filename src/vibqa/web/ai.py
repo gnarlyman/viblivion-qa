@@ -897,11 +897,11 @@ def _live_equipment_cached(
     saved = dict(wear)
 
     def durability(item: dict, kind: str, maximum: int) -> int | None:
-        # Turns identify base forms, not individual copies. Only join unambiguous worn items.
+        # Turns identify base forms, not individual copies. The save marks the copy that was worn.
         key = str(item.get("id"))
         if (
             not maximum or key not in saved or pos_data.get("items_complete") is not True
-            or counts[key] != 1 or type(item.get("count")) is not int or item["count"] != 1
+            or counts[key] != 1 or type(item.get("count")) is not int or item["count"] < 1
             or protocol.FORM_TYPES.get(item.get("ft")) != kind
         ):
             return None
