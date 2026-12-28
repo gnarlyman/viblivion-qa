@@ -8,7 +8,7 @@ Never edit code or checkout feature branches inside the main checkouts (`C:\User
 
 | Team & Lead | Primary Scope | Reusable Pool Slots (`E:\ViblivionQA\worktrees\pool\`) |
 | :--- | :--- | :--- |
-| **Team 1: Antigravity (`@agy-lead`)** | `viblivion` C++ engine fixes (`G-*`, `S-*`), `@repro` verification, `stack/1..6` PR stacks, `integration/qa-live` builds, cross-model 3P Opus PR verification | `vib-fix-1`, `vib-fix-2`, `vib-stack-int` *(preserve `build/x64` incremental caches)* |
+| **Team 1: Antigravity (`@agy-lead`)** | `viblivion` C++ engine fixes (`G-*`, `S-*`), `@repro` verification, native GitHub PR stacks (`stack:*` / `standalone`), clean non-draft `integration/qa-live` builds, cross-model 3P Opus PR verification | `vib-fix-1`, `vib-fix-2`, `vib-stack-int` *(preserve `build/x64` incremental caches)* |
 | **Team 2: Claude (`@claude-lead`)** | Live/graduated LLM Play Session Watchers, nuanced `rt-play` tactical/quest/dialogue judgment (`AI-*`), WebUI UX specs & Playwright visual taste sign-off | `qa-claude-1` *(reuses main `.venv` via `PYTHONPATH=<slot>\src`)* |
 | **Team 3: Codex (`@codex-lead`)** | `rt-play` (`Sol 6.2 low`) planning, `play investigate` & `s_*.txt` scenarios, integration build sweeps (`compare-builds`), and `viblivion-qa` WebUI/play-infra/harness engineering (`H-*`, `AI-*`) | `qa-codex-1`, `qa-codex-scen` *(lease-locked `write_scope` globs)* |
 
@@ -32,7 +32,7 @@ Never edit code or checkout feature branches inside the main checkouts (`C:\User
 
 - **Strict Repo Boundary:** All QA, shim (`vib_sdl2_shim`), runner, scenario, comparator, and oracle code stays **strictly in `viblivion-qa`**—never in `viblivion`.
 - **Standalone In-Game Repros + QA Permalinks:** Game bug repros must use **only `Oblivion64.exe`** (`Ctrl+V` console paste or inline `<details>` `@repro` block—no external gists). Upstream PRs on `new-coke/viblivion` follow `.agents/skills/viblivion-pr-authoring/SKILL.md` (jargon-free `### What This Fixes` opening + `Reproduced by (viblivion-qa)` commit permalink + `R# vs V#` run IDs).
-- **Fork PR Stacks (`gnarlyman/viblivion`):** Group fixes into `stack/1-save-extradata` .. `stack/6-physics-highfps`, label with `stage:1-fixing` .. `stage:4-upstream-open` / `scope:fork-only`, soak in `integration/qa-live` (which pre-merges `staging/upstream-pr144`), and only open stack-root PRs on `new-coke/viblivion` once `stage:3-upstream-ready`.
+- **Fork PR Stacks (`gnarlyman/viblivion`):** Chain overlapping Ready PRs using native GitHub PR stacking (`base` set to parent PR branch) across `stack:actor-save`, `stack:threading-render`, and `stack:obse` (with `stack/up-*` mirrors of open upstream PRs labeled `upstream-open` at the bottom of each stack, never mutating live upstream PR branches); keep zero-overlap Ready PRs on `base: main` labeled `standalone`. Label Ready PRs in `integration/qa-live` with `qa-soaking` (promoting stack roots via `upstream-ready`), and exclude all Draft PRs (`needs-verification` / `fork-only`) from stacks and `integration/qa-live`.
 - **WebUI Verification (Playwright Chromium):** Start an isolated `vibqa serve --port <free> --no-worker`, run `.\.venv\Scripts\python.exe tools\ui_check.py --base http://127.0.0.1:<port> --out <dir> <routes...>`, and visually inspect every `ui_<route>.png` (`read_file`) with `0` console/page errors before merging.
 
 ## 4. Host GPU Ceiling (`<= 12` `Oblivion64.exe`), Career Rollover & Windows Hygiene

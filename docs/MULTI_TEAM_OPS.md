@@ -10,7 +10,7 @@ Each harness owns work matched to its strengths and independent subscription quo
 
 | Lead | Default Model | Primary Responsibilities | Reusable Pool Slots (`E:\ViblivionQA\worktrees\pool\`) |
 | --- | --- | --- | --- |
-| **`@agy-lead`** (`queue:engineering`) | `Orchestrator (Carbon)` *(Carbon root-cause + Helium/Hydrogen builds)* | `viblivion` C++ engine fixes (`G-*`, `S-*`), standalone `@repro` builds, `stack/1..6` PR stack rebases, `integration/qa-live` release candidates, 3P Opus cross-model PR verification | `vib-fix-1`, `vib-fix-2`, `vib-stack-int` *(preserve incremental `build/x64` `.obj` caches & `toolchain/deps` junctions)* |
+| **`@agy-lead`** (`queue:engineering`) | `Orchestrator (Carbon)` *(Carbon root-cause + Helium/Hydrogen builds)* | `viblivion` C++ engine fixes (`G-*`, `S-*`), standalone `@repro` builds, native GitHub PR stacks (`stack:*` / `standalone`), non-draft `integration/qa-live` release candidates, 3P Opus cross-model PR verification | `vib-fix-1`, `vib-fix-2`, `vib-stack-int` *(preserve incremental `build/x64` `.obj` caches & `toolchain/deps` junctions)* |
 | **`@claude-lead`** (`queue:qa-and-play-engineering`) | `Claude Opus 5.6` *(+ Sonnet Watchers)* | Live/graduated AI-play session supervision, career rollover & mod manifests, tactical/behavioral `rt-play` fixes (`AI-*`), WebUI UX specs & Playwright visual sign-off | `qa-claude-1` *(reuses main `.venv` via `PYTHONPATH=<slot>\src`)* |
 | **`@codex-lead`** (`queue:scenarios-and-gates`) | `gpt-6.3-astra` *(+ `gpt-6.1-sol` / low-effort `rt-play` planner)* | Integration build parity sweeps & `compare-builds` certification gates, `play investigate` scenario mining (`s_*.txt`), and `viblivion-qa` Python/WebUI/harness coding (`H-*`, `AI-*`) | `qa-codex-1`, `qa-codex-scen` |
 
@@ -97,16 +97,16 @@ uv run vibqa ops wait-jobs --all-active --timeout 1800
 - **Locked `100vh` Three-Pane Layout (`#ops`):**
   - **Left Pane:** Tabbed **Pools & Routing** (live 5-pool bars + active circuit-breaker assignments) and **Worktrees** (live slot leases + 1-click force release).
   - **Center Pane:** Persistent `CREATE_NO_WINDOW` `stream-json` / JSONL streaming threads to `@agy-lead`, `@claude-lead`, and `@codex-lead` with vendored offline GFM Markdown + DOMPurify rendering (`marked@18.4.4` + `dompurify@3.5.2`), copyable code blocks, folded tool-step history, 1-second live working heartbeat bars, mid-turn message queueing, `Interrupt` / `New`, and `/ticket <title>` zero-token work-order creation.
-  - **Right Pane:** Tabbed **Queues** (work orders + Noise Gate incidents), **PR Stacks** (`integration/qa-live` + `stack/1..6` + bridge health), **Worker Peek** (read-only background JSONL transcripts), and **Tracker** (live `ISSUE_TRACKER.md` search + rendered Markdown issue pages).
+  - **Right Pane:** Tabbed **Queues** (work orders + Noise Gate incidents), **PR Stacks** (`integration/qa-live` + `stack:actor-save`, `stack:threading-render`, `stack:obse`, `standalone` + bridge health), **Worker Peek** (read-only background JSONL transcripts), and **Tracker** (live `ISSUE_TRACKER.md` search + rendered Markdown issue pages).
 - **Global Slide-Over Drawer (`Ctrl+.`):** Accessible from every WebUI route (`#compare`, `#ai`, `#live`, `#builds`, etc.) with shared in-memory scroll/streaming state and a 1-click **"Attach view context"** chip.
 
 ---
 
 ## 6. Fork PR Stacks & Career Build/Mod Rollover
 
-- **Domain Stacks on `gnarlyman/viblivion` (`E:\ViblivionQA\worktrees\pool\stack_manifest.json`):**
-  - `staging/upstream-pr144` -> base for `stack/1-save-extradata`, `stack/2-refr-ai-teardown`, `stack/3-threading-io-shutdown`, `stack/4-obse-core-and-waves`, `stack/5-render-ui-audio`, and `stack/6-physics-highfps`.
-  - `integration/qa-live` merges all 6 stacks for continuous QA soak builds (`<= 12` concurrent `Oblivion64.exe` GPU cap across sweeps + AI play). Fork PRs carry `stage:1-fixing` .. `stage:4-upstream-open` or `scope:fork-only`.
+- **Native GitHub PR Stacks on `gnarlyman/viblivion` (`E:\ViblivionQA\worktrees\pool\stack_manifest.json`):**
+  - Overlapping Ready PRs are chained via GitHub PR `--base` branches into 3 domain stacks (`stack:actor-save`, `stack:threading-render`, `stack:obse`) with `stack/up-*` mirrors (`upstream-open`) of open `new-coke/viblivion` PRs at the stack roots; disjoint Ready PRs target `main` (`standalone`).
+  - `integration/qa-live` merges `staging/upstream-pr144` + the 3 stack tips + `standalone` Ready PRs (`qa-soaking`, `<= 12` concurrent `Oblivion64.exe` GPU cap across sweeps + AI play). Draft PRs (`needs-verification`, `fork-only`) are strictly excluded from stacks and `integration/qa-live`.
 - **Career Rollover & Orthogonal Mod Manifests (`src/vibqa/play/career.py`):**
   - Certified `integration/qa-live` builds (`ops/certified_build.json`) roll active AI-play careers forward at their next save checkpoint with a 2-strike zero-save canary auto-rollback (`check_post_swap_canary`).
   - Per-career `mod_manifest` is orthogonal to `build_id` and strictly monotonic append-only (`append_mods`, `fork_career`) so saves remain load-order compatible across engine builds.
