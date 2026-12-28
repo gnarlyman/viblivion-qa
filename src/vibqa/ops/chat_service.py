@@ -104,10 +104,20 @@ class ChatClient:
         self._start_if_needed()
         deadline = time.monotonic() + _REQUEST_SECONDS
         with self.store._conn() as conn:
-            request_id = conn.execute(
-                "INSERT INTO chat_requests(action,payload,expires_at) VALUES(?,?,?)",
-                (action, json.dumps({"lead_id": lead_id, **params}), time.time() + _REQUEST_SECONDS),
-            ).lastrowid
+            force_queued = action == "force_queued"
+            with conn:
+                if force_queued:
+                    # Reserve the existing prompt before the owner can drain the queue.
+                    # The owner also checks the turn ID when processing the interrupt.
+                    conn.execute("BEGIN IMMEDIATE")
+                    self.store.prioritize_agy_message(
+                        conn, lead_id, params.pop("message_id"), params["expected_turn_id"]
+                    )
+                    action = "interrupt"
+                request_id = conn.execute(
+                    "INSERT INTO chat_requests(action,payload,expires_at) VALUES(?,?,?)",
+                    (action, json.dumps({"lead_id": lead_id, **params}), time.time() + _REQUEST_SECONDS),
+                ).lastrowid
             while True:
                 row = conn.execute("SELECT response FROM chat_requests WHERE id=?", (request_id,)).fetchone()
                 if row and row["response"]:
@@ -122,6 +132,8 @@ class ChatClient:
                     if conn.execute(
                         "DELETE FROM chat_requests WHERE id=? AND claimed=0", (request_id,)
                     ).rowcount:
+                        if force_queued:
+                            raise ChatUnavailable("Message prioritized. Stop timed out. Check chat.")
                         raise ChatUnavailable("Chat service unavailable. Request was not sent.")
                     raise ChatUnavailable("Delivery uncertain. Check the conversation before retrying.")
                 time.sleep(0.025)

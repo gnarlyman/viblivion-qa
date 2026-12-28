@@ -1,11 +1,6 @@
-/**
- * Multi-Team Operations Command Center (`#ops`) + Global Hybrid Slide-Over Chat Drawer.
- * Shares one normalized in-memory state across both surfaces so switching between the
- * docked right-hand drawer (on `#compare`, `#ai`, `#live`, etc.) and full-screen `#ops`
- * requires zero reload and preserves live streaming tokens, tool calls, and drafts.
- */
+/** Ops workspace and the persistent chat sidebar shared across all routes. */
 
-import { apiGet, apiPost, badge, esc, openModal, parseHash, tag } from "../api.js";
+import { apiGet, apiPost, badge, esc, openModal, parseHash, showToast, tag } from "../api.js";
 import { installMarkdownCopyHandler, renderMarkdown } from "../markdown.js";
 
 const STATE = {
@@ -16,7 +11,7 @@ const STATE = {
   submitting: new Set(),
   leftTab: localStorage.getItem("vibqa.ops.ltab") || "pools",
   rightTab: localStorage.getItem("vibqa.ops.rtab") || "queues",
-  drawerOpen: localStorage.getItem("vibqa.ops.drawer") === "1",
+  drawerOpen: (localStorage.getItem("vibqa.ops.sidebarOpen") ?? (innerWidth < 840 ? "0" : "1")) === "1",
   attachContext: true,
   currentRouteTab: "overview",
   orderStatus: "hide-done",
@@ -127,7 +122,7 @@ function updateOpsNavBadges() {
     navBadge.textContent = String(total);
     navBadge.className = total > 0 ? `nav-count ${runningLeads ? "is-live" : ""}` : "nav-count hidden";
   }
-  renderDrawerTogglePill();
+  updateChatToggle();
 }
 
 function formatPctBar(pct, label, sub = "") {
@@ -271,6 +266,8 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
   const peerFrom = ctx?.peer_from || "";
+  const forceTurn = m.role === "user" && m.status === "queued" && !m.delivery &&
+    STATE.overview?.leads?.find((l) => l.lead_id === m.lead_id && l.harness === "agy")?.active_turn_id;
   const isStreaming = m.status === "streaming";
   const olderTools = tools.length > 5 ? tools.slice(0, -5) : [];
   const recentTools = tools.length > 5 ? tools.slice(-5) : tools;
@@ -291,6 +288,9 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
         <span class="ops-msg-author">${esc(authorLabel)}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
         ${deliveryBadge(m)}
+        ${forceTurn ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="force-queued"
+          data-lead="${esc(m.lead_id)}" data-turn="${forceTurn}" data-message="${m.id}"
+          title="Stop the current task and run this queued message first">Force send</button>` : ""}
       </header>
       ${ctx && !peerFrom ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
       ${m.thoughts ? `
@@ -370,25 +370,24 @@ function resolveActiveLead(ov) {
   };
 }
 
-function renderChatTabsInner(leads, lead, compact) {
+function renderChatTabsInner(leads, lead) {
   return `
         ${leads.map((l) => {
           const active = l.lead_id === lead.lead_id;
           return `
             <button type="button" role="tab" aria-selected="${active}"
-              class="ops-lead-tab ${active ? "is-active" : ""}"
+              title="${esc(l.title)}" aria-label="${esc(l.title)}" class="ops-lead-tab ${active ? "is-active" : ""}"
               data-ops-do="select-lead" data-lead="${esc(l.lead_id)}">
               <span class="ops-dot is-${l.status === "running" ? "running" : "idle"}"></span>
-              <span class="mono">${esc(l.title)}</span>
-              ${l.status === "running" && !compact ? `<span class="ops-tab-working">working</span>` : ""}
+              <span class="mono ops-lead-name">${esc(l.title)}</span>
+              <span class="mono ops-lead-short">${esc((l.title || l.lead_id).replace(/-lead$/, ""))}</span>
+              ${l.status === "running" ? `<span class="ops-tab-working">working</span>` : ""}
               ${l.queued_count ? `<span class="count">${l.queued_count}</span>` : ""}
             </button>`;
         }).join("")}
-        ${compact ? `
-          <div class="spacer"></div>
-          <button type="button" class="icon-btn" data-ops-do="expand-ops" title="Open full #ops Command Center">⤢</button>
-          <button type="button" class="icon-btn" data-ops-do="close-drawer" title="Close drawer (Ctrl+.)">✕</button>
-        ` : ""}`;
+        <div class="spacer"></div>
+        ${STATE.currentRouteTab === "ops" ? "" : `<button type="button" class="icon-btn" data-ops-do="expand-ops" aria-label="Open Ops" title="Open Ops">&#x2922;</button>`}
+        <button type="button" class="icon-btn" data-ops-do="close-drawer" aria-label="Collapse chat" title="Collapse chat (Ctrl+.)">&#x276F;</button>`;
 }
 
 function renderChatLeadBarInner(ov, lead) {
@@ -438,11 +437,11 @@ function renderSendActions(lead) {
     </div>`;
 }
 
-function patchChatShellInPlace(shell, ov, { compact = false } = {}) {
+function patchChatShellInPlace(shell, ov) {
   const leads = ov?.leads || [];
   const lead = resolveActiveLead(ov);
   const tabsEl = shell.querySelector(".ops-lead-tabs");
-  if (tabsEl) tabsEl.innerHTML = renderChatTabsInner(leads, lead, compact);
+  if (tabsEl) tabsEl.innerHTML = renderChatTabsInner(leads, lead);
 
   const barEl = shell.querySelector(".ops-lead-bar");
   const active = document.activeElement;
@@ -495,17 +494,17 @@ function syncTranscriptMessagesInPlace(box, leadId, msgs) {
   }
 }
 
-function renderChatPane(ov, { compact = false } = {}) {
+function renderChatPane(ov) {
   const leads = ov?.leads || [];
   const lead = resolveActiveLead(ov);
   const msgs = STATE.messagesByLead.get(lead.lead_id) || [];
   const draft = STATE.draftByLead.get(lead.lead_id) || "";
-  const routeCtx = compact ? currentRouteContext() : null;
+
 
   return `
-    <div class="ops-chat-shell ${compact ? "is-compact" : ""}" data-chat-lead="${esc(lead.lead_id)}">
+    <div class="ops-chat-shell" data-chat-lead="${esc(lead.lead_id)}">
       <div class="ops-lead-tabs" role="tablist">
-        ${renderChatTabsInner(leads, lead, compact)}
+        ${renderChatTabsInner(leads, lead)}
       </div>
 
       <div class="ops-lead-bar small">
@@ -519,13 +518,12 @@ function renderChatPane(ov, { compact = false } = {}) {
       </div>
 
       <form class="ops-composer" data-ops-form="${esc(lead.lead_id)}">
-        ${routeCtx ? `
-          <label class="ops-ctx-chip small">
-            <input type="checkbox" data-ops-field="attach-ctx" ${STATE.attachContext ? "checked" : ""}>
-            <span>Attach view context: <code class="mono">${esc(routeCtx.label)}</code></span>
-          </label>` : ""}
+        <label class="ops-ctx-chip small" hidden>
+          <input type="checkbox" data-ops-field="attach-ctx" ${STATE.attachContext ? "checked" : ""}>
+          <span>Attach view context: <code class="mono"></code></span>
+        </label>
         <div class="ops-composer-row">
-          <textarea class="ops-input" rows="${compact ? 2 : 3}"
+          <textarea class="ops-input" rows="3"
             placeholder="Message ${esc(lead.title)} or use /ticket to create a work order"
             aria-label="Message ${esc(lead.title)}"
             data-ops-input="${esc(lead.lead_id)}">${esc(draft)}</textarea>
@@ -733,6 +731,7 @@ export async function renderOps(root) {
   ]);
   if (!root.isConnected) return;
   drawOpsPage();
+  drawOpsDrawer();
 }
 
 function renderOpsToolbarInner(ov) {
@@ -748,10 +747,8 @@ function drawOpsPage() {
   const root = STATE.pageRoot;
   if (!root || !root.isConnected || !STATE.overview) return;
   const ov = STATE.overview;
-  const lead = resolveActiveLead(ov);
 
-  // If `.ops-page` is already mounted, patch side columns and chat chrome WITHOUT replacing
-  // `.ops-transcript` or `.ops-composer` (preserving exact scroll position and focus!).
+  // Keep filter focus and scroll positions across live updates.
   const existingPage = root.querySelector(".ops-page");
   if (existingPage) {
     const toolbar = existingPage.querySelector(".ops-page-head .toolbar");
@@ -779,16 +776,6 @@ function drawOpsPage() {
       }
     }
 
-    const colCenter = existingPage.querySelector(".ops-col-center");
-    if (colCenter) {
-      const existingShell = colCenter.querySelector(".ops-chat-shell");
-      if (existingShell && existingShell.dataset.chatLead === lead.lead_id) {
-        patchChatShellInPlace(existingShell, ov, { compact: false });
-      } else {
-        colCenter.innerHTML = renderChatPane(ov, { compact: false });
-        applyTranscriptScroll(colCenter.querySelector(".ops-transcript"), lead.lead_id);
-      }
-    }
     return;
   }
 
@@ -807,87 +794,127 @@ function drawOpsPage() {
         <div class="ops-col-left">
           ${renderLeftPane(ov)}
         </div>
-        <div class="ops-col-center card ops-card">
-          ${renderChatPane(ov, { compact: false })}
-        </div>
         <div class="ops-col-right">
           ${renderRightPane(ov)}
         </div>
       </div>
     </div>`;
-  applyTranscriptScroll(root.querySelector(".ops-transcript"), lead.lead_id);
 }
 
-// ---- Global Hybrid Slide-Over Drawer (Accessible from Every Page) --------------------------
+// The sidebar belongs to the app shell, so route changes never replace its composer.
+function updateChatToggle() {
+  const toggle = document.getElementById("ops-chat-toggle");
+  if (!toggle) return;
+  const running = STATE.overview?.leads?.some((lead) => lead.status === "running");
+  toggle.querySelector(".ops-dot").classList.toggle("is-running", Boolean(running));
+}
 
-function renderDrawerTogglePill() {
-  const host = document.getElementById("ops-drawer-root");
-  if (!host) return;
-  const onOpsPage = STATE.currentRouteTab === "ops";
-  const running = (STATE.overview?.leads || []).filter((l) => l.status === "running").length;
-
-  let pill = document.getElementById("ops-float-toggle");
-  if (!pill) {
-    pill = document.createElement("button");
-    pill.id = "ops-float-toggle";
-    pill.type = "button";
-    pill.className = "ops-float-toggle";
-    pill.addEventListener("click", () => toggleOpsDrawer());
-    host.appendChild(pill);
+function installChatSidebar() {
+  let host = document.getElementById("ops-drawer-root");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "ops-drawer-root";
+    (document.getElementById("app-shell") || document.body).append(host);
   }
-  pill.classList.toggle("hidden", onOpsPage || STATE.drawerOpen);
-  pill.innerHTML = `
-    <span class="ops-dot is-${running ? "running" : "idle"}"></span>
-    <span>Ops · Chat</span>
-    <kbd>Ctrl+.</kbd>`;
+  host.innerHTML = `
+    <button id="ops-chat-toggle" type="button" title="Open chat (Ctrl+.)" aria-label="Open chat"
+      aria-controls="ops-drawer-panel"><span class="ops-dot"></span>Chat</button>
+    <div class="ops-splitter" role="separator" aria-orientation="vertical" tabindex="0"
+      aria-label="Chat width" aria-controls="ops-drawer-panel"
+      title="Drag or use arrow keys to resize chat. Double-click to reset."></div>
+    <aside id="ops-drawer-panel" aria-label="Agent chat"></aside>`;
+  host.querySelector("button").addEventListener("click", () => toggleOpsDrawer(true));
+  const divider = host.querySelector(".ops-splitter");
+  const nav = document.querySelector(".app-nav");
+  const storageKey = "vibqa.ops.chatWidth";
+  const defaultWidth = 440;
+  let preferred = Number(localStorage.getItem(storageKey)) || defaultWidth;
+  let width;
+  let drag = null;
+
+  function resize(requested = preferred) {
+    const available = host.parentElement.clientWidth - (nav?.offsetWidth || 0);
+    const min = 344;
+    const max = Math.max(min, Math.min(available - 600, Math.floor(available * 0.58)));
+    width = Math.max(min, Math.min(max, Math.round(requested)));
+    host.style.setProperty("--chat-width", `${width}px`);
+    divider.setAttribute("aria-valuemin", min);
+    divider.setAttribute("aria-valuemax", max);
+    divider.setAttribute("aria-valuenow", width);
+    divider.setAttribute("aria-valuetext", `${width} pixels`);
+    const box = host.querySelector(".ops-transcript");
+    if (box && STATE.drawerOpen && getScrollState(box.dataset.opsTranscript).pinnedBottom) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+  function saveWidth() {
+    preferred = width;
+    localStorage.setItem(storageKey, String(width));
+  }
+  divider.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || drag) return;
+    divider.setPointerCapture(ev.pointerId);
+    drag = { id: ev.pointerId, x: ev.clientX, width };
+    divider.classList.add("is-dragging");
+  });
+  divider.addEventListener("pointermove", (ev) => {
+    if (drag?.id === ev.pointerId) resize(drag.width + drag.x - ev.clientX);
+  });
+  divider.addEventListener("lostpointercapture", (ev) => {
+    if (drag?.id !== ev.pointerId) return;
+    drag = null;
+    divider.classList.remove("is-dragging");
+    saveWidth();
+  });
+  divider.addEventListener("dblclick", () => {
+    localStorage.removeItem(storageKey);
+    preferred = defaultWidth;
+    resize();
+  });
+  divider.addEventListener("keydown", (ev) => {
+    const step = ev.shiftKey ? 64 : 16;
+    const sizes = { ArrowLeft: width + step, ArrowRight: width - step, Home: 0, End: Infinity };
+    if (!Object.hasOwn(sizes, ev.key)) return;
+    ev.preventDefault();
+    resize(sizes[ev.key]);
+    saveWidth();
+  });
+  const observer = new ResizeObserver(() => resize());
+  observer.observe(host.parentElement);
+  if (nav) observer.observe(nav);
+  resize();
 }
 
 function drawOpsDrawer() {
   const host = document.getElementById("ops-drawer-root");
   if (!host) return;
-  renderDrawerTogglePill();
-
-  let panel = document.getElementById("ops-drawer-panel");
-  if (!STATE.drawerOpen || STATE.currentRouteTab === "ops") {
-    if (panel) panel.remove();
-    document.body.classList.remove("ops-drawer-open");
-    return;
-  }
-  document.body.classList.add("ops-drawer-open");
-  if (!panel) {
-    panel = document.createElement("aside");
-    panel.id = "ops-drawer-panel";
-    panel.className = "ops-drawer-panel";
-    panel.setAttribute("aria-label", "Global Agent Command Drawer");
-    host.appendChild(panel);
-  }
-  if (!STATE.overview) {
-    panel.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
-    Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]).then(() => {
-      drawOpsDrawer();
-    }).catch(() => {});
-    return;
-  }
+  host.classList.toggle("is-open", STATE.drawerOpen);
+  updateChatToggle();
+  if (!STATE.drawerOpen || !STATE.overview) return;
+  const panel = host.querySelector("#ops-drawer-panel");
   const lead = resolveActiveLead(STATE.overview);
-  const existingShell = panel.querySelector(".ops-chat-shell");
-  if (existingShell && existingShell.dataset.chatLead === lead.lead_id) {
-    patchChatShellInPlace(existingShell, STATE.overview, { compact: true });
-    return;
+  const existing = panel.querySelector(".ops-chat-shell");
+  if (existing && existing.dataset.chatLead === lead.lead_id) {
+    patchChatShellInPlace(existing, STATE.overview);
+  } else {
+    panel.innerHTML = renderChatPane(STATE.overview);
+    applyTranscriptScroll(panel.querySelector(".ops-transcript"), lead.lead_id);
   }
-  panel.innerHTML = renderChatPane(STATE.overview, { compact: true });
-  applyTranscriptScroll(panel.querySelector(".ops-transcript"), lead.lead_id);
+  const ctx = currentRouteContext();
+  const chip = panel.querySelector(".ops-ctx-chip");
+  chip.hidden = !ctx;
+  chip.querySelector("code").textContent = ctx?.label || "";
 }
 
 export function toggleOpsDrawer(force) {
   STATE.drawerOpen = typeof force === "boolean" ? force : !STATE.drawerOpen;
-  localStorage.setItem("vibqa.ops.drawer", STATE.drawerOpen ? "1" : "0");
+  localStorage.setItem("vibqa.ops.sidebarOpen", STATE.drawerOpen ? "1" : "0");
+  drawOpsDrawer();
   if (STATE.drawerOpen) {
-    Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]).then(() => {
-      drawOpsDrawer();
-      document.querySelector("#ops-drawer-panel textarea.ops-input")?.focus();
-    }).catch(() => {});
+    document.querySelector("#ops-drawer-panel textarea.ops-input")?.focus();
+    Promise.all([ensureOverview(false), ensureLeadHistory(STATE.activeLeadId)]).then(drawOpsDrawer).catch(() => {});
   } else {
-    drawOpsDrawer();
+    document.getElementById("ops-chat-toggle")?.focus();
   }
 }
 
@@ -955,7 +982,7 @@ function refreshVisibleSurfaces() {
   if (STATE.currentRouteTab === "ops" && STATE.pageRoot?.isConnected) {
     drawOpsPage();
   }
-  if (STATE.drawerOpen && STATE.currentRouteTab !== "ops") {
+  if (STATE.drawerOpen) {
     drawOpsDrawer();
   }
   updateOpsNavBadges();
@@ -981,6 +1008,19 @@ async function handleOpsClick(ev) {
     await apiPost(`/api/ops/leases/${encodeURIComponent(btn.dataset.slot)}/release`);
     await ensureOverview(false);
     refreshVisibleSurfaces();
+  } else if (action === "force-queued") {
+    if (!window.confirm("Stop Antigravity's current task and run this queued message first? The interrupted task will not resume automatically.")) return;
+    const { lead, message, turn } = btn.dataset;
+    btn.disabled = true;
+    try {
+      await apiPost(`/api/ops/chat/${encodeURIComponent(lead)}/queued/${message}/force?expected_turn_id=${turn}`);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      await Promise.allSettled([ensureOverview(false), ensureLeadHistory(lead)]);
+      refreshVisibleSurfaces();
+    }
   } else if (action === "interrupt-lead") {
     if (!window.confirm("Stop this task? Running tools may be cancelled. Queued messages will still run.")) return;
     await apiPost(`/api/ops/chat/${encodeURIComponent(btn.dataset.lead)}/interrupt?expected_turn_id=${btn.dataset.turn}`);
@@ -1016,7 +1056,6 @@ async function handleOpsClick(ev) {
   } else if (action === "close-drawer") {
     toggleOpsDrawer(false);
   } else if (action === "expand-ops") {
-    toggleOpsDrawer(false);
     window.location.hash = "#ops";
   }
 }
@@ -1048,8 +1087,7 @@ async function handleOpsSubmit(ev) {
   const model = shell?.querySelector("[data-ops-field='model']")?.value || null;
   const effort = shell?.querySelector("[data-ops-field='effort']")?.value || null;
   const ctxCheck = chatForm.querySelector("[data-ops-field='attach-ctx']");
-  const attach = ctxCheck ? ctxCheck.checked : false;
-  if (ctxCheck) STATE.attachContext = attach;
+  const attach = ctxCheck?.checked;
   const ctx = attach ? (currentRouteContext() || {}) : {};
 
   if (STATE.submitting.has(leadId)) return;
@@ -1158,6 +1196,7 @@ let drawerInitialized = false;
 export function initOpsDrawer() {
   if (drawerInitialized) return;
   drawerInitialized = true;
+  installChatSidebar();
   installMarkdownCopyHandler();
 
   document.addEventListener("click", handleOpsClick);
@@ -1176,6 +1215,7 @@ export function initOpsDrawer() {
     true,
   );
   document.addEventListener("change", (ev) => {
+    if (ev.target.dataset?.opsField === "attach-ctx") STATE.attachContext = ev.target.checked;
     const filter = ev.target.dataset?.orderFilter;
     if (filter === "status") STATE.orderStatus = ev.target.value;
     else if (filter === "queue") STATE.orderQueue = ev.target.value;
@@ -1189,7 +1229,6 @@ export function initOpsDrawer() {
   document.addEventListener("keydown", (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key === ".") {
       ev.preventDefault();
-      if (STATE.currentRouteTab === "ops") return;
       toggleOpsDrawer();
       return;
     }
@@ -1201,7 +1240,10 @@ export function initOpsDrawer() {
     }
   });
 
-  ensureOverview(false).then(() => renderDrawerTogglePill()).catch(() => renderDrawerTogglePill());
+  ensureOverview(false).then(async () => {
+    if (STATE.drawerOpen) await ensureLeadHistory(STATE.activeLeadId);
+    drawOpsDrawer();
+  }).catch(updateChatToggle);
 
   setInterval(() => {
     document.querySelectorAll("[data-ops-heartbeat]").forEach((el) => {

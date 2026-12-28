@@ -1111,6 +1111,26 @@ class OpsStore:
             ).fetchall()
         return [self._unpack_msg(row) for row in rows]
 
+    def prioritize_agy_message(
+        self, conn: sqlite3.Connection, lead_id: str, message_id: int, expected_turn_id: int
+    ) -> None:
+        """Promote the original row in the same transaction as the targeted stop request."""
+        row = conn.execute(
+            """
+            UPDATE chat_messages SET delivery='priority', updated_at=?
+            WHERE id=? AND lead_id=? AND role='user' AND status='queued' AND delivery=''
+              AND EXISTS (SELECT 1 FROM chat_leads l WHERE l.lead_id=chat_messages.lead_id
+                          AND l.harness='agy' AND l.status='running' AND l.active_turn_id=?)
+              AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.lead_id=chat_messages.lead_id
+                              AND m.status='queued' AND m.delivery='priority')
+            RETURNING *
+            """,
+            (_now_iso(), message_id, lead_id, expected_turn_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("The task or queue changed. Review the chat before forcing a message.")
+        self.emit_event("chat_delta", {"message": self._unpack_msg(row)}, conn=conn)
+
     def pop_next_queued_user_message(self, lead_id: str, *, delivery: str = "") -> dict[str, Any] | None:
         with self._lock, self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")

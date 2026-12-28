@@ -95,8 +95,7 @@ function scheduleRenderCurrent(delay = 400) {
       scheduleRenderCurrent(delay);
       return;
     }
-    initOpsDrawer();
-renderCurrent();
+    renderCurrent();
   }, wait);
 }
 
@@ -197,7 +196,7 @@ document.addEventListener("keydown", (event) => {
 function openShortcuts() {
   const rows = [
     ["?", "Show this help"],
-    ["Ctrl + .", "Toggle global Ops & Agent Chat drawer from any page"],
+    ["Ctrl + .", "Toggle the chat sidebar"],
     ["/", "Search scenarios (Compare)"],
     ["[ / ]", "Previous / next scenario (Compare)"],
     ["← / →", "Previous / next captured frame"],

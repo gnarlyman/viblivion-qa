@@ -115,7 +115,8 @@ def test_background_monitor_accepts_followups_and_drains_one_per_result(chat):
     assert chat.store.get_chat_lead(LEAD)["active_turn_id"] != original
     assert not chat.interrupt(LEAD, expected_turn_id=original)["interrupted"]
     assert chat.send_user_message(LEAD, "last", delivery="queue")["queued"]
-    rows = wait_for(chat.store, lambda rows: chat.store.get_chat_lead(LEAD)["status"] == "idle")
+    wait_for(chat.store, lambda _: chat.store.get_chat_lead(LEAD)["status"] == "idle")
+    rows = chat.store.list_chat_messages(LEAD)
     assert [m["content"] for m in rows if m["role"] == "assistant"] == [
         "monitoring",
         "answer",
@@ -145,7 +146,8 @@ def test_resumed_cleanup_result_before_initial_replay_keeps_input_open(chat):
     rows = wait_for(chat.store, lambda rows: "working" in rows[-1]["content"])
     assert rows[-1]["content"] == "working"
     assert not chat.send_user_message(LEAD, "still there?")["queued"]
-    rows = wait_for(chat.store, lambda rows: chat.store.get_chat_lead(LEAD)["status"] == "idle")
+    wait_for(chat.store, lambda _: chat.store.get_chat_lead(LEAD)["status"] == "idle")
+    rows = chat.store.list_chat_messages(LEAD)
     assert [m["content"] for m in rows] == ["resume", "working", "still there?", "yes"]
     assert rows[2]["delivery"] == "delivered"
     assert all(m["status"] == "done" for m in rows)

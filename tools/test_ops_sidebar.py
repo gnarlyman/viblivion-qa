@@ -1,0 +1,148 @@
+"""Verify the shared sidebar and targeted promotion without invoking a provider."""
+
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vibqa.config import AppConfig
+from vibqa.db import Database
+from vibqa.ops.chat_harness import LeadChatCoordinator
+from vibqa.ops.chat_service import ChatClient, serve
+from vibqa.ops.store import OpsStore
+from vibqa.web import ops
+
+
+def test_force_existing_message_keeps_context_and_order(tmp_path, monkeypatch):
+    cfg = AppConfig(
+        repo_root=tmp_path,
+        artifacts_root=tmp_path / "var",
+        game_dir=tmp_path,
+        retail_exe=tmp_path / "Oblivion.exe",
+        standins_dir=tmp_path,
+        viblivion_repo=tmp_path,
+    )
+    db = Database(cfg.db_path)
+    db.init_schema()
+    store = OpsStore(cfg.artifacts_root / "db" / "ops.sqlite", pool_root=tmp_path / "pool")
+    client = ChatClient(store, tmp_path)
+    lid = "agy-lead"
+    started = []
+    # Simulate a prompt that predates the active turn after earlier preemption.
+    older = store.add_chat_message(lead_id=lid, role="user", status="queued", content="busy")
+
+    def stream(self, lead, user, turn, output):
+        started.append((user["id"], user["context"]))
+        if user["content"] == "busy":
+            while not turn.stopped:
+                turn.events.get(timeout=8)
+        output["acc_text"].append(user["content"])
+
+    monkeypatch.setattr(LeadChatCoordinator, "_stream", stream)
+    monkeypatch.setattr(ChatClient, "_start_if_needed", lambda self: None)
+    stop = threading.Event()
+    thread = threading.Thread(target=serve, args=(cfg.artifacts_root, tmp_path, stop), daemon=True)
+    thread.start()
+    try:
+        for _ in range(200):
+            if client.status()["online"] and started:
+                break
+            time.sleep(0.025)
+        assert started == [(older["id"], {})]
+        turn = store.get_chat_lead(lid)["active_turn_id"]
+        first = client.request("send", lid, text="earlier")["user_message"]["id"]
+        context = {"route": "ai"}
+        chosen = client.request("send", lid, text="urgent", context=context)["user_message"]["id"]
+        app = FastAPI()
+        ops.register_ops_routes(app, cfg, db)
+        with TestClient(app) as web:
+            url = f"/api/ops/chat/{lid}/queued/{chosen}/force"
+            for route, target in (
+                (url, turn + 1),
+                (url.replace(lid, "claude-lead"), turn),
+                (url.replace(f"/{chosen}/", f"/{older['id']}/"), turn),
+            ):
+                assert web.post(route, params={"expected_turn_id": target}).status_code == 422
+            assert len(started) == 1
+            assert web.post(url, params={"expected_turn_id": turn}).json()["interrupted"]
+            assert web.post(url, params={"expected_turn_id": turn}).status_code == 422
+        for _ in range(200):
+            if store.get_chat_lead(lid)["status"] == "idle":
+                break
+            time.sleep(0.025)
+        assert started == [(older["id"], {}), (chosen, context), (first, {})]
+        messages = store.list_chat_messages(lid)
+        assert [m["id"] for m in messages if m["role"] == "user"] == [older["id"], first, chosen]
+        assert [m["status"] for m in messages if m["role"] == "assistant"] == ["interrupted", "done", "done"]
+    finally:
+        stop.set()
+        thread.join(timeout=3)
+
+
+def test_sidebar_width_and_queued_button():
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ops.__file__).with_name("static")
+    lead = dict(lead_id="agy-lead", title="@agy-lead", harness="agy", status="running", active_turn_id=9)
+    queued = dict(id=7, lead_id="agy-lead", role="user", status="queued", content="earlier")
+    sent = []
+
+    def force(route):
+        sent.append(route.request.url)
+        queued.update(status="done")
+        route.fulfill(json={"interrupted": True})
+
+    with pw.sync_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium for the sidebar check")
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 800})
+        page.set_default_timeout(4500)
+        html = (static / "index.html").read_text(encoding="utf8").split("<script")[0]
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body=html))
+        page.route(
+            "http://qa/static/**",
+            lambda r: r.fulfill(path=static / r.request.url.removeprefix("http://qa/static/")),
+        )
+        page.route("**/api/ops/overview*", lambda r: r.fulfill(json={"leads": [lead]}))
+        page.route("**/api/ops/tracker/search*", lambda r: r.fulfill(json={"rows": []}))
+        page.route("**/api/ops/chat/agy-lead*", lambda r: r.fulfill(json={"messages": [queued]}))
+        page.route("**/queued/7/force*", force)
+        page.goto("http://qa/#ops")
+        page.evaluate("""async () => {
+            window.ops = await import('/static/views/ops.js');
+            ops.initOpsDrawer();
+            ops.syncOpsDrawerRoute("ops");
+            await ops.renderOps(document.querySelector("main"));
+        }""")
+        handle = page.get_by_role("separator", name="Chat width")
+        draft = page.locator("textarea.ops-input")
+        draft.fill("draft")
+        width = page.locator("#app").bounding_box()["width"]
+        box = handle.bounding_box()
+        page.mouse.move(box["x"] + 3, box["y"] + 50)
+        page.mouse.down()
+        page.mouse.move(100, 40, steps=5)
+        page.mouse.up()
+        assert handle.get_attribute("aria-valuenow") == handle.get_attribute("aria-valuemax")
+        assert 600 <= page.locator("#app").bounding_box()["width"] < width
+        handle.press("Home")
+        assert handle.get_attribute("aria-valuenow") == handle.get_attribute("aria-valuemin")
+        page.evaluate("location.hash = 'ai?all=1'; ops.syncOpsDrawerRoute('ai')")
+        pw.expect(page.locator(".ops-ctx-chip")).to_contain_text("#ai")
+        page.keyboard.press("Control+.")
+        pw.expect(draft).not_to_be_visible()
+        page.get_by_role("button", name="Open chat").click()
+        pw.expect(draft).to_have_value("draft")
+        button = page.locator('[data-msg-id="7"] button[data-ops-do="force-queued"]')
+        page.once("dialog", lambda d: d.dismiss())
+        button.click()
+        assert not sent
+        page.once("dialog", lambda d: d.accept())
+        button.click()
+        pw.expect(button).to_have_count(0)
+        assert sent == ["http://qa/api/ops/chat/agy-lead/queued/7/force?expected_turn_id=9"]
+        assert draft.input_value() == "draft"
+        browser.close()
