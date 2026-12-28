@@ -2433,3 +2433,13 @@ def test_with_a_pack_on_her_she_runs_back_out_and_takes_no_small_steps(flying, m
     assert kinds(3)[1] == []
     s.came_by = None
     assert kinds(3)[1] == []
+
+
+def test_an_option_says_who_beat_her_there():
+    """AI-879: the search knew it, and the list the planner chooses from did not say it."""
+    danger = "Goblin Warlords beat you here before."
+    rows = [{"i": 0, "name": "Lady's Mantle", "danger": danger}, {"i": 1, "name": "Lady's Mantle"}]
+    first, second = M.listed({"survey_query": "Lady's Mantle", "survey": rows})
+    assert f"[DANGER: {danger}]" in first.text and "DANGER" not in second.text
+    door, = [m for m in M.listed({"nearby": [{**DOOR, "danger": danger}]}) if m.action["type"] == "go_to"]
+    assert danger in door.text

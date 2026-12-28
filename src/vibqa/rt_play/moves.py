@@ -243,6 +243,7 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         but = ", who is dead" if row.get("dead") else ""
         but += f" ({row['no_way']})" if row.get("no_way") else ""
         but += f" ({row['sleep']})" if row.get("sleep") else ""  # whose bed it is
+        but += _danger(row)
         if title:
             but += f" (a book or letter: only its title has \"{seen.get('survey_query')}\" in it)"
         out.append(Move(f"found_{row.get('i')}", f"Travel to {row.get('name')}{but}"
@@ -262,6 +263,11 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     if (seen.get("pathgrid") or {}).get("on_pathgrid") is False:
         out.append(Move("back_on_path", "Step back onto walkable ground", {"type": "rejoin_path"}, "here"))
     return out
+
+
+def _danger(row: dict[str, Any]) -> str:
+    """Who beat her there. The list named the place and kept that to itself (AI-879)."""
+    return f" [DANGER: {row['danger']}]" if row.get("danger") else ""
 
 
 def found(seen: dict[str, Any]) -> list[dict[str, Any]]:
@@ -387,7 +393,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
         to, back = row.get("leads_to"), row.get("back_to_previous")
         return [Move(f"door_{key}", f"Go through {called}" + (f" to {to}" if to else "") + f", {_far(row)}"
                      + (", back to where she came from" if back else "")
-                     + (", a dead end" if row.get("dead_end") else ""), {"type": "go_to", "ref": ref},
+                     + (", a dead end" if row.get("dead_end") else "") + _danger(row),
+                     {"type": "go_to", "ref": ref},
                      "here")]
     if kind == "CONT":
         return [Move(f"open_{key}", f"Search {called}, {_far(row)}", {"type": "loot", "ref": ref}, "here")]

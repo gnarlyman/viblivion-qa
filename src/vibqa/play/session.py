@@ -3058,6 +3058,7 @@ class PlaySession:
         return text.zfill(8) if text else None
 
     DANGER_CELLS_MAX = 8
+    DANGER_NEAR = 2000.0  # units from such a cell outdoors: an enemy knows no border between two of them
 
     def _note_danger_cell(self, base: str, cell: str | None) -> None:
         """Remember each cell where a kind that beat you was seen, so places can be flagged later."""
@@ -3074,6 +3075,10 @@ class PlaySession:
         note from before its ogre deaths. It surveyed and travelled there, and only saw the
         `beat_you_before` warning with ogres 380 away. It died at t72, trapped between them and
         the farmhouse door.
+
+        Outdoors the places close by count too. batch1_good_093 died to two Goblin Warlords. The next session
+        went for the same herbs again: the nearest stood a few steps over the border of the next cell, first
+        in the list and without a word (AI-879).
         """
         strong = PlaySession._still_too_strong(self)
         by_cell: dict[str, list[dict]] = {}
@@ -3095,8 +3100,12 @@ class PlaySession:
                     ref = str(item["ref"]).upper().replace("0X", "").zfill(8)
                     if dest := world.door_destination(ref):
                         rows.append((item, dest))
+        beside = getattr(world, "beside", None)
         for row, cell in rows:
-            found = by_cell.get(PlaySession._cell_key(cell) or "")
+            found = by_cell.get(PlaySession._cell_key(cell) or "") or [
+                entry for there, entries in by_cell.items() for entry in entries
+                if beside and row.get("cell") == cell and row.get("pos")
+                and beside(cell, row["pos"], there, PlaySession.DANGER_NEAR)]
             if not found:
                 continue
             worst = max(found, key=lambda e: e.get("you_lost", 0))
