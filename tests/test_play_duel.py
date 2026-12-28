@@ -343,6 +343,43 @@ def test_one_lucky_lunge_teaches_no_longer_reach_than_the_game_has():
     assert big.ours == 225.0
 
 
+def test_misses_short_of_one_far_hit_say_that_the_reach_ends_before_it():
+    """batch1_neutral_080 struck at an ogre 167 away for a whole fight, and never hit it (AI-865)."""
+    r = duel.Reach()
+    r.holds(217.0)
+    for d in (81.0, 83.0, 97.0, 117.0, 124.0, 143.0, 216.0):
+        r.landed(d)
+    assert r.ours == 216.0
+    r.missed(161.0)
+    r.missed(169.0)
+    assert r.ours == 216.0 and not r.short  # two may have had another reason
+    r.missed(180.0)
+    assert (r.ours, r.slack) == (149.0, 0.0)
+    r.landed(210.0)  # a second one from there, and three misses are no proof any more
+    assert r.ours == 210.0
+    for d in (176.0, 193.0, 203.0):
+        r.missed(d)
+    assert (r.ours, r.slack) == (149.0, 0.0)
+    r.landed(155.0)
+    assert r.ours == 155.0
+
+
+def test_misses_among_the_hits_do_not_shorten_the_reach():
+    r = duel.Reach()
+    for d in (90.0, 110.0, 130.0, 140.0, 150.0, 155.0):
+        r.landed(d)
+    for d in (100.0, 120.0, 135.0, 145.0, 152.0):
+        r.missed(d)
+    assert r.ours == 155.0
+    # A short weapon keeps the reach that the game's rule gives it.
+    dagger = duel.Reach(ours=112.0, slack=0.0, floor=112.0)
+    dagger.landed(60.0)
+    dagger.landed(118.0)
+    for d in (80.0, 90.0, 100.0):
+        dagger.missed(d)
+    assert dagger.ours == 112.0
+
+
 def test_finish_margin_keeps_a_won_fight():
     # sig_p16: 24 HP left, the Scamp at 22.9, 57 dealt for 68 lost, 80 magicka of 10.9-cost heals.
     heals = (80 // 10.9) * duel.HEAL_PER
