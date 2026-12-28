@@ -15,3 +15,6 @@ A step `wear {"item"}` that puts on one carried thing by its name, for every cha
 
 ## Verified 2026-12-27
 Merged in PR #110 (`7521b702`). Replay `lab_ai843`, build 398: the `wear` step put on the Dreamworld Amulet, and resting then took her into the dream world.
+
+## Confirmed in a career 2026-12-28
+`batch1_good_067` turn 1167: the `wear` step put on the Dreamworld Amulet by itself. `batch1_good_068` model turn 39: resting in Henantier's House led into the dream world, build 398.
