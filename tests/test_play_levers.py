@@ -787,3 +787,24 @@ def test_from_behind_the_gate_its_doors_count_again(monkeypatch):
     levers.doors_off(s)
     s.cur = {**s.cur, "pos": [1500.0, 0.0, 0.0]}  # she came through the passage
     assert not levers.doors_off(s) and not levers.doors_behind(s)
+
+
+def test_a_scrap_of_the_path_at_a_gate_is_not_the_far_side(monkeypatch):
+    """AI-872: the nearest point to batch1_knight_084 before the gate hung on the gate's point alone. They
+    walked away from it, it counted as walked through, and the survey led back to it twice."""
+    s = _open_land(monkeypatch, 700.0)
+    grid = skills.nav_for(s, s.cur)
+    x, y, z = POINTS[4]
+    grid.pts.append((x - 110.0, y + 60.0, z))
+    grid.adj[4].append(9)
+    grid.adj.append([4])
+    before = [x - 120.0, y + 50.0, z]
+    s.cur = {**s.cur, "pos": before}
+    assert levers._floor(s).spot(before) == 3
+    levers._note(s, GATE, False)
+    s.cur = {**s.cur, "pos": [100.0, 0.0, 0.0]}
+    levers.passed(s, before)
+    assert levers.doors_behind(s) == {0xD0}
+    s.cur = {**s.cur, "pos": [1500.0, 0.0, 0.0]}  # and through it is through it
+    levers.passed(s, before)
+    assert not levers.doors_behind(s)
