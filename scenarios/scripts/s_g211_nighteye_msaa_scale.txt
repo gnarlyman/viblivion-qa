@@ -1,0 +1,38 @@
+# s_g211_nighteye_msaa_scale (G-211 / new-coke/viblivion#177): Weye (Aelwin's house), first person, 4x MSAA.
+# Compares Night-Eye OFF vs Night-Eye ON at iSceneScale=100 and iSceneScale=75 (Wait 190 frames after cast so hand returns to rest).
+# Console commands use paste lines (src/vibqa/script_paste.py).
+# shot: s100_off @880
+# shot: s75_off @965
+# shot: s75_on @1175
+# shot: s100_on @1260
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+825 paste SetINI "iSceneScale:Display" "100"\nplayer.addspell 00047ae0\nSelectPlayerSpell 00047ae0
+845 key_down 0x29
+849 key_up 0x29
+895 key_down 0x29
+899 key_up 0x29
+910 paste SetINI "iSceneScale:Display" "75"
+930 key_down 0x29
+934 key_up 0x29
+980 key_down 0x2E
+985 key_up 0x2E
+1190 key_down 0x29
+1194 key_up 0x29
+1205 paste SetINI "iSceneScale:Display" "100"
+1225 key_down 0x29
+1229 key_up 0x29
