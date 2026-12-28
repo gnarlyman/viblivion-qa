@@ -1028,7 +1028,11 @@ def sell(session: Any) -> dict[str, Any]:
                 picked = row["label"]
                 run.pick(row["i"])
                 continue
-            down = _option(menu, "scroll down")
+            there = "absent" if scrolled >= 99 else run.bring_up(
+                lambda name: name in rows and still(name) > 0, below=True)
+            if there == "shown":
+                continue
+            down = _option(menu, "scroll down") if there == "unknown" else None
             if down is not None and scrolled < 12 and run.pick(down) in ("clicked", "scrolled"):
                 scrolled += 1
                 continue

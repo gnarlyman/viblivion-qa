@@ -649,6 +649,8 @@ Actions and their fields
   features, consider their likely surface and height. Step back to see the whole surface.
   Check high on walls for openings and look down for floor fixtures.
 - drop with option drops an inventory item by index.
+- wear with item puts on or takes in hand one thing you carry, by its name, in one action from the world: for
+  a quest that wants it worn or wielded.
 - set_quantity with count adjusts a quantity menu. Verify the number before
   selecting Ok. Check the price in any confirmation before agreeing.
 - wait with ms lets 50 to 5000 ms pass. Use this for brief events. Check game_clock

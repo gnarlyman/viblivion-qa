@@ -658,6 +658,10 @@ class _Recovery:
                              and _remedy(r, False)), {})
 
             for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
+                if not now():
+                    there = skills.bring_up(self.s, choice["label"])
+                    self.steps += there["steps"]
+                    self.frames += there["frames"]
                 if not (row := now()):  # on a page before this one
                     row = next((r for r in self.options(kind) if r["label"] == "Scroll up"), None)
                 if not row or row.get("equipped"):

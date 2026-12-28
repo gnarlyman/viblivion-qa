@@ -274,6 +274,13 @@ def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, 
     tabs_tried: set[str] = set()
     turned = 0
     while rows and not any(r["label"] == name for r in rows):
+        there = skills.bring_up(session, name)
+        steps, frames = steps + there["steps"], frames + there["frames"]
+        if there["outcome"] == "shown":
+            rows = menu()
+            break
+        if there["outcome"] == "absent":
+            turned = LIST_PAGES
         # The game tells of the nine rows in view and no others. rt_life_29 knew 19 spells, looked for Summon
         # Skeleton on every tab, and could not train (AI-669).
         if turned < LIST_PAGES and (down := next((r for r in rows if r["label"] == "Scroll down"), None)):

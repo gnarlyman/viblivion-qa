@@ -64,6 +64,7 @@ ACTION_TYPES_CLEAN = (
     "set_hours",
     "set_quantity",
     "drop",
+    "wear",
     "follow",
     "yield",
     "retreat",
@@ -123,6 +124,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "set_hours": {"type": True, "hours": True},
     "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": False, "item": False},
+    "wear": {"type": True, "item": True},
     "surface": {"type": True},
     "evade": {"type": True, "option": True},
     "rejoin_path": {"type": True},
@@ -549,13 +551,15 @@ def validate_reply_v3(
         if type(hours) is not int or not 1 <= hours <= 24:
             raise P.ActionError("hours must be an integer from 1 to 24")
         out["hours"] = hours
+    elif typ == "wear":
+        if menu_kind is not None:
+            raise P.ActionError("wear works in the world, with no menu open")
+        out["item"] = _thing(action["item"], typ)
     elif typ == "drop" and action.get("option") is None:
         if menu_kind not in (None, "inventory"):
             raise P.ActionError("drop without an option works in the world and in the inventory")
         if "item" in action:
-            if not isinstance(action["item"], str) or not 1 <= len(action["item"].strip()) <= 60:
-                raise P.ActionError("drop item must be the name of one thing you carry")
-            out["item"] = action["item"].strip()
+            out["item"] = _thing(action["item"], typ)
     elif typ in ("menu_select", "drop"):
         if typ == "drop" and menu_kind != "inventory":
             raise P.ActionError("drop requires inventory")
@@ -568,6 +572,12 @@ def validate_reply_v3(
             raise P.ActionError("action.name must contain 1 to 16 ASCII letters")
         out["name"] = name
     return {"action": out, "why": why, "note": note}
+
+
+def _thing(raw: Any, typ: str) -> str:
+    if not isinstance(raw, str) or not 1 <= len(raw.strip()) <= 60:
+        raise P.ActionError(f"{typ} item must be the name of one thing you carry")
+    return raw.strip()
 
 
 def _ref(raw: Any, nearby_refs: set[str] | None) -> str:
@@ -1244,6 +1254,9 @@ def menu_of(
                 inventory_scroll, geometry = _inventory_scroll(track, markers[0], tiles, by_i, sy, gear)
                 if geometry:
                     out["_scroll_state"] = geometry
+    # What the whole list holds, as (place, name), where the shim tells it. The sample has the rows in view.
+    if clean and obs.get("menu_rows_all") is True:
+        out["_rows"] = sorted((int(li), str(name)) for li, _, name in obs.get("menu_rows") or ())
 
     seen_labels: set[str] = set()
     ingredient_list = clean and top == 1035 and any(
@@ -1359,6 +1372,8 @@ def menu_of(
             "_px": [round((x + w / 2.0) * sx, 1), round((y + h / 2.0) * sy, 1)],
             "_tile": int(t["i"]),
         }
+        if gear and pane_name == f"{gear}_list_contents" and int(t.get("li", -1)) >= 0:
+            opt["_place"] = int(t["li"])
         if bar:
             # The pane moves with its rows once scrolled, so its own y is the list's top only at rest.
             # nat_01_d clicked Conjuration above the skill list, nat_01_h Flour below the ingredients.

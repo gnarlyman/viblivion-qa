@@ -46,7 +46,7 @@ OFFLINE = "heuristic-soak"  # the provider without a model: always the first mov
 # is "protect": it needs an enemy close by, and then it is a move at hand. 18 of 26 did nothing (AI-678).
 STEPS = ("travel", "survey", "fast_travel", "ask", "wait_hour", "loot", "gather", "brew", "repair",
          "practice", "spar", "sell", "buy", "heal", "attack", "follow", "sit", "listen", "charm", "go_to",
-         "recover_magicka", "stash", "drink", "drop")
+         "recover_magicka", "stash", "drink", "drop", "wear")
 
 
 @dataclass(slots=True)
@@ -208,6 +208,9 @@ Actions for `steps`:
   door, strikes, casts, or takes or uses anything: drink it on the far side of the door, not before it.
 - `drop {"item"}` puts one thing she carries, by its name, on the ground where she stands: for a quest that
   wants it left somewhere. First the step that goes to that exact place.
+- `wear {"item"}` puts on or takes in hand one thing she carries, by its name: for a quest that wants it worn
+  or wielded, such as an amulet to sleep with. Make it a step of its own before the step that needs it.
+  Ordinary armor and weapons she changes by herself.
 - `stash` takes no arguments: she goes to the storage in `your_stash` and puts in what `would_go_in`. A walk
   there alone puts nothing away.
 `guide` in what you see says what each open quest wants now. Follow it, also when it says why somebody will
@@ -291,7 +294,7 @@ SHAPES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("ref",), ("ask", "follow", "charm", "sit", "go_to", "loot")),
     (("ref", "style"), ("attack",)),
     (("item", "count"), ("buy",)),
-    (("item",), ("drop",)),
+    (("item",), ("drop", "wear")),
     (("until",), ("wait_hour",)),
 )
 

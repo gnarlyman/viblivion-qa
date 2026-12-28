@@ -123,8 +123,21 @@ struct SDL_MouseButtonEvent_Abi {
     Sint32 y;
 };
 
+struct SDL_MouseWheelEvent_Abi {
+    Uint32 type;
+    Uint32 timestamp;
+    Uint32 windowID;
+    Uint32 which;
+    Sint32 x;
+    Sint32 y;          // positive scrolls up
+    Uint32 direction;  // 0 = SDL_MOUSEWHEEL_NORMAL
+    float  preciseX;
+    float  preciseY;
+};
+
 union SDL_Event_Abi {
     Uint32 type;
+    SDL_MouseWheelEvent_Abi wheel;
     SDL_WindowEvent_Abi window;
     SDL_KeyboardEvent_Abi key;
     SDL_MouseButtonEvent_Abi button;
@@ -499,6 +512,7 @@ enum EvType {
     EV_FACE     = 6,
     EV_CLIPBOARD = 7,
     EV_PAD_AXIS = 8,
+    EV_MOUSE_WHEEL = 9,
 };
 
 static const int kMaxClipTexts = 64;
@@ -622,10 +636,11 @@ static void TextCharToDik(char c, int* dik, int* shift) {
     }
 }
 
-// Verbs a turn file (VIBQA_TURN_DIR) may use: physical keys, mouse motion and mouse buttons only.
+// Verbs a turn file (VIBQA_TURN_DIR) may use: physical keys, mouse motion, mouse buttons and the wheel.
 static bool IsTurnVerb(const char* verb) {
     return strcmp(verb, "key_down") == 0 || strcmp(verb, "key_up") == 0 ||
-           strcmp(verb, "mouse_move") == 0 || strcmp(verb, "mouse_button") == 0;
+           strcmp(verb, "mouse_move") == 0 || strcmp(verb, "mouse_button") == 0 ||
+           strcmp(verb, "mouse_wheel") == 0;
 }
 
 // One script line "<frame> <verb> <args>" -> events at frame (baseFrame + <frame>); lines whose frame
@@ -681,6 +696,9 @@ static int ParseScriptLine(char* line, LONG64 baseFrame, bool turnOnly, LONG64* 
             while (*e == ' ' || *e == '\t') ++e;
             bool down = (strncmp(e, "down", 4) == 0);
             AddEvent(adj, down ? EV_MOUSE_BTN_DOWN : EV_MOUSE_BTN_UP, b, 0);
+        } else if (strcmp(verb, "mouse_wheel") == 0) {
+            // Notches, positive up. A list moves one row a notch, all of them at once (AI-846).
+            AddEvent(adj, EV_MOUSE_WHEEL, (int)strtol(p, nullptr, 0), 0);
         } else if (strcmp(verb, "text") == 0) {
             size_t len = strlen(p);
             while (len > 0 && (p[len - 1] == '\n' || p[len - 1] == '\r'))
@@ -3226,6 +3244,16 @@ static void AdvanceInputScript() {
                 ShimLog("IN f=%lld rel=%lld btn=%d sdl=%u %s",
                         (long long)g_frame, (long long)relFrame, ev.a, (unsigned)sdlBtn, down ? "down" : "up");
             }
+        } else if (ev.type == EV_MOUSE_WHEEL) {
+            SDL_Event_Abi sev;
+            memset(&sev, 0, sizeof(sev));
+            sev.wheel.type = SDL_MOUSEWHEEL_EVENT;
+            sev.wheel.timestamp = ts;
+            sev.wheel.windowID = 1;
+            sev.wheel.y = ev.a;
+            sev.wheel.preciseY = (float)ev.a;
+            PushSynthEvent(sev);
+            ShimLog("IN f=%lld rel=%lld wheel y=%d", (long long)g_frame, (long long)relFrame, ev.a);
         } else if (ev.type == EV_ALT_F4) {
             HWND hwnd = FindMainThreadHwnd();
             ShimLog("IN f=%lld rel=%lld alt_f4 hwnd=0x%p",
@@ -5534,6 +5562,13 @@ struct MenuTileOut {
 static const int kMenuTilesOut = 640;
 static MenuTileOut g_menuOut[kMenuTilesOut];
 static int g_menuOutN = 0;
+// Every row of a gear list by name, also those outside the pane: where a thing stands, or that it is not
+// there, is known without paging through the list (AI-846). The rows' tiles stay out of the sample above.
+struct MenuRowOut { int listIndex, menuId; char name[64]; };
+static const int kMenuRowsOut = 512;
+static MenuRowOut g_menuRows[kMenuRowsOut];
+static int g_menuRowsN = 0;
+static bool g_menuRowsAll = true;
 struct MenuStackEnt { uintptr_t tile; int parentOut; float ox, oy; int hidden; int depth; };
 static MenuStackEnt g_menuStack[512];
 
@@ -5569,8 +5604,9 @@ static const int kMainMenus[] = {1023, 1002, 1003, 1022};
 // Gear lists can be emitted bottom first. Keep their off-canvas rows and all
 // child stat tiles out of the bounded sample so the tabs and footer still fit.
 // Other menus use offscreen rows for scroll-to-selection.
+static constexpr bool IsGearList(int cls) { return cls == 1002 || cls == 1008 || cls == 1022; }
 static constexpr bool SkipOffscreenGearRow(int cls, float li, float y, float h) {
-    return (cls == 1002 || cls == 1008 || cls == 1022) && li >= 0 && h > 0 &&
+    return IsGearList(cls) && li >= 0 && h > 0 &&
            (y >= 960.0f || y + h <= 0.0f);
 }
 static_assert(SkipOffscreenGearRow(1002, 29, 2562, 81), "offscreen inventory row");
@@ -5578,8 +5614,40 @@ static_assert(!SkipOffscreenGearRow(1002, 6, 699, 81), "keep a row behind the fo
 static_assert(!SkipOffscreenGearRow(1008, 1, -20, 81), "partially visible container row");
 static_assert(!SkipOffscreenGearRow(1003, 29, 2562, 81), "keep scrollable stats");
 
+// The text of a gear row: the string of its child "<menu>_item_name". Caller holds the SEH frame.
+static void AddMenuRow(uintptr_t tile, int listIndex, int menuId) {
+    if (g_menuRowsN >= kMenuRowsOut) {
+        g_menuRowsAll = false;
+        return;
+    }
+    uintptr_t c = *(volatile uintptr_t*)(tile + g_pdb.offTileChildren + g_pdb.offListHead);
+    for (int guard = 0; IsValidUserPtr(c) && guard < 64; ++guard) {
+        uintptr_t kid = *(volatile uintptr_t*)(c + g_pdb.offItemElem);
+        c = *(volatile uintptr_t*)(c + g_pdb.offItemNext);
+        if (!IsValidUserPtr(kid)) continue;
+        char name[48];
+        CopyGameStr(*(volatile uintptr_t*)(kid + g_pdb.offTileName), name, sizeof(name));
+        size_t len = strlen(name);
+        if (len < 10 || strcmp(name + len - 10, "_item_name") != 0) continue;
+        uintptr_t it = *(volatile uintptr_t*)(kid + g_pdb.offTileTraits + g_pdb.offListHead);
+        for (int g2 = 0; IsValidUserPtr(it) && g2 < 512; ++g2) {
+            uintptr_t v = *(volatile uintptr_t*)(it + g_pdb.offItemElem);
+            it = *(volatile uintptr_t*)(it + g_pdb.offItemNext);
+            if (!IsValidUserPtr(v) || *(volatile uint16_t*)(v + g_pdb.offTvIndex) != kTrString) continue;
+            MenuRowOut& r = g_menuRows[g_menuRowsN];
+            CopyGameStr(*(volatile uintptr_t*)(v + g_pdb.offTvString), r.name, sizeof(r.name));
+            r.listIndex = listIndex;
+            r.menuId = menuId;
+            if (r.name[0]) ++g_menuRowsN;
+            return;
+        }
+    }
+}
+
 static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
     g_menuOutN = 0;
+    g_menuRowsN = 0;
+    g_menuRowsAll = true;
     *outVisited = 0;
     *outClass = top;
     __try {
@@ -5652,6 +5720,8 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             // the visible name field. The visibility trait hides the entire subtree.
             if (g_turnVision && hidden)
                 continue;
+            if (g_turnVision && hasLi && li >= 0 && id > 1000.0f && IsGearList(*outClass))
+                AddMenuRow(tile, (int)li, (int)id);
             if (g_turnVision && hasLi && SkipOffscreenGearRow(*outClass, li, y + cur.oy, h))
                 continue;
             int outIdx = cur.parentOut;
@@ -5997,6 +6067,21 @@ static void TurnAddMenu(const TurnSample& t) {
         TurnObsAdd("}");
     }
     TurnObsAdd("]");
+    // Present, even when empty, on every shim that takes `mouse_wheel`.
+    if (g_turnVision && ok && IsGearList(menuClass)) {
+        bool all = g_menuRowsAll;
+        TurnObsAdd(",\"menu_rows\":[");
+        for (int i = 0; i < g_menuRowsN; ++i) {
+            if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 32768) {  // the pack itself still follows
+                all = false;
+                break;
+            }
+            TurnObsAdd("%s[%d,%d,", i ? "," : "", g_menuRows[i].listIndex, g_menuRows[i].menuId);
+            TurnAddJsonStr(g_menuRows[i].name);
+            TurnObsAdd("]");
+        }
+        TurnObsAdd("],\"menu_rows_all\":%s", all ? "true" : "false");
+    }
     if (g_turnVision && ok && menuClass == kPersuasionMenu)
         TurnAddPersuasionWheel();
 }

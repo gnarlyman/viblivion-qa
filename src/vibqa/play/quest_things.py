@@ -371,7 +371,12 @@ def waiting(session: Any, title: str) -> list[Thing]:
             held[form] = held.get(form, 0) + (item.get("count") or 0)
     ahead = [thing for thing in stands[0].things if thing.waits(stands[1])]
     ahead = [t for t in ahead if t.stage == min(a.stage for a in ahead)]
-    if any(held.get(t.form, 0) >= t.count for t in ahead) or any(_sooner(stands, t) for t in ahead):
+    # The stage is read from each save, so for some turns after she hands a thing over the quest seems to wait
+    # for it still. batch1_neutral_054 was sent back to steal the letter that Garrus had just taken (AI-844).
+    at = " ".join(title.casefold().split()), stands[1]
+    had = session.__dict__.setdefault("_had_for", {}).setdefault(at, set())
+    had.update(t.form for t in ahead if held.get(t.form, 0) >= t.count)
+    if any(t.form in had for t in ahead) or any(_sooner(stands, t) for t in ahead):
         return []
     return ahead
 

@@ -111,6 +111,10 @@ class _Brew(loot._Search):
             for _ in range(16):
                 if (row := self.row(kind, *labels)) is not None:
                     return row
+                if (there := self.bring_up(set(labels))) == "absent":
+                    return None
+                if there == "shown":
+                    continue
                 on = self.row(kind, way)
                 if on is None or self.pick(on["i"]) not in ("scrolled", "clicked"):
                     break
@@ -130,7 +134,9 @@ class _Brew(loot._Search):
                     return True
                 if menu.get("kind") != "inventory":
                     return False
-                rows = menu["options"]
+                if self.bring_up(lambda name: "mortar" in name.casefold()) == "absent":
+                    return False
+                rows = self.menu()["options"]
                 row = next((o for o in rows if "mortar" in str(o.get("label", "")).casefold()),
                            next((o for o in rows if o.get("label") == way), None))
                 if row is None or self.pick(row["i"]) not in ("clicked", "scrolled"):

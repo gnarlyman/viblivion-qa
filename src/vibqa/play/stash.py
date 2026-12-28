@@ -602,6 +602,11 @@ def _find_rows(run, side, name):
         matches = [r for r in _rows(menu) if r["label"] == name]
         if matches:
             return matches
+        there = run.bring_up(name)
+        if there == "absent":
+            return None
+        if there == "shown":
+            continue
         down = next(
             (o for o in menu["options"] if o.get("_scroll_only") and o["label"] == "Scroll down"), None
         )
@@ -732,6 +737,11 @@ def _pack(run, ref):
             fid, count = want[name]
             if n := _move_stack(run, ref, fid, name, count, True)["count"]:
                 stored[name] = n
+            continue
+        there = run.bring_up(lambda label: label in want and label not in tried)
+        if there == "absent":
+            break
+        if there == "shown":
             continue
         down = next((o for o in menu.get("options", ()) if o.get("_scroll_only")
                      and o["label"] == "Scroll down"), None)

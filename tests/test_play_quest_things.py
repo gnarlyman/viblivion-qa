@@ -357,3 +357,18 @@ def test_the_thing_before_her_is_taken_and_not_only_read(tmp_path):
     assert offered(stage=70) == {"type": "activate"}
     # And she does not steal for a quest that serves the other side.
     assert offered(side="evil") == {"type": "activate"}
+
+
+def test_what_the_quest_has_taken_from_her_is_not_missing_again(tmp_path):
+    """AI-844: the stage is read from a save, and between a talk and the next save it is the old one."""
+    held = {"items": [{"id": f"0x{GEM:08X}", "count": 1}]}
+    session = _session(quest_things.load(_master(tmp_path / "a.esm")), rank=1)
+    assert quest_things.waiting(session, TITLE)  # she never had one
+    session.cur["possessions"] = held
+    assert quest_things.waiting(session, TITLE) == []
+    session.cur["possessions"] = {"items": []}
+    assert quest_things.waiting(session, TITLE) == [] and quest_things.how(session, TITLE) is None
+    # A stage that a save tells later speaks for itself.
+    session.saved_journal = quest_log.SavedJournal(((QUEST, 81, 0),), QUEST)
+    session._had_for[(TITLE.casefold(), 81)] = set()
+    assert (TITLE.casefold(), 80) in session._had_for

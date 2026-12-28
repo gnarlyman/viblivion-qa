@@ -530,6 +530,13 @@ def test_live_run_calibration_refinements() -> None:
     opts_local, _ = generate_options(s_ext, dict(plane, survey=[dict(i=2, name="Portal")]))
     assert next(o for o in opts_local if o.option_id == "escape_via_travel").action == {
         "type": "travel", "option": 2, "past_enemies": True}  # and does not stop for whom she runs from
+    # The way to a quest inside a mine is no way out of a fight before it (AI-848).
+    mine = dict(i=0, name="Revenge Served Cold", destination_area="interior")
+    into, _ = generate_options(s_ext, dict(m_ext, survey=[mine]))
+    assert "escape_via_travel" not in {o.option_id for o in into}
+    assert "survey_road_escape" in {o.option_id for o in into}
+    other, _ = generate_options(s_ext, dict(m_ext, survey=[mine, dict(i=1, name="Anvil")]))
+    assert next(o for o in other if o.option_id == "escape_via_travel").action["option"] == 1
 
 
 def test_the_way_out_comes_before_a_dead_end_and_no_blow_ends_the_run_for_it() -> None:
