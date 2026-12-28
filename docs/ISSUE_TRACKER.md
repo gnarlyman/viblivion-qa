@@ -488,7 +488,7 @@
 
 ---
 
-## Open AI Play Issues (112)
+## Open AI Play Issues (113)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1096,6 +1096,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-875](issues/AI-875/README.md)** | AI Play / drop chore | Fixed (PR #149), live check pending | Over-encumbered in a fight, Urzara wanted to drop some of 87 potions, clicked the 7 others of the same name, could not set the number, and began again once for each potion | PR #149, batch1_knight_090 steps 5513-5874 |
 | **[AI-876](issues/AI-876/README.md)** | AI Play / escape options | Open, low | An escape option led to a gate with a Very Hard lock that this session had not looked at yet; the game data has the lock | AI-873, batch1_neutral_097 decision 10 |
 | **[AI-877](issues/AI-877/README.md)** | AI Play / enemies out of reach | Fixed (PR #150), live check pending | A zombie pacing its closed room counted as coming at every second turn and ended the walks past it for 14 decisions | PR #150, batch1_neutral_097 decisions 48-61, AI-364, AI-674 |
+| **[AI-878](issues/AI-878/README.md)** | AI Play / fights | Open, rare | With three enemies taking turns a blow is always coming, so the block never ends: 237 to 56 health with a Warlord of 20 health in front | batch1_good_093 decision 99 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
