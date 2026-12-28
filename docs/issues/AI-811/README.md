@@ -65,3 +65,7 @@ Related: AI-496.
 The three shots were fired at **1,208, 1,515 and 1,241** units, all just beyond the 1,200 the rule demands for area 15. Of the 1,283 steps with a distance, 42 were beyond 1,200 and 795 were under 300. No blade was drawn.
 
 So it is not a single case: with this staff in the pack, every staff fight she has had went this way (3 of 3). The answer after turn 6 said "You are losing this fight ... the Spriggan lost 0% of its health", and the staff was taken again four turns later.
+
+## Cause of the distance, settled in the source (2026-12-27)
+
+The rule kept her out of her own blast. The game does that by itself: `MagicCaster::FindExplosionLOS` (`viblivion`, `src/Oblivion/Magic/MagicCaster.cpp`) skips the caster, and adds the player only when somebody else cast it. The radius is `area * fMagicUnitsPerFoot` (22), so area 15 reaches 330 units, not 600. PR #92 drops the distance and watches for bystanders in the blast instead. Read in the source, not yet tried in the game.
