@@ -22,3 +22,13 @@ All careers go on in the same running game and load the last save there. The end
 ## Not part of this
 - Loading a save by choice in the middle of play, without a death. Players do it too; for later.
 - Loading new harness code without closing the game. The same mechanism would allow it; for later.
+
+## Built (PR #152) and seen in a career (2026-12-28 16:06)
+
+`batch1_knight_095` (build 404) died in Miscarcand, Morimath, to the King of Miscarcand. The game was not closed (process 24648, 1,458 MB private). `batch1_knight_096` took it over, loaded `batch1_knight_095_t07310` through the pause menu and played on: health -19.7 before the load, 342 of 342 after it, same process, first decisions as usual.
+
+The death stays a session of its own: `stop_reason` dead in `result.json`, the career file and the session page ("Died in Miscarcand, Morimath").
+
+Earlier the same day `batch1_good_096` died and its game was kept too; the next session opened a new game only because build 404 had been certified, as planned.
+
+Not covered: loading by choice in mid-play, new harness code without closing the game.
