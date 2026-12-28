@@ -10,6 +10,9 @@ from vibqa.play import belongings, duel_notice, protocol, skills, v3
 _NAVIGATION_LIMIT = 60  # only against a list that never ends
 _REPAIR_LIMIT = 6
 WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them
+GOES = 2  # times in a row she opens the pack for it when something breaks it off
+FAILING = 50  # percent. Below it she mends before she goes on, and nobody thinks it over (AI-818)
+BLOWS = 50  # taken or blocked since wear was read: at 13 of 15 such saves a piece had lost 100 or more
 _THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
 
 
@@ -50,6 +53,37 @@ def worst(session: Any, otherwise: int | None = None) -> int | None:
         return 100
     return min((int(100 * saved[fid] / top) if fid in saved else 100 for fid, top in plain
                 if fid in saved or fid in whole), default=otherwise)
+
+
+def struck(session: Any, result: dict[str, Any]) -> None:
+    """Count the blows of a fight. Wear is read from saves alone, and says nothing of them until the next."""
+    session._blows = getattr(session, "_blows", 0) + (result.get("blows_taken") or 0) + (
+        result.get("blows_blocked") or 0)
+
+
+def due(session: Any) -> str | None:
+    """Why she should mend what she wears now, before anything else. None: no need, no hammer, or it was tried
+    and nothing has changed since (AI-556: 24 clicks to look for something to repair)."""
+    from vibqa.play import foes
+
+    obs = getattr(session, "cur", None) or {}
+    if obs.get("mode") != 1 or not belongings.item_count(obs.get("possessions") or {}, 0xC) or (
+            foes.blockers(session, obs)) or getattr(session, "_mend_goes", 0) >= GOES:
+        return None
+    now, blows = worst(session), getattr(session, "_blows", 0)
+    if now is not None and now >= FAILING:
+        session._mend_tried = FAILING
+    if now is not None and now < min(FAILING, getattr(session, "_mend_tried", FAILING)):
+        return f"something she wears is at {now}%, and nobody is near: mended before she goes on"
+    if blows >= BLOWS and now is not None:
+        return f"{blows} blows since her gear was looked at, and nobody is near: mended before she goes on"
+    return None
+
+
+def tried(session: Any) -> None:
+    """She has seen to it. Only a lower reading, or as many blows again, is a reason for another time."""
+    session._blows = session._mend_goes = 0
+    session._mend_tried = worst(session, FAILING)
 
 
 def mended(session: Any, labels: Any) -> None:

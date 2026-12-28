@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 _READ = 0x0400 | 0x0010 | 0x0040  # query information, read memory, duplicate handles
-_KIND = 0x1000 | 0x0040  # thread info, and the memory the stacks point to
+# Thread info, the memory the stacks point to, and the globals. Without them a freeze on loading could not be
+# told apart from a wait for the harness (H-518).
+_KIND = 0x1000 | 0x0040 | 0x0001
 
 
 def write(pid: int, path: Path) -> bool:

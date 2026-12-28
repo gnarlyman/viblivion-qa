@@ -52,6 +52,7 @@ from vibqa.play import (
     bonuses,
     books,
     breadcrumbs,
+    breath,
     byways,
     care,
     career,
@@ -73,6 +74,7 @@ from vibqa.play import (
     engagement,
     errands,
     falls,
+    field_repair,
     floorroute,
     foes,
     free_gear,
@@ -1780,6 +1782,7 @@ class PlaySession:
                 whereabouts.saved(self, earned)
                 self.saved_wear = probe_saves.worn_health(earned)
                 self.saved_whole = probe_saves.worn_whole(earned)
+                self._blows = self._mend_goes = 0  # wear is read now
                 self.broken_items = probe_saves.broken_gear(earned)
                 self.progress.practice.checkpoint(earned)
                 journal = self.saved_journal
@@ -2725,6 +2728,7 @@ class PlaySession:
         self._fight_arm = immunity.in_hand(self.cur)
         worn0 = PlaySession._worn_gear(self.cur)
         result = run()
+        field_repair.struck(self, result)
         worn0 = self.__dict__.pop("_fight_worn", worn0)
         PlaySession._note_broken_gear(self, worn0, result, self.__dict__.pop("_fight_ended", None))
         # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
@@ -2761,6 +2765,10 @@ class PlaySession:
             result["fight_odds"] = hopeless
             return result
         if actor.get("dead") or it1 <= 0 or row["you_lost"] < 10:
+            return result
+        if result.get("drowned"):
+            # The water killed her, and says nothing about the foe (AI-817).
+            result["fight_odds"] = {"verdict": "drowned", "your_hp": round(hp1), "hint": breath.DROWNED}
             return result
         # Several were on us: each took its share. Harrow (62 health) and three guards killed Shara, and for
         # that he was "too strong" when she met him alone.

@@ -377,6 +377,8 @@ def repair(session: Any) -> dict[str, Any]:
                               "ask again after several hard fights, not after each one.")
     field_repair.mended(session, {r["label"] for r in result.get("repairs") or ()
                                   if r.get("left_list") or r.get("after") == 100})
+    if result["outcome"] not in ("interrupted", "hammer_unavailable", "enemies_near"):
+        field_repair.tried(session)
     # shara_after_069 heard "Everything you wear is at 90 percent" with its enchanted katana in pieces.
     items = (session.cur.get("possessions") or {}).get("items") or ()
     carried = {session.name_of(None, i.get("id")) for i in items}

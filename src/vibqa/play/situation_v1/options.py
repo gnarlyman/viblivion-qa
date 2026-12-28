@@ -63,6 +63,9 @@ FIGHT_COST = {
 FIGHT_COST_DEFAULT = 100.0
 COST_BASE, COST_PER_HP = 12.0, 1.6
 BUDGET_MARGIN = 20.0
+FOE_DPS = 2.0  # health a duel takes off its foe in a second: the median of 395 won by batch1_* was 1.9
+LEFT_OVER = 0.33  # share of her health left after all of them, at worst: she takes the near one first
+FOE_PACE = 400.0  # units a second at which the others come (gate foes 400 to 460)
 
 
 def fight_cost(name: str, hp: float | None = None) -> float:
@@ -80,6 +83,26 @@ def fight_budget(state: SituationState, hostiles: list[Any]) -> tuple[float, int
     """Health left after fighting every alerted foe on this floor, at their bad-case costs; and how many."""
     pack = [h for h in hostiles if abs(getattr(h, "dz", 0.0)) < 180.0 and h.dist <= 1500.0]
     return state.player.hp - sum(fight_cost(h.name, h.hp) for h in pack), len(pack)
+
+
+def alone_with(primary: Any, others: list[Any]) -> tuple[bool, str]:
+    """Whether she can finish this foe before any other is there, and who else is around. A gap of 280 units
+    used to count as alone: that is a second's run, in fights of 24 (AI-816). Those who cannot or will not
+    come are not among the hostiles (reach.py)."""
+    if not others:
+        return True, ""
+
+    def comes_in(h: Any) -> float:
+        return max(0.0, h.dist - h.threat.reach) / max(FOE_PACE, h.threat.move_speed)
+
+    soonest = sorted(others, key=comes_in)
+    hp = primary.hp if primary.hp is not None and primary.hp > 0 else 60.0
+    if hp / FOE_DPS < comes_in(soonest[0]):
+        return True, ""
+    names = ", ".join(f"{h.name} {round(h.dist)}u" for h in soonest[:3])
+    more = f" and {len(soonest) - 3} more" if len(soonest) > 3 else ""
+    return False, (f" [NOT ALONE: {names}{more}; the first can be here in "
+                   f"{max(1, round(comes_in(soonest[0])))} s]")
 
 
 def _failed_split(state: SituationState, turns: list[dict]) -> str | None:
@@ -283,14 +306,8 @@ def generate_options(
         # Tactical / backpedal / guarded engagement on Smith-rule primary target
         isolated_pursuer = len(hostiles) == 1 and state.discontinuity == "cell_change"
         close_hostiles = [h for h in hostiles if h.dist <= 450.0 and abs(h.dz) < 180.0]
-        same_floor_others = [
-            h for h in hostiles if h.ref_id != primary.ref_id and abs(h.dz) < 180.0
-        ]
-        min_other_dist = min((h.dist for h in same_floor_others), default=9999.0)
-        spatially_isolated = len(hostiles) >= 2 and (
-            (primary.dist <= 240.0 and min_other_dist >= 380.0)
-            or (state.player.hp_ratio >= 0.55 and (min_other_dist - primary.dist) >= 280.0)
-        )
+        alone, others_near = alone_with(primary, [h for h in hostiles if h.ref_id != primary.ref_id])
+        spatially_isolated = len(hostiles) >= 2 and alone
         isolated_1v1 = isolated_pursuer or spatially_isolated
         outnumbered_close = len(close_hostiles) >= 2
         best_style = "tactical" if ("tactical" not in masked and "backpedal" not in masked) else "guarded"
@@ -313,13 +330,16 @@ def generate_options(
             elif spatially_isolated:
                 iso_tag = " [ISOLATED 1v1 — finish this foe now before reinforcements arrive]"
             else:
-                iso_tag = ""
+                iso_tag = others_near
             if weapon_broken:
                 prog = 0.15
             elif isolated_pursuer and style == best_style:
                 prog = 0.95
             elif spatially_isolated and style == best_style:
                 prog = 0.94
+            elif (others_near and not outnumbered_close and style == best_style
+                  and budget >= LEFT_OVER * state.player.max_hp):
+                prog = 0.86  # before `pull_and_isolate`: she can pay for them all
             elif outnumbered_close:
                 prog = 0.55 if style == best_style else 0.35
             else:

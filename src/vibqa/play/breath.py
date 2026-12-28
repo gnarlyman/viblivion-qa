@@ -31,6 +31,8 @@ LOSS = 60.0  # health a second that drowning takes (rt_shara_26: 297 in five sec
 DOOR_TRIES = 3
 GASP = 8.0  # seconds of air: with less she does what saves her life, before anything else
 UP = 100.0  # her feet are this far below the surface when her head is in the air
+DROWNED = ("You drowned in this fight: your air ran out, and that killed you, not the enemy. "
+           "Fight it from the shore or at the surface, or go up for air in time.")
 
 
 def drowning(obs: dict[str, Any]) -> bool:
@@ -124,6 +126,28 @@ def _rise(session: Any, obs: dict[str, Any]) -> float:
     if level is None or (session.__dict__.get("_air_tries") or {}).get("roof"):
         return math.inf
     return max(0.0, level - UP - obs["pos"][2]) / PACE
+
+
+def must_rise(session: Any, obs: dict[str, Any]) -> bool:
+    """Whether a fight has to pause for air: what is left just takes her up, or it is short in any case."""
+    if not held(obs):
+        return False
+    rise = _rise(session, obs)
+    return short(obs) or rise < math.inf and obs["body"]["breath"] <= rise + SPARE
+
+
+AIR = ("breathing", "surfaced", "not_underwater")  # the ends of `rise` with which she has it
+
+
+def rise(session: Any) -> dict[str, Any]:
+    """Get air in a fight: with a potion or a spell where she is, else at the surface."""
+    from vibqa.play import skills
+
+    if getattr(session, "new_game", False) and fetch(session):
+        return {"outcome": "breathing", "steps": 0, "frames": 0}
+    if (session.__dict__.get("_air_tries") or {}).get("roof"):
+        return {"outcome": "ceiling", "steps": 0, "frames": 0}
+    return skills.surface(session)
 
 
 def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
