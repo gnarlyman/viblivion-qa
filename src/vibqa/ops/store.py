@@ -203,6 +203,12 @@ CREATE TABLE IF NOT EXISTS chat_requests (
     response TEXT
 );
 
+CREATE TABLE IF NOT EXISTS chat_capabilities (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    pid INTEGER NOT NULL,
+    steering TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS chat_service (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     pid INTEGER NOT NULL,
@@ -1110,6 +1116,19 @@ class OpsStore:
                 (lead_id,),
             ).fetchall()
         return [self._unpack_msg(row) for row in rows]
+
+    def take_queued_for_steer(self, lead_id: str, message_id: int) -> dict[str, Any]:
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                "UPDATE chat_messages SET status='done', delivery='pending', updated_at=? "
+                "WHERE lead_id=? AND id=? AND role='user' AND status='queued' AND delivery='' RETURNING *",
+                (_now_iso(), lead_id, message_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("This message is no longer in the queue.")
+            message = self._unpack_msg(row)
+            self.emit_event("chat_delta", {"message": message}, conn=conn)
+            return message
 
     def prioritize_agy_message(
         self, conn: sqlite3.Connection, lead_id: str, message_id: int, expected_turn_id: int

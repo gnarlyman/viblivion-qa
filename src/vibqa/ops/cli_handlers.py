@@ -437,7 +437,7 @@ def send_ops_peer_message(
     text: str,
     port_override: int = 0,
 ) -> dict[str, Any]:
-    """Deliver a peer handoff to a `#ops` Lead tab (waking it if idle or queueing if busy)."""
+    """Deliver a peer handoff to a `#ops` Lead tab (waking it if idle or steering when supported)."""
     tgt, payload = format_ops_peer_envelope(target_lead=target_lead, sender=sender, text=text)
     port = int(port_override or cfg.web_port or 8770)
     url = f"http://127.0.0.1:{port}/api/ops/chat/{tgt}/send"

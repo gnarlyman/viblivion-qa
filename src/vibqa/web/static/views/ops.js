@@ -262,12 +262,17 @@ function emptySegment(m) {
   return m.role === "assistant" && m.status === "done" && !m.content && !m.thoughts && !m.tool_calls?.length;
 }
 
+function canSteer(lead) {
+  return STATE.overview?.chat_service?.steering?.includes(lead.harness) || false;
+}
+
 function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } = {}) {
   const tools = Array.isArray(m.tool_calls) ? m.tool_calls : [];
   const ctx = m.context && Object.keys(m.context).length ? m.context : null;
   const peerFrom = ctx?.peer_from || "";
-  const forceTurn = m.role === "user" && m.status === "queued" && !m.delivery &&
-    STATE.overview?.leads?.find((l) => l.lead_id === m.lead_id && l.harness === "agy")?.active_turn_id;
+  const queuedLead = m.role === "user" && m.status === "queued" && !m.delivery &&
+    STATE.overview?.leads?.find((l) => l.lead_id === m.lead_id && l.active_turn_id);
+  const forceTurn = queuedLead?.harness === "agy" && queuedLead.active_turn_id;
   const isStreaming = m.status === "streaming";
   const olderTools = tools.length > 5 ? tools.slice(0, -5) : [];
   const recentTools = tools.length > 5 ? tools.slice(-5) : tools;
@@ -288,9 +293,14 @@ function renderMessageInner(m, { thoughtsOpen = false, toolsFoldOpen = false } =
         <span class="ops-msg-author">${esc(authorLabel)}</span>
         <span class="muted small mono">${esc((m.created_at || "").slice(11, 19))}</span>
         ${deliveryBadge(m)}
-        ${forceTurn ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="force-queued"
-          data-lead="${esc(m.lead_id)}" data-turn="${forceTurn}" data-message="${m.id}"
-          title="Stop the current task and run this queued message first">Force send</button>` : ""}
+        ${queuedLead && (forceTurn || canSteer(queuedLead)) ? `<span class="ops-send-buttons">
+          ${queuedLead && canSteer(queuedLead) ? `<button type="button" class="btn btn-sm" data-ops-do="steer-queued"
+            data-lead="${esc(m.lead_id)}" data-turn="${queuedLead.active_turn_id}" data-message="${m.id}"
+            title="Send to the active task without stopping it">Steer now</button>` : ""}
+          ${forceTurn ? `<button type="button" class="btn btn-sm text-danger" data-ops-do="force-queued"
+            data-lead="${esc(m.lead_id)}" data-turn="${forceTurn}" data-message="${m.id}"
+            title="Stop the current task and run this queued message first">Force send</button>` : ""}
+        </span>` : ""}
       </header>
       ${ctx && !peerFrom ? `<div class="ops-ctx-badge small mono">Attached: ${esc(ctx.label || ctx.hash || JSON.stringify(ctx))}</div>` : ""}
       ${m.thoughts ? `
@@ -416,7 +426,7 @@ function renderChatLeadBarInner(ov, lead) {
 }
 
 function renderEmptyChat(lead) {
-  const help = lead.harness === "agy"
+  const help = lead.harness === "agy" && !canSteer(lead)
     ? "While Antigravity is busy, Enter queues your message. Force send stops the current task."
     : "While the agent is busy, send a follow-up to the current task or queue a separate task for later.";
   return `<div class="ops-empty muted"><strong>${esc(lead.title)}</strong><p>${help}</p>
@@ -426,14 +436,15 @@ function renderEmptyChat(lead) {
 function renderSendActions(lead) {
   const busy = lead.status === "running";
   const agy = busy && lead.harness === "agy";
-  const hint = agy ? "Enter queues. Force send stops this task."
+  const queues = agy && !canSteer(lead);
+  const hint = queues ? "Enter queues. Force send stops this task."
     : busy ? "Enter sends to the active task." : "Enter to send.";
   return `
     <span class="small muted">${hint} Shift+Enter for a new line.</span>
     <div class="ops-send-buttons">
       ${agy ? `<button type="submit" value="force" class="btn text-danger" data-turn="${lead.active_turn_id}">Force send</button>` : ""}
-      ${busy && !agy ? `<button type="submit" value="queue" class="btn">Queue for later</button>` : ""}
-      <button type="submit" value="auto" class="btn btn-primary">${agy ? "Queue" : busy ? "Send now" : "Send"}</button>
+      ${busy && !queues ? `<button type="submit" value="queue" class="btn">Queue for later</button>` : ""}
+      <button type="submit" value="auto" class="btn btn-primary">${queues ? "Queue" : busy ? "Send now" : "Send"}</button>
     </div>`;
 }
 
@@ -1008,12 +1019,13 @@ async function handleOpsClick(ev) {
     await apiPost(`/api/ops/leases/${encodeURIComponent(btn.dataset.slot)}/release`);
     await ensureOverview(false);
     refreshVisibleSurfaces();
-  } else if (action === "force-queued") {
-    if (!window.confirm("Stop Antigravity's current task and run this queued message first? The interrupted task will not resume automatically.")) return;
+  } else if (action === "force-queued" || action === "steer-queued") {
+    const method = action === "steer-queued" ? "steer" : "force";
+    if (method === "force" && !window.confirm("Stop Antigravity's current task and run this queued message first? The interrupted task will not resume automatically.")) return;
     const { lead, message, turn } = btn.dataset;
     btn.disabled = true;
     try {
-      await apiPost(`/api/ops/chat/${encodeURIComponent(lead)}/queued/${message}/force?expected_turn_id=${turn}`);
+      await apiPost(`/api/ops/chat/${encodeURIComponent(lead)}/queued/${message}/${method}?expected_turn_id=${turn}`);
     } catch (err) {
       showToast(err.message, "error");
     } finally {

@@ -174,6 +174,10 @@ def register_ops_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             expected_turn_id=body.expected_turn_id,
         )
 
+    @app.post("/api/ops/chat/{lead_id}/queued/{message_id}/steer")
+    def api_ops_steer_queued(lead_id: str, message_id: int, expected_turn_id: int) -> dict[str, Any]:
+        return command("steer_queued", lead_id, message_id=message_id, expected_turn_id=expected_turn_id)
+
     @app.post("/api/ops/chat/{lead_id}/queued/{message_id}/force")
     def api_ops_force_queued(lead_id: str, message_id: int, expected_turn_id: int) -> dict[str, Any]:
         return command("force_queued", lead_id, message_id=message_id, expected_turn_id=expected_turn_id)
