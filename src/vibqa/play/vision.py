@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from typing import Any
 
 from vibqa.play import (
@@ -554,6 +554,21 @@ def remote_item_matches(hits: list[dict]) -> bool:
         and not hit.get("skill") and not hit.get("mapped_supply") and hit.get("getting_there")
         for hit in hits
     )
+
+
+def only_a_title(hits: Iterable[dict[str, Any]], query: Any) -> str | None:
+    """The book or letter far from here that has the words she looked for in its title, when nothing else has.
+    batch1_knight_039 looked for the landmark The Sentinel, and crossed the country for Night Falls on
+    Sentinel (AI-812)."""
+    def plain(text: Any) -> str:
+        return str(text).casefold().strip().removeprefix("path to ").strip().removeprefix("the ")
+
+    # In her view of the list the way there is told as `via`.
+    hits = [{**hit, "getting_there": hit.get("getting_there") or hit.get("via")} for hit in hits]
+    if not remote_item_matches(hits) or any(
+            hit["type"] != "BOOK" or plain(hit.get("name")) == plain(query) for hit in hits):
+        return None
+    return str(hits[0].get("name"))
 
 
 def other_person(hit: dict[str, Any], term: str) -> bool:

@@ -64,6 +64,7 @@ from vibqa.play import (
     talk,
     told,
     tracker,
+    vision,
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
@@ -311,6 +312,7 @@ class RtPilot(SituationController):
         self._last: list[Step] = []  # the steps under way then, when it is for what comes after them
         self._in_a_talk = False  # and whether somebody was speaking to her then
         self._before: Any = None  # what `_news` said when her move began
+        self._kept_from = ""  # the one she could not talk to for an enemy
         self._told: dict[str, tuple[Any, Any]] = {}  # who told her all they had: the journal and hour then
         self._talk: tuple[str, Any] | None = None  # who waits for her answer, and the journal before it
         self.errors = 0
@@ -879,6 +881,14 @@ class RtPilot(SituationController):
                 gate := onward.shut_in(seen["survey"], x.action["query"])):
             return f"it is shut off {gate}" + (
                 ": look for another way out of here" if gate.startswith("by the ") else "")  # (AI-584, 697)
+        if kind in GOES and str(x.action.get("query")).casefold() == just_found(seen) and (
+                title := vision.only_a_title(seen["survey"], x.action["query"])):
+            return (f'nothing of that name is known, only a book or letter: "{title}". To go for that one, '
+                    "give its full title")  # (AI-812)
+        if kind in GOES | PERSONAL and self._kept_from and self._foes() and self._kept_from == str(
+                self.session.name_of(ref, None) if (ref := x.action.get("ref")) else x.action.get("query")
+                ).casefold():
+            return "no talk with an enemy this near: fight it or lose it first"  # (AI-810)
         if kind in GOES and (shut := quest_things.locked_away(self.session, str(x.action.get("query")))):
             return shut  # (AI-589)
         if x.action.get("past_enemies") and kind == "travel" and heels.chaser(self.session):
@@ -972,6 +982,9 @@ class RtPilot(SituationController):
     def _hear(self, mobs: dict[str, Any]) -> None:
         last = mobs.get("last") or {}
         if last.get("action") == "ask":
+            end = last.get("result") or {}
+            self._kept_from = str(end.get("whom") or "").casefold() if (
+                end.get("outcome") == "hostile_near") else ""
             ref = ((last.get("result") or {}).get("speaker") or {}).get("ref")
             self._talk = (ref, self._news()) if ref and last["result"].get("outcome") == "choice" else None
         elif self._talk and not mobs.get("menu"):

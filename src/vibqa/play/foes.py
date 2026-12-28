@@ -20,6 +20,7 @@ from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
+from vibqa.play import danger
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import world as atlas
@@ -209,9 +210,14 @@ def view(session: Any, obs: dict[str, Any] | None = None, *, waiting: bool = Tru
     elif all(r["apart"] for r in fights):
         full = (obs.get("possessions") or {}).get("max_hp")
         hurt = isinstance(full, (int, float)) and (obs.get("hp") or 0) < WHOLE * full
+        # They cannot come, but some shoot: batch1_good_041 read "heal now, which works" for twelve turns on a
+        # ledge, and each heal ended with a hit (AI-809).
+        hit = danger.assess(obs, getattr(session, "turns", None) or [])["recent_damage_hp"] > 0
         first = ("Do not ask for any of these yet, and do not wait for them to come. "
-                 + ("Use heal now, which works. Then walk on" if hurt else "Walk on")
-                 + ", out of their sight and range, or through a door. Then they give up")
+                 + ("You are losing health here: do not stay to heal. Walk on" if hit else
+                    "Use heal now, which works. Then walk on" if hurt else "Walk on")
+                 + ", out of their sight and range, or through a door. Then they give up"
+                 + (", and you can heal" if hit and hurt else ""))
     else:
         first = "End the fight first, or get away: far off or through a door they give up"
     more = len(rows) - 3

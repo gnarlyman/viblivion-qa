@@ -789,7 +789,7 @@ def _examine(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         base = next((r["base"] for r in P.nearby_raw(obs) if r["ref"] == ref), None)
         did = session.__dict__.setdefault("_did_use", set())
         # A gate and its switch have rules of their own. What asks for an offering is for her to decide.
-        if (not quest_uses.reacts(session, base) or (ref, plan["quest"]) in did
+        if (not quest_uses.reacts(session, base, ref) or (ref, plan["quest"]) in did
                 or not _free(session, obs, ref) or levers.known(session, ref)
                 or skills.gate_state(session, ref)
                 or base in (getattr(session, "door_asks", None) or {})):
