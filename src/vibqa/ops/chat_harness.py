@@ -95,6 +95,7 @@ def discover_cli_binaries() -> dict[str, str | None]:
 class _ClaudeActivity:
     """Claude can finish a response while a Monitor keeps the CLI alive."""
 
+    awaiting_initial: str | None = None
     background: set[str] = field(default_factory=set)
     between_replies: bool = False
     queued_id: int | None = None
@@ -428,6 +429,8 @@ class LeadChatCoordinator:
         dirty = False
         sid = lead["native_session_id"]
         claude = _ClaudeActivity() if harness == "claude" else None
+        if claude and "--replay-user-messages" in cmd:
+            claude.awaiting_initial = json.loads(payload)["uuid"]
         claude_result = False
         try:
             if codex:
@@ -506,6 +509,19 @@ class LeadChatCoordinator:
                         continue
                     parsed = normalized or {}
                 elif claude:
+                    if event.get("type") == "result" and event.get("is_error"):
+                        raise RuntimeError(event.get("result") or "Claude turn failed")
+                    if claude.awaiting_initial:
+                        # --resume can finish orphaned tasks before starting our prompt.
+                        # Their results must not close stdin or advance the user queue.
+                        if (
+                            event.get("type") == "user"
+                            and event.get("isReplay")
+                            and event.get("uuid") == claude.awaiting_initial
+                        ):
+                            claude.awaiting_initial = None
+                        elif event.get("type") == "result":
+                            continue
                     was_idle = claude.between_replies
                     claude.observe(event)
                     if was_idle and not claude.between_replies and output["acc_text"]:
@@ -522,8 +538,6 @@ class LeadChatCoordinator:
                                 self.store.update_chat_lead(lid, active_turn_id=turn.reply_id)
                     if event.get("type") == "result":
                         claude_result = True
-                        if event.get("is_error"):
-                            raise RuntimeError(event.get("result") or "Claude turn failed")
                         self._claude_input(lid, turn, proc.stdin, claude, after_result=True)
                 new_sid = self._consume_stream_line(harness, parsed, **output)
                 if new_sid and new_sid != sid:
@@ -585,7 +599,16 @@ class LeadChatCoordinator:
                 cmd += ["--effort", effort]
             if native_session_id:
                 cmd += ["--resume", native_session_id]
-            ndjson = json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"
+            ndjson = (
+                json.dumps(
+                    {
+                        "type": "user",
+                        "uuid": str(uuid.uuid4()),
+                        "message": {"role": "user", "content": prompt},
+                    }
+                )
+                + "\n"
+            )
             return cmd, ndjson
 
         if harness == "agy":
@@ -774,7 +797,7 @@ class LeadChatCoordinator:
                         if t.get("id") == cid:
                             t["status"] = "error" if blk.get("is_error") else "done"
         elif etype == "result":
-            if not acc_text and isinstance(ev.get("result"), str):
+            if not acc_text and isinstance(ev.get("result"), str) and ev["result"]:
                 acc_text.append(ev["result"])
             if isinstance(ev.get("usage"), dict):
                 usage.update(ev["usage"])

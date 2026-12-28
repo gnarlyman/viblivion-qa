@@ -27,7 +27,23 @@ def finish(value):
     send(type="assistant",message={"content":[{"type":"text","text":value}]})
     send(type="result",result=value)
 
-first = json.loads(input())["message"]["content"]
+initial = json.loads(input())
+first = initial["message"]["content"]
+if first == "resume":
+    assert "--resume" in sys.argv
+    send(type="user",isReplay=True,uuid="previous",message={"role":"user","content":"old"})
+    send(type="result",result="")
+    send(type="system",subtype="background_tasks_changed",tasks=[])
+    send(type="system",subtype="status",status="requesting")
+    send(**initial,isReplay=True)
+    send(type="system",subtype="background_tasks_changed",tasks=[{"task_id":"monitor"}])
+    finish("working")
+    assert request() == "still there?"
+    send(type="system",subtype="background_tasks_changed",tasks=[])
+    finish("yes")
+    assert not sys.stdin.read()
+    sys.exit(0)
+send(**initial,isReplay=True)
 send(type="system",subtype="background_tasks_changed",tasks=[{"task_id":"m1"},{"task_id":"m2"}])
 send(type="system",subtype="task_started",task_id="m1",is_backgrounded=True)
 send(type="system",subtype="task_notification",task_id="m1",status="completed")
@@ -73,8 +89,8 @@ def chat(tmp_path, monkeypatch):
     build = LeadChatCoordinator._build_command
 
     def cmd(**kwargs):
-        _, prompt = build(**kwargs)
-        return [sys.executable, str(script)], prompt
+        args, prompt = build(**kwargs)
+        return [sys.executable, str(script), *args[1:]], prompt
 
     monkeypatch.setattr(LeadChatCoordinator, "_build_command", staticmethod(cmd))
     coordinator = LeadChatCoordinator(
@@ -121,3 +137,15 @@ def test_stop_after_monitor_result(chat):
     wait_for(chat.store, lambda rows: rows[-1]["content"] == "monitoring")
     assert chat.interrupt(LEAD, expected_turn_id=mid)["interrupted"]
     wait_for(chat.store, lambda rows: rows[-1]["status"] == "interrupted")
+
+
+def test_resumed_cleanup_result_before_initial_replay_keeps_input_open(chat):
+    chat.store.update_chat_lead(LEAD, native_session_id="existing-session")
+    chat.send_user_message(LEAD, "resume")
+    rows = wait_for(chat.store, lambda rows: "working" in rows[-1]["content"])
+    assert rows[-1]["content"] == "working"
+    assert not chat.send_user_message(LEAD, "still there?")["queued"]
+    rows = wait_for(chat.store, lambda rows: chat.store.get_chat_lead(LEAD)["status"] == "idle")
+    assert [m["content"] for m in rows] == ["resume", "working", "still there?", "yes"]
+    assert rows[2]["delivery"] == "delivered"
+    assert all(m["status"] == "done" for m in rows)
