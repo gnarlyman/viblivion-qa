@@ -117,14 +117,14 @@ export async function renderLive(root) {
   const [activeResp, jobsResp, cmpResp, scResp, buildsResp, runsResp, retailResp, batchResp, vibResp] = await Promise.all([
     apiGet("/api/active"),
     apiGet("/api/jobs?limit=400"),
-    apiGet("/api/comparisons?limit=1"),
-    apiGet("/api/scenarios?status=confirmed"),
-    apiGet("/api/builds?limit=50"),
-    apiGet("/api/runs?limit=200"),
+    apiGet("/api/comparisons?running_only=true"),
+    apiGet("/api/scenarios?status=confirmed&choices=true"),
+    apiGet("/api/builds?compact=true&limit=50"),
+    apiGet("/api/runs?compact=true&limit=200"),
     // Separate fetch: the newest 200 runs are often all viblivion, which left the re-diff form with no Retail runs.
-    apiGet("/api/runs?engine_kind=retail&limit=200"),
+    apiGet("/api/runs?compact=true&engine_kind=retail&limit=200"),
     apiGet("/api/batches?limit=12&hours=24").catch(() => ({ batches: [], counts: null })),
-    apiGet("/api/runs?engine_kind=viblivion&limit=500"),
+    apiGet("/api/runs?compact=true&engine_kind=viblivion&limit=500"),
   ]);
   const activeRuns = activeResp.active_runs || [];
   const worker = activeResp.worker || null;

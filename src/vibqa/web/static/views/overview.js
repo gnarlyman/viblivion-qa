@@ -34,8 +34,6 @@ export function patchOverviewProgress(p) {
   return patchLiveRunCard("ov", p);
 }
 
-const runThumbCache = new Map(); // run id -> last shot sha ("" when none)
-
 function buildRows(comparisons, running, allRuns = []) {
   const runsBySc = new Map();
   for (const r of allRuns) {
@@ -130,9 +128,7 @@ function tileHtml(r) {
   const vib = r.lastVib;
   const liveVibShot = live && live.active_engine === "viblivion" ? live.latest_shot_sha : "";
   const matchedCmpThumb = vib && c && Number(vib.id) === Number(c.viblivion_run_id) ? c.thumb_sha || "" : "";
-  const vibThumb = matchedCmpThumb || (vib ? runThumbCache.get(Number(vib.id)) : "");
-  const thumb = liveVibShot || vibThumb || (!vib ? c?.thumb_sha : "") || "";
-  const waitFresh = !liveVibShot && vib && !matchedCmpThumb && !runThumbCache.has(Number(vib.id));
+  const thumb = liveVibShot || matchedCmpThumb || vib?.thumb_sha || (!vib && (c?.thumb_sha || ro?.thumb_sha)) || "";
   const showVibChip = Boolean(!liveVibShot && vib);
   const href = c ? cmpHref(c.retail_run_id, c.viblivion_run_id) : `#compare?scenario=${encodeURIComponent(r.name)}`;
   const pctVal = c?.headline_pct;
@@ -150,12 +146,10 @@ function tileHtml(r) {
     <a class="diff-tile ${live ? "is-live" : ""}" href="${href}" title="${esc(c?.scenario_intent || r.name)}">
       <div class="diff-tile-media">
         ${
-          waitFresh
-            ? `<div class="diff-tile-noimg mono" data-run-thumb="${vib.id}">viblivion #${vib.id}</div>`
-            : thumb
+          thumb
             ? `<img src="${esc(thumbUrl(thumb))}" alt="" loading="lazy" decoding="async">`
             : ro
-              ? `<div class="diff-tile-noimg mono" data-run-thumb="${ro.id}">${esc(ro.engine_kind)} #${ro.id}</div>`
+              ? `<div class="diff-tile-noimg mono">${esc(ro.engine_kind)} #${ro.id}</div>`
               : `<div class="diff-tile-noimg mono">no frames</div>`
         }
         ${pctHtml}
@@ -267,32 +261,11 @@ function queueSection(activeRuns, running, jobs) {
     </section>`;
 }
 
-/** Tiles for run-only scenarios have no comparison thumbnail; fetch the run's first screenshot. */
-async function fillRunThumbs() {
-  const slots = [...document.querySelectorAll("[data-run-thumb]")];
-  await Promise.all(
-    slots.map(async (el) => {
-      const id = Number(el.dataset.runThumb);
-      try {
-        if (!runThumbCache.has(id)) {
-          const det = await apiGet(`/api/runs/${id}`);
-          const shot = (det.artifacts || []).filter((a) => a.kind === "shot_png").sort((a, b) => Number(a.frame) - Number(b.frame)).pop();
-          runThumbCache.set(id, shot ? shot.sha256 : "");
-        }
-        const sha = runThumbCache.get(id);
-        if (sha && el.isConnected) el.outerHTML = `<img src="${esc(thumbUrl(sha))}" alt="" loading="lazy" decoding="async">`;
-      } catch {
-        // leave the placeholder
-      }
-    })
-  );
-}
-
 export async function renderOverview(root) {
   const [cmpPayload, active, runsPayload] = await Promise.all([
-    apiGet("/api/comparisons?limit=500"),
+    apiGet("/api/comparisons?limit=500&compact=true"),
     apiGet("/api/active"),
-    apiGet("/api/runs?limit=500").catch(() => ({ runs: [] })),
+    apiGet("/api/runs?limit=500&thumbs=true&compact=true&goldens=true").catch(() => ({ runs: [] })),
   ]);
   const comparisons = cmpPayload.comparisons || [];
   const running = cmpPayload.running || [];
@@ -377,7 +350,6 @@ export async function renderOverview(root) {
     const count = document.getElementById("bd-count");
     if (count) count.textContent = `${list.length} shown`;
     if (!grid) return;
-    setTimeout(fillRunThumbs, 0);
     grid.innerHTML = list.length
       ? list.map(tileHtml).join("")
       : rows.length

@@ -38,27 +38,14 @@ let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
-const UI_FILES = ["/static/app.js", "/static/api.js", "/static/markdown.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
-  ...["ai_video", "ai_watch", "ai_panels", "ai_shared", "ai_words", "overview", "runs", "compare", "motion", "live", "ai", "ops", "scenarios", "ledger", "builds", "perf", "doctor", "settings"].map((v) => `/static/views/${v}.js`)];
+// The existing health poll carries a fingerprint of the UI files. Issuing one
+// HEAD per module used to compete for connections with initial page requests.
 let uiSignature = "";
-async function uiFilesSignature() {
-  const tags = await Promise.all(
-    UI_FILES.map((u) => fetch(u, { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag") || r.headers.get("last-modified") || "").catch(() => ""))
-  );
-  return tags.join("|");
+function checkUiUpdate(sig) {
+  if (!sig) return;
+  if (!uiSignature) uiSignature = sig;
+  else if (sig !== uiSignature && !isUserEditingInApp()) location.reload();
 }
-async function checkUiUpdate() {
-  try {
-    const sig = await uiFilesSignature();
-    if (!uiSignature) { uiSignature = sig; return; }
-    if (sig && sig !== uiSignature) {
-      if (isUserEditingInApp()) return; // try again next tick
-      location.reload();
-    }
-  } catch { /* server restarting; retry next tick */ }
-}
-checkUiUpdate();
-setInterval(checkUiUpdate, 15000);
 
 function isUserEditingInApp() {
   const modal = document.getElementById("modal-root");
@@ -287,6 +274,7 @@ async function refreshStatus() {
   try {
     // /api/active carries job_counts, so the badge no longer needs the heavy /api/overview.
     const [h, act] = await Promise.all([apiGet("/api/health"), apiGet("/api/active").catch(() => ({}))]);
+    checkUiUpdate(h.ui_version);
     applyWorkerPill(h.worker, act.active_runs || []);
     updateNavBadges({ job_counts: act.job_counts || {} }, act.active_runs || []);
     const aiBadge = document.getElementById("nav-badge-ai");

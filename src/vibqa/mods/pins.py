@@ -137,7 +137,12 @@ def parse_pin(name: str, raw: Any) -> ModPin:
 
 
 def load_pins(scenarios_dir: Path) -> dict[str, ModPin]:
+    from vibqa.scenarios import _manifest_cache
+
     path = pins_path(scenarios_dir)
+    cache = _manifest_cache.get()
+    if cache is not None and path in cache:
+        return cache[path]
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -146,7 +151,10 @@ def load_pins(scenarios_dir: Path) -> dict[str, ModPin]:
         raise PinError(f"{path}: {exc}") from None
     if not isinstance(raw, dict) or raw.get("version") != 1 or not isinstance(raw.get("mods"), dict):
         raise PinError(f'{path}: expected {{"version": 1, "mods": {{…}}}}')
-    return {name: parse_pin(name, entry) for name, entry in raw["mods"].items()}
+    result = {name: parse_pin(name, entry) for name, entry in raw["mods"].items()}
+    if cache is not None:
+        cache[path] = result
+    return result
 
 
 def pin_to_dict(pin: ModPin) -> dict[str, Any]:

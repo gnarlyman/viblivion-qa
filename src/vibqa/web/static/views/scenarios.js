@@ -194,7 +194,7 @@ function renderList(root) {
 }
 
 export async function renderScenarios(root) {
-  const [data, buildsResp] = await Promise.all([apiGet("/api/scenarios"), apiGet("/api/builds?limit=50")]);
+  const [data, buildsResp] = await Promise.all([apiGet("/api/scenarios?compact=true"), apiGet("/api/builds?compact=true&limit=50")]);
   state.scenariosCache = data.scenarios || [];
   state.subsystemsCache = data.subsystems || [];
   const readyBuilds = (buildsResp.builds || []).filter((b) => b.engine_kind === "viblivion" && b.status === "ready");

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import stat
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -13,10 +14,14 @@ from typing import Any
 
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.sandbox import is_retail_oracle_stale
 
 _PAIR_DIR = re.compile(r"cmp_([1-9][0-9]*)_([1-9][0-9]*)")
 _CACHE_FILENAME = "compare_report_cache.json"
 _SCORE_FIELDS = ("headline_pct", "hard_gate_failed", "verdict_label")
+_Pair = tuple[int, int]
+_Score = tuple[datetime, dict[str, Any]]
+_Memo = dict[_Pair, tuple[tuple[int, int, int], _Score | None]]
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -58,9 +63,44 @@ class ComparisonHistory:
         self._artifacts_dir = cfg.artifacts_dir
         self._db = db
         self._lock = Lock()
-        self._cache: dict[
-            tuple[int, int], tuple[tuple[int, int, int], tuple[datetime, dict[str, Any]] | None]
-        ] = {}
+        self._index = db.db_path.with_name("web-comparison-index-v1.json")
+        self._cache = self._restore()
+
+    def _restore(self) -> _Memo:
+        # Some pairs exist only as multi-megabyte report files. Keep their
+        # small score projections across restarts. Directory membership, run
+        # validity and the file stamp are still checked on every scan.
+        memo: _Memo = {}
+        try:
+            for base, cand, mtime, size, inode, timestamp, fields in json.loads(self._index.read_bytes()):
+                compared_at = _timestamp(timestamp)
+                if compared_at and isinstance(fields, dict):
+                    score = {k: fields.get(k) for k in _SCORE_FIELDS}
+                    memo[base, cand] = ((mtime, size, inode), (compared_at, score))
+        except (OSError, ValueError, TypeError):
+            return {}
+        return memo
+
+    def _persist(self, memo: _Memo) -> None:
+        rows = [
+            [*pair, *stamp, score[0].isoformat(), score[1]]
+            for pair, (stamp, score) in memo.items() if score is not None
+        ]
+        # A read-only directory or a concurrent rebuild must never block browsing.
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf8", dir=self._index.parent, delete=False
+            ) as stream:
+                tmp = Path(stream.name)
+                json.dump(rows, stream, separators=(",", ":"))
+            tmp.replace(self._index)
+        except OSError:
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _cached_pairs(
         self, runs: dict[int, dict[str, Any]], saved: set[tuple[int, int]]
@@ -92,7 +132,9 @@ class ComparisonHistory:
                         if hit[1] is not None:
                             results[pair] = hit[1]
             except OSError:
-                pass
+                return results
+            if memo != self._cache:
+                self._persist(memo)
             self._cache = memo
             return results
 
@@ -109,7 +151,9 @@ class ComparisonHistory:
             and bool(base["weather_sync"]) == bool(cand["weather_sync"])
         )
 
-    def completed(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def completed(
+        self, entries: list[dict[str, Any]], *, oracle: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Return every completed ordered pair, newest first."""
         with self._db.connect() as conn:
             runs = {
@@ -117,6 +161,12 @@ class ComparisonHistory:
                 for row in conn.execute(
                     """
                     SELECT r.id, r.engine_kind, r.scenario_name,
+                           CASE WHEN r.engine_kind = 'retail'
+                                THEN json_extract(r.summary_json, '$.oracle_fingerprint') END AS fingerprint,
+                           CASE WHEN json_extract(r.summary_json, '$.console_errors.scanned')
+                             THEN COALESCE(
+                                json_extract(r.summary_json, '$.console_errors.ref_error_count'), 0)
+                           END AS ref_errors,
                            json_extract(r.summary_json, '$.weather_sync') AS weather_sync,
                            COALESCE(NULLIF(b.label, ''), r.engine_kind) AS build_label,
                            s.subsystem
@@ -135,6 +185,14 @@ class ComparisonHistory:
                 """
             ).fetchall()
 
+        if oracle is not None:
+            # The Compare picker needs run badges and scores, not the checks,
+            # thumbnails and full scorecards used by Board and Annotations.
+            for run in runs.values():
+                if run["engine_kind"] == "retail":
+                    fp = run.pop("fingerprint")
+                    actual = json.loads(fp) if isinstance(fp, str) and fp.startswith("{") else None
+                    run["stale"] = is_retail_oracle_stale(actual, oracle)
         saved = {}
         for row in summaries:
             fields = dict(row)
@@ -152,6 +210,11 @@ class ComparisonHistory:
             compared_at, fields = completed[pair]
             base, cand = (runs[run_id] for run_id in pair)
             previous = items.get(pair, {})
+            if oracle is not None and base["engine_kind"] == "retail":
+                previous = {
+                    "retail_oracle_stale": base["stale"],
+                    "ref_errors": {"retail": base["ref_errors"], "viblivion": cand["ref_errors"]},
+                }
             out.append(
                 {
                     **fields,

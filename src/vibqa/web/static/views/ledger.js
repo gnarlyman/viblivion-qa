@@ -143,7 +143,7 @@ export async function renderLedger(root) {
     }
   }
 
-  const qs = new URLSearchParams({ include_observations: "true", limit: "100" });
+  const qs = new URLSearchParams({ include_observations: "true", compact: "true", limit: "100" });
   if (qBase && qCand) {
     qs.set("include_baseline", String(qBase));
     qs.set("include_candidate", String(qCand));

@@ -49,7 +49,7 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
-from vibqa.perf import find_regressions, perf_rows
+from vibqa.perf import find_regressions, perf_rows, run_fps
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
@@ -58,7 +58,7 @@ from vibqa.sandbox import (
     is_retail_oracle_stale,
     normalize_ini_overrides,
 )
-from vibqa.scenarios import load_scenario_index
+from vibqa.scenarios import load_scenario_index, scenario_manifest_snapshot
 from vibqa.web.ai import register_ai_routes
 from vibqa.web.ai_start import register_start_routes
 from vibqa.web.ai_video import register_video_routes
@@ -154,7 +154,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         """Stats of every file capture_inputs_fingerprint reads besides the scenario's own script."""
         from vibqa.runners.retail_oracle import STANDIN_DLLS
 
-        paths = [cfg.scenarios_dir / "index.json", cfg.scenarios_dir / "save_checkpoints.json"]
+        paths = [cfg.scenarios_dir / name for name in ("index.json", "save_checkpoints.json", "mods.json")]
         paths += [cfg.standins_dir / dll for dll in STANDIN_DLLS]
         return (int(getattr(cfg, "retail_frame_ms", 16)), *(_stat_sig(p) for p in paths))
 
@@ -199,6 +199,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         blob = json.dumps([expected_fp, repr(_shared_inputs_sig()), scripts], sort_keys=True, default=str)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
+    @scenario_manifest_snapshot()
     def _list_comparisons(**kw: Any) -> dict[str, Any]:
         """db.list_comparisons with the WebUI's golden predicate and the cross-request cache."""
         expected_fp = _expected_oracle_fp()
@@ -288,28 +289,19 @@ def create_app(cfg: AppConfig) -> FastAPI:
     warmup_stop = threading.Event()
     warmup_thread: threading.Thread | None = None
 
-    def _warmup_worker(pairs: list[tuple[int, int]]) -> None:
-        for base_id, cand_id in pairs:
+    def _warmup_worker() -> None:
+        # Use exactly the index served to Board and Runs. Keep the server
+        # responsive while the first queries populate the shared caches.
+        try:
+            _list_comparisons(limit=500)
             if warmup_stop.is_set():
                 return
-            try:
-                report, key = get_cached_or_compare_runs(
-                    cfg, db, base_id, cand_id, persist_observations=False
-                )
-                _store_cmp_mem((base_id, cand_id), key, report)
-                for s in report.get("shots", []):
-                    if warmup_stop.is_set():
-                        return
-                    for k in ("cand_sha256", "ref_sha256"):
-                        sha = s.get(k)
-                        if sha and SHA256_RE.fullmatch(str(sha).lower()):
-                            try:
-                                src = _resolve_artifact_path(str(sha))
-                                _ensure_thumb(str(sha), src)
-                            except Exception:
-                                pass
-            except Exception:
-                continue
+            comparison_history.completed([], oracle=_expected_oracle_fp())
+        except Exception:
+            return
+        # Leave report generation to the selected pair. Running comparators for
+        # every scenario at startup competed with requests and evicted the
+        # newest reports from the 48-entry memory cache before they were used.
 
     reaper_stop = threading.Event()
     reaper_thread: threading.Thread | None = None
@@ -331,22 +323,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
         await run_in_threadpool(_reap_orphans)
         reaper_thread = threading.Thread(target=_reaper_worker, name="vibqa-run-reaper", daemon=True)
         reaper_thread.start()
-        try:
-            cmps = db.list_comparisons(limit=40)["comparisons"]
-            # Warm latest-per-scenario pairs first, then remaining historical pairs
-            ordered = sorted(cmps, key=lambda c: (0 if c.get("is_latest_for_scenario") else 1))
-            pairs = [
-                (int(c["retail_run_id"]), int(c["viblivion_run_id"]))
-                for c in ordered
-                if not c.get("undiffed")
-            ]
-            if pairs:
-                warmup_thread = threading.Thread(
-                    target=_warmup_worker, args=(pairs,), name="vibqa-cmp-warmup", daemon=True
-                )
-                warmup_thread.start()
-        except Exception:
-            pass
+        warmup_thread = threading.Thread(target=_warmup_worker, name="vibqa-cmp-warmup", daemon=True)
+        warmup_thread.start()
         try:
             yield
         finally:
@@ -356,8 +334,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 warmup_thread.join(timeout=1.5)
 
     app = FastAPI(title="viblivion-qa", version=__version__, lifespan=_lifespan)
-    # Level 6: about a third of level 9's CPU on the large JSON lists for a few % more bytes.
-    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+    # Compression runs on the event loop. Favor a quick pass on large lists and reports.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=2)
     app.state.cfg = cfg
     app.state.db = db
     register_motion_routes(app, cfg.artifacts_root)
@@ -369,11 +347,20 @@ def create_app(cfg: AppConfig) -> FastAPI:
     register_mods_routes(app, cfg, db)
     register_ops_routes(app, cfg, db)
 
+    def _ui_version() -> str:
+        files = sorted(
+            (path.relative_to(STATIC_DIR).as_posix(), _stat_sig(path))
+            for path in STATIC_DIR.rglob("*")
+            if path.suffix in {".html", ".js", ".css"}
+        )
+        return hashlib.blake2s(repr(files).encode(), digest_size=12).hexdigest()
+
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
         return {
             "ok": True,
             "version": __version__,
+            "ui_version": _ui_version(),
             "artifacts_root": str(cfg.artifacts_root),
             "web_port": cfg.web_port,
             "worker": db.get_worker_status(),
@@ -433,8 +420,16 @@ def create_app(cfg: AppConfig) -> FastAPI:
         status: str | None = None,
         subsystem: str | None = None,
         q: str | None = None,
+        compact: bool = False,
+        choices: bool = False,
     ) -> Response:
         items = db.list_scenarios(status=status, subsystem=subsystem)
+        needle = (q or "").strip().lower()
+        if choices:
+            return _json({"scenarios": [
+                {"name": sc["name"], "subsystem": sc["subsystem"]} for sc in items
+                if not needle or needle in sc["name"].lower() or needle in sc["intent"].lower()
+            ]})
         expected_fp = _expected_oracle_fp()
         latest_cmp_by_sc = {
             c["scenario_name"]: c
@@ -452,7 +447,6 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 ok_target = latest_retail_ok if r["engine_kind"] == "retail" else latest_vib_ok
                 ok_target.setdefault(r["scenario_name"], r)
 
-        needle = (q or "").strip().lower()
         enriched: list[dict[str, Any]] = []
         for sc in items:
             if needle and needle not in sc["name"].lower() and needle not in sc["intent"].lower():
@@ -470,6 +464,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 else False
             )
             sc_copy["latest_comparison"] = latest_cmp_by_sc.get(sc["name"])
+            if compact:
+                for key in (
+                    "latest_retail_run", "latest_viblivion_run",
+                    "latest_retail_ok_run", "latest_viblivion_ok_run",
+                ):
+                    if run := sc_copy[key]:
+                        sc_copy[key] = {"id": run["id"], "status": run["status"]}
+                if cmp := sc_copy["latest_comparison"]:
+                    sc_copy["latest_comparison"] = _comparison_card(cmp)
             enriched.append(sc_copy)
 
         subsystems = sorted({s["subsystem"] for s in db.list_scenarios()})
@@ -497,8 +500,14 @@ def create_app(cfg: AppConfig) -> FastAPI:
         return {"scenario": updated}
 
     @app.get("/api/builds")
-    def api_builds(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
-        return {"builds": db.list_builds(limit=limit)}
+    def api_builds(limit: int = Query(default=100, ge=1, le=500), compact: bool = False) -> Response:
+        builds = db.list_builds(limit=limit)
+        if compact:
+            for build in builds:
+                build.pop("meta", None)
+                audit = build.get("pe_audit") or {}
+                build["pe_audit"] = {k: audit[k] for k in ("ok", "delay_imports") if k in audit}
+        return _json({"builds": builds})
 
     @app.post("/api/builds/register")
     async def api_builds_register(body: RegisterBuildRequest) -> dict[str, Any]:
@@ -748,21 +757,40 @@ def create_app(cfg: AppConfig) -> FastAPI:
         }
 
     @app.get("/api/runs")
+    @scenario_manifest_snapshot()
     def api_runs(
         scenario: str | None = None,
         engine_kind: str | None = None,
         limit: int = Query(default=100, ge=1, le=500),
+        compact: bool = False,
+        thumbs: bool = False,
+        goldens: bool = False,
     ) -> Response:
         runs = db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)
         # Whether each finished Retail capture can serve as a golden now (current script, stand-ins
         # and frame sleep). Captures that cannot are never compared, so the Board must not call them
         # "not compared yet".
-        golden_ok = _golden_ok()
-        for r in runs:
-            if r.get("engine_kind") != "retail" or r.get("status") != "ok":
-                continue
-            r["golden_current"] = golden_ok(r)
+        if not compact or goldens:
+            golden_ok = _golden_ok()
+            for r in runs:
+                if r.get("engine_kind") == "retail" and r.get("status") == "ok":
+                    r["golden_current"] = golden_ok(r)
+        if compact:
+            for run in runs:
+                summary = run.get("summary") or {}
+                run["summary"] = {k: summary[k] for k in (
+                    "weather_sync", "render_devtype", "ini_overrides", "shots_captured", "shots_expected",
+                    "console_errors", "orphaned", "saves_captured", "fps", "wall_seconds", "throughput",
+                ) if k in summary}
+                run.pop("artifact_dir", None)
+        if thumbs:
+            shots = db.last_shots([r["id"] for r in runs])
+            for run in runs:
+                run["thumb_sha"] = shots.get(run["id"])
         return _json({"runs": runs})
+
+    perf_lock = threading.Lock()
+    perf_cache: tuple[tuple[Any, ...], list[dict[str, Any]]] | None = None
 
     @app.get("/api/perf")
     def api_perf(
@@ -772,15 +800,27 @@ def create_app(cfg: AppConfig) -> FastAPI:
         limit: int = Query(default=3000, ge=1, le=20000),
     ) -> Response:
         """Real fps per finished run with its concurrency, plus suspected regressions (H-42)."""
-        all_runs = db.run_perf_rows()
-        sel = [
-            r
-            for r in all_runs
-            if (scenario is None or r["scenario_name"] == scenario)
-            and (engine is None or r["engine_kind"] == engine)
-        ]
-        builds = {int(b["id"]): b for b in db.list_builds(limit=1000)}
-        rows = perf_rows(sel, all_runs, builds)[-limit:]
+        nonlocal perf_cache
+        with perf_lock:
+            # Include writes to finished-run throughput, even when no run ID
+            # or status changed. SQLite may have committed to the WAL only.
+            key = (
+                db.data_fingerprint(), _stat_sig(db.db_path), _stat_sig(Path(str(db.db_path) + "-wal")),
+                scenario, engine, limit,
+            )
+            if perf_cache is None or perf_cache[0] != key:
+                all_runs = db.run_perf_rows()
+                # Concurrency needs every overlapping span, but only displayed
+                # rows need their own mean and peak calculated.
+                sel = [
+                    r for r in all_runs
+                    if (scenario is None or r["scenario_name"] == scenario)
+                    and (engine is None or r["engine_kind"] == engine)
+                    and r.get("status") == "ok" and run_fps(r)
+                ][-limit:]
+                builds = {int(b["id"]): b for b in db.list_builds(limit=1000)}
+                perf_cache = key, perf_rows(sel, all_runs, builds)
+            rows = perf_cache[1]
         regressions = find_regressions(rows, drop_pct=drop_pct)
         return _json({"rows": rows, "regressions": regressions, "drop_pct": drop_pct})
 
@@ -790,6 +830,20 @@ def create_app(cfg: AppConfig) -> FastAPI:
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
         return _json(run)
+
+    def _comparison_card(c: dict[str, Any]) -> dict[str, Any]:
+        # Never prune the cached object itself. Detailed reports and older API
+        # clients still receive every field.
+        card = {k: v for k, v in c.items() if k not in ("tracks", "retail_run", "verdict_counts")}
+        if "observations" in c:
+            # The annotations table uses the headline metric and summary.
+            # Box geometry and per-region metrics live in the full report.
+            skip = {"boxes", "scene_match_pct", "hud_match_pct", "shift_compensated_match_pct"}
+            card["observations"] = [
+                {k: v for k, v in obs.items() if k not in skip and v is not None and v != ""}
+                for obs in c["observations"]
+            ]
+        return card
 
     @app.get("/api/comparisons")
     def api_comparisons(
@@ -801,12 +855,20 @@ def create_app(cfg: AppConfig) -> FastAPI:
         include_candidate: int | None = None,
         history: bool = False,
         history_version: str | None = None,
+        compact: bool = False,
+        running_only: bool = False,
     ) -> Response:
+        if running_only:
+            return _json(db.list_comparisons(scenario_name=scenario, running_only=True))
         if history:
             # Compare needs the complete history of each scenario. Other views use the
             # limited Retail index, including suggestions that have no saved report yet.
-            data = _list_comparisons(limit=None, include_scenarios=include_scenarios)
-            entries = comparison_history.completed(data.pop("comparisons"))
+            if compact:
+                data = db.list_comparisons(running_only=True, include_scenarios=include_scenarios)
+                entries = comparison_history.completed([], oracle=_expected_oracle_fp())
+            else:
+                data = _list_comparisons(limit=None, include_scenarios=include_scenarios)
+                entries = comparison_history.completed(data.pop("comparisons"))
             if scenario:
                 entries = [c for c in entries if c["scenario_name"] == scenario]
                 data["running"] = [r for r in data["running"] if r["scenario_name"] == scenario]
@@ -823,15 +885,16 @@ def create_app(cfg: AppConfig) -> FastAPI:
             if (include_baseline is not None and include_candidate is not None)
             else None
         )
-        return _json(
-            _list_comparisons(
-                scenario_name=scenario,
-                limit=limit,
-                include_observations=include_observations,
-                include_pair=pair,
-                include_scenarios=include_scenarios,
-            )
+        data = _list_comparisons(
+            scenario_name=scenario,
+            limit=limit,
+            include_observations=include_observations,
+            include_pair=pair,
+            include_scenarios=include_scenarios,
         )
+        if compact:
+            data["comparisons"] = [_comparison_card(c) for c in data["comparisons"]]
+        return _json(data)
 
     def _validate_compare_pair(
         base: dict[str, Any],
@@ -870,11 +933,11 @@ def create_app(cfg: AppConfig) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/compare")
-    async def api_compare(
+    def api_compare(
         baseline_run_id: int,
         candidate_run_id: int,
         allow_weather_sync_mismatch: bool = False,
-    ) -> dict[str, Any]:
+    ) -> Response:
         base = db.get_run(baseline_run_id)
         cand = db.get_run(candidate_run_id)
         if base is None:
@@ -893,11 +956,13 @@ def create_app(cfg: AppConfig) -> FastAPI:
             mem_hit = cmp_mem_cache.get(pair)
             if mem_hit is not None and mem_hit[0] == expected_key:
                 cmp_mem_cache.move_to_end(pair)
-                return refresh_report_classifications(db, mem_hit[1])
+            else:
+                mem_hit = None
+        if mem_hit:
+            return _json(refresh_report_classifications(db, mem_hit[1]))
 
         try:
-            report, fresh_key = await run_in_threadpool(
-                get_cached_or_compare_runs,
+            report, fresh_key = get_cached_or_compare_runs(
                 cfg,
                 db,
                 baseline_run_id,
@@ -906,7 +971,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 allow_weather_sync_mismatch=allow_weather_sync_mismatch,
             )
             _store_cmp_mem(pair, fresh_key, report)
-            return report
+            return _json(report)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except WeatherSyncMismatchError as exc:
@@ -1142,14 +1207,17 @@ def create_app(cfg: AppConfig) -> FastAPI:
         )
 
     @app.get("/api/artifacts/{sha256}/thumb")
-    async def api_artifact_thumb(sha256: str) -> FileResponse:
+    def api_artifact_thumb(sha256: str) -> FileResponse:
         file_resolved = _resolve_artifact_path(sha256)
         try:
-            thumb_path = await run_in_threadpool(_ensure_thumb, sha256, file_resolved)
+            thumb_path = _ensure_thumb(sha256, file_resolved)
             return FileResponse(
                 thumb_path,
                 media_type="image/jpeg",
-                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+                headers={
+                    "Cache-Control": "public, max-age=31536000, immutable",
+                    "Content-Encoding": "identity",
+                },
             )
         except Exception:
             return FileResponse(

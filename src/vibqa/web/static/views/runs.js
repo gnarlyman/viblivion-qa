@@ -27,7 +27,6 @@ const runsState = {
   open: new Set(),
 };
 const detailCache = new Map(); // run id -> artifacts (shot_png sorted)
-let thumbObserver = null;
 
 function shotsOf(det) {
   return (det?.artifacts || []).filter((a) => a.kind === "shot_png").sort((a, b) => Number(a.frame) - Number(b.frame));
@@ -79,7 +78,7 @@ function runRowHtml(r, ctx) {
   const build = ctx.builds.get(Number(r.build_id));
   const open = runsState.open.has(Number(r.id));
   const bad = !["ok", "running"].includes(r.status);
-  const directThumb = r.engine_kind === "viblivion" && c && Number(c.viblivion_run_id) === Number(r.id) ? c.thumb_sha || "" : "";
+  const directThumb = r.thumb_sha || "";
   const cmpCell = c
     ? `<a class="run-cmp" href="${cmpHref(c.retail_run_id, c.viblivion_run_id)}" title="Compared ${esc(fmtTime(c.compared_at))}">
          ${pctSpan(c.headline_pct, { cls: "pct-lg" })}
@@ -92,7 +91,7 @@ function runRowHtml(r, ctx) {
     <article class="run-row ${bad ? "is-bad" : ""} ${r.status === "running" ? "is-live" : ""}" data-run="${r.id}">
       <button type="button" class="run-thumb" data-run-open="${r.id}" title="Show screenshots">
         <span class="run-thumb-img ${directThumb ? "is-filled" : ""}" data-run-thumb="${r.id}">${
-          directThumb ? `<img src="${esc(thumbUrl(directThumb))}" alt="" loading="lazy" decoding="async">` : ""
+          directThumb ? `<img src="${esc(thumbUrl(directThumb))}" alt="" loading="lazy" decoding="async">` : '<span class="muted small">no shots</span>'
         }</span>
       </button>
       <div class="run-main">
@@ -118,10 +117,10 @@ function runRowHtml(r, ctx) {
 
 export async function renderRuns(root) {
   const [ret, vib, cmpResp, buildsResp] = await Promise.all([
-    apiGet("/api/runs?engine_kind=retail&limit=500"),
-    apiGet("/api/runs?engine_kind=viblivion&limit=500"),
-    apiGet("/api/comparisons?limit=500"),
-    apiGet("/api/builds?limit=200"),
+    apiGet("/api/runs?compact=true&thumbs=true&engine_kind=retail&limit=500"),
+    apiGet("/api/runs?compact=true&thumbs=true&engine_kind=viblivion&limit=500"),
+    apiGet("/api/comparisons?limit=500&compact=true"),
+    apiGet("/api/builds?compact=true&limit=200"),
   ]);
   const runs = [...(ret.runs || []), ...(vib.runs || [])].sort((a, b) => Number(b.id) - Number(a.id));
   const byRun = new Map();
@@ -181,32 +180,6 @@ export async function renderRuns(root) {
     });
   };
 
-  const fillThumbs = () => {
-    if (thumbObserver) {
-      thumbObserver.disconnect();
-      thumbObserver = null;
-    }
-    const slots = [...document.querySelectorAll("#runs-list [data-run-thumb]:not(.is-filled)")];
-    if (!slots.length) return;
-    thumbObserver = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          thumbObserver?.unobserve(e.target);
-          const el = e.target;
-          const id = Number(el.dataset.runThumb);
-          el.classList.add("is-filled");
-          runDetail(id).then((shots) => {
-            const s = shots[shots.length - 1];
-            el.innerHTML = s ? `<img src="${esc(thumbUrl(s.sha256))}" alt="" decoding="async">` : `<span class="muted small">no shots</span>`;
-          });
-        }
-      },
-      { rootMargin: "400px" }
-    );
-    slots.forEach((s) => thumbObserver.observe(s));
-  };
-
   const fillOpenShots = () => {
     for (const id of runsState.open) {
       const host = document.querySelector(`[data-run-shots="${id}"]`);
@@ -260,7 +233,6 @@ export async function renderRuns(root) {
       runsState.shown += 100;
       draw();
     });
-    fillThumbs();
     fillOpenShots();
   };
 

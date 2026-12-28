@@ -221,6 +221,10 @@ CREATE TABLE IF NOT EXISTS comparison_summaries (
 -- WebUI reads (additive, safe on an existing DB).
 CREATE INDEX IF NOT EXISTS idx_cmp_summaries_candidate ON comparison_summaries(candidate_run_id);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
+CREATE INDEX IF NOT EXISTS idx_runs_engine_recent ON runs(engine_kind, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_finished_status ON runs(finished_at, status);
+CREATE INDEX IF NOT EXISTS idx_obs_pair_time ON run_observations(run_id, baseline_run_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_summary_time ON comparison_summaries(updated_at);
 """
 
 
@@ -886,6 +890,20 @@ class Database:
         with self.connect() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [self._row_to_run(r) for r in rows]
+
+    def last_shots(self, run_ids: list[int]) -> dict[int, str]:
+        """One indexed lookup per tile, without loading the full list of artifacts."""
+        if not run_ids:
+            return {}
+        marks = ",".join("?" for _ in run_ids)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""SELECT r.id, (SELECT sha256 FROM artifacts a
+                     WHERE a.run_id = r.id AND a.kind = 'shot_png'
+                     ORDER BY frame DESC, id DESC LIMIT 1) AS sha
+                   FROM runs r WHERE r.id IN ({marks})""", run_ids,
+            )
+            return {row["id"]: row["sha"] for row in rows if row["sha"]}
 
     def get_run(self, run_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
@@ -1701,7 +1719,28 @@ class Database:
             ).fetchone()
         return tuple(row)
 
-    def _observation_rows(self) -> list[tuple[Any, ...]]:
+    def _pair_times(self, scenario_name: str | None) -> dict[tuple[int, int], tuple[str, str]]:
+        """Rank pairs from the covering index before reading any observation JSON."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT p.baseline_run_id, p.run_id, p.latest, c.scenario_name
+                FROM (
+                    SELECT run_id, baseline_run_id, MAX(created_at) AS latest
+                    FROM run_observations
+                    GROUP BY run_id, baseline_run_id
+                ) p
+                JOIN runs c ON c.id = p.run_id
+                JOIN runs b ON b.id = p.baseline_run_id
+                WHERE c.engine_kind = 'viblivion' AND b.engine_kind = 'retail'
+                  AND b.scenario_name = c.scenario_name
+                  AND (? IS NULL OR c.scenario_name = ?)
+                """,
+                (scenario_name or None, scenario_name or None),
+            )
+            return {(r[0], r[1]): (r[2] or "", r[3]) for r in rows}
+
+    def _observation_rows(self, candidates: set[int] | None = None) -> list[tuple[Any, ...]]:
         """Retail-vs-viblivion observation rows, oldest first, cached and extended incrementally.
 
         run_observations is append-only; a row count that does not match the cache plus the new
@@ -1709,6 +1748,11 @@ class Database:
         Row: (base_id, cand_id, signature_id, observed_value, recorded_status, created_at,
         layer, metric, region_key, scenario_name, detail) with detail holding OBS_DETAIL_KEYS.
         """
+        if candidates is not None and not candidates:
+            return []
+        predicate = "ro.id > ?"
+        if candidates is not None:
+            predicate = "ro.run_id IN (" + ",".join("?" for _ in candidates) + ")"
         paths = ", ".join(f"'$.{k}'" for k in OBS_DETAIL_KEYS)
         sql = f"""
             SELECT
@@ -1731,32 +1775,40 @@ class Database:
             WHERE base.engine_kind = 'retail'
               AND cand.engine_kind = 'viblivion'
               AND base.scenario_name = cand.scenario_name
-              AND ro.id > ?
+              AND {predicate}
             ORDER BY ro.id ASC
         """
-        with self._cache_lock:
-            c_count = int(self._obs_cache["count"])
-            c_max = int(self._obs_cache["max_id"])
-            c_rows: list[tuple[Any, ...]] = self._obs_cache["rows"]
-        with self.connect() as conn:
-            conn.execute("BEGIN")  # one read snapshot (WAL: never blocks writers)
-            try:
-                cnt, mx = conn.execute(
-                    "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM run_observations"
-                ).fetchone()
-                cnt, mx = int(cnt), int(mx)
-                if cnt == c_count and mx == c_max:
-                    return c_rows
-                new_raw = int(
-                    conn.execute("SELECT COUNT(*) FROM run_observations WHERE id > ?", (c_max,)).fetchone()[0]
-                )
-                if mx >= c_max and c_count + new_raw == cnt:
-                    since, base_rows = c_max, c_rows
-                else:
-                    since, base_rows = 0, []
-                fetched = conn.execute(sql, (since,)).fetchall()
-            finally:
-                conn.execute("COMMIT")
+        if candidates is not None:
+            # A candidate can have several baselines. The caller selects exact pairs.
+            with self.connect() as conn:
+                fetched = conn.execute(sql, tuple(candidates)).fetchall()
+            base_rows = []
+        else:
+            with self._cache_lock:
+                c_count = int(self._obs_cache["count"])
+                c_max = int(self._obs_cache["max_id"])
+                c_rows: list[tuple[Any, ...]] = self._obs_cache["rows"]
+            with self.connect() as conn:
+                conn.execute("BEGIN")  # one read snapshot (WAL: never blocks writers)
+                try:
+                    cnt, mx = conn.execute(
+                        "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM run_observations"
+                    ).fetchone()
+                    cnt, mx = int(cnt), int(mx)
+                    if cnt == c_count and mx == c_max:
+                        return c_rows
+                    new_raw = int(
+                        conn.execute(
+                            "SELECT COUNT(*) FROM run_observations WHERE id > ?", (c_max,)
+                        ).fetchone()[0]
+                    )
+                    if mx >= c_max and c_count + new_raw == cnt:
+                        since, base_rows = c_max, c_rows
+                    else:
+                        since, base_rows = 0, []
+                    fetched = conn.execute(sql, (since,)).fetchall()
+                finally:
+                    conn.execute("COMMIT")
         added: list[tuple[Any, ...]] = []
         for r in fetched:
             vals = json.loads(r["detail_vals"]) if r["detail_vals"] else [None] * len(OBS_DETAIL_KEYS)
@@ -1777,8 +1829,9 @@ class Database:
                 )
             )
         rows = base_rows + added  # a new list: callers may still iterate the old one
-        with self._cache_lock:
-            self._obs_cache = {"count": cnt, "max_id": mx, "rows": rows}
+        if candidates is None:
+            with self._cache_lock:
+                self._obs_cache = {"count": cnt, "max_id": mx, "rows": rows}
         return rows
 
     def _cached_comparison_entries(
@@ -1791,6 +1844,8 @@ class Database:
         builds_by_id: dict[int, dict[str, Any]],
         scenarios_by_name: dict[str, dict[str, Any]],
         cache_token: str | None,
+        window: int | None,
+        requested_pair: tuple[int, int] | None,
     ) -> list[dict[str, Any]]:
         def build() -> list[dict[str, Any]]:
             return self._comparison_entries(
@@ -1800,11 +1855,13 @@ class Database:
                 golden_ok=golden_ok,
                 builds_by_id=builds_by_id,
                 scenarios_by_name=scenarios_by_name,
+                window=window,
+                requested_pair=requested_pair,
             )
 
         if cache_token is None:
             return build()
-        key = (scenario_name or "", bool(include_observations), cache_token)
+        key = (scenario_name or "", bool(include_observations), cache_token, window, requested_pair)
 
         def lookup(fp: tuple[Any, ...]) -> list[dict[str, Any]] | None:
             with self._cache_lock:
@@ -1845,6 +1902,7 @@ class Database:
         include_scenarios: bool = False,
         golden_ok: Callable[[dict[str, Any]], bool] | None = None,
         cache_token: str | None = None,
+        running_only: bool = False,
     ) -> dict[str, Any]:
         """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs.
 
@@ -1964,6 +2022,17 @@ class Database:
                 }
             )
 
+        if running_only:
+            result = {"running": running_items, "comparisons": [], "worker": worker_status}
+            if include_scenarios:
+                result["scenarios"] = scenarios_list
+            return result
+
+        # Board, Runs and Scenarios share the same window. Annotations also
+        # requests individual checks, so keep its smaller window separate.
+        window = None
+        if cache_token is not None and limit is not None:
+            window = limit if include_observations else max(500, limit)
         raw_comparisons = self._cached_comparison_entries(
             scenario_name=scenario_name,
             expected_oracle_fp=expected_oracle_fp,
@@ -1972,6 +2041,8 @@ class Database:
             builds_by_id=builds_by_id,
             scenarios_by_name=scenarios_by_name,
             cache_token=cache_token,
+            window=window,
+            requested_pair=include_pair,
         )
 
         comparisons = list(raw_comparisons[:limit])
@@ -2020,6 +2091,8 @@ class Database:
         golden_ok: Callable[[dict[str, Any]], bool] | None,
         builds_by_id: dict[int, dict[str, Any]],
         scenarios_by_name: dict[str, dict[str, Any]],
+        window: int | None = None,
+        requested_pair: tuple[int, int] | None = None,
     ) -> list[dict[str, Any]]:
         """Every completed and pending Retail vs viblivion pair, newest first, with age ranks."""
         cls_by_sig: dict[int, tuple[str, float | None, str, str]] = {}
@@ -2035,6 +2108,54 @@ class Database:
                     str(c["pr_url"] or ""),
                 )
 
+        full_rows = self._observation_rows() if window is None else None
+        times = self._pair_times(scenario_name) if window is not None else {}
+        all_runs = self.list_runs(scenario_name=scenario_name, limit=1000)
+        latest_retail_ok_by_sc_ws: dict[tuple[str, bool], dict[str, Any]] = {}
+        for r in all_runs:
+            if r["engine_kind"] == "retail" and r["status"] == "ok":
+                ws = bool((r.get("summary") or {}).get("weather_sync", False))
+                key = (str(r["scenario_name"]), ws)
+                if key in latest_retail_ok_by_sc_ws or (golden_ok is not None and not golden_ok(r)):
+                    continue
+                latest_retail_ok_by_sc_ws[key] = r
+
+        if full_rows is not None:
+            seen_cands = {r[1] for r in full_rows if not scenario_name or r[9] == scenario_name}
+        else:
+            seen_cands = {cand_id for _, cand_id in times}
+        undiffed_pairs: list[tuple[int, int, str]] = []
+        for r in all_runs:
+            if r["engine_kind"] == "viblivion" and r["status"] == "ok":
+                cid = int(r["id"])
+                if cid in seen_cands:
+                    continue
+                ws = bool((r.get("summary") or {}).get("weather_sync", False))
+                ret = latest_retail_ok_by_sc_ws.get((str(r["scenario_name"]), ws))
+                if ret is not None:
+                    undiffed_pairs.append(
+                        (int(ret["id"]), cid, str(r.get("finished_at") or r.get("started_at") or ""))
+                    )
+
+        ranks: dict[tuple[int, int], int] = {}
+        totals: dict[str, int] = {}
+        candidates = None
+        if window is not None:
+            # Rank before cutting the list. Keep the newest of every scenario
+            # and a deep-linked pair even if either falls outside the window.
+            recent_names = {r["id"]: r["scenario_name"] for r in all_runs}
+            for a, b, ts in undiffed_pairs:
+                times[a, b] = (ts, recent_names[b])
+            candidates = set()
+            for i, pair in enumerate(sorted(times, key=lambda p: (times[p][0], p[1], p[0]), reverse=True)):
+                sc = times[pair][1]
+                rank = totals.get(sc, 0)
+                totals[sc] = rank + 1
+                if i < window or rank == 0 or pair == requested_pair:
+                    ranks[pair] = rank
+                    candidates.add(pair[1])
+            undiffed_pairs = [(a, b, ts) for a, b, ts in undiffed_pairs if (a, b) in ranks]
+
         pairs_obs: dict[tuple[int, int], dict[str, Any]] = {}
         for (
             base_id_o,
@@ -2048,7 +2169,9 @@ class Database:
             region_key,
             obs_sc,
             detail,
-        ) in self._observation_rows():
+        ) in (full_rows if full_rows is not None else self._observation_rows(candidates)):
+            if window is not None and (base_id_o, cand_id_o) not in ranks:
+                continue
             if scenario_name and obs_sc != scenario_name:
                 continue
             bucket = pairs_obs.setdefault(
@@ -2075,7 +2198,6 @@ class Database:
                 "detail": detail,
             }
 
-        all_runs = self.list_runs(scenario_name=scenario_name, limit=1000)
         runs_by_id = {int(r["id"]): r for r in all_runs}
         missing_ids = {
             rid
@@ -2092,29 +2214,6 @@ class Database:
                 ).fetchall()
             for r in extra_rows:
                 runs_by_id[int(r["id"])] = self._row_to_run(r)
-
-        latest_retail_ok_by_sc_ws: dict[tuple[str, bool], dict[str, Any]] = {}
-        for r in all_runs:
-            if r["engine_kind"] == "retail" and r["status"] == "ok":
-                ws = bool((r.get("summary") or {}).get("weather_sync", False))
-                key = (str(r["scenario_name"]), ws)
-                if key in latest_retail_ok_by_sc_ws or (golden_ok is not None and not golden_ok(r)):
-                    continue
-                latest_retail_ok_by_sc_ws[key] = r
-
-        seen_cands = {cand_id for _, cand_id in pairs_obs}
-        undiffed_pairs: list[tuple[int, int, str]] = []
-        for r in all_runs:
-            if r["engine_kind"] == "viblivion" and r["status"] == "ok":
-                cid = int(r["id"])
-                if cid in seen_cands:
-                    continue
-                ws = bool((r.get("summary") or {}).get("weather_sync", False))
-                ret = latest_retail_ok_by_sc_ws.get((str(r["scenario_name"]), ws))
-                if ret is not None:
-                    undiffed_pairs.append(
-                        (int(ret["id"]), cid, str(r.get("finished_at") or r.get("started_at") or ""))
-                    )
 
         referenced_run_ids = sorted(
             {rid for b_id, c_id in pairs_obs for rid in (b_id, c_id)}
@@ -2397,8 +2496,10 @@ class Database:
             sc = item["scenario_name"]
             rank = seen_per_sc.get(sc, 0)
             seen_per_sc[sc] = rank + 1
+            if window is not None:
+                rank = ranks[item["retail_run_id"], item["viblivion_run_id"]]
             item["age_rank"] = rank
             item["is_latest_for_scenario"] = rank == 0
             item["is_global_latest"] = idx == 0
-            item["scenario_total_comparisons"] = total_per_sc.get(sc, 1)
+            item["scenario_total_comparisons"] = totals.get(sc, total_per_sc.get(sc, 1))
         return raw_comparisons
