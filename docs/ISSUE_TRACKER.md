@@ -488,7 +488,7 @@
 
 ---
 
-## Open AI Play Issues (107)
+## Open AI Play Issues (108)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1091,6 +1091,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | Open; first 54 lab fights show no clear difference between dagger, shortsword and longsword | Weapons are ranked by damage times speed, though fights are limited by openings | - |
 | **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | Fixed (PR #143, #145), live check pending | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
 | **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | Fixed (PR #139, #141, #142); way round confirmed live, lever not reached yet | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | gnarlyman/viblivion-qa#139 |
+| **[AI-873](issues/AI-873/README.md)** | AI Play Issue / Tactics, doors | Open: measured, no fix yet | Goes back and forth through a door although the same enemies follow each time: 38 cases in the recorded careers, mean loss 47 health | batch1_knight_087 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
