@@ -1102,6 +1102,23 @@ def test_a_step_with_a_person_who_is_not_near_begins_with_the_way_to_them(flying
     assert ask.state == "done"
 
 
+def test_a_step_with_one_of_two_namesakes_is_not_done_with_the_other(flying):
+    """There are two called Bruma Jailor. The plan said which, and the other one was asked (AI-839)."""
+    s, p = flying(_Mind("plan_1", "plan_1"))
+    s.name_of, s.world = lambda ref, base: "Bruma Jailor", SimpleNamespace(how_many=lambda name: 2)
+    ask = pilot.Step({"type": "ask", "ref": "000549B2"}, "May she see the prisoner?")
+    p.plan = pilot.Plan("See the prisoner.", [ask, _travel("Adrienne")], journal=p._journal())
+    reply = p.consult({}, 1, "", nearby_refs=set())[0]
+    assert reply["action"] == {"type": "travel", "query": "000549B2"} and "Bruma Jailor" in reply["why"]
+    for ref, state in (("000549B3", "open"), ("000549B2", "done")):
+        p._doing = ("travel", "travel", ask)
+        p._ends = []
+        p._hear({"last": {"action": "travel", "result": {"outcome": "arrived"}}})
+        p._hear({"last": {"action": "ask", "result": {"outcome": "done", "speaker": {"ref": ref}}}})
+        p._judge()
+        assert ask.state == state
+
+
 def test_whoever_is_somewhere_else_has_a_name_by_the_reference_alone():
     """"Ask 00035743" was Azzan, who had just left the room. That step was no move then, and rt_life_49
     went on to the shopkeeper whom Azzan was to tell her about (AI-733)."""

@@ -595,7 +595,11 @@ class RtPilot(SituationController):
         for x in self.plan.open if self.plan and not (in_world and waiting) else ():
             action, how = self._meant(x, seen) if in_world else (x.action, "")
             if in_world and (whom := self._elsewhere(action, allowed)):
-                action, how = {"type": "travel", "query": whom}, f", who is {whom}: go there"
+                # The day jailor was at work, and she woke the night jailor, who had the same name and
+                # could not let her in (AI-839).
+                many = getattr(getattr(s, "world", None), "how_many", lambda name: 1)(whom) > 1
+                action = {"type": "travel", "query": action["ref"] if many else whom}
+                how = f", who is {whom}: go there"
             if in_world and x is urged and action["type"] in RUNS and self._foes() and not heels.no_run(s):
                 action, how = {**action, "past_enemies": True}, f"{how}, with no stop for a fight"
             if dealer and action["type"] == dealer["for"]:
@@ -1108,6 +1112,8 @@ class RtPilot(SituationController):
         elif step.action["type"] in GOES and (end in DONE or not end) and (
                 getattr(self.session, "_onward_told", {}).get("not_there_yet")):
             step.cut += 1  # through a door or two on the way there, and stopped behind it (AI-731)
+        elif step.action["type"] == "ask" and self._spoke not in (None, step.action.get("ref", self._spoke)):
+            step.cut += 1  # she has asked somebody else on the way there (AI-839)
         elif end in DONE | SETTLED or not end:
             step.state = "done"
             self.plan.went_on = turn

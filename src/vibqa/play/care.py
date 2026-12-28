@@ -918,6 +918,9 @@ class _Recovery:
         if working:
             self.hint = STILL.format(coming)
             return "effect_active"
+        if combat_magic.full(self.s):
+            self.hint = FULL
+            return "effect_active"  # four of other kinds (AI-840)
         saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
         drunk = len(self.uses)
         try:
