@@ -19,3 +19,14 @@
 
 - Scale `TEX_IMAGESPACE_SWAP` via `FpsUnlock::SceneTargetSize` and match `bHDR ? 0x71 : 0` (also precreate via `TEX_IMAGESPACE_SWAP` and match `bHDR ? 0x71 : 0` in `CopyShader.cpp` `if (pFsr)`).
 - Add `BSShader::ConfigureImageSpaceUpscale(...)` to switch the source stage to `FILTER_BILERP` and target-centered half-texel offset `(0.5f / uiTgtW) * afRatioX` strictly when upscaling (`uiSrcW < uiTgtW || uiSrcH < uiTgtH`), leaving `100%`-scale behavior bit-exact on `FILTER_NEAREST`.
+
+## Resolution (2026-12-28)
+
+- **Fork PR:** [gnarlyman/viblivion#113](https://github.com/gnarlyman/viblivion/pull/113) (`fix/nighteye-msaa-scenescale`, `b9da461`, labels `standalone,qa-soaking`, `lint` pass).
+- **QA Scenario & Assets (`e96a634669348e9154b359c60e0b71f2d01a4ede`):** `scenarios/scripts/s_g211_nighteye_msaa_scale.txt` (`R#15488`, Before `V#15487` `#399` `23.91x`, After `V#15486` `#401` `1.24x`; `qa-live-rc6` `V#15489` Build `#404`), `docs/assets/g211_nighteye_msaa_blink.gif`, `docs/assets/g211_nighteye_msaa_zoom_compare.png`.
+- **1280x720 4x MSAA `@repro` (`00047ae0` Eye of Night, `bFSR=0`):**
+  - Mode A (Bloom): `V#15472` -> `V#15474`, `col%4` ratio `38.36x -> 1.29x` (matches OFF `1.29x`).
+  - Mode B (Direct): `V#15476` -> `V#15477`, `dup_cols 303 -> 0`, `dup_rows 139 -> 0`, `col%4` ratio `275.00x -> 1.27x`.
+  - Mode C (HDR): `V#15473` -> `V#15475`, `col%4` ratio `22.13x -> 1.28x`, FP16 highlights kept.
+- **100%-scale A/B regressions (Build `#401` vs Retail):** `s_look_around` `98.75%`/`97.60%` (`V#15480` vs `R#15152`), `s_display_widescreen_msaa_bloom_matrix` `99.18%`/`98.42%` (`V#15481` vs `R#5558`, `NEAR_MATCH`), `s_wave3_particles_magic_effects` `89.85%`/`80.38%` (`V#15482` vs `R#5848`).
+- **Soaking build:** `qa-live-rc6` (Build `#404`, `integration/qa-live`).
