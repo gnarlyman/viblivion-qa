@@ -10,3 +10,6 @@
 
 ## Fixed 2026-12-28 (PR #124)
 Replays from `batch1_good_071_t03682` on build 398. Old code (`lab_ai859_old`): two steps gave one lost cast and one cast for 23 health. New code: `lab_ai859_e` went from 230 to 391 health with eight casts in one step, `lab_ai859_f` from 196 to 357 with seven. In both the first key was lost and pressed again. Not yet seen in a career.
+
+## Confirmed in a career 2026-12-28
+`batch1_neutral_077` turn 4731: swimming, one `heal` step made five casts, 147 to 262 health.
