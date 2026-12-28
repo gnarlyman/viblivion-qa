@@ -17,3 +17,18 @@
 Related: AI-618.
 
 **Fixed in PR #130** (2026-12-28). Three misses short of a far hit now outweigh it. On the recorded fights this leaves out 101 of 892 vain blows and 9 of 7,782 that landed.
+
+## Correction (PR #132)
+The explanation above is wrong in one point. Veyra does not fight with a longsword but with a **Daedric Dagger** (`00035E72`, reach 0.6). The game's own rule gives it 158 units at this ogre, and that rule was right.
+
+**Real cause:** for short weapons the learned reach had no cap. One hit from 216, struck while running in, lifted the dagger's reach past the rule. Veyra then struck from 167 for a whole fight and never hit.
+
+**Fix:** the game's rule caps the reach of every weapon other than a longsword. The weighing of hits against misses from PR #130 is taken out, since with the cap it changes nothing.
+
+Over 1,407 recorded fights with short weapons:
+
+| | Landed blows kept | Vain blows kept |
+| :-- | --: | --: |
+| Before #130 | 6,108 | 581 |
+| #130 | 6,104 | 501 |
+| #132 | 6,099 | 466 |
