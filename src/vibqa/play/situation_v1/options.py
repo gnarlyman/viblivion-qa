@@ -514,8 +514,11 @@ def generate_options(
             )
         )
         if need_escape and "withdraw" not in masked:
-            survey_rows = model_obs.get("survey") or []
-            if survey_rows and isinstance(survey_rows[0], dict) and "i" in survey_rows[0]:
+            # Not through the door of a place, either: Elara ran from two foes into the goblin mine she was on
+            # her way to, and died there (AI-848).
+            survey_rows = [r for r in model_obs.get("survey") or [] if isinstance(r, dict) and "i" in r
+                           and r.get("destination_area") != "interior"]
+            if survey_rows:
                 dest_label = str(survey_rows[0].get("name") or "mapped route")
                 options.append(
                     OptionForecast(
