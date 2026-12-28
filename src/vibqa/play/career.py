@@ -15,6 +15,7 @@ The state is one small file, so a career goes on after this process ends, also w
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -26,8 +27,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from vibqa.crash_dumps import is_crash_exit_code
-from vibqa.play import alignment, checkpoints, circles, fight_settings, journal, quest_log
+from vibqa.crash_dumps import crash_place, find_crash_dump, is_crash_exit_code, keep_dump
+from vibqa.play import alignment, checkpoints, circles, fight_settings, journal, quest_log, running
 from vibqa.play import protocol as P
 from vibqa.play.judge import load_goal
 from vibqa.procinfo import own_process_identity, probe_process
@@ -589,7 +590,7 @@ def words(character: dict[str, Any], part: str) -> str:
 
 
 def command(state: dict[str, Any], character: dict[str, Any], sid: str, context: Path,
-            extra: Iterable[str] = ()) -> list[str]:
+            extra: Iterable[str] = (), game: Path | None = None) -> list[str]:
     part, player = state["part"], dict(state.get("player") or {})
     mode = player.pop("--decision-mode", None) or "situation-v1"
     if mode == "rt-play":  # there the model that was asked for makes the plans
@@ -600,10 +601,40 @@ def command(state: dict[str, Any], character: dict[str, Any], sid: str, context:
             "--limit-mode", "combined", "--max-turns", "900", "--wall-limit-s", "28800",
             "--max-active-ms", "20000000", "--skip-idle-check", "--driver-images", "--real-time",
             "--archetype", words(character, part), "--career", str(context), "--session-id", sid,
-            "--alignment", state.get("alignment") or alignment.BEFORE]
+            "--alignment", state.get("alignment") or alignment.BEFORE, "--keep-game"]
+    if game is not None:
+        argv += ["--take-over", str(game)]
     if state["node"]:
         argv += ["--from-node", state["node"], "--cross-build"]
     return [*argv, *(text for pair in player.items() for text in pair), *extra]
+
+
+def kept_game(home: Path, result: dict[str, Any] | None = None, cfg: Any = None) -> Path | None:
+    """The game the last session left running, written down for the next one (AI-880). One that nobody goes on
+    with is told to quit: of an earlier run of this career, or after a session that did not leave its own."""
+    note = home / "game.json"
+    left = (result or {}).get("running") or {}
+    if left.get("parked"):
+        note.write_text(json.dumps(left), encoding="utf-8")
+        return note
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        game = json.loads(note.read_text(encoding="utf-8"))
+
+        def on_crash(code: int) -> None:
+            from vibqa.ops import crash_dispatch
+
+            who = game["sessions"][-1]
+            folder = home.parent.parent / who
+            dump = find_crash_dump(game["exe"], game["pid"])
+            kept = keep_dump(dump, game["exe"], game["pid"], folder / "crash", who) if dump else ""
+            crash_dispatch.notify_and_enqueue_crash(
+                cfg, who=who, build_id=game["build"], exit_code=code, dump_path=str(kept), phase="on quit",
+                crash_at=(crash_place(Path(kept)) or {}).get("at") or "" if kept else "",
+                source="claude-watcher", evidence_path=str(folder), auto_message_agy=True)
+
+        running.quit_parked(game, on_crash=on_crash if cfg is not None else lambda code: None)
+    note.unlink(missing_ok=True)
+    return None
 
 
 def environment(home: Path, code: Path, shim: Path) -> dict[str, str]:
@@ -691,7 +722,7 @@ def run(cfg: Any, args: Any) -> int:
     player.update({k: v for k, v in (("--driver", args.driver), ("--model", args.model),
                                      ("--reasoning-effort", args.reasoning_effort),
                                      ("--decision-mode", args.decision_mode)) if v})
-    played = 0
+    played, game = 0, kept_game(home, cfg=cfg)
     has_root = hasattr(cfg, "artifacts_root")
     cert_file = cfg.artifacts_root / "ops" / "certified_build.json" if has_root else None
     ops_db = cfg.artifacts_root / "db" / "ops.sqlite" if has_root else None
@@ -718,7 +749,7 @@ def run(cfg: Any, args: Any) -> int:
         save(home, state)
         print(json.dumps({"career": state["name"], **state["sessions"][-1]}), flush=True)
         with (home / f"{sid}.log").open("w", encoding="utf-8") as log:
-            subprocess.call([*program, *command(state, character, sid, context)], cwd=code,
+            subprocess.call([*program, *command(state, character, sid, context, game=game)], cwd=code,
                             env=env, stdout=log, stderr=log)
         try:
             result = json.loads((root / sid / "result.json").read_text(encoding="utf-8"))
@@ -731,7 +762,11 @@ def run(cfg: Any, args: Any) -> int:
                       lambda nid: about(root, nid))
         if check_post_swap_canary(state, result, ops_db=ops_db) and what == "halt":
             what = "again"
+        game = kept_game(home, result, cfg)
+        lived = result.get("running") or {}
         state["sessions"][-1].update(
+            **({"loads_in_game": lived["loads"], "game_since": lived["since"], "usage": lived.get("usage")}
+               if lived else {}),
             ended=result.get("stop_reason"), decisions=result.get("model_turns"), wall_s=result.get("wall_s"),
             what=what, headline=(result.get("outcome") or {}).get("headline"), **crashes(result))
         save(home, state)
@@ -739,5 +774,6 @@ def run(cfg: Any, args: Any) -> int:
                           "node": state["node"]}), flush=True)
         played += 1
         if what == "halt":
-            return 0
+            break
+    kept_game(home, cfg=cfg)
     return 0

@@ -123,6 +123,7 @@ from vibqa.play import (
     readiness,
     retention,
     review,
+    running,
     seats,
     shed,
     shelves,
@@ -324,6 +325,8 @@ class PlayOptions:
     lab: bool = False  # fight lab (AI-276): the driver may also spawn a foe and restore stats by console
     real_time: bool = False  # the game runs on while code is at the controls, and stops only for the model
     decision_mode: str = "classic"  # "classic" (default), "situation-v1" (experimental) or "rt-play"
+    keep_game: bool = False  # leave the game running for the next session of this character (AI-880)
+    take_over: dict[str, Any] | None = None  # such a game, to load the save in instead of starting a new one
 
 
 def driver_rules(options: PlayOptions) -> str:
@@ -756,6 +759,7 @@ class PlaySession:
         self.rules = driver_rules(options)
         self.names_index: NameIndex | None = None
         self.proc: Any = None
+        self.running: dict[str, Any] = {}  # the game played in, and the saves loaded in it (AI-880)
         self.seq = 0
         self.turns: list[dict[str, Any]] = []
         self.turn_index = 0
@@ -1914,6 +1918,8 @@ class PlaySession:
         self.mailbox = self.dir / ("mailbox" if not self.attempt else f"mailbox_attempt{self.attempt}")
         self.mailbox.mkdir(parents=True)
         self.frames.mkdir(parents=True, exist_ok=True)
+        if self.opt.take_over and not self.attempt and self._take_over(self.opt.take_over):
+            return
         self._stage_sandbox()
         env = self._env()
         self.manifest.setdefault("launches", []).append(
@@ -1939,9 +1945,73 @@ class PlaySession:
             )
         finally:
             out.close()
+        launch = self.manifest["launches"][-1]
+        self.running = {
+            "pid": self.proc.pid, "born": probe_process(self.proc.pid)[1], "place": str(self.sandbox),
+            "build": self.build.get("id"), "shim": _sha256_file(self.cfg.shim_dll),
+            "size": [self.opt.width, self.opt.height], "exe": self.exe.name, "since": _now(),
+            "launch": {"env": launch["env"], "ini_overrides": launch["ini_overrides"]},
+            "sessions": [self.id], "loads": 0,
+        }
         self.seq = 0
         self.state = "booting"
         self._status()
+
+    def _take_over(self, game: dict[str, Any]) -> bool:
+        """Load this session's save in the game the last session left running. False: a new one is needed."""
+        why = "no save to load" if self.node is None else running.differs(
+            game, build=self.build.get("id"), shim=_sha256_file(self.cfg.shim_dll), env=self._env(),
+            ini=self._ini_overrides(), size=(self.opt.width, self.opt.height))
+        if why is None and not running.alive(game):
+            why = "it is gone"
+        if why is not None:
+            running.quit_parked(game)
+            self.manifest["take_over"] = {"ok": False, "why": why}
+            return False
+        self.state = "booting"
+        self._status()
+        self.launched = datetime.fromisoformat(game["since"]).timestamp()
+        mailbox, sandbox = self.mailbox, self.sandbox
+
+        def on_box(box: Path) -> None:
+            self.mailbox = box
+
+        try:
+            self.proc = running.Attached(int(game["pid"]), game["exe"])
+            self.sandbox = Path(game["place"])
+            self.running = {**game, "sessions": [*game["sessions"], self.id], "loads": game["loads"] + 1}
+            told = running.take_over(
+                game, self.seed_save(), self.dir, mailbox, self.proc, vitals=self.dir / "vitals.jsonl",
+                log=self.dir / "shim.log", watch=self._env().get("VIBQA_TURN_WATCH", ""),
+                timeout_s=self.opt.obs_timeout_s, on_box=on_box)
+        except running.GameDied as exc:
+            raise SessionEnd("game_exited", f"{exc} (load {self.running['loads']} in this game)") from exc
+        except (running.CannotTakeOver, OSError) as exc:
+            running.quit_parked(game)
+            self.manifest["take_over"] = {"ok": False, "why": str(exc), "game": self._stop_game()}
+            running.quit_parked(game)  # it is gone now: its folder goes too
+            self.mailbox, self.sandbox, self.running = self.dir / "mailbox_attempt1", sandbox, {}
+            self.mailbox.mkdir()  # the first one may hold the order to stop
+            return False
+        self.manifest["take_over"] = {"ok": True, **told, "loads": self.running["loads"]}
+        # What this session asked for. The game had it from its start: `differs` compared the two.
+        self.manifest.setdefault("launches", []).append({
+            "attempt": self.attempt, "at": _now(), "taken_over_from": game["sessions"][-1],
+            "env": {k: v for k, v in {**self._env(), "TES4_USER_DIR": str(self.sandbox)}.items()
+                    if k.startswith(("VIBQA_", "TES4_")) or k == "ALSOFT_DRIVERS"},
+            "ini_overrides": self._ini_overrides(),
+        })
+        self.seq = 0
+        self.state = "booting"
+        self._status()
+        return True
+
+    def _leave_running(self, stop_reason: str) -> bool:
+        """Park the game for the next session, if it is still good to play on with."""
+        if not (self.opt.keep_game and self.running and stop_reason in running.KEPT
+                and self.proc is not None and self.proc.poll() is None):
+            return False
+        return running.park(self.mailbox, self.sandbox, self.proc)
 
     def _stop_game(self, *, timeout_s: float = 30.0) -> dict[str, Any]:
         """Write the stop file, wait for a clean quit, kill the tree if needed."""
@@ -5740,8 +5810,14 @@ class PlaySession:
                                           "trace": traceback.format_exc()[-6000:]})
         finally:
             self.state = "stopping"
+            if self.running and self.proc is not None:
+                self.running["usage"] = running.usage(self.proc.pid)
+            parked = False
             try:
-                game["final"] = self._stop_game()
+                if parked := self._leave_running(stop_reason):
+                    game["final"], self.proc = {"parked": True, "exit_code": None}, None
+                else:
+                    game["final"] = self._stop_game()
             except Exception as exc:  # noqa: BLE001
                 game["final"] = {"error": str(exc)}
             code = game["final"].get("exit_code")
@@ -5771,7 +5847,7 @@ class PlaySession:
                 else []
             )
             sandbox_removed = False
-            if not self.opt.keep_sandbox:
+            if not self.opt.keep_sandbox and not parked:
                 try:
                     safe_remove_sandbox(self.sandbox)
                     sandbox_removed = not self.sandbox.exists()
@@ -5808,6 +5884,7 @@ class PlaySession:
                 "first_obs_check": first_check,
                 "preroll": prerolls,
                 "game": game,
+                "running": {**self.running, "parked": parked} if self.running else None,
                 "oblivion_processes_after": leftovers,
                 "sandbox": str(self.sandbox),
                 "sandbox_removed": sandbox_removed,
@@ -5850,7 +5927,8 @@ class PlaySession:
         if (
             self.opt.sample_interactions and self.node and self.quest_catalog and self.nodes
             and self.driver.name in PLAYED_BY_MODEL and preparation.develops(self.goal)
-            and not result.get("result_write_error") and result.get("sandbox_removed") is True
+            and not result.get("result_write_error")
+            and (result.get("sandbox_removed") is True or (result.get("running") or {}).get("parked"))
             and not result.get("oblivion_processes_after") and not self.forced_stop
         ):
             # Audit only the finished, closed recording. Leave the live reference frozen.

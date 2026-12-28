@@ -64,12 +64,17 @@ def _attempt(root: Path, sid: str, cache: Row) -> Row:
         kind = "timeout"
     elif forced:
         kind = "forced"
+    elif final.get("parked") is True:
+        kind = "kept"  # the character's next session plays on in the same game (AI-880)
     elif final.get("exit_code") == 0 and reason not in ("game_exited", "shim_exit", "error"):
         kind = "clean"
+    running = _dict(result.get("running"))
     return dict(
         build=str(build),
         sid=sid,
         kind=kind,
+        game=[running["pid"], running.get("born")] if running.get("pid") else None,
+        loads=_num(running.get("loads")) or 0,
         crashes=crashes,
         start=manifest.get("created_at"),
         end=result.get("finished_at"),
@@ -86,6 +91,22 @@ def _time(value: str | None) -> float | None:
         return None
 
 
+def _longest(rows: list[Row]) -> Row | None:
+    """The game that was played in for longest without a restart, over all the sessions it carried."""
+    games: dict[tuple, list[Row]] = {}
+    for row in rows:
+        if row.get("game"):
+            games.setdefault(tuple(row["game"]), []).append(row)
+    best = max(games.values(), key=lambda own: sum(r.get("ms") or 0 for r in own), default=None)
+    return best and dict(
+        ms=sum(r.get("ms") or 0 for r in best),
+        sessions=len(best),
+        loads=max(r.get("loads") or 0 for r in best),
+        crashed=any(r["kind"] == "crash" for r in best),
+        sid=max(best, key=lambda r: _time(r["end"]) or 0)["sid"],
+    )
+
+
 def _summary(rows: list[Row], latest_dump: float | None = None) -> Row:
     counts = Counter(row["kind"] for row in rows)
     crashes = [row for row in rows if row["kind"] == "crash"]
@@ -96,7 +117,8 @@ def _summary(rows: list[Row], latest_dump: float | None = None) -> Row:
     # Exclude overlapping games, unconfirmed exits and any undated crash from the clean exposure.
     known = all(_time(row["end"]) is not None for row in crashes)
     clean = [
-        row for row in rows if row["kind"] == "clean" and (last is None or (_time(row["start"]) or 0) >= last)
+        row for row in rows
+        if row["kind"] in ("clean", "kept") and (last is None or (_time(row["start"]) or 0) >= last)
     ]
     timed = [row["ms"] for row in rows if row.get("ms") is not None]
     return dict(
@@ -206,7 +228,7 @@ def build_report(data: dict[str, list[Row]], db: Path, build: int) -> Row:
             conn.close()
     extra = [d for d in data.get("extra", []) if d["build"] == build]
     last_dump = max((_time(d["end"]) or 0 for d in extra), default=None)
-    ai = _summary(sessions, last_dump)
+    ai = {**_summary(sessions, last_dump), "longest": _longest(sessions)}
     scenarios = _summary(runs, last_dump)
     latest = max(
         (p["end"] for p in [*extra, *ai["recent"], *scenarios["recent"]] if p["end"]),

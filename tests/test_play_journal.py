@@ -188,6 +188,9 @@ _ALLOWED = {
         'os.replace(temp, path.parent / "timeline.html")', "temp.unlink(missing_ok=True)", "src.unlink()",
     ],
     "drivers.py": ["os.rename(tmp, p)"],
+    # AI-880, no session's record: the note of the game left running, and the signals in that game's sandbox.
+    "career.py": ["note.unlink(missing_ok=True)"],
+    "running.py": ["old.unlink(missing_ok=True)"],
     "checkpoints.py": ["old.unlink(missing_ok=True)"],  # remembered history checks, in _cache only
     "esm_names.py": ["tmp.replace(cache)"],
     "ground.py": ["tmp.replace(f)", "tmp.unlink(missing_ok=True)"],  # static map cache only

@@ -154,6 +154,10 @@ def add_play_parser(sub: Any) -> None:
         help="Comma list of real seconds to wait before each act file (T4 hold measurement)",
     )
     st.add_argument("--keep-sandbox", action="store_true")
+    st.add_argument("--keep-game", action="store_true",
+                    help="Leave the game running at the end, for a session with --take-over")
+    st.add_argument("--take-over", type=Path,
+                    help="Load the save in this running game (the career's game.json)")
     st.add_argument(
         "--allow-console",
         action="store_true",
@@ -573,6 +577,9 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         lab=bool(getattr(args, "lab", False)),
         real_time=bool(getattr(args, "real_time", False)),
         decision_mode=getattr(args, "decision_mode", "classic") or "classic",
+        keep_game=bool(getattr(args, "keep_game", False)),
+        take_over=json.loads(args.take_over.read_text(encoding="utf-8")) if getattr(
+            args, "take_over", None) else None,
         career=json.loads(args.career.read_text(encoding="utf-8")) if getattr(args, "career", None) else None,
     )
     if (
