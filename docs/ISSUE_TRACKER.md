@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (106)
+## Open AI Play Issues (107)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1088,6 +1088,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-869](issues/AI-869/README.md)** | AI Play / Combat | Heal part fixed (PR #138); live check pending. Shield part needs fight-lab trials | Runs at the enemy while a heal holds the hands, and does not strike | PR #138 |
 | **[AI-870](issues/AI-870/README.md)** | AI Play / Gear | **OPEN** | Weapons are ranked by damage times speed, though fights are limited by openings | - |
 | **[AI-871](issues/AI-871/README.md)** | AI Play Issue / Tactics, flight | **OPEN** | Stepped back from single enemies in the middle of a pack, instead of running to the door | - |
+| **[AI-872](issues/AI-872/README.md)** | AI Play Issue / Routes, gates, fights | **OPEN** | Ran against the shut gate of Castle Kvatch for 20 minutes, and at archers on its wall | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
