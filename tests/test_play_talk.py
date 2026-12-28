@@ -239,6 +239,32 @@ def test_answered_she_goes_on_with_what_she_came_to_ask(monkeypatch):
     assert not talk.on_with_it(s, menu, REF)
 
 
+@pytest.mark.parametrize("stage, plan, asked", [
+    (70, "Obtain the letter unseen.", ["Rumors"]), (60, "", ["Rumors"]),
+    (70, "Say Follow Me to Ulrich.", ["Follow Me", "Rumors"]), (76, "", ["Rumors"])])
+def test_what_takes_a_quest_down_one_of_its_ways_is_not_asked_by_the_way(monkeypatch, stage, plan, asked):
+    """batch1_good_053 asked Ulrich about everything. "Follow Me" took the letter away (AI-831)."""
+    topics = {"Follow Me": ("Lead on.", None, "list"), "Rumors": ("No.", None, "list")}
+    s = _session(monkeypatch, topics, mode=1)
+    quest = 0x17838
+    s.quest_catalog = {quest: SimpleNamespace(title="Corruption and Conscience", entries=())}
+    s.saved_journal, s.purpose = SimpleNamespace(), plan
+    s.dialogue_gates = dialogue_gates.Gates(moves={
+        ("sabine laul", "follow me"): ((quest, ((4, 75.0),), 75),)})
+    monkeypatch.setattr(quest_log, "stages", lambda saved: {quest: stage})
+    out = talk.ask(s, REF)
+    if stage == 76:  # it has been said, and moves nothing any more
+        assert "your_choice" not in out
+        return
+    assert [r["topic"] for r in out["asked"]] == asked
+    left = "Follow Me" not in asked
+    assert ("your_choice" in out) is left and ("'Follow Me'" in out.get("hint", "")) is left
+    menu = {"kind": "dialogue", "text": ["Sabine Laul"],
+            "options": [dict(i=0, label="Follow Me"), dict(i=99, label="Goodbye")]}
+    opportunities._moving_topics(s, menu)
+    assert "Llevana's way" in menu["options"][0]["commits_you"] and "ask_first" not in menu["options"][1]
+
+
 def test_a_question_is_left_to_the_player(monkeypatch):
     s = _session(monkeypatch, {"Rumors": ("Will you help?", None, "choice"), "Bandits": ("x", None, "list")})
     out = talk.ask(s)

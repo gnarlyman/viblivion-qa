@@ -255,6 +255,20 @@ def _fork(entry: dict[str, Any], stage: int) -> list[str]:
     return ["You choose next. " + " Or: ".join(said)] if len(ways) > 1 else []
 
 
+def parting(form: int, stage: int, then: int) -> list[str]:
+    """The ways of a quest when a step from `stage` to `then` goes past the point where they part: whoever
+    takes it has chosen one of them. batch1_good_053 wanted the letter in Ulrich's quarters, asked him about
+    everything, "Follow Me" among it, and the game took the letter away (AI-831)."""
+    entry = next((e for e in entries() if int(e["form"], 16) == form), None)
+    ways = [s for s in entry["steps"] if s.get("branch")] if entry else []
+    for at in sorted({_span(s)[0] for s in ways}):
+        here = [s for s in ways if _span(s)[0] == at]
+        if len({s["branch"] for s in here}) > 1 and at < then and (
+                stage <= at or sum(stage < _span(s)[1] for s in here) > 1):
+            return [_cut(_said(s), _FORK) for s in here]
+    return []
+
+
 def _so_far(session: Any, form: int, entry: dict[str, Any], stage: int) -> str:
     """What the journal says is done of a step that has several parts. She sees only the newest entry of a
     quest. The Countess of Chorrol had promised her soldiers, and after the next count rt_shara_16 set out to
