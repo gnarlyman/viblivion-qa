@@ -2101,3 +2101,23 @@ def test_a_spell_list_scrolled_past_its_heading_still_offers_the_heal(monkeypatc
     monkeypatch.setattr(v3, "menu_of", scrolled)
     monkeypatch.setattr(skills, "menu_select", scrolls_first)
     assert care.heal(s)["outcome"] == "restored" and clicks == [1, 1]
+
+
+@pytest.mark.parametrize("after, moved, hit, says", [
+    (30, 0, 20.0, "under_fire"), (30, 400, 20.0, None), (30, 0, 0.0, None), (45, 0, 20.0, None)])
+def test_a_spot_where_healing_came_to_nothing_is_left(monkeypatch, after, moved, hit, says):
+    """batch1_good_041 healed five times on a ledge, and had less each time (AI-809)."""
+    s = _sipping(monkeypatch, 40)
+    s.cur["possessions"]["effects"] = []
+
+    def run(self):
+        self.uses.append({"name": "Heal"})
+        s.cur["hp"] = after
+        return "unsafe"
+
+    monkeypatch.setattr(care._Recovery, "run", run)
+    care.heal(s)
+    s.cur["pos"] = [s.cur["pos"][0] + moved, *s.cur["pos"][1:]]
+    monkeypatch.setattr(care.danger, "assess", lambda obs, turns: {
+        "recent_damage_hp": hit, "in_danger": False})
+    assert care.no_heal_now(s) == says

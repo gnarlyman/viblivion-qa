@@ -40,6 +40,7 @@ class Use(NamedTuple):
 class Uses(NamedTuple):
     by_quest: dict[int, tuple[Use, ...]]
     react: frozenset[str]  # base IDs of the things with a name that do something when they are used
+    reacting: frozenset[str] = frozenset()  # and the placed ones, for those that a plugin gives another base
 
 
 def load(master: Path) -> Uses:
@@ -118,17 +119,20 @@ def _load(master: Path, size: int, mtime_ns: int) -> Uses:
     looks = {name: "\n".join(quest_spots._lines(scripts.get(script, ""))) for name, (_, script) in
              quests.items()}
     out: dict[int, tuple[Use, ...]] = {}
-    for base, ref, name, cell, pos in _placed(buf, set(wanted)):
+    react = {form for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
+        line not in ("activate", "return") for _, line in _on_use(scripts.get(script, "")))}
+    reacting = set()
+    for base, ref, name, cell, pos in _placed(buf, react | set(wanted)):
         kind, label, _ = things[base]
-        for quest, stage, asks, mark in wanted[base]:
+        if base in react:
+            reacting.add(P.fmt_id(ref))
+        for quest, stage, asks, mark in wanted.get(base, ()):
             # A variable of the thing's own counts when the script of the quest looks at it.
             if mark and not (name and re.search(rf"\b{name}\.{mark}\b", looks[quest])):
                 continue
             form = quests[quest][0]
             out[form] = (*out.get(form, ()), Use(P.fmt_id(ref), kind, label, cell, pos, stage, asks))
-    react = frozenset(P.fmt_id(form) for form, (kind, _, script) in things.items() if kind == "ACTI" and any(
-        line not in ("activate", "return") for _, line in _on_use(scripts.get(script, ""))))
-    return Uses(out, react)
+    return Uses(out, frozenset(map(P.fmt_id, react)), frozenset(reacting))
 
 
 def _placed(buf: memoryview, bases: set[int]) -> Iterator[
@@ -188,9 +192,11 @@ def due(session: Any, ref: str | None) -> Use | None:
     return next((use for _, use in waiting(session) if use.ref == ref), None)
 
 
-def reacts(session: Any, base: str | None) -> bool:
-    """Whether this thing does something when it is used, whatever that is."""
-    return bool(base and (known := _known(session)) and base in known.react)
+def reacts(session: Any, base: str | None, ref: str | None = None) -> bool:
+    """Whether this thing does something when it is used, whatever that is. Knights of the Nine gives the
+    altar in Chorrol a base of its own: batch1_neutral_041 came to it ill, and left it uncured (AI-813)."""
+    known = _known(session)
+    return bool(base and known) and (base in known.react or base[:2] != "00" and ref in known.reacting)
 
 
 def used(session: Any, ref: str) -> None:

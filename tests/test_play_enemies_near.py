@@ -60,6 +60,15 @@ def test_a_boar_with_no_way_to_her_still_blocks_everything():
     assert "Use heal now, which works. Then walk on" in foes.view(s)["first"]
 
 
+def test_who_cannot_come_may_still_shoot(monkeypatch):
+    """batch1_good_041 read "heal now, which works" for twelve turns while it was hit (AI-809)."""
+    s = _session(_row(BOAR, 1200, ft=36, hostile_game=1, away="no_way"))
+    s.cur.update(hp=120.0, possessions={"max_hp": 369.0})
+    monkeypatch.setattr(foes.danger, "assess", lambda obs, turns: {"recent_damage_hp": 40.0})
+    first = foes.view(s)["first"]
+    assert "do not stay to heal. Walk on, out of their sight" in first and "heal now" not in first
+
+
 def test_in_combat_counts_at_any_distance_and_the_dead_do_not():
     assert foes.blockers(_session(_row(BOAR, 3900, ft=36, hostile=1)))[0]["fights"]
     assert not foes.blockers(_session(_row(BOAR, 200, ft=36, hostile=1, dead=1)), waiting=True)

@@ -629,3 +629,20 @@ def test_a_quests_thing_she_could_not_move_with_is_left_and_said(monkeypatch):
     s.cur["possessions"].update(carry_weight=110.0, carry_capacity=270.0)
     out = loot.loot(s)
     assert len(out["took"]) == 2 and "too_heavy" not in out
+
+
+@pytest.mark.parametrize("far, dead, foe, worth", [
+    (90, 1, 140, True), (226, 1, 350, True), (400, 1, 140, False), (90, 0, 140, False), (90, 1, None, False)])
+def test_the_body_at_her_feet_is_searched_with_an_enemy_near(monkeypatch, far, dead, foe, worth):
+    """batch1_neutral_044 and 046 stood over the thief with the brush, and one troll kept it from them
+    fourteen times. The game stands still while she looks into it (AI-810)."""
+    s = _session()
+    s.cur["nearby"] = [{"ref": "0x0001BC2B", "base": "0x000000C1", "ft": 35, "dead": dead, "hostile": 0,
+                        "pos": [far, 0.0, 0.0]}]
+    if foe:
+        s.cur["nearby"].append({"ref": "0x0001D21B", "base": "0x000000C3", "ft": 36, "dead": 0, "hostile": 1,
+                                "pos": [0.0, foe, 0.0]})
+    monkeypatch.setattr(loot.keeper, "body", lambda session, obs: None)
+    assert loot._at_her_feet(s, "0001BC2B") is worth
+    assert loot._worth_the_risk(s, "0001BC2B") is worth
+    assert not loot._at_her_feet(s, "0001D21B")  # the one she fights

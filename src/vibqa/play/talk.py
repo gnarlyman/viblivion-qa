@@ -391,7 +391,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
         if not ref:
             return end("no_conversation", hint="Name the person: ask {\"ref\"}.")
         if skills._hostiles(start, skills.HOSTILE_NEAR):
-            return end("hostile_near")
+            return end("hostile_near", whom=session.name_of(ref, None),
+                       hint="No talk with an enemy this near. Fight it or lose it first, then ask.")
         opened = True
         # Someone in motion slips from under the crosshair, and someone asleep only wakes up. Burd and
         # Pinarus never heard her, and she wrote them off. Bittneld answered the second time (AI-443).

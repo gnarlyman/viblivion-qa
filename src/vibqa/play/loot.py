@@ -861,7 +861,21 @@ def _worth_the_risk(session: Any, ref: str) -> bool:
     return (skills._target_ref(session.cur) == ref and any(
         r["ref"] == ref and r["type"] in NAMED for r in P.nearby_raw(session.cur))
         or any(r["ref"] == ref for r in arms(session)) or bool(body) and body["ref"] == ref
-        or (disarmed.lying(session, session.cur) or {}).get("ref") == ref)
+        or (disarmed.lying(session, session.cur) or {}).get("ref") == ref or _at_her_feet(session, ref))
+
+
+AT_HAND = 250.0  # units: a step or two
+
+
+def _at_her_feet(session: Any, ref: str) -> bool:
+    """The body or chest that she named lies beside her, with an enemy near. Only the step to it takes time.
+    batch1_neutral_044 and 046 stood over the thief with the Brush of Truepaint, and were refused it 14 times
+    because of one troll, and the quest was over with it (AI-810)."""
+    return bool(skills._hostiles(session.cur, skills.HOSTILE_NEAR)) and any(
+        r["ref"] == ref and r["dist"] <= AT_HAND and (
+            r["dead"] if r["type"] in ("NPC_", "CREA") else
+            r["type"] == "CONT" and not someone_elses(session, ref))
+        for r in P.nearby_raw(session.cur))
 
 
 def _walk_to(session: Any, ref: str, risky: bool) -> dict[str, Any]:

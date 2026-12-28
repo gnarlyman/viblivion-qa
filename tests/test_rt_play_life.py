@@ -2279,3 +2279,40 @@ def test_no_thought_goes_on_while_her_air_runs_out(flying):
     with pytest.raises(P.Overtaken, match="air"):
         p.consult({"nearby": [DOOR]}, 1, "", nearby_refs={DOOR["ref"]})
     gate.set()
+
+
+def _titled(name="Night Falls on Sentinel", kind="BOOK", **more):
+    return {"i": 0, "name": name, "type": kind, "static": True, "doors": 1, "cell": "0003131C",
+            "leads_to": "Goblin Jim's Cave", "via": "Wood Door to Goblin Jim's Cave", "dist": 178444, **more}
+
+
+@pytest.mark.parametrize("query, hit, only", [
+    ("The Sentinel", _titled(), True), ("Night Falls on Sentinel", _titled(), False),
+    ("The Sentinel", _titled("The Sentinel", "CELL"), False),
+    ("Brush", _titled("Brush of Truepaint", "MISC"), False),
+    ("Sentinel", _titled(via=None), False)])
+def test_a_landmark_is_not_the_book_with_its_name_in_the_title(flying, query, hit, only):
+    """batch1_knight_039 crossed the country for that book, and died on the way (AI-812)."""
+    s, p = flying(_Mind())
+    go = _travel(query)
+    p.plan = pilot.Plan("On.", [go, _travel("Nexus")], journal=p._journal())
+    seen = {"survey_query": query, "survey": [hit],
+            "last": {"action": "survey", "result": {"outcome": "searched"}}}
+    assert ("found_0" in _keys(p._moves(seen, lambda a: a))) != only == (go.state == "done")
+    assert not only or "full title" in p.since_plan[-1]
+    p.plan = None  # looked up without a plan: it is offered, as what it is
+    text = next(r.text for r in p._moves(seen, lambda a: a) if r.key == "found_0")
+    assert ("only its title has" in text) == only
+
+
+def test_who_an_enemy_kept_her_from_is_left_until_it_is_gone(flying, monkeypatch):
+    """batch1_neutral_044 ran to the same two people ten times, with a troll behind her (AI-810)."""
+    s, p = flying(_Mind())
+    rythe, nexus = _travel("Rythe Lythandas"), _travel("Nexus")
+    p._hear({"last": {"action": "ask", "result": {"outcome": "hostile_near", "whom": "Rythe Lythandas"}}})
+    monkeypatch.setattr(p, "_foes", lambda: True)
+    monkeypatch.setattr(s, "name_of", lambda ref, base: "Rythe Lythandas", raising=False)
+    assert "enemy this near" in p._in_vain(pilot.Step({"type": "ask", "ref": "0001BC27"}, ""), {})
+    assert "enemy this near" in p._in_vain(rythe, {}) and p._in_vain(nexus, {}) is None
+    monkeypatch.setattr(p, "_foes", lambda: False)
+    assert p._in_vain(rythe, {}) is None

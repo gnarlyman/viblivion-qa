@@ -69,7 +69,17 @@ def _master(path):
 def test_a_clue_counts_when_the_script_of_the_quest_looks_at_it(tmp_path):
     uses = quest_uses.load(_master(tmp_path / "m.esm"))
     assert uses.by_quest == {0x3151E: (CANVAS,)}  # and not the second one of its kind, which no script names
-    assert uses.react == {"00000020"}
+    assert uses.react == {"00000020"} and uses.reacting == {f"{PAINTING:08X}", "000348E9"}
+
+
+@pytest.mark.parametrize("base, ref, does", [
+    ("01000E6A", "00010491", True), ("01000E6A", "00010492", False), ("00000021", "00010491", False),
+    ("00000020", "00010492", True), (None, "00010491", False)])
+def test_a_plugin_may_give_a_thing_another_base(base, ref, does):
+    """Knights of the Nine does so with the altar in Chorrol: batch1_neutral_041 left it uncured (AI-813)."""
+    s = _player()
+    s.quest_uses = Uses({}, frozenset({"00000020"}), frozenset({"00010491"}))
+    assert quest_uses.reacts(s, base, ref) is does
 
 
 @pytest.mark.parametrize("script, found", [

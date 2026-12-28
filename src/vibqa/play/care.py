@@ -1558,7 +1558,20 @@ def no_heal_now(session: Any) -> str | None:
     in a row: refused each time, as they were too close (AI-679)."""
     if not getattr(session, "new_game", False) or not _number((session.cur or {}).get("hp")):
         return None
-    return _recovery(session)[0].at_once()
+    return "under_fire" if _in_vain_here(session) else _recovery(session)[0].at_once()
+
+
+ELSEWHERE = 300.0  # units from where a heal came to nothing
+
+
+def _in_vain_here(session: Any) -> bool:
+    """She healed on this spot, had less health afterwards, and still loses some. batch1_good_041 did so five
+    times on a ledge that nobody could walk to, and somebody shot at (AI-809)."""
+    cell, at = getattr(session, "_healed_in_vain", None) or (None, None)
+    obs = session.cur
+    return bool(at and obs.get("pos")) and cell == obs.get("cell_id") and (
+        math.dist(at, obs["pos"]) <= ELSEWHERE) and (
+        danger.assess(obs, getattr(session, "turns", None) or [])["recent_damage_hp"] > 0)
 
 
 def drink_under_fire(session: Any) -> dict[str, Any]:
@@ -1575,6 +1588,11 @@ def heal(session: Any, *, fought: bool = False, enough: float = 1.0) -> dict[str
     session.__dict__["_heal_refused"] = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
+    after = session.cur.get("hp")
+    if outcome != "unsafe" or recovery.uses:  # else she was refused, and nothing is known about the spot
+        session._healed_in_vain = (session.cur.get("cell_id"), list(session.cur["pos"])) if (
+            outcome == "unsafe" and not recovery.drank and session.cur.get("pos")
+            and _number(before) and _number(after) and after <= before) else None
     if recovery.hint:
         extra = {"hint": recovery.hint}
     elif recovery.drank:

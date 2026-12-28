@@ -17,7 +17,7 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from vibqa.play import onward, potions
+from vibqa.play import onward, potions, vision
 from vibqa.play.skills import KEY_NOTE
 
 MOST = 60  # of one list
@@ -198,12 +198,15 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
     if seen.get("locked_door") or (seen.get("target") or {}).get("lock_note"):
         out.append(Move("wait_until_9", "This is locked. If it is a shop, wait until it opens at 9",
                         {"type": "wait_hour", "until": 9}, "here"))
+    title = vision.only_a_title(seen.get("survey") or (), seen.get("survey_query"))
     for row in found(seen):
         where = row.get("place") or row.get("leads_to") or ""
         quest = f"what the quest \"{row['for_quest']}\" is about, " if row.get("for_quest") else ""
         but = ", who is dead" if row.get("dead") else ""
         but += f" ({row['no_way']})" if row.get("no_way") else ""
         but += f" ({row['sleep']})" if row.get("sleep") else ""  # whose bed it is
+        if title:
+            but += f" (a book or letter: only its title has \"{seen.get('survey_query')}\" in it)"
         out.append(Move(f"found_{row.get('i')}", f"Travel to {row.get('name')}{but}"
                         + (f" in {where}" if where else "") + f", {_far(row)}: {quest}found when she looked "
                         f"for \"{seen.get('survey_query')}\"", {"type": "travel", "option": row.get("i")},
