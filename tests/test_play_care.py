@@ -658,6 +658,33 @@ def test_who_stands_in_the_shallows_can_heal_and_rest_there(body, swims):
     assert skills.swims(obs) is swims and care.risk(obs) == ("unsafe" if swims else None)
 
 
+@pytest.mark.parametrize("hp, potion, drinks", [(20, True, True), (20, False, False), (60, True, False)])
+@pytest.mark.parametrize("foe", [True, False])
+@pytest.mark.parametrize("under", [0, 1])
+def test_a_swimmer_who_is_nearly_dead_drinks(monkeypatch, hp, potion, drinks, foe, under):
+    """batch1_neutral_059 died in Lake Rumare with 26 health and fourteen potions. "You are swimming, and
+    nobody can rest or cast like that", said the heal (AI-838)."""
+    s = _session(monkeypatch, hp=hp)
+    s.goal, s.new_game, s.turns = {"id": "own_life"}, True, []
+    _learned_heal(s, max_hp=120)
+    s.cur["body"] = dict(swimming=1, underwater=under, breath=9.0, breath_max=20.2)
+    pack = [{"id": "01", "name": "Restore Health", "total": 60, "seconds": 12, "count": 3}] if potion else []
+    drunk = []
+
+    def drink(session, *, quick=False):
+        drunk.append(1)
+        session.cur["hp"] = 100  # one is enough here
+        return pack[0], 3, 9
+
+    monkeypatch.setattr(care.combat_magic, "healing_potions", lambda session, obs: pack)
+    monkeypatch.setattr(care.combat_magic, "drink_health", drink)
+    if foe:
+        s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [80, 0, 0]}]
+    done = care.heal(s)
+    assert len(done["uses"]) == len(drunk) == drinks and "heal_cast" not in s.log
+    assert drinks or done["outcome"] == "unsafe" and done["hint"] == care.AFLOAT
+
+
 def test_a_swimmer_is_told_why_the_heal_did_nothing(monkeypatch):
     s = _session(monkeypatch, hp=56)
     s.cur["body"] = dict(swimming=1, underwater=0)
