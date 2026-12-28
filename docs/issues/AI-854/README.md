@@ -12,3 +12,5 @@
 
 ## The door beyond the bridge, 2026-12-28
 The path map knows no way to `0003E746`, but one to `0003E710`, the other door of the Spindle Shrine. In the planes of Oblivion such a door is now marked, and a door of the same name with a way comes first. Recorded walks: 138 of 163 arrived with a path, 1 of 8 at a door this rule marks. Standing off the path map, nothing is marked.
+
+**False alarm, 2026-12-28:** in the Wastes `00099C15` at (-4392, -440, 4774) The Tower Portal `0009BDDC` is marked "no path is known to it from here". `batch1_knight_078` walked there without trouble (turn 1), and so did `batch1_knight_072`. The mark keeps nobody from going, so this is low priority.
