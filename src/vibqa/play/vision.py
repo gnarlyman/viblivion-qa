@@ -1505,9 +1505,29 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         results.append(row)
     if any(r.get("_unsafe_descent") for r in results):
         results.sort(key=lambda r: bool(r.get("_unsafe_descent")))
-        for i, row in enumerate(results):
-            row["i"] = i
+    if other := _not_back(obs, results):
+        results.remove(other)
+        results.insert(0, other)
+    for i, row in enumerate(results):
+        row["i"] = i
     return results
+
+
+SAME_PLACE, MUCH_FARTHER = 1500.0, 1.1
+
+
+def _not_back(obs: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Another way to the same place, about as long, that does not lead back through the door she came by,
+    with enemies on her. batch1_knight_043 was sent back to where they came from on the way to Bruma, for a
+    way 96 units shorter (AI-819)."""
+    first = rows[0] if rows else {}
+    walk, goal = first.get("estimated_walk"), first.get("pos")
+    if (not first.get("back_to_previous") or not walk or not goal or first["type"] not in ("DOOR", "PLACE")
+            or not skills._hostiles(obs, skills.HOSTILE_NEAR)):
+        return None
+    return next((r for r in rows[1:] if r["type"] in ("DOOR", "PLACE") and not r.get("back_to_previous")
+                 and r["can_approach"] and r.get("pos") and math.dist(r["pos"][:2], goal[:2]) <= SAME_PLACE
+                 and (r.get("estimated_walk") or math.inf) <= MUCH_FARTHER * walk), None)
 
 
 def refresh_survey(session: Any, visible: dict) -> None:

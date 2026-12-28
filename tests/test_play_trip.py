@@ -198,6 +198,26 @@ def _bitten(monkeypatch, *, every=60, bite=20.0, bites=12, pace=280, hp=200.0, g
     return game, errand
 
 
+@pytest.mark.parametrize("step,loss,ends", [(2.0, 2.0, True), (50.0, 2.0, False), (2.0, 0.0, False)])
+def test_a_run_that_gets_nowhere_among_them_ends(monkeypatch, step, loss, ends):
+    # batch1_knight_043: 64 units in eleven seconds, from 174 health to 12 (AI-819). Too weak a bite to count
+    # as one at her heels, and nobody she could beat.
+    monkeypatch.setattr(heels, "beatable", lambda *a: False)
+    game, out = _Game(), None
+    run = heels.Heels(200.0)
+    for n in range(40):
+        y = n * step
+        game.cur = {**game.cur, "pos": [0.0, y, 0.0], "world_frame": 1000 + 10 * n, "hp": 200.0 - n * loss,
+                    "nearby": [_foe((0.0, y - 80.0, 0.0))]}
+        if out := run.hemmed(game, game.cur):
+            break
+    assert bool(out) is ends and heels.no_run(game) is ends
+    if ends:
+        assert n * 10 >= heels.HELD and game.cur["hp"] > 140.0
+        game.cur = {**game.cur, "nearby": [_foe((0.0, 900.0, 0.0))]}
+        assert not heels.no_run(game)  # nobody is beside her any more
+
+
 def test_a_run_ends_when_one_at_her_heels_would_kill_her_on_the_way(monkeypatch):
     game, errand = _bitten(monkeypatch)
     out = errand()

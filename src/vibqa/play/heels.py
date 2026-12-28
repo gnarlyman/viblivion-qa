@@ -8,6 +8,7 @@ three got to where it was going."""
 from __future__ import annotations
 
 import math
+from collections import deque
 from typing import Any
 
 from vibqa.play import immunity, prospects
@@ -19,6 +20,10 @@ AHEAD = 20 * P.SHIM_FPS  # nobody can tell what a chase costs later than this
 BITE = 5.0  # health: less is no blow
 KEPT = 60 * P.SHIM_FPS  # how long she remembers that running from this one did not help
 SLOWEST = 1.5  # units a frame: she has to count as moving at all
+HELD, SLOW = 4 * P.SHIM_FPS, 1.0  # a run that covers less than so many units a frame in this time is none
+COSTS = 0.1  # share of full health that this time has cost her
+HEMMED = ("You are not getting away: they are all around you, and running only costs health. Fight the "
+          "weakest of them, drink a potion, or take a door beside you that they did not come through.")
 HINT = ("It keeps up with you and strikes you as you run: you would be dead before you got there. Turn round "
         "and fight it: attack it.")
 
@@ -37,6 +42,30 @@ class Heels:
 
     def __init__(self, hp: Any) -> None:
         self.hp, self.bites = hp, []
+        self.track: deque[tuple[int, list[float], float]] = deque()
+
+    def hemmed(self, session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+        """The nearest of those who hold her where she is. batch1_knight_043 ran for Bruma with three on her:
+        64 units in eleven seconds, and from 174 health to 12 (AI-819)."""
+        hp, now, pos = obs.get("hp"), obs.get("world_frame"), obs.get("pos")
+        full = (obs.get("possessions") or {}).get("max_hp")
+        if not isinstance(now, int) or not pos or not all(isinstance(v, (int, float)) for v in (hp, full)):
+            return None
+        near = min((r for r in prospects._foes(obs).values() if r["dist"] <= HEELS),
+                   key=lambda r: r["dist"], default=None)
+        if near is None or self.track and not 0 <= now - self.track[-1][0] <= HELD:
+            self.track.clear()
+        if near is None:
+            return None
+        self.track.append((now, list(pos), hp))
+        while len(self.track) > 1 and now - self.track[1][0] >= HELD:
+            self.track.popleft()
+        then, there, had = self.track[0]
+        if now - then < HELD or math.dist(there[:2], pos[:2]) >= SLOW * (now - then) or (
+                had - hp < COSTS * full):
+            return None
+        session._hemmed_in = now
+        return near
 
     def feel(self, session: Any, obs: dict[str, Any], far: float) -> dict[str, Any] | None:
         """Asked at every step, with `far` still to go. The enemy to turn round to, if it has come to that."""
@@ -69,6 +98,19 @@ def chaser(session: Any, far: float = math.inf, obs: dict[str, Any] | None = Non
     if row is None or kept["rate"] * min(far / kept["speed"], AHEAD) < hp or not beatable(session, obs, row):
         return None
     return row
+
+
+def hemmed_in(session: Any) -> bool:
+    """A run past them has just failed, and somebody is still beside her."""
+    then, obs = getattr(session, "_hemmed_in", None), getattr(session, "cur", None) or {}
+    now = obs.get("world_frame")
+    return isinstance(then, int) and isinstance(now, int) and 0 <= now - then <= KEPT and any(
+        r["dist"] <= HEELS for r in prospects._foes(obs).values())
+
+
+def no_run(session: Any) -> bool:
+    """Whether to run past them now would be her death, or no run at all."""
+    return hemmed_in(session) or bool(chaser(session))
 
 
 def annotate(session: Any, visible: dict[str, Any]) -> None:

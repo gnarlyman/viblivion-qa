@@ -918,6 +918,16 @@ def test_looking_for_somebody_by_name_is_going_there_and_asking():
     assert arrive()
     s._stash["hours"], s.quest_updates.moves = 44.0, 3
     assert arrive()
+    assert arrive(dead=1) is None  # a dead thief was asked eight times, with a troll on her (AI-810)
+    s._stash["hours"], s._they_want = 41.0, {SMITH: [((7, 2),)]}
+    assert arrive() is None  # what they asked to see is not in her pack
+    pack = {"max_hp": 100.0, "items_complete": True, "items": [{"id": "0x00000007", "count": 1}]}
+    onward.asked(s, look, world())
+    s.cur = world(HALL, SMITH, nearby=[here], possessions=pack)
+    assert not talk.has_news(s, SMITH)
+    pack["items"][0]["count"] = 2  # now it is (AI-820)
+    assert talk.has_news(s, SMITH)
+    s._stash["hours"], s._they_want = 44.0, {}
     onward.asked(s, {"type": "follow", "ref": SMITH}, world(nearby=[here]))
     assert arrive() is None  # they lead her somewhere
 
