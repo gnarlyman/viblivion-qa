@@ -181,6 +181,7 @@ def _row(root: Path, sid: str, cache: Row) -> Row:
         sid=sid,
         lab=_is_lab(sid, manifest),
         start=parent.get("node_id"),
+        seed=_text(manifest.get("seed_save_sha256")) if not parent else "",
         tip=tip.get("node_id") if own else None,
         retry=retry if parent else None,
         day=_text(manifest.get("created_at"))[:10],
@@ -212,14 +213,40 @@ def _row(root: Path, sid: str, cache: Row) -> Row:
     )
 
 
+def _origins(by_id: dict[str, Row]) -> dict[str, str]:
+    """Resolve ancestry before filtering, including forks from intermediate checkpoints."""
+    origins = {}
+    for sid in by_id:
+        path = set()
+        while sid not in origins:
+            if sid in path or sid not in by_id:
+                # A cycle or a missing session ends the trace at the last known ID.
+                origins[sid] = sid
+                break
+            path.add(sid)
+            row = by_id[sid]
+            if not row["start"]:
+                # Independent new games can have identical names. Repeated imports
+                # of the same external save, however, share a single starting point.
+                origins[sid] = "seed:" + row["seed"] if row["seed"] else sid
+                break
+            sid = row["start"].rpartition("_t")[0]
+        for child in path:
+            origins[child] = origins[sid]
+    return origins
+
+
 def history(root: Path, cache: Row, progress, master: Path | None = None) -> list[Row]:
     rows = _scan(root, cache, progress, _row, career=True) if root.is_dir() else []
     cells = _tamriel(master, _sig(master)) if master and master.is_file() else {}
-    # Upgrade pre-filter caches without reparsing the archived saves.
+    # Upgrade old indexes without reparsing the archived saves.
     for p in rows:
-        if "lab" not in p:
-            p["lab"] = _is_lab(p["sid"], _read(_local_file(root, p["sid"], "manifest.json")))
+        if "lab" not in p or ("seed" not in p and not p["start"]):
+            manifest = _read(_local_file(root, p["sid"], "manifest.json"))
+            p["lab"] = _is_lab(p["sid"], manifest)
+            p["seed"] = _text(manifest.get("seed_save_sha256")) if not p["start"] else ""
     by_id = {p["sid"]: p for p in rows}
+    origins = _origins(by_id)
     cuts = cache.setdefault("cuts", {})
 
     def streak(row: Row, *, same_group: bool = False) -> int | None:
@@ -249,6 +276,7 @@ def history(root: Path, cache: Row, progress, master: Path | None = None) -> lis
     return [
         dict(
             p,
+            origin=origins[p["sid"]],
             visited=sorted({cells[c] for c in p["cells"] if c in cells}),
             fatal=cells.get(p["death_cell"]),
             streak=streak(p),
@@ -363,7 +391,8 @@ def hall(data: list[Row], filters: Row) -> Row:
         facets={k: sorted({p[k] for p in data if p[k]}) for k in FACETS},
         sessions=len(rows),
         lab_sessions=sum(p["lab"] for p in rows),
-        lives=len(tips),
+        lives=len({p["origin"] for p in tips}),
+        branches=len(tips),
         deaths=len(deaths),
         journals=len(journals),
         saved=len(saved),

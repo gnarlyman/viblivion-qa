@@ -85,11 +85,13 @@ def test_fork_counts_gains_once_and_retains_inherited_quest(tmp_path, monkeypatc
     cache = {}
     data = hall.history(root, cache, lambda *_: None)
     result = hall.hall(data, {})
-    assert result["lives"] == result["main"] == 2
+    assert result["lives"] == 1
+    assert result["branches"] == result["main"] == 2
     assert len(result["wins"]) == result["completed"] == 1
     assert result["wins"][0]["sid"] == "origin"
     assert result["main_shared"]
     inherited = hall.hall(data, {"build": "398"})
+    assert (inherited["lives"], inherited["branches"]) == (1, 2)
     assert inherited["main"] == 2 and not inherited["wins"] and not inherited["main_shared"]
     unrelated = [dict(p, start="missing_t00001") if p["sid"] == "left" else p for p in data]
     assert not hall.hall(unrelated, {})["main_shared"]
@@ -107,6 +109,23 @@ def test_fork_counts_gains_once_and_retains_inherited_quest(tmp_path, monkeypatc
     assert len(calls) == 3
 
 
+def test_origins_distinguish_new_games_and_group_repeated_seed_loads(tmp_path):
+    for sid in ("fresh1", "fresh2", "import1", "import2", "import3"):
+        session(tmp_path, sid)
+        save(tmp_path, sid)
+        if sid.startswith("import"):
+            path = tmp_path / sid / "manifest.json"
+            digest = ("b" if sid == "import3" else "a") * 64
+            write(path, dict(json.loads(path.read_bytes()), seed_save_sha256=digest))
+    cache = {}
+    data = hall.history(tmp_path, cache, lambda *_: None)
+    report = hall.hall(data, {})
+    assert (report["lives"], report["branches"], report["sessions"]) == (4, 5, 5)
+    for entry in cache["rows"].values():
+        del entry["data"]["seed"]
+    assert hall.history(tmp_path, cache, lambda *_: None) == data
+
+
 def test_missing_start_and_retry(tmp_path, monkeypatch):
     session(tmp_path, "first", "absent_t00001", reason="dead")
     start = save(tmp_path, "first")
@@ -120,7 +139,7 @@ def test_missing_start_and_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(hall, "_attempt", lambda r, s, m: ("first" if s == "second" else None, {}, None))
     data = hall.history(tmp_path, {}, lambda *_: None)
     result = hall.hall(data, {})
-    assert result["lives"] == result["deaths"] == result["main"] == 1
+    assert result["lives"] == result["branches"] == result["deaths"] == result["main"] == 1
     assert result["kills"] == 0 and not result["wins"]
     assert result["measured"] == 1
     assert data[-1]["streak"] == 5000

@@ -2822,6 +2822,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .hf-grid section { max-height:690px; overflow:auto; overscroll-behavior:contain; }
 .hf-line,.hf-quest,.hf-rank,.hf-pair { display:grid; grid-template-columns:minmax(0,1fr) 54px 54px; gap:7px; padding:8px 0; align-items:center; font-size:13px; overflow-wrap:anywhere; }
 .hf-pair { grid-template-columns:1fr auto; }
+.hf-quest { grid-template-columns:minmax(0,1fr) 68px 54px; }
 .hf-quest,.hf-rank,.hf-pair,.bs-event { border-top:1px solid var(--border); }
 .hf-quest span:first-child:not(.earned) { color:var(--text-2); }
 .hf-quest .earned { color:#ffda8f; }
@@ -2877,7 +2878,7 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
   .hf-banner h2 { font-size:17px; }
   .hf-banner svg { width:29px; }
   .hf-grid section { padding:12px; }
-  .hf-quest { grid-template-columns:minmax(0,1fr) 40px 46px; }
+  .hf-quest { grid-template-columns:minmax(0,1fr) 60px 46px; }
   .aiw-links .ai-hall-link { padding:5px; font-size:12px; }
 }
 

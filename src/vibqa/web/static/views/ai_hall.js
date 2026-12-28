@@ -22,10 +22,10 @@ function bars(items, label="") {
 
 function achievements(d) {
   const rows = d.milestones.map(([title, count, gains]) => `<div class="hf-quest"><span class="${count || gains ? 'earned' : ''}">${count || gains ? "◆" : "◇"} &nbsp;${esc(title)}</span><strong>${num(count)}</strong><strong>${num(d.measured ? gains : null)}</strong></div>`).join("");
-  return panel("Quest milestones", `<div class="hf-quest hf-label"><span>Quest line or chapter</span><span>Paths</span><span>Earned</span></div>${rows}`,
-    "Paths include inherited wins. Earned counts a completion once, even if the save branches.") +
-    `<div class="hf-stack">${panel("Level milestones",bars(d.levels,"Level "),"Saved paths at or above each level.")}
-    ${panel("Life experiences",bars(d.feats))}${panel("Skills mastered",bars(d.skills),"Saved paths with a base skill of 100.")}</div>`;
+  return panel("Quest milestones", `<div class="hf-quest hf-label"><span>Quest line or chapter</span><span>Branches</span><span>Earned</span></div>${rows}`,
+    "Branches include inherited wins. Earned counts a completion once, even if the save branches.") +
+    `<div class="hf-stack">${panel("Level milestones",bars(d.levels,"Level "),"Saved branches at or above each level.")}
+    ${panel("Life experiences",bars(d.feats))}${panel("Skills mastered",bars(d.skills),"Saved branches with a base skill of 100.")}</div>`;
 }
 
 function combat(d) {
@@ -193,7 +193,7 @@ function mainQuest(d) {
 function overview(d) {
   const day = d.stats["Days Passed"];
   return `<div class="hf-metrics">
-    ${tile("Lifetimes",num(d.lives),num(d.sessions)+" sessions"+(d.lab_sessions?" · "+num(d.lab_sessions)+(d.lab_sessions===1?" lab":" labs"):""))}
+    ${tile("Lifetimes",num(d.lives),`${num(d.sessions)} ${d.sessions===1?"session":"sessions"}${d.lab_sessions?` · ${num(d.lab_sessions)} ${d.lab_sessions===1?"lab":"labs"}`:""}<br>${num(d.branches)} ${d.branches===1?"branch":"branches"}`)}
     ${tile("Playtime",hrs(d.play),day==null?"Game days unknown":num(day)+" game days")}
     ${tile("Kills",num(d.kills),num(d.stats["Creatures Killed"])+" creatures · "+num(d.stats["People Killed"])+" people")}
     ${tile("Deaths",num(d.deaths),"All attempts")}
@@ -202,7 +202,7 @@ function overview(d) {
   </div>
   ${mainQuest(d)}
   <details class="hf-method"><summary>${num(d.measured)} of ${num(d.checkpoints)} sessions with new saves have comparable counters · How totals work</summary>
-  Labs are sessions with the lab flag or the word “lab” or “labs” in their ID or label. Exclude labs is the default. Each terminal save path counts as a lifetime. A retry continues its previous path. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} paths have readable quest flags. Filters apply to the recording session or the last session on a path, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
+  Labs are sessions with the lab flag or the word “lab” or “labs” in their ID or label. Exclude labs is the default. Each new game or distinct imported starting save counts as one lifetime. Each saved path at its last checkpoint counts as a branch, including a lifetime with no forks. Retries continue the same branch. Progress is the increase from the loaded save to the last save of each session. Unsaved progress and missing baselines are excluded. Deaths include attempts without a save. Quest totals cover completed base master quests and Umaril the Unfeathered. ${num(d.journals)} branches have readable quest flags. Filters apply to the recording session or the last session on a branch, by UTC start date. Records use each name’s best observation. Survival uses available timing up to the loaded checkpoint. Main quest day is the first session-end save showing the win.</details>`;
 }
 
 export function renderHall(root,params) {
