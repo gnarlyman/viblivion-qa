@@ -341,6 +341,8 @@ class RtPilot(SituationController):
         rows = self._moves(seen, self._allowed(seen, nearby_refs, n_markers, n_options))
         self._look(seen, turn)
         if move := self._obvious(seen, rows):
+            if self._too_soon(move):
+                move = self._idle()
             if move.key == "stand_by":
                 self._stand_by()
             choice = Choice(move.key, sure=1.0)
@@ -463,6 +465,8 @@ class RtPilot(SituationController):
         """Whether to stay here until the plan is there. What she can do on the spot goes on."""
         doubted = choice.says.get("new_plan", 0) >= UNSURE
         self._doubts = self._doubts + 1 if doubted and move.source != "plan" else 0
+        if self._too_soon(move):
+            return True
         if self.minds.planner is None or move.source == "plan":
             return False
         if seen.get("menu"):
@@ -485,6 +489,17 @@ class RtPilot(SituationController):
         # Between two plans there is a rest. She does not walk off in it either.
         return self.planning is not None or time.monotonic() < self._plan_after and not (
             self.plan and turn - self.plan.turn < AFRESH)  # too early for another one: that would be in vain
+
+    def _too_soon(self, move: M.Move) -> bool:
+        """She would leave for another town on a plan that is just being replaced.
+
+        batch1_knight_055 asked the jailor of Bruma for a visit. He agreed and went to open the gate, and
+        she set out for Chorrol: "if lawful access fails" was the next step of the old plan. The new one,
+        eleven seconds later, said to wait for him. 41 of 77 such trips were not what the new plan began
+        with (AI-835).
+        A plan ordered because the last step has begun is no reason: that step is this trip."""
+        return self.planning is not None and move.action["type"] == "fast_travel" and (
+            self._asked[1] != LAST_STEP and self._patience > 0 and not self._foes())
 
     def _idle(self) -> M.Move:
         """To wait for the plan, where there is air to breathe. batch1_knight_015 stood by under water, with
