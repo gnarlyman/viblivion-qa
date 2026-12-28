@@ -27,3 +27,5 @@ Test: `tests/test_play_gates.py`.
 - Decision 35: in Miscarcand, 374 health.
 
 The King was dead by then (decision 14). `batch1_neutral_095`, on the code before the fix, stalled in the same hall after 143 decisions.
+
+**Correction to the note above:** what the Miscarcand Key opened at decision 31 was the gate `000C58BA` (lock: Hard) on the way. The door to Miscarcand `000162FC` was reached at decision 34 and used at 35; it asked for no key.
