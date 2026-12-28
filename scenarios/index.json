@@ -2357,12 +2357,12 @@
       "subsystem": "Rendering & Shaders",
       "intent": "G-211 (new-coke/viblivion#177): Weye (Aelwin's house), first person, 1280x720, 4x MSAA, bFSR=0, Bloom on. Casts zero-cost Eye of Night (00047ae0) and captures Night-Eye OFF vs ON at iSceneScale=100 and iSceneScale=75 to verify scaled-scene anti-aliasing stays smooth through NighteyeShader.",
       "status": "confirmed",
-      "exit_frame": 1310,
+      "exit_frame": 1620,
       "shot_frames": [
-        880,
-        965,
-        1175,
-        1260
+        1065,
+        1210,
+        1420,
+        1567
       ],
       "world_anchor_frame": 750,
       "owner_note": "G-211 / new-coke/viblivion#177 verification",
@@ -2374,7 +2374,7 @@
         "BlurShader:bUseBlurShader=1",
         "BlurShaderHDR:bDoHighDynamicRange=0"
       ],
-      "source_sha256": "64629f6a0995b79dac22427f36d29b69623e2393a0de677b735e3a20213d1d2f"
+      "source_sha256": "2d1b33d1d6fae2a08535e2b0820a82e6327dab721201ac42d7727ba3dc8a3ab8"
     },
     {
       "name": "s_g40_scamp_state_probe",
