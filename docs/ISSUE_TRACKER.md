@@ -1069,7 +1069,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-850](issues/AI-850/README.md)** | AI Play | Fixed on main, selling still to be seen live | With a second copy in the pack, worn-out gear is never noticed and the copy is never sold | PR #113 (c8b4d868) |
 | **[AI-851](issues/AI-851/README.md)** | AI Play | Fixed on main, live check pending | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | PR #114 (6b6b2242) |
 | **[AI-852](issues/AI-852/README.md)** | AI Play | Open, cause not found yet | She walks into the lake for a chest that is reached through Wellspring Cave | - |
-| **[AI-853](issues/AI-853/README.md)** | AI Play | Open, cause known | heal refuses as unsafe while a curse or poison drains health, although nobody is near | - |
+| ~~**[AI-853](issues/AI-853/README.md)**~~ | AI Play | Fixed on main (PR #115) | heal refuses as unsafe while a curse or poison drains health, although nobody is near | PR #115 (690d0521) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 

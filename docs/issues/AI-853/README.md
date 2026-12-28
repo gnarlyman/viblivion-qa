@@ -21,3 +21,6 @@ One Heal Major Wounds gives 23 health.
 **Fix to make:** with no enemy near, a slow loss while a harmful effect runs is a reason to heal and not to stop. When `heal` does stop, it should say why.
 
 Related: AI-267, AI-323, AI-518 (earlier refusals as `unsafe`).
+
+## Verified 2026-12-28
+Merged. Replay `lab_ai853` from `batch1_knight_062_t01137`, build 398, with 19 seconds of the curse left: one `heal` took her from 137 to 324 health.
