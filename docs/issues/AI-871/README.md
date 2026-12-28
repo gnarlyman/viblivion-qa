@@ -55,3 +55,5 @@ Correction: the second part is PR #145, not #144.
 - **No small steps back in a pack:** `batch1_knight_087` and `batch1_neutral_093` took 12 decisions with three or more enemies within 600 units. None was a step back.
 - **Run out:** at decision 117 of `batch1_knight_087` Urzara, 163 health, three enemies within 130 units, ran for the door (37 units) and was through for 2 health. The move was already on the list as "Approach P1", so the new line was not needed there.
 - **Not seen yet:** a second escape from the same enemies after one of them has followed (the change of PR #143), and the new line itself.
+
+**Second escape seen (corrects "Not seen yet" above):** in `batch1_knight_087`, Urzara escaped at decision 116 from `FF004E08` and `FF004E09`, another one followed and was killed. At decision 130 a second escape from the same two was allowed, and the Spiderling that followed was killed (health 149 before, 148 after, with a potion and a heal). The old rule would have refused it. The gain was small: both Spider Daedra lived and came after Urzara again (AI-873). The new line "Run back out" itself has not been chosen yet.
