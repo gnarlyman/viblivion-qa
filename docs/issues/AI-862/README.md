@@ -24,3 +24,9 @@ Six enemies had her in the Wastes before that (348 to 96 health, turns 172 to 17
 **Not a fix:** a time limit. Of the 47 long searches with an enemy near, 43 did find a way.
 
 Evidence: `E:\ViblivionQA\ai_sessions\batch1_knight_070`, `turns.jsonl.xz` rows 12869 to 12876.
+
+## Fix (PR #127, 2026-12-28)
+
+All steps of the map are worked out at once, and jumps and drops are only looked for where the ground is uneven. 50 recorded searches repeated offline give the same way and the same cost: 158 s before, 21 s now, the slowest 16.1 s before and 2.2 s now. The one that cost Urzara 72 health: 3.9 s before, about 0.3 s now, plus 0.5 s to make the map.
+
+**Still open:** a search over a big open map can take 2 to 3 s with its map. Live check pending.
