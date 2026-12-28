@@ -388,6 +388,19 @@ function incidentCardHtml(inc) {
   </article>`;
 }
 
+function crashParts(d, report) {
+  const build=d.session.build_id;
+  if (!build) return [];
+  const link=`<a href="#builds?build=${encodeURIComponent(build)}">Build #${esc(build)} stability</a>`;
+  const dumps=report?.extra?.filter(p=>p.sid===d.session.session_id)||[];
+  return [["crash-evidence",section("Game crash evidence",[
+    row("Build history",link),
+    ...dumps.map(p=>row(p.issue||"Windows dump",toned(p.at||p.code,"warn"),{
+      sub:esc([p.code,p.state,ago(p.end),"No matching game exit"].join(" · ")),
+    })),
+  ])]];
+}
+
 function incidentsPanel(d) {
   const list = Array.isArray(d.incidents) ? d.incidents : [];
   if (!list.length) {
@@ -401,7 +414,7 @@ function incidentsPanel(d) {
         }),
       ])]];
     }
-    return [["none", '<p class="aip-note">No QA incidents recorded for this session.</p>']];
+    return [["none", '<p class="aip-note">No watchdog incidents recorded for this session.</p>']];
   }
   return list.slice().reverse().map((inc) => [`inc-${inc.incident_id}`, incidentCardHtml(inc)]);
 }
@@ -570,7 +583,7 @@ export function panelParts(name, d, ctx) {
     case "Lifetime": return lifetimePanel(d, ctx.lifetime, ctx.lifeError);
     case "Gear": return gearPanel(d);
     case "Tactics": return tacticsPanel(d);
-    case "Incidents": return incidentsPanel(d);
+    case "Incidents": return [...crashParts(d, ctx.crashData), ...incidentsPanel(d)];
     case "Guide": return guidePanel(d, ctx.previous);
     default: return runPanel(d, ctx.previous, ctx.view, ctx.ask);
   }

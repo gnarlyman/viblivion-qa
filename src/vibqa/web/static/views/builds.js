@@ -13,6 +13,7 @@ import {
   fmtRelative,
   fmtTime,
   pageHeader,
+  parseHash,
   pctSpan,
   showToast,
   tag,
@@ -159,6 +160,8 @@ export async function renderBuilds(root) {
         </div>`,
     })}
 
+    <section class="card" id="build-stability"></section>
+
     <section class="card toolbar-card">
       <div class="toolbar-row">
         <span class="field-label">Register local executable</span>
@@ -198,6 +201,11 @@ export async function renderBuilds(root) {
         : ""
     }
   `;
+
+  if (builds.length) {
+    const { renderStability } = await import("./build_stability.js");
+    renderStability(root.querySelector("#build-stability"), builds, parseHash().params.get("build") || defaultVib?.id);
+  }
 
   document.getElementById("bld-tag")?.addEventListener("input", (e) => {
     buildState.tag = e.target.value;
