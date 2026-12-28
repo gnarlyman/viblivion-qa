@@ -30,3 +30,5 @@ All four start at node `batch1_knight_067_t00958` (Urzara, 281 health) on build 
 **Still valid:** `hazards.classify` and `swings.look` miss these blades, and a run straight through costs a hit per blade.
 
 **Next:** measure where the blade itself is, frame by frame (the recorded middle hardly moves), before trying another timing. The attempt is kept in the local branch `claude/ai-857-track-blades`, not merged: no tests, and its times are guesses from these replays.
+
+**Correction to the notes above:** where she was hit after a touch, she stood 34 to 43 units from the middle of the blade (x = -1006 at `000489EC`, x = -1509 at `000489EB`), not 31 to 34. And at the second blade in `c` the same timing (setting out about 70 frames after the release) did not get her through: she was stopped about 34 units before its middle and got by some 100 frames later, without a hit.
