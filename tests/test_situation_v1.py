@@ -537,6 +537,20 @@ def test_live_run_calibration_refinements() -> None:
     assert "survey_road_escape" in {o.option_id for o in into}
     other, _ = generate_options(s_ext, dict(m_ext, survey=[mine, dict(i=1, name="Anvil")]))
     assert next(o for o in other if o.option_id == "escape_via_travel").action["option"] == 1
+    # The last survey was for herbs, and the first one stood beside the enemies (AI-851).
+    herbs = [dict(i=0, name="Lady's Mantle", type="FLOR", dist=292.0)]
+    beside, _ = generate_options(s_ext, dict(m_ext, survey=herbs))
+    assert "escape_via_travel" not in {o.option_id for o in beside}
+    assert "survey_road_escape" in {o.option_id for o in beside}
+    herbs.append(dict(i=1, name="Lady's Mantle", type="FLOR", dist=8244.0))
+    herbs.append(dict(i=2, name="Door to Anvil", type="DOOR", dist=300.0))
+    for rows, option in ((herbs, 1), (herbs[2:], 2)):
+        away, _ = generate_options(s_ext, dict(m_ext, survey=rows))
+        assert next(o for o in away if o.option_id == "escape_via_travel").action["option"] == option
+    s_ext.player.target_ref, s_ext.player.target_type = "0x000E0842", "FLOR"
+    assert "activate_target" not in {o.option_id for o in generate_options(s_ext, m_ext)[0]}
+    s_ext.player.target_type = "CONT"
+    assert "activate_target" in {o.option_id for o in generate_options(s_ext, m_ext)[0]}
 
 
 def test_the_way_out_comes_before_a_dead_end_and_no_blow_ends_the_run_for_it() -> None:
