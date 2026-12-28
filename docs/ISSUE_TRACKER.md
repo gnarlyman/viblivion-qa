@@ -1042,7 +1042,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-824](issues/AI-824/README.md)** | AI Play / Combat | Fixed in PR #97; loaded 2026-12-27 19:54; turning on the chaser at once confirmed live (batch1_knight_051 t136-137), the slow chase and the Invisibility note still to be seen | A long run past enemies goes on although one of them stays on her heels | PR #97 |
 | **[AI-825](issues/AI-825/README.md)** | AI Play / Fighting | Fixed in PR #97; loaded 2026-12-27 19:54, live check pending | A fight in which she never struck counts as proof that the enemy is too strong | PR #97 |
 | **[AI-826](issues/AI-826/README.md)** | AI Play / navigation | Fixed in PR #98; loaded 2026-12-27 19:54, live check pending | A move to cover ends after one step because of the enemy she runs from | PR #98 |
-| **[AI-827](issues/AI-827/README.md)** | AI Play / navigation | Fixed in PR #100; not yet loaded | A move to cover goes to another spot than the one she chose, or nowhere | batch1_knight_051 · PR #100 |
+| **[AI-827](issues/AI-827/README.md)** | AI Play / navigation | Fixed in PR #100; loaded 2026-12-27 20:22, live check pending | A move to cover goes to another spot than the one she chose, or nowhere | batch1_knight_051 · PR #100 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
