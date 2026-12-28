@@ -151,9 +151,33 @@ def spoken(session: Any, ref: str | None) -> None:
 
 def has_news(session: Any, ref: str | None) -> bool:
     """Whether a quest has moved on since she spoke to them. Agata sent rt_shara_16 back to Dagail with a
-    question. She had seen Dagail half a minute before, so she stood there and said nothing (AI-607)."""
+    question. She had seen Dagail half a minute before, so she stood there and said nothing (AI-607).
+
+    Or whether she carries what they asked to see. batch1_good_043 brought Carius the journal and stood before
+    him three times without a word: taking it had moved no quest (AI-820)."""
     now = _moves(session)
-    return session.__dict__.get("_asked_moves", {}).get(ref, now) != now
+    return session.__dict__.get("_asked_moves", {}).get(ref, now) != now or _brings(session, ref)
+
+
+def _brings(session: Any, ref: str | None) -> bool:
+    wanted = session.__dict__.get("_they_want", {}).get(ref)
+    if not wanted:
+        return False
+    held = dialogue_gates.carried((getattr(session, "cur", None) or {}).get("possessions"))
+    return bool(held) and any(all(held.get(item, 0) >= n for item, n in items) for items in wanted)
+
+
+def _wants(session: Any, menu: dict[str, Any], ref: str | None) -> None:
+    """Remember which things this person has another answer for, as long as she does not carry them."""
+    gates = getattr(session, "dialogue_gates", None)
+    if not ref or not gates or not (who := dialogue_gates._speaker(menu, gates)):
+        return
+    now, out = _standing(session, who), []
+    for row in menu.get("options") or ():
+        found = gates.shows(who, " ".join(str(row.get("label") or "").split()), **now)
+        if found and not found[0]:
+            out.append(tuple(found[1]))  # (item, how many in all)
+    session.__dict__.setdefault("_they_want", {})[ref] = out
 
 
 def _stirs(session: Any, menu: dict[str, Any], label: str) -> bool:
@@ -476,6 +500,8 @@ def ask(session: Any, ref: str | None = None) -> dict[str, Any]:
     heard = set() if asked else _heard(session, ref)
     told = [label for label in labels if label.casefold() in heard and not is_service(label)]
     shown = _to_show(session, menu, ref) if labels else {}
+    if labels:
+        _wants(session, menu, ref)
     sought.note(session, menu if labels else None)
     lacks = {label: shown[key][1] for label in labels if not shown.get(key := label.casefold(), (True,))[0]}
     if outcome == "done" and opened and not held:

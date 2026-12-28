@@ -560,7 +560,7 @@ def _goes_on(session: Any, obs: dict[str, Any], plan: dict[str, Any],
         return None
     if use := _press(session, obs, plan, seen) or _examine(session, obs, plan, seen):
         return use
-    if (hp < trip.PRESSED * full or heels.chaser(session)) if plan["foot"].get("past_enemies") else (
+    if (hp < trip.PRESSED * full or heels.no_run(session)) if plan["foot"].get("past_enemies") else (
             seen.get("pursuit") or hp < WEAK * full or hp < plan["hp"] - HURT * full
             or (obs.get("mp") or 0.0) < WEAK * (held.get("max_mp") or 0.0) or trip.coming(session, obs)):
         return None
@@ -877,6 +877,8 @@ def _to_ask(session: Any, obs: dict[str, Any], plan: dict[str, Any]) -> str | No
     wakes up (AI-443). rt_shara_09 stood at Jauffre's bed with the news of the gate, and left (AI-565)."""
     ref = skills._target_ref(obs)
     who = next((r for r in P.nearby_raw(obs) if r["ref"] == ref), None) if ref else None
+    if who and who.get("dead"):
+        return None  # batch1_neutral_044 asked a dead thief eight times, with a troll on her (AI-810)
     if plan.get("ask") and ref == plan["whom"]:
         return ref
     if who is None or plan["to"].get("type") not in PEOPLE or who.get("type") != "NPC_" or (

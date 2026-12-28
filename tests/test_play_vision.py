@@ -1299,3 +1299,25 @@ def test_a_door_found_locked_is_marked_from_afar_until_she_has_the_key(monkeypat
     seen = {"nearby": [{"ref": r, "type": "DOOR"} for r in ("00047A11", "000000B2", "000000C3")]}
     PlaySession._mark_locked_doors(s, seen)
     assert [r.get("locked") for r in seen["nearby"]] == [True, None, None]
+
+
+def _way(name, walk, pos, back=False, type="DOOR", can=True):
+    return {"name": name, "type": type, "estimated_walk": walk, "pos": pos, "can_approach": can,
+            **({"back_to_previous": True} if back else {})}
+
+
+# The survey for Bruma of batch1_knight_043, with three enemies on her by the door to Pale Pass (AI-819).
+CITY_GATE = _way("City Gate to Bruma", 35731, [23618, 151255, 26897], back=True)
+NORTH_GATE = _way("Bruma North Gate", 35827, [23729, 151057, 26646], type="PLACE")
+
+
+@pytest.mark.parametrize("rows,foe,other", [
+    ([CITY_GATE, NORTH_GATE], True, True), ([CITY_GATE, NORTH_GATE], False, False),
+    ([NORTH_GATE, CITY_GATE], True, False),
+    ([CITY_GATE, {**NORTH_GATE, "estimated_walk": 50000}], True, False),
+    ([CITY_GATE, {**NORTH_GATE, "pos": [30000, 151057, 0]}], True, False),
+    ([CITY_GATE, {**NORTH_GATE, "can_approach": False}], True, False), ([], True, False),
+])
+def test_with_enemies_on_her_the_way_does_not_lead_back_to_them(monkeypatch, rows, foe, other):
+    monkeypatch.setattr(vision.skills, "_hostiles", lambda obs, near: [{"ref": "x"}] if foe else [])
+    assert vision._not_back({}, rows) is (rows[1] if other else None)

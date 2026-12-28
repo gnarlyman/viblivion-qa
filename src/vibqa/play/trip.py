@@ -202,8 +202,12 @@ class _Trip:
 
     def run_down(self, obs: dict[str, Any]) -> dict[str, Any] | None:
         """How a run past enemies ends when one of them would kill her before she is there."""
-        row = self.heels.feel(self.session, obs, self.gap()) if rushing(self.session) else None
-        return row and {"outcome": "hostile_near", "hostile": row["ref"], "hint": heels.HINT}
+        if not rushing(self.session):
+            return None
+        row, hint = self.heels.feel(self.session, obs, self.gap()), heels.HINT
+        if row is None:
+            row, hint = self.heels.hemmed(self.session, obs), heels.HEMMED
+        return row and {"outcome": "hostile_near", "hostile": row["ref"], "hint": hint}
 
     def drink(self) -> dict[str, Any]:
         """The game stands still while she is in her pack."""

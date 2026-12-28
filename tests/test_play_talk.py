@@ -625,6 +625,7 @@ def test_what_they_want_to_see_is_asked_again_once_it_is_in_her_pack(monkeypatch
     out = talk.ask(s, REF)
     assert out["asked"] == [] and out["needs_item"] == {"Gelebourne": "Gelebourne's Journal"}
     assert "not in your pack" in out["hint"]
+    assert s._they_want == {REF: [((7, 1),)]} and not talk.has_news(s, REF)
     s.cur, things[:] = {"mode": 1, "nearby": []}, [7]
     out = talk.ask(s, REF)
     assert [a["topic"] for a in out["asked"]] == ["Gelebourne"] and "needs_item" not in out
@@ -668,3 +669,17 @@ def test_the_talk_with_a_mage_teaches_what_the_plan_buys(monkeypatch, sale):
     monkeypatch.setattr(market, "to_learn", lambda session: [])
     monkeypatch.setattr(market, "business", lambda session, name: (False,))
     assert talk._business(s, loot._menu(s)) == {}
+
+
+def test_part_of_what_they_want_is_no_news(monkeypatch):
+    """Ten Nirnroots are wanted, and she has four (AI-820)."""
+    s = _session(monkeypatch, {"Nirnroot": ("Bring me ten.", None, "list")}, mode=1)
+    s.dialogue_gates = dialogue_gates.Gates(replies={"nirnroot": (
+        dialogue_gates.Reply("sabine laul", items=((7, 3, 10.0),)), dialogue_gates.Reply("sabine laul"))})
+    s.name_of = lambda ref, base: "Sabine Laul" if ref else "Nirnroot"
+    pack = {7: 4}
+    monkeypatch.setattr(talk.dialogue_gates, "carried", lambda source: pack)
+    talk.ask(s, REF)
+    for held, news in ((4, False), (9, False), (10, True)):
+        pack[7] = held
+        assert talk.has_news(s, REF) is news
