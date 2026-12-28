@@ -2872,6 +2872,45 @@ def test_three_failed_drinks_end_it_for_the_fight(monkeypatch):
     assert tries == [1] * duel.DRINK_FAILS
 
 
+def test_four_potions_at_work_are_no_failed_drink(monkeypatch):
+    """The game refused a fifth three times within six seconds. That ended it for the fight, and 35 seconds
+    later batch1_good_057 was dead, with 24 healing potions (AI-840)."""
+    from vibqa.play import combat_magic
+
+    monkeypatch.setattr(duel, "DRINK_HEALTH", True)
+    monkeypatch.setattr(duel, "DRINK_FULL", 12)
+    brew = dict(id="FF000002", name="Brew", count=3, total=39.0, seconds=13.0)
+    monkeypatch.setattr(combat_magic, "healing_potions", lambda session, obs: [brew])
+    tries = []
+
+    def drink_health(session):
+        tries.append(len(seen))
+        session._potions_full = len(tries) <= duel.DRINK_FAILS + 1
+        return (None if session._potions_full else brew), 2, 0
+
+    monkeypatch.setattr(combat_magic, "drink_health", drink_health)
+    seen = []
+
+    def at(dead=0):
+        o = _obs(pos=[0.0, 160.0, 0.0], strat=1, los=1, act=duel.ACT_NONE, hp=75.0, dead=dead)
+        o.update(pos=[0.0, 0.0, 0.0], hp=35.0, possessions={"max_hp": 176.0}, frames_run=4)
+        return o
+
+    s = _session(None)
+    s.cur = at()
+
+    def advance(turn, kind):
+        seen.append(kind)
+        s.cur = at(dead=int(len(seen) >= 30))
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    assert result["drank"][0] == "Brew" and len(tries) > duel.DRINK_FAILS + 1
+    waits = [b - a for a, b in zip(tries, tries[1:], strict=False)][:duel.DRINK_FAILS]
+    assert min(waits) >= 3  # not at once again: 12 frames, four at a time
+
+
 @pytest.mark.parametrize("sight", [0, None])
 def test_a_fight_ends_at_a_shut_door_instead_of_swinging_at_it(sight):
     """shara_kv_set2 t2345: the foe stood 115 units off behind a door, and she swung at the door for 24 s."""

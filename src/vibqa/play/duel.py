@@ -576,6 +576,7 @@ DRINK_NEAR_DEATH = 0.2
 DRINK_AT_RISK = 0.4
 DRINK_CLEAR = 0.35  # nearly dead: enough once this much is in hand or on its way
 DRINK_MAX = 4
+DRINK_FULL = 240  # frames until she tries again, when the game allows no more at once (AI-840)
 DRINK_FAILS = 3  # one miss used to stop it: onward_try died with 31 healing potions in the pack (AI-504)
 SHED_TRIES = 3  # times she puts down spare weight in one fight
 UNARMED_AGAIN, UNARMED_TRIES = 3 * P.SHIM_FPS, 4  # frames, times: the game can refuse to change weapons
@@ -1749,6 +1750,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     held, drew = immunity.in_hand(obs), []  # the weapon in hand, and those drawn after one broke
     lost, unarmed_t, unarmed_n = None, 0, 0  # what left her hand, when to draw another, tries (AI-807)
     shed_tries = drink_fails = 0
+    drink_full = 0  # the frame until which the game allows no more potions
     taps = rearms = 0  # see DEAD_TAPS
     smear_fails, smear_t = 0, -10**9
     poison_due = 0.0  # health a poison is still going to cost them: no work of the blade
@@ -2849,7 +2851,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             coming = sum((end - frames) * rate for end, rate in healing)
             near_death = hp < DRINK_NEAR_DEATH * max_hp and hp + coming < DRINK_CLEAR * max_hp
             doomed = margin is not None and margin + coming < 0.0
-            if len(healing) < DRINK_MAX and (near_death or doomed):
+            if len(healing) < DRINK_MAX and frames >= drink_full and (near_death or doomed):
                 # See DRINK_HEALTH. The game is paused, so this needs no opening either.
                 drunk, d_steps, d_frames = combat_magic.drink_health(session)
                 counts["steps"] = counts.get("steps", 0) + d_steps
@@ -2860,6 +2862,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     drinks.append(drunk["name"])
                     drunk_health += drunk["total"]
                     health_potions = len(combat_magic.healing_potions(session, session.cur))
+                elif combat_magic.full(session):
+                    drink_full = frames + d_frames + DRINK_FULL
                 else:
                     drink_fails += 1
                     if drink_fails >= DRINK_FAILS:

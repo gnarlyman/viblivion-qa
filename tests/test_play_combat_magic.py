@@ -162,6 +162,29 @@ def test_two_brews_of_one_name_are_told_apart_by_their_count(monkeypatch, plain,
     assert clicked[0] == drunk
 
 
+@pytest.mark.parametrize("says, full", [
+    ("You cannot drink any more potions right now.", True), ("This weapon is already poisoned.", False)])
+def test_the_game_says_when_no_more_potions_go_down(monkeypatch, says, full):
+    """batch1_good_057 took that for a potion it could not get at (AI-840)."""
+    potion = dict(ft=40, id="FF000002", count=2)
+    s = SimpleNamespace(
+        opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
+        cur={"possessions": dict(items=[potion], items_complete=True)},
+        magic=SimpleNamespace(describe=lambda fid: _brews().get(fid, {}), lookup=lambda *a, **k: []))
+    bag = dict(kind="inventory", options=[dict(label="Aloe Brew", category="Potions", i=0)])
+    message = dict(kind="message", text=[says], options=[dict(label="Ok", i=0)])
+    shown = [bag]
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **kw: shown[-1])
+
+    def choose(_, i):
+        shown.append(message if shown[-1] is bag else bag)
+        return dict(steps=1, frames=0, outcome="clicked")
+
+    monkeypatch.setattr(skills, "menu_select", choose)
+    assert not combat_magic.full(s)
+    assert combat_magic.drink_health(s)[0] is None and combat_magic.full(s) is full
+
+
 @pytest.mark.parametrize("style", ["auto", "melee", "guarded"])
 def test_combat_style_is_an_optional_clean_driver_choice(style):
     assert style in v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]["style"]["enum"]

@@ -213,6 +213,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
     max_hp = (obs.get("possessions") or {}).get("max_hp") or obs.get("hp") or 100.0
     quiet, quiet_t, quiet_lost = 0, 0, 0.0  # shots, frame and health lost when she last fired
     healing: list[tuple[float, float]] = []
+    drink_full = 0  # the frame until which the game allows no more potions
     drinks: list[str] = []
     top = float(session.cur.get("hp") or 0.0)
 
@@ -302,7 +303,7 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
         # --- potions: the game stands still for the bag ---
         healing = [(end, rate) for end, rate in healing if end > frames]
         coming = sum((end - frames) * rate for end, rate in healing)
-        if isinstance(hp, (int, float)) and len(healing) < duel.DRINK_MAX and (
+        if isinstance(hp, (int, float)) and len(healing) < duel.DRINK_MAX and frames >= drink_full and (
                 hp < DRINK_AT * max_hp and hp + coming < ENOUGH * max_hp):
             drunk, more, spent = combat_magic.drink_health(session)
             steps, frames = steps + more, frames + spent
@@ -311,6 +312,8 @@ def _shoot(session: Any, ref: str, staff: staffs.Staff, left: int) -> dict[str, 
                 healing.append((frames + lasts, drunk["total"] / lasts))
                 drinks.append(drunk["name"])
                 continue
+            if combat_magic.full(session):
+                drink_full = frames + duel.DRINK_FULL
         # --- where to go ---
         if last_at is not None and keys_held and now > last_at[1]:
             v = math.dist(me[:2], last_at[0][:2]) * P.SHIM_FPS / (now - last_at[1])

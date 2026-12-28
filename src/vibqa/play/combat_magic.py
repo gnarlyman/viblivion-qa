@@ -343,6 +343,12 @@ def healing_to_come(obs: dict[str, Any]) -> tuple[float, int]:
     return sum((e.get("magnitude") or 0) * e["remaining_s"] for e in rows), len(rows)
 
 
+def full(session: Any) -> bool:
+    """Whether the game refused the last potion because four are at work (iMagicMaxPotions*). That passes by
+    itself: batch1_good_057 took it for a potion it could not get at, and died with 24 of them (AI-840)."""
+    return bool(session.__dict__.get("_potions_full"))
+
+
 def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] | None, int, int]:
     """Drink the strongest carried healing potion. Returns the one the inventory lost, or None. `quick`: one
     that heals at once goes before a stronger one that takes its time."""
@@ -414,6 +420,7 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
             and self_restoration(session.magic.describe(item.get("id")).get("effects"), effect)
         )
 
+    session._potions_full = False
     fits, stock = fits or restores, stock or carried
     before = stock()
     if not before:
@@ -449,6 +456,7 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
         frames += out["frames"]
         asks = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True) or {}
         if asks.get("kind") == "message" and asks["options"]:
+            session._potions_full = "any more potions" in str(asks).casefold()
             # With something on the blade already, or nothing in hand, there is only an "Ok". The same for
             # a fifth potion while four work. It stayed open, and ended a fight at 109 health (AI-519).
             said = next((r for r in asks["options"] if r["label"] == answer), asks["options"][0])
