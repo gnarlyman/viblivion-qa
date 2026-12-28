@@ -1286,7 +1286,7 @@ class PlaySession:
                 and not visible.get("injury") and not visible.get("pursuit")
                 and not any(h.get("hostile") and not h.get("dead") for h in visible.get("nearby", ()))
                 and (wear := belongings.maintenance(
-                    self.saved_wear, self.training, obs.get("possessions") or {}
+                    self.saved_wear, self.training, obs.get("possessions") or {}, self
                 ))
                 and wear["worn_at_save"][0]["condition_pct"] < 50
             ):

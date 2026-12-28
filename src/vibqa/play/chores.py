@@ -299,23 +299,25 @@ def better_carried(session: Any) -> list[str]:
     if gear is None:
         return []
     worn: dict[int, float] = {}
-    spare: list[Any] = []
+    spare: list[tuple[float, Any]] = []
+    least = 1.0 if field_repair.has_hammers(session) else field_repair.CALM
     for item in (session.cur.get("possessions") or {}).get("items") or ():
         fid = protocol.fmt_id(protocol.parse_hex_id(item.get("id"))) or ""
         piece = gear.by_id.get(fid)
         if piece is None or not piece.base:
             continue
         if item.get("equipped") is True:
-            worn[piece.mask] = piece.base if kit.suits(session, piece) else 0.0
+            worn[piece.mask] = piece.base * field_repair.shape(session, item) if (
+                kit.suits(session, piece)) else 0.0
         elif kit.suits(session, piece) and fid not in gone and "Ceremonial" not in piece.name:
-            spare.append(piece)
+            spare.append((piece.base * field_repair.shape(session, item), piece))
     out, filled = [], 0
-    for piece in sorted(spare, key=lambda p: -p.base):
+    for worth, piece in sorted(spare, key=lambda row: -row[0]):
         under = [w for w in worn if w & piece.mask]
         # What she wears over more slots than this one is left to the player.
         if piece.mask & filled or any(w & ~piece.mask for w in under):
             continue
-        if piece.base > sum(worn[w] for w in under):
+        if worth > least * sum(worn[w] for w in under):
             out.append(piece.name)
             filled |= piece.mask
     # And the better copy of what she wears.
@@ -369,7 +371,9 @@ def repair(session: Any) -> dict[str, Any]:
     before = loot._Search(session)
     spare = better_carried(session) if session.cur.get("mode") == 1 else []
     on = before.wear(spare) if spare else []
-    result = _mend_round(session, WORN_DOWN)
+    # Without a hammer there is no list to open: the change was all of it.
+    result = _mend_round(session, WORN_DOWN) if not on or field_repair.has_hammers(session) else {
+        "outcome": "complete", "steps": 0, "frames": 0, "repairs": []}
     result["steps"] = result.get("steps", 0) + before.steps
     result["frames"] = result.get("frames", 0) + before.frames
     if result["outcome"] == "hammer_unavailable" and any(

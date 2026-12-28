@@ -526,6 +526,9 @@ def _prices(session: Any) -> dict[str, float]:
 
 FIELD_HAMMERS, FIELD_GOLD = 3, 150  # to mend a shield in a cave, and the purse that allows them
 RICH, RICH_HAMMERS = 300, 10  # what Kvatch asks for. nat_01_zzh set the amount and then answered No
+# A gate or two wear out twenty. batch1_good_083 had 7,221 gold and 9 hammers before one, and bought a single
+# one. It used up the last in the third tower and died with a helmet, gauntlets and cuirass at 0 (AI-868).
+MOST_HAMMERS, HAMMER_SHARE = 25, 0.1  # and the part of the purse that may go into the stock
 HAMMER_SELLERS = ("Rasheda", "Sabine Laul")  # when the game's data is not at hand
 SAME_TOWN = 12000.0  # units of walking between two shops, for the one that is open to be the better
 IDLE_HOURS = 3.0  # somebody who offered no business just now is asked again after that
@@ -624,10 +627,17 @@ def hammers_short(session: Any, merchant: str) -> int:
     gold = belongings.gold_count(source) or 0
     names = {row.name for row in getattr(getattr(session, "world", None), "_providers", None) or ()
              if P.fmt_id(row.ref) in _have_hammers(session)} if getattr(session, "shelves", None) else ()
-    if merchant not in (names or HAMMER_SELLERS) or gold < FIELD_GOLD:
+    if merchant not in (names or HAMMER_SELLERS) or gold < FIELD_GOLD or sold_out(
+            session, merchant, "Repair Hammer"):
         return 0
+    have = loot.belongings_counts(session).get("0000000C", 0)
     want = RICH_HAMMERS if gold >= RICH else FIELD_HAMMERS
-    return max(0, want - loot.belongings_counts(session).get("0000000C", 0))
+    # Past what everybody needs only as far as she can carry them. Two more are not worth a talk.
+    more = min(MOST_HAMMERS, have + int(gold * HAMMER_SHARE / readiness.HAMMER_PRICE),
+               have + int(loot._Pack(session).room / 2))
+    if more > want and more - have >= FIELD_HAMMERS:
+        want = more
+    return max(0, want - have)
 
 
 FOOD_PRICE = 6  # gold for one healing ingredient, at most
@@ -946,6 +956,8 @@ def visit(session: Any, option: int) -> dict[str, Any]:
             out["better_than_yours"] = [r for r in out["better_than_yours"] if r["slot"] != piece["slot"]]
     if hammers and out["outcome"] == "done":
         parts.append(got := buy(session, "Repair Hammer", hammers))
+        if got["outcome"] == "not_for_sale" or got["outcome"] == "bought" and got["count"] < hammers:
+            session.__dict__.setdefault("_sold_out", {})[merchant, "Repair Hammer"] = loot._hours(session)
         if got["outcome"] == "bought":
             out.setdefault("bought", {})["Repair Hammer"] = got["count"]
             out["your_gold"] = got["your_gold"]

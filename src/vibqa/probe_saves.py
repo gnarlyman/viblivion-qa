@@ -123,7 +123,7 @@ def worn_whole(path: Path) -> set[str]:
 
 
 def spare_health(path: Path) -> dict[str, float | None]:
-    """Of what is worn and carried once more, the health of the best copy in the pack. None: it is whole."""
+    """Of all that lies in the pack, also beside a worn copy, the health of the best. None: it is whole."""
     try:
         items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)), extras=False)
     except (OSError, ValueError, IndexError, struct.error):
@@ -131,7 +131,8 @@ def spare_health(path: Path) -> dict[str, float | None]:
     out: dict[str, float | None] = {}
     for base, count, stacks in items:
         off = [stack for stack in stacks if not any(tag in (0x1B, 0x1C) for tag, _ in stack)]
-        if count < 2 or len(stacks) - len(off) != 1:
+        on = len(stacks) - len(off)
+        if count <= on or on > 1:
             continue
         health = [next((v for tag, v in stack if tag == 0x2B), None) for stack in off]
         # A copy with nothing to say about it has no entry.
