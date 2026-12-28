@@ -1040,7 +1040,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-822](issues/AI-822/README.md)** | AI Play / Planning | Fixed in PR #94; loaded 2026-12-27 19:14, live check pending | Veyra (batch1_neutral_048 t32, build 397) went to hand over a letter she did not have: a step's conditions were not checked when the step before it was used up. | PR #94 |
 | **[AI-823](issues/AI-823/README.md)** | AI Play / Quests | Fixed in PR #96; loaded 2026-12-27 19:36 (Elara 19:38), live check pending | A thing that a quest asks for only in a conversation is refused as theft | PR #96 |
 | **[AI-824](issues/AI-824/README.md)** | AI Play / Combat | Fixed in PR #97; loaded 2026-12-27 19:54, live check pending | A long run past enemies goes on although one of them stays on her heels | PR #97 |
-| **[AI-825](issues/AI-825/README.md)** | AI Play / Fighting | **OPEN** | A fight in which she never struck counts as proof that the enemy is too strong | - |
+| **[AI-825](issues/AI-825/README.md)** | AI Play / Fighting | Fixed in PR #97; loaded 2026-12-27 19:54, live check pending | A fight in which she never struck counts as proof that the enemy is too strong | PR #97 |
 | **[AI-826](issues/AI-826/README.md)** | AI Play / navigation | **OPEN** | A move to cover ends after one step because of the enemy she runs from | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
