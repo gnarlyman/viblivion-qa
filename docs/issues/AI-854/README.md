@@ -1,0 +1,11 @@
+# She jumps off the end of a broken bridge into the lava
+
+**AI Play** · `batch1_good_065`, Wastes of Oblivion (`0003E5AB`), turns 1174-1196, 2026-12-28
+
+**Seen:** on the way to door `0003E746` Elara ran to the broken end of a bridge at (71130, 65556, 751), jumped twice and fell 850 units into the lava. Three tries to get out cost 207 health (357 to 151). She healed afloat and later reached the shore by herself.
+
+**Cause:** `lava.mind` saw the lava ahead and took the forward key out of the step, but left the jump in it. She was running, so the jump alone carried her 78 units, over the edge.
+
+**Fix:** where the guard shuts the way, the jump goes too. Test: `test_a_runner_does_not_jump_where_the_way_ahead_is_shut`.
+
+**Still open:** the survey offered that door as the way, although the bridge to it is broken and no path leads over the gap.

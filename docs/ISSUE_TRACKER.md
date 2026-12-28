@@ -486,7 +486,7 @@
 
 ---
 
-## Open AI Play Issues (88)
+## Open AI Play Issues (89)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1070,6 +1070,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-851](issues/AI-851/README.md)** | AI Play | Fixed on main, live check pending | Breaking contact leads to the nearest thing of the last search, even a flower beside the enemies | PR #114 (6b6b2242) |
 | **[AI-852](issues/AI-852/README.md)** | AI Play | Open, cause not found yet | She walks into the lake for a chest that is reached through Wellspring Cave | - |
 | ~~**[AI-853](issues/AI-853/README.md)**~~ | AI Play | Fixed on main (PR #115) | heal refuses as unsafe while a curse or poison drains health, although nobody is near | PR #115 (690d0521) |
+| **[AI-854](issues/AI-854/README.md)** | AI Play | **OPEN** | She jumps off the end of a broken bridge into the lava, because the guard takes only the forward key away | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
