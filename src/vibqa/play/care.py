@@ -440,6 +440,8 @@ def health_potion_allowed(session: Any) -> bool:
 
 
 SEEPS = 2.0  # health a lingering effect may take while the Wait menu opens
+# What takes health bit by bit: fire, frost, shock, poison, and health that is absorbed.
+BURNS = frozenset({"FIDG", "FRDG", "SHDG", "DGHE", "ABHE"})
 MOST_DRINKS = 6  # healing potions in one go, with a foe near
 UNDER_FIRE = 1200.0  # units: an enemy this near is upon her before a cast or two have helped
 AT_ONCE = 4  # potions that work in her at the same time: the game refuses a fifth
@@ -482,6 +484,12 @@ def on_the_go(session: Any, turn: P.TurnFile) -> P.TurnFile:
     return turn
 
 
+def burning(obs: dict[str, Any]) -> float:
+    """Health a second that running effects take from her."""
+    return sum(abs(e.get("magnitude") or 0) for e in (obs.get("possessions") or {}).get("effects") or ()
+               if e.get("code") in BURNS and _number(e.get("remaining_s")) and e["remaining_s"] > 0)
+
+
 class _Recovery:
     def __init__(self, session: Any, purpose: str = "heal"):
         self.s = session
@@ -517,13 +525,28 @@ class _Recovery:
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
 
+    def struck(self, before: dict[str, Any]) -> bool:
+        """Whether she lost more health since `before` than a curse or poison takes by itself.
+
+        batch1_knight_062 had 136 of 354 health, and the frost of a dead wraith took 1 a second. That passed
+        for a blow, six times, and no heal was cast until it was over (AI-853)."""
+        now = self.s.cur
+        was, hp = before.get("hp"), now.get("hp")
+        if not _number(was) or not _number(hp) or hp >= was:
+            return False
+        rate = max(burning(before), burning(now))
+        frames = [obs.get("world_frame") for obs in (before, now)]
+        passed = frames[1] - frames[0] if all(map(_number, frames)) else now.get("frames_run") or 0
+        # Twice the rate: she may be weak to it, and a second one may have run out meanwhile.
+        return was - hp > (2 * rate * max(passed, 0) / P.SHIM_FPS + 0.1 if rate else 0.0)
+
     def arm_free(self, *, afloat: bool = False) -> bool:
         """Wait until the last cast or blow is over. The game drops a cast key that comes before that: 151 of
         162 casts in 51 sessions, and 11 of 353 from rest (AI-665). False: something came up meanwhile."""
-        hp, cell = self.s.cur.get("hp"), self.s.cur.get("cell_id")
+        before = self.s.cur
         for _ in range(ENDS):
             now = self.s.cur
-            if now.get("mode") != 1 or now.get("cell_id") != cell or (now.get("hp") or 0) < (hp or 0):
+            if now.get("mode") != 1 or now.get("cell_id") != before.get("cell_id") or self.struck(before):
                 return False
             if (now.get("body") or {}).get("act") != ENDING or (  # to be in the water is itself a reason
                     self.purpose == "heal" and not afloat and self.stop()):
@@ -694,7 +717,7 @@ class _Recovery:
         # Both casting and timed effects can land well after the key is released.
         seconds = max(e["duration"] for e in row["effects"])
         for _ in range(min(MAX_WAIT_S, seconds + 2) if seconds else LOOKS):
-            if self.stop() or self.s.cur["hp"] < before["hp"]:
+            if self.stop() or self.struck(before):
                 break
             self.step("settle", P.SHIM_FPS if seconds else LOOK)
             if not seconds and (self.s.cur.get("hp") or 0) > before["hp"]:
@@ -718,7 +741,7 @@ class _Recovery:
             return "partial"
         if reason:
             return reason
-        if after["hp"] < before["hp"]:
+        if self.struck(before):
             return "unsafe"
         if not gained:
             return "no_gain"
@@ -757,7 +780,7 @@ class _Recovery:
                 return reason
             if self.s.cur.get("cell_id") != before.get("cell_id"):
                 return "interrupted"
-            if self.s.cur["hp"] < before["hp"]:
+            if self.struck(before):
                 return "unsafe"
         return "interrupted" if self.s.cur.get("fade_lock") else None
 
@@ -777,7 +800,6 @@ class _Recovery:
             maximum = (before.get("possessions") or {}).get("max_mp")
             if (_number(maximum) and maximum < target) or self.regen_steps >= MAX_REGEN_STEPS:
                 return "low_magicka"
-            hp = before["hp"]
             cell = before.get("cell_id")
             self.step("regen", P.SHIM_FPS)
             self.regen_steps += 1
@@ -785,7 +807,7 @@ class _Recovery:
                 return "interrupted"
             if reason := self.regen_status(after_heal=after_heal):
                 return reason
-            if self.s.cur["hp"] < hp:
+            if self.struck(before):
                 return "unsafe"
             now = self.s.cur.get("mp")
             if not _number(now) or now < mp or (now == mp and not cast_cooldown):
@@ -958,11 +980,11 @@ class _Recovery:
                 cost, selected = least, (self.s.cur.get("possessions") or {}).get("selected_spell")
             # One that was lost, or no magicka, takes a pause.
             if attempt and (again or not _number(mp := self.s.cur.get("mp")) or mp < cost):
-                hp = self.s.cur["hp"]
+                paused = self.s.cur
                 self.step("recover", P.SHIM_FPS)
                 if reason := self.stop():
                     return reason
-                if self.s.cur["hp"] < hp:
+                if self.struck(paused):
                     return "unsafe"
             if reason := self.recover_magicka(cost, selected):
                 return reason
@@ -1078,11 +1100,11 @@ class _Recovery:
                 return None
             if not self.waits():
                 break
-            hp = self.s.cur["hp"]
+            before = self.s.cur
             self.step("settle", P.SHIM_FPS)
             if reason := self.stop():
                 return reason
-            if self.s.cur["hp"] < hp:
+            if self.struck(before):
                 return "unsafe"
         return "partial" if self.s.cur["hp"] > self.hp else "effect_active"
 
@@ -1120,8 +1142,8 @@ class _Recovery:
         # Allow a previous swing to finish. A key tap during the animation can be lost,
         # but a full-second wind-down after an evade/travel lets pursuers cross the safety
         # radius before the cast starts. At critical health always start responding promptly.
-        hp = self.s.cur["hp"]
-        start = self.s.cur.get("pos")
+        before, hp = self.s.cur, self.s.cur["hp"]
+        start = before.get("pos")
         critical = _number(self.goal) and self.goal > 0 and hp <= self.goal * 0.3
         last_type = next(
             (
@@ -1138,7 +1160,7 @@ class _Recovery:
         )
         if reason := self.stop():
             return reason
-        if self.s.cur["hp"] < hp:
+        if self.struck(before):
             return "unsafe"
         if start and self.s.cur.get("pos") and math.dist(start, self.s.cur["pos"]) > skills.ARRIVE_DIST:
             return "displaced"  # e.g. a hit knocked the player off a path while controls were idle

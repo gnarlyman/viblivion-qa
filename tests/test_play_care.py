@@ -386,6 +386,32 @@ def test_repeat_casts_are_measured_until_recovered(monkeypatch):
     assert care.heal(s)["steps"] == 0
 
 
+def test_a_curse_that_burns_on_does_not_keep_her_from_healing(monkeypatch):
+    """The frost of a dead wraith took 1 health a second. Six heals ended before a cast (AI-853)."""
+    def cursed(rate, blow_at=None, told=True):
+        s = _session(monkeypatch, mp=200)
+        inner, felt = s.step, []
+        frost = [dict(code="FRDG", magnitude=-1, remaining_s=16.2)] if told else []
+        s.cur["possessions"] = {"effects": frost}
+
+        def step(tf, kind):
+            inner(tf, kind)
+            felt.append(kind)
+            if s.cur["mode"] == 1 and s.cur["hp"] < 80:
+                s.cur["hp"] -= rate * tf.frames / 60 + (10 if len(felt) == blow_at else 0)
+            return s.cur
+
+        s.step = step
+        return s
+
+    s = cursed(1.0)
+    care.heal(s)
+    assert s.log.count("heal_cast") >= 3 and s.cur["hp"] > 70
+    # A blow in the same moment is a blow, and a loss that nothing running explains is one too.
+    for s in (cursed(1.0, blow_at=1), cursed(1.0, told=False)):
+        assert care.heal(s)["outcome"] == "unsafe" and "heal_cast" not in s.log
+
+
 def test_critical_heal_uses_a_short_settle_before_casting(monkeypatch):
     s = _session(monkeypatch, hp=20, mp=200)
     result = care.heal(s)
