@@ -7,3 +7,6 @@
 **Cause:** a spell does work in the water, with the head out and nothing hurting her (AI-859). The heal does not come up by itself, and the hint was written for resting.
 
 **Fix:** a heal asked for under water comes up for air first and then casts. If that is not possible, or something has just hurt her, the hint says so. Nearly dead and with a potion she still drinks at once, without coming up.
+
+## Fixed 2026-12-28 (PR #125)
+Unit tests only. Six replays did not bring her under water wounded, so this needs a career to confirm it. The old hint blocked `batch1_neutral_077` twice more (model turns 130 and 132, 131 of 398 health).
