@@ -804,6 +804,15 @@ class World:
                     frontier.append(dest)
         return None
 
+    def beside(self, cell: Any, pos: Any, other: Any, reach: float) -> bool:
+        """Whether this place outdoors is at most `reach` from another cell of the same land."""
+        here, there = (self._cells.get(parse_hex_id(c)) for c in (cell, other))
+        if not here or not there or not here.grid or not there.grid or here.world != there.world:
+            return False
+        off = (max(n * _CELL_SIZE - at, 0.0, at - (n + 1) * _CELL_SIZE)
+               for n, at in zip(there.grid, pos[:2], strict=True))
+        return math.hypot(*off) <= reach
+
     def door_destination(self, ref: str) -> str | None:
         door = self._by_ref.get(parse_hex_id(ref))
         if door and not door.link:

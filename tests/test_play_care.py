@@ -2264,3 +2264,25 @@ def test_silenced_with_no_potion_due_heal_and_drink_say_the_same(monkeypatch, du
         assert "heal_cast" not in s.log
         s.cur["possessions"]["effects"] = []
         assert care.no_heal_now(s) is None
+
+
+@pytest.mark.parametrize("x, warned", [
+    (4096.0 * 3 + 500.0, True),  # in the cell itself
+    (4096.0 * 3 - 1200.0, True),  # a few steps over its border: batch1_good_094 went there
+    (4096.0 * 3 - 2500.0, False), (4096.0 * 4 + 1900.0, True), (4096.0 * 9, False)])
+def test_outdoors_a_place_close_to_where_she_was_beaten_carries_the_danger(x, warned):
+    """AI-879: the same herbs, the same two Goblin Warlords, and the nearest patch had no warning."""
+    import math
+    from types import SimpleNamespace
+
+    from vibqa.play import world as W
+    from vibqa.play.session import PlaySession
+
+    land = SimpleNamespace(_cells={0x100 + n: W._Cell("", 0x3C, (n, 0)) for n in range(12)})
+    land.beside = lambda *a: W.World.beside(land, *a)
+    strong = {"0003DC62": {"name": "Goblin Warlord", "you_lost": 115, "it_lost_pct": 36,
+                           "cells": ["00000103"]}}
+    cell = f"{0x100 + math.floor(x / 4096.0):08X}"
+    row = {"name": "Lady's Mantle", "cell": cell, "pos": [x, 900.0, 0.0]}
+    PlaySession._flag_dangerous_places(SimpleNamespace(too_strong=strong, world=land), {"survey": [row]})
+    assert ("danger" in row) is warned
