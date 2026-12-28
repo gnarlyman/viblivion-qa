@@ -41,3 +41,7 @@ Whether she could have lived at turn 29. She had 174 of 318 health and three ene
 Related: AI-682, AI-801, AI-816.
 
 **Correction:** the five passes through the door took 70 seconds (17:58 to 19:08), not 76.
+
+## Seen again in part (build 398, 2026-12-28)
+
+`batch1_knight_070`, turns 188 to 214: Urzara went through the doors between The Flesh Spire and Rending Halls six times in all, with enemies in both rooms. Dremora Kynreeve `FF003F3B` came through after her. The same door was offered again as a way to "pull and isolate" or to "funnel or disengage". Health 188 to 139. The third cause above, "Followers are not remembered", was not part of PR #91 and is still open.
