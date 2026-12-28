@@ -3044,3 +3044,50 @@ def test_a_blow_in_the_air_is_not_carried_to_a_foe_far_away():
 
     for d, stays in ((160.0, True), (300.0, True), (840.0, False)):
         assert duel.stay_with(foe(d), faced=True, hp=200.0, bites=[]) is stays
+
+
+def _after_a_heal(monkeypatch, d, acts, strat=0):
+    """What she does in each of these states of her own arm once a heal is cast at a foe `d` off."""
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    pack = {"spells": [{"id": "00047ADE", "selected": True}], "selected_spell": "00047ADE", "max_hp": 176.0,
+            "max_mp": 88.0}
+
+    def seen(act):
+        return {**_obs(pos=[0.0, d, 0.0], strat=strat, los=1, act=duel.ACT_NONE), "hp": 30.0, "mp": 80.0,
+                "fatigue": 200.0, "possessions": pack, "body": {"weapon_out": 1, "act": act}}
+
+    s, sent, states = _session(_grid()), [], iter(acts)
+    s.cur, s.magic = seen(duel.ACT_NONE), SimpleNamespace(
+        describe=lambda sid: _HEAL if sid == "00047ADE" else {})
+
+    def advance(turn, kind):
+        sent.append((kind.removeprefix("duel_"), {k for k in ("forward", "back", "run") if any(
+            f"key_down 0x{duel.P.KEY_DIK[k]:02X}" in ln for ln in turn.lines)}))
+        act = next(states, None)
+        s.cur = _obs(dead=1, hp=0) if act is None else seen(act)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert sent[0][0] == "mend"
+    return sent[1:]
+
+
+def test_she_does_not_run_in_while_a_heal_holds_her_hands(monkeypatch):
+    """The game shows a cast as it shows a blow. She ran in to land it, and was struck (AI-869)."""
+    up, down, free = duel.ACT_ATTACK, duel.ACT_FOLLOW, duel.ACT_NONE
+    assert _after_a_heal(monkeypatch, 250.0, [up, down]) == [("casting", {"back", "run"})] * 2
+    assert _after_a_heal(monkeypatch, 600.0, [up]) == [("casting", set())]  # it comes to her
+    assert _after_a_heal(monkeypatch, 1500.0, [up]) == [("casting", {"forward", "run"})]
+    # An archer backs off while she stands: that one is run down as before.
+    assert _after_a_heal(monkeypatch, 300.0, [up], strat=duel.STRAT_RANGED_WEAPON)[0][0] == "swing_follow"
+    # With her hands free again an arm that goes up is a blow.
+    kinds = [k for k, _ in _after_a_heal(monkeypatch, 250.0, [up, free, up])]
+    assert kinds[0] == "casting" and kinds[2] == "swing_follow"
+
+
+@pytest.mark.parametrize("near, d, since, way", [
+    (289.0, 289.0, 0, "back"), (291.0, 291.0, 0, ""), (400.0, 400.0, 90, "forward"), (400.0, 400.0, 60, ""),
+    (250.0, 2000.0, 0, "back")])  # another one is near
+def test_where_she_goes_while_casting(near, d, since, way):
+    assert duel.while_casting(near, 190.0, d, 190.0, since) == way

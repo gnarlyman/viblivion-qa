@@ -905,6 +905,24 @@ def stay_with(opp: Any, *, faced: bool, hp: Any, bites: list[float]) -> bool:
                 and not (isinstance(hp, (int, float)) and hp <= 2.0 * max(bites, default=PRESSED_BITE)))
 
 
+CAST_HELD = 102  # frames until her hands are free again: the middle of 463 heals
+CAST_ROOM = 100.0  # past its reach: nearer than that it strikes her before they are
+CAST_CLOSES = 6.0  # units a frame at a run
+
+
+def while_casting(near: float, theirs: float, opp_d: float, opp_theirs: float, since: int) -> str:
+    """Where to go while a spell on herself holds her hands: "back", "forward" or "" to stand.
+
+    The game shows a cast as it shows a blow, wind-up and follow-through. So she stayed with the foe "until
+    her blow has come down", ran in with nothing to strike with, and took its blow: in 192 of 221 heals with
+    a blade 200 to 350 off, for 12.0 health each. The 29 where she kept off cost 4.2, and a heal gives about
+    23 (AI-869). She only closes in as far as it takes to be there when her hands are free."""
+    if near <= theirs + CAST_ROOM:
+        return "back"
+    left = max(0, CAST_HELD - since)
+    return "forward" if opp_d > opp_theirs + CAST_ROOM + CAST_CLOSES * left else ""
+
+
 def run_with(opp: Any, arm: float, *, faced: bool, clear: bool) -> bool:
     """Keep up with a foe thrown back from the shield, or a short weapon lands behind it.
 
@@ -1734,6 +1752,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     mend_spell: str | None = None  # the selected spell, when it is a known self-heal
     mend_cost = float(getattr(session, "heal_cost", 0.0) or 0.0) or 20.0
     mend_t = -10**9
+    casting = False  # the arm is up for a spell on herself, not for a blow
     mend_mp: float | None = None
     mends = mended = 0
     airs: list[str] = []  # how each rise for air ended
@@ -2201,6 +2220,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         by_ref = {v.ref: v for v in views}
         our_act = _body_act(obs)
         taps = 0 if our_act != ACT_NONE else taps
+        casting = casting and our_act in (ACT_ATTACK, ACT_FOLLOW)
 
         # ---- learn from what just happened ----
         for v in views:
@@ -2388,6 +2408,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         # Close to a foe that is not casting: a sidestep would only open us to its blade.
         in_melee = any(v.d < v.reach.melee_max + 20.0 and not v.cast_threat for v in views)
         mid_swing = our_act in (ACT_ATTACK, ACT_FOLLOW)
+        # An archer is run down all the same: it backs off while she stands (sig_p48).
+        off_hand = casting and opp.strat != STRAT_RANGED_WEAPON
         face = opp
         if melee_threats and not mid_swing and not (opp.open and opp.d <= opp.reach.ours + 25.0):
             face = melee_threats[0]  # a blow is coming from it: the shield must face it
@@ -2895,6 +2917,19 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             threat = min(views, key=lambda v: v.d)
             if threat.d < threat.reach.theirs + 40.0:
                 back()
+            idle_frames = 0
+        elif off_hand:
+            kind = "casting"
+            close = min(views, key=lambda v: v.d - v.reach.theirs)
+            way = while_casting(close.d, close.reach.theirs, opp.d, opp.reach.theirs, frames - mend_t)
+            if way == "back" and not off_tether:
+                hold("back")
+                hold("run")
+            elif way == "forward" and tether is None:
+                hold("forward")
+                hold("run")
+            if lineup or aside:
+                hold(lineup or aside)
             idle_frames = 0
         elif mid_swing:
             # Committed to a blow: keep facing, and stay with the foe until it has come down. Then step back
@@ -3622,6 +3657,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         shield_held = shield_want
         last_opp_d = opp.d
         last_kind, last_kind_ref = kind, opp.ref
+        casting = casting and kind == "casting" or kind in ("mend", "power_up")
         if trace:
             trace.write(json.dumps({
                 "seq": session.seq, "k": kind, "opp": opp.ref, "d": round(opp.d), "b": round(opp.b),
