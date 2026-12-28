@@ -28,7 +28,7 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from statistics import median
@@ -664,6 +664,10 @@ class RtPilot(SituationController):
         off = levers.doors_off(s) if in_world else ()
         rows = [row for row in rows if row.action.get("ref") not in off]
         rows = M.on_the_way(rows, (seen.get("floor_route") or {}).get("doors") if in_world else None)
+        if in_world and M.surrounded(seen):
+            if (back := self._way_back(off)) and not any(row.same == back.same for row in rows):
+                rows.append(back)
+            rows = [row for row in rows if row.action["type"] != "retreat"] or rows
         if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
                 alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
             rows = [row for row in rows if row.action["type"] != "attack" or (
@@ -695,6 +699,20 @@ class RtPilot(SituationController):
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
                                {"type": "wait", "ms": 1000.0}, "here"))
         return rows
+
+    def _way_back(self, off: Container[str]) -> M.Move | None:
+        """The run to the door she came in by. The list of what is near ends with the twelfth thing, so in a
+        pack the door is not on it: batch1_good_085 had run 130 m past seven Daedra for 9 health, and then
+        stepped back from one after the other until she was dead (AI-871)."""
+        s = self.session
+        ref = getattr(s, "came_by", None)
+        door = skills._find(s.cur, ref) if ref else None
+        if not door or ref in off or heels.no_run(s) or not skills.refuge(s, ref) or (
+                skills.shut_to_her(s, s.cur, ref)):
+            return None
+        return M.Move("way_back", f"Run back out by the door you came in by, past them all: "
+                      f"{s.name_of(ref, None) or 'the door'}, {M._far(door)}",
+                      {"type": "go_to", "ref": ref, "past_enemies": True}, "here")
 
     def _sent_on(self) -> Step | None:
         """The step that goes where the journal has just sent her. What is left of a fight before it is over.

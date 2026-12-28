@@ -12,6 +12,7 @@ This module only reads the observation. What may be done at this moment is decid
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ PAGES = {"inventory", "container", "item_selection", "magic"}
 LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  # a fight behind her
 WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
          "spar"}
+PACK, AROUND = 3, 600.0  # so many enemies this near, and a step back from one of them is a step to the next
 WEDGED = {"stuck", "blocked", "no_path", "motion_blocked", "wrong_floor"}
 
 Allowed = Callable[[dict[str, Any]], dict[str, Any] | None]
@@ -46,6 +48,14 @@ class Move:
     @property
     def same(self) -> str:
         return same(self.action)
+
+
+def surrounded(seen: dict[str, Any]) -> bool:
+    """Whether she has a pack on her. In 163 of 659 recorded steps back three or more enemies were within 600
+    units: 72% ended under a blow within seconds, and three moves later 35 health were gone. With one or two
+    near it cost none (AI-871)."""
+    return sum(bool(row.get("hostile") and not row.get("dead") and row.get("dist", math.inf) < AROUND)
+               for row in seen.get("nearby") or ()) >= PACK
 
 
 def on_the_way(rows: list[Move], doors: list[dict[str, Any]] | None) -> list[Move]:
