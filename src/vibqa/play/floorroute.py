@@ -548,18 +548,26 @@ def chain(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int,
     return next((_steps(world, path) for path in found), None)
 
 
+def no_way(nav: Any, world: Any, cell: int, pos: list[float], goal_cell: int, goal: Any) -> bool:
+    """Whether it means that there is none when `chain` finds no way: both places are on the paths, and she is
+    not there yet."""
+    start, target = stand(nav, world, cell, pos), stand(nav, world, goal_cell, goal)
+    return None not in (start[1], target[1]) and start != target
+
+
 def _at(node: tuple[int, int | None], goal: tuple[int, int | None]) -> bool:
     return node[0] == goal[0] and goal[1] in (None, node[1])
 
 
 def _steps(world: Any, path: tuple[Any, ...]) -> list[dict[str, Any]]:
     """As far as anybody can tell: not beyond a door that leads wherever the lot falls."""
-    known = next((i for i, (rec, _) in enumerate(path, 1) if _drawn(rec)), len(path))
+    known = next((i for i, (rec, _) in enumerate(path, 1) if _drawn(world, rec)), len(path))
     return [_step(world, rec, i == 0, at) for i, (rec, at) in enumerate(path[:known])]
 
 
-def _drawn(rec: Any) -> bool:
-    return bool(getattr(rec, "leads", ()))
+def _drawn(world: Any, rec: Any) -> bool:
+    """Whether nobody knows yet where this door leads."""
+    return bool(getattr(rec, "leads", ())) and rec.ref not in getattr(world, "fallen", ())
 
 
 def _before(nav: Any, world: Any, rec: Any, out: bool = False) -> tuple[int | None, int | None]:
@@ -631,7 +639,9 @@ def _spread(nav: Any, world: Any, start: tuple[int, int | None], pos: Any, dear:
             add(cost + math.dist(at, front) + FALL_COST, (node[0], _parts(grid)[below]),
                 tuple(grid.pts[below]), (*path, (fall, at)), free)
         for rec in doors.get(node[0], ()):
-            if _drawn(rec) and any(rec.ref == last.link for last, _ in path):
+            if getattr(rec, "leads", ()) and not world.may_lead(rec):
+                continue
+            if _drawn(world, rec) and any(rec.ref == last.link for last, _ in path):
                 continue  # the lot has fallen: back in through that door is the same cave
             front, extra = _on(nav, world, node, rec), dear(rec) if dear else 0.0
             if front is None or extra is None:
@@ -705,7 +715,7 @@ def _step(world: Any, rec: Any, first: bool, at: tuple[float, ...]) -> dict[str,
         place = "the level below: it drops the floor she stands on"
     else:
         beyond = world._by_ref[rec.link].cell
-        place = BY_CHANCE if _drawn(rec) else world._cell_name(beyond) or fmt_id(beyond)
+        place = BY_CHANCE if _drawn(world, rec) else world._cell_name(beyond) or fmt_id(beyond)
     step: dict[str, Any] = {"ref": fmt_id(rec.ref), "leads_to": place}
     front = _front(rec)
     if first and front is not None:

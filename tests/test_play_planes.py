@@ -382,3 +382,90 @@ def test_a_gate_into_oblivion_is_no_refuge():
     assert vision.door_context(atlas, [], refs["gate"]) == {
         "leads_to": "a plane of Oblivion", "into_oblivion": True}
     assert "into_oblivion" not in vision.door_context(atlas, [], refs["house"])
+
+
+# --- Where the lot has fallen, and no way back (AI-864) ---
+
+
+def _urzara(cell, pos=AT_GATE, split=False):
+    """Behind a gate whose land has lava. With `split` nobody gets back up the ledge in the first cave."""
+    s = _shara(cell, pos)
+    s.world._cells[LOW] = s.world._cells[LOW]._replace(burns=True)
+    s.area_history = [f"{LOW:08X}", f"{cell:08X}"]
+    if split:
+        rooms = {CAVE: navgrid.NavGrid([(0, 0, 0), (500, 0, 0), (2500, 0, -900), (3000, 0, 0)],
+                                       [[1], [0], [3], [2]])}
+        whole = s.nav.for_cell
+        s.nav = SimpleNamespace(for_cell=lambda c: rooms.get(c) or whole(c), for_world=s.nav.for_world)
+    return s
+
+
+def _through(s, cell, pos, to, at):
+    vision.went_in(s, {"cell_id": f"{cell:08X}", "pos": pos}, {"cell_id": f"{to:08X}", "pos": at})
+
+
+def test_a_door_drawn_by_lot_is_known_once_she_has_been_through():
+    s = _urzara(LOW)
+    _through(s, LOW, [1000.0, 50.0, 0.0], CAVE, [0.0, 90.0, 0.0])
+    assert s._stash == {"lots": {f"{TUNNEL:08X}": "000000B1", "000000B1": f"{TUNNEL:08X}"}}
+    portal = (6000.0, 0.0, 2000.0)
+
+    def way(atlas):
+        steps = floorroute.chain(_nav(), atlas, LOW, AT_GATE, HIGH, portal, PLANE)
+        return [(int(step["ref"], 16), step["leads_to"]) for step in steps]
+
+    assert way(s.world) == [(TUNNEL, "Hate Tunnels"), (0xB2, floorroute.BY_CHANCE)]
+    s.world = _atlas()  # the next session starts from the save
+    vision._came_by_plane(s)
+    assert way(s.world)[0] == (TUNNEL, "Hate Tunnels")
+    by_ref = {(door.ref, door.link): door for door in s.world.by_chance}
+    assert s.world.may_lead(by_ref[TUNNEL, 0xB1]) and not s.world.may_lead(by_ref[TUNNEL, 0xC1])
+    assert not s.world.may_lead(by_ref[0xF1, 0xB1])  # that one has its other end
+    assert s.world.may_lead(by_ref[MOUTH, 0xD4])
+    routes = s.world._routes(LOW, AT_GATE, {(False, CAVE), (False, TWIN)})
+    assert routes[False, CAVE][0].first.ref == TUNNEL and all(
+        a.transitions > 1 for a in routes.get((False, TWIN), ()))
+
+
+def test_what_is_no_passage_of_a_drawn_door_is_not_taken_for_one():
+    s = _urzara(LOW)
+    _through(s, LOW, [3000.0, 0.0, 0.0], CAVE, [0.0, 0.0, 0.0])  # far from the door: a spell, or a script
+    _through(s, FIELD, [9.0, 9.0, 0.0], 0x02, [0.0, 0.0, 0.0])
+    assert s._stash == {}
+
+
+def test_another_gate_leads_to_a_plane_drawn_anew():
+    s = _urzara(LOW)
+    s._stash.update(gate_in=0xA0, lots={"000000A2": "000000B1", "000000B1": "000000A2"})
+    _through(s, FIELD, [0.0, 0.0, 0.0], LOW, AT_GATE)
+    assert s._stash["lots"] and s.world.fallen[TUNNEL] == 0xB1
+    s._stash["gate_in"] = 0xAF
+    _through(s, FIELD, [0.0, 0.0, 0.0], LOW, AT_GATE)
+    assert s._stash == {"gate_in": 0xA0} and s.world.fallen == {}
+
+
+def test_from_a_cave_the_way_home_leads_to_the_gate_and_not_to_any_door_to_the_wastes():
+    s = _urzara(DEEP, [500.0, 0.0, 0.0])  # beside the door to the upper terrace
+    house = vision.survey(s, "house")[0]
+    assert house["getting_there"]["ref"] == "000000D3" and "no_way" not in house
+
+
+def test_when_no_way_back_to_the_gate_is_known_the_search_says_so():
+    s = _urzara(DEEP, [500.0, 0.0, 0.0], split=True)
+    s._stash["lots"] = {"000000D3": "000000B2", "000000B2": "000000D3", "000000B1": f"{TUNNEL:08X}",
+                        f"{TUNNEL:08X}": "000000B1"}
+    house = vision.survey(s, "house")[0]
+    assert house["no_way"] == vision.NO_WAY_BACK and not house["can_approach"]
+    gate = next(hit for hit in vision.survey(s, "oblivion gate") if hit.get("ref") == f"{OUT:08X}")
+    assert gate["no_way"] == vision.NO_WAY_BACK and not gate["can_approach"]
+    # With an end of the caves that she has not seen yet, there is still something to try.
+    s._stash["lots"] = {}
+    s.world.fallen = {}
+    house = vision.survey(s, "house")[0]
+    assert "no_way" not in house and house["can_approach"]
+
+
+def test_a_dream_is_no_plane_behind_a_gate():
+    s = _shara(DEEP, [500.0, 0.0, 0.0])  # no lava in its land
+    assert s.world.gate_out(DEEP, 0x02, PLANE) is None
+    assert _urzara(DEEP).world.gate_out(DEEP, 0x02, PLANE).ref == OUT

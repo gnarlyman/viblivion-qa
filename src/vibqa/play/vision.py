@@ -29,6 +29,8 @@ from vibqa.play.world import is_road_sign, service_info
 _LIMIT = 8
 SAME_FRAME = 60.0  # units between two doors that hang in one place, only one of them at a time
 NO_WAY = "it is on another level, and no way there is known"
+NO_WAY_BACK = ("no way back to the gate is known from here. Take the Sigil Stone of this place: that closes "
+               "the gate and brings you out")
 _BED_NAME = re.compile(r"\b(?:beds?|bedrolls?)\b", re.IGNORECASE)
 _GROUPS = {
     "door": {"DOOR"},
@@ -440,10 +442,21 @@ def _floor_route(
     if goal_cell is None or here is None or not goal or not obs.get("pos"):
         return
     room = hit.get("type") == "CELL"  # its place on the map is one of its doors, and any other will do
+    nav, plane = getattr(session, "nav", None), _came_by_plane(session)
+    # From a cave behind a gate any door to the Wastes looked like the way home, the one she came by first.
+    # Urzara went through the same pairs of doors for 190 decisions (AI-864).
+    gate = world.gate_out(here, goal_cell, plane) if hasattr(world, "gate_out") else None
+    if gate is not None:
+        goal_cell, goal, room = gate.cell, floorroute._front(gate), False
     steps = floorroute.chain(
-        getattr(session, "nav", None), world, here, obs["pos"], goal_cell, None if room else goal,
-        _came_by_plane(session), levers.doors_off(session), levers.drops(session).values(),
-        levers.stand_open(session))
+        nav, world, here, obs["pos"], goal_cell, None if room else goal, plane, levers.doors_off(session),
+        levers.drops(session).values(), levers.stand_open(session))
+    home = gate is not None or hasattr(world, "leads_home") and rec is not None and world.leads_home(rec)
+    if steps is None and (home or hit.get("getting_there")) and hasattr(world, "behind_gate") and (
+            world.behind_gate(cell) and world.behind_gate(P.fmt_id(goal_cell))) and (
+            floorroute.no_way(nav, world, here, obs["pos"], goal_cell, goal)):
+        hit["no_way"] = NO_WAY_BACK if home else NO_WAY
+        return
     if steps is None and hit.get("getting_there") and not hit.get("_interior_detour"):  # confirmed already
         steps = _outward(session, obs, hit, goal_cell, goal)
     if not steps:
@@ -470,18 +483,29 @@ def _came_by_plane(session: Any) -> int | None:
     session._plane = next((land for land in lands if land is not None), getattr(session, "_plane", None))
     if hasattr(world, "came_by"):
         world.came_by = session._plane
-        world.gate_in = (getattr(session, "_stash", None) or {}).get("gate_in")
+        state = getattr(session, "_stash", None) or {}
+        world.gate_in = state.get("gate_in")
+        lots = state.get("lots", {})
+        world.fallen = {P.parse_hex_id(door): P.parse_hex_id(to) for door, to in lots.items()}
     return session._plane
 
 
 def went_in(session: Any, before: dict[str, Any], after: dict[str, Any]) -> None:
-    """Remember the gate by which she goes into Oblivion, also for the next session."""
+    """Remember the gate by which she goes into Oblivion, and where the doors in there lead that are drawn by
+    lot, also for the next session."""
     world, state = getattr(session, "world", None), getattr(session, "_stash", None)
     if not isinstance(state, dict) or not hasattr(world, "gate_before") or not before.get("pos"):
         return
     if world.plane(P.parse_hex_id(after.get("cell_id"))) and (
             gate := world.gate_before(before["cell_id"], before["pos"])):
+        if gate != state.get("gate_in"):
+            state.pop("lots", None)  # another plane, or the same one drawn anew
         state["gate_in"] = world.gate_in = gate
+    elif after.get("pos") and (pair := world.drawn(before["cell_id"], before["pos"], after.get("cell_id"),
+                                                   after["pos"])):
+        door, to = map(P.fmt_id, pair)
+        state["lots"] = {**state.get("lots", {}), door: to, to: door}
+    _came_by_plane(session)
 
 
 ON_FOOT = 6000.0  # so much of the ground outside counts. For anything farther she takes the map
@@ -1589,7 +1613,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
             )
             or leg.get("pos")
         )
-        row = {**hit, "i": i, "can_approach": bool(local and point)}
+        row = {**hit, "i": i, "can_approach": bool(local and point) and not hit.get("no_way")}
         if hasattr(world, "hangs") and world.hangs(leg.get("ref")):
             row["no_way"] = NO_WAY
         if row["can_approach"] and P.is_interior(obs) and (gate := levers.barred(session, point[:3])):

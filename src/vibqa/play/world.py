@@ -86,6 +86,7 @@ _BALCONY = 150.0  # units above the front door
 _CROSSED, _BEFORE = 500.0, 250.0  # units from a door: too far to use it, and near enough
 _SPREADS = 12  # searches through the doors kept open, each from one spot
 _LEDGE, _LEVEL = 400.0, 300.0
+_AT_DRAWN = 400.0  # units: she stands so near to a door she goes through or comes out of
 _IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
 
 
@@ -425,6 +426,7 @@ class World:
         self.by_chance: list[_Record] = []
         self.came_by: int | None = None  # the plane of Oblivion she is in: its towers lead back to it
         self.gate_in: int | None = None  # the gate she went in by: she comes out there again
+        self.fallen: dict[int, int] = {}  # where the lot has fallen: door by door, both ways
         self.evil: frozenset[int] = frozenset()  # guilds whose halls are shut to all but their own
         self.ranks: Callable[[], dict[str, int]] = dict  # her guilds
         doors = [r for r in self._by_ref.values() if r.leads and r.link is None]
@@ -459,6 +461,34 @@ class World:
         """Whether the game draws where this door leads."""
         door = self._by_ref.get(parse_hex_id(ref))
         return bool(door and door.leads and door.link is None)
+
+    def may_lead(self, door: _Record) -> bool:
+        """Whether that door can lead there. The game draws once and links the two for good, and it draws none
+        that has its other end already. Urzara took each of five for unknown up to 20 times (AI-864)."""
+        return not door.leads or (self.fallen.get(door.ref, door.link) == door.link
+                                  and self.fallen.get(door.link, door.ref) == door.ref)
+
+    def drawn(self, before: Any, pos: Sequence[float], after: Any, at: Sequence[float]
+              ) -> tuple[int, int] | None:
+        """The door drawn by lot that she has just gone through, and the one she came out of."""
+        here, there = (self._space(parse_hex_id(cell)) for cell in (before, after))
+        pairs = [(math.dist(pos[:3], door.pos) + math.dist(at[:3], other.pos), door.ref, other.ref)
+                 for door in self.by_chance if self._space(door.cell) == here
+                 and (other := self._by_ref[door.link]).pos and door.pos and self._space(other.cell) == there
+                 and math.dist(pos[:3], door.pos) <= _AT_DRAWN and math.dist(at[:3], other.pos) <= _AT_DRAWN]
+        return min(pairs)[1:] if pairs else None
+
+    def gate_out(self, cell: int | None, goal: int | None, plane: int | None) -> _Record | None:
+        """The gate that leads out of the plane of Oblivion she is in, for a goal that is not in it."""
+        if goal not in self._cells or not self.behind_gate(fmt_id(cell)) or (
+                self._sides.get(self._space(goal)) != self._sides[True, _OPEN_WORLDSPACE]):
+            return None
+        return next((door for door in self.by_chance if self.leads_home(door)
+                     and self._space(door.cell) == (True, plane)), None)
+
+    @staticmethod
+    def leads_home(door: _Record) -> bool:
+        return _OPEN_WORLDSPACE in door.leads
 
     def plane(self, cell: int | None) -> int | None:
         """The land of Oblivion this cell is a part of, if it is one."""
@@ -1120,7 +1150,8 @@ class World:
 
         The next search from the same spot goes on where this one stopped. The list of goals asked it anew for
         each quest in the log, and that was a third of the harness's own work (AI-751)."""
-        spot = origin, tuple(position), nearest_first, lots, later, self.came_by, self.gate_in
+        spot = (origin, tuple(position), nearest_first, lots, later, self.came_by, self.gate_in,
+                tuple(self.fallen.items()))
         known = self.__dict__.setdefault("_spreads", {})
         frontier, visited, routes, depth = known.pop(spot, None) or ({origin}, {origin}, defaultdict(list), 0)
         while frontier and not destinations.issubset(visited):
@@ -1130,7 +1161,7 @@ class World:
                 for dest, door in (*self._edges.get(space, ()), *(
                         self._later_ways.get(space, ()) if later else ())):
                     if dest in visited or door.link is None or door.leads and (
-                            not lots or self._drawn_elsewhere(door, dest)):
+                            not lots or self._drawn_elsewhere(door, dest) or not self.may_lead(door)):
                         continue
                     if space == origin:
                         cost, first = self._distance(position, door), door
