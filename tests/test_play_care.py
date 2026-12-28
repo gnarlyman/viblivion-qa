@@ -696,6 +696,7 @@ def test_a_swimmer_who_is_nearly_dead_drinks(monkeypatch, hp, potion, drinks, fo
     s.cur["body"] = dict(swimming=1, underwater=under, breath=9.0, breath_max=20.2)
     pack = [{"id": "01", "name": "Restore Health", "total": 60, "seconds": 12, "count": 3}] if potion else []
     drunk = []
+    monkeypatch.setattr(skills, "surface", lambda session: dict(outcome="ceiling", steps=9, frames=90))
 
     def drink(session, *, quick=False):
         drunk.append(1)
@@ -708,7 +709,7 @@ def test_a_swimmer_who_is_nearly_dead_drinks(monkeypatch, hp, potion, drinks, fo
         s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [80, 0, 0]}]
     done = care.heal(s)
     assert len(done["uses"]) == len(drunk) == drinks and "heal_cast" not in s.log
-    assert drinks or done["outcome"] == "unsafe" and done["hint"] == care.AFLOAT
+    assert drinks or done["outcome"] == "unsafe" and done["hint"] == care.AT_THE_TOP
 
 
 def test_a_swimmer_is_told_why_the_heal_did_nothing(monkeypatch):
@@ -716,7 +717,26 @@ def test_a_swimmer_is_told_why_the_heal_did_nothing(monkeypatch):
     s.cur["body"] = dict(swimming=1, underwater=0)
     s.new_game, s.turns = True, []
     done = care.heal(s)
-    assert done["outcome"] == "unsafe" and done["hint"] == care.AFLOAT
+    assert done["outcome"] == "unsafe" and done["hint"] == care.AT_THE_TOP
+
+
+@pytest.mark.parametrize("up", ["surfaced", "ceiling"])
+def test_a_diver_comes_up_to_heal(monkeypatch, up):
+    s = _session(monkeypatch, hp=72, gain=8)
+    _learned_heal(s)
+    s.cur["body"] = dict(swimming=1, underwater=1, breath=13.0, breath_max=34.0)
+    s.cur["possessions"]["selected_spell"], s.selected, s.new_game, s.turns = "00000136", True, True, []
+
+    def surface(session):
+        if up == "surfaced":
+            session.cur["body"].update(underwater=0, breath=34.0)
+        return dict(outcome=up, steps=4, frames=48)
+
+    monkeypatch.setattr(skills, "surface", surface)
+    done = care.heal(s)
+    assert done["outcome"] == ("restored" if up == "surfaced" else "unsafe") and done["steps"] >= 4
+    assert s.log.count("heal_cast") == (up == "surfaced")
+    assert done.get("hint") == (None if up == "surfaced" else care.AT_THE_TOP)
 
 
 @pytest.mark.parametrize("case", [
@@ -769,8 +789,8 @@ def test_surface_heal_only_taps_a_verified_selected_spell(monkeypatch, case):
         assert result["frames"] <= 90
     elif case in {"hurt", "submerge", "menu"}:
         assert result["outcome"] in {"unsafe", "interrupted"} and s.log == ["heal_cast"]
-    else:
-        assert not s.log and not result["uses"]
+    else:  # without air she tries to come up, and here she cannot
+        assert set(s.log) == ({"surface"} if case == "no_air" else set()) and not result["uses"]
 
 
 def test_a_cast_that_was_lost_in_the_water_is_made_again(monkeypatch):
