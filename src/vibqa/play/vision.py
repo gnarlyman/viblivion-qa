@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from collections.abc import Callable, Container, Iterable
@@ -277,10 +278,39 @@ def _crossing_estimate(hit: dict, total: float, remaining: float) -> None:
     hit["_gate_estimate"] = total - final, remaining - final
 
 
+_STAYS = ("DOOR", "CONT", "ACTI", "FURN", "FLOR")
+_SWIMS = 100.0  # so deep she swims
+
+
+def _water_between(session: Any, start: Any, goal: Any) -> bool:
+    """Whether the straight way in the open leads through water in which she swims."""
+    land, world, cell = getattr(session, "ground", None), session.world, session.cur.get("cell_id")
+    top = world.water(cell) if hasattr(world, "water") else None
+    if top is None or not hasattr(land, "height") or not hasattr(world, "worldspace"):
+        return False
+    space, far = P.parse_hex_id(world.worldspace(cell)), math.dist(start[:2], goal[:2])
+    steps = max(1, math.ceil(far / 200.0))
+    floors = (land.height(space, *(start[k] + (goal[k] - start[k]) * n / steps for k in (0, 1)))
+              for n in range(1, steps))
+    return any(floor is not None and floor < top - _SWIMS for floor in floors)
+
+
+def _crossings_near(world: Any, cell: Any, origin: list[float], locked: Any) -> list:
+    """The ways through a building or cave that begin within a walk of here, the nearest doors first.
+    batch1_knight_059 swam Lake Rumare to a cliff, and the cave under it was 3,200 units back (AI-852)."""
+    doors = sorted((math.dist(origin, door.approach[:3]), door.ref)
+                   for _, door in world._edges.get(world._at(P.parse_hex_id(cell), origin), ())
+                   if door.approach and P.fmt_id(door.ref) != locked)
+    ways = (world.interior_crossings(P.fmt_id(ref), limit=2) for far, ref in doors if far <= ON_FOOT)
+    return list(itertools.islice(itertools.chain.from_iterable(ways), 3))
+
+
 def _interior_detour(session: Any, hit: dict, query: str) -> None:
     """Use a nearby door when an interior has a verified way around an exterior obstruction."""
+    # Only for what stays where it is. The game lists the chests of the cells around her too, at 11,000 units,
+    # and a chest it lists is not `static` here (AI-852).
     if not hit.get("name") or not hasattr(session.world, "interior_crossings") or (
-        not hit.get("static") and hit.get("type") != "DOOR"
+        not hit.get("static") and hit.get("type") not in _STAYS
     ):
         return
     obs, world = session.cur, session.world
@@ -291,7 +321,7 @@ def _interior_detour(session: Any, hit: dict, query: str) -> None:
 
     locked = skills.locked_target(obs)
     identity = hit.get("ref") or hit.get("_provider_ref") or query.strip().casefold()
-    destination = (identity, hit["name"], hit.get("cell"))
+    destination = (identity, hit["name"], None if hit.get("ref") else hit.get("cell"))
     previous = getattr(session, "survey", None)
     saved = previous[0].get("_interior_detour") if previous else None
     if P.is_interior(obs):
@@ -349,6 +379,8 @@ def _interior_detour(session: Any, hit: dict, query: str) -> None:
         crossing for ref in doors for crossing in world.interior_crossings(ref, limit=2)
         if math.dist(origin, crossing[0]["approach"][:3]) <= skills.ARRIVE_DIST
     ]
+    if not crossings and _water_between(session, origin, point):
+        crossings = _crossings_near(world, cell, origin, locked)
     if not crossings or grid.anchored_route(origin, point, off_factor=skills.OFF_GRID_LAND):
         return
 
@@ -357,6 +389,12 @@ def _interior_detour(session: Any, hit: dict, query: str) -> None:
     for entrance, arrival, exit_door, landing in crossings:
         if entrance["ref"] in warned or exit_door["ref"] in warned:
             continue
+        to_door = math.dist(origin, entrance["approach"][:3])
+        if to_door > skills.ARRIVE_DIST:
+            way = grid.anchored_route(origin, entrance["approach"][:3], off_factor=skills.OFF_GRID_LAND)
+            if not way:
+                continue
+            to_door = _path_length(origin, way)
         interior = session.nav.for_cell(P.parse_hex_id(arrival["cell"]))
         if not interior:
             continue
@@ -372,7 +410,7 @@ def _interior_detour(session: Any, hit: dict, query: str) -> None:
             continue
         remaining = _path_length(outside_start, outside) + hit.get("walk_after_gate", 0)
         through_interior = _path_length(inside_start, inside) + remaining
-        total = math.dist(origin, entrance["approach"][:3]) + through_interior
+        total = to_door + through_interior
         options.append((
             total, entrance["ref"], exit_door["ref"], entrance, exit_door, through_interior, remaining,
         ))
@@ -480,6 +518,33 @@ def _leads_in(session: Any, door: Any, goal_cell: int, goal: Any) -> bool:
     return floorroute.chain(nav, world, inside.cell, at, goal_cell, goal, shut=shut) is not None
 
 
+def _cut_off_outside(session: Any, ways: list, space: Any, goal: Any) -> set[int]:
+    """The doors out from which no path leads to the goal, when another door has one and is near it.
+
+    Wellspring Cave has a door on each side of Lake Rumare. The chest is 2,300 units from the far one.
+    batch1_knight_059 went out by the one she stood at, and into the water: of its 11,300 units only `ON_FOOT`
+    counted, and no map leads nearer to that chest than the cave itself (AI-852)."""
+    world, nav = session.world, getattr(session, "nav", None)
+    outside = nav.for_world(space[1]) if space[0] and hasattr(nav, "for_world") else None
+    if not hasattr(outside, "anchored_route"):
+        return set()
+    ends = {door.ref: floorroute.landing(world._by_ref[door.link]) for _, _, door in ways
+            if world._space(world._by_ref[door.link].cell) == space}
+    ends = {ref: at for ref, at in ends.items() if at}
+    near = {ref for ref, at in ends.items() if math.dist(at, goal) <= ON_FOOT}
+    if len(ends) < 2 or not near:
+        return set()
+
+    def path(ref: int) -> float | None:
+        way = outside.anchored_route(list(ends[ref]), list(goal[:3]), off_factor=skills.OFF_GRID_LAND)
+        return _path_length(ends[ref], way) if way else None
+
+    lengths = {ref: path(ref) for ref in list(ends)[:_LIMIT]}
+    if not any(lengths.get(ref) is not None and lengths[ref] <= ON_FOOT for ref in near):
+        return set()
+    return {ref for ref, length in lengths.items() if length is None}
+
+
 def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: int, goal: Any
              ) -> list[dict[str, Any]] | None:
     """The doors out of this building on the best way to a goal beyond the open air (AI-385)."""
@@ -489,6 +554,7 @@ def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: 
         return None
     space = world._space(goal_cell)
     tried: dict[Any, int] = {}
+    no_path = _cut_off_outside(session, ways, space, goal)
     for cost, steps, door in ways:
         landing = world._by_ref[door.link]
         outside = world._space(landing.cell)
@@ -503,7 +569,8 @@ def _outward(session: Any, obs: dict[str, Any], hit: dict[str, Any], goal_cell: 
                 continue
             rest = min(a.walk + math.dist(a.landing.pos or goal, goal) for a in routes)
             more = routes[0].transitions
-        score = cost + floorroute.DOOR_COST * more + min(rest, ON_FOOT)
+        far = rest + ON_FOOT if door.ref in no_path else min(rest, ON_FOOT)
+        score = cost + floorroute.DOOR_COST * more + far
         if best is None or score < best[0]:
             best = score, steps, cost - floorroute.DOOR_COST * len(steps), rest, more
     if best is None:

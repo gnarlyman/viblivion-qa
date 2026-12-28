@@ -337,3 +337,61 @@ def test_a_thing_behind_the_wall_is_reached_through_the_door_to_its_room():
     assert [f and f["via_ref"] for f in found] == ["000000F1", "000000F1", None]  # then it is given up
     s.new_game = False
     assert skills._behind_the_wall(s, here, "000000D2", letter) is None
+
+
+def _lake(joined=False):
+    """Wellspring Cave: a door on each side of a lake, and a chest near the far one."""
+    def door(ref, cell, link, x):
+        return atlas._Record(ref, cell, "DOOR", "Wood Door", (x, 0.0, 0.0), link, (x, 0.0, 0.0, 0.0))
+
+    cells = {1: atlas._Cell("Cave", None, None), **{
+        10 + n: atlas._Cell("", 0x3C, (n, 0)) for n in range(4)}}
+    world = atlas.World(cells, {0x3C: "Tamriel"}, [
+        door(20, 1, 21, 0.0), door(21, 10, 20, 0.0), door(22, 1, 23, 9000.0), door(23, 12, 22, 10000.0),
+        atlas._Record(99, 12, "CONT", "Stone Chest", (12000.0, 0.0, 0.0))])
+    cave = navgrid.NavGrid(pts=[(500.0 * n, 0.0, 0.0) for n in range(19)],
+                           adj=[[m for m in (n - 1, n + 1) if 0 <= m < 19] for n in range(19)])
+    land = [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (10000.0, 0.0, 0.0), (11000.0, 0.0, 0.0), (12000.0, 0.0, 0.0)]
+    nav = navgrid.NavGrid(pts=land, adj=[[1], [0, *[2] * joined], [3, *[1] * joined], [2, 4], [3]],
+                          primary=0x3C, interiors={1: cave})
+    return SimpleNamespace(nav=nav, world=world, new_game=True, stuck_targets={}, name_of=lambda *a: "", cur={
+        "cell_id": "0x00000001", "pos": [0.0, 0.0, 0.0], "yaw": 0.0, "cflags": 1, "mode": 1, "nearby": []})
+
+
+@pytest.mark.parametrize("joined,door", [(False, "00000016"), (True, "00000014")])
+def test_out_by_the_door_that_has_a_path_to_the_goal(joined, door):
+    """batch1_knight_059 went out by the door beside her and into Lake Rumare (AI-852)."""
+    assert vision.survey(_lake(joined), "Stone Chest")[0]["getting_there"]["ref"] == door
+
+
+@pytest.mark.parametrize("kind,through", [("CONT", True), ("NPC_", False)])
+def test_through_the_cave_to_a_chest_that_the_game_lists_already(monkeypatch, kind, through):
+    s = _lake()
+    monkeypatch.setattr(vision.P, "nearby_raw", lambda obs: [{
+        "ref": "00000015", "type": "DOOR", "name": "Wood Door", "pos": [0.0, 0.0, 0.0], "dist": 0.0}])
+    s.cur.update(cell_id="0x0000000A", cflags=0)
+    hit = {"ref": "00000063", "type": kind, "name": "Stone Chest", "pos": [12000.0, 0.0, 0.0],
+           "static": False}
+    vision._interior_detour(s, hit, "stone chest")
+    assert (hit.get("getting_there", {}).get("ref") == "00000015") is through
+    if through:  # and inside, where the chest comes from the game data, on to the other door
+        s.survey = [hit]
+        s.cur.update(cell_id="0x00000001", cflags=1)
+        monkeypatch.setattr(vision.P, "nearby_raw", lambda obs: [])
+        inside = {**hit, "static": True, "cell": "0000000C"}
+        del inside["getting_there"], inside["_interior_detour"]
+        vision._interior_detour(s, inside, "stone chest")
+        assert inside["getting_there"]["ref"] == "00000016"
+
+
+@pytest.mark.parametrize("floor,door", [(-900.0, "00000015"), (50.0, None)])
+def test_round_by_the_cave_when_there_is_water_between(monkeypatch, floor, door):
+    """The replay of AI-852 began 3,200 units from the cave, and she swam to the foot of a cliff."""
+    s = _lake()
+    monkeypatch.setattr(vision.P, "nearby_raw", lambda obs: [])
+    s.ground = SimpleNamespace(height=lambda world, x, y: floor if 2000 < x < 8000 else 50.0)
+    s.cur.update(cell_id="0x0000000A", cflags=0, pos=[500.0, 0.0, 0.0])
+    hit = {"ref": "00000063", "type": "CONT", "name": "Stone Chest", "pos": [12000.0, 0.0, 0.0],
+           "static": False}
+    vision._interior_detour(s, hit, "stone chest")
+    assert hit.get("getting_there", {}).get("ref") == door
