@@ -40,3 +40,15 @@ The 54 fights with a Daedroth, a Xivilai or a Clannfear (all won):
 Paired by foe, blade and start: `windup` costs 12 more (standard error 11), `always` 18 more (12). Neither is proven worse, but neither shows any gain, and they do not kill faster. **Decision: the shield stays. No change.**
 
 The fourth foe, a Dremora Markynaz, casts and keeps away: 7 of 18 of these fights ended without a kill (6 timeouts, 1 out of reach), in all three styles.
+
+## Live check, 2026-12-28
+
+Same measurement on the eight sessions since the fix (`batch1_good_087` to `_089`, `batch1_knight_086`, `_087`, `batch1_neutral_091` to `_093`), 194 casts in all.
+
+| Melee enemy 200 to 350 off at the cast | Before | Since |
+| :-- | --: | --: |
+| Ran into its reach | 192 of 221 | 6 of 22 |
+| Health lost, ran in | 12.0 | 6.3 |
+| Health lost, kept off | 4.2 | 0.4 |
+
+Elara alone: 0 of 7. The sample since the fix is small, but the change in how often is large.
