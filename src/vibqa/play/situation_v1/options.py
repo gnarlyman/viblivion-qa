@@ -54,6 +54,18 @@ class OptionForecast:
         return out
 
 
+# An escape to something nearer than this shook the enemy off in 1 of 18 cases, one farther off in 6 of 27.
+# The first row of a survey for herbs was a flower beside the enemies (AI-851).
+ESCAPE_FAR = 2000.0
+PLANTS, PLANT_WAITS = ("FLOR", "INGR"), 1500.0  # nothing to pick with an enemy so near
+
+
+def _gets_away(row: dict[str, Any]) -> bool:
+    """Whether going there leaves the enemies behind: through a door, or far enough. Unknown counts as far."""
+    dist = row.get("dist")
+    return bool(row.get("type") == "DOOR" or row.get("doors") or dist is None or dist >= ESCAPE_FAR)
+
+
 # Bad-case health one duel costs against each kind (about the 90th percentile of the AI-352 lab fights,
 # a level-8 knight in steel plate). A pack costs the sum: two Caitiffs about 165 of 176 HP.
 FIGHT_COST = {
@@ -517,7 +529,7 @@ def generate_options(
             # Not through the door of a place, either: Elara ran from two foes into the goblin mine she was on
             # her way to, and died there (AI-848).
             survey_rows = [r for r in model_obs.get("survey") or [] if isinstance(r, dict) and "i" in r
-                           and r.get("destination_area") != "interior"]
+                           and r.get("destination_area") != "interior" and _gets_away(r)]
             if survey_rows:
                 dest_label = str(survey_rows[0].get("name") or "mapped route")
                 options.append(
@@ -651,6 +663,8 @@ def generate_options(
                     survival_margin=exchange.survival_margin,
                 )
             )
+        elif state.player.target_type in PLANTS and any(h.dist < PLANT_WAITS for h in hostiles):
+            pass  # Veyra stopped for a Lady's Mantle with four Daedra behind her, and died (AI-851)
         else:
             door_tag = (
                 f" ({state.player.target_door_state})"
