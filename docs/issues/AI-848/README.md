@@ -21,3 +21,8 @@ Nothing was done for her health between turns 237 and 240.
 ## Fix to make
 - An escape goes only to places in the open or to a safe interior. A row that lies behind the door of a place with enemies is no escape.
 - After an escape through a door, heal before going on.
+
+## Fix 2026-12-27, first part
+Merged in PR #110 (`7521b702`). An escape from a fight outdoors no longer counts the door of a dungeon as its way out; it takes the road or another outdoor place. Covered by `tests/test_situation_v1.py`, not replayed in the game.
+
+**Still open:** healing after an escape through a door, before going deeper.

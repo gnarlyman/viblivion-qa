@@ -1064,7 +1064,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-845](issues/AI-845/README.md)** | AI Play / Chores | Open, cause known | Low: the lookup names four pairs, brew refuses them as too few, and the planner takes it for a bug. | batch1_neutral_047; incident #8 |
 | **[AI-846](issues/AI-846/README.md)** | AI play / menus | Fixed on main, live check pending | Each repair pages through all 84 rows of the Misc tab, 15 s. One wheel event can go to any row. | Ticket #6 · PR #110 (7521b702) |
 | **[AI-847](issues/AI-847/README.md)** | AI play / aiming | Fixed on main, live check pending | In 50 of 81 pickups from one spot the view was levelled in between, and looks stop at every neighbour. | Ticket #7 · PR #110 (7521b702) |
-| **[AI-848](issues/AI-848/README.md)** | AI play / fights | Open, cause known | Elara fled from two enemies into a goblin mine at 275 of 399 health and died there. | batch1_good_059 turns 236-241 |
+| **[AI-848](issues/AI-848/README.md)** | AI play / fights | First part fixed on main, second part open | Elara fled from two enemies into a goblin mine at 275 of 399 health and died there. | batch1_good_059 turns 236-241 · PR #110 (7521b702) |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
