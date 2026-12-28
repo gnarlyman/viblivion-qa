@@ -1154,7 +1154,8 @@ class World:
 
         The next search from the same spot goes on where this one stopped. The list of goals asked it anew for
         each quest in the log, and that was a third of the harness's own work (AI-751)."""
-        spot = (origin, tuple(position), nearest_first, lots, later, self.came_by, self.gate_in,
+        barred = getattr(self, "barred", frozenset())  # doors behind a gate she found shut (AI-872)
+        spot = (origin, tuple(position), nearest_first, lots, later, self.came_by, self.gate_in, barred,
                 tuple(self.fallen.items()))
         known = self.__dict__.setdefault("_spreads", {})
         frontier, visited, routes, depth = known.pop(spot, None) or ({origin}, {origin}, defaultdict(list), 0)
@@ -1164,7 +1165,7 @@ class World:
             for space in frontier:
                 for dest, door in (*self._edges.get(space, ()), *(
                         self._later_ways.get(space, ()) if later else ())):
-                    if dest in visited or door.link is None or door.leads and (
+                    if dest in visited or door.link is None or door.ref in barred or door.leads and (
                             not lots or self._drawn_elsewhere(door, dest) or not self.may_lead(door)):
                         continue
                     if space == origin:
