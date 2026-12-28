@@ -28,3 +28,16 @@ Last 40 career sessions, 256 retreats:
 ## What the rule should ask
 
 Stepping back from one enemy makes room only when the others are not in reach. When the fight costs more than the character has and a way out is known, the first move is the run to that way out, past the enemies, at once and without breaking off for a scratch.
+
+### 2026-12-28, a second case, and the first part fixed
+
+`batch1_knight_084`, decision 48: `attack` with 378 health against four to six Daedra outside the Chapel Undercroft, the door 133 units away at the start. 78 seconds, 68 blows taken, eight healing potions, dead 1,260 units from the door.
+
+- The fight code has a way out for this: two or more on her and losing, then through the nearest door, and whoever follows is fought alone. It had worked one minute before (decision 45: one Clannfear followed and was killed).
+- After it all four that had been on her were marked as enemies that a door does not shake off, though one had followed. So the way out was barred in the next fight.
+- Recorded: 17 deaths against two or more enemies in 176 sessions. In two of them the wrong mark barred a door in reach (this one, and `batch1_good_038` with 127 health, 160 units), in `batch1_good_083` possibly.
+- 18 of 88 runs to a door ended because another enemy of the same pack came near.
+
+Fixed in PR #143: an enemy counts as a follower when it turns up in another place than where it was left; a kill after an escape renews the three escapes of a place; the run goes on past the rest of the pack.
+
+Still open: back-steps from single enemies in the middle of a pack, and a run to a way out farther off than 1,200 units (the case above, `batch1_good_085`).
