@@ -1,10 +1,10 @@
 # s_g211_nighteye_msaa_scale (G-211 / new-coke/viblivion#177): Weye (Aelwin's house), first person, 4x MSAA.
-# Compares Night-Eye OFF vs Night-Eye ON at iSceneScale=100 and iSceneScale=75 (Wait 190 frames after cast so hand returns to rest).
+# Compares Night-Eye OFF vs Night-Eye ON at iSceneScale=100 and iSceneScale=75 (waits 190 frames after cast so hand returns to rest).
 # Console commands use paste lines (src/vibqa/script_paste.py).
-# shot: s100_off @880
-# shot: s75_off @965
-# shot: s75_on @1175
-# shot: s100_on @1260
+# shot: s100_off @1065
+# shot: s75_off @1210
+# shot: s75_on @1420
+# shot: s100_on @1567
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -22,17 +22,17 @@
 808 key_down 0x29
 812 key_up 0x29
 825 paste SetINI "iSceneScale:Display" "100"\nplayer.addspell 00047ae0\nSelectPlayerSpell 00047ae0
-845 key_down 0x29
-849 key_up 0x29
-895 key_down 0x29
-899 key_up 0x29
-910 paste SetINI "iSceneScale:Display" "75"
-930 key_down 0x29
-934 key_up 0x29
-980 key_down 0x2E
-985 key_up 0x2E
-1190 key_down 0x29
-1194 key_up 0x29
-1205 paste SetINI "iSceneScale:Display" "100"
-1225 key_down 0x29
-1229 key_up 0x29
+1030 key_down 0x29
+1034 key_up 0x29
+1080 key_down 0x29
+1084 key_up 0x29
+1095 paste SetINI "iSceneScale:Display" "75"
+1175 key_down 0x29
+1179 key_up 0x29
+1225 key_down 0x2E
+1230 key_up 0x2E
+1435 key_down 0x29
+1439 key_up 0x29
+1450 paste SetINI "iSceneScale:Display" "100"
+1532 key_down 0x29
+1536 key_up 0x29
