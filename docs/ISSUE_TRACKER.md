@@ -485,7 +485,7 @@
 
 ---
 
-## Open AI Play Issues (60)
+## Open AI Play Issues (61)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1041,6 +1041,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-823](issues/AI-823/README.md)** | AI Play / Quests | Fixed in PR #96; loaded 2026-12-27 19:36 (Elara 19:38), live check pending | A thing that a quest asks for only in a conversation is refused as theft | PR #96 |
 | **[AI-824](issues/AI-824/README.md)** | AI Play / Combat | **OPEN** | A long run past enemies goes on although one of them stays on her heels | - |
 | **[AI-825](issues/AI-825/README.md)** | AI Play / Fighting | **OPEN** | A fight in which she never struck counts as proof that the enemy is too strong | - |
+| **[AI-826](issues/AI-826/README.md)** | AI Play / navigation | **OPEN** | A move to cover ends after one step because of the enemy she runs from | - |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
