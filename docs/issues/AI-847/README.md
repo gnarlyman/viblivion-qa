@@ -19,3 +19,15 @@ The same ten sessions as [AI-846](../AI-846/README.md):
 ## Options not taken
 - Setting the view through the shim (its `face` command): exact in one frame, but not an input a player has. An aim takes 9 frames (median), so there is little to gain.
 - Leaving out the check that the crosshair stays on the thing: it caught 8 of about 590 cases, for 7 frames each.
+
+## Verified 2026-12-27
+Merged in PR #110 (`7521b702`). Gathering 12 plants again from saves of the careers, build 398:
+
+| Save | In the career | Replay |
+|---|---|---|
+| `batch1_good_054_t04774` | 1,876 frames | 970 |
+| `batch1_good_054_t09031` | 2,665 | 1,385 |
+| `batch1_good_054_t09750` | 3,270 | 2,472 |
+| `batch1_neutral_061_t00086` | 1,506 | 943 |
+
+The walks are not exactly the same, so this shows the size of the gain and not an exact figure. Only plants were replayed; loot from bodies and containers uses the same aiming and is covered by tests (`tests/test_play_at_hand.py`, `tests/test_play_loot.py`).
