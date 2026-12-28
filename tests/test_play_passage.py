@@ -477,3 +477,13 @@ def test_a_box_that_comes_up_ends_the_aiming():
     s.step = step
     out = skills._aim(s, GATE, s.cur, 0, 0, lambda outcome, **more: {"outcome": outcome, **more})
     assert out["outcome"] == "menu_opened" and s.inputs == ["aim"] and out["frames"] == 5
+
+
+def test_a_wall_before_the_thing_sends_her_to_the_door(monkeypatch):
+    """`arrived_no_target` did not ask for the doors, and `stuck` did (AI-821)."""
+    s = _arena(200, lambda *a, **k: [], monkeypatch)
+    s.cur["cflags"] = 1
+    monkeypatch.setattr(skills, "_behind_the_wall", lambda *a: {"via_ref": "00000F95", "door_chain": []})
+    s.stuck_targets = {}
+    out = skills.go_to(s, EXIT)
+    assert (out["outcome"], out["via_ref"]) == ("wrong_floor", "00000F95") and not s.stuck_targets

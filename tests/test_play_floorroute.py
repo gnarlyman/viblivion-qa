@@ -322,3 +322,18 @@ def test_no_link_through_a_great_gate(monkeypatch):
     monkeypatch.setitem(floorroute._CACHE, ("walls", id(grid)), (grid, (gate,)))
     floorroute.close_gaps(grid, 1, _land())
     assert not grid.gaps
+
+
+def test_a_thing_behind_the_wall_is_reached_through_the_door_to_its_room():
+    """The Suspicious Letter lies in a room with one door, which leads into the same cell. In 24 sessions it
+    was looked for at the wall, 70 units away, and given up (AI-821)."""
+    rooms = _Grid([(0, 0, 0), (0, 200, 0), (200, 0, 0), (200, 200, 0)], [(0, 1), (2, 3)])
+    doors = [_door(0xF1, TOWER, (0, 200, 0), 0xF2), _door(0xF2, TOWER, (200, 200, 0), 0xF1)]
+    s = SimpleNamespace(new_game=True, nav=_Nav({TOWER: rooms}), world=_world(doors, {TOWER: "Barracks"}))
+    letter = {"ref": "000000D1", "type": "BOOK", "pos": [130, 0, 80]}
+    here = {"cell_id": "00000010", "pos": [60, 0, 0], "cflags": 1}
+    assert skills._behind_the_wall(s, {**here, "pos": [190, 90, 0]}, letter["ref"], letter) is None  # in it
+    found = [skills._behind_the_wall(s, here, letter["ref"], letter) for _ in range(3)]
+    assert [f and f["via_ref"] for f in found] == ["000000F1", "000000F1", None]  # then it is given up
+    s.new_game = False
+    assert skills._behind_the_wall(s, here, "000000D2", letter) is None
