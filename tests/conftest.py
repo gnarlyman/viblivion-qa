@@ -56,3 +56,11 @@ def own_environment():
     for name in os.environ.keys() - before.keys():
         del os.environ[name]
     os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
+def no_messages(monkeypatch):
+    """A crash made up for a test must not reach a lead through the web server that runs here."""
+    from vibqa.ops import crash_dispatch
+
+    monkeypatch.setattr(crash_dispatch, "send_ops_peer_message", lambda *args, **kwargs: {"ok": True})
