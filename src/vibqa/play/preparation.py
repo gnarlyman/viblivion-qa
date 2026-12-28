@@ -593,7 +593,7 @@ def enchanted(session: Any) -> set[str]:
     known = getattr(getattr(session, "training", None), "durability", None) or {}
     items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
     rows = [known.get(i.get("id")) or known.get(P.fmt_id(P.parse_hex_id(i.get("id")))) for i in items]
-    return {r[1] for r in rows if r and r[3]}
+    return {r[1] for r in rows if r and not belongings.hammers_mend(session, r[3])}
 
 
 def broken_arm(session: Any) -> str | None:
@@ -661,7 +661,7 @@ def mending(session: Any, sound: int = SOUND) -> tuple[list[tuple[int, str]], li
         if not name:
             continue  # no smith's price is known: the Bands of the Chosen on her wrists ended rt_life_43
         cost = round((price.get("base_value") or 0) * SMITH_RATE * (1.0 - left))
-        magic = bool(row and row[3])
+        magic = bool(row and not belongings.hammers_mend(session, row[3]))
         if left < sound / 100:
             if worth_paying(cost, left, smith_most(session, gold, magic)):
                 smith.append((cost, name))

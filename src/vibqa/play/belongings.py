@@ -664,7 +664,17 @@ def item_count(source: dict, base: int) -> int | None:
     return count if source.get("items_complete") is True or count else None
 
 
-def maintenance(saved: dict, training, inventory: dict) -> dict:
+JOURNEYMAN = 50  # "Only a journeyman armorer or higher may repair magic items."
+
+
+def hammers_mend(session: Any, enchanted: Any) -> bool:
+    """Whether her hammers take such a piece. batch1_good went through a gate with an enchanted helmet at 0
+    percent and Armorer 91: "a smith does, for gold" was all it was told (AI-868)."""
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Armorer")
+    return not enchanted or type(rank) is int and rank >= JOURNEYMAN
+
+
+def maintenance(saved: dict, training, inventory: dict, session: Any = None) -> dict:
     """Match the last save to what is still worn. The live Repair menu is authoritative."""
     items = inventory.get("items")
     if not saved or inventory.get("items_complete") is not True or not isinstance(items, list):
@@ -692,7 +702,7 @@ def maintenance(saved: dict, training, inventory: dict) -> dict:
             "Inventory, Miscellaneous, Repair Hammer. Check live condition and eligible items for Armorer."
             if hammers else "Check a repair service or look for a Repair Hammer for personal repairs."
         ) + (" Hammers do not mend an enchanted piece: a smith does, for gold." if any(
-            item["enchanted"] for item in worn[:3]) else ""),
+            not hammers_mend(session, item["enchanted"]) for item in worn[:3]) else ""),
     }
 
 
@@ -721,11 +731,12 @@ def repair_options(session: Any, source: dict) -> dict:
     """Pair confirmed wear with a prior unit quote, never a claim of live stock or repair success."""
     if getattr(session, "_progress_event", None):
         return {}
-    result = maintenance(getattr(session, "saved_wear", {}), getattr(session, "training", None), source)
+    result = maintenance(
+        getattr(session, "saved_wear", {}), getattr(session, "training", None), source, session)
     prices = getattr(getattr(session, "progress", None), "affordable_quote", None)
     if (
         not result or result["repair_hammers"] != 0 or not prices
-        or not any(not row["enchanted"] for row in result["worn_at_save"])
+        or not any(hammers_mend(session, row["enchanted"]) for row in result["worn_at_save"])
         or (gold := gold_count(source)) is None
     ):
         return result
@@ -773,7 +784,7 @@ def _supplies(session: Any, source: dict) -> dict:
     if (hammers := item_count(source, 0xC)) is not None:
         result["repair_hammers"] = hammers
     training = getattr(session, "training", None)
-    if wear := maintenance(getattr(session, "saved_wear", {}), training, source):
+    if wear := maintenance(getattr(session, "saved_wear", {}), training, source, session):
         result["worn_at_save"] = wear["worn_at_save"]
     if training and (profile := training.profile(session.saved_stats)):
         result.update(profile, alchemy_major="Alchemy" in profile["major_skills"])

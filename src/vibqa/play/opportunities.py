@@ -1051,7 +1051,7 @@ def repair_choice(session: Any, obs: dict, menu: dict) -> dict:
     return result
 
 
-JOURNEYMAN_ARMORER = 50
+JOURNEYMAN_ARMORER = belongings.JOURNEYMAN
 
 
 def mark_magic_repairs(session: Any, obs: dict, menu: dict) -> None:

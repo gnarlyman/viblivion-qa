@@ -14,6 +14,7 @@ GOES = 2  # times in a row she opens the pack for it when something breaks it of
 FAILING = 50  # percent. Below it she mends before she goes on, and nobody thinks it over (AI-818)
 BLOWS = 50  # taken or blocked since wear was read: at 13 of 15 such saves a piece had lost 100 or more
 _THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
+CALM = 1.2  # without hammers another piece has to be so many times better, or she would change all the time
 SWAP = 0.2  # a copy in the pack that is so much better, as a share of its health, goes on instead
 
 
@@ -71,7 +72,7 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
     whole = {fid for fid, _, worn, _ in copies(session) if worn >= 1}
     return {
         label: kind for item, (kind, label, _, enchanted) in carried
-        if kind in _THRESHOLD and names[label] == 1 and not enchanted
+        if kind in _THRESHOLD and names[label] == 1 and belongings.hammers_mend(session, enchanted)
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
         and (item.get("equipped") is True and type(item.get("count")) is int and item["count"] > 1
              and item["id"] not in whole
@@ -91,11 +92,31 @@ def worst(session: Any, otherwise: int | None = None) -> int | None:
     saved, whole = getattr(session, "saved_wear", None) or {}, getattr(session, "saved_whole", None) or ()
     items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
     worn = [(i["id"], *catalog[i["id"]]) for i in items if i.get("equipped") is True and i["id"] in catalog]
-    plain = [(fid, top) for fid, kind, _, top, magic in worn if kind in _THRESHOLD and top and not magic]
+    plain = [(fid, top) for fid, kind, _, top, magic in worn
+             if kind in _THRESHOLD and top and belongings.hammers_mend(session, magic)]
     if worn and not plain:
         return 100
     return min((int(100 * saved[fid] / top) if fid in saved else 100 for fid, top in plain
                 if fid in saved or fid in whole), default=otherwise)
+
+
+def shape(session: Any, item: dict[str, Any]) -> float:
+    """What this piece is worth as a share of a sound one: as of the last save, and 1 for one that she can
+    mend herself. Armor protects by its condition alone, down to nothing: the Helm of Ferocity at 5 percent
+    went on four times in the place of a helmet at 73, for its rating is higher (AI-868)."""
+    fid, catalog = item.get("id"), getattr(getattr(session, "training", None), "durability", None) or {}
+    top, magic = catalog[fid][2:4] if fid in catalog else (0, False)
+    if not top or has_hammers(session) and belongings.hammers_mend(session, magic):
+        return 1.0
+    worn, spare = getattr(session, "saved_wear", None) or {}, getattr(session, "saved_spare", None) or {}
+    # What went on or off since that save is still on the other list.
+    lists = (worn, spare) if item.get("equipped") is True else (spare, worn)
+    health = next((found[fid] for found in lists if fid in found), None)
+    return 1.0 if health is None else min(1.0, health / top)
+
+
+def has_hammers(session: Any) -> bool:
+    return bool(belongings.item_count((getattr(session, "cur", None) or {}).get("possessions") or {}, 0xC))
 
 
 def struck(session: Any, result: dict[str, Any]) -> None:
@@ -107,13 +128,17 @@ def struck(session: Any, result: dict[str, Any]) -> None:
 def due(session: Any) -> str | None:
     """Why she should mend what she wears now, before anything else. None: no need, no hammer, or it was tried
     and nothing has changed since (AI-556: 24 clicks to look for something to repair)."""
-    from vibqa.play import foes
+    from vibqa.play import chores, foes
 
     obs = getattr(session, "cur", None) or {}
-    if obs.get("mode") != 1 or not belongings.item_count(obs.get("possessions") or {}, 0xC) or (
-            foes.blockers(session, obs)) or getattr(session, "_mend_goes", 0) >= GOES:
+    if obs.get("mode") != 1 or foes.blockers(session, obs) or getattr(session, "_mend_goes", 0) >= GOES:
         return None
     now, blows = worst(session), getattr(session, "_blows", 0)
+    if not has_hammers(session):
+        # She can still change it for a better one from the pack.
+        if now is not None and now < FAILING and (better := chores.better_carried(session)):
+            return f"something she wears is at {now}%, no hammer is left, {better[0]} in her pack is better"
+        return None
     if now is not None and now >= FAILING:
         session._mend_tried = FAILING
     if now is not None and now < min(FAILING, getattr(session, "_mend_tried", FAILING)):
