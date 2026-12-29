@@ -425,3 +425,148 @@ def test_agy_acp_steer_delivers_immediately_streams_thoughts_and_survives_stop(
     finally:
         gate.write_text("go", encoding="utf8")
         coordinator.interrupt(lid)
+
+
+def test_code_refresh_waits_for_every_pipe_and_queued_turn(tmp_path, monkeypatch, fake_providers):
+    from vibqa.ops import chat_service as service
+
+    client = service.ChatClient(OpsStore(tmp_path / "db/ops.sqlite"), tmp_path)
+    stop = threading.Event()
+    owner = threading.Thread(target=service.serve, args=(tmp_path, tmp_path, stop), daemon=True)
+    monkeypatch.setattr(service, "supports_acp", lambda _: False)
+    monkeypatch.setattr(service, "_code_sha", lambda: "original")
+    owner.start()
+    try:
+        for _ in range(200):
+            if client.status()["online"]:
+                break
+            time.sleep(0.02)
+        assert client.status()["code_sha"] == "original"
+        for lid in ("claude-lead", "codex-lead"):
+            client.request("send", lid, text="start")
+        client.request("send", "claude-lead", text="later", delivery="queue")
+        monkeypatch.setattr(service, "_code_sha", lambda: "updated")
+        client.request("send", "claude-lead", text="follow")
+        messages = wait_for(client, "claude-lead")
+        assert messages[-1]["content"] == "complete"
+        assert all(m["status"] == "done" for m in messages)
+        assert client.status()["online"]
+        client.request("send", "codex-lead", text="follow")
+        assert all(m["status"] == "done" for m in wait_for(client, "codex-lead"))
+        owner.join(timeout=5)
+        assert not owner.is_alive()
+        assert not client.status()["online"]
+    finally:
+        stop.set()
+        owner.join(timeout=4)
+
+
+@pytest.mark.parametrize("exported", [False, True])
+def test_idle_owner_hands_unclaimed_request_to_fresh_service(tmp_path, monkeypatch, exported):
+    from vibqa.ops import chat_service as service
+
+    store = OpsStore(tmp_path / "db/ops.sqlite")
+    client = service.ChatClient(store, tmp_path)
+    stop = threading.Event()
+    owners = []
+
+    def launch(*args, **kwargs):
+        worker = threading.Thread(target=service.serve, args=(tmp_path, tmp_path, stop), daemon=True)
+        owners.append(worker)
+        worker.start()
+
+    def digest():
+        if threading.current_thread() is owners[0]:
+            return "old" if exported or not changed else "new"
+        return "new" if exported or len(owners) > 1 else "old"
+
+    changed = False
+    monkeypatch.setattr(service, "supports_acp", lambda _: False)
+    monkeypatch.setattr(service, "_code_sha", digest)
+    monkeypatch.setattr(service.subprocess, "Popen", launch)
+    launch()
+    try:
+        for _ in range(200):
+            if client.status()["online"]:
+                break
+            time.sleep(0.02)
+        assert client.status()["code_sha"] == "old"
+        changed = True
+        client.request("reset", "claude-lead")
+        assert len(owners) == 2
+        assert client.status()["code_sha"] == "new"
+        assert len(store.list_chat_messages("claude-lead")) == 1
+        with store._conn() as conn:
+            assert not conn.execute("SELECT * FROM chat_requests").fetchall()
+    finally:
+        stop.set()
+        for worker in owners:
+            worker.join(timeout=4)
+
+
+def test_legacy_heartbeat_cannot_authorize_replacing_owner(tmp_path, monkeypatch):
+    from vibqa.ops import chat_service as service
+
+    store = OpsStore(tmp_path / "ops.sqlite")
+    with store._conn() as conn:
+        conn.execute("DROP TABLE chat_capabilities")
+        conn.execute(
+            "CREATE TABLE chat_capabilities(singleton INTEGER PRIMARY KEY, pid INTEGER, steering TEXT)"
+        )
+        conn.execute("INSERT INTO chat_capabilities VALUES(1,123,'[]')")
+        conn.execute("INSERT INTO chat_service VALUES(1,123,?)", (time.time(),))
+    client = service.ChatClient(OpsStore(store.db_path), tmp_path)
+    monkeypatch.setattr(service.subprocess, "Popen", lambda *a, **kw: pytest.fail("duplicate owner"))
+    assert client.status()["code_sha"] is None
+    client._start_if_needed()
+    with store._conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO chat_capabilities VALUES(1,123,'[]')")
+        service._advertise(conn, {"claude"}, "new")
+        assert conn.execute("SELECT code_sha FROM chat_capabilities").fetchone()[0] == "new"
+
+
+def test_event_window_drains_backlog_and_keeps_chat_history(tmp_path):
+    store = OpsStore(tmp_path / "ops.sqlite")
+    msg = store.add_chat_message(lead_id="claude-lead", role="user", content="keep me")
+    with store._conn() as conn:
+        conn.execute("DROP TRIGGER ops_events_roll")
+        with conn:
+            conn.execute("BEGIN")
+            conn.executemany(
+                "INSERT INTO ops_events(id,topic,created_at) VALUES(?,'old','')",
+                [(i * 2,) for i in range(2, 2082)],
+            )
+    store = OpsStore(store.db_path)
+    stop = threading.Event()
+    with store._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        worker = threading.Thread(target=store.drain_old_events, args=(stop,), daemon=True)
+        worker.start()
+        store.emit_event("concurrent", {}, conn=conn)
+        conn.commit()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    newest = store.emit_event("final", {})
+    events = store.fetch_events_since(0, 3000)
+    assert len(events) == 2000
+    assert events[0]["id"] == (2082 - 1998) * 2
+    assert [e["id"] for e in events[-2:]] == [newest - 1, newest]
+    assert store.list_chat_messages("claude-lead") == [msg]
+
+
+def test_ops_digest_tracks_module_changes_only(tmp_path, monkeypatch):
+    from vibqa.ops import chat_service as service
+
+    source = tmp_path / "chat_service.py"
+    monkeypatch.setattr(service, "__file__", str(source))
+    source.write_text("original")
+    before = service._code_sha()
+    (tmp_path / "chat.log").write_text("event")
+    assert service._code_sha() == before
+    helper = tmp_path / "helper.py"
+    helper.write_text("helper")
+    assert service._code_sha() != before
+    helper.unlink()
+    assert service._code_sha() == before
+    source.write_text("changed")
+    assert service._code_sha() != before
