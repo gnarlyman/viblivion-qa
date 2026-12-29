@@ -31,6 +31,12 @@ def add_play_parser(sub: Any) -> None:
     inspect_turn = psub.add_parser("explain", help="Explain one recorded journal or chapter turn")
     inspect_turn.add_argument("session_or_chapter", help="Session ID, chapter directory or seal.json path")
     inspect_turn.add_argument("--at", type=int, required=True, help="Journal turn number")
+    bench = psub.add_parser("benchmark", help="Measure inventory and combat rules offline")
+    bench.add_argument("--suite", choices=("all", "inventory", "combat"), default="all")
+    bench.add_argument("--candidate", choices=("legacy", "fight-model"), default="legacy",
+                       help="Combat model to score (inventory retains the legacy adapter)")
+    bench.add_argument("--recent", type=int, metavar="N", help="Newest N completed sessions with turn logs")
+    bench.add_argument("--json-out", type=Path, help="Write a baseline report outside the session archive")
     gate = psub.add_parser("replay-gate", help="Check recorded play contracts offline")
     gate.add_argument("--manifest", type=Path, help="Use an explicit play-replay/1 manifest")
     gate.add_argument("--suite", choices=("all", "walk", "combat", "menu", "post"), default="all")
@@ -737,6 +743,10 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         from vibqa.play.soak import explain
 
         return explain.main(sessions_root(cfg), args)
+    if cmd == "benchmark":
+        from .soak import benchmarks
+
+        return benchmarks.main(cfg, args)
     if cmd == "replay-gate":
         from . import replay_gate
 

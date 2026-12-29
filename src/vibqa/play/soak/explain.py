@@ -8,9 +8,10 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from vibqa.play import journal, retention
 from vibqa.play.results import ActionResult
 from vibqa.play.state import WorldSnapshot
+
+from . import recording
 
 
 def _owner(action: dict) -> str:
@@ -53,47 +54,15 @@ def _owner(action: dict) -> str:
     return "unknown"
 
 
-def _complete(path: Path):
-    with journal.open_lines(path) as stream:
-        for line in stream:
-            if line.endswith(b"\n"):
-                yield json.loads(line)
-
-
-def _flight(folder: Path, at: int):
-    """Standalone decisions have one-based turns. Adjacent samples do not prove causality."""
-    for row in _complete(folder / "decisions.jsonl"):
-        if row["turn"] != at or row["role"] != "decision":
-            continue
-        before, after = {}, {}
-        for sample in _complete(folder / "telemetry_10hz.jsonl"):
-            if sample["world_frame"] > row["world_frame"]:
-                after = sample
-                break
-            before = sample
-        return dict(
-            turn=at,
-            before=before,
-            after=after,
-            action=row["intent"],
-            result={"outcome": "unverified_flight_sample"},
-            sampled=True,
-        )
-    return None
-
-
 def explain(folder: Path, at: int) -> str:
     if at < 0:
         raise ValueError("expected a non-negative turn")
-    flight = folder / "flight_log"
-    if (
-        not journal.kept(folder / "turns.jsonl")
-        and not (folder / "chapters").is_dir()
-        and journal.kept(flight / "decisions.jsonl")
-    ):
-        row = _flight(flight, at)
+    if folder.name == "seal.json" and folder.is_file():
+        folder = folder.parent
+    if recording.has_turns(folder):
+        row = next(recording.rows(folder, at=at), None)
     else:
-        row = next(retention.iter_records(folder, at=at), None)
+        row = next((r for r in recording.flight_turns(folder) if r["turn"] == at), None)
     if row is None:
         raise ValueError(f"No recorded turn {at} in {folder}")
     before, after = row.get("before") or {}, row.get("after") or {}

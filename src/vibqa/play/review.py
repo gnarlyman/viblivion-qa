@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from vibqa.play import journal
+from vibqa.play.soak import recording
 
 LOOKS = {"aim", "sweep", "comb", "ring"}  # the crosshair searches for one thing
 WALKS = {"walk", "detour"}
@@ -45,14 +45,12 @@ class _Step(NamedTuple):
 
 
 def rows(path: Path) -> Iterator[dict[str, Any]]:
-    if not journal.kept(path):
-        return
-    with journal.open_lines(path) as file:
-        for line in file:
-            try:
-                yield json.loads(line)
-            except ValueError:  # the last line of a running session
-                continue
+    if path.name == "turns.jsonl":
+        yield from recording.turns(path.parent)
+    elif path.name in ("status.jsonl", "driver_io.jsonl"):
+        yield from recording.rows(path.parent, path.stem)
+    else:
+        yield from recording.legacy(path)
 
 
 def _hex(ref: Any) -> str | None:
@@ -118,6 +116,7 @@ def _same_place(times: list[tuple[int, float, Any]], end: Any) -> list[tuple[int
 
 
 def review(directory: Path) -> dict[str, Any]:
+    flight = not recording.has_turns(directory) and recording.has_flight(directory)
     places = [(int(r.get("records") or 0), str(r["location"])) for r in rows(directory / "status.jsonl")
               if r.get("location")]
     marks = [turn for turn, _ in places]
@@ -145,7 +144,8 @@ def review(directory: Path) -> dict[str, Any]:
         gap.clear()
 
     for row in rows(directory / "turns.jsonl"):
-        action, turns = row.get("action") or {}, row["turn"] + 1
+        action = row.get("action") or {}
+        turns += 1
         for near in (row.get("model_obs") or {}).get("nearby") or ():
             if near.get("name"):
                 names[near["ref"]] = near["name"]
@@ -191,7 +191,8 @@ def review(directory: Path) -> dict[str, Any]:
             found.append(Finding("took long", spent, span, where(span[0], pos), f"{what} ({outcome}) "
                                  + ", ".join([f"{k} {v:.0f} s" for k, v in most.most_common(3)]
                                              + [f"{k}: {v}" for k, v in brought.items()])))
-        again[what, outcome].append((row["turn"], spent, pos))
+        if not row.get("sampled"):
+            again[what, outcome].append((row["turn"], spent, pos))
         steps.clear()
     idle()
     for (what, outcome), times in again.items():
@@ -205,12 +206,21 @@ def review(directory: Path) -> dict[str, Any]:
 
     picks = list(rows(directory / "situation/choices.jsonl"))
     plans = list(rows(directory / "situation/plans.jsonl"))
+    if flight:
+        for record in recording.flight_decisions(directory):
+            usage = record.get("usage") or {}
+            if record.get("role") == "decision":
+                tokens = sum(int(usage.get(k) or 0) for k in ("input_tokens", "output_tokens"))
+                picks.append({"source": "decision", "tokens": tokens,
+                              "waited_s": (record.get("latency_ms") or 0) / 1000})
+            else:
+                plans.append(record)
     asked = [p for p in picks if p.get("source") == "decision"]
     failed = [p for p in plans if "failed" in str(p.get("why"))]
     for plan in failed:
         found.append(Finding("plan step failed", 0.0, (plan["turn"], plan["turn"]), "", str(plan["why"])))
     return {
-        "session_id": directory.name, "turns": turns, "seconds": round(total, 1),
+        "sampled": flight, "session_id": directory.name, "turns": turns, "seconds": round(total, 1),
         "lost_s": {k: round(sum(f.seconds for f in found if f.kind == k), 1) for k in
                    dict.fromkeys(f.kind for f in sorted(found, key=lambda f: -f.seconds))},
         "by_action": {k: {"seconds": round(v, 1), "times": actions[k]} for k, v in by_action.most_common()},
@@ -243,6 +253,8 @@ def text(out: dict[str, Any], limit: int = 25) -> str:
         "Time: " + ", ".join(share) + f", between moves {out['by_step'].get('between moves', 0):.0f} s",
         "Plans: " + ", ".join(f"{v}x {k}" for k, v in minds["plan_reasons"].items()),
         "Lost: " + (", ".join(f"{k} {v:.0f} s" for k, v in out["lost_s"].items()) or "nothing found"), ""]
+    if out.get("sampled"):
+        lines.append("Flight log timings are sampled. Action outcomes are unverified.")
     for f in out["findings"][:limit]:
         lines.append(f"{f['seconds']:6.1f} s  {f['turns'][0]:>6}-{f['turns'][1]:<6} {f['kind']:<16} "
                      f"{f['text']}" + (f"  [{f['where']}]" if f["where"] else ""))
