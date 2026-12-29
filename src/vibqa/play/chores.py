@@ -29,7 +29,7 @@ from vibqa.play import (
     staffs,
 )
 from vibqa.play.nav import near
-from vibqa.play.ui import holdings
+from vibqa.play.ui import holdings, menus
 
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
@@ -109,42 +109,14 @@ class _Brew(loot._Search):
         return next((o for label in labels for o in menu["options"] if o.get("label") == label), None)
 
     def scroll_to(self, kind: str, *labels: str) -> dict[str, Any] | None:
-        # Down, then up: the list opens where it was left. Bread Loaf lay above that (nat_01_zzp).
-        for way in ("Scroll down", "Scroll up"):
-            for _ in range(16):
-                if (row := self.row(kind, *labels)) is not None:
-                    return row
-                if (there := self.bring_up(set(labels))) == "absent":
-                    return None
-                if there == "shown":
-                    continue
-                on = self.row(kind, way)
-                if on is None or self.pick(on["i"]) not in ("scrolled", "clicked"):
-                    break
-        return None
+        found = menus.rows(self, kind, set(labels))
+        return min(found, key=lambda o: labels.index(o["label"]), default=None)
 
     def open(self) -> bool:
         self.step({"type": "press", "key": "inventory"}, "brew_open")
-        tab = self.row("inventory", "Alchemy tab")
-        if tab is not None:
-            self.pick(tab["i"])
-        # The list opens where it was left, on the Alchemy tab already. life_01_038 had its mortar above that,
-        # looked only further down, was told "no mortar" and went from Anvil to Chorrol for one (AI-482).
-        for way in ("Scroll down", "Scroll up"):
-            for _ in range(16):
-                menu = self.menu()
-                if menu.get("kind") == "alchemy":
-                    return True
-                if menu.get("kind") != "inventory":
-                    return False
-                if self.bring_up(lambda name: "mortar" in name.casefold()) == "absent":
-                    return False
-                rows = self.menu()["options"]
-                row = next((o for o in rows if "mortar" in str(o.get("label", "")).casefold()),
-                           next((o for o in rows if o.get("label") == way), None))
-                if row is None or self.pick(row["i"]) not in ("clicked", "scrolled"):
-                    break
-        return False
+        found = menus.rows(self, "inventory", lambda name: "mortar" in name.casefold(), tab="Alchemy tab")
+        return bool(found) and self.pick(found[0]["i"]) in menus.MOVED and (
+            self.menu().get("kind") == "alchemy")
 
     def mix(self, names: list[str]) -> bool:
         """Put each ingredient in a slot, unless the last potion left it there.

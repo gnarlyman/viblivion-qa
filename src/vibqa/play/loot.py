@@ -37,7 +37,7 @@ from vibqa.play import (
     v3,
 )
 from vibqa.play import protocol as P
-from vibqa.play.ui import LIGHT_ARM, holdings
+from vibqa.play.ui import LIGHT_ARM, holdings, menus
 
 TOWNS = (*(c.casefold() for c in free_gear.CITIES), "kvatch", "bliss", "crucible")
 REACH = 1500.0  # bodies and containers within this distance are visited
@@ -199,6 +199,9 @@ class _Search:
         self.steps += 1
         self.frames += int(obs.get("frames_run", 0))
 
+    def menu(self) -> dict[str, Any]:
+        return _menu(self.s)
+
     def pick(self, i: int) -> str:
         out = skills.menu_select(self.s, i)
         self.steps += out["steps"]
@@ -213,10 +216,15 @@ class _Search:
         return out["outcome"]
 
     def past(self, menu: dict[str, Any]) -> bool:
-        """Click away a notice, which has one answer. The game puts it over the mortar and the counter when a
-        skill reaches its next rank: rt_life_51 stopped brewing for it, and clicked ten times by hand
-        (AI-748)."""
+        """Click away a notice: one with one answer, or of a quest that has moved on. The game puts it over
+        the mortar and the counter when a skill reaches its next rank: rt_life_51 stopped brewing for it, and
+        clicked ten times by hand (AI-748)."""
+        from vibqa.play import onward  # it imports the walk, and the walk this module
+
         rows = menu.get("options") or ()
+        if notice := onward._notice({"menu": menu}):
+            self.notices.append(notice)
+            return self.pick(0) == "clicked"
         if len(rows) != 1 or menu.get("kind") not in belongings.NOTICES:
             return False
         self.notices.append(" ".join(map(str, menu.get("text") or ())))
@@ -336,15 +344,18 @@ class _Search:
     def close(self) -> bool:
         if self.s.cur.get("top_menu") == BOOK_MENU:
             self.shut_book()
-        for _ in range(3):
-            if self.s.cur.get("mode") == 2:
+        for _ in range(5):
+            # What she took can move a quest on, and the game says so when the list has closed: inv_lab_loot7
+            # stood before that notice, and neither went on searching nor put on what it had found.
+            if self.s.cur.get("mode") == 2 and not self.past(self.menu()):
                 if self.s.cur.get("top_menu") == 1011:
                     return False  # a message needs its own button: nat_01_b pressed Tab at one 39 times
                 self.step({"type": "press", "key": "tab"}, "loot_close")
             for _ in range(OPEN_WAITS):
                 if self.s.cur.get("mode") == 1 and not self.s.cur.get("fade_lock"):
                     return True
-                if self.s.cur.get("mode") == 2 and _menu(self.s).get("kind") in ("container", "quantity"):
+                if self.s.cur.get("mode") == 2 and self.menu().get("kind") in (
+                        "container", "quantity", *belongings.NOTICES):
                     break
                 self.step(None, "loot_wait")
         return self.s.cur.get("mode") == 1
@@ -361,56 +372,39 @@ class _Search:
         """Take what `wanted` names. Names already refused by the game are not tried twice. Better armor and
         weapons are also listed in `gear`, to be put on afterwards. `hers`: her own things, taken back.
         `stolen`: it is somebody else's, and only these are worth it. Empty: whatever she can use herself."""
-        from vibqa.play import onward  # it imports the walk, and the walk this module
-
         before = belongings_counts(self.s)
         tried: set[str] = set()
         left: dict[str, None] = {}
-        scrolled = back = 0
-        for _ in range(CLICKS + 2 * len(hers)):
-            menu = _menu(self.s)
-            if menu.get("kind") == "quantity":
-                # The whole stack is already chosen.
-                ok = next((o["i"] for o in menu["options"] if o.get("label", "").casefold() == "ok"), None)
-                if ok is None or self.pick(ok) != "clicked":
-                    break
-                continue
-            if notice := onward._notice({"menu": menu}):  # taking it moved a quest on
-                self.notices.append(notice)
-                if self.pick(0) != "clicked":
-                    break
-                continue
-            if menu.get("kind") != "container" or menu.get("showing") == "inventory":
-                break
-            pack = _Pack(self.s)
-            if not pack.complete:
-                break
+
+        def due() -> tuple[dict[str, Any], str | None] | None:
+            menu, pack = self.menu(), _Pack(self.s)
+            if menu.get("kind") != "container" or menu.get("showing") == "inventory" or not pack.complete:
+                return None
             rows = [o for o in menu["options"] if o.get("category") or o.get("stats")]
             left.update(dict.fromkeys(str(o.get("label")) for o in rows))
             for o in rows:
                 self._weigh(o, pack)
-            row = next((
-                o for o in rows if o["label"] not in tried and (
-                    o["label"] in stolen if stolen else
-                    o["label"] in hers or (why := wanted(self.s, o, pack, body=body)) and (
-                        stolen is None or why != "valuable"))), None)  # no honest merchant buys that
-            if row is not None:
-                tried.add(row["label"])
-                why = wanted(self.s, row, pack, body=body)
-                if self.pick(row["i"]) == "clicked" and why in ("better weapon", "better armor"):
-                    gear.append(row["label"])
-                continue
-            # A row half outside the list is clicked on the tab of its kind, and only that kind is shown from
-            # then on. Two hunters kept the keys to the next door that way, and their gold (AI-513).
-            every = next((o["i"] for o in menu["options"] if o.get("label") == "All items tab"), None)
-            if every is not None and back < TABS:
-                back, scrolled = back + 1, 0
-                if self.pick(every) == "clicked":
+                if o["label"] in tried:
                     continue
-            down = next((o["i"] for o in menu["options"] if o.get("label") == "Scroll down"), None)
-            if down is None or scrolled >= 6 or self.pick(down) not in ("scrolled", "clicked"):
+                why = wanted(self.s, o, pack, body=body)
+                if o["label"] in stolen if stolen else o["label"] in hers or why and (
+                        stolen is None or why != "valuable"):  # no honest merchant buys that
+                    return o, why
+            return None
+
+        # A row half outside the list is clicked on the tab of its kind, and only that kind is shown from then
+        # on. Two hunters kept the keys to the next door that way, and their gold.
+        for _ in range(TABS):
+            for _ in menus.pages(self, "container"):
+                while found := due():
+                    row, why = found
+                    tried.add(row["label"])
+                    done = menus.obtain(self, "take", row, (row.get("stats") or {}).get("count") or 1)
+                    if done.effect.items and why in ("better weapon", "better armor"):
+                        gear.append(row["label"])
+            every = menus.option(self.menu(), menus.ALL)
+            if every is None or self.pick(every) != "clicked":
                 break
-            scrolled += 1
         after = belongings_counts(self.s)
         got = {self.s.name_of(None, fid) or fid: n - before.get(fid, 0) for fid, n in after.items()
                if n > before.get(fid, 0)}
@@ -494,47 +488,13 @@ class _Search:
             self.frames += done["frames"]
         return on
 
-    def show(self, name: str, tab: str, worn: bool = False, onward: bool = False,
-             stack: int = 0, worst: bool = False) -> dict[str, Any] | None:
-        """The row of `name` in the open inventory: its tab first, then the list up and down. Of several, the
-        one in the best condition, or the `worn` one, or the `worst` one that is not worn: to let go of.
-        `onward`: down first, for things asked for in the order of the list. Up first for each of twenty
-        things was 135 clicks. `stack`: how many there are of the one that is meant, for two brews can have
-        one name.
-
-        The tab that is open has no button. nat_01_u took five pieces of steel and put none on: the armor tab
-        was open, its button was looked for in vain, and that was the end of it."""
-        moves = [tab, "Scroll down", "Scroll up"] if onward else [tab, "Scroll up", "Scroll down"]
-        whole = False
-        for _ in range(16):
-            menu = _menu(self.s)
-            if menu.get("kind") != "inventory":
-                return None
-            alike = [o for o in menu["options"] if o.get("label") == name]
-            if alike and len(alike) < sum(n == name for _, n in menu.get("_rows") or ()) and not whole:
-                whole = True  # the others are just out of view
-                self.bring_up(name)
-                continue
-            if alike:
-                return max(alike, key=lambda o: (stack == ((o.get("stats") or {}).get("count") or 1),
-                                                 (worn or worst) and bool(o.get("equipped")) is not worst,
-                                                 ((o.get("stats") or {}).get("condition") or 0)
-                                                 * (-1 if worst else 1)))
-            there = self.bring_up(name)
-            if there == "shown":
-                continue
-            if there == "absent":  # not in this list: only the tab of its kind may still have it
-                moves = [m for m in moves if m == tab]
-            while moves:
-                i = next((o["i"] for o in menu["options"] if o.get("label") == moves[0]), None)
-                if i is not None and self.pick(i) in ("clicked", "scrolled"):
-                    if moves[0] == tab:
-                        moves.pop(0)
-                    break
-                moves.pop(0)
-            else:
-                return None
-        return None
+    def show(self, name: str, tab: str, worn: bool = False, stack: int = 0) -> dict[str, Any] | None:
+        """The row of `name` in the open inventory. Of several, the one in the best condition, or the `worn`
+        one. `stack`: how many there are of the one that is meant, for two brews can have one name."""
+        alike = menus.rows(self, "inventory", name, tab=tab)
+        return max(alike, key=lambda o: (stack == ((o.get("stats") or {}).get("count") or 1),
+                                         worn and bool(o.get("equipped")),
+                                         (o.get("stats") or {}).get("condition") or 0), default=None)
 
     def take_off(self, names: list[str]) -> list[str]:
         """Unequip worn pieces through the inventory. Returns what is off now."""

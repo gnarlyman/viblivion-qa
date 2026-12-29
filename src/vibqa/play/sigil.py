@@ -19,7 +19,7 @@ from vibqa.play import belongings, bonuses, chores, foes, loot, made_gear, skill
 from vibqa.play import esm_names as E
 from vibqa.play import magic as M
 from vibqa.play import protocol as P
-from vibqa.play.ui import holdings
+from vibqa.play.ui import holdings, menus
 
 KIND = "sigil_stone"  # the menu
 TAB = "Miscellaneous tab"
@@ -224,18 +224,12 @@ class _Work(chores._Brew):
 
     def another(self, name: str, tried: set[Any], kind: str = KIND) -> bool:
         """Open the next stone of this name, or whatever else opens a menu of its own."""
-        if self.show(name, TAB) is None:
+        rows = menus.rows(self, "inventory", name, tab=TAB)
+        row = next((o for o in rows if o.get("_place") not in tried), None)
+        if row is None:
             return False
-        for _ in range(4):
-            rows = [o for o in loot._menu(self.s).get("options") or () if o.get("label") == name]
-            if row := next((o for o in rows if o.get("_place") not in tried), None):
-                tried.add(row.get("_place"))
-                return self.pick(row["i"]) == "clicked" and self.wait_for(kind) == kind
-            down = next((o["i"] for o in loot._menu(self.s).get("options") or ()
-                         if o.get("label") == "Scroll down"), None)
-            if down is None or self.pick(down) not in ("scrolled", "clicked"):
-                return False
-        return False
+        tried.add(row.get("_place"))
+        return self.pick(row["i"]) == "clicked" and self.wait_for(kind) == kind
 
     def back(self) -> bool:
         """From the stone to the pack, with nothing done."""

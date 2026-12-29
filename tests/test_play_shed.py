@@ -47,9 +47,19 @@ def test_she_is_over_the_limit_only_when_the_game_says_so():
 
 
 def _bag(monkeypatch, s):
+    """Her pack as the open menu lists it. A row goes by its name."""
     done = []
-    run = SimpleNamespace(steps=0, frames=0, step=lambda action, kind, frames=6: done.append(kind),
-                          show=lambda name, tab, **how: {"i": name}, close=lambda: done.append("close"))
+    s.cur["top_menu"] = 1002
+    s.cur["possessions"]["items_complete"] = True
+
+    def menu():
+        return {"kind": "inventory", "options": [
+            {"i": NAMES[i["id"][2:]], "label": NAMES[i["id"][2:]], "equipped": i.get("equipped"),
+             "stats": {"count": i["count"]}} for i in s.cur["possessions"]["items"]]}
+
+    run = SimpleNamespace(s=s, steps=0, frames=0, step=lambda action, kind, frames=6: done.append(kind),
+                          menu=menu, bring_up=lambda test: "absent", pick=lambda i: "clicked",
+                          past=lambda menu: False, close=lambda: done.append("close"))
     monkeypatch.setattr(loot, "_Search", lambda session: run)
     monkeypatch.setattr(loot, "belongings_counts", lambda session: {
         i["id"][2:]: i["count"] for i in session.cur["possessions"]["items"]})
@@ -361,8 +371,15 @@ MANY, FEW = "FF0042E5", "FF004642"
 def _two_brews(monkeypatch, most=999):
     """batch1_knight_090: 87 potions and 7 others, both called Restore Fatigue. The menu asks how many."""
     left, asked, answers = {MANY: 87, FEW: 7}, {}, []
-    s = SimpleNamespace(cur={"mode": 2})
+    pack = {"items_complete": True}
+    s = SimpleNamespace(cur={"mode": 2, "top_menu": 1002, "possessions": pack},
+                        name_of=lambda ref, base: "Restore Fatigue")
     rows = {4: FEW, 5: MANY}
+
+    def tell():
+        pack["items"] = [{"id": f, "ft": 40, "count": n} for f, n in left.items() if n]
+
+    tell()
 
     def menu(session):
         if asked:
@@ -383,7 +400,8 @@ def _two_brews(monkeypatch, most=999):
 
     def pick(self, i):
         if i == 0:
-            left[asked["of"]] -= asked["count"]
+            left[asked["of"]] -= asked.get("count", left[asked["of"]])  # it opens with all of them
+            tell()
         answers.append((asked["of"], ("Ok", "Cancel")[i]))
         asked.clear()
         return "clicked"
@@ -410,7 +428,7 @@ def test_what_does_not_fall_is_not_clicked_once_for_each_of_it(monkeypatch):
     s, left, answers = _two_brews(monkeypatch, most=3)
     down = {}
     shed._let_fall(s, loot._Search(s), [(60, "Restore Fatigue", "Alchemy tab", MANY)], down)
-    assert answers == [(MANY, "Cancel")] * shed.IN_VAIN and not down and left[MANY] == 87
+    assert answers == [(MANY, "Cancel")] and not down and left[MANY] == 87
 
 
 @pytest.mark.parametrize("start, goal, moves, outcome", [

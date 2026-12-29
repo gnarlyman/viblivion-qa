@@ -12,6 +12,7 @@ from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry, S
 from vibqa.play.state import ItemRecord, StackView, WorldSnapshot
 
 _INVENTORY, _CONTAINER = 1002, 1008
+_BIG_FOUR = 1  # `top_menu` while one of the four pages of her own menu is open
 _MENUS = {
     "equip": _INVENTORY,
     "unequip": _INVENTORY,
@@ -67,6 +68,8 @@ def _visible(obs):
 
 def _hijacked(obs: Observation, expected: int, *, allow_closed=False) -> bool:
     top = obs.get("top_menu")
+    if top == _BIG_FOUR and obs.get("menu_class"):
+        top = obs["menu_class"]  # the pack, the magic, the map and her figures say which they are only there
     if top != expected and not (allow_closed and top == 0):
         return True
     if top == 0 and obs.get("mode") == 2:
@@ -78,6 +81,7 @@ def _hijacked(obs: Observation, expected: int, *, allow_closed=False) -> bool:
         or t.get("n") in ("message_text", "prompt", "confirm")
         or _LOAD.search(str(t.get("s", "")))
         for t in _visible(obs)
+        if not str(t.get("n")).endswith("_item_name")  # a scroll is called "Lighten Load"
     )
 
 
@@ -148,11 +152,12 @@ class MenuTransactions:
         return _MENUS[self.verb]
 
     def _wrong_pane(self, obs: Observation) -> bool:
-        # Barter and storage share menu 1008. The visible switch names the *other* side.
+        # Barter and storage share menu 1008: only a shop haggles, and only storage tells the weight. The
+        # visible switch names the *other* side.
         if self.menu != _CONTAINER:
             return False
         names = {t.get("n") for t in _visible(obs)}
-        if self.verb in ("store", "take") and names & {"cont_player_money_text", "cont_button_haggle"}:
+        if self.verb in ("store", "take") and "cont_button_haggle" in names:
             return True
         if self.verb in ("buy", "sell") and "cont_encumberance_text" in names:
             return True

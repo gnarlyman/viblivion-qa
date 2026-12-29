@@ -217,7 +217,7 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
 
     monkeypatch.setattr(care._Recovery, "step", step)
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
-    monkeypatch.setattr(care._Recovery, "options", lambda self, kind: [row])
+    monkeypatch.setattr(care._Recovery, "menu", lambda self: {"kind": "magic", "options": [row]})
     result = session.PlaySession._skill_for(s, action)()
     assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside"))
     assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside"))
@@ -245,16 +245,19 @@ def test_charm_opens_the_matching_tab_when_the_power_is_scrolled_out_of_view(mon
     shown = {"rows": full}
     clicked = []
 
-    def click(self, option):
+    def pick(self, i):
+        option = next(row for row in shown["rows"] if row["i"] == i)
         clicked.append(option["label"])
         if option["label"] == "Target magic tab":
             shown["rows"] = tab
         else:
             option["equipped"] = True
+        return "clicked"
 
     monkeypatch.setattr(care._Recovery, "step", lambda self, key, frames=0: None)
-    monkeypatch.setattr(care._Recovery, "click", click)
-    monkeypatch.setattr(care._Recovery, "options", lambda self, kind: shown["rows"])
+    monkeypatch.setattr(care._Recovery, "pick", pick)
+    monkeypatch.setattr(care._Recovery, "bring_up", lambda self, test: "unknown")
+    monkeypatch.setattr(care._Recovery, "menu", lambda self: {"kind": "magic", "options": shown["rows"]})
     s.step = lambda turn, purpose: dict(s.cur, rot=[0.88, 0], frames_run=5)
     result = care.charm(s, ref)
     assert clicked[:2] == ["Target magic tab", "Voice of the Emperor"]
@@ -295,7 +298,8 @@ def test_after_a_charm_scroll_the_old_spell_is_chosen_again(monkeypatch):
                      equipped=state["chosen"] == k) for k in (heal, fid)] if s.cur["mode"] == 2 else []
 
     monkeypatch.setattr(care._Recovery, "step", step)
-    monkeypatch.setattr(care._Recovery, "options", rows)
+    monkeypatch.setattr(care._Recovery, "menu", lambda self: {
+        "kind": "magic", "options": rows(self, "magic")})
     monkeypatch.setattr(care._Recovery, "click", lambda self, row: state.update(
         chosen=next(k for k, v in known.items() if v["name"] == row["label"])))
     def turn(action, purpose):
@@ -377,7 +381,7 @@ def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
             assert option == 1
             s.selected = confirm
         step(protocol.TurnFile(s.seq, 10, False), "click")
-        return dict(steps=1, frames=10)
+        return dict(steps=1, frames=10, outcome="clicked")
 
     s.step = step
     monkeypatch.setattr(v3, "menu_of", menu)
@@ -527,7 +531,7 @@ def test_strong_heals_first_and_small_ones_for_the_rest(monkeypatch):
     def click(session, option):
         on[0] = list(costs)[option]
         s.selected = True
-        return dict(steps=1, frames=10)
+        return dict(steps=1, frames=10, outcome="clicked")
 
     cast = []
 
@@ -544,7 +548,7 @@ def test_strong_heals_first_and_small_ones_for_the_rest(monkeypatch):
     monkeypatch.setattr(skills, "menu_select", click)
     worker = care._Recovery(s)
     worker.goal, worker.hp = 60, 40
-    assert worker.pick(False)["label"] == "Strong"
+    assert worker.choose(False)["label"] == "Strong"
     worker.cast_heal(dict(worker.heals[0]))
     assert cast[0] == "Strong" and set(cast[1:]) == {"Heal"}
 
@@ -2227,7 +2231,7 @@ def test_a_spell_list_scrolled_past_its_heading_still_offers_the_heal(monkeypatc
 
     def scrolls_first(session, option):
         clicks.append(option)
-        return click(session, option) if len(clicks) > 1 else dict(steps=1, frames=10)
+        return click(session, option) if len(clicks) > 1 else dict(steps=1, frames=10, outcome="scrolled")
 
     monkeypatch.setattr(v3, "menu_of", scrolled)
     monkeypatch.setattr(skills, "menu_select", scrolls_first)

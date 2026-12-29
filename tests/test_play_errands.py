@@ -174,7 +174,7 @@ def test_what_is_carried_is_no_longer_short_and_brewing_errands_spare_nothing():
 
 
 def test_the_shop_is_searched_once_for_it(monkeypatch):
-    from vibqa.play import loot, market
+    from vibqa.play import loot, market, skills
 
     s, calls = shopper(DUST), []
     monkeypatch.setattr(market, "unused", lambda session: {})
@@ -183,7 +183,7 @@ def test_the_shop_is_searched_once_for_it(monkeypatch):
     monkeypatch.setattr(market, "mind_food", lambda session: (set(), 0))
     monkeypatch.setattr(loot, "_menu", lambda session: {
         "kind": "container", "text": ["Ogier"], "barter": {"your_gold": 900}, "options": []})
-    monkeypatch.setattr(market.skills, "menu_select", lambda session, i: dict(
+    monkeypatch.setattr(skills, "menu_select", lambda session, i: dict(
         outcome="clicked", steps=1, frames=1))
     answers = iter([dict(outcome="not_for_sale"), dict(outcome="dear", price=700),
                     dict(outcome="bought", count=1, your_gold=870)])
@@ -203,10 +203,9 @@ def test_a_dear_thing_is_left_to_the_driver(monkeypatch):
     from vibqa.play import loot, market
 
     s = shopper(DUST)
-    shelf = {"barter": {"your_gold": 100}, "options": [
+    shelf = {"kind": "container", "showing": "container", "barter": {"your_gold": 100}, "options": [
         {"i": 3, "label": "Glow Dust", "stats": {"value": 71}}]}
     monkeypatch.setattr(loot, "_menu", lambda session: shelf)
-    monkeypatch.setattr(market, "_pages", lambda run, tab: iter([shelf]))
     monkeypatch.setattr(market, "_purchase", lambda run, label, count: pytest.fail("bought"))
     out = market.buy(s, "Glow Dust", stay=True, share=market.FAIR)
     assert out["outcome"] == "dear" and out["price"] == 71

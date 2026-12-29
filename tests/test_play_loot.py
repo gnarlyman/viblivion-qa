@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import apparel, loot, protocol, skills, v3, zones
+from vibqa.play.state import ItemRecord, StackView
+from vibqa.play.ui import menus
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000031": "Mythic Dawn Robe",
          "00000032": "Steel Boots", "000105E3": "Novice Mortar & Pestle", "000000C1": "Bandit",
@@ -247,9 +249,9 @@ def _world(monkeypatch, contents, *, owned=(), locked=(), kinds=None):
 
     def step(turn, kind):
         if kind == "loot_open":
-            s.cur["mode"] = 2
+            s.cur.update(mode=2, top_menu=1008)
         if kind == "loot_close":
-            s.cur["mode"] = 1
+            s.cur.update(mode=1, top_menu=0)
         return {"frames_run": 4}
 
     def menu_of(obs, **kw):
@@ -446,6 +448,35 @@ def test_a_message_box_is_not_closed_with_tab():
     s.cur.update(mode=2, top_menu=1011)
     s.step = lambda turn, kind: pytest.fail("a message needs its own button")
     assert loot._Search(s).close() is False
+
+
+def test_the_notice_that_comes_as_the_list_closes_is_clicked_away_and_the_search_goes_on(monkeypatch):
+    """inv_lab_loot7: a Focus Crystal moved a quest on, and the search ended before "Continue"."""
+    s, _ = _world(monkeypatch, {"000000D1": [GOLD], "000000D2": [BOOTS]})
+    menu_of, pick, step, shown = v3.menu_of, skills.menu_select, s.step, {"left": 1, "now": False}
+
+    def closing(turn, kind):
+        out = step(turn, kind)
+        if kind == "loot_close" and shown["left"]:
+            shown.update(left=0, now=True)
+            s.cur.update(mode=2, top_menu=1011)
+        return out
+
+    def click(session, i):
+        if not shown["now"]:
+            return pick(session, i)
+        shown["now"] = False
+        s.cur.update(mode=1, top_menu=0)
+        return {"outcome": "clicked", "steps": 1, "frames": 4}
+
+    s.step = closing
+    monkeypatch.setattr(skills, "menu_select", click)
+    monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {
+        "kind": "generic", "text": ["I have the first of three."], "options": [{"i": 0, "label": "Continue"}],
+    } if shown["now"] else menu_of(obs, **kw))
+    out = loot.loot(s)
+    assert out["outcome"] == "done" and out["took"] == {"Gold": 1, "Steel Boots": 1}
+    assert out["notices"] == ["I have the first of three."]
 
 
 def test_every_piece_found_is_put_on_when_the_armor_tab_is_already_open(monkeypatch):
@@ -719,5 +750,8 @@ def test_of_two_with_one_name_the_worse_is_let_go_and_the_better_put_on(monkeypa
         "kind": "inventory", "options": rows, "_rows": [(n, "Ebony Cuirass") for n in range(3)]})
     run = loot._Search(s)
     found = [run.show("Ebony Cuirass", "Armor and clothing tab", **how)["i"]
-             for how in ({}, {"worst": True}, {"worn": True})]
-    assert found == [0, 1, 2]
+             for how in ({}, {"worn": True})]
+    assert found == [0, 2]
+    worse = StackView("00000001", 1, 20, 1, False, health=58.0)
+    record = ItemRecord("00000001", "Ebony Cuirass", "ARMO", max_health=100)
+    assert menus.which(rows, "drop", worse, record)["i"] == 1

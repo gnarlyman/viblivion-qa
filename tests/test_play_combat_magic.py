@@ -333,7 +333,7 @@ def test_protect_uses_one_verified_magic_menu_choice_and_observes_activation(mon
             assert index == 3
             row["equipped"] = True
             session.cur["possessions"]["selected_spell"] = "00000088" if case == "wrong_pick" else SPELL
-        return dict(steps=1, frames=1)
+        return dict(steps=1, frames=1, outcome="clicked")
 
     def step(tf, kind):
         actions.append(kind)
