@@ -122,6 +122,7 @@ from vibqa.play import (
     quest_uses,
     reach,
     readiness,
+    recharge,
     retention,
     review,
     running,
@@ -806,6 +807,7 @@ class PlaySession:
                     self.saved_whole = probe_saves.worn_whole(Path(self.node["save"]))
                     self.saved_spare = probe_saves.spare_health(Path(self.node["save"]))
                     self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
+                    self.saved_charge = recharge.saved(Path(self.node["save"]))
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
                     self._load_fight_memory()
@@ -1668,6 +1670,7 @@ class PlaySession:
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
                         self.sigil_stones = sigil.load(esm)
+                        self.soul_gems = recharge.load(esm)
                         if self.node:
                             made_gear.adopt(self, made_gear.from_save(
                                 Path(self.node["save"]), self.magic._bases))
@@ -1823,6 +1826,7 @@ class PlaySession:
                 self.saved_spare = probe_saves.spare_health(earned)
                 self._blows = self._mend_goes = 0  # wear is read now
                 self.broken_items = probe_saves.broken_gear(earned)
+                self.saved_charge = recharge.saved(earned)
                 self.progress.practice.checkpoint(earned)
                 journal = self.saved_journal
                 if self.quest_catalog:
@@ -2288,6 +2292,7 @@ class PlaySession:
             reach.observe(self, after)  # AI-364: who is after us, and has a way to us
             foes.mark(self, after)  # AI-382: and who would be, had they noticed us
             whereabouts.observe(self, before, after)  # AI-383: who has left through a door
+            recharge.observe(self, after)  # AI-898: a weapon whose magic has run out
             levers.observe(self, before, text)  # AI-382: which gate a lever opened
             attackers.observe(self, after)  # AI-352: who is attacking us
             if stash.keeps(self):  # AI-364
@@ -5628,6 +5633,8 @@ class PlaySession:
                     if out.get("outcome") in ("killed", "other_killed") and (
                             fetched := shed.take_back(self)):
                         out = {**out, "picked_up_again": fetched}
+                    if out.get("outcome") in ("killed", "other_killed") and (full := recharge.tend(self)):
+                        out = {**out, "recharged": full["recharged"]}
                     return {**out, **({"fought_with": drawn} if drawn else {}),
                             **({"outfit": dressed} if dressed else {})}
 

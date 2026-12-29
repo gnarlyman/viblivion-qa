@@ -234,15 +234,15 @@ class _Work(chores._Brew):
         return next((o for o in loot._menu(self.s).get("options") or () if tile is not None
                      and o.get("_tile") == tile), None)
 
-    def another(self, name: str, tried: set[Any]) -> bool:
-        """Open the next stone of this name."""
+    def another(self, name: str, tried: set[Any], kind: str = KIND) -> bool:
+        """Open the next stone of this name, or whatever else opens a menu of its own."""
         if self.show(name, TAB) is None:
             return False
         for _ in range(4):
             rows = [o for o in loot._menu(self.s).get("options") or () if o.get("label") == name]
             if row := next((o for o in rows if o.get("_place") not in tried), None):
                 tried.add(row.get("_place"))
-                return self.pick(row["i"]) == "clicked" and self.wait_for(KIND) == KIND
+                return self.pick(row["i"]) == "clicked" and self.wait_for(kind) == kind
             down = next((o["i"] for o in loot._menu(self.s).get("options") or ()
                          if o.get("label") == "Scroll down"), None)
             if down is None or self.pick(down) not in ("scrolled", "clicked"):

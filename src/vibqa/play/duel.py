@@ -255,6 +255,10 @@ MEND_SAFE_D = 500.0
 MEND_SAFE_MISSING = 10.0
 MEND_SAFE_CASTS = 3
 MEND_CAST_FRAMES = 90  # a heal holds us about 1.5 s
+# A foe that heals itself gains by every heal of ours. Veyra stood at 220 to 280 of 488 through 2,000 steps
+# with Mankar Camoran, cast 27 heals and struck 44 times, and he got back 910 health (AI-899). Once such a foe
+# has got back HEALER of its own, we heal below HEALER_MEND of ours only.
+HEALER, HEALER_MEND = 0.5, 0.35
 # Stop hiding from a caster that never comes round (sig_c18 vs FF0020A9: 610 ambush and 180 hide ticks over
 # three duel timeouts, it at full health 300-965 off). After HIDE_CYCLES ambushes run out with no contact,
 # the duel stops hiding from that foe and closes in. Counted per foe across duels; contact resets it.
@@ -1798,6 +1802,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
     zaps = zapped = 0
     dealt_total = lost_total = 0.0  # health this fight took off foes, and off us (see PROJECT)
     regrown = 0.0  # and what the foes got back (AI-753)
+    healed: dict[str, float] = {}  # each of them, while it lives
     windows, was_window, race_struck, race_window = 0, False, 0, False  # see MEND_RACE
     potions = _potions(session, obs) if DRINK else {}
     drink_t: dict[str, int] = {}
@@ -2269,6 +2274,8 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     dealt_total += foe_hp_seen[v.ref] - v.hp
                 elif (more := v.hp - foe_hp_seen.get(v.ref, v.hp)) > 0:
                     regrown += more
+                    if foe_hp_seen[v.ref] > 0:  # not one that was raised from the dead
+                        healed[v.ref] = healed.get(v.ref, 0.0) + more
                 foe_hp_seen[v.ref] = v.hp
         for v in views:
             if v.act == ACT_ATTACK and v.ref not in windup_mp and v.mp is not None:
@@ -2745,6 +2752,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
             hp < MEND_BELOW * max_hp
             or (max_hp - hp >= MEND_DEFICIT and mp_now is not None and mp_now >= MEND_FULL * peak_mp)
         )
+        # See HEALER: strike on instead.
+        race = isinstance(hp, (int, float)) and hp >= HEALER_MEND * max_hp and healed.get(
+            opp.ref, 0.0) >= HEALER * (opp.e.get("hp_base") or math.inf)
+        low = low and not race
         # See MEND_SAFE: no foe can reach us before the cast lands.
         step_frames = max(1, int(obs.get("frames_run") or tick))
         prev_d = (prev or {}).get("dist") or {}
@@ -2757,7 +2768,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
                     0.0, (prev_d.get(v.ref, v.d) - v.d) / step_frames) > v.reach.theirs + 20.0
                 for v in views)
         )
-        hurt = hurt or safe_rest
+        hurt = (hurt or safe_rest) and not race
         hp_frac_low = isinstance(hp, (int, float)) and hp < MEND_URGENT * max_hp
         dire = isinstance(hp, (int, float)) and hp < MEND_DIRE * max_hp
         # Only a kill window now: it recoils or staggers within our reach. sig_p55 seq 2171-2433: Scamp 206C
@@ -2811,7 +2822,7 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         )
         big = bool(big_heal and mend_spell and mp_now is not None and mp_now >= big_heal["cost"] and (
             hp_frac_low or strong_first(hp, max_hp, mp_now, big_heal, mend_big)))
-        if big and hp_frac_low and not mend_ready:
+        if big and hp_frac_low and not mend_ready and not race:
             close = [v for v in views if v.d < min(v.reach.theirs, MEND_REACH) + 120.0]
             mend_ready = bool(
                 others_clear and frames - mend_t > MEND_GAP and close and not cast_threats and not drawing
