@@ -180,14 +180,12 @@ def _menu(session: Any) -> dict[str, Any]:
     return menu
 
 
-class _Search:
+class _Search(menus.Clicks):
     def __init__(self, session: Any):
-        self.s = session
-        self.steps = self.frames = 0
+        super().__init__(session, "loot")
         self.locked = False
         self.tries = 0
         self.needed = False  # what a quest waits for lies in here: worth every pick she has
-        self.notices: list[str] = []
         self.heavy: dict[str, dict[str, int]] = {}  # quest things left for their weight
         self.enchanted: list[dict[str, Any]] = []
 
@@ -201,34 +199,6 @@ class _Search:
 
     def menu(self) -> dict[str, Any]:
         return _menu(self.s)
-
-    def pick(self, i: int) -> str:
-        out = skills.menu_select(self.s, i)
-        self.steps += out["steps"]
-        self.frames += out["frames"]
-        return out["outcome"]
-
-    def bring_up(self, wanted: Any, below: bool = False) -> str:
-        """`skills.bring_up`: "shown", "absent" from this list, or "unknown"."""
-        out = skills.bring_up(self.s, wanted, below=below)
-        self.steps += out["steps"]
-        self.frames += out["frames"]
-        return out["outcome"]
-
-    def past(self, menu: dict[str, Any]) -> bool:
-        """Click away a notice: one with one answer, or of a quest that has moved on. The game puts it over
-        the mortar and the counter when a skill reaches its next rank: rt_life_51 stopped brewing for it, and
-        clicked ten times by hand (AI-748)."""
-        from vibqa.play import onward  # it imports the walk, and the walk this module
-
-        rows = menu.get("options") or ()
-        if notice := onward._notice({"menu": menu}):
-            self.notices.append(notice)
-            return self.pick(0) == "clicked"
-        if len(rows) != 1 or menu.get("kind") not in belongings.NOTICES:
-            return False
-        self.notices.append(" ".join(map(str, menu.get("text") or ())))
-        return self.pick(rows[0]["i"]) == "clicked"
 
     def open(self) -> bool:
         self.tries = 0
@@ -402,7 +372,7 @@ class _Search:
                     done = menus.obtain(self, "take", row, (row.get("stats") or {}).get("count") or 1)
                     if done.effect.items and why in ("better weapon", "better armor"):
                         gear.append(row["label"])
-            every = menus.option(self.menu(), menus.ALL)
+            every = menus.option(self.menu(), *menus.ALL)
             if every is None or self.pick(every) != "clicked":
                 break
         after = belongings_counts(self.s)

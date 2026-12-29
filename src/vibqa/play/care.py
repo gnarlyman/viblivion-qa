@@ -495,13 +495,12 @@ def burning(obs: dict[str, Any]) -> float:
                if e.get("code") in BURNS and _number(e.get("remaining_s")) and e["remaining_s"] > 0)
 
 
-class _Recovery:
+class _Recovery(menus.Clicks):
     def __init__(self, session: Any, purpose: str = "heal"):
-        self.s = session
+        super().__init__(session, purpose)
         self.purpose = purpose
         self.goal = target_hp(session.cur, session.peak_hp)
         self.hp = session.cur.get("hp")
-        self.frames = self.steps = 0
         self.regen_steps = 0
         self.fought = False  # right after a kill, within the same action
         self.uses: list[dict[str, Any]] = []
@@ -639,28 +638,9 @@ class _Recovery:
     def click(self, row: dict[str, Any]) -> None:
         self.pick(row["i"])
 
-    def menu(self) -> dict[str, Any]:
-        menu = v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
-        if menu:
-            annotate(menu, self.s.magic)
-        return menu or {}
-
     def options(self, kind: str) -> list[dict[str, Any]]:
         menu = self.menu()
         return menu["options"] if menu.get("kind") == kind else []
-
-    def pick(self, i: int) -> str:
-        """For `menus`, as `loot._Search` does it."""
-        result = skills.menu_select(self.s, i)
-        self.steps += result["steps"]
-        self.frames += result["frames"]
-        return result["outcome"]
-
-    def bring_up(self, test: Any) -> str:
-        there = skills.bring_up(self.s, test)
-        self.steps += there["steps"]
-        self.frames += there["frames"]
-        return there["outcome"]
 
     def choose(self, potion: bool, *, learned: set[str] | None = None) -> dict[str, Any] | None:
         kind = "inventory" if potion else "magic"
@@ -691,15 +671,8 @@ class _Recovery:
             choice = next(r for r in candidates if r["label"] == best)
         if choice and potion:
             self.click(choice)
-        elif choice:
-            for _ in range(combat_magic.SELECT_TRIES):  # a click on a row out of view only scrolls to it
-                row = next((r for r in menus.rows(self, kind, choice["label"]) if _remedy(r, False)), {})
-                if not row or row.get("equipped"):
-                    break
-                self.click(row)
-            if not row.get("equipped") and not any(r.get("equipped") for r in self.options(kind)
-                                                   if r["label"] == choice["label"] and _remedy(r, False)):
-                choice = None
+        elif choice and not menus.choose(self, choice["label"], lambda r: _remedy(r, False)).goal_met:
+            choice = None
         # Never dismiss an intervening question, conversation or other unexpected menu.
         if self.s.cur.get("mode") == 2 and self.options(kind):
             self.step("tab")

@@ -11,6 +11,9 @@ SPELL = "00000100"
 EFFECT = dict(code="FRDG", range="touch", magnitude=15, duration=0, area=0, hostile=True, detrimental=True)
 
 
+_PACK_OPEN = {"mode": 2, "top_menu": 1, "menu_class": 1002}
+
+
 @pytest.mark.parametrize("event", ["down", "up", "miss", "stuck", "absent"])
 def test_drink_finds_hidden_potions_and_checks_the_inventory_delta(monkeypatch, event):
     # c28 t4791. The first page ends at Restore Fatigue, above Restore Magicka.
@@ -20,8 +23,8 @@ def test_drink_finds_hidden_potions_and_checks_the_inventory_delta(monkeypatch, 
                             lookup=lambda label, **_: profile if label == effect else [])
     stack = dict(ft=40, id="FF000DBD", count=0 if event == "absent" else 3)
     book = dict(items=[stack], items_complete=True)
-    s = SimpleNamespace(opt=SimpleNamespace(width=640, height=480), seq=0, cur={"possessions": book},
-                        magic=magic)
+    s = SimpleNamespace(opt=SimpleNamespace(width=640, height=480), seq=0, magic=magic,
+                        cur={**_PACK_OPEN, "possessions": book})
     sent = []
     scroll = "Scroll up" if event == "up" else "Scroll down"
     rows = [dict(label="Alchemy tab", i=0)]
@@ -61,7 +64,7 @@ def test_the_notice_that_no_fifth_potion_goes_down_is_closed(monkeypatch):
     profile = [dict(effect="Restore Health", range="self", magnitude=3, hostile=False, detrimental=False)]
     stack = dict(ft=40, id="FF001393", count=9)
     s = SimpleNamespace(opt=SimpleNamespace(width=640, height=480), seq=0,
-                        cur={"possessions": dict(items=[stack], items_complete=True)},
+                        cur={**_PACK_OPEN, "possessions": dict(items=[stack], items_complete=True)},
                         magic=SimpleNamespace(describe=lambda _: {"effects": profile},
                                               lookup=lambda label, **_: profile))
     pack = dict(kind="inventory", options=[dict(label="Restore Health", category="Potions", i=4)])
@@ -111,7 +114,7 @@ def test_drink_health_takes_the_strongest_and_reports_what_the_inventory_lost(mo
     stock = {fid: dict(ft=40, id=fid, count=2) for fid in _brews()}
     s = SimpleNamespace(
         opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
-        cur={"possessions": dict(items=list(stock.values()), items_complete=True)},
+        cur={**_PACK_OPEN, "possessions": dict(items=list(stock.values()), items_complete=True)},
         magic=SimpleNamespace(describe=lambda fid: _brews().get(fid, {}), lookup=lambda *a, **k: []),
     )
     rows = [dict(label=b["name"], category="Potions", i=n) for n, b in enumerate(_brews().values())]
@@ -143,7 +146,7 @@ def test_two_brews_of_one_name_are_told_apart_by_their_count(monkeypatch, plain,
              for fid, n in zip(brews, (plain, healing, aloe), strict=True) if n}
     s = SimpleNamespace(
         opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
-        cur={"possessions": dict(items=list(stock.values()), items_complete=True)},
+        cur={**_PACK_OPEN, "possessions": dict(items=list(stock.values()), items_complete=True)},
         magic=SimpleNamespace(describe=lambda fid: brews.get(fid, {}), lookup=lambda *a, **k: []),
     )
     order = list(stock) if plain != healing else [f for f in stock if f != "FF000007"]
@@ -169,7 +172,7 @@ def test_the_game_says_when_no_more_potions_go_down(monkeypatch, says, full):
     potion = dict(ft=40, id="FF000002", count=2)
     s = SimpleNamespace(
         opt=SimpleNamespace(width=640, height=480), seq=0, step=lambda tf, kind: {"frames_run": 0},
-        cur={"possessions": dict(items=[potion], items_complete=True)},
+        cur={**_PACK_OPEN, "possessions": dict(items=[potion], items_complete=True)},
         magic=SimpleNamespace(describe=lambda fid: _brews().get(fid, {}), lookup=lambda *a, **k: []))
     bag = dict(kind="inventory", options=[dict(label="Aloe Brew", category="Potions", i=0)])
     message = dict(kind="message", text=[says], options=[dict(label="Ok", i=0)])
@@ -878,7 +881,7 @@ class _Spellbook:
 
     def __init__(self, monkeypatch, names, on):
         self.names, self.on, self.top, self.clicks = names, on, 0, []
-        self.seq, self.opt = 0, SimpleNamespace(width=1280, height=720)
+        self.seq, self.opt, self.magic = 0, SimpleNamespace(width=1280, height=720), None
         self.cur = {"mode": 1, "possessions": {}}
         monkeypatch.setattr(combat_magic.v3, "menu_of", lambda *a, **k: self.menu())
         monkeypatch.setattr(combat_magic.skills, "menu_select", self.click)
@@ -902,7 +905,7 @@ class _Spellbook:
             self.top = max(0, self.top - 3)
         elif label != "All magic tab":
             self.on = label
-        return dict(steps=1, frames=10)
+        return dict(steps=1, frames=10, outcome="scrolled" if label.startswith("Scroll") else "clicked")
 
     def step(self, tf, kind):
         self.cur = {**self.cur, "mode": 2 if kind == "select_magic" else 1, "frames_run": tf.frames}
@@ -916,3 +919,28 @@ def test_a_spell_far_down_the_list_is_found(monkeypatch, name, ok):
     done, steps, _ = combat_magic.select(book, name)
     assert done is ok and book.cur["mode"] == 1 and steps == len(book.clicks) + 2
     assert book.on == (name if ok else "Spell 03")
+
+
+@pytest.mark.parametrize("told, ok", [("00000102", True), ("00000101", False)])
+def test_only_the_games_word_makes_a_spell_the_chosen_one(monkeypatch, told, ok):
+    """2,323 recorded magic menus tell it. A row that looks chosen is not enough. The list is told whole, and
+    was left at another tab."""
+    known = {"00000101": "Flare", "00000102": "Summon Skeleton"}
+    book = _Spellbook(monkeypatch, ["Flare"], "Flare")
+    book.magic = SimpleNamespace(describe=lambda fid: {"name": known.get(fid)}, lookup=lambda *a, **k: [])
+    seen, click = book.menu, book.click
+
+    def pick(session, i):
+        out = click(session, i)
+        if book.clicks[-1] == "All magic tab":
+            book.names = list(known.values())
+        book.cur = {**book.cur, "possessions": {"selected_spell": told}}
+        return out
+
+    monkeypatch.setattr(skills, "menu_select", pick)
+    monkeypatch.setattr(skills, "bring_up", lambda session, wanted, below=False: dict(
+        steps=0, frames=0, outcome="shown" if any(wanted(n) for n in book.names) else "absent"))
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **k: (lambda m: m and {**m, "options": [
+        o for o in m["options"] if o["label"] != "All magic tab" or len(book.names) == 1]})(seen()))
+    assert combat_magic.select(book, "Summon Skeleton")[0] is ok
+    assert book.clicks == ["All magic tab", "Summon Skeleton"] and book.cur["mode"] == 1

@@ -21,7 +21,8 @@ class Pack:
         self.cur = self.obs()
 
     def obs(self):
-        out = {"cursor": [300.0, 300.0], "frames_run": 9, "top": self.top, "mode": 2}
+        out = {"cursor": [300.0, 300.0], "frames_run": 9, "top": self.top, "mode": 2, "top_menu": 1,
+               "menu_class": 1002}
         if self.whole:
             out.update(menu_rows=[[i, 1000 + i, n] for i, n in enumerate(self.names)], menu_rows_all=True)
         return out
