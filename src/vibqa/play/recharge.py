@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from vibqa import probe_saves
 from vibqa.play import esm_names as E
 from vibqa.play import foes, immunity, kit, market, sigil, skills
+from vibqa.play import protocol as P
 
 KIND = "menu_1049"
 SOULS = 0, 150, 300, 800, 1200, 1600  # iSoulLevelValue: what each size gives
@@ -64,10 +65,14 @@ def saved(path: Path) -> dict[str, float]:
         value for stack in stacks for tag, value in stack if tag == CHARGE and math.isfinite(value)])}
 
 
-def observe(session: Any, obs: dict[str, Any]) -> None:
+def empty(obs: dict[str, Any]) -> bool:
     """The game says it once, at the first blow without magic."""
-    if any(EMPTY in str(line).casefold() for line in obs.get("hud_since") or ()) and (
-            arm := immunity.in_hand(obs)):
+    return any(EMPTY in str(line).casefold() for line in obs.get("hud_since") or ())
+
+
+def observe(session: Any, obs: dict[str, Any], before: dict[str, Any] | None = None) -> None:
+    # The line stays for a few looks, and by the last of them she may hold another weapon.
+    if empty(obs) and not empty(before or {}) and (arm := immunity.in_hand(obs)):
         _charges(session)[arm] = 0.0
 
 
@@ -75,6 +80,33 @@ def _charges(session: Any) -> dict[str, float]:
     if getattr(session, "saved_charge", None) is None:
         session.saved_charge = {}
     return session.saved_charge
+
+
+def annotate(session: Any, view: dict[str, Any], obs: dict[str, Any]) -> None:
+    """How much magic is left in what she can fight with. "261 shots left", the model read of a staff that
+    had none (AI-900). The save tells it, so a fight since then is not in it, but for the last drop."""
+    weapon = (view.get("gear_priorities") or {}).get("1_weapon")
+    if not isinstance(weapon, dict):
+        return
+    charges, rods = _charges(session), getattr(session, "staffs", None) or {}
+    arms = getattr(getattr(session, "apparel", None), "weapons", None) or {}
+    held, rows = immunity.in_hand(obs), {}
+    for item in (obs.get("possessions") or {}).get("items") or ():
+        form = P.fmt_id(P.parse_hex_id(item.get("id"))) or ""
+        rod, arm = rods.get(form), arms.get(form)
+        full, left = getattr(rod or arm, "charge", 0) or 0, charges.get(form)
+        if item.get("ft") != immunity.WEAPON or not item.get("count") or (
+                left is None and not (full and form == held)):
+            continue
+        name = (rod or arm).name if rod or arm else session.name_of(None, form) or f"item {form}"
+        text = "full" if left is None else f"{left:.0f} of {full}" if full else f"{left:.0f} left"
+        spent = left is not None and (left < rod.cost if rod else left <= 0)
+        rows[name] = text + (": empty, " + ("it does not shoot" if rod else "it strikes without magic")
+                             if spent else "")
+        if spent and rod and form == held:
+            weapon["wielding"] = f"{name}: empty, it does not shoot. Any blade is better"
+    if rows:
+        weapon["charge_at_last_save"] = rows
 
 
 def need(session: Any) -> Need | None:

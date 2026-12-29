@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import apparel, chores, field_repair, recharge
+from vibqa.play import apparel, chores, field_repair, recharge, staffs
 
 DAGGER, PLAIN, GRAND, COMMON, HOLLOW = (f"0000000{n}" for n in range(1, 6))
 ARMS = {DAGGER: apparel.Weapon("Dagger of Frost", "Blade", False, 15, 1.4, 400, 8, True, 0.6, True, 3150),
@@ -125,3 +125,37 @@ def test_it_comes_before_going_on_and_with_a_repair(monkeypatch, calm):
     out = chores.repair(s)
     assert out["outcome"] == "complete" and out["recharged"] == ["Dagger"] and out["steps"] == 13
     assert "hint" not in out
+
+
+def test_the_line_of_the_last_weapon_is_not_about_the_next():
+    items = [{"id": "000914B5", "ft": 33, "count": 1, "equipped": True}]
+    said = {"hud_since": ["The enchanted item does not have enough charge."], "possessions": {"items": items}}
+    s = SimpleNamespace(saved_charge={})
+    recharge.observe(s, said, said)
+    assert s.saved_charge == {}
+    recharge.observe(s, said, {"hud_since": []})
+    assert s.saved_charge == {"000914B5": 0.0}
+
+
+def test_the_model_reads_what_is_left_in_each():
+    rod = staffs.Staff("000BE322", "Mankar Camoran's Staff", 7, "shock", 0, 263, 19, 5000)
+    blade = SimpleNamespace(name="Daedric Dagger of Frost", charge=3150)
+
+    def told(charges, held):
+        items = [{"id": f, "ft": 33, "count": 1, "equipped": f == held}
+                 for f in ("000BE322", "FF0060D3", "000912DD", "0003ACF7")]
+        s = SimpleNamespace(saved_charge=charges, staffs={rod.form: rod},
+                            name_of=lambda _, form: "Staff of Sickness",
+                            apparel=SimpleNamespace(weapons={"FF0060D3": blade}))
+        view = {"gear_priorities": {"1_weapon": {"wielding": "nothing: you fight bare-handed"}}}
+        recharge.annotate(s, view, {"possessions": {"items": items}})
+        return view["gear_priorities"]["1_weapon"]
+
+    out = told({"000BE322": 9.0, "FF0060D3": 2700.0, "000912DD": 60.0}, "000BE322")
+    assert out["charge_at_last_save"] == {
+        "Mankar Camoran's Staff": "9 of 5000: empty, it does not shoot",
+        "Daedric Dagger of Frost": "2700 of 3150", "Staff of Sickness": "60 left"}
+    assert out["wielding"].startswith("Mankar Camoran's Staff: empty")
+    assert told({}, "FF0060D3")["charge_at_last_save"] == {"Daedric Dagger of Frost": "full"}
+    assert told({"FF0060D3": 0.0}, "FF0060D3")["charge_at_last_save"] == {
+        "Daedric Dagger of Frost": "0 of 3150: empty, it strikes without magic"}

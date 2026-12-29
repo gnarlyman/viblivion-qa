@@ -77,7 +77,7 @@ OPEN_WAITS = 12
 # Body actions with which the game refuses another weapon: a blow, drawing it back, the two of the bow, the
 # raised shield and a blow that bounced off. Real time holds the shield up while a model thinks, so each
 # change at the start of a fight was refused (AI-807).
-BLOW = (2, 3, 4, 5, 6, 7)
+BLOW = (0, 1, 2, 3, 4, 5, 6, 7)  # 0 and 1: she draws it or puts it away, which the game counts too (AI-900)
 BLOW_WAITS = 20  # tenths of a second
 GOLD, GOLD_ENOUGH = "0000000F", 1000  # until then a place in the wild is worth opening for money alone
 

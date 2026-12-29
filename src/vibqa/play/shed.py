@@ -40,7 +40,7 @@ def spare(session: Any, obs: dict[str, Any]) -> list[tuple[bool, float, str, str
     items = (obs.get("possessions") or {}).get("items") or ()
     names = [(P.fmt_id(P.parse_hex_id(i.get("id"))) or "", i) for i in items]
     worn = {session.name_of(None, fid) for fid, i in names if i.get("equipped")}
-    keep, wanted = {staff.form for staff, _, _ in staffs.carried(session)}, errands.at_stake(session)
+    keep, wanted = staffs.useful(session), errands.at_stake(session)
     weapons = catalog.weapons if catalog else {}
     best = max((weapons[fid].rating for fid, _ in names if fid in weapons), default=0.0)
     out = []

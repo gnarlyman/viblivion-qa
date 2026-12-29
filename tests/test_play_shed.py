@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import chores, loot, shed, skills
+from vibqa.play import chores, loot, shed, skills, staffs
 from vibqa.play import protocol as P
 
 AXE, KATANA, BOOTS, WORN, BOOK, STAFF = "00035E6E", "000977C9", "00000B01", "00000B02", "00000B03", "00000B04"
@@ -18,7 +18,7 @@ def _her(carried=291.0, effects=(), **more):
     items = [dict(id=f"0x{f}", count=1, equipped=f == WORN) for f in NAMES]
     return SimpleNamespace(
         weights=WEIGHTS, name_of=lambda ref, base: NAMES.get(base),
-        staffs={STAFF: SimpleNamespace(form=STAFF, shots=10, damage=20, name="Staff of Lightning")},
+        staffs={STAFF: staffs.Staff(STAFF, "Staff of Lightning", 20, "shock", 0, 10)},
         apparel=SimpleNamespace(
             weapons={f: SimpleNamespace(rating=r) for f, r in rating.items()}, by_id={BOOTS: 1}),
         cur={"mode": 1, "cell_id": "0x1", "possessions": {

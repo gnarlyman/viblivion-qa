@@ -45,8 +45,8 @@ def _session(known, *items):
 def test_only_a_staff_that_hurts_from_afar(tmp_path):
     known = _known(tmp_path)
     assert {s.name: s[2:] for s in known.values()} == {
-        "Staff of Lightning": (40, "shock", 0, 24),  # 1600 / 65
-        "Staff of Fire": (35, "fire", 15, 10)}  # 10 for three seconds, and 5
+        "Staff of Lightning": (40, "shock", 0, 24, 65, 1600),  # 1600 / 65
+        "Staff of Fire": (35, "fire", 15, 10, 50, 500)}  # 10 for three seconds, and 5
 
 
 def test_the_shots_are_counted_and_kept_with_the_save(tmp_path):
@@ -78,3 +78,17 @@ def test_without_a_staff_nothing_is_added(tmp_path):
         staffs.annotate(s, view)
         assert view == {"gear_priorities": {"1_weapon": {"wielding": "Fire Sword"}}}
     staffs.annotate(_session(_known(tmp_path), (BOLT, True)), {})
+
+
+def test_the_save_tells_what_somebody_else_has_left_in_it(tmp_path):
+    """Mankar Camoran's Staff had 9 of 5,000 left when Veyra took it, and 19 are a shot (AI-900)."""
+    s = _session(_known(tmp_path), (BOLT, True))
+    s.saved_charge = {"00000100": 200.0}
+    staff, left, _ = staffs.carried(s)[0]
+    assert left == 3 and staffs.useful(s) == {"00000100"}  # 200 / 65
+    staffs.fired(s, staff)
+    assert staffs.carried(s)[0][1] == 2 and s.saved_charge == {"00000100": 135.0}
+    s.saved_charge = {"00000100": 64.0}
+    assert staffs.carried(s) == [] and staffs.useful(s) == set()
+    s.saved_charge, s.cur["possessions"]["items"][0]["equipped"] = {"00000100": 135.0}, False
+    assert staffs.carried(s) and staffs.useful(s) == set()  # two shots: not worth carrying

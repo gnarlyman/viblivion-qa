@@ -161,3 +161,62 @@ def test_with_no_shot_and_her_health_going_the_blade_goes_on(monkeypatch):
     out = ranged._shoot(s, MINOTAUR, storm, 15)
     assert out["outcome"] == "no_shot" and out["outcome"] in ranged.TO_BLADE
     assert ranged.NO_SHOT <= out["frames"] < 2 * ranged.NO_SHOT and s.cur["hp"] > 150.0
+
+
+def _shooting(monkeypatch, **more):
+    s = _session(_foe(MINOTAUR, 300.0, 180.0), held=True, seq=0, **more)
+    s.cur |= {"hp": 308.0, "body": {"weapon_out": 1, "act": duel.ACT_NONE}, "cell_id": "0x1",
+              "world_frame": 0, "rot": [0.0, math.pi / 2]}
+    monkeypatch.setattr(duel, "_trace_file", lambda session: None)
+    monkeypatch.setattr(ranged.skills, "nav_for", lambda *a: None)
+    return s
+
+
+def test_the_game_says_that_the_staff_is_empty(monkeypatch):
+    """The count said 261 shots left, and Veyra took the empty staff again for the next one (AI-900)."""
+    s, kinds_, since = _shooting(monkeypatch), [], []
+
+    def step(turn, kind):
+        kinds_.append(kind)
+        since.append(kind) if kind == "staff_shoot" or since else None
+        s.cur = {**s.cur, "world_frame": s.cur["world_frame"] + turn.frames, "frames_run": turn.frames,
+                 "body": {"weapon_out": 1, "act": duel.ACT_ATTACK if 0 < len(since) < 5 else duel.ACT_NONE},
+                 "hud_since": ["The enchanted item does not have enough charge."] if len(since) == 4 else []}
+        return s.cur
+
+    s.step = step
+    out = ranged._shoot(s, MINOTAUR, STAFF, 24)
+    assert out["outcome"] == "empty" and out["shots_left"] == 0 and out["shots"] == 0
+    assert kinds_.count("staff_shoot") == 1 and staffs.carried(s) == []
+
+
+def test_a_blade_follows_the_staff_she_came_with(monkeypatch):
+    from vibqa.play import immunity
+
+    s, taken = _session(_foe(MINOTAUR, 300.0, 180.0), held=True), []
+    monkeypatch.setattr(ranged, "_shoot", lambda *_: {"outcome": "empty"})
+    monkeypatch.setattr(immunity, "spare", lambda *_: "Daedric Dagger of Frost")
+    monkeypatch.setattr(ranged, "take", lambda _, name: bool(taken.append(name)) or True)
+    assert ranged.fight(s, MINOTAUR)["put_away"] and taken == ["Daedric Dagger of Frost"]
+
+
+def test_two_shots_are_not_worth_a_change_of_weapons():
+    s = _session(_foe(MINOTAUR, 400.0, 200.0), _foe("0008C81B", 500.0, 200.0))
+    staffs.fired(s, STAFF, 22)
+    assert ranged.choose(s, MINOTAUR) is None
+    s.cur["possessions"]["items"][0]["equipped"] = True
+    assert ranged.choose(s, MINOTAUR) == (STAFF, 2, True)
+
+
+def test_a_blade_that_gave_way_to_a_staff_is_not_broken():
+    from vibqa.play.session import PlaySession
+
+    def note(staff_held, blade_ft=33):
+        items = [{"id": "FF0060D3", "ft": blade_ft, "count": 1, "equipped": False},
+                 {"id": "000914B5", "ft": 33, "count": 1, "equipped": staff_held}]
+        s = SimpleNamespace(staffs={STAFF.form: STAFF}, cur={"possessions": {"items": items}})
+        PlaySession._note_broken_gear(s, {"FF0060D3"}, out := {})
+        return "gear_broke" in out
+
+    assert not note(True) and note(False)
+    assert note(True, blade_ft=20)  # her armor did break
