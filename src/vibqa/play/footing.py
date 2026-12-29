@@ -55,9 +55,9 @@ KIND = "footing"
 
 def _dives(session: Any, obs: dict[str, Any]) -> bool:
     """She is under water, and not only with her head for a moment as she passes below a rock on a lake."""
-    if not motor.submerged(obs) or P.is_interior(obs) or not hasattr(session.world, "water"):
+    if not motor.submerged(obs) or P.is_interior(obs):
         return motor.submerged(obs)
-    level = session.world.water(obs.get("cell_id"))
+    level = getattr(getattr(session, "world", None), "water", lambda cell: None)(obs.get("cell_id"))
     return level is None or obs["pos"][2] < level - lava.AFLOAT - solid.STEP
 
 
