@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 from vibqa.play import esm_names as E
 from vibqa.play import protocol as P
 from vibqa.play import quest_spots, skills
+from vibqa.play.combat.movement import WalkResult
 
 ESCORT = 2  # the kind of package in which somebody takes someone along to a place
 PLAYER = (0x7, 0x14)
@@ -25,7 +26,6 @@ NEAR = 3000.0  # units from which on they are too far ahead to be followed
 IDLE = 4  # times in a row that following them came to nothing, before she decides herself
 PAUSE = 3000  # milliseconds before she asks again for a way that there was not
 MOST = 40  # legs behind one of them, a minute each at the most
-WENT = frozenset({"followed", "cell_changed", "hostile_near", "timeout"})  # ends of a leg that got somewhere
 
 
 class Ask(NamedTuple):
@@ -114,11 +114,12 @@ def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
     ref, name, title, stage = found
     legs = session.__dict__.setdefault("_behind_guide", {}).setdefault((ref, title, stage), [0, 0])
     last = seen.get("last") or {}
-    if last.get("action") == "follow":
-        legs[1] = 0 if (last.get("result") or {}).get("outcome") in WENT else legs[1] + 1
+    follow = WalkResult.read(last.get("result"), "follow") if last.get("action") == "follow" else None
+    if follow is not None:
+        legs[1] = 0 if follow.followed else legs[1] + 1
     if legs[0] >= MOST or legs[1] >= IDLE:
         return None
-    if legs[1] and last.get("action") == "follow" and not (last.get("result") or {}).get("frames"):
+    if legs[1] and follow is not None and not follow.receipt.detail.get("frames"):
         return {"action": {"type": "wait", "ms": PAUSE}, "why": f"no way to {name} just now"}
     legs[0] += 1
     return {"action": {"type": "follow", "ref": ref}, "why": f"{name} leads the way for {title}"}

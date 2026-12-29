@@ -17,6 +17,7 @@ from typing import Any
 
 from vibqa.play import climb, floorroute, lava, solid
 from vibqa.play import protocol as P
+from vibqa.play.combat.movement import WalkResult
 
 LONG = 180 * P.SHIM_FPS  # so long without a path beside her
 FAILS = 8  # and so many walks that got nowhere
@@ -26,7 +27,6 @@ HOLE, MOST = 1200.0, 7000  # how far to each side it is looked at, and how many 
 SURE = 2  # failed walks before it is looked at
 FEW = 20  # columns: less than this is no hole, but a corner that is not known
 AT_DOOR = 160.0
-FAILED = {"stuck", "same_blocked_route", "node_on_other_floor", "no_safe_route", "blocked", "timeout"}
 
 
 def closed(session: Any, obs: dict[str, Any]) -> bool:
@@ -76,7 +76,9 @@ class Stranded:
             return
         cell, pos = obs.get("cell_id"), [float(v) for v in obs["pos"][:3]]
         self.frames += int(obs.get("frames_run") or 0)
-        failed = rec.get("actor") == "model" and (rec.get("result") or {}).get("stop_reason") in FAILED
+        result = rec.get("result") or {}
+        stop = result.get("stop_reason") if isinstance(result, dict) else result
+        failed = rec.get("actor") == "model" and WalkResult.read(stop).stranded
         self.fails += failed
         if failed and self.fails >= SURE and obs.get("mode") == 1:
             self.closed = closed(session, obs)

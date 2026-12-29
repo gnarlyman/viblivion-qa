@@ -20,6 +20,7 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 
 EFFECT, CODE = "Water Breathing", "WABR"
 PACE = 60.0  # units a second that a swimmer covers, upwards (onward_try_054: 480 in 8 s)
@@ -91,7 +92,7 @@ def beside(session: Any, obs: dict[str, Any], tried: set[str], goal: list[float]
     air = (obs.get("body") or {}).get("breath")
     under = (obs.get("body") or {}).get("underwater") == 1 and isinstance(air, (int, float))
     skip = tried | loot.emptied(session) | set(loot.unreached(session)) | (
-        session.__dict__.get("_opened_bodies") or set())
+        combat_memory(session).opened_bodies)
     rows = [(math.dist(pos[:3], row["pos"][:3]), row["ref"], row) for row in P.nearby_raw(obs)
             if row["type"] in ("CONT", "ALCH") and row["ref"] not in skip and row.get("pos") and holds(row)]
     rows = [r for r in rows if r[0] <= ASIDE and not (under and r[0] / SWIM + SPARE > air)]
@@ -115,15 +116,14 @@ def short(obs: dict[str, Any]) -> bool:
 def due(session: Any, obs: dict[str, Any]) -> bool:
     """Whether `rescue` has something to do. batch1_knight_015 waited ten seconds for a plan with eleven
     seconds of air left (AI-779)."""
-    return obs.get("mode") == 1 and short(obs) and (
-        session.__dict__.get("_air_tries") or {}).get("up", 0) < DOOR_TRIES
+    return obs.get("mode") == 1 and short(obs) and combat_memory(session).air_tries.get("up", 0) < DOOR_TRIES
 
 
 def _rise(session: Any, obs: dict[str, Any]) -> float:
     """Seconds up to the air, endless where the water has no known height or a ceiling was in the way."""
     level = getattr(getattr(session, "world", None), "water", None)
     level = level(obs.get("cell_id")) if level and obs.get("cell_id") else None
-    if level is None or (session.__dict__.get("_air_tries") or {}).get("roof"):
+    if level is None or combat_memory(session).air_tries.get("roof"):
         return math.inf
     return max(0.0, level - UP - obs["pos"][2]) / PACE
 
@@ -145,7 +145,7 @@ def rise(session: Any) -> dict[str, Any]:
 
     if getattr(session, "new_game", False) and fetch(session):
         return {"outcome": "breathing", "steps": 0, "frames": 0}
-    if (session.__dict__.get("_air_tries") or {}).get("roof"):
+    if combat_memory(session).air_tries.get("roof"):
         return {"outcome": "ceiling", "steps": 0, "frames": 0}
     return skills.surface(session)
 
@@ -159,7 +159,7 @@ def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     if obs.get("mode") != 1:
         return None
     if skills._breath_pct(obs) is None:
-        session.__dict__.pop("_air_tries", None)  # her head is in the air
+        combat_memory(session).air_tries.clear()  # her head is in the air
         return None
     if not short(obs):
         return None
@@ -174,7 +174,7 @@ def rescue(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
                 doors.append(row)
     left = air + (obs.get("hp") or 0.0) / LOSS
     near = sorted((math.dist(obs["pos"][:3], r["pos"][:3]), r["ref"]) for r in doors)
-    tries = session.__dict__.setdefault("_air_tries", {})
+    tries = combat_memory(session).air_tries
     rise = _rise(session, obs) if tries.get("up", 0) < DOOR_TRIES else math.inf
     for gap, ref in near:
         if gap / SWIM <= min(left, rise) and tries.get(ref, 0) < DOOR_TRIES:

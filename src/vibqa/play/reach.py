@@ -61,6 +61,7 @@ from typing import Any
 
 from vibqa.play import companions, levers
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 
 NO_WAY, OTHER, STANDS_OFF = "no_way", "after_someone_else", "stands_off"
 BEHIND = "behind_a_gate"
@@ -127,7 +128,7 @@ def _mapped(session: Any, obs: dict[str, Any], spot: list[float]) -> bool:
 
 def _stands_off(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
     """Whether this enemy and we have been apart for STAND_OFF with nothing coming of it."""
-    state = session.__dict__.setdefault("_stand_offs", {})
+    state = combat_memory(session).stand_offs
     now, pos, spot = obs.get("world_frame"), obs.get("pos"), actor.get("pos")
     if not isinstance(now, int) or not pos or not spot:
         return False
@@ -152,7 +153,7 @@ def _above_her(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any
     """Whether she has no way to this enemy of her companion, who is a storey above or below her. The path
     test of the game is for whom it is after, so our map tells. Four Dremora on the wall of Castle Kvatch
     shot at the soldiers with batch1_knight_083, who went for them 20 times without a swing (AI-872)."""
-    rows, now, spot = session.__dict__.setdefault("_above_her", {}), obs.get("world_frame"), actor.get("pos")
+    rows, now, spot = combat_memory(session).above_her, obs.get("world_frame"), actor.get("pos")
     if not isinstance(now, int) or not obs.get("pos") or not spot or not apart(obs, actor):
         rows.pop(ref, None)
         return False
@@ -164,7 +165,7 @@ def _above_her(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any
 
 def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) -> bool:
     """Whether a shut gate keeps their blows from each other. One that landed counts for a while."""
-    rows = session.__dict__.setdefault("_behind_bars", {})
+    rows = combat_memory(session).behind_bars
     now, spot = obs.get("world_frame"), actor.get("pos")
     if not isinstance(now, int) or levers.parts(session, obs.get("pos"), spot) is None:
         rows.pop(ref, None)
@@ -182,7 +183,7 @@ def _barred(session: Any, obs: dict[str, Any], ref: str, actor: dict[str, Any]) 
 def _over_an_edge(session: Any, ref: str, actor: dict[str, Any], no_way: bool) -> bool:
     """Whether this enemy without a way stands where the ground ended before her, and still does. A blow that
     lands shows that the two can fight after all."""
-    rows, spot, hp = session.__dict__.setdefault("_over_edges", {}), actor.get("pos"), actor.get("hp")
+    rows, spot, hp = combat_memory(session).over_edges, actor.get("pos"), actor.get("hp")
     row = rows.get(ref)
     if not no_way or not spot or row and (
             math.dist(row["pos"][:3], spot[:3]) > SETS_OUT or (hp or 0.0) < (row["hp"] or 0.0) - 0.5):
@@ -206,18 +207,19 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
     """Mark this observation in place. Called on every game step, before the attacker list reads it."""
     if not isinstance(obs, dict):
         return
-    since = session.__dict__.setdefault("_no_way_since", {})
+    memory = combat_memory(session)
+    since = memory.no_way_since
     now, pos = obs.get("world_frame"), obs.get("pos")
     doors = {row["ref"]: row.get("open_state") for row in obs.get("nearby") or () if row.get("ft") == 24}
-    shut = session.__dict__.setdefault("_shut_doors", set())
+    shut = memory.shut_doors
     if any(doors.get(ref) in (1, 2) for ref in shut):  # opened, whoever did it: there may be a way now
         since.clear()
-    session.__dict__["_shut_doors"] = {ref for ref, state in doors.items() if state == 3}
-    session.__dict__.setdefault("_doorways", {}).update(  # see skills.doorway
+    memory.shut_doors = {ref for ref, state in doors.items() if state == 3}
+    memory.doorways.update(  # see skills.doorway
         (P.fmt_id(P.parse_hex_id(row["ref"])), row["mid"]) for row in obs.get("nearby") or ()
         if row.get("ft") == 24 and row.get("open_state") == 3 and row.get("mid"))
-    beside = session.__dict__.setdefault("_was_beside", {})
-    paths = session.__dict__.setdefault("_foe_paths", {})
+    beside = memory.was_beside
+    paths = memory.foe_paths
     seen = set()
     friends = {P.parse_hex_id(a.get("ref")) for a in obs.get("nearby") or ()
                if a.get("ft") in (35, 36) and not a.get("dead") and a.get("hostile") == 0
@@ -286,7 +288,7 @@ def observe(session: Any, obs: dict[str, Any] | None) -> None:
 
 def closing(session: Any, obs: dict[str, Any], ref: str) -> bool:
     """Whether this enemy came nearer by its own steps in the last half second."""
-    path = (session.__dict__.get("_foe_paths") or {}).get(ref) or ()
+    path = combat_memory(session).foe_paths.get(ref) or ()
     return len(path) > 1 and _nearer(path[0][1], path[-1][1], obs.get("pos")) >= SETS_OUT
 
 

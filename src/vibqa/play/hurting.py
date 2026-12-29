@@ -22,6 +22,7 @@ import math
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 
 LOOKS = 2  # in a row with a loss, before it is called the ground
 LOSS = 0.4  # health in one look: less is rounding
@@ -71,14 +72,15 @@ def observe(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) 
     pace = loss / max(1, frames) * P.SHIM_FPS
     if (before.get("cell_id") != after.get("cell_id") or now <= 0 or not LOSS <= loss <= max(BLOW * full, 5.0)
             or _explained(before, after, pace)):
-        if (burn := session.__dict__.get("_burn")) and before.get("cell_id") == after.get("cell_id") and (
+        if (burn := combat_memory(session).burn) and before.get("cell_id") == after.get("cell_id") and (
                 loss < LOSS and now > 0):
             _crossed(session, burn, before["pos"], after["pos"])
-        session._burn = None
+        combat_memory(session).burn = None
         return
-    burn = session.__dict__.get("_burn")
+    memory = combat_memory(session)
+    burn = memory.burn
     if not burn or not max(burn["least"], pace) / EVEN <= min(burn["most"], pace):
-        burn = session._burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]), "looks": 0,
+        burn = memory.burn = {"cell": str(after["cell_id"]), "safe": list(before["pos"][:3]), "looks": 0,
                                 "lost": 0.0, "least": pace, "most": pace}
     burn.update(looks=burn["looks"] + 1, lost=burn["lost"] + loss, least=min(burn["least"], pace),
                 most=max(burn["most"], pace))
@@ -91,25 +93,25 @@ def _crossed(session: Any, burn: dict[str, Any], last: list[float], out: list[fl
         return
     if not (known := _known(session, burn)):
         known = {"cell": burn["cell"], "safe": burn["safe"], "times": 0}
-        session.__dict__.setdefault("_hurting", []).append(known)
+        combat_memory(session).hurting.append(known)
     known.update(times=0, crossed=round(burn["lost"]))
 
 
 def passing(session: Any) -> bool:
     """Whether she is losing health to ground that she knows and may still cross. Standing still in it, which
     every end of a walk is, only costs more."""
-    burn = session.__dict__.get("_burn")
+    burn = combat_memory(session).burn
     return bool(burn and _known(session, burn) and not turn_back(session))
 
 
 def burning(session: Any) -> dict[str, Any] | None:
     """The ground she stands on, when it is hurting her."""
-    burn = session.__dict__.get("_burn")
+    burn = combat_memory(session).burn
     return burn if burn and burn["looks"] >= LOOKS and session.cur.get("mode") == 1 else None
 
 
 def _known(session: Any, burn: dict[str, Any]) -> dict[str, Any] | None:
-    return next((g for g in session.__dict__.get("_hurting") or () if g["cell"] == burn["cell"]
+    return next((g for g in combat_memory(session).hurting if g["cell"] == burn["cell"]
                  and math.dist(g["safe"], burn["safe"]) < SAME), None)
 
 
@@ -126,7 +128,7 @@ def _way(session: Any, burn: dict[str, Any]) -> list[list[float]]:
     """Her own way back, the newest point first, to CLEAR beyond the last place that did not hurt."""
     out: list[list[float]] = []
     passed = False
-    for cell, point in reversed(session.__dict__.get("_trail") or ()):
+    for cell, point in reversed(combat_memory(session).trail):
         if cell != burn["cell"] or out and math.dist(point, out[-1]) > 400.0:
             break  # another place, or a jump that no walk makes
         out.append(point)
@@ -145,7 +147,7 @@ def back(session: Any, burn: dict[str, Any]) -> dict[str, Any]:
         known["times"] += 1
     else:
         known = {"cell": burn["cell"], "safe": burn["safe"], "times": 1}
-        session.__dict__.setdefault("_hurting", []).append(known)
+        combat_memory(session).hurting.append(known)
     stood = 0
     while (stood < BREATH and session.cur.get("mode") == 1 and not burning(session)
            and not skills._hostiles(session.cur, QUIET)):

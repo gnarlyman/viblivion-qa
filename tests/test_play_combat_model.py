@@ -23,6 +23,10 @@ def test_package_is_pure():
             if isinstance(node, ast.Import):
                 assert all(name.name.split(".")[0] in sys.stdlib_module_names for name in node.names)
             if isinstance(node, ast.ImportFrom):
+                # Only movement consumes the pure action-result contract.
+                if source.name == "movement.py" and node.level == 0 and node.module == "vibqa.play.results":
+                    assert all(n.name in {"ActionResult", "ActionCause", "ActionStatus"} for n in node.names)
+                    continue
                 if node.level:
                     assert node.level == 1 or (node.level == 2 and node.module in {"ipc", "state"})
                 else:

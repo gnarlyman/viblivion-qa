@@ -18,7 +18,8 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from vibqa.play import onward, potions, prospects, vision
+from vibqa.play import onward, potions, vision
+from vibqa.play.combat.movement import WalkResult
 from vibqa.play.skills import KEY_NOTE
 
 MOST = 60  # of one list
@@ -33,7 +34,6 @@ LEAVES = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "evade"}  
 WALKS = {"go_to", "travel", "fast_travel", "rejoin_path", "retreat", "follow", "ask", "loot", "gather",
          "spar"}
 PACK, AROUND = 3, 600.0  # so many enemies this near, and a step back from one of them is a step to the next
-WEDGED = {"stuck", "blocked", "no_path", "motion_blocked", "wrong_floor"}
 
 Allowed = Callable[[dict[str, Any]], dict[str, Any] | None]
 
@@ -137,7 +137,7 @@ def _no_lost_cause(seen: dict[str, Any], rows: list[Move]) -> list[Move]:
     """Without the blows at what heals as fast as she can hurt it, as long as she can go somewhere. It said so
     beside each of them, and batch1_neutral_054 struck at a Gloom Wraith all the same. Of seven such fights
     three were her death, and the one she won was the plan's: the troll was all but dead (AI-833)."""
-    lost = {r["ref"] for r in seen.get("nearby") or () if prospects.CANNOT in str(r.get("outlook"))}
+    lost = {r["ref"] for r in seen.get("nearby") or () if r.get("killable") is False}
     if not lost or seen.get("menu") or not any(r.action["type"] in LEAVES for r in rows):
         return rows
     return [r for r in rows if r.source == "plan" or r.action["type"] != "attack"
@@ -256,7 +256,7 @@ def _world(seen: dict[str, Any], quests: Iterable[str], unasked: set[str] | None
         wears = f" The spell wears off in {heavy['burden_ends_s']} s." if heavy.get("burden_ends_s") else ""
         out.insert(0, Move("lighten", f"{LIGHTEN}. You cannot walk, only fight where you stand. The pack "
                            f"stops the clock: nobody hits you meanwhile.{wears}", {"type": "drop"}, "here"))
-    if ((seen.get("last") or {}).get("result") or {}).get("outcome") in WEDGED:
+    if WalkResult.read((seen.get("last") or {}).get("result")).wedged:
         out += [Move(f"step_{way}", f"You are wedged: step {way} for a second",
                      {"type": "move", "dir": way, "ms": 900.0, "stop_on_target": False}, "here")
                 for way in ("back", "left", "right")]

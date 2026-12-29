@@ -21,10 +21,10 @@ start at any moment.
 from __future__ import annotations
 
 import math
-from collections import deque
 from typing import Any, NamedTuple
 
 from vibqa.play import protocol as P
+from vibqa.play.combat.memory import combat_memory
 
 SWEEP = 113.0  # frames from one side to the other, and it turns back at once or a little later
 WIDEST = 0.70  # radians from straight down, at the end of a sweep, until she has seen more
@@ -57,7 +57,6 @@ COMING = ("ctrapcavein", "oblivionavalanch", "ruinstraphallwcolumn", "ruinstrapr
           "push logs")  # things that move once, when somebody comes, by the start of their name
 MOVED = 3.0  # units between two looks
 CLEAR_OF, SPREAD = 100.0, 400.0  # units beyond the rocks, and as wide as they are taken to be
-TRAIL = 60  # places she came by
 ROUND, SPOTTED, TOO_NEAR = 150.0, 340.0, 100.0  # units: from her way, along it, and nearer she runs through
 QUIET, COME_PATIENCE = 25, 240  # frames it lies still before she goes on, and that she waits in all
 
@@ -107,7 +106,7 @@ def look(session: Any, obs: dict[str, Any]) -> list[Blade]:
         down = at[2] - mid[2]
         if down < HANGS:
             continue
-        seen = session.__dict__.setdefault("_swings", {}).setdefault(ref, {"most": WIDEST})
+        seen = combat_memory(session).swings.setdefault(ref, {"most": WIDEST})
         dx, dy = mid[0] - at[0], mid[1] - at[1]
         if "along" not in seen:
             if math.hypot(dx, dy) < OFF:
@@ -177,7 +176,7 @@ def _to(path: list[list[float]], at: list[float], before: float = BEFORE, beside
 def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
     """Frames to wait before something that has begun to come down, or to swing, over the way."""
     rows, now, hold = getattr(getattr(session, "world", None), "hazards", None), obs.get("world_frame"), 0
-    trail = session.__dict__.setdefault("_swing_trail", deque(maxlen=TRAIL))
+    trail = combat_memory(session).swing_trail
     if trail and math.dist(trail[-1][:3], path[0][:3]) > 2 * SPOTTED:
         trail.clear()  # through a door
     if not trail or math.dist(trail[-1][:3], path[0][:3]) >= CLEAR_OF / 4:
@@ -188,7 +187,7 @@ def _coming(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
         if ref not in rows or not at or not mid or not str(rows[ref].get("name") or "").casefold().startswith(
                 COMING):
             continue
-        seen = session.__dict__.setdefault("_swings", {}).setdefault(ref, {})
+        seen = combat_memory(session).swings.setdefault(ref, {})
         then, was = seen.get("last") or (None, mid)
         seen["last"] = now, list(mid)
         if then is not None and 0 < now - then <= FRESH and math.dist(mid, was) >= MOVED:
@@ -224,7 +223,7 @@ def _falling(session: Any, obs: dict[str, Any], path: list[list[float]]) -> int:
             continue
         low, high = FALLS[kind]
         up = mid[2] - at[2] - low
-        seen = session.__dict__.setdefault("_swings", {}).setdefault(ref, {})
+        seen = combat_memory(session).swings.setdefault(ref, {})
         then, was = seen.get("last") or (None, up)
         if then is None or not 0 <= now - then <= FRESH:
             seen.update(still=now, moves=0.0)
@@ -256,7 +255,7 @@ def pause(session: Any, obs: dict[str, Any], way: list[list[float]]) -> int:
         return hold
     if not (blades := look(session, obs)):
         return 0
-    waited = session.__dict__.setdefault("_swing_waits", {})
+    waited = combat_memory(session).swing_waits
     now = obs["world_frame"]
     for blade in blades:
         s, off = blade.of(path[0])

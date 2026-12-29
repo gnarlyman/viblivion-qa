@@ -10,6 +10,7 @@ from typing import Any
 from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import agenda, belongings, care
 from vibqa.play import protocol as P
+from vibqa.play.combat.movement import WalkResult
 from vibqa.play.curiosity import Memory
 from vibqa.play.danger import EncounterMemory
 from vibqa.play.judge import _physical_activate, _sample_valid
@@ -59,14 +60,13 @@ def greeting_gold(rec: dict) -> dict:
     return next((row for row in delta.get("items", []) if row["id"] == "0000000F"), {})
 
 
-_FAILED_APPROACH = {"stuck", "timeout", "same_blocked_route"}
-
-
 def failed_plant_approach(rec: dict) -> str | None:
     """A model go_to toward a visible plant that ended without arriving counts as an attempt."""
     action = rec.get("action") or {}
-    outcome = ((rec.get("result") or {}).get("go_to") or {}).get("outcome")
-    if rec.get("actor") != "model" or action.get("type") != "go_to" or outcome not in _FAILED_APPROACH:
+    result = rec.get("result") or {}
+    approach = result.get("go_to") if isinstance(result, dict) else result
+    if rec.get("actor") != "model" or action.get("type") != "go_to" or not (
+            WalkResult.read(approach).failed_approach):
         return None
     ref = P.fmt_id(P.parse_hex_id(action.get("ref")))
     seen = rec.get("model_obs") or {}
