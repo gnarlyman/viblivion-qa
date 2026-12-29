@@ -201,6 +201,8 @@ Actions for `steps`:
 - `wait_hour {"until"}` waits until that hour of the day, 0 to 23. `listen` hears a scene out.
 - `loot`, `gather`, `brew`, `repair`, `practice`, `spar`, `heal` and `recover_magicka` take no
   arguments.
+- With Armorer 75 or more, `repair` away from a smith brings gear to 125 percent: a blade hits an eighth
+  harder, armor protects a quarter better, and both last longer in a fight. A smith stops at 100.
 - `sell` and `buy` work in an open Barter menu. `buy {"item"}` also learns a spell, by its name, from a mage
   who sells it.
 - `drink {"query"}` drinks one potion she carries, by its name or by what it does: "Cure Disease" when she is

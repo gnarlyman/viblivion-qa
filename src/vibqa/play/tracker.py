@@ -416,10 +416,8 @@ def build(session: Any, obs: dict[str, Any], stash: dict[str, Any] | None = None
                 "the level. Then sleep. Other skill gains before that are lost." if spell else
                 "Fight with the sword in heavy armor. The tenth major gain earns the level.")
             rows.insert(0, rows.pop())
-        from vibqa.play import chores as _chores
-
-        worst_now = field_repair.worst(session, needs["condition"]["have"]) or 100
-        worn_down = worst_now < _chores.WORN_DOWN
+        worst_now = field_repair.worst(session, needs["condition"]["have"])
+        worn_down = worst_now is not None and worst_now < field_repair.worn_down(session)
         how = {
             "Endurance": "Repair worn gear: it trains Armorer." if hammers and worn_down else
             sparring + "Any single weak enemy (rat, crab, wolf) serves too: spar with its ref. " if sparring
