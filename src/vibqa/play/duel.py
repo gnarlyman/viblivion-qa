@@ -553,6 +553,16 @@ PROJECT = os.environ.get("VIBQA_DUEL_PROJECT", "1") == "1"
 PROJECT_MARGIN = float(os.environ.get("VIBQA_DUEL_PROJECT_MARGIN", "0"))
 PROJECT_PRIOR = 1.0  # health dealt per health lost before this fight shows its own (lab: 1.0-1.5)
 PROJECT_WEIGHT = 40.0  # health lost the prior counts as
+# Blows in a row from the first one on that took nothing. Of 2,652 recorded fights nine began with ten such,
+# and one of them still got through later. Two wisps at Azura's shrine took 172 blows from Veyra: the game had
+# never brought them to life (no `act`). Of all who stood near anybody in 16 sessions that was so with these
+# two only (AI-889).
+DRY, DRY_LIFELESS = 10, 3
+DRY_HINT = ("{} blows took nothing off it. Try another weapon or a spell, or fight it from somewhere else, "
+            "or leave it.")
+LIFELESS_HINT = ("Nothing can hurt it: it only stands there, the game has not brought it to life. Leave it "
+                 "and take another one. If it has to be this one, go far away or through a door first, and "
+                 "come back.")
 HOPELESS_FRAMES, HOPELESS_SWINGS = 25 * P.SHIM_FPS, 6  # so long and so often before that is said (AI-753)
 PROJECT_HEAL_SHARE = 0.5  # of the heals magicka still buys, the share a fight leaves windows for
 HEAL_PER = 7.0  # Heal Minor Wounds: +5 to +10 a cast
@@ -1098,6 +1108,23 @@ def _raw(obs: dict[str, Any], ref: str) -> dict[str, Any] | None:
     for e in obs.get("nearby") or ():
         if P.parse_hex_id(e.get("ref")) == want:
             return e
+    return None
+
+
+def lifeless(e: dict[str, Any]) -> bool:
+    """The game runs no mind for it, though it is near. `mid` is there with every shim that tells `act`."""
+    return "mid" in e and "act" not in e and e.get("dead") == 0
+
+
+def refusal(session: Any, ref: str) -> dict[str, Any] | None:
+    """What cannot be fought: a body, and one that nothing hurts."""
+    e = _raw(session.cur or {}, ref)
+    if e is None:
+        return None
+    if e.get("dead") == 1:  # Elara attacked three dead Dremora in a row, each "killed" once more (AI-888)
+        return {"outcome": "already_dead", "steps": 0, "frames": 0, "hint": "It is dead already."}
+    if lifeless(e) and P.fmt_id(P.parse_hex_id(ref)) in session.__dict__.get("_lifeless", ()):
+        return {"outcome": "no_hit", "steps": 0, "frames": 0, "hint": LIFELESS_HINT}
     return None
 
 
@@ -2118,6 +2145,10 @@ def duel(session: Any, ref: str, *, finish_below: float = 0.25, hp_floor: float 
         hp = obs.get("hp")
         if swings and immunity.unfelt(obs):
             return done("no_effect")  # another weapon, or none at all: session `fight`
+        if dealt_total <= 0 and len(booked) >= (DRY_LIFELESS if lifeless(e) else DRY):
+            if lifeless(e):
+                session.__dict__.setdefault("_lifeless", set()).add(P.fmt_id(want))
+            return done("no_hit", hint=LIFELESS_HINT if lifeless(e) else DRY_HINT.format(len(booked)))
         stop = getattr(session, "_practice_over", None)
         if stop is not None and (why := stop(obs)):
             return done("practice_over", why=why)  # armor and sword back on, then go on (session `fight`)

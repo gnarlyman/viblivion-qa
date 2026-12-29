@@ -142,3 +142,29 @@ def test_an_errand_and_a_step_to_somebody_who_has_promised_are_over(tmp_path):
     assert "hint" not in errands.view(s)
     s = _session(tmp_path, {10}, _stash={"errand": {"text": "Ask Umbranox.", "decisions": 1}})
     assert quest_targets.settled(s) == {} and "hint" not in errands.view(s)
+
+
+def test_a_target_that_the_quest_s_own_variable_rules_out_is_none(tmp_path):
+    """Oreyn waits at the guild until he is spoken to (variable 2). Then he follows, the journal says the
+    same, and Elara led him out of the ruin and back to the guild (AI-887)."""
+    s = _session(tmp_path, {10, 40}, {2: 22.0})
+    form, guild, ruin = 0x2D71B, 0x98179, 0x175AB
+    ask = quest_targets.Ask
+    stage = ask(58, form, 0, 0, 35.0, 2)
+    s.quest_catalog = {form: quest_log.Quest("Azani Blackheart", ())}
+    s.quest_targets = {form: ((guild, (ask(79, form, 2, 4, 2.0, 1), stage)),
+                              (ruin, (ask(79, form, 2, 0, 2.0, 1), stage)))}
+    s.quest_aims = {form: ((guild, (("==", 35),)), (ruin, (("==", 35),)))}
+    spot = quest_spots.Spot("00098179", (51.0, -19.0, 290.0), 0x30535, 0.0, 0, (("==", 35),), aim=True)
+    s.quest_spots = {form: (spot,)}
+
+    def now(value, **more):
+        s.saved_journal = quest_log.SavedJournal(
+            ((form, 35, 0),), form, progress={form: (frozenset({20, 35}), {2: value})})
+        s.quest_updates = SimpleNamespace(**more)
+        return set(quest_spots.aimed_at(s)), [t for t, _ in quest_spots.aiming(s)]
+
+    assert now(1.0) == ({guild}, ["Azani Blackheart"])
+    assert now(2.0) == ({ruin}, [])
+    # Moved on since the save: its variables are old, and nothing is ruled out.
+    assert now(2.0, live={"azani blackheart": "We are off."})[0] == {guild, ruin}

@@ -112,6 +112,20 @@ def finished_with(session: Any, form: int, ref: int) -> bool:
         and sum(b.group == a.group for b in row) == 1 for a in row) for row in asks)
 
 
+def not_now(session: Any, form: int, ref: int | None) -> bool:
+    """Whether the quest's own variables say that this is no target at the moment. Oreyn waits at the guild in
+    Leyawiin until he is spoken to, and then he follows: Elara led him out of the ruin and back to the guild,
+    twice, because the stage of the journal is the same all the while (AI-887). A variable that is not in the
+    save rules nothing out."""
+    saved = _progress(session, form)
+    noted = {(quest, var) for quest, (_, values) in (saved or {}).items() for var in values}
+    rows = (getattr(session, "quest_targets", None) or {}).get(form, ()) if saved else ()
+    asks = [a for target, a in rows if target == ref and any(
+        x.function == VARIABLE and (x.quest, x.param) in noted for x in a)]
+    return bool(asks) and len(asks) == sum(target == ref for target, _ in rows) and all(
+        _all_met(a, saved) is False for a in asks)
+
+
 def people(session: Any, title: str) -> list[tuple[str, str]]:
     """(name, town) of everybody this quest points at now, as far as that is sure."""
     world = getattr(session, "world", None)

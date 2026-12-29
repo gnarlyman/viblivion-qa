@@ -112,7 +112,7 @@ def test_a_fight_that_begins_with_an_empty_hand_draws_a_weapon(monkeypatch, refu
     def step(turn, kind):
         n = next(looks)
         s.cur = _at(SWORD, held=SWORD if len(tries) > refused else None, foe=80.0)
-        s.cur["nearby"][0]["dead"] = int(n > (150 if refused else 5))
+        s.cur["nearby"][0].update(dead=int(n > (150 if refused else 5)), hp=75.0 - 2 * (n // 5))
         return s.cur
 
     monkeypatch.setattr(immunity, "another", another)

@@ -4534,7 +4534,8 @@ static const char* TurnExitCheck() {
     return nullptr;
 }
 
-static char g_turnObsBuf[131072];
+// A pack with 260 things and its list take 60 KB. The live stream passes on at most kObsCap of it.
+static char g_turnObsBuf[245760];
 static int  g_turnObsLen = 0;
 static void TurnObsAdd(const char* fmt, ...) {
     if (g_turnObsLen < 0 || (size_t)g_turnObsLen >= sizeof(g_turnObsBuf) - 8)
@@ -5141,8 +5142,8 @@ static void TurnAddWatch(const TurnSample& t) {
 
 // Vision sessions get a read-only view of what the player owns. Inventory menu accessors
 // create InventoryChanges and the weight getter can fill a cache, so do not call them.
-static constexpr int kPossessionsRows = 512;
-static constexpr int kPossessionsScan = 1024;
+static constexpr int kPossessionsRows = 2048;
+static constexpr int kPossessionsScan = 4096;
 static constexpr int kPossessionsStacks = 256;
 static constexpr uint8_t kContainerChanges = 26; // ExtraDataList.h
 static constexpr uint8_t kWornMask = (1u << (27 % 8)) | (1u << (28 % 8)); // Worn / WornLeft
@@ -5628,7 +5629,8 @@ static void TurnAddActiveEffects(const TurnSample& t, int rowLimit, bool* comple
 }
 
 static void TurnAddPossessions(const TurnSample& t) {
-    TurnPossessions sampled = {};
+    static TurnPossessions sampled;  // too large for the stack
+    memset(&sampled, 0, sizeof(sampled));
     bool spellsComplete = false;
     bool itemsComplete = SamplePossessions(t, &sampled, &spellsComplete);
     // Preserve a closing tail for this object and the observation's delivery and validity fields.
@@ -5695,18 +5697,27 @@ struct MenuTileOut {
 };
 // A pack with 56 kinds of ingredients needs 236 of these, and a list is read from its end: with 160 the
 // first 17 rows were on the screen and not in the view (AI-797). No other menu in play needs 140.
-static const int kMenuTilesOut = 640;
+static const int kMenuTilesOut = 1280;
 static MenuTileOut g_menuOut[kMenuTilesOut];
 static int g_menuOutN = 0;
 // Every row of a gear list by name, also those outside the pane: where a thing stands, or that it is not
 // there, is known without paging through the list (AI-846). The rows' tiles stay out of the sample above.
 struct MenuRowOut { int listIndex, menuId; char name[64]; };
-static const int kMenuRowsOut = 512;
+static const int kMenuRowsOut = 4096;
 static MenuRowOut g_menuRows[kMenuRowsOut];
 static int g_menuRowsN = 0;
 static bool g_menuRowsAll = true;
 struct MenuStackEnt { uintptr_t tile; int parentOut; float ox, oy; int hidden; int depth; };
-static MenuStackEnt g_menuStack[512];
+// The list of a pack is one tile with a child for every thing in it, and a child that did not fit was dropped
+// without a word: from 257 things on, the first rows of every tab were gone, and "all" of the list was still
+// told (AI-884; AI-797 was the same with the tiles). Far more than any pack holds, and what is cut is told.
+static const int kMenuKids = 8192;
+static const int kMenuStack = 16384;
+static const int kMenuVisits = 65536;
+static MenuStackEnt g_menuStack[kMenuStack];
+static uintptr_t g_menuKids[kMenuKids];
+static bool g_menuCut = false;
+static_assert(kMenuKids >= kMenuRowsOut && kMenuStack > kMenuKids && kMenuVisits > kMenuStack, "a list fits");
 
 static void CopyGameStr(uintptr_t p, char* out, size_t n) {
     out[0] = '\0';
@@ -5791,6 +5802,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
     g_menuOutN = 0;
     g_menuRowsN = 0;
     g_menuRowsAll = true;
+    g_menuCut = false;
     *outVisited = 0;
     *outClass = top;
     __try {
@@ -5822,7 +5834,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             return false;
         int sp = 0;
         g_menuStack[sp++] = {root, -1, 0.0f, 0.0f, 0, 0};
-        while (sp > 0 && *outVisited < 4000) {
+        while (sp > 0 && *outVisited < kMenuVisits) {
             MenuStackEnt cur = g_menuStack[--sp];
             ++*outVisited;
             uintptr_t tile = cur.tile;
@@ -5873,7 +5885,10 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             if (top == 1004 && (id == 5.0f || id == 6.0f))
                 str = icon;
             CopyGameStr(str, sbuf, sizeof(sbuf));
-            if ((sbuf[0] || (hasId && id > 0.0f)) && g_menuOutN < kMenuTilesOut) {
+            const bool told = sbuf[0] || (hasId && id > 0.0f);
+            if (told && g_menuOutN >= kMenuTilesOut)
+                g_menuCut = true;
+            if (told && g_menuOutN < kMenuTilesOut) {
                 MenuTileOut& o = g_menuOut[g_menuOutN];
                 o.sourceTile = tile;
                 o.parent = cur.parentOut;
@@ -5900,18 +5915,26 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             float cox = cur.ox + (locus != 0.0f ? x : 0.0f);
             float coy = cur.oy + (locus != 0.0f ? y : 0.0f);
             // Push children in reverse so they are visited in list order.
-            uintptr_t kids[256];
             int nk = 0;
             uintptr_t c = *(volatile uintptr_t*)(tile + g_pdb.offTileChildren + g_pdb.offListHead);
-            for (int guard = 0; IsValidUserPtr(c) && guard < 1024 && nk < 256; ++guard) {
+            for (int guard = 0; IsValidUserPtr(c) && guard < kMenuKids; ++guard) {
                 uintptr_t ct = *(volatile uintptr_t*)(c + g_pdb.offItemElem);
                 c = *(volatile uintptr_t*)(c + g_pdb.offItemNext);
-                if (IsValidUserPtr(ct)) kids[nk++] = ct;
+                if (IsValidUserPtr(ct)) g_menuKids[nk++] = ct;
             }
+            if (IsValidUserPtr(c))
+                g_menuCut = true, g_menuRowsAll = false;
             if (cur.depth < 24)
-                for (int k = nk - 1; k >= 0 && sp < 512; --k)
-                    g_menuStack[sp++] = {kids[k], outIdx, cox, coy, hidden, cur.depth + 1};
+                for (int k = nk - 1; k >= 0; --k) {
+                    if (sp >= kMenuStack) {
+                        g_menuCut = true, g_menuRowsAll = false;
+                        break;
+                    }
+                    g_menuStack[sp++] = {g_menuKids[k], outIdx, cox, coy, hidden, cur.depth + 1};
+                }
         }
+        if (sp > 0)
+            g_menuCut = true, g_menuRowsAll = false;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_menuOutN = 0;
@@ -6190,7 +6213,11 @@ static void TurnAddMenu(const TurnSample& t) {
     bool ok = SampleMenuTiles(t.im.top, &visited, &menuClass);
     TurnObsAdd(",\"menu_class\":%d,\"menu_tiles_ok\":%d,\"menu_tiles_visited\":%d,\"menu_tiles\":[", menuClass,
                ok ? 1 : 0, visited);
-    for (int i = 0; ok && i < g_menuOutN && g_turnObsLen < (int)sizeof(g_turnObsBuf) - 8192; ++i) {
+    for (int i = 0; ok && i < g_menuOutN; ++i) {
+        if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 65536) {  // the rows and the pack still follow
+            g_menuCut = true;
+            break;
+        }
         const MenuTileOut& o = g_menuOut[i];
         TurnObsAdd("%s{\"i\":%d,\"p\":%d,\"n\":", i ? "," : "", i, o.parent);
         TurnAddJsonStr(o.name);
@@ -6210,6 +6237,8 @@ static void TurnAddMenu(const TurnSample& t) {
         TurnObsAdd("}");
     }
     TurnObsAdd("]");
+    if (g_turnVision && g_menuCut)
+        TurnObsAdd(",\"menu_cut\":true");
     // Present, even when empty, on every shim that takes `mouse_wheel`.
     if (g_turnVision && ok && IsGearList(menuClass)) {
         bool all = g_menuRowsAll;

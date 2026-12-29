@@ -49,6 +49,7 @@ class SavedJournal:
     # Mysterium Xarxes, which lay on his table (AI-435).
     done: frozenset[int] = frozenset()
     closed: frozenset[int] = frozenset()  # Oblivion Gates that are closed for good
+    destroyed: frozenset[int] = frozenset()  # what the game has marked so: closed gates, and picked plants
     # Quest to the stages that are done, also those without an entry, and the variables of its script.
     progress: dict[int, tuple[frozenset[int], dict[int, float]]] = field(
         default_factory=dict, compare=False, repr=False)
@@ -304,6 +305,24 @@ def _closed(save: Any, ends: dict[int, int]) -> frozenset[int]:
     return frozenset(out)
 
 
+_MOVED, _FORM_FLAGS, _DESTROYED = 0xC, 0x1, 0x2000
+
+
+def _destroyed(save: Any) -> frozenset[int]:
+    """References with the game's own mark (TESForm::GetDestroyed). A gate has it whatever its script says:
+    the ones of Kvatch and of the first siege of Bruma count nothing, and were offered as open (AI-886)."""
+    out = set()
+    for rec in save.change_records:
+        if rec.form_type != _REFR or not rec.flags & _FORM_FLAGS or rec.flags & 0x2:
+            continue
+        if rec.flags & 0x80000000:
+            continue  # brought here from another cell: no gate is
+        at = 28 if rec.flags & _MOVED else 4 if rec.flags & 0x00800000 else 0
+        if len(rec.data) >= at + 4 and int.from_bytes(rec.data[at:at + 4], "little") & _DESTROYED:
+            out.add(rec.form_id)
+    return frozenset(out)
+
+
 def snapshot(save_path: Path, *, expected_sha256: str | None = None,
              ends: dict[int, int] | None = None) -> SavedJournal | None:
     """Read one archived save. The caller supplies earned provenance or its recorded digest. `ends`: see
@@ -329,6 +348,7 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
         if tail is None or any(form == 0 for form, _, _ in tail["quest_log"]):
             return None
         closed, progress = _closed(save, ends or {}), _progress(save)
+        destroyed = _destroyed(save)
     except (OSError, ValueError, IndexError, OverflowError, StructError):
         return None
     script_only = frozenset(
@@ -338,7 +358,8 @@ def snapshot(save_path: Path, *, expected_sha256: str | None = None,
     done = frozenset(
         rec.form_id for rec in save.change_records
         if rec.form_type == 59 and rec.flags & CHANGE_QUEST_FLAGS and rec.data and rec.data[0] & COMPLETED)
-    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed, progress)
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only, done, closed, destroyed,
+                        progress)
 
 
 def _entry_text(quest: Quest, stage: int, item: int) -> str | None:

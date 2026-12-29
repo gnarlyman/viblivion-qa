@@ -4954,7 +4954,7 @@ class PlaySession:
                 if (
                     not self._ck_event
                     and action["type"] == "attack"
-                    and last["result"].get("outcome") == "killed"
+                    and last["result"].get("outcome") in ("killed", "other_killed")
                     and not self.progress.alert
                     and model_turn - self._last_save_turn >= 10
                 ):
@@ -5547,7 +5547,8 @@ class PlaySession:
                         alignment.of(self).moral != "evil"):
                     return lambda: truce.offer(self, action["ref"])  # a friend whom her blow hit (AI-614)
                 self._strikes_at = action["ref"]
-                if refusal := (reach.refusal(self.cur, action["ref"])
+                if refusal := (care.no_fight(self, action["ref"])
+                               or reach.refusal(self.cur, action["ref"])
                                or immunity.refusal(self, action["ref"])
                                or self._known_too_strong(action["ref"])):
                     return lambda: refusal
@@ -5610,7 +5611,8 @@ class PlaySession:
                         self._fight_ended = self.cur
                         if back := chores.redress(self, before, during):
                             out = {**out, "back_on": back}
-                    if out.get("outcome") == "killed" and (fetched := shed.take_back(self)):
+                    if out.get("outcome") in ("killed", "other_killed") and (
+                            fetched := shed.take_back(self)):
                         out = {**out, "picked_up_again": fetched}
                     return {**out, **({"fought_with": drawn} if drawn else {}),
                             **({"outfit": dressed} if dressed else {})}

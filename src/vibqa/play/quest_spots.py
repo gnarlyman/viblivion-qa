@@ -348,7 +348,8 @@ def aiming(session: Any) -> list[tuple[str, Spot]]:
     """(title, place) of the quests in the log that point at a place without a name as they stand now."""
     known = getattr(session, "quest_spots", None)
     return [(title, s) for form, title, stage in (open_stages(session) if isinstance(known, dict) else ())
-            for s in known.get(form, ()) if s.aim and holds(s.asks, math.inf, stage)]
+            for s in known.get(form, ()) if s.aim and holds(s.asks, math.inf, stage)
+            and not quest_targets.not_now(session, form, P.parse_hex_id(s.ref))]
 
 
 def aims(master: Path) -> dict[int, tuple[tuple[int, tuple[tuple[str, int], ...]], ...]]:
@@ -382,7 +383,8 @@ def aimed_at(session: Any) -> dict[int, str]:
     known, out = getattr(session, "quest_aims", None), {}
     for form, title, stage in open_stages(session) if isinstance(known, dict) else ():
         for ref, asks in known.get(form, ()):
-            if holds(asks, math.inf, stage) and not quest_targets.finished_with(session, form, ref):
+            if holds(asks, math.inf, stage) and not quest_targets.finished_with(
+                    session, form, ref) and not quest_targets.not_now(session, form, ref):
                 out.setdefault(ref, title)
     return out
 
@@ -413,7 +415,11 @@ def _gate_ends(master: Path, _size: int, _mtime: int) -> dict[int, int]:
 
 
 def closed_gates(session: Any) -> frozenset[int]:
-    return getattr(getattr(session, "saved_journal", None), "closed", None) or frozenset()
+    """Oblivion Gates that lead nowhere any more, by their scripts and by the mark of the game."""
+    saved = getattr(session, "saved_journal", None)
+    marked = getattr(saved, "destroyed", None) or frozenset()
+    return (getattr(saved, "closed", None) or frozenset()) | (
+        marked & (getattr(getattr(session, "world", None), "gates", None) or frozenset()))
 
 
 def rows(session: Any, term: str = "",

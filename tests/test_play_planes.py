@@ -359,6 +359,39 @@ def test_the_save_tells_which_gates_are_closed(tmp_path):
         form_ids=(0x14,), change_records=save.change_records), ends) == frozenset()
 
 
+def test_the_save_marks_a_closed_gate_whatever_its_script_counts():
+    """The gates of Kvatch and of the first siege of Bruma have scripts without such a variable (AI-886)."""
+    def rec(ref, flags, form_flags, kind=49, before=28):
+        return SimpleNamespace(form_id=ref, form_type=kind, flags=flags,
+                               data=bytes(before) + struct.pack("<I", form_flags) + bytes(8))
+
+    save = SimpleNamespace(change_records=[
+        rec(0xA0, 0x47000005, 0x2409), rec(0x702, 0x47000005, 0x0409), rec(0x703, 0x1, 0x2009, before=0),
+        rec(0x704, 0x4, 0x2409), rec(0x705, 0x5, 0x2409, kind=50),
+        SimpleNamespace(form_id=0x706, form_type=49, flags=0x5, data=b"")])
+    marked = quest_log._destroyed(save)
+    assert marked == {0xA0, 0x703}
+    s = SimpleNamespace(world=_atlas(), saved_journal=quest_log.SavedJournal((), 0, destroyed=marked))
+    assert quest_spots.closed_gates(s) == {0xA0}  # the other one is a plant she has picked
+    s.saved_journal = quest_log.SavedJournal((), 0, closed=frozenset({0x9}), destroyed=marked)
+    assert quest_spots.closed_gates(s) == {0x9, 0xA0}
+    assert quest_spots.closed_gates(SimpleNamespace()) == frozenset()
+
+
+def test_no_way_leads_through_a_closed_gate():
+    """Two characters took the map to a gate they had closed, for the stone behind it (AI-886)."""
+    s = _shara(FIELD)
+    s.world = world.World(s.world._cells, {TAMRIEL: "Tamriel", PLANE: "Wastes of Oblivion"}, [
+        world._Record(0xA0, FIELD, "DOOR", "Oblivion Gate", (500.0, 0.0, 0.0), OUT),
+        world._Record(OUT, LOW, "DOOR", "Oblivion Gate", (0.0, 0.0, 0.0), 0xA0),
+        world._Record(0xE1, LOW, "ACTI", "Sigil Stone", (400.0, 0.0, 0.0))])
+    s.saved_journal = quest_log.SavedJournal((), 0)
+    hit, = vision.survey(s, "sigil stone")
+    assert hit["getting_there"]["ref"] == "000000A0"
+    s.saved_journal = quest_log.SavedJournal((), 0, destroyed=frozenset({0xA0}))
+    assert not [h for h in vision.survey(s, "sigil stone") if h.get("getting_there")]
+
+
 def test_a_tower_of_a_burning_plane_is_behind_a_gate():
     atlas = _atlas()
     atlas._cells = {**atlas._cells, LOW: atlas._cells[LOW]._replace(burns=True)}

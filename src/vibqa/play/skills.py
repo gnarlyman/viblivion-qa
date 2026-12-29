@@ -1656,6 +1656,22 @@ def _sealed(session: Any, ref: str) -> str | None:
     return SEALED.format(round(deep)) if shut and (level is None or level < ent["pos"][2]) else None
 
 
+OFF_LEVEL = 120.0  # units up or down from which on it is out of reach from right above or below it
+
+
+def _height(obs: dict[str, Any], ent: dict[str, Any] | None) -> str | None:
+    """`dist` is along the level. Elara "arrived" 23 units from a Slaughterfish that swam 185 below, and
+    struck at it four times (AI-890)."""
+    if not ent or not ent.get("pos") or not obs.get("pos"):
+        return None
+    up = float((ent.get("mid") or ent["pos"])[2]) - float(obs["pos"][2])
+    if abs(up) < OFF_LEVEL:
+        return None
+    wet = up < 0 and (obs.get("body") or {}).get("in_water")
+    return (f"It is {abs(round(up))} units {'above' if up > 0 else 'below'} you"
+            f"{', in deeper water' if wet else ''}, out of reach from here.")
+
+
 def _going_round(bar: str) -> str:
     return f"blocked{f' by a barred link, {bar}' if bar else ''}: goes round"
 
@@ -1829,6 +1845,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 chain := _behind_the_wall(session, last, ref, ent)):
             outcome, extra = "wrong_floor", {**extra, **chain}
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
+        if outcome == "arrived_no_target" and (high := _height(last, ent)):
+            out["height"] = high
         who = {r["ref"]: r["pos"] for r in P.nearby_raw(last) if r["type"] == "NPC_" and not r["dead"]
                and not r["hostile"] and r["ref"] != ref and r["dist"] <= IN_THE_WAY
                } if outcome == "stuck" and last.get("pos") else {}
