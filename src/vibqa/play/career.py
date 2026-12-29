@@ -10,7 +10,8 @@ career only decides what comes next:
 - a part of the story that keeps killing her is set aside. She prepares further and comes back to it
 - after the last part a life of her own: quests she picks herself, and 18 health more each time
 
-The state is one small file, so a career goes on after this process ends, also with newer code.
+The state is one small file, so a career goes on after this process ends, also with newer code. Between two
+sessions it changes to newly released code by itself, and the next session goes on in the same game.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -353,6 +355,8 @@ def settle(state: dict[str, Any], result: dict[str, Any], loss: dict[str, Any] |
         state["resume"] = ""
         _enter(state, after)
         return "next"
+    if reason == "stopped" and result.get("handover"):
+        return "on"
     if reason in HALTED:
         return "halt"
     if reason in SPENT:
@@ -574,6 +578,60 @@ def snapshot(home: Path, source: Path) -> Path:
     return target
 
 
+def release(source: Path) -> str | None:
+    """The commit that last changed the code to play with. None unless it is on the published `main` and
+    nothing in the checkout differs from it: somebody edits there, or an update is half done."""
+    def git(*args: str) -> str | None:
+        ran = subprocess.run(["git", "-C", str(source), *args], capture_output=True, text=True, timeout=60,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return ran.stdout.strip() if ran.returncode == 0 else None
+
+    try:
+        if git("branch", "--show-current") != "main" or git("status", "--porcelain", "--", *COPIED) != "":
+            return None
+        here, published = (git("log", "-1", "--format=%H", at, "--", *COPIED)
+                           for at in ("HEAD", "origin/main"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return here if here and here == published else None
+
+
+def loads(code: Path, env: dict[str, str]) -> bool:
+    """Whether this copy of the code can be started at all. A career must not end on a broken release."""
+    probe = "import vibqa.play.cli, vibqa.play.session, vibqa.rt_play.pilot"
+    try:
+        ran = subprocess.run([sys.executable, "-c", probe], cwd=code, env=env, capture_output=True,
+                             timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return ran.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def newer(home: Path, source: Path, code: Path, played: str | None,
+          works: Callable[[Path], bool]) -> tuple[Path, str | None]:
+    """The code for the next session and its release: a new copy after a new release, else the same."""
+    found = release(source)
+    if found is None or found == played:
+        return code, played
+    copy = snapshot(home, source)
+    if release(source) != found:
+        return code, played  # it changed under the copy: look again before the next session
+    return (copy if copy == code or works(copy) else code), found
+
+
+def ask_handover(root: Path, name: str) -> str:
+    """Let this character's session end at its next save. The career then goes on from that save, in the same
+    game and with the code released by then. Returns the session that was asked."""
+    state = load(folder(root, name))
+    if not state or not state["sessions"] or "ended" in state["sessions"][-1]:
+        raise ValueError(f"{name} is not being played")
+    sid = str(state["sessions"][-1]["session"])
+    line = {"cmd": "handover", "at": datetime.now(UTC).isoformat()}
+    with (root / sid / "control.jsonl").open("ab") as stream:
+        stream.write((json.dumps(line) + "\n").encode("utf-8"))
+    return sid
+
+
 def _saved(root: Path, node: str) -> str:
     return str(checkpoints.load(root, node).get("alignment") or "") if node else ""
 
@@ -708,8 +766,10 @@ def run(cfg: Any, args: Any) -> int:
         state["alignment"] = alignment.given(args.alignment, state.get("alignment") or _saved(
             root, state["node"]), _usual(state["character"])).key
     character = json.loads((CHARACTERS / f"{state['character']}.json").read_text(encoding="utf-8"))
-    code = snapshot(home, Path(__file__).resolve().parents[3])
-    env = environment(home, code, keep_shim(home, cfg.shim_dll))
+    source = Path(__file__).resolve().parents[3]
+    released, code = release(source), snapshot(home, source)
+    shim = keep_shim(home, cfg.shim_dll)
+    env = environment(home, code, shim)
     program = [sys.executable, "-m", "vibqa"]
     if cfg.config_file:
         program += ["--config", str(cfg.config_file)]
@@ -737,6 +797,10 @@ def run(cfg: Any, args: Any) -> int:
                 )
             except (OSError, ValueError, TypeError):
                 pass
+        if played:
+            code, released = newer(home, source, code, released,
+                                   lambda copy: loads(copy, environment(home, copy, shim)))
+            env = environment(home, code, shim)
         if state["part"] == PARTS[0] and state["node"] and outside(
                 checkpoints.lineage(root, state["node"]), lambda nid: about(root, nid)):
             _enter(state, upcoming(PARTS[0], proven(state["node"])))

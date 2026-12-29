@@ -4,7 +4,8 @@ A player who dies loads a save and plays on in the same game. A session used to 
 neither a load in a running game nor hours in one process was ever tested. Now a session that is over parks
 its game: the shim holds it still, and lets the next session take it over. That one loads the save it begins
 from through the game's own menus, in a mailbox of its own, and then starts at turn 0 as every session does.
-A new build, another shim or a crash still means a new process.
+A new build, another shim or a crash still means a new process. Newer code of the harness does not: what the
+two sides must agree on is HANDOVER_VERSION.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +29,14 @@ from vibqa.play import store
 from vibqa.procinfo import probe_process
 from vibqa.sandbox import safe_remove_sandbox
 
-# How a session ends whose game is still good to play on with.
+# What the note on a parked game (`game.json`) and the shim's own (`parked.json`, its `v`) mean, and how a
+# save is loaded in it. Raise it when older and newer code could not go on in the same game.
+HANDOVER_VERSION = 1
+METER_S = 60.0
+# How a session ends whose game is still good to play on with. A stop that is to end the game too leaves its
+# word in the mailbox, and the game quits on that.
 KEPT = frozenset(("dead", "load_menu", "stalled", "give_up", "loop_guard", "max_turns", "max_active_ms",
-                  "wall_limit", "complete", "exited", "done"))
+                  "wall_limit", "complete", "exited", "done", "stopped"))
 # What a start gives the game that belongs to one session, or only matters while it starts.
 OWN_ENV = frozenset((
     "TES4_USER_DIR", "VIBQA_SHIM_LOG", "VIBQA_TURN_DIR", "VIBQA_TURN_VITALS", "VIBQA_TURN_WATCH",
@@ -123,6 +131,38 @@ def usage(pid: int) -> dict[str, int]:
         k32.CloseHandle(handle)
 
 
+class Meter(threading.Thread):
+    """Writes down what the game holds, once a minute, also while nothing else happens. `read` tells which
+    process it is and how far it has come, or None when there is no game."""
+
+    def __init__(self, path: Path, read: Callable[[], dict[str, Any] | None],
+                 every_s: float = METER_S) -> None:
+        super().__init__(name="game-meter", daemon=True)
+        self.path, self.read, self.every_s = path, read, every_s
+        self._over = threading.Event()
+
+    def sample(self) -> bool:
+        row = self.read()
+        if not row:
+            return False
+        line = json.dumps({"at": datetime.now(UTC).isoformat(), **row, **usage(int(row["pid"]))})
+        with contextlib.suppress(OSError), self.path.open("a", encoding="utf-8") as stream:
+            stream.write(line + "\n")
+        return True
+
+    def run(self) -> None:
+        pause = 0.0
+        while not self._over.wait(pause):
+            pause = self.every_s if self.sample() else min(1.0, self.every_s)
+
+    def finish(self) -> None:
+        """The last sample, while the game is still there."""
+        self._over.set()
+        if self.is_alive():
+            self.join(5.0)
+        self.sample()
+
+
 def alive(game: dict[str, Any]) -> bool:
     state, born = probe_process(int(game["pid"]))
     return state == "alive" and (game.get("born") is None or born is None or born == game["born"])
@@ -131,6 +171,8 @@ def alive(game: dict[str, Any]) -> bool:
 def differs(game: dict[str, Any], *, build: Any, shim: str, env: dict[str, str],
             ini: list[Any], size: tuple[int, int]) -> str | None:
     """Why a session cannot go on in this game: what it was started with is not what the session asks for."""
+    if game.get("handover_version", 1) != HANDOVER_VERSION:
+        return "another version of the hand-over"
     if game.get("build") != build:
         return "another build"
     if game.get("shim") != shim:
@@ -178,6 +220,10 @@ def park(mailbox: Path, place: Path, proc: Any, *, timeout_s: float = PARK_S) ->
 def adopt(place: Path, mailbox: Path, proc: Any, *, log: Path, vitals: Path | None = None, watch: str = "",
           timeout_s: float = ADOPT_S) -> None:
     """Take a parked game over into this mailbox. Its first look is on its way when this returns."""
+    with contextlib.suppress(OSError, ValueError):
+        told = json.loads((place / "parked.json").read_text(encoding="utf-8")).get("v", HANDOVER_VERSION)
+        if told != HANDOVER_VERSION:
+            raise CannotTakeOver(f"the shim parks in version {told}, not {HANDOVER_VERSION}")
     lines = [f"dir {mailbox}", f"owner {os.getpid()}", f"log {log}"]
     if vitals:
         lines.append(f"vitals {vitals}")

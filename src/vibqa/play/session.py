@@ -1976,7 +1976,7 @@ class PlaySession:
             "build": self.build.get("id"), "shim": _sha256_file(self.cfg.shim_dll),
             "size": [self.opt.width, self.opt.height], "exe": self.exe.name, "since": _now(),
             "launch": {"env": launch["env"], "ini_overrides": launch["ini_overrides"]},
-            "sessions": [self.id], "loads": 0,
+            "sessions": [self.id], "loads": 0, "handover_version": running.HANDOVER_VERSION,
         }
         self.seq = 0
         self.state = "booting"
@@ -2036,7 +2036,17 @@ class PlaySession:
         if not (self.opt.keep_game and self.running and stop_reason in running.KEPT
                 and self.proc is not None and self.proc.poll() is None):
             return False
+        if (self.mailbox / "stop").exists():  # the game was told to quit
+            return False
         return running.park(self.mailbox, self.sandbox, self.proc)
+
+    def _game_now(self) -> dict[str, Any] | None:
+        """Which game this is and how far it has come, for the meter (running.Meter)."""
+        game, proc = self.running, self.proc
+        if not game or proc is None or proc.poll() is not None:
+            return None
+        return {"pid": game["pid"], "born": game["born"], "loads": game["loads"],
+                "world_frame": self.cur.get("world_frame"), "turn": self.turn_index}
 
     def _stop_game(self, *, timeout_s: float = 30.0) -> dict[str, Any]:
         """Write the stop file, wait for a clean quit, kill the tree if needed."""
@@ -2627,10 +2637,13 @@ class PlaySession:
             "dist_from_spawn": round(math.dist(end["pos"], ess.pc_pos), 2) if end.get("pos") else None,
         }
 
+    _handover_from: int | None = None  # asked to hand the game over: at the first save after so many
+    handed_over = False
+
     def _control(self) -> str | None:
         """The standing command from control.jsonl (`vibqa play pause|resume|stop` append lines): reads only
         complete lines past the last offset. A read error changes nothing (a paused session stays paused);
-        `stop` is final."""
+        `stop` is final. `handover` ends the session at its next save, and the career goes on from there."""
         try:
             with open(self.dir / "control.jsonl", "rb") as fh:
                 fh.seek(self._ctl_pos)
@@ -2646,7 +2659,9 @@ class PlaySession:
                     continue
                 if self._ctl_cmd == "stop":
                     break
-                if cmd in ("pause", "stop"):
+                if cmd == "handover" and self._handover_from is None:
+                    self._handover_from = len(self.nodes)
+                elif cmd in ("pause", "stop"):
                     self._ctl_cmd = cmd
                 elif cmd == "resume":
                     self._ctl_cmd = None
@@ -2658,6 +2673,10 @@ class PlaySession:
         if cmd == "stop":
             self.forced_stop = True
             raise SessionEnd("stopped", "control stop")
+        if self._handover_from is not None and any(
+                n.get("node_id") and not n.get("error") for n in self.nodes[self._handover_from:]):
+            self.handed_over = True
+            raise SessionEnd("stopped", "saved, and handed over to newer code")
         if cmd == "pause":
             self.stand_still(paused=True)
             self.state = "paused"
@@ -5775,6 +5794,8 @@ class PlaySession:
         journal.write_once(self.dir / "manifest.json", self.manifest)
         self.state = "starting"
         self._status(force=True)
+        meter = running.Meter(self.dir / "proc_metrics.jsonl", self._game_now)
+        meter.start()
         try:
             self.preflight()
             assert self.symbols is not None
@@ -5849,6 +5870,7 @@ class PlaySession:
                                           "trace": traceback.format_exc()[-6000:]})
         finally:
             self.state = "stopping"
+            meter.finish()
             if self.running and self.proc is not None:
                 self.running["usage"] = running.usage(self.proc.pid)
             parked = False
@@ -5924,6 +5946,7 @@ class PlaySession:
                 "preroll": prerolls,
                 "game": game,
                 "running": {**self.running, "parked": parked} if self.running else None,
+                "handover": self.handed_over,
                 "oblivion_processes_after": leftovers,
                 "sandbox": str(self.sandbox),
                 "sandbox_removed": sandbox_removed,
