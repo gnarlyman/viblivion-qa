@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (141)
+## Open AI Play Issues (142)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1128,6 +1128,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-904](issues/AI-904/README.md)** | AI Play | **FIXED** (PR #168, `c4d76ec7`), live check open | skills.rummage looked in four places on the ground for a skeleton on the ramparts of Fort Grief; it now ends when the body is on another level. | batch1_neutral_115 t7704-t7830; AI-488; AI-740 · PR #168 |
 | **[AI-905](issues/AI-905/README.md)** | AI Play / talk | **FIXED** (PR #170, `ededf755`), checked in the game (labsit_3) | Haskill offers a seat and then waits to be spoken to. The sit action only said to listen, and a sit that worked counted as a failed step, so the talk that opens the Shivering Isles did not start. | batch1_neutral_117, batch1_good_101, batch1_good_102 · PR #170 |
 | **[AI-906](issues/AI-906/README.md)** | AI Play / travel | **FIXED** (PR #170, `ededf755`), live check open | The list of map stops was the one of the Shivering Isles, so no stop seemed nearer and she walked 120,000 units. Before that, a plan written while she was inside sent her back through the door she had just left by. | batch1_neutral_117 · PR #170 |
+| **[AI-907](issues/AI-907/README.md)** | AI Play / quests | Fix in PR | Spots that a quest script ties to a companion were left out, so only the spot at the entrance of Arpenia was known, and nothing happens there. She turned back 180 units short of the real one, three times, and gave the search up. | batch1_good_108, batch1_good_109 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
