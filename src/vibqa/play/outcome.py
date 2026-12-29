@@ -18,7 +18,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import advancement, checkpoints, journal, v3
+from vibqa.play import advancement, checkpoints, v3
+from vibqa.play.soak import recording
 
 GOLD = "0000000F"
 KILL_RADIUS = 1500.0  # a foe that dies this close to the player counts as defeated in this run
@@ -88,7 +89,7 @@ def _skill_delta(start: dict | None, nodes: list[dict] | None) -> tuple[int, dic
 
 
 def run_outcome(
-    turns: list[dict[str, Any]],
+    turns: Iterable[dict[str, Any]],
     *,
     stop_reason: str | None,
     verdict: str | None,
@@ -102,12 +103,10 @@ def run_outcome(
     """{"label", "headline", "done": {...}, "ended": {...}} for one session's records."""
     name_of = name_of or (lambda ref, base: None)
     place_of = place_of or (lambda cell: None)
-    samples = [
-        obs for t in turns for obs in (t.get("before"), t.get("after"))
-        if isinstance(obs, dict) and obs.get("valid", True) is not False
-    ]
-    first = next((o for o in samples if o.get("possessions")), samples[0] if samples else {})
-    last = next((o for o in reversed(samples) if o.get("possessions")), samples[-1] if samples else {})
+    first = last = {}
+    have_pack = False
+    showing = False
+    cured = 0
 
     completed: list[str] = []
     updated: list[str] = []
@@ -123,18 +122,27 @@ def run_outcome(
     # A foe counts only if the player went for it: it was under the crosshair or an attack's target.
     # Guards and companions kill too (13 "kills" in the tutorial were mostly Baurus' and the Blades').
     aimed: set[str] = set()
-    for t in turns:
+    for order, t in enumerate(turns):
         action = t.get("action") if isinstance(t.get("action"), dict) else {}
         if action.get("type") == "attack" and action.get("ref"):
             aimed.add(_key(action["ref"]))
         for obs in (t.get("before"), t.get("after")):
             if isinstance(obs, dict) and isinstance(obs.get("target"), dict) and obs["target"].get("ref"):
                 aimed.add(_key(obs["target"]["ref"]))
-    for t in turns:
+            if isinstance(obs, dict) and obs.get("valid", True) is not False:
+                if not have_pack:
+                    if not first or obs.get("possessions"):
+                        first = obs
+                    have_pack = bool(obs.get("possessions"))
+                if not have_pack or obs.get("possessions"):
+                    last = obs
         obs = t.get("after")
         if not isinstance(obs, dict):
             continue
-        frame = obs.get("frame") if isinstance(obs.get("frame"), int) else id(obs)
+        now = any(c in s.casefold() for s in _menu_text(obs) for c in _CURED)
+        cured += int(now and not showing)
+        showing = now
+        frame = obs.get("frame") if isinstance(obs.get("frame"), int) else -order-1
         # Track notices even inside the saved interval. A line can linger across the save.
         # nat_01_w t663, 664, 666 were one Destruction rank, confirmed by t669.
         sampled = type(obs.get("world_frame")) is int and obs["world_frame"] >= 0
@@ -181,11 +189,11 @@ def run_outcome(
             ref = _key(row["ref"])
             if row.get("dead") == 0 and row.get("hostile") == 1:
                 alive[ref] = row
-            elif row.get("dead") == 1 and ref in alive and ref in aimed and ref not in kills:
+            elif row.get("dead") == 1 and ref in alive and ref not in kills:
                 there = row.get("pos")
                 if not here or not there or math.dist(here[:2], there[:2]) <= KILL_RADIUS:
                     kills[ref] = name_of(row.get("ref"), row.get("base")) or "a foe"
-    cured = _count_cures(turns)  # a cure message stays up for several samples: count each showing once
+    kills = {ref: name for ref, name in kills.items() if ref in aimed}
 
     gold0, gold1 = _gold(first), _gold(last)
     before, after = _items(first), _items(last)
@@ -247,19 +255,6 @@ def run_outcome(
     return {"label": label, "headline": _headline(label, ended, done), "done": done, "ended": ended}
 
 
-def _count_cures(turns: list[dict[str, Any]]) -> int:
-    n, showing = 0, False
-    for t in turns:
-        obs = t.get("after")
-        if not isinstance(obs, dict):
-            continue
-        now = any(c in s.casefold() for s in _menu_text(obs) for c in _CURED)
-        if now and not showing:
-            n += 1
-        showing = now
-    return n
-
-
 _LEADS = {
     "goal_met": "Goal met", "progressed": "Progressed", "died": "Died", "stalled": "Stalled",
     "no_progress": "No progress", "error": "Error",
@@ -319,17 +314,11 @@ def summarize_session(
 ) -> dict[str, Any] | None:
     """The run outcome of a finished session read back from its files (for sessions that ended before
     AI-340). None when it has no result.json or turns."""
-    res_path, turns_path = session_dir / "result.json", session_dir / "turns.jsonl"
-    if not res_path.is_file() or not journal.kept(turns_path):
+    res_path = session_dir / "result.json"
+    if not res_path.is_file() or not recording.available(session_dir):
         return None
     res = json.loads(res_path.read_text(encoding="utf-8"))
-    turns = []
-    with journal.open_lines(turns_path) as fh:
-        for line in fh:
-            try:
-                turns.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+    turns = recording.turns(session_dir, observations=True)
     start_stats = None
     nid = res.get("from_node")
     if isinstance(nid, str) and re.fullmatch(r"[A-Za-z0-9_.-]+_t[0-9]+", nid):

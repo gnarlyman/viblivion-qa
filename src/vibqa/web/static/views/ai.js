@@ -183,7 +183,7 @@ function headline(data) {
 
 async function renderAll(root, first) {
   root.innerHTML = `<div class="ai-all">
-    <header>${menuButton()}<h1 class="page-title">AI Sessions</h1><span class="ai-all-sub"></span><nav class="ai-pages"><a href="#ai">Live sessions</a><a aria-current="page" href="#ai?all=1">All sessions</a><a href="#ai?hall=1">Hall of Fame</a></nav><a class="btn btn-primary" href="#ai?start=1">Start run</a></header>
+    <header>${menuButton()}<h1 class="page-title">AI Sessions</h1><span class="ai-all-sub"></span><nav class="ai-pages"><a href="#ai">Live sessions</a><a aria-current="page" href="#ai?all=1">All sessions</a><a href="#ai?hall=1">Hall of Fame</a><a href="#ai?soak=1">Engine stability</a></nav><a class="btn btn-primary" href="#ai?start=1">Start run</a></header>
     <section aria-label="Playing now"><div class="ai-grid"></div><div class="ai-none"></div></section>
     <section aria-label="Decision model"><h2>Decision model</h2><div class="ai-usage-box"></div></section>
     <section aria-label="Finished"><div class="ai-find"><h2>Finished</h2><input class="input" type="search" maxlength="96" placeholder="Find any session by name" aria-label="Find a session by name" autocomplete="off"><span class="ai-found muted" role="status"></span></div><div class="ai-recent"></div></section>
@@ -250,6 +250,10 @@ export async function renderAi(root) {
   }
   const sid = params.get("s");
   if (sid) return renderWatch(root, sid);
+  if (params.get("soak")) {
+    const { renderSoak } = await import("./ai_soak.js");
+    return renderSoak(root, params);
+  }
   if (params.get("hall")) {
     const { renderHall } = await import("./ai_hall.js");
     return renderHall(root, params);
