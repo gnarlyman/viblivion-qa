@@ -172,3 +172,56 @@ def test_gate_error_while_shim_still_has_the_file_open(tmp_path, monkeypatch):
     with pytest.raises(SessionEnd, match="gate_error: offset_missing"):
         play._check_shim_end()
     assert seen == [notice, notice]
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_seed_save_takeover_without_career_node(tmp_path, monkeypatch, fresh):
+    play = player(tmp_path)
+    play.fresh = fresh
+    play.dir.mkdir(parents=True)
+    play._video = video.TurnVideo(2)
+    play.cfg.shim_dll.touch()
+    monkeypatch.setattr(play, "seed_save", lambda: Path(__file__))
+    monkeypatch.setattr(play, "_ini_overrides", list)
+    monkeypatch.setattr(running, "differs", lambda *a, **kw: None)
+    monkeypatch.setattr(running, "alive", lambda game: True)
+    monkeypatch.setattr(running, "quit_parked", lambda game: True)
+    monkeypatch.setattr(running, "Attached", lambda pid, exe: SimpleNamespace(pid=pid))
+    connected = []
+    monkeypatch.setattr(play._video, "attach", connected.append)
+
+    def adopt(game, save, *args, **kw):
+        assert save == Path(__file__)
+        assert kw["no_bmp"]
+        return {"steps": 4}
+
+    monkeypatch.setattr(running, "take_over", adopt)
+    game = dict(pid=17, exe="Oblivion64.exe", place=str(tmp_path), since="2026-01-01T00:00:00Z",
+                sessions=["prior"], loads=3, cell_loads=19)
+    assert play._take_over(game) is (not fresh)
+    if fresh:
+        assert not connected
+    else:
+        assert connected == [17]
+        assert play.running["loads"] == 4
+        assert play.running["cell_loads"] == 19
+        assert play.running["sessions"] == ["prior", play.id]
+
+
+def test_reused_shm_does_not_publish_preload_frame(tmp_path):
+    play = player(tmp_path)
+    play.frames.mkdir(parents=True)
+    play.manifest["take_over"] = {"ok": True}
+    play.cur = {"capture": {"shm": 1}}
+    play._video = video.TurnVideo(2)
+    fresh = BytesIO()
+    Image.new("RGB", (20, 10), "green").save(fresh, "JPEG")
+    shots = iter([SimpleNamespace(jpeg_bytes=b"old cell"), SimpleNamespace(jpeg_bytes=fresh.getvalue())])
+    play._video.tap = SimpleNamespace(poll_jpeg=lambda **kw: next(shots), close=lambda: None)
+    play._opening_frame()
+    assert play.frame0 is None and not play._video.recent
+    assert play._frame_later(1) == "frames/t0000.png"
+    play._settle_frames(False)
+    assert play.manifest["shm_frames"] == 1
+    with Image.open(play.frames / "t0000.webp") as im:
+        assert im.getpixel((0, 0))[1] > 110

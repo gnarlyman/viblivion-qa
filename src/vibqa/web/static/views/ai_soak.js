@@ -55,7 +55,7 @@ function detail(r) {
       ${metric("Win32 handles",r.metrics.handles,"emerald")}
     </div>
     <section class="sk-chain"><div class="sk-flex"><h3>Process continuity</h3>
-      <span>${num(r.sessions.length)} sessions · ${num(r.handovers)} handovers · ${num(r.releases)} code changes survived</span></div>
+      <span>${num(r.sessions.length)} session${r.sessions.length === 1 ? "" : "s"} · ${num(r.handovers)} handover${r.handovers === 1 ? "" : "s"} · ${num(r.releases)} code change${r.releases === 1 ? "" : "s"} survived</span></div>
       <div class="sk-links">${timeline}</div></section>
     <div class="sk-grid sk-info">
       <article><h3>Loads</h3><p>Cell loads <b>${num(r.cell_loads)}</b></p><p>Save loads <b>${num(r.loads)}</b></p></article>

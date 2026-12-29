@@ -5,8 +5,7 @@ Built so that watching never costs the game or the WebUI anything noticeable:
 
 * Stream the shim's small vitals journal independently of the status and event polls. The character sheet uses
   a bounded cache of verified saves. The overview uses the much smaller level summaries.
-  Equipment uses a bounded tail of `turns.jsonl`. No read can make
-  a session's write fail: the session never renames or replaces a file a reader can see (AI-3).
+  Equipment and situation use bounded tails of the newest turn journal.
 * Every JSON answer carries an ETag; a poll with `If-None-Match` that finds nothing new gets 304 with no
   body. The page polls only while visible, one request at a time.
 * Frames are immutable once written, so their URLs are cached by the browser. Thumbnails and the live view
@@ -21,6 +20,7 @@ import asyncio
 import hashlib
 import io
 import json
+import lzma
 import math
 import re
 import stat
@@ -38,10 +38,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from vibqa.live import state as live_state
-from vibqa.play import advancement, agenda, apparel, checkpoints, journal, packing, protocol, store
+from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, retention, store
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.situation_v1 import watch
+from vibqa.play.soak.chapters import SEAL, read_chapter
 from vibqa.probe_saves import inventory_and_wear
 from vibqa.rt_play import doings, ledger
 
@@ -262,7 +263,7 @@ def _mailbox_vitals(d: Path, st: dict, *, ahead: bool = False) -> dict[str, floa
 def _stream_snapshot(d: Path) -> dict[str, float]:
     if live := _live_vitals(d):
         return live
-    st = store.current_status(d) or {}
+    st = _current_status(d) or {}
     values = _mailbox_vitals(d, st, ahead=True)
     if "fatigue" not in values or values.get("max_fatigue", 0) > 0:
         return values
@@ -341,8 +342,73 @@ def _session_plan(d: Path, st: dict) -> dict | None:
     return None
 
 
+def _chapter_files(d: Path, name: str) -> list[Path]:
+    """In recording order, including only the newest open shard of a live recording."""
+    directory = d / "chapters"
+    if not retention._ordinary(d, True) or not retention._ordinary(directory, True):
+        return []
+    try:
+        folders = sorted((f for f in directory.iterdir() if f.name.isdecimal()), key=lambda f: int(f.name))
+    except OSError:
+        return []
+    files = []
+    for folder in folders:
+        file = _local_file(d.parent, d.name, "chapters", folder.name, name)
+        if file is None or not _sig(file)[1]:
+            continue
+        seal = folder / SEAL
+        if retention._ordinary(seal) or (
+            folder == folders[-1] and not seal.exists() and not (d / "result.json").exists()
+        ):
+            files.append(file)
+    return files
+
+
+def _status_path(d: Path) -> Path | None:
+    for name in store.STATUS_FILES:
+        if path := _local_file(d.parent, d.name, name):
+            return path
+    if files := _chapter_files(d, "status.jsonl"):
+        return files[-1]
+    return _local_file(d.parent, d.name, "status.jsonl.xz")
+
+
+@lru_cache(maxsize=256)
+def _last_status(path: Path, sig: tuple, seal_sig: tuple) -> dict | None:
+    try:
+        if seal_sig:
+            last = None
+            for row in read_chapter(path.parent, "status"):
+                last = row
+            return last
+        if path.suffix == ".xz":
+            with lzma.open(path, "rb") as stream:
+                last = None
+                for line in stream:
+                    if line.endswith(b"\n"):
+                        last = json.loads(line)
+                return last if isinstance(last, dict) else None
+        row = journal.last_line(path)
+        return row if isinstance(row, dict) else None
+    except (OSError, EOFError, ValueError, KeyError, TypeError, lzma.LZMAError):
+        return None
+
+
+def _current_status(d: Path) -> dict | None:
+    path = _status_path(d)
+    if path is None:
+        return None
+    if path.name == "status.json":
+        row = store.read_json_cached(path)
+        return row if isinstance(row, dict) else None
+    if path.parent == d and path.name == "status.jsonl":
+        return store.current_status(d)
+    seal = path.parent / SEAL
+    return _last_status(path, _sig(path), _sig(seal) if path.parent != d and seal.is_file() else ())
+
+
 def _status_sig(d: Path) -> tuple[int, int]:
-    p = store.status_path(d)
+    p = _status_path(d)
     return _sig(p) if p is not None else (0, 0)
 
 
@@ -669,7 +735,7 @@ def _rt_outcome_headline(res: dict[str, Any]) -> str:
 def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[str, Any] | None:
     """What a session tile shows: the current status line, the newest event's observation, result.json and
     the manifest label."""
-    st = store.current_status(d)
+    st = _current_status(d)
     if not isinstance(st, dict):
         return None
     active = store.is_active(d, st)
@@ -862,6 +928,31 @@ def _apparel_catalog() -> apparel.Catalog | None:
     return None
 
 
+def _turn_path(d: Path) -> Path | None:
+    # Both packed sessions and the chapter writer publish this fast path.
+    if tail := _local_file(d.parent, d.name, "turns.tail.jsonl"):
+        return tail
+    if files := _chapter_files(d, "turns.jsonl"):
+        return files[-1]
+    for name in ("turns.jsonl", "turns.jsonl.xz"):
+        if path := _local_file(d.parent, d.name, name):
+            return path
+    return None
+
+
+@lru_cache(maxsize=8)
+def _packed_tail(path: Path, sig: tuple) -> bytes:
+    """Old archives without a separate tail. Retain at most one watch window."""
+    try:
+        with lzma.open(path, "rb") as stream:
+            tail = b""
+            while chunk := stream.read(watch.TAIL):
+                tail = (tail + chunk)[-watch.TAIL:]
+            return tail
+    except (OSError, EOFError, lzma.LZMAError):
+        return b""
+
+
 @lru_cache(maxsize=128)
 def _live_equipment_cached(
     path_str: str, sig: tuple[int, int], wear: tuple[tuple[str, float | None], ...],
@@ -873,9 +964,15 @@ def _live_equipment_cached(
     if size <= 0:
         return None
     try:
-        with p.open("rb") as f:
-            f.seek(max(0, size - 131072))
-            chunk = f.read().decode("utf-8", errors="replace")
+        if p.suffix == ".xz":
+            data = _packed_tail(p, sig)
+            size = len(data)
+            raw = data[-131072:]
+        else:
+            with p.open("rb") as f:
+                f.seek(max(0, size - 131072))
+                raw = f.read(131072)
+        chunk = raw.decode("utf-8", errors="replace")
     except OSError:
         return None
     lines = chunk.splitlines()
@@ -975,7 +1072,9 @@ def _live_equipment_cached(
 def _live_equipment(
     d: Path, wear: dict[str, float | None], made: apparel.Catalog | None,
 ) -> dict[str, Any] | None:
-    p = packing.end_of(d / "turns.jsonl")
+    p = _turn_path(d)
+    if not p:
+        return None
     sig = _sig(p)
     if sig == (0, 0):
         return None
@@ -991,12 +1090,24 @@ def _names(master: Path, cache: Path) -> NameIndex | None:
 
 
 @lru_cache(maxsize=32)
-def _watched(path: Path, sig: tuple[int, int], last: _Same, master: Path | None) -> dict[str, Any] | None:
-    index = _names(master, path.parents[1] / "_cache") if master and master.is_file() else None
+def _watched(path: Path, sig: tuple[int, int], last: _Same, master: Path | None, root: Path) -> dict | None:
+    index = _names(master, root / "_cache") if master and master.is_file() else None
     # What the character was shown has the names the game's master file does not: another plugin's people.
     told = {row["ref"]: row["name"] for row in [*(last.value.get("nearby") or ()), last.value.get("target")]
             if isinstance(row, dict) and row.get("ref") and row.get("name")}
-    return watch.look(watch.steps(path, sig[1]), last.value,
+    if path.suffix == ".xz":
+        steps = []
+        raw = _packed_tail(path, sig)
+        for line in raw[:raw.rfind(b"\n") + 1].splitlines():
+            try:
+                seen = json.loads(line).get("after")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(seen, dict) and seen.get("cell_id") and seen.get("world_frame") is not None:
+                steps.append(seen)
+    else:
+        steps = watch.steps(path, sig[1])
+    return watch.look(steps, last.value,
                       lambda ref, base: told.get(ref) or (index.name_of(ref, base) if index else None))
 
 
@@ -1016,10 +1127,10 @@ class _Same:
 def _situation_now(d: Path, mo: dict[str, Any], master: Path | None) -> tuple[dict | None, dict[str, Any]]:
     """The situation as of the last step of the game, and what that step says of the surroundings. The session
     writes the model down for its decisions only, and a whole fight is one of them (AI-775)."""
-    snapshot, path = _situation_snapshot(d), packing.end_of(d / "turns.jsonl")
+    snapshot, path = _situation_snapshot(d), _turn_path(d)
     try:
         last = _Same(mo, _sig(d / "events.jsonl"))
-        seen = _watched(path, sig, last, master) if (sig := _sig(path)) != (0, 0) else None
+        seen = _watched(path, _sig(path), last, master, d.parent) if path else None
     except (KeyError, TypeError, ValueError):  # a record of an older shim
         seen = None
     if seen is None:
@@ -1095,7 +1206,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         if not store.SESSION_ID_RE.fullmatch(sid) or sid.startswith("_") or sid in (".", ".."):
             raise HTTPException(404, "Session not found")
         d = root / sid
-        if all(_local_file(root, sid, name) is None for name in store.STATUS_FILES):
+        if _status_path(d) is None:
             raise HTTPException(404, "Session not found")
         return d
 
@@ -1139,7 +1250,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                 else:
                     continue
                 if card["active"]:
-                    card.update(live_state.video_state(artifacts_root, d.name, store.current_status(d) or {}))
+                    card.update(live_state.video_state(artifacts_root, d.name, _current_status(d) or {}))
                 card["decisions"] = calls.of(d.name)
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"],
@@ -1216,7 +1327,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         card = _card(d, details=True)
         if card is None:
             raise HTTPException(404, "Session not found")
-        st = store.current_status(d) or {}
+        st = _current_status(d) or {}
         man = store.read_json_cached(d / "manifest.json") or {}
         res = store.read_json_cached(d / "result.json")
         snapshot = (man.get("options") or {}).get("breadcrumbs")
@@ -1253,7 +1364,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             _sig(d / "flight_log" / "decisions.jsonl"),
             _sig(d / "incidents"),
         )
-        turns_sig = _sig(packing.end_of(d / "turns.jsonl"))
+        turns_sig = (str(path), _sig(path)) if (path := _turn_path(d)) else None
         if card["active"]:
             card.update(live_state.video_state(artifacts_root, sid, st))
         card["decisions"] = calls.of(sid)

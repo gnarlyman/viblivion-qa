@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import journal, store
-from vibqa.web.ai import _checkpoint, _local_file, _sig, checkpoint_metadata
+from vibqa.play.soak.chapters import SEAL, metadata, verified_stream
+from vibqa.web.ai import _chapter_files, _checkpoint, _current_status, _local_file, _sig, checkpoint_metadata
 
 Row = dict[str, Any]
 
@@ -53,11 +54,15 @@ def _usage(row: Row) -> Row:
 
 
 @lru_cache(maxsize=2048)
-def _at(path: Path, signature: tuple[int, int], checkpoint: str) -> Row:
+def _at(path: Path, signature: tuple[int, int], checkpoint: str, seal_sig: tuple = ()) -> Row:
     """First status announcing the save, never the last status still using it."""
     needle = checkpoint.encode()
     try:
-        with lzma.open(path, "rb") if path.suffix == ".xz" else path.open("rb") as stream:
+        if seal_sig:
+            source = verified_stream(path.parent, "status", metadata(path.parent))
+        else:
+            source = lzma.open(path, "rb") if path.suffix == ".xz" else path.open("rb")
+        with source as stream:
             for line in stream:
                 if needle not in line or not line.endswith(b"\n"):
                     continue
@@ -67,16 +72,29 @@ def _at(path: Path, signature: tuple[int, int], checkpoint: str) -> Row:
                     continue
                 if status.get("checkpoint_id") == checkpoint:
                     return _usage(status)
-    except (OSError, EOFError, lzma.LZMAError):
+    except (OSError, EOFError, lzma.LZMAError, KeyError, TypeError, ValueError):
         pass
     return {}
 
 
 def _cut(root: Path, sid: str, checkpoint: str) -> Row:
+    if not checkpoint or not store.SESSION_ID_RE.fullmatch(sid) or sid in (".", ".."):
+        return {}
     for name in ("status.jsonl", "status.jsonl.xz"):
         path = _local_file(root, sid, name)
         if path and (values := _at(path, _sig(path), checkpoint)):
             return values
+    for path in _chapter_files(root / sid, "status.jsonl"):
+        seal = path.parent / SEAL
+        if values := _at(path, _sig(path), checkpoint, _sig(seal) if seal.is_file() else ()):
+            return values
+    snapshot = _doc(root, sid, "status.json")
+    # A last-known checkpoint can outlive its save by hours. A snapshot is
+    # exact only at that zero-based record, never just because its ID matches.
+    owner, _, turn = checkpoint.rpartition("_t")
+    if (owner == sid and turn.isdecimal() and len(turn) <= 12 and snapshot.get("checkpoint_id") == checkpoint
+            and snapshot.get("records") == int(turn) + 1):
+        return _usage(snapshot)
     return {}
 
 
@@ -141,7 +159,9 @@ def _history(
         start = manifest.get("from_node") or part.get("from")
         if own and (not part or part.get("broken")):
             issues.append(f"Incomplete checkpoint history in {current}.")
-        if current == sid and not node and (st.get("checkpoint_id") or result.get("nodes")):
+        checkpoint = str(st.get("checkpoint_id") or "")
+        expects_node = checkpoint and not checkpoint.startswith(("seed:", "new_game:"))
+        if current == sid and not node and (expects_node or result.get("nodes")):
             issues.append("The latest checkpoint is unavailable.")
         build = _dict(manifest.get("build")) or _dict(node.get("build"))
         cutoff = node["node_id"] if own else None
@@ -160,7 +180,7 @@ def _history(
             }
         )
         if current != sid:
-            last = _doc(root, current, "status.json").get("checkpoint_id")
+            last = (_current_status(root / current) or {}).get("checkpoint_id")
             if last and last != cutoff:
                 history[-1]["earlier_save"] = True
         if part.get("broken"):
@@ -349,7 +369,7 @@ def _survival(root: Path, history: list[Row], st: Row, result: Row) -> Row:
 
 def lifetime(d: Path) -> Row:
     root = d.parent
-    st = store.current_status(d) or {}
+    st = _current_status(d) or {}
     result = _doc(root, d.name, "result.json")
     manifest = _doc(root, d.name, "manifest.json")
     tip = _checkpoint(d, st, result or None, manifest)

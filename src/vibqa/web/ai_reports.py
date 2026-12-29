@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from vibqa.play import store
-from vibqa.web.ai import _local_file, _sig
+from vibqa.web.ai import _local_file, _sig, _status_path
 from vibqa.web.ai_lifetime import Row, _dict
 
 log = logging.getLogger(__name__)
@@ -25,7 +25,8 @@ def _read(path: Path | None) -> Row:
 
 
 def _signature(root: Path, sid: str, career: bool) -> list[int]:
-    paths = [_local_file(root, sid, name) for name in ("manifest.json", "status.json", "result.json")]
+    paths = [_local_file(root, sid, name) for name in ("manifest.json", "result.json")]
+    paths.insert(1, _status_path(root / sid))
     if not paths[0]:
         return []
     name, _, index = sid.rpartition("_")
