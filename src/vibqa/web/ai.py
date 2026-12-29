@@ -416,7 +416,7 @@ def checkpoint_metadata(root: Path, nid: str | None) -> dict:
 
 def _read_character(root: Path, save: Path) -> dict:
     from vibqa.compare.ess_diff import parse_ess
-    from vibqa.play import affiliations, records
+    from vibqa.play import affiliations, made_gear, records
 
     stats = advancement.snapshot(save)
     if not stats:
@@ -430,6 +430,16 @@ def _read_character(root: Path, save: Path) -> dict:
         **advancement.summary(stats), "name": info.pc_name, "location": info.pc_location,
         "skills": stats.get("skills", {}), "attributes": stats.get("attributes", {}), "bonuses": gains,
     }
+    # Enchanting creates new forms whose IDs are local to this save lineage.
+    # Reuse the verified parse and keep these records out of the shared master catalog.
+    if info.parse_complete:
+        bodies = info.raw_extras.get("created_form_bodies", ())
+        made = made_gear._read((row for row in bodies if row[0] in made_gear.KINDS), {})
+        if made:
+            body["_made"] = apparel.Catalog(
+                {fid: item.gear for fid, item in made.items() if item.kind != "WEAP"},
+                {fid: item.gear for fid, item in made.items() if item.kind == "WEAP"},
+            )
     try:
         counts, body["_wear"] = inventory_and_wear(save)
         body["gold"] = counts.get("0000000F", 0)
@@ -855,6 +865,7 @@ def _apparel_catalog() -> apparel.Catalog | None:
 @lru_cache(maxsize=128)
 def _live_equipment_cached(
     path_str: str, sig: tuple[int, int], wear: tuple[tuple[str, float | None], ...],
+    made: apparel.Catalog | None,
 ) -> dict[str, Any] | None:
     """Tail-read the last 128 KB of turns.jsonl to extract live equipped weapons & armor from the game."""
     p = Path(path_str)
@@ -908,7 +919,7 @@ def _live_equipment_cached(
         health = saved[key]
         return 100 if health is None else int(100 * health / maximum)
 
-    cat = _apparel_catalog()
+    master = _apparel_catalog()
     weapons: list[dict[str, Any]] = []
     armor: list[dict[str, Any]] = []
     other: list[dict[str, Any]] = []
@@ -916,6 +927,7 @@ def _live_equipment_cached(
         if it.get("equipped") is not True:
             continue
         fid = str(it.get("id") or "")
+        cat = made if fid.startswith("FF") else master
         if cat is not None and fid in cat.weapons:
             w = cat.weapons[fid]
             weapons.append({
@@ -929,7 +941,7 @@ def _live_equipment_cached(
             })
         elif cat is not None and fid in cat.by_id:
             piece = cat.by_id[fid]
-            slots = ["head" if s == "hair" else s for s in piece.slots()]
+            slots = list(dict.fromkeys("head" if s == "hair" else s for s in piece.slots()))
             if piece.base > 0:
                 armor.append({
                     "id": fid,
@@ -960,12 +972,14 @@ def _live_equipment_cached(
     }
 
 
-def _live_equipment(d: Path, wear: dict[str, float | None]) -> dict[str, Any] | None:
+def _live_equipment(
+    d: Path, wear: dict[str, float | None], made: apparel.Catalog | None,
+) -> dict[str, Any] | None:
     p = packing.end_of(d / "turns.jsonl")
     sig = _sig(p)
     if sig == (0, 0):
         return None
-    return _live_equipment_cached(str(p), sig, tuple(wear.items()))
+    return _live_equipment_cached(str(p), sig, tuple(wear.items()), made)
 
 
 @lru_cache(maxsize=1)
@@ -1223,6 +1237,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         mo = _model_obs(d, st)
         character = card.pop("_character")
         wear = character.pop("_wear", {}) if character else {}
+        made = character.pop("_made", None) if character else None
         plan = card.pop("_plan")
         sit_sig = _sig(d / "situation" / "beliefs.jsonl"), _sig(d / "situation" / "decisions.jsonl")
         rt_sig = (
@@ -1243,7 +1258,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             "session": card,
             "recordings": recordings,
             "decision_mode": card["decision_mode"],
-            "equipment": _live_equipment(d, wear),
+            "equipment": _live_equipment(d, wear, made),
             "situation": situation,
             "rt": rt_snap,
             "incidents": incidents,
