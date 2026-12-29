@@ -4341,6 +4341,7 @@ static int g_turnKeepBtns = 0;
 // Real time. What the act file asks for at the turn's end, and what is still down from the turn before.
 static bool   g_turnHoldNext = true;      // `hold 0`: run on
 static bool   g_turnShotNext = true;      // `shot 0`: no picture
+static bool   g_turnNoBmp = false;        // `VIBQA_TURN_NO_BMP=1` / `no_bmp 1`: skip disk frame_*.bmp (use livevid SHM)
 static LONG64 g_turnPaceNext = 1;         // `pace N`: how fast the game clock runs until the next act
 static int    g_turnCarryNext[8] = {};    // `carry <dik>...`: movement keys that stay down for the next turn
 static int    g_turnCarryNextN = 0;
@@ -4479,6 +4480,7 @@ static bool TurnReadSmall(const char* path, char* out, size_t n) {
 static bool TurnAdopt(char* text) {
     char dir[MAX_PATH] = {}, log[MAX_PATH] = {}, vitals[MAX_PATH] = {}, watch[512] = {};
     DWORD owner = 0;
+    int noBmp = -1;
     bool whole = false;
     char* next = nullptr;
     for (char* line = strtok_s(text, "\r\n", &next); line; line = strtok_s(nullptr, "\r\n", &next)) {
@@ -4492,6 +4494,8 @@ static bool TurnAdopt(char* text) {
             strncpy_s(watch, sizeof(watch), line + 6, _TRUNCATE);
         else if (strncmp(line, "owner ", 6) == 0)
             owner = (DWORD)strtoul(line + 6, nullptr, 10);
+        else if (strncmp(line, "no_bmp ", 7) == 0)
+            noBmp = atoi(line + 7) != 0 ? 1 : 0;
         else if (strcmp(line, "end") == 0)
             whole = true;
     }
@@ -4517,7 +4521,10 @@ static bool TurnAdopt(char* text) {
     g_turnSeq = 0;
     g_turnFramesRun = g_turnSettle = g_turnGap = 0;
     g_turnSettleTimeout = false;
-    g_turnHoldNext = g_turnShotNext = true;
+    if (noBmp >= 0)
+        g_turnNoBmp = noBmp != 0;
+    g_turnHoldNext = true;
+    g_turnShotNext = !g_turnNoBmp;
     g_turnKeepBtns = g_turnCarryN = g_turnCarryNextN = 0;
     strcpy_s(g_turnStopReason, sizeof(g_turnStopReason), "start");
     g_turnState = TS_SETTLE;
@@ -6780,7 +6787,10 @@ static void TurnWriteObs(const TurnSample& t) {
         (long long)g_turnDel.keyDown, (long long)g_turnDel.keyUp, (long long)g_turnDel.mouseDx,
         (long long)g_turnDel.mouseDy, (long long)g_turnDel.btnDown, (long long)g_turnDel.btnUp,
         (long long)g_turnDel.forcedRelease);
-    add(",\"capture\":{\"file\":\"frame_%06lld.bmp\",\"ok\":%d}", (long long)g_turnSeq, vkcap::g_turnShotOk);
+    if (g_turnNoBmp)
+        add(",\"capture\":{\"file\":\"\",\"ok\":0,\"shm\":1}");
+    else
+        add(",\"capture\":{\"file\":\"frame_%06lld.bmp\",\"ok\":%d}", (long long)g_turnSeq, vkcap::g_turnShotOk);
     add(",\"valid\":{\"player\":%s,\"cell\":%s,\"im\":%s,\"target\":%s}}\n",
         (t.podOk && t.s.hasPlayer) ? "true" : "false", (t.podOk && t.s.hasCell) ? "true" : "false",
         (t.imOk && t.im.hasIm) ? "true" : "false", (t.imOk && t.im.targetPtrValid) ? "true" : "false");
@@ -6904,7 +6914,7 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     *outStopOnTarget = sot != 0;
     g_turnKeepBtns = (int)(keep & 0x1F);
     g_turnHoldNext = hold != 0 || !g_flow || (g_turnNewGame && !g_turnEnteredWorld);
-    g_turnShotNext = shot != 0 || g_turnHoldNext;
+    g_turnShotNext = !g_turnNoBmp && (shot != 0 || g_turnHoldNext);
     g_turnPaceNext = pace;
     g_turnCarryNextN = g_turnHoldNext ? 0 : carryN;
     memcpy(g_turnCarryNext, carry, sizeof(carry));
@@ -7202,8 +7212,15 @@ static void TurnGate() {
         }
         if (transitional)
             g_turnSettleTimeout = true;
-        if (!g_turnHoldNext && !g_turnShotNext) {
-            TurnReport(t);
+        if (!g_turnShotNext) {
+            vkcap::g_turnShotOk = 0;
+            vkcap::g_turnShotPath[0] = '\0';
+            if (!g_turnHoldNext) {
+                TurnReport(t);
+            } else {
+                g_turnState = TS_HOLD;
+                TurnHold(t);
+            }
             return;
         }
         char name[64];
@@ -7252,6 +7269,9 @@ static void InitTurnGate() {
     g_turnNewGame = GetEnvironmentVariableA("VIBQA_TURN_NEW_GAME", buf, sizeof(buf)) == 1 && buf[0] == '1';
     g_turnVision = g_turnNewGame ||
         (GetEnvironmentVariableA("VIBQA_TURN_VISION", buf, sizeof(buf)) == 1 && buf[0] == '1');
+    g_turnNoBmp = GetEnvironmentVariableA("VIBQA_TURN_NO_BMP", buf, sizeof(buf)) == 1 && buf[0] == '1';
+    if (g_turnNoBmp)
+        g_turnShotNext = false;
     g_turnEnteredWorld = g_turnVision && !g_turnNewGame;  // resuming a natural save
     if (GetEnvironmentVariableA("VIBQA_TURN_HOLD_TIMEOUT_S", buf, sizeof(buf)) > 0 && buf[0]) {
         LONG64 s = _strtoi64(buf, nullptr, 10);

@@ -49,3 +49,10 @@ def test_shim_builds_and_matches_bundled_exports(tmp_path: Path) -> None:
     }
     assert bundled <= built_exports
     assert set(build_shim.WRAPPED_EXPORTS) <= built_exports
+
+
+def test_shim_declares_no_bmp_shm_capture_flag() -> None:
+    src = (SHIM_DIR / "vib_sdl2_shim.cpp").read_text(encoding="utf-8")
+    assert "VIBQA_TURN_NO_BMP" in src
+    assert '"no_bmp "' in src
+    assert '\\"shm\\":1' in src
