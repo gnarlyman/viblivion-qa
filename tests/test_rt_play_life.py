@@ -582,6 +582,25 @@ def test_a_walk_that_got_stuck_after_he_was_found_is_a_failed_step(flying):
     assert p.plan.steps[0].state == "open" and p.plan.steps[0].tries == 1 and "stuck" in p._wish
 
 
+@pytest.mark.parametrize("step,now,state", [
+    ({"type": "travel", "query": "Door to The Heartlands"}, "00006622", "done"),
+    ({"type": "go_to", "ref": "00078C6C"}, "00006622", "done"),
+    ({"type": "travel", "query": "Door to The Heartlands"}, "00019A52", "open"),  # still inside
+    ({"type": "travel", "query": "Jensine"}, "00006622", "open"),
+])
+def test_a_door_she_has_come_through_meanwhile_is_no_step_any_more(flying, step, now, state):
+    """batch1_neutral_117 left The Fringe for herbs while the plan to leave it was written. She went back in,
+    and out again (AI-906)."""
+    s, p = flying(_Mind())
+    s.world = SimpleNamespace(doors_between=lambda a, b: ["00078C6C"] if (a, b) == ("00019A52", "00006622")
+                              else [])
+    s.name_of = lambda ref, base: "Door to The Heartlands"
+    p._asked_in, s.cur = "00019A52", {**s.cur, "cell_id": now}
+    plan = pilot.Plan("Leave.", [pilot.Step(step, ""), _travel("Thoronir")], journal=p._journal())
+    behind = p._catch_up(plan)
+    assert [x.state for x in plan.steps] == [state, "open"] and bool(behind) is (state == "done")
+
+
 def test_a_step_waits_at_its_place(flying):
     """She looted "the body in the well" in the shop (AI-533)."""
     s, p = flying(_Mind())
