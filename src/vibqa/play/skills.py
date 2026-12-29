@@ -1739,8 +1739,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "outcome": "target_given_up", "steps": 0, "frames": 0, "ref": ref,
             "hint": "It lies in a column of fire that kills at a touch. Leave it.",
         }
-    if _target_ref(obs) != ref and (high := overhead(session, obs, ref)):
-        # The walk ends below it, whatever the way (AI-917).
+    if _target_ref(obs) != ref and (high := no_walk(session, obs, ref, initial.get("pos"))):
         return {"outcome": "wrong_floor", "steps": 0, "frames": 0, "ref": ref, **high}
     counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
     if (
@@ -2311,8 +2310,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 return _aim(session, ref, obs, steps, frames, done)  # no way leads higher: it hangs there
             return done("wrong_floor", approach_dz=dz, **(
                 (floorroute.for_target(session, obs, ent) or {}) if start_interior else
-                {"hint": (BALCONY_HINT if ent["type"] == "DOOR" else HEIGHT_HINT).format(
-                    abs(dz), "above" if dz > 0 else "below")}))
+                {"hint": HEIGHT_HINT.format(abs(dz), "above" if dz > 0 else "below")}))
         if not wps:
             rung = _fresh_ladder(rung, obs["pos"], climbed, LADDER_RESET_OPEN)
         aim = gates.steer(obs["pos"], aim, steps, hist)
@@ -2559,21 +2557,24 @@ ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
 # In live traces another cast at 61â€“73 frames often had no magicka cost.
 # Allow a little under two seconds from the prior successful input.
 TOUCH_INTERVAL = 7 * P.SHIM_FPS // 4
-BALCONY_HINT = (
-    "This door opens {} units {} you, and no mapped path leads there (a balcony, a roof or a terrace). Use "
-    "another door of the same place."
-)
+ISLAND_HINT = {
+    "onto_island": "It is {} units {} you on a balcony, a roof or a deck, and only doors lead there, no walk "
+                   "or climb.",
+    "off_island": "It is {} units {} you, and only a door leads away from up here. The drop is too deep.",
+}
 
 
-def overhead(session: Any, obs: dict[str, Any], ref: Any) -> dict[str, Any] | None:
-    """What to know of a door in the air before any step to it: neither ground nor a path leads up there."""
+def no_walk(session: Any, obs: dict[str, Any], ref: Any, at: Any = None) -> dict[str, Any] | None:
+    """What to know before any step to a place under the open sky that no walk leads to."""
     world = getattr(session, "world", None)
-    if not hasattr(world, "overhead") or P.is_interior(obs) or not (
-            high := world.overhead(ref, obs.get("pos"))):
+    way = world.no_walk(ref, obs.get("cell_id"), obs.get("pos"), at) if hasattr(world, "no_walk") else None
+    if way is None:
         return None
-    up, doors = high["approach_dz"], high["instead"]
-    hint = BALCONY_HINT.format(abs(up), "above" if up > 0 else "below")
-    return {"approach_dz": up, "hint": hint[:-1] + f": {' or '.join(doors)}." if doors else hint}
+    hint = ISLAND_HINT[way.reason].format(abs(way.up), "above" if way.up > 0 else "below")
+    if way.nearest_reachable is None:
+        return {"approach_dz": way.up, "hint": hint}
+    return {"approach_dz": way.up, "via_ref": way.nearest_reachable,
+            "hint": f"{hint} Go in by {way.nearest_reachable}."}
 
 
 HEIGHT_HINT = (

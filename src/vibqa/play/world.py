@@ -20,12 +20,16 @@ from functools import cached_property, lru_cache
 from heapq import heapify, heappop, heappush, nsmallest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import advancement, commerce, hazards, magic, pits, plates, zones
 from vibqa.play import esm_names as E
+from vibqa.play.nav import NoWay
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
+
+if TYPE_CHECKING:
+    from vibqa.play.nav.outside import Island
 
 _VERSION = 38
 _CELL_SIZE = 4096
@@ -54,7 +58,7 @@ _TYPE_QUERIES = {
 }
 Point = tuple[float, float, float]
 # Walkable spaces distinguish interior cell IDs from exterior worldspace IDs.
-Space = tuple[bool, int] | tuple[bool, int, int]  # the last number: a high place in that land
+Space = tuple[bool, int] | tuple[bool, int, int]  # the last number: an island in that land
 
 
 _NO_SEAT = re.compile(r"\b(?:beds?|bedrolls?|slab|altar|FURN)\b", re.IGNORECASE)
@@ -78,41 +82,11 @@ class _Placement(NamedTuple):
     link: int | None
 
 
-# A high place: at most _HIGH_PART points of the paths, with all others within _HIGH_ROUND of them (xy) at
-# least _HIGH_ABOVE below. There are three in Tamriel. One stands on it within _LEDGE (xy) and _LEVEL (z) of a
-# point.
-_HIGH_PART, _HIGH_ROUND, _HIGH_ABOVE = 100, 900.0, 800.0
 _CROSSED, _BEFORE = 500.0, 250.0  # units from a door: too far to use it, and near enough
 _SPREADS = 12  # searches through the doors kept open, each from one spot
-_LEDGE, _LEVEL = 400.0, 300.0
 _AT_DRAWN = 400.0  # units: she stands so near to a door she goes through or comes out of
 _IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
-# A door is on the ground when it is so near above the land, or a path passes so near at its height. Those
-# that were gone in by had one within 300, but the gate from Bliss to Crucible has 381.
-_ON_LAND, _BY_PATH, _AT_HEIGHT = 250.0, 500.0, 150.0
-_DROP = 5000.0  # what a door in the air costs: only when there is no other way out
-
-
-def _lone_part(grid: Any, start: int) -> set[int] | None:
-    """The points that hang together with this one, when they are a high place."""
-    part, todo = {start}, [start]
-    while todo:
-        for j in grid.adj[todo.pop()]:
-            if j not in part:
-                part.add(j)
-                todo.append(j)
-        if len(part) > _HIGH_PART:
-            return None
-    falls = [grid.pts[i][2] - grid.pts[j][2] for i in part
-             for _, j in grid.near(*grid.pts[i][:2], _HIGH_ROUND) if j not in part]
-    return part if falls and min(falls) >= _HIGH_ABOVE else None
-
-
-def _stands(p: Sequence[float], paths: Any, land: Any, space: int) -> bool:
-    """Whether one gets to this point of the open air on foot, by the land or by a path."""
-    floor = land.height(space, *p[:2]) if land is not None else None
-    return floor is not None and p[2] - floor <= _ON_LAND or any(
-        abs(paths.pts[i][2] - p[2]) <= _AT_HEIGHT for _, i in paths.near(*p[:2], _BY_PATH))
+_DROP = 5000.0  # what a way costs that ends in a fall from a balcony: only when there is no other
 
 
 class _Record(NamedTuple):
@@ -326,72 +300,32 @@ class World:
 
         self._link_by_chance()
         self._link_by_quest()
-        self._heights: dict[tuple[int, int], list[tuple[Point, Space]]] = {}  # by square of the land
+        self._islands: dict[Space, Island] = {}
+        self._on_island: dict[int, Space] = {}  # door by door
         self._hangs: frozenset[int] = frozenset()
-        self._aloft: frozenset[int] = frozenset()
 
-    def high_places(self, grid: Any, land: Any = None) -> None:
-        """Bridges and roofs of the open world, from its path data: a few points with a door among them, and
-        all paths round about far below. Each is a place of its own, that only its doors lead away from.
+    def part(self, islands: Iterable[Island]) -> None:
+        """Make places of their own of the islands of the open air: only their doors lead to them.
 
-        The Arcane University has its gate on the bridge to the Arboretum. rt_life_08 came out there for
-        Wellspring Cave, walked at the parapet twice, went to Cheydinhal, and took the map back to the
-        University, which is the nearest stop in a straight line (AI-590)."""
-        if grid is None or self._heights:
-            return
-        self._on_foot_only(grid, land)
-        land = (True, _OPEN_WORLDSPACE)
-        above: dict[int, Space] = {}  # a point of the grid: its high place
-        for door in sorted((r for r in self._by_ref.values() if r.link and r.approach), key=lambda r: r.ref):
-            if self._space(door.cell) != land:
-                continue
-            x, y, z = door.approach[:3]
-            foot = next((i for _, i in grid.near(x, y, _LEDGE) if abs(grid.pts[i][2] - z) <= _LEVEL), None)
-            if foot is None or foot in above or (part := _lone_part(grid, foot)) is None:
-                continue
-            place = (*land, len(set(above.values())))
-            for i in part:
-                above[i] = place
-                px, py, _ = grid.pts[i]
-                for square in {(int((px + dx) // _CELL_SIZE), int((py + dy) // _CELL_SIZE))
-                               for dx in (-_LEDGE, _LEDGE) for dy in (-_LEDGE, _LEDGE)}:
-                    self._heights.setdefault(square, []).append((grid.pts[i], place))
-        if not above:
-            return
+        Nanette Don's house has a door to a balcony, and batch1_neutral_120 stood below it. The gate of the
+        lighthouse of Anvil is on its roof. When none of the doors of an island can be got to by another way,
+        there must be one to it that the data do not show, and it stays a part of the land."""
+        every = frozenset().union(*(island.doors for island in islands))
+        for n, island in enumerate(islands):
+            land = (True, island.space)
+            rooms = {self._space(self._by_ref[self._by_ref[ref].link].cell) for ref in island.doors}
+            if any(self._leads(room, land, every) for room in rooms):
+                self._islands[*land, n] = island
+                self._on_island |= dict.fromkeys(island.doors, (*land, n))
         edges, incoming = self._edges, self._incoming
         self._edges, self._incoming = defaultdict(list), defaultdict(list)
         for ways in edges.values():
-            for _, door in ways:
-                self._edges[self._place(door)].append((self._place(self._by_ref[door.link]), door))
+            for to, door in ways:
+                there = self._place(self._by_ref[door.link]) if door.link in self._by_ref else to
+                self._edges[self._place(door)].append((there, door))
         for ways in incoming.values():
             for door, landing in ways:
                 self._incoming[self._place(landing)].append((door, landing))
-        self.__dict__.pop("_sides", None)
-        self.__dict__.pop("_spreads", None)
-
-    def _on_foot_only(self, grid: Any, land: Any) -> None:
-        """Take the doors of houses that stand in the air out of the ways between places.
-
-        The land outside is one place here, whatever its height, so a door on an upper floor counted as a door
-        to the street: from the balcony of Benirus Manor rt_life_14 had to go back in (AI-633), and
-        batch1_neutral_120 fell from Nanette Don's (AI-917). One gets to a door on the land, or by a path at
-        its height. Of the 351 that were gone in by in all sessions, those with neither were gone in by from
-        the balcony alone. Where a house has no other way in, there must be stairs that the data do not show,
-        and its door stays."""
-        paths = getattr(grid, "for_world", lambda _: None)
-        air: dict[tuple[Space, Space], set[int]] = defaultdict(set)
-        for r in self._by_ref.values():
-            inside = self._by_ref.get(r.link) if r.link else None
-            if inside and r.approach and self._space(r.cell)[0] and not self._space(inside.cell)[0] and (
-                    self.plane(r.cell) is None):  # there bridges start at such doors
-                space = self._space(r.cell)
-                if (net := paths(space[1])) is not None and not _stands(r.approach, net, land, space[1]):
-                    air[space, self._space(inside.cell)].add(r.ref)
-        every = frozenset().union(*air.values())
-        self._aloft = every - {ref for (outside, room), refs in air.items()
-                               if not self._leads(room, outside, every) for ref in refs}
-        for space, ways in self._edges.items():
-            self._edges[space] = [(to, door) for to, door in ways if not self.drop_beyond(door)]
         self.__dict__.pop("_sides", None)
         self.__dict__.pop("_spreads", None)
 
@@ -427,23 +361,32 @@ class World:
                     out.add(r.ref)
         self._hangs = frozenset(out)
 
-    def drop_beyond(self, door: _Record) -> float:
-        """What this door costs, on either side of it, for the drop from it to the ground."""
-        return _DROP if door.ref in self._aloft or door.link in self._aloft else 0.0
+    def drop_beyond(self, door: _Record) -> float | None:
+        """What this door costs, on either side of it, for the drop from it to the ground. None when nobody
+        gets down from there."""
+        space = self._on_island.get(door.ref) or self._on_island.get(door.link)
+        return 0.0 if space is None else _DROP if self._islands[space].down else None
 
-    def overhead(self, ref: Any, pos: Sequence[float] | None) -> dict[str, Any] | None:
-        """For a door in the air that she is not up at: how far up it is, and the doors of the same house that
-        she can get to, the nearest first."""
-        door = self._by_ref.get(parse_hex_id(ref)) if ref else None
-        if door is None or door.ref not in self._aloft or not pos or len(pos) < 3:
+    def no_walk(self, ref: Any, cell_id: Any, pos: Sequence[float] | None,
+                at: Sequence[float] | None = None) -> NoWay | None:
+        """Why no walk under the open sky leads from here to this door or thing: only doors lead up to an
+        island, and off one that is too high to drop from. `at` is where the thing is now, if known."""
+        ref, cell = parse_hex_id(ref) if ref else None, parse_hex_id(cell_id)
+        if not self._islands or not pos or len(pos) < 3 or cell not in self._cells or not (
+                here := self._at(cell, pos))[0]:
             return None
-        up = door.approach[2] - pos[2]
-        if abs(up) <= _AT_HEIGHT and math.dist(pos[:2], door.approach[:2]) <= _BY_PATH:
+        known = self._by_ref.get(ref) or (None if at else self._placed.get(ref))
+        if known and known.kind not in _ACTOR_TYPES and self._space(known.cell) == here[:2]:
+            there, at = self._place(known), known.approach or known.pos
+        elif at and not known:
+            there = self._at(cell, at)
+        else:
             return None
-        room, land = self._by_ref[door.link].cell, self._space(door.cell)
-        others = sorted((self._distance(pos, r), fmt_id(r.ref)) for _, r in self._edges.get(land, ())
-                        if r.link and self._by_ref[r.link].cell == room)
-        return {"approach_dz": round(up), "instead": [ref for _, ref in others[:2]]}
+        if there == here or there not in self._islands and self._islands[here].down:
+            return None
+        way = self._way(cell, list(pos), frozenset(), lambda space: space == there)
+        return NoWay("onto_island" if there in self._islands else "off_island", round(at[2] - pos[2]),
+                     fmt_id(way[0].ref) if way else None)
 
     def hangs(self, ref: Any) -> bool:
         return parse_hex_id(ref) in self._hangs
@@ -454,11 +397,20 @@ class World:
     def _at(self, cell: int, pos: Sequence[float] | None) -> Space:
         """What hangs together on foot round this point."""
         space = self._space(cell)
-        if not self._heights or space != (True, _OPEN_WORLDSPACE) or pos is None or len(pos) < 3:
+        if not self._islands or not space[0] or pos is None or len(pos) < 3:
             return space
-        near = self._heights.get((int(pos[0] // _CELL_SIZE), int(pos[1] // _CELL_SIZE)), ())
-        return next((place for p, place in near if math.dist(p[:2], pos[:2]) <= _LEDGE
-                     and abs(p[2] - pos[2]) <= _LEVEL), space)
+        square = (int(pos[0] // _CELL_SIZE), int(pos[1] // _CELL_SIZE))
+        return next((at for at in self._near_islands.get((space[1], *square), ())
+                     if self._islands[at].holds(pos)), space)
+
+    @cached_property
+    def _near_islands(self) -> dict[tuple[int, int, int], list[Space]]:
+        """By worldspace and square of the land."""
+        out: dict[tuple[int, int, int], list[Space]] = defaultdict(list)
+        for at, island in self._islands.items():
+            for square in island.squares(_CELL_SIZE):
+                out[island.space, *square].append(at)
+        return out
 
     def _link_by_chance(self) -> None:
         """The random planes of Oblivion hang together by doors that the game links when they are used
@@ -564,13 +516,15 @@ class World:
         key = parse_hex_id(ref) if isinstance(ref, str) else ref
         if key is None:
             return None
-        names = self.__dict__.get("_placed_names")
-        if names is None:
-            names = {
-                r.ref: self._name(r) for kinds in self._by_type.values() for rs in kinds.values() for r in rs
-            }
-            self._placed_names = names
-        return names.get(key) or None
+        return (self._name(record) or None) if (record := self._placed.get(key)) else None
+
+    @cached_property
+    def _placed(self) -> dict[int, _Record]:
+        return {r.ref: r for kinds in self._by_type.values() for rows in kinds.values() for r in rows}
+
+    def _open_air(self, space: Space) -> bool:
+        """Whether one can walk away from there under the open sky."""
+        return space[0] and space not in self._islands
 
     def _space(self, cell: int) -> Space:
         world = self._cells[cell].world
@@ -812,7 +766,7 @@ class World:
         cell = parse_hex_id(cell_id)
         if cell not in self._cells or self._space(cell)[0]:
             return None
-        way = self._way(cell, pos, shut, lambda space: space[0])
+        way = self._way(cell, pos, shut, self._open_air)
         return fmt_id(way[0].ref) if way else None
 
     def open_land(self, cell_id: str, pos: list[float], shut: set[str] | dict[str, Any] = frozenset()
@@ -890,7 +844,7 @@ class World:
         door, at = self._by_ref.get(parse_hex_id(ref)), self.behind(ref)
         if not at or not at[1] or self._space(door.cell)[0] or self._space(at[0])[0]:
             return False
-        return self._way(at[0], list(at[1]), {fmt_id(door.link)}, lambda space: space[0]) is None
+        return self._way(at[0], list(at[1]), {fmt_id(door.link)}, self._open_air) is None
 
     def door_link(self, ref: str) -> str | None:
         """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
@@ -1787,7 +1741,7 @@ class World:
 
         def rank(record: _Record) -> tuple:
             space = spaces[record.ref]
-            if record.ref in self._hangs or record.ref in self._aloft:
+            if record.ref in self._hangs:
                 return (4, 0, 0, record.name, record.ref)
             # A short walk across a loading door can beat a long trip in the same space.
             if details:

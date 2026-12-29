@@ -6,6 +6,7 @@ import pytest
 
 from vibqa.play import loot, passage, skills, vision, zones
 from vibqa.play import protocol as P
+from vibqa.play.nav import NoWay
 
 EXIT, GATE = "000000A1", "000000B2"
 
@@ -344,10 +345,10 @@ def test_what_lies_in_the_column_of_fire_is_refused_without_moving():
 def test_a_door_in_the_air_is_refused_without_moving():
     s = Hall()  # AI-917
     s.cur["cflags"] = s.cur.get("cflags", 0) & ~1
-    s.world = SimpleNamespace(overhead=lambda ref, pos: {"approach_dz": 420, "instead": ["00012DD2"]})
+    s.world = SimpleNamespace(no_walk=lambda *a: NoWay("onto_island", 420, "00012DD2"))
     result = skills.go_to(s, EXIT)
     assert result["outcome"] == "wrong_floor" and result["approach_dz"] == 420 and not s.inputs
-    assert result["hint"].endswith("another door of the same place: 00012DD2.")
+    assert result["via_ref"] == "00012DD2" and result["hint"].endswith("Go in by 00012DD2.")
 
 
 def test_failed_load_door_is_not_given_up_unless_seen_locked():

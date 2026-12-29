@@ -1643,7 +1643,7 @@ def _survey(session: Any, query: str, near: str = "") -> list[dict[str, Any]]:
         row = {**hit, "i": i, "can_approach": bool(local and point) and not hit.get("no_way")}
         if hasattr(world, "hangs") and world.hangs(leg.get("ref")):
             row["no_way"] = NO_WAY
-        elif local and leg["type"] == "DOOR" and (high := skills.overhead(session, obs, leg.get("ref"))):
+        elif local and (high := skills.no_walk(session, obs, leg.get("ref"), leg.get("pos"))):
             row.update(can_approach=False, no_way=high["hint"])
         if row["can_approach"] and (gate := levers.barred(session, point[:3])):
             row.update(can_approach=False, shut_off=f"by the {gate.name}, and no switch for it is known")

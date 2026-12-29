@@ -529,8 +529,13 @@ class Surfaces:
             return None
         return any(self._line([a, b], 0, 1) for a in begin[:2] for b in ends[:4])
 
+    def reached(self, start: list[float], fall: float = FALL) -> Iterator[list[float]]:
+        """Every spot she can get to from there, the nearest first."""
+        return (self.spot(*at) for _, at in self._paces(start, {}, fall))
+
     def way(self, start: list[float], goals: list[tuple[list[float], float]], fall: float = FALL,
-            avoid: list[list[float]] | tuple = ()) -> tuple[int, list[list[float]], float] | None:
+            avoid: list[list[float]] | tuple = (), leaps: bool = True
+            ) -> tuple[int, list[list[float]], float] | None:
         """The cheapest way from her feet to one of `goals`, each with what it still costs from there: which
         one, the points to walk by, and the whole cost. None when none can be reached here. `avoid`: spots
         she was held up at."""
@@ -544,7 +549,7 @@ class Surfaces:
             return None
         back: dict[tuple[int, int, float], tuple[int, int, float] | None] = {}
         best: tuple[float, tuple[int, int, float]] | None = None
-        for spent, at in self._paces(start, back, fall, avoid):
+        for spent, at in self._paces(start, back, fall, avoid, leaps):
             if best and spent >= best[0]:
                 break
             if at in ends and (best is None or spent + ends[at][0] < best[0]):
