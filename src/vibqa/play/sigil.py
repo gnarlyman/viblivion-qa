@@ -202,6 +202,22 @@ def opened(session: Any) -> str | None:
     return alike[0] if len(alike) == 1 else None
 
 
+TAP = 6  # frames a letter
+CURSOR = " |_\x7f"  # it blinks, and is one or the other
+KEYS = {" ": 0x39} | {c: first + i for first, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+                      for i, c in enumerate(row)}
+
+
+def _taps(text: str) -> list[str]:
+    """The keys of this name, one after the other."""
+    lines = []
+    for at, letter in enumerate(text):
+        frame, key = TAP * at, KEYS[letter.lower()]
+        taps = [f"{frame + 1} key_down 0x{key:02X}", f"{frame + 3} key_up 0x{key:02X}"]
+        lines += [f"{frame} key_down 0x2A", *taps, f"{frame + 4} key_up 0x2A"] if letter.isupper() else taps
+    return lines
+
+
 class _Work(chores._Brew):
     """Through the pack, the menu of the stone and the list of what it can be put on."""
 
@@ -224,8 +240,8 @@ class _Work(chores._Brew):
             return False
         for _ in range(4):
             rows = [o for o in loot._menu(self.s).get("options") or () if o.get("label") == name]
-            if row := next((o for o in rows if o.get("_list_row") not in tried), None):
-                tried.add(row.get("_list_row"))
+            if row := next((o for o in rows if o.get("_place") not in tried), None):
+                tried.add(row.get("_place"))
                 return self.pick(row["i"]) == "clicked" and self.wait_for(KIND) == KIND
             down = next((o["i"] for o in loot._menu(self.s).get("options") or ()
                          if o.get("label") == "Scroll down"), None)
@@ -243,10 +259,10 @@ class _Work(chores._Brew):
         if field is None:
             return False
         self.pick(field["i"])
-        turn = P.TurnFile(self.s.seq, 2 * len(text) + 12, False, [f"2 text {text}"])
+        turn = P.TurnFile(self.s.seq, TAP * len(text) + 12, False, _taps(text))
         self.frames += int(self.s.step(turn, "sigil_name").get("frames_run", 0))
         self.steps += 1
-        return _text(self.s, "sigil_name_text").strip(" |_") == text
+        return _text(self.s, "sigil_name_text").strip(CURSOR) == text
 
     def put_on(self, use: Use) -> str:
         """The open stone on this piece: "done", or where it failed."""
@@ -292,6 +308,8 @@ def enchant(session: Any) -> dict[str, Any]:
         return {"outcome": "nothing_to_enchant", "steps": 0, "frames": 0, "hint": _why_not(session)}
     run = _Work(session)
     done, failed = work(run)
+    if done:  # worth a save, and the save tells what the new pieces are
+        session._progress_event = getattr(session, "_progress_event", None) or "sigil_stone"
     return {"outcome": "done" if done else "enchanting_failed", "steps": run.steps, "frames": run.frames,
             "enchanted": done, **({"failed": failed} if failed else {})}
 

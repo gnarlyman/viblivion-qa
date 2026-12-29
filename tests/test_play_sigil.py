@@ -143,3 +143,48 @@ def test_by_itself_only_in_peace_and_not_after_a_failure(monkeypatch, obs, faile
     assert sigil.ready(s) is now
     monkeypatch.setattr(sigil.foes, "hint", lambda session: "someone is after you")
     assert not sigil.ready(s)
+
+
+def test_what_was_made_is_saved_at_once(monkeypatch):
+    s = _her([WARD])
+    monkeypatch.setattr(sigil.foes, "hint", lambda session: None)
+    monkeypatch.setattr(sigil, "work", lambda run: ([{"name": "Daedric Cuirass of Warding"}], None))
+    assert sigil.enchant(s)["outcome"] == "done" and s._progress_event == "sigil_stone"
+    s = _her([WARD])
+    monkeypatch.setattr(sigil, "work", lambda run: ([], "not_named"))
+    assert sigil.enchant(s)["outcome"] == "enchanting_failed" and not hasattr(s, "_progress_event")
+
+
+def test_the_name_is_typed_key_by_key():
+    """The shim refuses a line of text in a turn, and that ended the session."""
+    assert sigil._taps("A b") == [
+        "0 key_down 0x2A", "1 key_down 0x1E", "3 key_up 0x1E", "4 key_up 0x2A",
+        "7 key_down 0x39", "9 key_up 0x39", "13 key_down 0x30", "15 key_up 0x30"]
+    s = _her(list(STONES), pack=(CLUB, RING))
+    assert all(sigil._taps(u.called) for u in sigil.uses(s))
+
+
+@pytest.mark.parametrize("cursor", ["|", "\x7f", ""])
+def test_the_blinking_cursor_is_no_part_of_the_name(monkeypatch, cursor):
+    """Veyra's five names were taken, and Urzara's was not: its cursor was at the other half of its blink."""
+    s = _her([WARD], seq=8)
+    s.step = lambda turn, phase: s.cur.update(
+        menu_tiles=[{"n": "sigil_name_text", "s": f"Ebony Shield of Warding{cursor}"}]) or {"frames_run": 150}
+    run = sigil._Work(s)
+    monkeypatch.setattr(run, "field", lambda name: {"i": 0})
+    monkeypatch.setattr(run, "pick", lambda i: "clicked")
+    assert run.type("Ebony Shield of Warding") and not run.type("Ebony Shield")
+
+
+def test_behind_a_stone_of_no_use_the_next_of_that_name_is_opened(monkeypatch):
+    """All stones of a rank are called the same. The game was asked for the first one again."""
+    s, opened = _her([LIGHT, WARD]), []
+    rows = [{"i": 3 + n, "label": NAME, "_place": 40 + n} for n in range(3)]
+    monkeypatch.setattr(sigil.loot, "_menu", lambda session: {"kind": "inventory", "options": rows})
+    run = sigil._Work(s)
+    monkeypatch.setattr(run, "show", lambda name, tab: rows[0])
+    monkeypatch.setattr(run, "pick", lambda i: opened.append(i) or "clicked")
+    monkeypatch.setattr(run, "wait_for", lambda *kinds: kinds[0])
+    tried = set()
+    assert [run.another(NAME, tried) for _ in range(4)] == [True, True, True, False]
+    assert opened == [3, 4, 5]
