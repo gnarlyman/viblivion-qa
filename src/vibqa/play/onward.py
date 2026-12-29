@@ -172,7 +172,7 @@ def decide(session: Any, seen: dict[str, Any], note: str) -> tuple[dict[str, Any
 
 
 def step(session: Any, seen: dict[str, Any]) -> dict[str, Any] | None:
-    if (last := seen.get("last") or {}).get("action") == "ask":
+    if (last := seen.get("last") or {}).get("action") in ("ask", "sit"):  # see `seats._talk`
         talk.spoken(session, ((last.get("result") or {}).get("speaker") or {}).get("ref"))
     if made := creation.step(session, seen):
         return made

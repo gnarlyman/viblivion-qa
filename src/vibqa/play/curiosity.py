@@ -198,7 +198,7 @@ class Memory:
             self._answers.clear()
         action = rec.get("action") or {}
         result = rec.get("result") or {}
-        if action.get("type") == "ask":
+        if action.get("type") in ("ask", "sit"):  # she speaks from her seat too, see `seats._talk`
             self._asked(result.get("go_to") or {}, view, end)
             return None
         dialogue = result.get("dialogue") or {}

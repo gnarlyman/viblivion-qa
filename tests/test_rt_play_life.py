@@ -1147,6 +1147,22 @@ def test_a_step_with_one_of_two_namesakes_is_not_done_with_the_other(flying):
         assert ask.state == state
 
 
+@pytest.mark.parametrize("result", [
+    {"outcome": "seated"},
+    {"outcome": "choice", "speaker": {"ref": "000133D4", "name": "Haskill"}, "greeting": ["Yes?"]},
+])
+def test_she_has_sat_down_once_she_sits(flying, result):
+    """It counted as a try that failed, and batch1_neutral_117 took three chairs in a row (AI-905)."""
+    s, p = flying(_Mind())
+    sit = pilot.Step({"type": "sit", "ref": "000133D4"}, "He offers a seat.")
+    p.plan = pilot.Plan("Hear Haskill.", [sit, _travel("Adrienne")], journal=p._journal())
+    p._doing = ("sit 000133D4", "sit", sit)
+    p._hear({"last": {"action": "sit", "result": result}})
+    p._judge()
+    assert sit.state == "done" and "a step failed" not in (p._wish or "")
+    assert bool(p._talk) is ("speaker" in result)
+
+
 def test_whoever_is_somewhere_else_has_a_name_by_the_reference_alone():
     """"Ask 00035743" was Azzan, who had just left the room. That step was no move then, and rt_life_49
     went on to the shopkeeper whom Azzan was to tell her about (AI-733)."""

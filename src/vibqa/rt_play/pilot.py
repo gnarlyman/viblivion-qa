@@ -153,7 +153,7 @@ DONE = frozenset({
     "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
     "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
     "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed",
-    "surfaced", "not_underwater"})
+    "surfaced", "not_underwater", "seated"})
 # There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
@@ -1064,6 +1064,9 @@ class RtPilot(SituationController):
 
     def _hear(self, mobs: dict[str, Any]) -> None:
         last = mobs.get("last") or {}
+        sat = last.get("action") == "sit" and bool((last.get("result") or {}).get("speaker"))
+        if sat:  # and spoke with them from her seat (see `seats._talk`)
+            last = {**last, "action": "ask"}
         if last.get("action") == "ask":
             end = last.get("result") or {}
             self._kept_from = str(end.get("whom") or "").casefold() if (
@@ -1078,7 +1081,8 @@ class RtPilot(SituationController):
                 self._told[ref] = self._news(), self._clock()
         # `onward` may wait a little afterwards. That is not how her move ended.
         if self._doing is not None and (last.get("action") != "wait" or self._doing[1] == "wait"):
-            self._ends.append(ended(last.get("action") or self._doing[1], result := last.get("result") or {}))
+            result = last.get("result") or {}
+            self._ends.append("seated" if sat else ended(last.get("action") or self._doing[1], result))
             if last.get("action") == "loot" and not result.get("took") and (why := result.get("hint")):
                 self._words = str(why)[:SAID]
             if last.get("action") == "attack" and result.get("outcome") in ("other_killed", "no_hit") and (
@@ -1177,7 +1181,7 @@ class RtPilot(SituationController):
             step.state = "done"
             self.plan.went_on = turn
             follows = next(iter(self.plan.open), None) if self.plan else None
-            if self._spoke and kind in GOES and follows and follows.action["type"] == "ask" and (
+            if self._spoke and kind in {*GOES, "sit"} and follows and follows.action["type"] == "ask" and (
                     follows.action.get("ref") in (None, self._spoke)):
                 follows.state = "done"  # `onward` asked them on arrival
         elif end in CUT or kind == "heal" and end in BROKEN_OFF:
