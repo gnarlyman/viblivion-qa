@@ -9,13 +9,33 @@ from vibqa.play import belongings, duel_notice, protocol, skills, v3
 
 _NAVIGATION_LIMIT = 60  # only against a list that never ends
 _REPAIR_LIMIT = 6
-WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them
+WORN_DOWN = 90  # percent. The one limit for repairs in the field, whoever asks for them: see `worn_down`
+EXPERT = 75  # base Armorer from which the game lets the hammers go above full health (AI-883)
+EXPERT_FULL = 125  # percent, the most they reach. A blade hits an eighth harder, armor is a quarter better
 GOES = 2  # times in a row she opens the pack for it when something breaks it off
 FAILING = 50  # percent. Below it she mends before she goes on, and nobody thinks it over (AI-818)
 BLOWS = 50  # taken or blocked since wear was read: at 13 of 15 such saves a piece had lost 100 or more
 _THRESHOLD = {"WEAP": WORN_DOWN, "ARMO": WORN_DOWN}
 CALM = 1.2  # without hammers another piece has to be so many times better, or she would change all the time
 SWAP = 0.2  # a copy in the pack that is so much better, as a share of its health, goes on instead
+
+
+def full(session: Any) -> int:
+    """The condition, in percent, up to which her own hammers mend. A smith stops at 100."""
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Armorer")
+    return EXPERT_FULL if type(rank) is int and rank >= EXPERT else 100
+
+
+def worn_down(session: Any) -> int:
+    """Below this a piece is worth a hammer: as far from what she can reach as 90 is from 100."""
+    return full(session) - (100 - WORN_DOWN)
+
+
+def _wears(session: Any, fid: str) -> bool:
+    """Staffs stand at 100 in the list of the hammers for good: they are fired, not worn down."""
+    arm = getattr(getattr(session, "apparel", None), "weapons", {}).get(
+        protocol.fmt_id(protocol.parse_hex_id(fid)) or "")
+    return getattr(arm, "skill", None) != "Staff"
 
 
 def copies(session: Any) -> list[tuple[str, str, float, float]]:
@@ -50,8 +70,8 @@ def swapped(session: Any, name: str) -> None:
         if label == name and spare > worn:
             top = catalog[fid][2]
             session.saved_wear.pop(fid, None)
-            session.saved_whole = set(session.saved_whole) - {fid} | ({fid} if spare >= 1 else set())
-            if spare < 1:
+            session.saved_whole = set(session.saved_whole) - {fid} | ({fid} if spare == 1 else set())
+            if spare != 1:
                 session.saved_wear[fid] = spare * top
             session.saved_spare[fid] = worn * top
 
@@ -68,11 +88,12 @@ def _worn_gear(session: Any, broken: bool = False) -> dict[str, str]:
     from vibqa.play import chores  # it imports this module
 
     tool = broken and chores.blade_to_mend(session)
-    # A whole one is not on the list of the hammers, and its worn-out copy would be mended in its place.
-    whole = {fid for fid, _, worn, _ in copies(session) if worn >= 1}
+    # Mended as far as she can, it is not on the list of the hammers: its copy would be mended in its place.
+    whole = {fid for fid, _, worn, _ in copies(session) if worn >= full(session) / 100}
     return {
         label: kind for item, (kind, label, _, enchanted) in carried
         if kind in _THRESHOLD and names[label] == 1 and belongings.hammers_mend(session, enchanted)
+        and _wears(session, item["id"])
         and protocol.FORM_TYPES.get(item.get("ft")) == kind
         and (item.get("equipped") is True and type(item.get("count")) is int and item["count"] > 1
              and item["id"] not in whole
@@ -92,12 +113,19 @@ def worst(session: Any, otherwise: int | None = None) -> int | None:
     saved, whole = getattr(session, "saved_wear", None) or {}, getattr(session, "saved_whole", None) or ()
     items = ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ()
     worn = [(i["id"], *catalog[i["id"]]) for i in items if i.get("equipped") is True and i["id"] in catalog]
-    plain = [(fid, top) for fid, kind, _, top, magic in worn
-             if kind in _THRESHOLD and top and belongings.hammers_mend(session, magic)]
+    plain = [(fid, name, top) for fid, kind, name, top, magic in worn
+             if kind in _THRESHOLD and top and belongings.hammers_mend(session, magic)
+             and _wears(session, fid)]
+    most = full(session)
     if worn and not plain:
-        return 100
-    return min((int(100 * saved[fid] / top) if fid in saved else 100 for fid, top in plain
-                if fid in saved or fid in whole), default=otherwise)
+        return most
+    names = Counter(catalog[i["id"]][1] for i in items if i.get("id") in catalog)
+    found = [(name, int(100 * saved[fid] / top) if fid in saved else 100) for fid, name, top in plain
+             if fid in saved or fid in whole]
+    # `_worn_gear` leaves a piece alone that shares its name with another. Sound as it is, it is no reason to
+    # open the list again and again for the last points above 100.
+    return min((most if names[name] > 1 and have >= WORN_DOWN else have for name, have in found),
+               default=otherwise)
 
 
 def shape(session: Any, item: dict[str, Any]) -> float:
@@ -154,29 +182,37 @@ def tried(session: Any) -> None:
     session._mend_tried = worst(session, FAILING)
 
 
-def mended(session: Any, labels: Any) -> None:
-    """These are whole now. The last save says otherwise until the next one."""
+def mended(session: Any, labels: Any, percent: int = 100) -> None:
+    """These are at `percent` now. The last save says otherwise until the next one."""
     catalog = getattr(getattr(session, "training", None), "durability", None) or {}
     saved = getattr(session, "saved_wear", None) or {}
     whole = set(getattr(session, "saved_whole", None) or ())
     for item in ((getattr(session, "cur", None) or {}).get("possessions") or {}).get("items") or ():
-        if (fid := item.get("id")) in saved and (catalog.get(fid) or ("", ""))[1] in labels:
-            del saved[fid]
+        fid = item.get("id")
+        if fid not in saved and fid not in whole or (catalog.get(fid) or ("", ""))[1] not in labels:
+            continue
+        saved.pop(fid, None)
+        whole.discard(fid)
+        if percent == 100:
             whole.add(fid)
+        else:
+            saved[fid] = catalog[fid][2] * percent / 100
     session.saved_whole = whole
 
 
-def _row(menu: dict, label: str, best: bool = False) -> dict:
-    """The one row with this label. Of several, none, or the one in the `best` condition."""
-    matches = [row for row in menu.get("options", ()) if row["label"] == label]
-    if best and len(matches) > 1:
-        return max(matches, key=lambda row: _condition(row) or 0)
+def _rows(menu: dict, label: str) -> list[dict]:
+    return [row for row in menu.get("options", ()) if row["label"] == label]
+
+
+def _row(menu: dict, label: str) -> dict:
+    """The one row with this label. Of several, none."""
+    matches = _rows(menu, label)
     return matches[0] if len(matches) == 1 else {}
 
 
 def _condition(row: dict) -> int | float | None:
     value = row.get("stats", {}).get("condition")
-    return value if type(value) in (int, float) and 0 <= value <= 100 else None
+    return value if type(value) in (int, float) and 0 <= value <= EXPERT_FULL else None
 
 
 def _personal(menu: dict) -> bool:
@@ -190,12 +226,15 @@ class _Visit:
     def __init__(self, session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
                  whole_round: bool = False, keep: int = 0):
         self.session, self.whole_round, self.keep = session, whole_round, keep
-        self.threshold, self.limit = threshold or _THRESHOLD, limit
+        self.threshold, self.limit = threshold or dict.fromkeys(_THRESHOLD, worn_down(session)), limit
+        self.full = full(session)
         from vibqa.play import chores  # it imports this module
 
         self.tool = (whole_round and chores.blade_to_mend(session) or ("", ""))[1]
-        # Of several copies in the list the best one is mended: that is the one she wears.
-        self.several = {self.tool} | {name for _, name, _, _ in copies(session)}
+        # Of several copies in the list the best one is mended: that is the one she wears. But a spare one at
+        # 100 is on the list of an expert too. It does not wear down in the pack, so its condition is known.
+        self.spare = {name: 100 * share for _, name, _, share in copies(session)}
+        self.several = {self.tool, *self.spare}
         self.cell = session.cur.get("cell_id")
         self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
 
@@ -208,6 +247,16 @@ class _Visit:
         if obs.get("mode") != 2:
             return {"kind": "interrupted"}
         return v3.menu_of(obs, width=self.session.opt.width, height=self.session.opt.height, clean=True) or {}
+
+    def row(self, menu: dict, label: str) -> dict:
+        rows = _rows(menu, label)
+        if label not in self.several or len(rows) < 2:
+            return _row(menu, label)
+        if label in self.spare:
+            in_pack = min(rows, key=lambda row: abs((_condition(row) or 0) - self.spare[label]))
+            if abs((_condition(in_pack) or 0) - self.spare[label]) <= 1:
+                rows.remove(in_pack)
+        return max(rows, key=lambda row: _condition(row) or 0)
 
     def press(self, key: str) -> None:
         turn = protocol.compile_action({"type": "press", "key": key}, self.session.seq)
@@ -280,7 +329,7 @@ class _Visit:
             if active is None:
                 candidates = []
                 for label, kind in worn.items():
-                    row = _row(menu, label, label in self.several)
+                    row = self.row(menu, label)
                     condition = _condition(row)
                     if condition is not None and (0 < condition or self.whole_round) and (
                             condition < self.threshold[kind]):
@@ -290,7 +339,7 @@ class _Visit:
                 _, condition, label = min(candidates)
                 active = {"label": label, "before": condition, "after": condition, "hammers_spent": 0}
             label = active["label"]
-            row = _row(menu, label, label in self.several)
+            row = self.row(menu, label)
             before = _condition(row)
             if before is None or label not in _worn_gear(self.session, self.whole_round):
                 return "condition_unconfirmed"
@@ -309,8 +358,9 @@ class _Visit:
                         self.result["repairs"].append(active)
                     active.update(after=None, hammers_spent=active["hammers_spent"] + hammers - remaining)
                 return "interrupted"
-            after = _condition(_row(updated, label, label in self.several))
-            if label in self.several and after is not None and after < before:
+            after = _condition(self.row(updated, label))
+            if label in self.several and after is not None and (
+                    after < before or len(_rows(updated, label)) < len(_rows(menu, label))):
                 after = None  # that one is whole and left the list, and another like it stands there
             spent = hammers - updated["repair_hammers"]
             if spent < 0:
@@ -330,7 +380,7 @@ class _Visit:
                 continue
             if after is None or after < before:
                 return "condition_unconfirmed"
-            if after == 100:
+            if after >= self.full:
                 active = None
             elif after == before and spent == 0 and clicked != "recheck_list":
                 return "no_progress"
@@ -358,6 +408,7 @@ class _Visit:
 def maintain(session: Any, threshold: dict[str, int] | None = None, limit: int = _REPAIR_LIMIT,
              whole_round: bool = False, keep: int = 0) -> dict:
     """Spend carried hammers in a caller-approved safe window, on gear below `threshold` percent.
+    What it begins it mends as far as her skill goes, 125 percent for an expert.
 
     `whole_round` goes on to the next item when one leaves the list. `keep` hammers are left over."""
     visit = _Visit(session, threshold, limit, whole_round, keep)

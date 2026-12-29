@@ -985,7 +985,7 @@ class RtPilot(SituationController):
         if worst is None or chores.better_carried(s):
             return None
         if belongings.item_count(s.cur.get("possessions") or {}, 0xC) != 0 and (
-                worst < field_repair.WORN_DOWN or chores.blade_to_mend(s)):
+                worst < field_repair.worn_down(s) or chores.blade_to_mend(s)):
             return None
         return SMITH_ONLY if preparation.mending(s)[0] else "nothing she wears needs it, or she has no hammer"
 

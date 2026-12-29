@@ -294,3 +294,85 @@ def test_of_two_practice_daggers_one_is_mended(monkeypatch):
     result = chores.mend_worn(session)
     assert result["outcome"] == "complete" and not session.transitions
     assert result["repairs"] == [dict(label="Dagger", before=8, after=None, hammers_spent=1, left_list=True)]
+
+
+def _expert(session, armorer=100, **saved):
+    session.saved_stats = {"skills": {"Armorer": armorer}}
+    session.name_of = lambda ref, base: base
+    session.saved_wear, session.saved_whole, session.saved_spare = {}, set(), {}
+    vars(session).update(saved)
+    return session
+
+
+def test_an_expert_mends_up_to_125_percent(monkeypatch):
+    # batch1_neutral_102: boots 80, 88, 96, 104, and on to the next piece. The Escutcheon stayed at 102.
+    from vibqa.play import chores
+
+    def menu(sword, shield):
+        rows = [_option(5, "Steel Longsword", sword), _option(6, "Steel Shield", shield)]
+        return _repair(8, *(r for r in rows if r["stats"]["condition"] < 125))
+
+    session = _expert(Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(96, 102), "clicked"), (5, menu(104, 102), "clicked"),
+        (5, menu(116, 102), "clicked"), (5, menu(125, 102), "clicked"), (6, menu(125, 119), "clicked"),
+        (6, menu(125, 125), "clicked"), *_CLOSE,
+    ]), saved_wear={"00000010": 184, "00000011": 383})
+    monkeypatch.setattr(chores, "better_carried", lambda s: [])
+    assert field_repair.worst(session) == 95 < field_repair.worn_down(session) == 115
+    result = chores.repair(session)
+    assert not session.transitions and result["outcome"] == "complete"
+    assert [(r["label"], r["before"], r["left_list"]) for r in result["repairs"]] == [
+        ("Steel Longsword", 96, True), ("Steel Shield", 102, True)]
+    assert session.saved_wear == {"00000010": 240, "00000011": 468.75}  # known until the next save
+    assert field_repair.worst(session) == 125
+
+
+def test_a_whole_piece_is_worth_a_hammer_for_an_expert_only(monkeypatch):
+    # Not one at 118: nobody opens the pack after each fight for the last points.
+    from vibqa.play import chores
+
+    for armorer, clicks in ((74, []), (75, [(6, _repair(8, _option(5, "Steel Longsword", 118)), "clicked")])):
+        start = _repair(8, _option(5, "Steel Longsword", 118), _option(6, "Steel Shield", 100))
+        session = _expert(Session(monkeypatch, [
+            ("repair_inventory", _HAMMER, None), (3, start, "clicked"), *clicks, *_CLOSE,
+        ]), armorer, saved_wear={"00000010": 228}, saved_whole={"00000011"})
+        assert field_repair.worst(session) == 100
+        assert chores.mend_worn(session)["outcome"] == ("complete" if clicks else "no_eligible_gear")
+        assert not session.transitions
+
+
+def test_the_sound_spare_of_an_expert_is_not_mended_in_place_of_the_worn_one(monkeypatch):
+    from vibqa.play import chores
+
+    def menu(*conditions):
+        return _repair(8, *(_option(4 + n, "Steel Shield", c) for n, c in enumerate(conditions)))
+
+    session = _expert(Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(100, 97), "clicked"), (5, menu(100, 111), "clicked"),
+        (5, menu(100), "clicked"), *_CLOSE,
+    ]), saved_wear={"00000011": 368}, saved_spare={"00000011": None})
+    session.cur["possessions"]["items"][2]["count"] = 2
+    result = chores.mend_worn(session)
+    assert not session.transitions and result["outcome"] == "complete"
+    # Small enough for one strike: 97 to 125, and the spare at 100 is no sign that it stands at 100 now.
+    session.transitions = [("repair_inventory", _HAMMER, None), (3, menu(100, 97), "clicked"),
+                           (5, menu(100), "clicked"), *_CLOSE]
+    assert chores.mend_worn(session)["repairs"][0]["left_list"] and not session.transitions
+
+
+def test_a_staff_and_a_shared_name_are_no_reason_to_open_the_list(monkeypatch):
+    session = _expert(Session(monkeypatch, []), saved_whole={"00000010", "00000011"})
+    session.apparel = SimpleNamespace(weapons={"00000010": SimpleNamespace(skill="Staff")})
+    assert field_repair._worn_gear(session) == {"Steel Shield": "ARMO", "Magic Cuirass": "ARMO"}
+    assert field_repair.worst(session) == 100
+    session.training.durability["00000013"] = ("ARMO", "Steel Shield", 150, True)
+    assert "Steel Shield" not in field_repair._worn_gear(session) and field_repair.worst(session) == 125
+    session.saved_wear["00000011"] = 75  # but at 20 percent it is told, as before
+    assert field_repair.worst(session) == 20
+
+
+def test_a_copy_above_full_health_stays_known_when_it_goes_on(monkeypatch):
+    session = _expert(Session(monkeypatch, []), saved_wear={"00000011": 30}, saved_spare={"00000011": 450})
+    session.cur["possessions"]["items"][2]["count"] = 2
+    field_repair.swapped(session, "Steel Shield")
+    assert field_repair.worst(session) == 120 and session.saved_spare == {"00000011": 30}

@@ -283,8 +283,8 @@ def _mend_round(session: Any, percent: int, keep: int = 0) -> dict[str, Any]:
 
 
 def mend_worn(session: Any) -> dict[str, Any]:
-    """Mend every worn piece below WORN_DOWN, without the rest of what `repair` does."""
-    return _mend_round(session, WORN_DOWN)
+    """Mend every worn piece that is worth a hammer, without the rest of what `repair` does."""
+    return _mend_round(session, field_repair.worn_down(session))
 
 
 def better_carried(session: Any) -> list[str]:
@@ -368,11 +368,11 @@ def repair(session: Any) -> dict[str, Any]:
     broken = {session.name_of(None, f) for f in getattr(session, "broken_items", None) or ()}
     if tool := blade_to_mend(session):
         broken.discard(tool[1])  # mended, but the sword stays in hand
-    before = loot._Search(session)
+    before, limit = loot._Search(session), field_repair.worn_down(session)
     spare = better_carried(session) if session.cur.get("mode") == 1 else []
     on = before.wear(spare) if spare else []
     # Without a hammer there is no list to open: the change was all of it.
-    result = _mend_round(session, WORN_DOWN) if not on or field_repair.has_hammers(session) else {
+    result = _mend_round(session, limit) if not on or field_repair.has_hammers(session) else {
         "outcome": "complete", "steps": 0, "frames": 0, "repairs": []}
     result["steps"] = result.get("steps", 0) + before.steps
     result["frames"] = result.get("frames", 0) + before.frames
@@ -384,10 +384,11 @@ def repair(session: Any) -> dict[str, Any]:
         if on:
             result["outcome"] = "complete"
         else:
-            result["hint"] = (f"Everything you wear is at {WORN_DOWN} percent or better. Not worth a hammer: "
+            result["hint"] = (f"Everything you wear is at {limit} percent or better. Not worth a hammer: "
                               "ask again after several hard fights, not after each one.")
+    most = field_repair.full(session)
     field_repair.mended(session, {r["label"] for r in result.get("repairs") or ()
-                                  if r.get("left_list") or r.get("after") == 100})
+                                  if r.get("left_list") or (r.get("after") or 0) >= most}, most)
     if result["outcome"] not in ("interrupted", "hammer_unavailable", "enemies_near"):
         field_repair.tried(session)
     # shara_after_069 heard "Everything you wear is at 90 percent" with its enchanted katana in pieces.

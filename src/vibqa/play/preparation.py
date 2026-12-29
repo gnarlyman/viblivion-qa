@@ -37,7 +37,8 @@ HOW = {
     "health": "Raise Endurance at every level-up until it is 100: each level adds a tenth of it.",
     "skills": "Skills rise by use: cast your heal at full magicka, fight with the blade, wear heavy armor.",
     "gear": "Search armed enemies you defeat and unowned chests. Buy only what looting has not turned up.",
-    "condition": "In town pay a smith. In the field use your hammers on what is below 90 percent.",
+    "condition": "In town pay a smith. In the field use your hammers on what is below 90 percent. "
+                 "From Armorer 75 on they take it above full, to 125: more damage, better armor.",
     "potions": "Gather 10 or more of each ingredient (5 below Alchemy 25), then brew the batch. "
                "Only your own brews count.",
     "hammers": "Look in barrels, crates and on bodies, and in the guild basements once you are a member.",
@@ -850,8 +851,10 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
               f"times the blows of your good one on a weak foe. Each trains {kit.weapon(session)} as much",
               {"type": "repair"},
               ["skills", *(["level"] if "Endurance" in short else [])], 10)
-    if worst is not None and hammers and worst < chores.WORN_DOWN:
-        offer("repair", f"Repair worn gear in one action, the worst at {worst}%", {"type": "repair"},
+    if worst is not None and hammers and worst < field_repair.worn_down(session):
+        beyond = ". Your hammers take it to 125%: more damage, better armor, and it lasts longer" if (
+            field_repair.full(session) > 100) else ""
+        offer("repair", f"Repair worn gear in one action, the worst at {worst}%{beyond}", {"type": "repair"},
               ["condition", *(["level"] if "Endurance" in short else [])], 10)
     if n := _plants(obs, session):
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
