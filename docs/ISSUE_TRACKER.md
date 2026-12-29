@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (150)
+## Open AI Play Issues (151)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1137,6 +1137,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-913](issues/AI-913/README.md)** | AI Play (fight) | Open | The choice of target does not ask who is attacking the person whose death ends the quest | batch1_good_111 |
 | **[AI-914](issues/AI-914/README.md)** | AI play / movement | Fix ready | The land map used a place's own heights; the game uses those of the world around it. Jumps also counted as having left the path. | batch1_neutral_120, PR follows |
 | **[AI-915](issues/AI-915/README.md)** | AI play / talk | Fix ready | Every Charm spell ended as cast_unconfirmed; the next step (ask) was dropped. | batch1_neutral_120 turn 47 |
+| **[AI-916](issues/AI-916/README.md)** | AI play / combat | Fix ready | 47 of 71 recorded escapes were in good health with no danger forecast; the Gatekeeper was called unbeatable with Jayred beside her. | batch1_neutral_120 turns 63-71 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
