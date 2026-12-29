@@ -1504,6 +1504,7 @@ def follow(session: Any, ref: str) -> dict[str, Any]:
 
     A guide who stops may only be waiting for her. Baurus stood in the sewers until onward_try_034 was some
     200 units from him. She kept 281 to 328, waited in turn, and went off to find the way alone (AI-422)."""
+    companions.go_with(session, ref)
     return go_to(session, ref, open_gates=False, following=True)
 
 
@@ -1738,6 +1739,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             "outcome": "target_given_up", "steps": 0, "frames": 0, "ref": ref,
             "hint": "It lies in a column of fire that kills at a touch. Leave it.",
         }
+    if _target_ref(obs) != ref and (high := overhead(session, obs, ref)):
+        # The walk ends below it, whatever the way (AI-917).
+        return {"outcome": "wrong_floor", "steps": 0, "frames": 0, "ref": ref, **high}
     counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
     if (
         counted >= TARGET_GIVE_UP and _target_ref(obs) != ref and initial  # one out of sight has left
@@ -2360,9 +2364,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if blocked and levers.stops(session):
             return done("stuck")
         # What the paths do not tell: a rock too steep to walk up, a block across the way, a fall from it.
-        if (blocked or routed and wps and not start_interior and footing.lost(obs, wps[0])
+        if (blocked or routed and wps and not start_interior and footing.off(session, obs, wps[0])
                 or not following and footing.astray(session, grid, obs, wps, planned_for or aim)) and not (
-                following) and (way := footing.past(session, grid, wps, planned_for or aim, ref)) is not None:
+                following) and (way := footing.past(
+                    session, grid, wps, planned_for or aim, ref, blocked=bool(blocked))) is not None:
             obs = session.cur
             steps, frames = steps + way["steps"], frames + way["frames"]
             hist.clear()
@@ -2558,6 +2563,19 @@ BALCONY_HINT = (
     "This door opens {} units {} you, and no mapped path leads there (a balcony, a roof or a terrace). Use "
     "another door of the same place."
 )
+
+
+def overhead(session: Any, obs: dict[str, Any], ref: Any) -> dict[str, Any] | None:
+    """What to know of a door in the air before any step to it: neither ground nor a path leads up there."""
+    world = getattr(session, "world", None)
+    if not hasattr(world, "overhead") or P.is_interior(obs) or not (
+            high := world.overhead(ref, obs.get("pos"))):
+        return None
+    up, doors = high["approach_dz"], high["instead"]
+    hint = BALCONY_HINT.format(abs(up), "above" if up > 0 else "below")
+    return {"approach_dz": up, "hint": hint[:-1] + f": {' or '.join(doors)}." if doors else hint}
+
+
 HEIGHT_HINT = (
     "It is {} units {} you, and no mapped path leads there from here. Look for a stair, a slope or a lever."
 )
@@ -3677,9 +3695,9 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             continue
         if blocked and levers.stops(session):
             return done("stuck")
-        if (blocked or wps and not start_interior and footing.lost(obs, wps[0])
+        if (blocked or wps and not start_interior and footing.off(session, obs, wps[0])
                 or footing.astray(session, grid, obs, wps, goal)) and (
-                way := footing.past(session, grid, wps, goal, door)) is not None:
+                way := footing.past(session, grid, wps, goal, door, blocked=bool(blocked))) is not None:
             obs = session.cur
             steps, frames = steps + way["steps"], frames + way["frames"]
             history.clear()

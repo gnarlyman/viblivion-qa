@@ -23,7 +23,7 @@ from typing import Any
 
 from vibqa.play import floorroute, solid
 
-VERSION = 4
+VERSION = 5
 NEAR, DEEP, RISE = 1500.0, 1000.0, 0.7  # how far apart two paths may be, how far down and how steep up
 ROOM = 300.0  # the map reaches so much farther, for the way round
 APART = 400.0  # of two starts nearer to each other than this one is enough

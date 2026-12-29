@@ -60,11 +60,23 @@ ESCAPE_FAR = 2000.0
 PLANTS, PLANT_WAITS = ("FLOR", "INGR"), 1500.0  # nothing to pick with an enemy so near
 
 
+def _in_need(state: SituationState, exchange: ExchangeForecast, stays: bool) -> bool:
+    """Whether there is a reason to run: she is hurt, one of them cannot be beaten, or by the forecast she
+    will be dead soon. In 47 of 71 recorded escapes she had more than 60% of her health and no end in sight
+    within 30 s, only two enemies near or one that would take long: batch1_neutral_120 ran 16,000 units from
+    the Gatekeeper with 488 of 488 health, and left behind Jayred, who had come to shoot it (AI-916)."""
+    return stays or state.player.hp_ratio < HURT or (
+        exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now") and exchange.ttd_p10_s < SOON)
+
+
 def _gets_away(row: dict[str, Any]) -> bool:
     """Whether going there leaves the enemies behind: through a door, or far enough. Unknown counts as far."""
     dist = row.get("dist")
     return bool(row.get("type") == "DOOR" or row.get("doors") or dist is None or dist >= ESCAPE_FAR)
 
+
+HURT, SOON = 0.65, 20.0  # share of her health, and seconds until the forecast has her dead
+PACK = 3  # so many are fought in a doorway, whatever her health
 
 # Bad-case health one duel costs against each kind (about the 90th percentile of the AI-352 lab fights,
 # a level-8 knight in steel plate). A pack costs the sum: two Caitiffs about 165 of 176 HP.
@@ -179,7 +191,8 @@ def generate_options(
     options: list[OptionForecast] = []
     exchange = predict_exchange(state, style="guarded", was_committed=was_committed)
     stays = {r.get("ref") for r in model_obs.get("nearby") or () if r.get("outlook")}
-    if any(h.ref_id in stays for h in state.live_hostiles()):
+    stand = any(h.ref_id in stays for h in state.live_hostiles())
+    if stand:
         # Gable healed as fast as batch1_knight_010 hurt him, and the forecast said "commit", 89% (AI-781).
         exchange = dataclasses.replace(exchange, recommendation="disengage", p_win_before_reserve=0.0)
 
@@ -510,9 +523,12 @@ def generate_options(
 
         # Tactical spot options: funnel / cover / withdraw (skip distant evades during clean 1v1 commits)
         spot_added = False
+        in_need = _in_need(state, exchange, stand)
         if not (isolated_1v1 and exchange.recommendation == "commit" and state.player.hp_ratio >= 0.55):
             for spot in state.tactical_spots[:3]:
                 if failed and spot.ref_id == failed:
+                    continue
+                if spot.kind != "cover" and not in_need and (len(hostiles) < PACK or _at_door(state, spot)):
                     continue
                 opt = _spot_option(state, spot, exchange, masked)
                 if opt is not None:
@@ -520,13 +536,7 @@ def generate_options(
                     spot_added = True
 
         # Mapped pathgrid escape route when wounded outdoors (never travel deeper into indoor dungeons!)
-        need_escape = (
-            state.interior is False
-            and (
-                state.player.hp_ratio < 0.65
-                or exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now")
-            )
-        )
+        need_escape = state.interior is False and in_need
         if need_escape and "withdraw" not in masked:
             # Not through the door of a place, either: Elara ran from two foes into the goblin mine she was on
             # her way to, and died there (AI-848).
@@ -571,7 +581,7 @@ def generate_options(
         if (
             not spot_added
             and "withdraw" not in masked
-            and (state.player.hp_ratio < 0.60 or exchange.recommendation in ("disengage", "funnel_or_kite"))
+            and in_need
         ):
             options.append(
                 OptionForecast(

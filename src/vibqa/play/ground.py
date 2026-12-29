@@ -5,7 +5,12 @@ a walk was one straight line. life_01_021 left the network at a dead end, 9,000 
 wanted, and ran over a cliff: 84 of 182 health.
 
 The master file holds the height of the land every 128 units (`LAND`, `VHGT`). It knows nothing of rocks,
-walls and bridges, so the network comes first and this is for the legs beside it."""
+walls and bridges, so the network comes first and this is for the legs beside it.
+
+A land within another one, like a walled city or the Fringe, has heights of its own in the file, and the game
+never uses them: what she walks on there is the land of the one around it. Where the two differ, 12,300
+recorded steps in 17 such places were on that and 37 on the other. In the Fringe a third of all steps were
+over no land at all (AI-914)."""
 
 from __future__ import annotations
 
@@ -23,7 +28,7 @@ from vibqa.play import protocol as P
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords, grid_of
 
 ON = os.environ.get("VIBQA_GROUND", "1") == "1"
-VERSION = 2
+VERSION = 3
 WORLD = 0x3C  # Tamriel. The walled cities are mostly walls, and the network is dense there
 ON_LAND = 150.0  # higher above the land than this she stands on a bridge, a wall or a rock
 CELL = 4096.0
@@ -44,12 +49,13 @@ def _heights(rec: bytes) -> np.ndarray | None:
     return np.cumsum(steps, axis=1) + round(base)
 
 
-def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """(world, x, y) of every exterior cell with land, and its heights."""
+def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(world, x, y) of every exterior cell with land, its heights, and (world, the one around it)."""
     buf = memoryview(Path(esm_path).read_bytes())
     keys: list[tuple[int, int, int]] = []
     lands: list[np.ndarray] = []
     at: dict[int, tuple[int, int]] = {}
+    within: list[tuple[int, int]] = []
 
     def walk(off: int, end: int, space: int | None, cell: int) -> None:
         while off + 20 <= end:
@@ -68,6 +74,11 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray]:
                 continue
             kind, size, flags, ref = _REC.unpack_from(buf, off)
             body, off = off + 20, off + 20 + size
+            if kind == b"WRLD":
+                rec = _record_data(buf, body, size, flags)
+                if outer := next((v for k, v in _subrecords(rec) if k == b"WNAM"), None):
+                    within.append((ref, struct.unpack("<I", outer)[0]))
+                continue
             if space is None or kind not in (b"CELL", b"LAND"):
                 continue
             rec = _record_data(buf, body, size, flags)
@@ -81,7 +92,8 @@ def build(esm_path: Path) -> tuple[np.ndarray, np.ndarray]:
 
     walk(20 + _REC.unpack_from(buf, 0)[1], len(buf), None, 0)
     return (np.array(keys, np.int64).reshape(-1, 3),
-            np.stack(lands) if lands else np.zeros((0, SIDE, SIDE), np.int16))
+            np.stack(lands) if lands else np.zeros((0, SIDE, SIDE), np.int16),
+            np.array(within, np.int64).reshape(-1, 2))
 
 
 def load(esm_path: Path, cache_dir: Path) -> Ground:
@@ -89,7 +101,7 @@ def load(esm_path: Path, cache_dir: Path) -> Ground:
     p = Path(esm_path)
     st = p.stat()
     name = f"ground_{p.name}_{st.st_size}_{int(st.st_mtime)}_v{VERSION}"
-    files = [Path(cache_dir) / f"{name}_{part}.npy" for part in ("cells", "heights")]
+    files = [Path(cache_dir) / f"{name}_{part}.npy" for part in ("cells", "heights", "within")]
     if not all(f.is_file() for f in files):
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         for f, data in zip(files, build(p), strict=True):
@@ -104,19 +116,26 @@ def load(esm_path: Path, cache_dir: Path) -> Ground:
                         raise  # another session may hold the published file open
             finally:
                 tmp.unlink(missing_ok=True)
-    return Ground(np.load(files[0]), np.load(files[1], mmap_mode="r"))
+    return Ground(np.load(files[0]), np.load(files[1], mmap_mode="r"), np.load(files[2]))
 
 
 class Ground:
-    def __init__(self, cells: np.ndarray, heights: np.ndarray) -> None:
+    def __init__(self, cells: np.ndarray, heights: np.ndarray, within: Any = ()) -> None:
         self.cells = {tuple(int(v) for v in row): i for i, row in enumerate(cells)}
+        self.within = {int(world): int(outer) for world, outer in within}
         self.heights = heights
         self._read: dict[int, list[list[int]]] = {}
         self._faces: dict[int, list[list[list[float]]]] = {}
 
+    def _cell(self, world: int, i: int, j: int) -> int | None:
+        """Which land lies at this corner. The game's own rule (`TESWorldSpace::FindLandDataInFile`)."""
+        while world in self.within:
+            world = self.within[world]
+        return self.cells.get((world, i // (SIDE - 1), j // (SIDE - 1)))
+
     def corner(self, world: int, i: int, j: int) -> float | None:
         """The height at the corner `i` steps east and `j` steps north of the origin."""
-        n = self.cells.get((world, i // (SIDE - 1), j // (SIDE - 1)))
+        n = self._cell(world, i, j)
         if n is None:
             return None
         rows = self._read.get(n)
@@ -140,7 +159,7 @@ class Ground:
         land that is drawn parts every other square the other way, the land she walks on does not: 63,000
         recorded steps tell so. `rt_shara_46` was held 20 times where a face of 46.7 degrees meets one of
         48.5. With the four corners evened out there was no such line (AI-684)."""
-        n = self.cells.get((world, i // (SIDE - 1), j // (SIDE - 1)))
+        n = self._cell(world, i, j)
         if n is None:
             return None
         faces = self._faces.get(n)

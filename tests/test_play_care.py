@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import care, judge, protocol, skills, v3
+from vibqa.rt_play import pilot
 
 
 def _effect(name="Restore Health", target="self"):
@@ -157,7 +158,8 @@ def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exch
 
 
 @pytest.mark.parametrize("case", [
-    "attempt", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "sideways", "leaving",
+    "attempt", "spent", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "walks",
+    "sideways", "leaving", "aside",
 ])
 def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeypatch, case):
     from vibqa.play import session
@@ -181,13 +183,15 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
         possessions=dict(spells_complete=True, spells=[dict(id=fid, selected=False)]),
     )
     s = SimpleNamespace(cur=raw, seq=0, peak_hp=80, magic=SimpleNamespace(describe=lambda _: power))
-    row = dict(i=1, label="Calming Words", stats=dict(magicka_cost=60 if case == "cost" else 0))
-    keys = []
+    row = dict(i=1, label="Calming Words", stats=dict(
+        magicka_cost={"cost": 60, "spent": 20}.get(case, 0)))
+    keys, aims = [], []
 
     def face(turn, purpose):
         assert purpose == "charm_aim"
-        if case == "motion":
-            npc["pos"] = [0, 90, 0]
+        if case == "motion" or case == "walks" and not aims:
+            npc["pos"] = [0, npc["pos"][1] + 20, 0]
+        aims.append(turn)
         s.cur = dict(s.cur, rot=[0.88, 1 if case == "sideways" else 0], frames_run=5)
         return s.cur
 
@@ -197,8 +201,11 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
         keys.append(key)
         if key == "magic":
             s.cur = dict(raw, mode=2)
-        elif key == "speaker_check" and case == "leaving":
-            s.cur = dict(s.cur, target=dict(form_type=24, ref="00000999"))
+        elif key == "cast" and case == "spent":
+            s.cur = dict(s.cur, mp=22)
+        elif key == "speaker_check" and case in ("leaving", "aside"):  # aside: only for the first look
+            s.cur = dict(s.cur, target=raw["target"] if case == "aside" and len(aims) > 1 else dict(
+                form_type=24, ref="00000999"))
         elif key == "tab":
             selected = case != "changed"
             s.cur = dict(raw, possessions=dict(
@@ -212,8 +219,10 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
     monkeypatch.setattr(care._Recovery, "options", lambda self, kind: [row])
     result = session.PlaySession._skill_for(s, action)()
-    assert keys.count("cast") == int(case == "attempt")
-    assert (result["outcome"] == "cast_unconfirmed") == (case == "attempt")
+    assert keys.count("cast") == int(case in ("attempt", "spent", "walks", "aside"))
+    assert (result["outcome"] == "cast_unconfirmed") == (case in ("attempt", "walks", "aside"))
+    # The magicka is gone: that step is done, and the question that it was for comes next (AI-915).
+    assert (result["outcome"] == "cast") == (case == "spent") and "cast" in pilot.DONE
     assert "activate" not in keys
 
 

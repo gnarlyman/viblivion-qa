@@ -377,7 +377,8 @@ def _thing(row: dict[str, Any], unasked: set[str] | None, wanted: str = "", at_h
             if isinstance(left := (healths or {}).get(ref), (int, float)):
                 health += f" ({left:.0f} points)" if health else f" with {left:.0f} health"
             note = f" ({row['enemy']})" if isinstance(row.get("enemy"), str) else ""
-            note += f" (it {row['outlook']})" if row.get("outlook") else _vials(row)
+            note += (f" (it {row['outlook']})" if row.get("outlook") else
+                     f" ({row['with_help']})" if row.get("with_help") else _vials(row))
             return [Move(f"fight_{key}", f"Fight {called}{health}, {_far(row)}{note}",
                          {"type": "attack", "ref": ref, "style": "tactical"}, "here"),
                     Move(f"leave_{key}", f"Get away from {called}", {"type": "retreat", "ref": ref}, "here")]

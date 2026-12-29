@@ -1672,7 +1672,7 @@ class PlaySession:
                         ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
                         self.levers = byways.add(self.nav, self.levers, byways.load(
                             self.nav, self.world, esm, self.cache))
-                        self.world.high_places(self.nav)
+                        self.world.high_places(self.nav, self.ground)
                         self.world.hanging(self.nav, self.ground)
                         self.free_gear = free_gear.load(esm)
                         self.bonus_gear = bonuses.load(esm)
@@ -2943,7 +2943,7 @@ class PlaySession:
                 "it_lost_pct": round(100 * row["it_lost"]), "blows": row["blows"],
                 "armor": PlaySession._armor_on(self.cur),
                 "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
-                **{k: prior[k] for k in ("regenerates", "weapon") if prior.get(k)},
+                **{k: prior[k] for k in ("regenerates", "weapon", "helped") if prior.get(k)},
                 **PlaySession._now_at(self),
             }
             PlaySession._save_fight_memory(
@@ -3016,6 +3016,7 @@ class PlaySession:
             # and batch1_knight went back to Gable the Traitor with the sword that had lost to him (AI-803).
             strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True,
                             "weapon": self.__dict__.get("_fight_arm") or immunity.in_hand(self.cur),
+                            **({"helped": True} if prospects.helped(self, self.cur or {}, ref) else {}),
                             **PlaySession._now_at(self)}
             PlaySession._save_fight_memory(self, base, strong[base])
         return {

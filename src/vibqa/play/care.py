@@ -12,6 +12,8 @@ from vibqa.play import protocol as P
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
 MAX_WAIT_S = 6
+AIMS = 4  # so often at somebody who walks about, a second each
+CAST_SHARE = 0.4  # of what a Charm costs: gone a moment later, for magicka comes back at once
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
 
 
@@ -1321,16 +1323,18 @@ def charm(session: Any, ref: str) -> dict:
     saved = getattr(session, "saved_stats", None)
     offer = _known_charm(start.get("possessions") or {}, session.magic, saved)
 
-    def aligned(obs):
+    def willing(obs):
         npc = skills._find(obs, ref)
         return (
             obs.get("nearby_ok") and npc and npc["type"] == "NPC_"
             and npc["dead"] == 0 and npc["hostile"] == 0
-            and skills._target_ref(obs) == ref and obs["target"].get("form_type") == 35
             and all((obs.get("valid") or {}).get(k) is True for k in ("player", "cell", "target", "im"))
             and not risk(obs) and obs.get("cell_id") and obs["cell_id"] == start.get("cell_id")
             and obs["hp"] >= start["hp"] and _number(obs.get("mp"))
         )
+
+    def aligned(obs):
+        return willing(obs) and skills._target_ref(obs) == ref and obs["target"].get("form_type") == 35
 
     if not offer or not aligned(start):
         return dict(outcome="unavailable", steps=0, frames=0)
@@ -1373,36 +1377,40 @@ def charm(session: Any, ref: str) -> dict:
         worker.step("menu_fade", P.SHIM_FPS // 10)
     else:
         return finish("interrupted")
-    if not aligned(now):
+    if not willing(now):
         return finish("target_changed")
     # A close speaker can still be the activation pick while off to one side.
     # Center the view and get a second position sample before spending the power.
-    npc = skills._find(now, ref)
-    yaw = P.yaw_deg_of(now)
-    if yaw is None or P.pitch_deg_of(now) is None:
-        return finish("unconfirmed_aim")
-    turn = P.compile_action({
-        "type": "look", "yaw_deg": P.bearing_deg(now["pos"], yaw, npc["pos"]),
-        "pitch_deg": skills.aim_pitch_deg(now, npc, npc["dist"]), "stop_on_target": False,
-    }, session.seq)
-    now = session.step(turn, "charm_aim")
-    worker.steps += 1
-    worker.frames += int(now.get("frames_run", 0))
-    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
-        return finish("target_changed")
-    # Schedules resume after the menu closes. A moving speaker can cross
-    # the reticle during the cast animation even after a correct initial turn.
-    worker.step("speaker_check", P.SHIM_FPS)
-    now = session.cur
-    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
-        return finish("target_changed")
-    updated = skills._find(now, ref)
-    yaw = P.yaw_deg_of(now)
-    if (
-        yaw is None or P.pitch_deg_of(now) is None or math.dist(npc["pos"], updated["pos"]) > 12
-        or abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) > 10
-        or abs(skills.aim_pitch_deg(now, updated, updated["dist"])) > 12
-    ):
+    for _ in range(AIMS):  # they walk about: Nanette Don took three steps in that second (AI-915)
+        npc = skills._find(now, ref)
+        yaw = P.yaw_deg_of(now)
+        if yaw is None or P.pitch_deg_of(now) is None:
+            return finish("unconfirmed_aim")
+        turn = P.compile_action({
+            "type": "look", "yaw_deg": P.bearing_deg(now["pos"], yaw, npc["pos"]),
+            "pitch_deg": skills.aim_pitch_deg(now, npc, npc["dist"]), "stop_on_target": False,
+        }, session.seq)
+        now = session.step(turn, "charm_aim")
+        worker.steps += 1
+        worker.frames += int(now.get("frames_run", 0))
+        if not willing(now) or now.get("fade_lock") or not now.get("frames_run"):
+            return finish("target_changed")
+        # Schedules resume after the menu closes. A moving speaker can cross
+        # the reticle during the cast animation even after a correct initial turn.
+        worker.step("speaker_check", P.SHIM_FPS)
+        now = session.cur
+        if not willing(now) or now.get("fade_lock") or not now.get("frames_run"):
+            return finish("target_changed")
+        updated = skills._find(now, ref)
+        yaw = P.yaw_deg_of(now)
+        if (
+            aligned(now) and yaw is not None and P.pitch_deg_of(now) is not None
+            and math.dist(npc["pos"], updated["pos"]) <= 12
+            and abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) <= 10
+            and abs(skills.aim_pitch_deg(now, updated, updated["dist"])) <= 12
+        ):
+            break
+    else:
         return finish("unconfirmed_aim")
     book = now.get("possessions") or {}
     if scroll:
@@ -1413,14 +1421,20 @@ def charm(session: Any, ref: str) -> dict:
         current = current if current and current.get("selected") else None
     if not current or current["id"] != offer["id"] or now["mp"] < cost:
         return finish("selection_changed")
+    before_it = now["mp"]
     worker.step("cast")
+    left = session.cur.get("mp")
     if not risk(session.cur) and session.cur.get("cell_id") == start["cell_id"]:
         worker.step("settle", P.SHIM_FPS)
+        left = min((v for v in (left, session.cur.get("mp")) if _number(v)), default=None)
     if scroll:
         left = next((row.get("count") for row in (session.cur.get("possessions") or {}).get("items") or ()
                      if P.fmt_id(P.parse_hex_id(row.get("id"))) == offer["id"]), 0)
         return finish("cast_unconfirmed" if left == offer["count"] else "cast", scrolls_left=left)
-    return finish("cast_unconfirmed")
+    # What it cost is gone: it was cast. Each such Charm had counted as a step that failed. So
+    # batch1_neutral_120 charmed Nanette Don and went away without the question that it was for (AI-915).
+    spent = cost > 0 and _number(left) and before_it - left >= CAST_SHARE * cost
+    return finish("cast" if spent else "cast_unconfirmed")
 
 
 def protect(session: Any) -> dict:

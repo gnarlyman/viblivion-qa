@@ -6,6 +6,7 @@ import random
 import struct
 from pathlib import Path
 from types import SimpleNamespace
+from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
@@ -474,3 +475,46 @@ def test_the_steps_worked_out_at_once_are_those_of_the_rules_one_by_one(seed):
         assert [price for _, price in got] == pytest.approx([price for _, price in want])
         assert not net.even[k] or not ground._leaps(i, j, z) and not ground._drops(i, j, z, solid.FALL)
     assert tight and hard and 0 < sum(net.even) < len(net.even)
+
+
+# --- In the middle of a jump (AI-914) ---
+
+
+def _aloft(world, high, floor=0.0):
+    world.ground = NS(height=lambda space, x, y: floor)
+    world.world = NS(worldspace=lambda cell: "0000003C")
+    return {**world.cur, "cflags": 0, "world_frame": 500, "pos": [8.0, 8.0, high]}
+
+
+def test_a_jump_does_not_take_her_off_her_path(known):
+    """She was 180 above the land and her path 180 below her: that is no way lost."""
+    world = _walk(known(_ground()), _path((8, 8, 0), (8, 100, 0), (8, 700, 0)), THERE)
+    up, to = _aloft(world, 190.0), [8, 100, 0]
+    assert footing.lost(up, to) and not footing.off(world, up, to)
+    assert footing.feet(world, up) == [8.0, 8.0, 0.0]
+    # Whoever is up there for longer stands on something.
+    assert not footing.off(world, {**up, "world_frame": 540}, to) and not footing.off(
+        world, {**up, "world_frame": 580}, to) and footing.off(world, {**up, "world_frame": 620}, to)
+    down = {**up, "pos": [8.0, 8.0, 5.0], "world_frame": 700}
+    assert not footing.off(world, down, to) and footing.feet(world, down) == down["pos"]
+    assert not footing.off(world, {**up, "world_frame": 760}, to)  # the next jump
+    assert not footing.off(world, {**up, "world_frame": 900}, to)  # and one after nobody had asked
+    assert footing.off(world, {**up, "world_frame": 901}, [8, 100, 800])  # far above, from the ground too
+
+
+def test_once_she_is_down_and_on_her_path_she_simply_goes_on(known, monkeypatch):
+    world = _walk(known(_ground()), _path((8, 8, 0), (8, 100, 0), (8, 700, 0)), THERE)
+    world.pos[2] = 190.0
+    falls, step = [120.0, 0.0], world.step
+
+    def fall(turn, kind):
+        obs = step(turn, kind)
+        if falls:
+            world.pos[2] = obs["pos"][2] = falls.pop(0)
+        return obs
+
+    monkeypatch.setattr(world, "step", fall)
+    world.cur = {**world.cur, "pos": [8.0, 8.0, 190.0]}
+    out = footing.past(world, world.nav, [[8, 100, 0]], THERE, blocked=False)
+    assert out["outcome"] == "landed" and out["over"] and out["steps"] == 2 and not falls
+    assert "_footings" not in world.__dict__ or not world._footings  # no look was used up here
