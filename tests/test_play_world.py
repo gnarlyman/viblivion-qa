@@ -1581,6 +1581,29 @@ def test_a_stone_that_hangs_in_the_air_is_not_the_one_beyond_the_gate():
     assert hits[0]["getting_there"]["ref"] == "00000010"
 
 
+def test_a_house_is_left_by_the_door_at_the_ground():
+    """AI-917: from upstairs the door to the balcony was the nearer one, with no way down but a fall."""
+    town, house = 1, 2
+    cells = {town: world._Cell("", 75, (0, 0)), house: world._Cell("House", None, None)}
+    rows = [world._Record(0x10, town, "DOOR", "Door", (0.0, 0.0, 60.0), 0x11, (0.0, -60.0, 0.0, 0.0)),
+            world._Record(0x11, house, "DOOR", "Door", (0.0, 600.0, 0.0), 0x10, (0.0, 600.0, 0.0, 0.0)),
+            world._Record(0x12, town, "DOOR", "Door", (900.0, 0.0, 560.0), 0x13, (900.0, -40.0, 500.0, 0.0)),
+            world._Record(0x13, house, "DOOR", "Door", (0.0, 0.0, 400.0), 0x12, (0.0, 0.0, 400.0, 0.0)),
+            world._Record(0x20, town, "NPC_", "Arvin", (900.0, 0.0, 0.0))]
+
+    def way(*spots):
+        atlas = world.World(cells, {75: "Passwall"}, rows)
+        paths = navgrid.NavGrid(list(spots), [[] for _ in spots])
+        atlas.balconies(SimpleNamespace(for_world=lambda w: paths))
+        out = atlas.search("Arvin", "02", [0.0, 0.0, 400.0], limit=1)[0]["getting_there"]["ref"]
+        return out, atlas.search("Door", "01", [900.0, 0.0, 0.0], limit=2)[0]["ref"]
+
+    below = (0.0, -80.0, 0.0), (900.0, 0.0, 0.0)
+    assert way(*below) == ("00000011", "00000010")
+    assert way(*below, (900.0, -60.0, 500.0)) == ("00000013", "00000012")  # a path goes up there
+    assert way((900.0, 0.0, 0.0))[0] == "00000013"  # no better door is known
+
+
 def test_the_map_counts_the_walk_down_from_the_bridge():
     """In a straight line the University was the nearest stop to the cave, and she was sent back to it."""
     here, stops = _bridge().walks_to("01", ON_IT, "04", None, ["School", "Inn"])

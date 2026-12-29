@@ -2361,9 +2361,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if blocked and levers.stops(session):
             return done("stuck")
         # What the paths do not tell: a rock too steep to walk up, a block across the way, a fall from it.
-        if (blocked or routed and wps and not start_interior and footing.lost(obs, wps[0])
+        if (blocked or routed and wps and not start_interior and footing.off(session, obs, wps[0])
                 or not following and footing.astray(session, grid, obs, wps, planned_for or aim)) and not (
-                following) and (way := footing.past(session, grid, wps, planned_for or aim, ref)) is not None:
+                following) and (way := footing.past(
+                    session, grid, wps, planned_for or aim, ref, blocked=bool(blocked))) is not None:
             obs = session.cur
             steps, frames = steps + way["steps"], frames + way["frames"]
             hist.clear()
@@ -3678,9 +3679,9 @@ def _travel(session: Any, pos: list[float], *, door: str | None = None,
             continue
         if blocked and levers.stops(session):
             return done("stuck")
-        if (blocked or wps and not start_interior and footing.lost(obs, wps[0])
+        if (blocked or wps and not start_interior and footing.off(session, obs, wps[0])
                 or footing.astray(session, grid, obs, wps, goal)) and (
-                way := footing.past(session, grid, wps, goal, door)) is not None:
+                way := footing.past(session, grid, wps, goal, door, blocked=bool(blocked))) is not None:
             obs = session.cur
             steps, frames = steps + way["steps"], frames + way["frames"]
             history.clear()

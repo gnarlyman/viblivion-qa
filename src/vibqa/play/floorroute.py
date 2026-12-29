@@ -691,7 +691,8 @@ def ways_out(nav: Any, world: Any, cell: int, pos: list[float], shut: Any = froz
         if fmt_id(rec.ref) in shut:
             return None
         beyond = world._by_ref[rec.link].cell
-        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners))
+        return PRIVATE_COST * (bool(rec.mapped_lock) + (fmt_id(beyond) in world._owners)) + (
+            world.by_balcony(rec))
 
     out: list[tuple[float, list[dict[str, Any]], Any]] = []
     for cost, node, at, path in _spread(nav, world, (cell, part), pos, dear):

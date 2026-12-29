@@ -41,7 +41,7 @@ def _ref(row: dict[str, Any]) -> int | None:
     return P.parse_hex_id(row.get("ref"))
 
 
-def _people(obs: dict[str, Any]) -> list[dict[str, Any]]:
+def people(obs: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in obs.get("nearby") or ()
             if r.get("ft") in (35, 36) and _ref(r) not in (None, P.PLAYER_REF)]
 
@@ -61,7 +61,7 @@ def observe(session: Any, obs: dict[str, Any]) -> set[int]:
     known = session.__dict__.setdefault("_companions", {})
     now, here = obs.get("world_frame"), set()
     lead, seen = session.__dict__.get("_goes_with") or (None, None)
-    for row in _people(obs):
+    for row in people(obs):
         ref = _ref(row)
         if row.get("dead") or row.get("hostile") == 1 or ref >= CONJURED:
             known.pop(ref, None)
@@ -88,7 +88,7 @@ def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> Non
     before, now = session.__dict__.get("_friends_hp") or {}, {}
     outlaws = getattr(session, "outlaws", None) or ()
     aim = P.parse_hex_id(session.__dict__.get("_strikes_at"))
-    for row in _people(obs):
+    for row in people(obs):
         ref, hp = _ref(row), row.get("hp")
         if row.get("ft") != 35 or row.get("dead") or ref >= CONJURED or not isinstance(hp, (int, float)):
             continue
@@ -103,7 +103,7 @@ def _notice_turned(session: Any, obs: dict[str, Any], with_her: set[int]) -> Non
 def turned(session: Any, obs: dict[str, Any]) -> list[tuple[str, float]]:
     """Friends who fight her because she hit them, nearest first, with how far they are."""
     known = session.__dict__.get("_turned")
-    return sorted(((P.fmt_id(_ref(r)), math.dist(obs["pos"][:3], r["pos"][:3])) for r in _people(obs)
+    return sorted(((P.fmt_id(_ref(r)), math.dist(obs["pos"][:3], r["pos"][:3])) for r in people(obs)
                    if _ref(r) in known and r.get("hostile") == 1 and not r.get("dead") and r.get("pos")),
                   key=lambda x: x[1]) if known and obs.get("pos") else []
 
@@ -118,7 +118,7 @@ def in_the_way(session: Any, obs: dict[str, Any], foe: str, *, tired: bool = Fal
     A blow hits one only: of those in reach whoever is nearest to where she looks (GetFacingTarget). While the
     foe lives, somebody a little to the side is in no danger. Farwil stood behind the Dremora with 6 health.
     It died first, and her power attack went on into Farwil. `tired`: she has tried for a while."""
-    rows, at, aim = _people(obs), obs.get("pos"), P.parse_hex_id(foe)
+    rows, at, aim = people(obs), obs.get("pos"), P.parse_hex_id(foe)
     it = next((r for r in rows if _ref(r) == aim and r.get("pos")), None)
     if it is None or not at:
         return 0
@@ -145,7 +145,7 @@ def _toward(at: Any, to: Any) -> float:
 def late(session: Any) -> list[int]:
     """Those who went with her a moment ago and are not here yet."""
     obs = session.cur
-    now, here = obs.get("world_frame"), {_ref(r) for r in _people(obs)}
+    now, here = obs.get("world_frame"), {_ref(r) for r in people(obs)}
     return [ref for ref, seen in (session.__dict__.get("_companions") or {}).items()
             if ref not in here and ref != _her_lead(session)
             and isinstance(now, int) and isinstance(seen, int) and 0 <= now - seen <= LAG]
@@ -156,7 +156,7 @@ def wait_for(session: Any, step: Any) -> bool:
     reward while he was still behind the door: "I'll need to speak with Erthor before I write it" (AI-548)."""
     waited = False
     while late(session) and session.cur.get("mode") == 1 and not any(
-            r.get("hostile") == 1 and not r.get("dead") for r in _people(session.cur)):
+            r.get("hostile") == 1 and not r.get("dead") for r in people(session.cur)):
         before = session.cur.get("world_frame")
         step()
         waited = True
@@ -170,7 +170,7 @@ def attackers(session: Any, obs: dict[str, Any]) -> dict[int, list[str]]:
     two of the four behind Dar-Ma were not."""
     with_her = session.__dict__.get("_companions") or {}
     out: dict[int, list[str]] = {}
-    for row in _people(obs) if with_her else ():
+    for row in people(obs) if with_her else ():
         whom = P.parse_hex_id(row.get("after"))
         if whom in with_her and not row.get("dead") and _ref(row) not in with_her:
             out.setdefault(whom, []).append(P.fmt_id(_ref(row)))
@@ -193,7 +193,7 @@ def fighting(session: Any, obs: dict[str, Any]) -> bool:
     lead = _her_lead(session)
     with_her = {ref for ref in session.__dict__.get("_companions") or {} if ref != lead}
     return bool(with_her) and (not with_her.isdisjoint(attackers(session, obs)) or any(
-        _ref(row) in with_her and "after" in row and not row.get("dead") for row in _people(obs)))
+        _ref(row) in with_her and "after" in row and not row.get("dead") for row in people(obs)))
 
 
 def _percent(row: dict[str, Any]) -> int | None:
@@ -205,7 +205,7 @@ def heed(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     """Asked at each step of a walk: is one of them attacked? Told once for each enemy, and at half health."""
     news = []
     told = session.__dict__.setdefault("_companions_told", set())
-    rows = {_ref(r): r for r in _people(obs)}
+    rows = {_ref(r): r for r in people(obs)}
     for ref, foes in attackers(session, obs).items():
         share = _percent(rows.get(ref) or {})
         facts = {(ref, foe) for foe in foes}
@@ -231,7 +231,7 @@ def _brief(session: Any, obs: dict[str, Any], row: dict[str, Any]) -> dict[str, 
 def view(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
     """What she is told about them at every decision."""
     with_her = session.__dict__.get("_companions") or {}
-    rows = [r for r in _people(obs) if _ref(r) in with_her and not r.get("dead")] if with_her else []
+    rows = [r for r in people(obs) if _ref(r) in with_her and not r.get("dead")] if with_her else []
     if not rows:
         return None
     foes = attackers(session, obs)

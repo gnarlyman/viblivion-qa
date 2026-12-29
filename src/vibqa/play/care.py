@@ -12,6 +12,7 @@ from vibqa.play import protocol as P
 SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 20  # at 8, life_01_029 needed two decisions for 84 health. Each cast looks for enemies first
 MAX_WAIT_S = 6
+CAST_SHARE = 0.4  # of what a Charm costs: gone a moment later, for magicka comes back at once
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
 
 
@@ -1413,14 +1414,20 @@ def charm(session: Any, ref: str) -> dict:
         current = current if current and current.get("selected") else None
     if not current or current["id"] != offer["id"] or now["mp"] < cost:
         return finish("selection_changed")
+    before_it = now["mp"]
     worker.step("cast")
+    left = session.cur.get("mp")
     if not risk(session.cur) and session.cur.get("cell_id") == start["cell_id"]:
         worker.step("settle", P.SHIM_FPS)
+        left = min((v for v in (left, session.cur.get("mp")) if _number(v)), default=None)
     if scroll:
         left = next((row.get("count") for row in (session.cur.get("possessions") or {}).get("items") or ()
                      if P.fmt_id(P.parse_hex_id(row.get("id"))) == offer["id"]), 0)
         return finish("cast_unconfirmed" if left == offer["count"] else "cast", scrolls_left=left)
-    return finish("cast_unconfirmed")
+    # What it cost is gone: it was cast. Each such Charm had counted as a step that failed. So
+    # batch1_neutral_120 charmed Nanette Don and went away without the question that it was for (AI-915).
+    spent = cost > 0 and _number(left) and before_it - left >= CAST_SHARE * cost
+    return finish("cast" if spent else "cast_unconfirmed")
 
 
 def protect(session: Any) -> dict:

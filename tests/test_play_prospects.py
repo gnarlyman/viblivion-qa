@@ -296,3 +296,38 @@ def test_a_long_run_is_not_offered_with_one_at_her_heels():
                     for more in ({"at_your_heels": "x"}, {}))
     assert {m.action["type"] for m in free} - {m.action["type"] for m in bitten} == {"travel"}
     assert "attack" in {m.action["type"] for m in bitten}
+
+
+def test_what_she_cannot_kill_alone_may_fall_to_two():
+    """AI-916: "you cannot kill it" of the Gatekeeper, with Jayred at its side, who had come to shoot it."""
+    s = _session((TROLL, 200.0, 300.0, 0.0), pace=[100.0, 100.0, 230.0, 100.0])  # 1 a second, it heals 2
+    assert "you cannot kill it" in _seen(s)["nearby"][0]["outlook"] and prospects.too_much(s)
+    jayred = {"ref": "0x00011FC4", "ft": 35, "base": "0x00011FA1", "hp": 285.0, "hp_base": 285.0,
+              "pos": [0.0, 500.0, 0.0], "dead": 0, "hostile": 0}
+    s.cur["nearby"].append(jayred)
+    assert "outlook" in _seen(s)["nearby"][0]  # somebody who stands about is no help
+    s.cur["nearby"][-1] = {**jayred, "after": "0x000000A1"}
+    row = _seen(s)["nearby"][0]
+    assert "outlook" not in row and "together" in row["with_help"] and not prospects.too_much(s)
+    s.cur["nearby"][-1], s._companions = jayred, {0x11FC4: 5}
+    assert "with_help" in _seen(s)["nearby"][0]
+    # What stood up to her alone may fall to both, but not what stood up to both.
+    s.cur["possessions"] = {"items": [{"id": "0x00000AAA", "ft": 33, "equipped": 1}]}
+    s.too_strong = {TROLL[2:]: {"name": "Troll", "regenerates": True, "weapon": "00000AAA"}}
+    assert "with_help" in _seen(s)["nearby"][0]
+    s.too_strong[TROLL[2:]]["helped"] = True
+    assert "you cannot kill it" in _seen(s)["nearby"][0]["outlook"]
+
+
+@pytest.mark.parametrize("hp, foes, runs", [(300.0, 2, False), (120.0, 2, True), (300.0, 9, True)])
+def test_she_runs_when_there_is_a_reason_to(hp, foes, runs):
+    """Two enemies in reach were one, with all her health and no end in sight (AI-916)."""
+    rows = [EntityTrack(ref_id=f"000000A{n}", entity_type="CREA", name="Scamp", dist=90.0 + n, hostile=True,
+                        hp=140.0, visible_now=True) for n in range(foes)]
+    state = SituationState(player=PlayerState(hp=hp, max_hp=300.0), tracks={f.ref_id: f for f in rows},
+                           interior=False, attackers_in_reach_2s=2)
+    seen = {"nearby": [{"ref": f.ref_id} for f in rows], "survey": [{"i": 0, "name": "Anvil"}]}
+    options, exchange = generate_options(state, seen)
+    assert exchange.recommendation != "commit"
+    ids = {o.option_id for o in options}
+    assert ("escape_via_travel" in ids) == ("retreat_from_hostile" in ids) == runs, exchange

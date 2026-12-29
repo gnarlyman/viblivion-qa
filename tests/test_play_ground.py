@@ -144,4 +144,16 @@ def test_the_cache_is_read_back(tmp_path):
         loaded = G.load(esm, tmp_path / "cache")
         assert list(loaded.cells) == [(G.WORLD, -2, 3)]
         assert loaded.height(G.WORLD, -8000.0, 12500.0) == 400.0
-    assert len(list((tmp_path / "cache").iterdir())) == 2
+    assert len(list((tmp_path / "cache").iterdir())) == 3
+
+
+def test_a_land_within_another_has_the_ground_of_that_one():
+    """In the Fringe and in every walled city she walks on the land of the world around it. The file has
+    another one for the place itself, which the game never uses (AI-914)."""
+    rows = np.zeros((2, N, N), np.int16)
+    rows[1] = 25
+    cells = np.array([(G.WORLD, 0, 0), (0x77, 0, 0)])
+    assert G.Ground(cells, rows).height(0x77, 1000.0, 1000.0) == 200.0
+    land = G.Ground(cells, rows, [(0x77, G.WORLD)])
+    assert land.height(0x77, 1000.0, 1000.0) == land.height(G.WORLD, 1000.0, 1000.0) == 0.0
+    assert land.slope(0x77, 3, 3, True) == 0.0 and land.height(0x77, 9000.0, 0.0) is None

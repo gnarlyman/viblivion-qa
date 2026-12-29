@@ -26,6 +26,7 @@ HOP = 34.0  # higher than this she jumps
 ON_PATH = 150.0, 100.0  # so near to a path, over the ground and in height, she is on it
 BEYOND = 80.0  # to go down an edge she walks on past it
 ON_GROUND, LANDING = 12.0, 24  # units, and frames until she is down again
+LANDINGS, A_JUMP = 4, 100  # so often at most, and frames that one lasts
 MAPPED = 0.7  # what a unit along her path counts: people walk there
 OTHER_PART = 3000.0  # as if this much farther: a path that does not lead to where she wants to go
 LOST_UP, LOST_STEEP = 150.0, 1.0
@@ -52,6 +53,30 @@ def lost(obs: dict[str, Any], to: list[float]) -> bool:
     pos = obs["pos"]
     up = abs(to[2] - pos[2])
     return up > LOST_UP and up > LOST_STEEP * math.dist(pos[:2], to[:2])
+
+
+def feet(session: Any, obs: dict[str, Any]) -> list[float]:
+    """Where she comes down when she is in the middle of a jump, else where she is. She jumps as she runs, 180
+    units high by now, and 28 of 44 looks at the ground that began in the air were for a path that she was on
+    (AI-914). Whoever is up there for longer than a jump lasts stands on something."""
+    pos, now, land = obs["pos"], obs.get("world_frame"), getattr(session, "ground", None)
+    if land is None or not isinstance(now, int) or not obs.get("cell_id") or P.is_interior(obs):
+        return pos
+    space = P.parse_hex_id(session.world.worldspace(P.fmt_id(P.parse_hex_id(obs["cell_id"]))))
+    floor = land.height(space, pos[0], pos[1]) if space else None
+    if floor is None or pos[2] - floor <= ON_GROUND:
+        session.__dict__["_aloft"] = None
+        return pos
+    since, asked = session.__dict__.get("_aloft") or (now, now)
+    if not 0 <= now - asked <= A_JUMP / 2:  # not asked for a while: that was another jump
+        since = now
+    session.__dict__["_aloft"] = since, now
+    return [pos[0], pos[1], floor] if now - since <= A_JUMP else pos
+
+
+def off(session: Any, obs: dict[str, Any], to: list[float]) -> bool:
+    """`lost`, judged from the ground under her."""
+    return lost(obs, to) and lost({"pos": feet(session, obs)}, to)
 
 
 def _placed(session: Any) -> solid.Placed | None:
@@ -178,8 +203,8 @@ def astray(session: Any, grid: Any, obs: dict[str, Any], wps: list[list[float]],
     seen = session.__dict__.setdefault("_strayed", [])
     if any(cell == obs["cell_id"] and math.dist(p, pos[:3]) < SAME for cell, p in seen):
         return False
-    if math.dist(pos[:2], to[:2]) < FIRST_LEG or _on_path(grid, pos) or (
-            not skills._can_walk_path(obs)):
+    if math.dist(pos[:2], to[:2]) < FIRST_LEG or not skills._can_walk_path(obs) or any(
+            _on_path(grid, at) for at in (pos, feet(session, obs))):
         return False
     seen.append((obs["cell_id"], [float(v) for v in pos[:3]]))
     if _over(session, obs, obs) or (ground := _surfaces(session, obs, REACH[0])) is None:
@@ -207,6 +232,10 @@ def _ends(grid: Any, pos: list[float], wps: list[list[float]], goal: list[float]
     out += [([float(v) for v in grid.pts[i][:3]], 600.0 + 1.4 * math.dist(grid.pts[i][:3], goal[:3])
              + (0.0 if part[i] == mine else OTHER_PART)) for _, i in grid.near(pos[0], pos[1], reach)]
     return out
+
+
+def _in_air(ground: solid.Surfaces, at: list[float]) -> bool:
+    return all(abs(h - at[2]) > ON_GROUND for h in ground.heights(at[0], at[1]))
 
 
 def _over(session: Any, obs: dict[str, Any], begin: dict[str, Any]) -> bool:
@@ -326,10 +355,10 @@ def _over_it(session: Any, ground: Any, stop: list[float], look: int, out: dict[
     return got
 
 
-def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref: str | None = None
-         ) -> dict[str, Any] | None:
+def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref: str | None = None, *,
+         blocked: bool = True) -> dict[str, Any] | None:
     """Over, round or down from what stops her. None when nothing is known of this place, no way was found, or
-    it has been tried here."""
+    it has been tried here. `blocked`: something does stop her, she is not merely off her path."""
     begin = obs = session.cur
     if not obs.get("pos") or not obs.get("cell_id") or _over(session, obs, obs):
         return None
@@ -346,13 +375,22 @@ def past(session: Any, grid: Any, wps: list[list[float]], goal: list[float], ref
         for reach in REACH:
             if (ground := _surfaces(session, obs, reach)) is None:
                 return None
-            if not out["steps"] and all(abs(h - at[2]) > ON_GROUND for h in ground.heights(at[0], at[1])):
+            if not out["steps"] and _in_air(ground, at):
                 # In the middle of a jump, or sliding down: she has to stand first.
-                obs = session.step(P.TurnFile(session.seq, LANDING, False), KIND)
-                out["steps"], out["frames"] = 1, int(obs.get("frames_run") or 0)
-                if _over(session, obs, begin):
-                    return {**out, "over": True}
-                at = [float(v) for v in obs["pos"][:3]]
+                for _ in range(LANDINGS):
+                    high = at[2]
+                    obs = session.step(P.TurnFile(session.seq, LANDING, False), KIND)
+                    out["steps"] += 1
+                    out["frames"] += int(obs.get("frames_run") or 0)
+                    if _over(session, obs, begin):
+                        return {**out, "over": True}
+                    at = [float(v) for v in obs["pos"][:3]]
+                    if not _in_air(ground, at) or abs(at[2] - high) < 1.0:
+                        break
+                if not blocked and wps and not lost(obs, wps[0]) and (
+                        grid is not None and hasattr(grid, "near") and _on_path(grid, at)
+                        or ground.clear(at, wps[0])):
+                    return {**out, "outcome": "landed", "over": True}  # on her path after all
             if found := ground.way(at, _ends(grid, at, wps, goal, reach), avoid=held):
                 break
         if not found and (obs.get("hp") or 0) >= HEALTHY:

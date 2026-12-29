@@ -88,6 +88,8 @@ _SPREADS = 12  # searches through the doors kept open, each from one spot
 _LEDGE, _LEVEL = 400.0, 300.0
 _AT_DRAWN = 400.0  # units: she stands so near to a door she goes through or comes out of
 _IN_THE_AIR, _UNDER_IT = 500.0, 800.0  # units above the land and the paths, and units round about
+_UP_THERE, _NO_PATH, _BY_PATH = 150.0, 500.0, 300.0  # units: a floor higher, no path near, and one near
+_BY_BALCONY = 5000.0  # what a door up there counts more: only when there is no other
 
 
 def _lone_part(grid: Any, start: int) -> set[int] | None:
@@ -318,6 +320,7 @@ class World:
         self._link_by_quest()
         self._heights: dict[tuple[int, int], list[tuple[Point, Space]]] = {}  # by square of the land
         self._hangs: frozenset[int] = frozenset()
+        self._balconies: frozenset[int] = frozenset()
 
     def high_places(self, grid: Any) -> None:
         """Bridges and roofs of the open world, from its path data: a few points with a door among them, and
@@ -401,6 +404,36 @@ class World:
                         for _, i in grid.near(*r.pos[:2], _UNDER_IT)):
                     out.add(r.ref)
         self._hangs = frozenset(out)
+
+    def balconies(self, nav: Any) -> None:
+        """Note the doors of houses that open on a balcony, where another one of the house is at the ground.
+
+        No path comes near such a door at its height. The upper one of Nanette Don's was the nearer way out of
+        her room: batch1_neutral_120 fell from there, 33 health, and ran round the house to get in again
+        (AI-917). In the planes of Oblivion the doors up there are joined by bridges."""
+        if not hasattr(nav, "for_world"):
+            return
+        houses: dict[tuple[Space, Space], list[_Record]] = defaultdict(list)
+        for space, ways in self._edges.items():
+            for dest, door in ways if space[0] else ():
+                if not dest[0] and door.pos and door.link and not self.plane(door.cell):
+                    houses[space, dest].append(door)
+        out = set()
+        for (space, _), doors in houses.items():
+            if len(doors) < 2 or (grid := nav.for_world(space[1])) is None:
+                continue
+            off = {door.ref: min((d for d, i in grid.near(*door.pos[:2], _NO_PATH)
+                                  if abs(grid.pts[i][2] - door.pos[2]) <= _UP_THERE), default=math.inf)
+                   for door in doors}
+            low = [door.pos[2] for door in doors if off[door.ref] <= _BY_PATH]
+            out.update(door.ref for door in doors if off[door.ref] > _NO_PATH and any(
+                door.pos[2] - z > _UP_THERE for z in low))
+        self._balconies = frozenset(out)
+        self.__dict__.pop("_spreads", None)
+
+    def by_balcony(self, door: _Record) -> float:
+        """What this door counts more, on either side of it, for the drop beyond."""
+        return _BY_BALCONY if door.ref in self._balconies or door.link in self._balconies else 0.0
 
     def hangs(self, ref: Any) -> bool:
         return parse_hex_id(ref) in self._hangs
@@ -1208,6 +1241,7 @@ class World:
                         )
                         if depth == 2:
                             second_ref, walk_to_second = door.ref, cost
+                    cost += self.by_balcony(door)
                     routes[dest].append(_Arrival(
                         depth, first, self._landing(door), cost, second_ref, walk_to_second,
                     ))
@@ -1744,7 +1778,7 @@ class World:
 
         def rank(record: _Record) -> tuple:
             space = spaces[record.ref]
-            if record.ref in self._hangs:
+            if record.ref in self._hangs or record.ref in self._balconies:
                 return (4, 0, 0, record.name, record.ref)
             # A short walk across a loading door can beat a long trip in the same space.
             if details:

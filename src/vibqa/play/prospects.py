@@ -14,7 +14,7 @@ import itertools
 import math
 from typing import Any
 
-from vibqa.play import bestiary, combat_magic, immunity, poisons
+from vibqa.play import bestiary, combat_magic, companions, immunity, poisons
 from vibqa.play import protocol as P
 
 DEALT, LOST, PRIOR_S = 5.0, 2.3, 30.0  # health a second, and the seconds of fighting these count as
@@ -87,20 +87,41 @@ def takes(session: Any, base: Any, hp: float, used: dict[str, int] | None = None
     return clock if clock <= LONG_S else None
 
 
+def helped(session: Any, obs: dict[str, Any], foe: Any = None) -> bool:
+    """Whether somebody fights beside her: one who goes with her, or anybody who is after this foe."""
+    friends, foe = session.__dict__.get("_companions") or {}, P.parse_hex_id(foe)
+    at = obs.get("pos")
+    return bool(at) and any(
+        not r.get("hostile") and not r.get("dead") and r.get("pos")
+        and math.dist(r["pos"][:2], at[:2]) <= NEAR and abs(r["pos"][2] - at[2]) <= FLOOR and (
+            P.parse_hex_id(r["ref"]) in friends or foe is not None and P.parse_hex_id(r.get("after")) == foe)
+        for r in companions.people(obs))
+
+
 def _each(session: Any, obs: dict[str, Any], foes: dict[str, dict[str, Any]]) -> dict[str, float | None]:
-    """How long each of them takes, the weakest first at the bottles."""
+    """How long each of them takes, the weakest first at the bottles. Without those of whom that is not known:
+    what she cannot kill alone may well fall to two. batch1_neutral_120 read "heals 20 health a second and you
+    deal about 14: you cannot kill it" of the Gatekeeper with Jayred at its side, who had come to shoot it,
+    and ran. They killed it on the next try (AI-916)."""
     used: dict[str, int] = {}
-    return {ref: None if _stood(session, obs, r["base"], float(r["hp"]))
-            else takes(session, r["base"], float(r["hp"]), used)
-            for ref, r in sorted(foes.items(), key=lambda x: x[1]["hp"])}
+    each: dict[str, float | None] = {}
+    for ref, r in sorted(foes.items(), key=lambda x: x[1]["hp"]):
+        stood = _stood(session, obs, r["base"], float(r["hp"]), ref)
+        seconds = None if stood else takes(session, r["base"], float(r["hp"]), used)
+        if seconds is not None or stood or not helped(session, obs, ref):
+            each[ref] = seconds
+    return each
 
 
-def _stood(session: Any, obs: dict[str, Any], base: Any, hp: float) -> bool:
+def _stood(session: Any, obs: dict[str, Any], base: Any, hp: float, ref: Any = None) -> bool:
     """Whether it healed as fast as she hurt it when she fought one like it with what she would fight it with
     now: the weapon in her hand, or for one that plain steel does not hurt the one that she draws for it.
-    With bottles enough to kill it the last time does not count."""
+    With bottles enough to kill it the last time does not count, nor with somebody beside her when she was
+    alone then."""
     then = (getattr(session, "too_strong", None) or {}).get(base) or {}
     if not then.get("regenerates") or "weapon" not in then:
+        return False
+    if not then.get("helped") and helped(session, obs, ref):
         return False
     if (vials := poisons.supply(session, obs, base, hp)) and vials[1] * vials[2] >= hp:
         return False
@@ -156,7 +177,7 @@ def hemmed(session: Any) -> list[dict[str, Any]]:
         return []
     return sorted((r for r in _foes(obs).values() if r["dist"] <= IN_THE_WAY
                    and takes(session, r["base"], float(r["hp"])) is not None
-                   and not _stood(session, obs, r["base"], float(r["hp"]))
+                   and not _stood(session, obs, r["base"], float(r["hp"]), r["ref"])
                    and not immunity.hopeless(session, r["base"])),
                   key=lambda r: r["hp"])
 
@@ -177,7 +198,7 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
     if not foes or not isinstance(hp, (int, float)):
         return
     dealt = pace(session)[0]
-    stood = {ref for ref, r in foes.items() if _stood(session, obs, r["base"], float(r["hp"]))}
+    stood = {ref for ref, r in foes.items() if _stood(session, obs, r["base"], float(r["hp"]), ref)}
     each = _each(session, obs, foes)
     for row in visible.get("nearby") or ():
         if row.get("ref") in each and each[row["ref"]] is None:
@@ -190,6 +211,8 @@ def annotate(session: Any, visible: dict[str, Any]) -> None:
                 "it with what is in your hand. Go past it or leave"
                 if grows else
                 f"takes minutes to kill at the {dealt:.0f} health a second you deal")
+        elif row.get("ref") in foes and row["ref"] not in each:
+            row["with_help"] = "too strong for you alone: fight it together with who is on your side"
     clock, cost = _price(session, each, foes)
     stays, healing = sum(s is None for s in each.values()), _healing(session, obs)
     if stays and len(each) > 1:

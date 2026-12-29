@@ -153,7 +153,7 @@ DONE = frozenset({
     "opened", "sold", "bought", "deposited", "withdrawn", "completed", "found", "loaded", "mp_full",
     "hp_full", "nothing_to_heal", "already_on_path", "planned", "looted", "pulled", "searched", "complete",
     "lightened", "drunk", "level_earned", "travelled", "quiet", "repeated_line", "instruction_changed",
-    "surfaced", "not_underwater", "seated"})
+    "surfaced", "not_underwater", "seated", "cast"})
 # There is nothing of this to do. That settles a step, and once is enough: she checked her sound armor for
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
