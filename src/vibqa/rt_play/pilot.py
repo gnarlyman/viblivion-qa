@@ -128,6 +128,8 @@ ANYWHERE = frozenset({"brew", "repair", "survey", "heal", "drink", "wait_hour", 
 AT_HAND = ("loot_", "ask_", "fight_", "take_", "use_", "heal", "lighten")
 WHILE_WAITING = (*AT_HAND, "open_", "prepare_", "activate_target")  # and what fills the time without a plan
 WELL = 0.6  # share of full health with which she goes on without a thought
+MOVED_ON = "the journal has moved on"
+FLIGHTS = ("survey_road_escape", "escape_via_travel", "way_back", "withdraw_via_")  # out of here, wherever to
 CARRY_ON = 2  # times a step broken off by something else is taken up again without a question
 RENEWS = {"attack": "repair", "spar": "repair", "gather": "brew", "loot": "brew"}  # there is work again
 FAR_OFF = 4000.0  # outdoors: no longer there
@@ -156,7 +158,7 @@ DONE = frozenset({
 # twenty seconds, again and again (AI-535).
 SETTLED = frozenset({
     "no_eligible_gear", "already_searched", "no_batch", "not_over_encumbered", "nothing_to_store",
-    "already_dead",
+    "already_dead", "nothing_to_enchant",
     "nothing_here", "none_left", "level_full", "too_slow", "nothing_to_sell", "nothing_new", "level_over",
     "hammers_depleted", "not_carried", "not_needed"})
 # She did not get there. Two such walks from one place are enough while the journal says the same: rt_life_04
@@ -286,6 +288,7 @@ class RtPilot(SituationController):
         self.minds.decision.session = session.dir.name
         self.plan: Plan | None = None
         self.planning: Later | None = None
+        self._asked: tuple[int, str, Any] = (0, "", None)  # the turn it was ordered, why, the journal then
         self.looked_up: list[dict[str, Any]] = []
         self._read_at: list[Any] = []  # the journal when each of them was read
         self.lately: deque[tuple[str, str]] = deque(maxlen=LATELY)  # (what, how it ended)
@@ -670,6 +673,8 @@ class RtPilot(SituationController):
                 rows.append(back)
             rows = [row for row in rows if row.action["type"] != "retreat"] or rows
         rows = M.no_escape(rows, seen) if in_world else rows
+        if in_world and self._news_to_come(seen):
+            rows = [row for row in rows if row.source == "plan" or not row.key.startswith(FLIGHTS)] or rows
         if in_world and (friends := {ref for ref, _ in companions.turned(s, s.cur)}) and (
                 alignment.of(s).moral != "evil"):  # her own blow made them fight her (AI-614)
             rows = [row for row in rows if row.action["type"] != "attack" or (
@@ -701,6 +706,15 @@ class RtPilot(SituationController):
             rows.append(M.Move("wait", "Wait a second: there is nothing you can do right now",
                                {"type": "wait", "ms": 1000.0}, "here"))
         return rows
+
+    def _news_to_come(self, seen: dict[str, Any]) -> bool:
+        """Whether the quest has just moved on and the plan for that is seconds away, with health to wait for
+        it. batch1_neutral_103 read that the Great Gate was open and must be entered at once, and broke
+        contact toward the town with 460 of 500 health: Martin was dead before the plan was there. rt_life_30
+        and rt_life_33 had done the same (AI-892)."""
+        hp, full = seen.get("hp"), seen.get("max_hp")
+        return self.planning is not None and self._asked[1] == MOVED_ON and isinstance(hp, (int, float)) and (
+            isinstance(full, (int, float)) and hp >= WELL * full)
 
     def _way_back(self, off: Container[str]) -> M.Move | None:
         """The run to the door she came in by. The list of what is near ends with the twelfth thing, so in a
@@ -1234,7 +1248,7 @@ class RtPilot(SituationController):
         if plan is None:
             return "there is no plan yet"
         if plan.journal != self._journal():
-            return "the journal has moved on"
+            return MOVED_ON
         if not plan.open:
             return "every step is done or failed"
         if self._wish and (turn - plan.turn >= AFRESH or self._wish == OFFER):

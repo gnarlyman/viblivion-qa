@@ -19,6 +19,7 @@ from vibqa.play import (
     kit,
     leveling,
     loot,
+    made_gear,
     poisons,
     preparation,
     readiness,
@@ -76,7 +77,7 @@ def kept(session: Any) -> set[str]:
     for fid, _ in items:
         if (piece := gear.by_id.get(fid)) and piece.base:
             key = piece.mask, piece.heavy
-            outfit[key] = max(outfit.get(key, (0.0, "")), (piece.base, fid))
+            outfit[key] = max(outfit.get(key, (0.0, "")), (piece.base + made_gear.bonus(session, fid), fid))
     keep |= {fid for _, fid in outfit.values()}
     return {f for f in keep if f}
 

@@ -818,6 +818,22 @@ def test_an_answer_waits_for_the_next_plan_while_there_is_something_to_do(flying
     assert len(planner.asked) == 1 + again
 
 
+@pytest.mark.parametrize("why, hp, stays", [
+    (pilot.MOVED_ON, 460, True), (pilot.MOVED_ON, 250, False), ("the plan is old", 460, False),
+    (None, 460, False)])
+def test_nobody_runs_from_what_the_quest_has_just_asked_for(flying, monkeypatch, why, hp, stays):
+    """The Great Gate was open and had to be entered at once. Veyra went to the town instead, while the plan
+    for the gate was being written, and Martin died (AI-892)."""
+    s, p = flying(_Mind())
+    flights = ["survey_road_escape", "escape_via_travel", "way_back", "withdraw_via_0001"]
+    monkeypatch.setattr(pilot.M, "listed", lambda seen, **kw: [
+        M.Move(key, key, {"type": "travel", "query": key}, "situation") for key in (*flights, "engage")])
+    p.planning = SimpleNamespace(done=threading.Event()) if why else None
+    p._asked = (4, why, None)
+    keys = {row.key for row in p._moves({"hp": hp, "max_hp": 500}, lambda action: action)}
+    assert "engage" in keys and (keys.isdisjoint(flights) if stays else keys.issuperset(flights))
+
+
 def test_the_planner_hears_what_happened_while_it_wrote_and_what_people_said(flying):
     """Erthor told Mazgra they would not move before the last creature was dead. The plan that came just then
     wiped it out, and the next one sent her home to report the rescue (AI-587)."""

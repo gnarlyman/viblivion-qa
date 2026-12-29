@@ -157,6 +157,8 @@ def test_what_is_remembered_of_a_history_outlives_a_change_of_words(tmp_path):
     assert first != code("def a():\n    return 3\n\ndef b():\n    return 2\n", 3)
     part = code("def a():\n    return 1\n\ndef b():\n    return 2\n", 4, ("a",))
     assert part == code("def a():\n    return 1\n\ndef b():\n    return 9\n", 5, ("a",))
+    table = code("A = {1: 2}\nB = 3\n", 6, ("A",))
+    assert table == code("A = {1: 2}\nB = 4\n", 7, ("A",)) != code("A = {1: 3}\nB = 3\n", 8, ("A",))
 
 
 def test_the_check_uses_no_more_of_a_file_than_is_watched():
@@ -164,13 +166,16 @@ def test_the_check_uses_no_more_of_a_file_than_is_watched():
     for name, watched in checkpoints._CHECKED_PART.items():
         module = Path(name).stem
         tree = ast.parse((package / name).read_text(encoding="utf-8"))
-        names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+        names = set().union(*map(checkpoints._names, tree.body))
         assert set(watched) <= names
         used = set()
         for other in checkpoints._CHECKED_BY:
             text = (package / other).read_text(encoding="utf-8")
             used |= set(re.findall(rf"\b{module}\.([a-zA-Z_]\w*)", text))
-            assert not re.search(rf"from vibqa\.play\.{module} import", text)
-        inside = {c.id for n in tree.body if getattr(n, "name", None) in watched for c in ast.walk(n)
+            used |= {a.name for n in ast.walk(ast.parse(text)) if isinstance(n, ast.ImportFrom)
+                     and n.module == f"vibqa.play.{module}" for a in n.names}
+            # Only for the answer of a model in a running game
+            assert other == "play/protocol.py" or "validate_reply" not in text
+        inside = {c.id for n in tree.body if checkpoints._names(n) & set(watched) for c in ast.walk(n)
                   if isinstance(c, ast.Name)}
-        assert (used | inside) & names <= set(watched)
+        assert (used | inside) & names <= {*watched, "validate_reply_v3"}

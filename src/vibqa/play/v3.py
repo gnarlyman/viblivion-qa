@@ -78,6 +78,7 @@ ACTION_TYPES_CLEAN = (
     "loot",
     "brew",
     "repair",
+    "enchant",
     "ask",
     "practice",
     "sell",
@@ -135,6 +136,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "loot": {"type": True, "ref": False},
     "brew": {"type": True, "query": False},
     "repair": {"type": True},
+    "enchant": {"type": True},
     "ask": {"type": True, "ref": False},
     "sit": {"type": True, "ref": False},
     "practice": {"type": True},
@@ -186,6 +188,7 @@ MENU_NAMES = {
     1036: CHARACTER_CREATION_MENU,
     1040: "alchemy",
     1044: "title",
+    1048: "sigil_stone",
     1051: "text_entry",  # the custom class name, filled in already (AI-364)
 }
 
@@ -513,7 +516,7 @@ def validate_reply_v3(
     elif typ == "sell":
         if menu_kind != "container":
             raise P.ActionError("sell works in a merchant's open trade menu: choose Barter first")
-    elif typ in ("repair", "practice"):
+    elif typ in ("repair", "practice", "enchant"):
         if menu_kind and not (typ == "repair" and menu_kind == "item_selection"):
             raise P.ActionError(f"{typ} requires game mode; close this menu first")
     elif typ in ("gather", "brew"):
@@ -712,6 +715,8 @@ BUTTON_LABELS = {
     "map_tab_page_3_target": "Active quest tab",
     "map_tab_page_4_target": "Current quests tab",
     "map_tab_page_5_target": "Completed quests tab",
+    "sigil_item_enchant_rect": "Choose the item to enchant",
+    "sigil_name_background": "Name of the enchanted item",
 }
 # Clickable covers on the HUD behind an open main menu. Their tile ids are the
 # interface callback ids, not the icon image ids.

@@ -856,6 +856,12 @@ def do_now(session: Any, obs: dict[str, Any], rep: dict[str, Any], level: dict[s
             field_repair.full(session) > 100) else ""
         offer("repair", f"Repair worn gear in one action, the worst at {worst}%{beyond}", {"type": "repair"},
               ["condition", *(["level"] if "Endurance" in short else [])], 10)
+    from vibqa.play import sigil
+
+    if not refused and (use := sigil.uses(session)):
+        gives = "; ".join(f"{u.name}: {', '.join(u.does)}" for u in use[:4])
+        offer("enchant", f"Put your sigil stones on your gear in one action, for good. {gives}",
+              {"type": "enchant"}, ["armor"], 15)
     if n := _plants(obs, session):
         offer("forage", f"Gather the {n} unpicked plants around you", {"type": "gather"}, ["potions"], n * 6)
     weight, cap = source.get("carry_weight"), source.get("carry_capacity")
