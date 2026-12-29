@@ -21,3 +21,6 @@ Shut doors are reached less often, but the 40 cases show no loss of health. So t
 
 ## Possible fix
 Keep the lock level of every door in the names index. Leave a door out of the escape options while its record has a lock, unless it was seen open, or the character has the key or the skill for it. That needs a new index version, so all careers read the map data again at their next start.
+
+## Seen again (review of 2026-12-28)
+`batch1_good_094`, decision 70: on the way to Maro Rufus, travel stopped at the locked basement door `0004BA76` inside The Main Ingredient; Elara chose the front door instead. One move lost. Same cause: the lock is in the game data, and the route does not read it.
