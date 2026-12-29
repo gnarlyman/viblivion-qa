@@ -491,7 +491,7 @@
 
 ---
 
-## Open AI Play Issues (140)
+## Open AI Play Issues (141)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1127,6 +1127,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-903](issues/AI-903/README.md)** | AI Play | Open, minor | The outdoor gate 000CD4B9 has no name and no path marks, so levers.py does not know its handle; Veyra got stuck twice before the planner thought of it. | batch1_neutral_115 turns 229-234; AI-382; AI-588 |
 | **[AI-904](issues/AI-904/README.md)** | AI Play | Fix in PR | skills.rummage looked in four places on the ground for a skeleton on the ramparts of Fort Grief; it now ends when the body is on another level. | batch1_neutral_115 t7704-t7830; AI-488; AI-740 |
 | **[AI-905](issues/AI-905/README.md)** | AI Play / talk | Fix in PR | Haskill offers a seat and then waits to be spoken to. The sit action only said to listen, and a sit that worked counted as a failed step, so the talk that opens the Shivering Isles did not start. | batch1_neutral_117, batch1_good_101, batch1_good_102 |
+| **[AI-906](issues/AI-906/README.md)** | AI Play / travel | Fix in PR | The list of map stops was the one of the Shivering Isles, so no stop seemed nearer and she walked 120,000 units. Before that, a plan written while she was inside sent her back through the door she had just left by. | batch1_neutral_117 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
