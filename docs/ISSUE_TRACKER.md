@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (136)
+## Open AI Play Issues (137)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1122,6 +1122,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-899](issues/AI-899/README.md)**~~ | AI Play / Combat | **Fixed, seen live** | 27 heals and 44 blows in 2,000 steps; Mankar Camoran got back 910 health | batch1_neutral_109 t7834, AI-898 · PR #164 · batch1_neutral_110 (Mankar Camoran killed) |
 | **[AI-900](issues/AI-900/README.md)** | AI Play | Fixed, PR #165 (1223e8f0); not yet seen live | Veyra took Mankar Camoran's used-up staff (9 of 5,000 charge) for one with 263 shots, ignored the game's message, could not put it away while drawing it, and fought on with it. The save's charge now decides. | batch1_neutral_110 t2833-t3065; AI-496; AI-898 · PR #165 |
 | **[AI-901](issues/AI-901/README.md)** | AI Play | Fixed, PR #166 (9354b8ee); staff recharge seen in the game lab, Azura's Star untested in game | Good staffs are recharged from filled soul gems after the blade, and souls caught by the character (Azura's Star) are read from the save. | AI-900; AI-898; lab labstaff_1 · PR #166 |
+| **[AI-902](issues/AI-902/README.md)** | AI Play | Fix in PR | KeyError in stash.check_action for a staff that must stay in the pack; two sessions of Veyra ended by it. | batch1_neutral_112; batch1_neutral_113; AI-901; AI-496 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
