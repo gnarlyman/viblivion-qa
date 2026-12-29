@@ -28,8 +28,10 @@ from vibqa.play import (
     skills,
     staffs,
 )
+from vibqa.play.combat import combat_memory
 from vibqa.play.nav import near
 from vibqa.play.ui import holdings, menus
+from vibqa.play.ui.memory import ui_memory
 
 NO_BREWING = "when enemies are nearby"  # "You cannot create potions when enemies are nearby."
 MOST_POTIONS = 40  # per action, so the player regains control
@@ -73,7 +75,7 @@ def recipes(session: Any, query: str | None = None) -> list[tuple[int, dict[str,
     batch1_knight_021 was sent back to Apple + Corn time after time (AI-797)."""
     from vibqa.play import preparation
 
-    failed = session.__dict__.get("_unmixed") or {}
+    failed = ui_memory(session).unmixed
     found = [m for m in preparation._batches(session, session.cur.get("possessions") or {})
              if failed.get(tuple(m[1]["ingredients"])) != _held(session, m[1]["ingredients"])]
     want = (query or "").strip().casefold()
@@ -197,7 +199,7 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
     # Practice goes on with the next pair until nothing is left or the mind has its gains.
     healing = "Restore Health" in pair["effects"]
     chain = healing or preparation.mind_short(session)
-    session.__dict__["_brew_on"] = chain and not healing  # a batch once begun is used up to the last pair
+    ui_memory(session).brew_on = chain and not healing  # a batch once begun is used up to the last pair
     earlier: list[dict[str, Any]] = []
     done_before = 0
     if not run.open():
@@ -222,7 +224,7 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
         if not all(before) or not run.mix(names):
             outcome = "done" if made or not all(before) else "mixture_failed"
             if all(before):
-                session.__dict__.setdefault("_unmixed", {})[tuple(names)] = before
+                ui_memory(session).unmixed[tuple(names)] = before
             break
         create = run.row("alchemy", "Create")
         if create is None:
@@ -235,7 +237,7 @@ def brew(session: Any, query: str | None = None) -> dict[str, Any]:
             idle += 1
             if idle >= STUCK:
                 outcome = "no_progress"
-    session.__dict__.pop("_brew_on", None)
+    ui_memory(session).brew_on = False
     closed = run.leave()
     return {"outcome": outcome if closed else "menu_opened", "steps": run.steps, "frames": run.frames,
             "brewed": made, "effects": pair["effects"], "ingredients": names,
@@ -868,12 +870,12 @@ def practice_fight(session: Any, ref: str, strict: bool = False) -> bool:
 
     full = (session.cur.get("possessions") or {}).get("max_hp") or 0
     foe = spar_foe(session.cur, max(PRACTICE_FOE_HP, WEAK * full)) or {}
-    if foe and (foe["base"] in session.__dict__.get("_dear_foes", ())
+    if foe and (foe["base"] in getattr(session, "_dear_foes", ())
                 or immunity.proof(session, foe["base"])):
         return False
     return bool(preparation.active(getattr(session, "goal", None)) and full and shield_ready(session)
                 and foe.get("ref") == ref
-                and not session.__dict__.get("_companions")  # who goes with her can die meanwhile
+                and not combat_memory(session).companions.known  # who goes with her can die meanwhile
                 and not in_battle(session.cur, ref) and not foes.company(session, ref, JOINS)
                 # Another enemy in the last minute matters before the armor comes off. With it on, the sword
                 # is drawn as soon as one is near (practice_over).
@@ -1277,7 +1279,7 @@ def charge(session: Any, ref: str) -> dict[str, Any]:
 
 def run_down(session: Any, ref: str, fight: Any) -> dict[str, Any]:
     """Charge and fight a lone shooter until one of them is done."""
-    chased = session.__dict__.setdefault("_run_down", set())
+    chased = ui_memory(session).run_down
     chased.add(ref)
     result: dict[str, Any] = {}
     steps = frames = ran_steps = 0

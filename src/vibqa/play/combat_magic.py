@@ -9,6 +9,7 @@ from vibqa.play import danger, skills, v3
 from vibqa.play import protocol as P
 from vibqa.play.results import Retry
 from vibqa.play.ui import menus
+from vibqa.play.ui.memory import ui_memory
 
 SHIELD_CODES = frozenset(("SHLD", "FISH", "FRSH", "LISH"))
 
@@ -298,7 +299,7 @@ def healing_to_come(obs: dict[str, Any]) -> tuple[float, int]:
 def full(session: Any) -> bool:
     """Whether the game refused the last potion because four are at work (iMagicMaxPotions*). That passes by
     itself: batch1_good_057 took it for a potion it could not get at, and died with 24 of them (AI-840)."""
-    return bool(session.__dict__.get("_potions_full"))
+    return ui_memory(session).potions_full
 
 
 def drink_health(session: Any, *, quick: bool = False) -> tuple[dict[str, Any] | None, int, int]:
@@ -362,7 +363,7 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
         rows = restoring()
         return None if rows is None else sum(count for count, _ in rows)
 
-    session._potions_full = False
+    ui_memory(session).potions_full = False
     if fits is None:
         names = {_key(name) for _, name in restoring() or () if name}
     names = names or {_key(effect)}  # a brew is called after what it does
@@ -381,6 +382,6 @@ def drink(session: Any, effect: str, *, fits: Any = None, stock: Any = None,
             break
     # With something on the blade already, or nothing in hand, there is only an "Ok". The same for a fifth
     # potion while four work. It stayed open, and ended a fight at 109 health.
-    session._potions_full = any("any more potions" in said.casefold() for said in run.notices)
+    ui_memory(session).potions_full = any("any more potions" in said.casefold() for said in run.notices)
     run.close()
     return (row["label"] if row is not None and stock() == before - 1 else None), run.steps, run.frames

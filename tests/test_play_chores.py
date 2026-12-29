@@ -18,6 +18,7 @@ from vibqa.play import (
     skills,
     v3,
 )
+from vibqa.play.ui.memory import ui_memory
 
 ALOE, MANTLE = "Aloe Vera Leaves", "Lady\'s Mantle Leaves"
 
@@ -643,7 +644,7 @@ def test_charge_returns_a_blocking_door_without_activating_or_fighting(warning, 
     assert (out["outcome"], out["blocked_by"]) == (outcome, "0008D76D")
     assert ("activate" in out["hint"].lower()) == (warning is False and not hud and not load)
     assert (out["ran"], out["steps"], out["frames"]) == (3, 3, 30)
-    assert not s._run_down
+    assert not ui_memory(s).run_down
 
 
 @pytest.mark.parametrize("case", ["open", "opening", "unknown", "changed", "moving", "lost_target"])

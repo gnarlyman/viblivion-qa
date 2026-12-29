@@ -7,6 +7,7 @@ import pytest
 from vibqa.play import apparel, loot, protocol, skills, v3, zones
 from vibqa.play.state import ItemRecord, StackView
 from vibqa.play.ui import menus
+from vibqa.play.ui.memory import ui_memory
 
 NAMES = {"0000000F": "Gold", "0000000C": "Repair Hammer", "00000031": "Mythic Dawn Robe",
          "00000032": "Steel Boots", "000105E3": "Novice Mortar & Pestle", "000000C1": "Bandit",
@@ -221,7 +222,7 @@ def test_a_lesson_over_the_inventory_does_not_keep_her_in_sack_cloth(monkeypatch
     monkeypatch.setattr(v3, "menu_of", lambda obs, **kw: {**menu, "options": [
         dict(i=0, label="Continue" if menu["kind"] == "generic" else "Rusty Iron Cuirass")]})
     assert loot._Search(s).wear(["Rusty Iron Cuirass"]) == ["Rusty Iron Cuirass"]
-    assert s.cur["mode"] == 1 and not s.__dict__.get("_not_listed")
+    assert s.cur["mode"] == 1 and not ui_memory(s).not_listed
 
 
 def test_a_heavy_find_is_left_when_the_pack_is_nearly_full_but_supplies_are_not():

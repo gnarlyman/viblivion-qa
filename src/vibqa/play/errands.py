@@ -21,6 +21,7 @@ from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play import quest_targets
+from vibqa.play.ui.memory import ledger, ui_memory
 
 MOST_WORDS = 50
 OLD = 40  # decisions after which she is asked whether it still holds
@@ -41,15 +42,9 @@ SHORTEST = 4  # letters. "Ale" and "Oar" are words of a sentence more often than
 TEXTS = 500  # remembered: what each of them names
 
 
-def _state(session: Any) -> dict[str, Any]:
-    """Saved with the storage state, so it outlives a session and a reload."""
-    state = getattr(session, "_stash", None)
-    return state if isinstance(state, dict) else session.__dict__
-
-
 def take(session: Any, said: Any) -> str | None:
     """One accepted reply. A new errand replaces the old one, "done" ends it, and nothing said keeps it."""
-    state = _state(session)
+    state = ledger(session)
     text = " ".join(said.split()[:MOST_WORDS]) if isinstance(said, str) else ""
     kept = state.get("errand")
     if text.casefold().strip(" .\"'") in OVER:
@@ -64,7 +59,7 @@ def take(session: Any, said: Any) -> str | None:
 
 def view(session: Any) -> dict[str, Any] | None:
     """For the observation."""
-    if not (kept := _state(session).get("errand")):
+    if not (kept := ledger(session).get("errand")):
         return None
     out = {"errand": kept["text"], "decisions_since": kept["decisions"]}
     if kept["decisions"] >= OLD:
@@ -84,10 +79,10 @@ def _plain(text: str) -> str:
 def _index(session: Any) -> dict[str, str]:
     """Plain spelling to the game's name of everything that can be carried."""
     names = getattr(session, "goods_names", None) or ()
-    kept = session.__dict__.get("_errand_index")
+    kept = ui_memory(session).carried_names
     if kept is None or kept[0] != len(names):
         kept = len(names), {key: n for n in names if len(key := _plain(n)) >= SHORTEST}, {}
-        session.__dict__["_errand_index"] = kept
+        ui_memory(session).carried_names = kept
     return kept[1]
 
 
@@ -115,8 +110,8 @@ def planned(session: Any) -> dict[str, int]:
 
 
 def _of_errand(session: Any) -> dict[str, int]:
-    text = (_state(session).get("errand") or {}).get("text") or ""
-    out = {seek["name"]: 1} if (seek := _state(session).get("seek")) else {}
+    text = (ledger(session).get("errand") or {}).get("text") or ""
+    out = {seek["name"]: 1} if (seek := ledger(session).get("seek")) else {}
     for name, start, end in _named(session, text):
         before = [m.end() for m in _CLAUSE.finditer(text, 0, start)]
         after = _CLAUSE.search(text, end)
@@ -140,7 +135,7 @@ def for_quests(session: Any) -> dict[str, int]:
     updates = getattr(session, "quest_updates", None)
     now = (id(getattr(session, "saved_journal", None)), len(getattr(session, "completed_quests", None) or ()),
            dict(getattr(updates, "live", None) or {}), set(getattr(updates, "pending", None) or ()))
-    if (kept := session.__dict__.get("_quest_things")) is None or kept[0] != now:
+    if (kept := ui_memory(session).quest_things) is None or kept[0] != now:
         out: dict[str, int] = {}
         for text in quest_log.current(session).values():
             for name, start, end in _named(session, text, small=True):
@@ -148,7 +143,7 @@ def for_quests(session: Any) -> dict[str, int]:
                 stop = _SENTENCE.search(text, end)
                 if _ASKS.search(text[began:stop.start() if stop else len(text)]):
                     out[name] = max(out.get(name, 0), _how_many(text[began:start]))
-        kept = session.__dict__["_quest_things"] = now, out
+        kept = ui_memory(session).quest_things = now, out
     return kept[1]
 
 
@@ -168,7 +163,7 @@ def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, int,
     index, out = _index(session) if text else {}, []
     if not index:
         return out
-    found = session.__dict__["_errand_index"][2]  # the same few entries are read many times a decision
+    found = ui_memory(session).carried_names[2]  # the same few entries are read many times a decision
     if (text, small) in found:
         return found[text, small]
     words, at = list(_WORD.finditer(text)), 0
@@ -192,8 +187,8 @@ def _named(session: Any, text: str, small: bool = False) -> list[tuple[str, int,
 
 def seek(session: Any, name: str) -> None:
     """She has set out to a merchant for this thing. It counts like one her errand names, until she has it."""
-    if (_state(session).get("seek") or {}).get("name") != name:
-        _state(session)["seek"] = {"name": name}
+    if (ledger(session).get("seek") or {}).get("name") != name:
+        ledger(session)["seek"] = {"name": name}
 
 
 def _held(session: Any) -> dict[str, int]:
@@ -226,7 +221,7 @@ def short(session: Any) -> dict[str, int]:
     """Name to how many are still to get. What she has had once is not fetched again: it was handed over."""
     if not (wants := things(session)):
         return {}
-    held, state, quests = _held(session), _state(session), for_quests(session)
+    held, state, quests = _held(session), ledger(session), for_quests(session)
     got = (state.get("errand") or {}).setdefault("got", [])
     got += [name for name, n in wants.items() if held.get(name, 0) >= n and name not in got]
     if (state.get("seek") or {}).get("name") in got:
@@ -251,7 +246,7 @@ def sold_here(session: Any, merchant: str, name: str) -> bool:
 
 def saved(session: Any) -> dict[str, int]:
     """Name to how many the mortar leaves alone. An errand to brew something keeps nothing from it."""
-    text = (_state(session).get("errand") or {}).get("text") or ""
+    text = (ledger(session).get("errand") or {}).get("text") or ""
     return for_quests(session) if _BREW.search(text) else things(session)
 
 
@@ -260,7 +255,7 @@ def asked(session: Any) -> dict[str, list[str]]:
     when the shelves are filled again."""
     from vibqa.play import loot
 
-    state = _state(session)
+    state = ledger(session)
     kept = state.get("errand") or state.get("seek")
     if kept is None and for_quests(session):
         now, kept = loot._hours(session), state.setdefault("for_quests", {})

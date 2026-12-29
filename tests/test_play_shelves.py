@@ -142,7 +142,7 @@ def test_setting_out_to_a_merchant_is_an_errand_until_she_has_it(monkeypatch):
     assert s._onward["to"]["query"] == "Ogier Georick"  # after a door she looks for him
     assert errands.short(s) == {"Glow Dust": 1}
     errands.asked(s)["Ogier Georick"] = ["Glow Dust"]
-    assert errands._state(s)["seek"]["shops"]
+    assert errands.ledger(s)["seek"]["shops"]
     s.name_of = lambda ref, base: "Glow Dust"
     s.cur["possessions"] = {"items": [{"id": "00000010", "count": 1}]}
     assert errands.short(s) == {} and errands.things(s) == {}

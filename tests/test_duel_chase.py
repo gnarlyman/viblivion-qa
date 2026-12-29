@@ -9,6 +9,7 @@ import pytest
 from vibqa.play import duel, navgrid
 from vibqa.play.nav import near
 from vibqa.play.session import PlaySession
+from vibqa.play.ui.memory import ui_memory
 
 REF = "FF002057"
 START = [0.0, 0.0, 0.0]
@@ -2899,8 +2900,8 @@ def test_four_potions_at_work_are_no_failed_drink(monkeypatch):
 
     def drink_health(session):
         tries.append(len(seen))
-        session._potions_full = len(tries) <= duel.DRINK_FAILS + 1
-        return (None if session._potions_full else brew), 2, 0
+        ui_memory(session).potions_full = len(tries) <= duel.DRINK_FAILS + 1
+        return (None if ui_memory(session).potions_full else brew), 2, 0
 
     monkeypatch.setattr(combat_magic, "drink_health", drink_health)
     seen = []

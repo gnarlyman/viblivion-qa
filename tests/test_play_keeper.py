@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import afoot, apparel, keeper, loot, onward, preparation
+from vibqa.play.ui.memory import ui_memory
 
 HARROW, SWORD, DAGGER = "0003391B", "00000041", "00022C29"
 KINDS = [SWORD, *(f"000000{n:02X}" for n in range(0x50, 0x59))]
@@ -57,7 +58,7 @@ def test_her_things_are_taken_from_the_body_first():
     dead = _obs(harrow=1)
     s.cur = dead
     assert preparation.arm_offers(s, dead)[0]["action"] == {"type": "loot", "ref": HARROW}
-    s._arm_tries = {HARROW: loot.ARM_TRIES}
+    ui_memory(s).arm_tries[HARROW] = loot.ARM_TRIES
     assert preparation.arm_offers(s, dead)[0]["id"] == "arm_yourself"
 
 
@@ -66,7 +67,7 @@ def test_without_a_weapon_the_free_one_is_fetched_without_a_question():
     move = onward._arm(s, {"mode": "game"})
     assert move["action"] == {"type": "loot", "ref": DAGGER} and "Silver Dagger" in move["why"]
     assert onward._arm(s, {"mode": "menu"}) is None
-    s._arm_tries = {DAGGER: loot.ARM_TRIES}  # three walks did not get there
+    ui_memory(s).arm_tries[DAGGER] = loot.ARM_TRIES  # three walks did not get there
     assert onward._arm(s, {"mode": "game"}) is None
     s = _session(_obs(SWORD))
     assert onward._arm(s, {"mode": "game"}) is None

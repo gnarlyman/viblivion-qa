@@ -15,6 +15,7 @@ from typing import Any
 
 from vibqa.play import belongings, hazards, preparation, skills, trip, world_map
 from vibqa.play import protocol as P
+from vibqa.play.ui.memory import ui_memory
 
 GATHER_RADIUS = 2500.0  # loaded plants within this distance are visited
 HINTS = {
@@ -108,7 +109,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     # life_01 was spoken to on the way to Dasek Moor, and the ground was written off as out of reach.
     if left > max(GROUND_REACHED, start - GROUND_PROGRESS) and walk.get("outcome") not in trip.CAME_UP:
         session.gather_ground = None
-        session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+        ui_memory(session).swept_grounds.append(list(ground["pos"]))
         res["outcome"] = "ground_unreachable"
         res["hint"] = (f"The walk to the plant ground near {ground.get('near') or 'here'} got no closer "
                        f"({walk.get('outcome')}, {round(left)} units left). It cannot be walked to from "
@@ -124,7 +125,7 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
         res.pop("next_ground", None)
         return res
     session.gather_ground = None
-    session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+    ui_memory(session).swept_grounds.append(list(ground["pos"]))
     again = _sweep(session, only)
     again.update({k: res[k] for k in ("walked_to_ground", "took_the_map_to") if k in res})
     again["steps"] += res["steps"]
@@ -147,7 +148,7 @@ def _still_ahead(session: Any, res: dict[str, Any], only: str | None) -> dict | 
         res["next_ground"] = {**ground, "dist": left, "hint": _way({**ground, "by_map_from": None}, left)}
         return ground
     session.gather_ground = None
-    session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+    ui_memory(session).swept_grounds.append(list(ground["pos"]))
     res.pop("next_ground", None)
     if after := _next_ground(session, only):
         res["next_ground"] = after
@@ -191,7 +192,7 @@ def _walled(session: Any, plants: list[tuple]) -> list[tuple]:
     the same open land as the plants around it. Urzara ran and jumped at one of them for a minute, and then
     at the next plant behind it (AI-893). With no paths on the map everything beyond counts as behind it."""
     cell, nav = session.cur.get("cell_id"), getattr(session, "nav", None)
-    stops = [s for s in session.__dict__.get("_plant_stops") or () if s[0] == cell]
+    stops = [s for s in ui_memory(session).plant_stops if s[0] == cell]
     if not stops:
         return plants
     known = P.parse_hex_id(str(cell or ""))
@@ -217,7 +218,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         return {"outcome": "menu_opened", "steps": 0, "frames": 0}
     harvests = getattr(getattr(session, "magic", None), "harvests", {}) or {}
     names = getattr(getattr(session, "magic", None), "ingredients", {}) or {}
-    picked: set[str] = session.__dict__.setdefault("gathered_plants", set())
+    picked = ui_memory(session).plants_tried
     wanted = only.strip().casefold() if only else None
     weights = getattr(session, "weights", None) or {}
     enough = preparation.glut(session) | {
@@ -259,11 +260,11 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
         first = skills.next_at_hand(obs, [plant[3] for plant in plants])[0]
         _, ref, name, _ = next(plant for plant in plants if plant[3] is first)
         picked.add(_key(ref))
-        session.__dict__["_light_walk"] = True
+        ui_memory(session).light_walk = True
         try:
             walk = skills.go_to(session, P.fmt_id(P.parse_hex_id(ref)) or ref)
         finally:
-            session.__dict__.pop("_light_walk", None)
+            ui_memory(session).light_walk = False
         steps += walk.get("steps", 0)
         frames += walk.get("frames", 0)
         obs = session.cur
@@ -276,7 +277,7 @@ def _sweep(session: Any, only: str | None = None, ref: str | None = None) -> dic
                     picked.discard(_key(ref))  # return to this plant after the fight
                 break
             if walk.get("outcome") == "stuck":
-                session.__dict__.setdefault("_plant_stops", []).append(
+                ui_memory(session).plant_stops.append(
                     (obs.get("cell_id"), list(obs["pos"]), list(first["pos"])))
             lost += walk.get("frames", 0)
             continue
@@ -346,7 +347,7 @@ def _next_ground(session: Any, only: str | None = None) -> dict | None:
     for among in ([set(mates)] if mates else []) + [set()]:
         grounds = belongings._gathering_grounds(
             session, ingredients, "restore health", slots, only=(only or "").strip().casefold() or None,
-            skip=getattr(session, "__dict__", {}).get("swept_grounds") or [], among=among)
+            skip=ui_memory(session).swept_grounds, among=among)
         away = [g for g in grounds if g.get("dist", 0) > MOVE_ON_DIST or _outside(session, g)]
         if away:
             break
