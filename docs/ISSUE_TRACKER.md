@@ -492,7 +492,7 @@
 
 ---
 
-## Open AI Play Issues (153)
+## Open AI Play Issues (154)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1141,6 +1141,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-916](issues/AI-916/README.md)** | AI play / combat | Fixed in PR #175; live confirmation due | 47 of 71 recorded escapes were in good health with no danger forecast; the Gatekeeper was called unbeatable with Jayred beside her. | batch1_neutral_120 turns 63-71 · PR #175 |
 | **[AI-917](issues/AI-917/README.md)** | AI play / movement | Fixed in PR #175; live confirmation due | An upper door without a way down counted like the door at the ground. 14 such doors in the game. | batch1_neutral_120 turn 49 · PR #175 |
 | **[AI-918](issues/AI-918/README.md)** | AI Play / walking, water | **Open.** Goes into Phase 2.3b (one walker for all loops). | Swimming on the surface, the character pushes against the arch of a flooded tunnel until stuck. Only go_to dives, and only for a path more than 60 units below. | labplan_k2, labmain_k2, AI-381, PR #190 |
+| **[AI-919](issues/AI-919/README.md)** | AI Play / walking | **Open.** Goes into Phase 2.3b (one walker for all loops). | On the last stretch the character ends 250 units below the mine's door and stays stuck there. Another walk to the same door arrived. | labplan_g2, labmain_g2, labplan_g1, PR #190 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
