@@ -15,8 +15,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from vibqa.play import protocol as P
+from vibqa.play.combat import CharacterPace, FightAssessment, FightModel, FightWorld, Opponent
 from vibqa.play.situation_v1.belief import DEAD_END, OUTSIDE, SituationState, TacticalSpot
-from vibqa.play.situation_v1.dynamics import ExchangeForecast, predict_exchange
+from vibqa.play.situation_v1.dynamics import (
+    DEFAULT_PLAYER_DPS,
+    ExchangeForecast,
+    fight_world,
+    predict_exchange,
+)
 
 
 @dataclass(slots=True)
@@ -78,38 +84,38 @@ def _gets_away(row: dict[str, Any]) -> bool:
 HURT, SOON = 0.65, 20.0  # share of her health, and seconds until the forecast has her dead
 PACK = 3  # so many are fought in a doorway, whatever her health
 
-# Bad-case health one duel costs against each kind (about the 90th percentile of the AI-352 lab fights,
-# a level-8 knight in steel plate). A pack costs the sum: two Caitiffs about 165 of 176 HP.
-FIGHT_COST = {
-    "caitiff": 110.0, "scamp": 112.0, "clannfear runt": 80.0, "clannfear": 126.0, "churl": 70.0,
-    "scout": 112.0, "spider daedra": 130.0, "flame atronach": 120.0,
-}
-FIGHT_COST_DEFAULT = 100.0
-COST_BASE, COST_PER_HP = 12.0, 1.6
 BUDGET_MARGIN = 20.0
-FOE_DPS = 2.0  # health a duel takes off its foe in a second: the median of 395 won by batch1_* was 1.9
 LEFT_OVER = 0.33  # share of her health left after all of them, at worst: she takes the near one first
 FOE_PACE = 400.0  # units a second at which the others come (gate foes 400 to 460)
 
 
-def fight_cost(name: str, hp: float | None = None) -> float:
-    """The table is for daedra. Anything else costs by its own health: Shara's 14 lone bandits and wolves of 4
-    to 20 health took 0 to 30, and two pairs 35 and 59 (AI-364). At 100 for each, she ran from two with 14
-    health in full steel (nat_01_zf), and from mud crabs."""
-    low = (name or "").casefold()
-    for key in sorted(FIGHT_COST, key=len, reverse=True):  # "clannfear runt" before "clannfear"
-        if key in low:
-            return FIGHT_COST[key]
-    return FIGHT_COST_DEFAULT if hp is None else min(FIGHT_COST_DEFAULT, COST_BASE + COST_PER_HP * hp)
+def exit_route(state: SituationState, seen: dict, masked: set[str]) -> str | None:
+    if "withdraw" in masked:
+        return None
+    for spot in state.tactical_spots:
+        if (spot.kind == "exit" and spot.ref_id and spot.traversable.value and spot.leads != DEAD_END
+                and spot.ref_id not in state.unreachable_refs
+                and getattr(state.tracks.get(spot.ref_id), "door_state", None) != "locked"):
+            return spot.ref_id
+    if state.interior is False and state.player.on_pathgrid:
+        for row in seen.get("survey") or ():
+            if (isinstance(row, dict) and "i" in row and row.get("destination_area") != "interior"
+                    and not row.get("locked") and not row.get("into_oblivion") and _gets_away(row)):
+                return f"travel:{row['i']}"
+    return None
 
 
-def fight_budget(state: SituationState, hostiles: list[Any], behind: list[dict[str, Any]] = ()
-                 ) -> tuple[float, int]:
-    """Health left after fighting every alerted foe on this floor, and those who come after her through a
-    door, at their bad-case costs; and how many."""
-    pack = [h for h in hostiles if abs(getattr(h, "dz", 0.0)) < 180.0 and h.dist <= 1500.0]
-    return state.player.hp - sum(fight_cost(h.name, h.hp) for h in pack) - sum(
-        fight_cost(str(b.get("name")), b.get("hp")) for b in behind), len(pack) + len(behind)
+def fight_budget(state: SituationState, hostiles: list[Any], behind: list[dict[str, Any]],
+                 *, pace: CharacterPace | None, world: FightWorld,
+                 fight: FightAssessment | None) -> tuple[float, int]:
+    """Price the same-floor pack plus pursuers using the very same damage model."""
+    nearby = {h.ref_id for h in hostiles if abs(h.dz) < 180 and h.dist <= 1500}
+    foes = tuple(f for f in world.foes if f.ref in nearby) + tuple(
+        Opponent(str(b.get("ref")), b.get("hp"), distance=b.get("dist") or 0) for b in behind)
+    if fight is None or foes != world.foes:
+        fight = FightModel.assess(dataclasses.replace(world, foes=foes), pace=pace or CharacterPace(),
+                                  player_dps=DEFAULT_PLAYER_DPS if pace is None else None)
+    return state.player.hp - fight.total_cost, len(foes)
 
 
 FOLLOWS = 300.0  # units behind her at a door. In 183 passages, 85 of 150 as near as that came after her
@@ -124,7 +130,7 @@ def followers(model_obs: dict[str, Any], hostiles: list[Any]) -> list[dict[str, 
             if b.get("ref") not in here and (b.get("dist") or 0) <= FOLLOWS]
 
 
-def alone_with(primary: Any, others: list[Any]) -> tuple[bool, str]:
+def alone_with(primary: Any, others: list[Any], fight: FightAssessment | None = None) -> tuple[bool, str]:
     """Whether she can finish this foe before any other is there, and who else is around. A gap of 280 units
     used to count as alone: that is a second's run, in fights of 24 (AI-816). Those who cannot or will not
     come are not among the hostiles (reach.py)."""
@@ -136,7 +142,8 @@ def alone_with(primary: Any, others: list[Any]) -> tuple[bool, str]:
 
     soonest = sorted(others, key=comes_in)
     hp = primary.hp if primary.hp is not None and primary.hp > 0 else 60.0
-    if hp / FOE_DPS < comes_in(soonest[0]):
+    ttk = next((v.seconds_to_kill[1] for v in fight.foes if v.ref == primary.ref_id), None) if fight else None
+    if (ttk if ttk is not None else hp / DEFAULT_PLAYER_DPS) < comes_in(soonest[0]):
         return True, ""
     names = ", ".join(f"{h.name} {round(h.dist)}u" for h in soonest[:3])
     more = f" and {len(soonest) - 3} more" if len(soonest) > 3 else ""
@@ -183,13 +190,20 @@ def generate_options(
     *,
     masked_kinds: set[str] | None = None,
     was_committed: bool = False,
+    pace: CharacterPace | None = None,
+    world: FightWorld | None = None,
+    fight: FightAssessment | None = None,
     turns: list[dict] | None = None,
     town: str | None = None,
 ) -> tuple[list[OptionForecast], ExchangeForecast]:
     """Generate a compact Pareto-relevant set of executable Options with Forecasts."""
     masked = masked_kinds or set()
     options: list[OptionForecast] = []
-    exchange = predict_exchange(state, style="guarded", was_committed=was_committed)
+    if pace is not None:
+        world = world or fight_world(state, pace)
+        fight = fight or FightModel.assess(world, pace=pace)
+    exchange = predict_exchange(state, style="guarded", was_committed=was_committed,
+                                pace=pace, world=world, fight=fight)
     stays = {r.get("ref") for r in model_obs.get("nearby") or () if r.get("outlook")}
     stand = any(h.ref_id in stays for h in state.live_hostiles())
     if stand:
@@ -226,7 +240,8 @@ def generate_options(
     )
 
     # 0. Emergency gear recovery: NEVER fight bare-handed when weapon/shield broke!
-    weapon_broken = any(u.key == "weapon_missing" for u in state.unknowns)
+    weapon_broken = any(u.key == "weapon_missing" for u in state.unknowns) or bool(
+        world and world.weapon == "broken")
     shield_broken = any(u.key == "shield_missing" for u in state.unknowns)
     if weapon_broken or shield_broken:
         what = (
@@ -347,7 +362,7 @@ def generate_options(
         behind = followers(model_obs, hostiles)
         isolated_pursuer = len(hostiles) == 1 and state.discontinuity == "cell_change" and not behind
         close_hostiles = [h for h in hostiles if h.dist <= 450.0 and abs(h.dz) < 180.0]
-        alone, others_near = alone_with(primary, [h for h in hostiles if h.ref_id != primary.ref_id])
+        alone, others_near = alone_with(primary, [h for h in hostiles if h.ref_id != primary.ref_id], fight)
         spatially_isolated = len(hostiles) >= 2 and alone and not behind
         if behind:
             names = ", ".join(f"{b['name']} {b['dist']}u" for b in behind[:3])
@@ -358,12 +373,14 @@ def generate_options(
         styles_to_emit = [best_style]
         if best_style == "tactical" and "guarded" not in masked and not isolated_1v1:
             styles_to_emit.append("guarded")
-        budget, pack_n = fight_budget(state, hostiles, behind)
+        pack = world or fight_world(state, pace or CharacterPace(), focus=primary.ref_id)
+        budget, pack_n = fight_budget(state, hostiles, behind, pace=pace, world=pack, fight=fight)
         over_budget = pack_n >= 2 and budget < BUDGET_MARGIN
         for style in styles_to_emit:
             if style in masked:
                 continue
-            f_opt = predict_exchange(state, style=style, was_committed=was_committed)
+            f_opt = predict_exchange(state, style=style, was_committed=was_committed,
+                                     pace=pace, world=world, fight=fight)
             style_desc = (
                 "Tactical (power-attack counter, block-kite, ranged-rush, touch spells)"
                 if style == "tactical"
@@ -390,12 +407,14 @@ def generate_options(
                 prog = 0.85 if f_opt.recommendation in ("commit", "guarded_trade") else 0.4
             if over_budget and not isolated_1v1:
                 prog = min(prog, 0.3)
-                worst = round(state.player.hp - budget)
+                worst = round(state.player.hp - budget) if math.isfinite(budget) else "unbounded"
                 advice = (f"the same pair followed both ways through {failed}. "
                           "Try another exit or defend here" if failed else
                           "get away from this door first" if behind else "split them through a door first")
                 iso_tag += (f" [OVER BUDGET: {pack_n} foes cost ~{worst} HP at worst, "
                             f"you have {round(state.player.hp)}: {advice}]")
+            if fight and fight.verdict in ("leave", "no_way_out", "heal_first", "fight_at_choke"):
+                prog = min(prog, 0.2)
             options.append(
                 OptionForecast(
                     option_id=f"engage_{style}",

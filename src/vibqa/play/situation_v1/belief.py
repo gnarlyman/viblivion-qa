@@ -185,6 +185,7 @@ class EntityTrack:
     def compact(self, now_frame: int) -> dict[str, Any]:
         out: dict[str, Any] = {
             "ref": self.ref_id,
+            "base_id": self.base_id,
             "type": self.entity_type,
             "name": self.name,
             "dist": round(self.dist, 1),

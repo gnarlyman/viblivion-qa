@@ -10,11 +10,16 @@ Implements:
 
 from __future__ import annotations
 
+import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+from vibqa.play import protocol as P
+from vibqa.play.combat import AllyView, CharacterPace, FightAssessment, FightModel, FightWorld, Opponent
+from vibqa.play.combat.model import approach_time, effective_work, weapon_readiness
 from vibqa.play.situation_v1.belief import EntityTrack, SituationState, ThreatPosterior
+from vibqa.play.state import WorldSnapshot
 
 # Default archetype priors (can be overridden by knowledge/situation/v1/priors.json)
 DEFAULT_ARCHETYPE_PRIORS: dict[str, dict[str, Any]] = {
@@ -118,12 +123,12 @@ class PriorRegistry:
         if overrides:
             for k, v in overrides.items():
                 if k.startswith("0x"):
-                    self._by_base[k.upper()] = dict(v)
+                    self._by_base[k.upper().removeprefix("0X").zfill(8)] = dict(v)
                 else:
                     self._archetypes[k] = {**self._archetypes.get(k, {}), **v}
 
     def lookup(self, base_id: str | None, archetype: str) -> ThreatPosterior:
-        base_cfg = self._by_base.get(base_id.upper()) if base_id else None
+        base_cfg = self._by_base.get(base_id.upper().removeprefix("0X").zfill(8)) if base_id else None
         arch_cfg = self._archetypes.get(archetype) or self._archetypes["generic_melee"]
         merged = {**arch_cfg, **(base_cfg or {})}
         return ThreatPosterior(
@@ -141,7 +146,12 @@ class PriorRegistry:
         )
 
 
-def smith_focus_order(hostiles: list[EntityTrack], player_dps: float = 14.0) -> list[EntityTrack]:
+DEFAULT_PLAYER_DPS = 14.0  # Preserve legacy rollouts for recorded replays.
+
+
+def smith_focus_order(
+    hostiles: list[EntityTrack], player_dps: float = DEFAULT_PLAYER_DPS
+) -> list[EntityTrack]:
     """Order engaged hostiles by descending `dps_i / TTK_i` (Smith's Rule), adjusted by distance."""
 
     def score(t: EntityTrack) -> float:
@@ -163,11 +173,113 @@ def _quantile(sorted_vals: list[float], q: float) -> float:
     return sorted_vals[idx]
 
 
+def fight_world(
+    state: SituationState, pace: CharacterPace, *, allies: tuple[AllyView, ...] = (),
+    immune: set[str] | None = None, level: int | None = None, snapshot: WorldSnapshot | None = None,
+    focus: str | None = None, observed_hp: dict[str, float] | None = None,
+) -> FightWorld:
+    """Freeze the current tracks before the next tracker update mutates them."""
+    p = state.player
+    world = FightWorld(
+        state.revision, p.hp, p.max_hp, (), allies, level, p.mp, p.weapon_out,
+        can_heal=bool(p.instant_heal_potions or p.has_heal_spell),
+        on_pathgrid=p.on_pathgrid,
+        choke_available=any(
+            spot.kind in ("cover", "doorway") and spot.max_simultaneous_attackers == 1
+            and spot.traversable.value and spot.ref_id not in state.unreachable_refs
+            for spot in state.tactical_spots
+        ),
+        weapon=weapon_readiness(snapshot) if snapshot else "unknown",
+    )
+    ordered = smith_focus_order(state.live_hostiles(), world.personal_dps(pace))
+    blocked = immune or set()
+    ordered.sort(key=lambda t: (t.ref_id in blocked, t.ref_id != focus))
+    return replace(world, foes=tuple(
+        Opponent(t.ref_id, observed_hp.get(t.ref_id) if observed_hp is not None else t.hp,
+                 t.threat.archetype, t.base_id, t.dist, t.dz,
+                 incoming_dps=t.threat.expected_dps, ranged=t.threat.ranged,
+                 reachable=t.intent.value != "unreachable" and t.ref_id not in state.unreachable_refs,
+                 immune=t.ref_id in blocked)
+        for t in ordered
+    ))
+
+
+def advance_pace(
+    pace: CharacterPace, before: FightWorld, state: SituationState,
+    action: dict[str, Any], *, seconds: float, observed_hp: dict[str, float],
+    last: dict[str, Any] | None = None,
+) -> CharacterPace:
+    """Attribute only verified exposure. Missing actors are not kills or healing."""
+    if (seconds <= 0 or state.discontinuity or state.player.mode != "game"
+            or before.turn <= pace.last_turn or before.turn >= state.revision or not before.foes):
+        return pace
+    ref = action.get("ref") if action.get("type") == "attack" else None
+    i = next((i for i, foe in enumerate(before.foes) if foe.ref == ref), None)
+    if i is None:
+        if len(before.foes) != 1 or action.get("type") == "attack":
+            return pace
+        i = 0
+    foe = before.foes[i]
+    now = state.tracks.get(foe.ref)
+    if now and foe.form and now.base_id and now.base_id != foe.form:
+        return pace
+
+    # Duel captures both endpoints before any post-combat wait. At the next
+    # freeze a dead actor can report full HP again, and the player may have healed.
+    last = last or {}
+    result = last.get("result") or {}
+    exchange = {}
+    if result.get("outcome") == "invalid_sample":
+        return pace
+    if ref and last.get("action") == "attack" and last.get("ref") == ref:
+        exchange = result.get("exchange") or {}
+        frames = result.get("frames") or last.get("frames")
+        if exchange and isinstance(frames, int) and frames > 0:
+            seconds = frames / P.SHIM_FPS
+
+    def pair(key: str) -> tuple[float, float] | None:
+        values = exchange.get(key)
+        if (isinstance(values, (list, tuple)) and len(values) == 2
+                and all(isinstance(v, (float, int)) and math.isfinite(v) for v in values)):
+            return values[0], values[1]
+        return None
+
+    enemy = pair("opponent_hp")
+    if not enemy and (not now or not now.visible_now):
+        return pace
+    taken = None
+    if len(before.foes) == 1 and all(t.ref_id == foe.ref for t in state.live_hostiles()):
+        start, end = pair("player_hp") or (before.hp, state.player.hp)
+        if start >= end and not any(foe.ref in a.attacked_by for a in before.allies):
+            taken = start - end
+    dealt = healed = None
+    initial, hp = enemy or (foe.hp, observed_hp.get(foe.ref))
+    if now and now.dead:
+        hp = 0
+    if hp is not None and initial and initial > 0:
+        recovered = exchange.get("opponent_recovered_hp")
+        healed = max(0, hp - initial)
+        if isinstance(recovered, (float, int)) and math.isfinite(recovered):
+            healed = max(healed, recovered)
+        if (ref and not foe.immune and foe.reachable and before.weapon not in ("broken", "depleted")
+                and not any(a.target in (None, ref) for a in before.allies) and hp < initial):
+            dealt = effective_work(before, i) * min(1.0, (initial - hp) / initial)
+    if taken is None and healed is None and dealt is None:
+        return pace
+    return pace.observe(turn=before.turn, seconds=seconds, archetype=foe.archetype,
+                        form=foe.form or (now.base_id if now else None),
+                        taken=taken, dealt=dealt, healed=healed,
+                        combat_seconds=max(1.0, seconds - approach_time(foe)))
+
+
 def predict_exchange(
     state: SituationState,
     *,
     style: str = "guarded",
-    player_base_dps: float = 14.0,
+    player_base_dps: float = DEFAULT_PLAYER_DPS,
+    pace: CharacterPace | None = None,
+    fight: FightAssessment | None = None,
+    world: FightWorld | None = None,
     heal_reserve_ratio: float = 0.30,
     n_samples: int = 128,
     seed: int = 42,
@@ -188,7 +300,15 @@ def predict_exchange(
             recommendation="commit",
         )
 
+    if pace is not None:
+        world = world or fight_world(state, pace)
+        fight = fight or FightModel.assess(world, pace=pace)
+        player_base_dps = world.personal_dps(pace)
+    views = {f.ref: f for f in fight.foes} if fight else {}
     ordered = smith_focus_order(hostiles, player_dps=player_base_dps)
+    if views:
+        order = {ref: i for i, ref in enumerate(views)}
+        ordered.sort(key=lambda t: order.get(t.ref_id, len(order)))
     # Style modifiers on outgoing DPS & incoming damage mitigation
     if style == "melee":
         out_mult, in_mult = 1.15, 1.0
@@ -200,6 +320,17 @@ def predict_exchange(
         out_mult, in_mult = 0.75, 0.45
     else:  # guarded
         out_mult, in_mult = 0.90, 0.65
+
+    # These ratios are constant across Monte Carlo draws. Pool by form once
+    # per foe instead of scanning the pace history in every draw.
+    pressure = {}
+    for t in ordered:
+        if view := views.get(t.ref_id):
+            scale = view.aggro_share
+            if pace is not None and t.threat.expected_dps > 0:
+                rate, _ = pace.rates(t.threat.archetype, t.base_id, t.threat.expected_dps)
+                scale *= rate / t.threat.expected_dps
+            pressure[t.ref_id] = scale
 
     rng = random.Random(seed + state.revision)
     player_hp = max(1.0, state.player.hp)
@@ -233,6 +364,11 @@ def predict_exchange(
             )
             ehp = t.hp if (t.hp is not None and t.hp > 0) else 65.0
             eff_out = max(2.0, player_base_dps * out_mult * (1.0 - 0.45 * t.threat.block_prob))
+            if view := views.get(t.ref_id):
+                # The assessment includes approach, allies and self-healing. Preserve
+                # style variation, without charging approach a second time.
+                eff_out = ehp * out_mult / max(0.25, view.seconds_to_kill[1] - delay)
+                dps_in *= pressure[t.ref_id]
             enemies.append([ehp, eff_out, dps_in, delay])
 
         # Simulate in 0.25s steps up to 30s
@@ -294,6 +430,11 @@ def predict_exchange(
         rec = "commit"
     else:
         rec = "guarded_trade"
+
+    if fight:
+        rec = {"leave": "disengage", "no_way_out": "disengage",
+               "heal_first": "heal_now", "fight_at_choke": "funnel_or_kite"}.get(fight.verdict, rec)
+        p_win = min(p_win, fight.p_win)
 
     return ExchangeForecast(
         focus_order=[t.ref_id for t in ordered],
