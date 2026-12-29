@@ -257,6 +257,8 @@ def test_recording_has_every_frame_and_the_sound(tmp_path: Path, cpu_encoder: No
     rec = _record(tmp_path, with_sound)
     assert (rec.state, rec.seconds, rec.error) == ("saved", 2.0, "")
     assert Path(rec.path).parent == tmp_path / "run_1" and Path(rec.path).stat().st_size == rec.bytes
+    data = Path(rec.path).read_bytes()
+    assert data.index(b"moov") < data.index(b"mdat")
     with av.open(rec.path) as clip:
         for packet in clip.demux(video=0):  # lengths, not start codes: some players need them
             data, at = bytes(packet), 0
@@ -271,6 +273,19 @@ def test_recording_has_every_frame_and_the_sound(tmp_path: Path, cpu_encoder: No
             pcm = np.concatenate([f.to_ndarray()[0] for f in clip.decode(audio=0)])
         assert abs(len(pcm) - 96000) <= 2048
         assert np.abs(pcm[5000:43000]).min() > 0.15 and np.abs(pcm[52000:]).max() < 0.02
+
+
+def test_faststart_failure_keeps_playable_capture(tmp_path: Path, cpu_encoder: None, monkeypatch) -> None:
+    def busy(*args):
+        raise PermissionError("Recording is open in another player")
+
+    monkeypatch.setattr(Path, "replace", busy)
+    rec = _record(tmp_path, True)
+    assert rec.state == "saved"
+    assert list(Path(rec.path).parent.iterdir()) == [Path(rec.path)]
+    with av.open(rec.path) as clip:
+        assert len(clip.streams.audio) == 1
+        assert sum(1 for _ in clip.decode(video=0)) == 60
 
 
 def test_recording_reports_a_lost_folder(tmp_path: Path, cpu_encoder: None) -> None:

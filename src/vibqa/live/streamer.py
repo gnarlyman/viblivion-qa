@@ -156,6 +156,7 @@ class Streamer:
         seen = sequence = 0
         clock: int | None = None  # QPC of the newest frame, in stream ticks
         position = 0  # where the next frame starts
+        next_record_key = 0
         asked = shown = 0.0
         hearing = False
         moved = time.monotonic()
@@ -216,15 +217,22 @@ class Streamer:
             duration = fmp4.TIMESCALE // cfg.fps if clock is None else max(90, tick - clock)
             clock = tick if clock is None else max(clock + 90, tick)
             key, self.want_key = self.want_key, False
+            # Bound seek distance by elapsed video time, even when a held game
+            # sends fewer frames than the encoder's nominal frame rate.
+            recording = self.recorder
+            if recording and recording.active and position >= next_record_key:
+                key = True
             out = self.encoder.encode(position, key)
             if out is None:
                 continue
             data, is_key = out
+            if is_key:
+                next_record_key = position + fmp4.TIMESCALE
             sequence += 1
             body = fmp4.fragment(sequence, position, duration, data, is_key)
             age_ms = (qpc() - stamp) * 1000 / src.qpc_freq
-            if self.recorder:
-                self.recorder.put(data, position, duration, is_key)
+            if recording:
+                recording.put(data, position, duration, is_key)
             position += duration
             packed = message("F", _FRAME.pack(is_key, time.time() * 1000 - age_ms) + body)
             self.loop.call_soon_threadsafe(self.deliver, packed, is_key)
@@ -406,6 +414,14 @@ class Streamer:
             self.stop_recording()  # the game ended: finish the file
             for rec in list(self.unsaved):
                 await asyncio.to_thread(rec.join, 60)
+                if rec.is_alive() and rec.capture_closed:
+                    # Long NAS recordings can outlast the capture shutdown grace
+                    # period. Allow 5 MiB/s for the remux, then list the intact
+                    # original even if the share stopped answering.
+                    await asyncio.to_thread(rec.join, rec.bytes / (5 * 1024**2))
+                    if rec.is_alive() and rec.state == "finishing":
+                        rec.state = "saved"
+                        self._recorder_changed(rec)
             await asyncio.sleep(0)
             for viewer in self.viewers:
                 viewer.push(json_message({"type": "ended", "error": self.error}))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import socket
 import struct
@@ -78,11 +79,16 @@ class Streamers:
         # end a recording; not every job allows that.
         quiet, low, away = (getattr(subprocess, name, 0) for name in (
             "CREATE_NO_WINDOW", "BELOW_NORMAL_PRIORITY_CLASS", "CREATE_BREAKAWAY_FROM_JOB"))
+        # A local WebUI export can run from a different tree than its working
+        # directory. Launch the matching recorder instead of the installed copy.
+        env = os.environ.copy()
+        src = str(Path(__file__).resolve().parents[2])
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (src, env.get("PYTHONPATH"))))
         with (folder / f"{sid}.log").open("wb") as log:
             for extra in (away, 0):
                 try:
                     process = subprocess.Popen(
-                        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
+                        args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
                         creationflags=quiet | low | extra,
                     )
                     break
