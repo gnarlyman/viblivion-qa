@@ -31,6 +31,7 @@ SPOT = 260.0  # from a point of the path grid to something beside it
 FLOOR = 170.0  # and in height: a lever hangs on the wall
 ROPE = 450.0  # and a rope from the ceiling, where its position is. The highest in the game: 410
 HOURS = 72.0  # a place is as it was after three days
+ALL_USED = "bridges have been extended"  # what a lever says once the other one was used too
 AGAIN = 3.0  # hours until a gate without a switch is worth another look, twice as many each time it is shut
 SWING = 2500  # ms for a gate to open
 LOWER = 10000  # ms for a drawbridge: its handle takes 2 seconds, it takes 4.5, and she must not be early
@@ -491,16 +492,19 @@ def _opened(session: Any, gate: Gate, now: bool = True) -> None:
 
 
 def _used(session: Any, ref: str) -> bool:
-    """Whether she has used this lever of a bridge. It does nothing more then."""
-    from vibqa.play import loot
-
-    row = _known(session).get(ref)
-    return bool(row) and loot._hours(session) - row["at"] < HOURS
+    """Whether she has used this lever of a bridge. It does nothing more then, however long ago that was:
+    these scripts work once and keep that. Urzara came back to the plane 24 days later, by another gate, took
+    both levers for new, used one, and walked out where the bridge had been: 352 health were 25 (AI-897)."""
+    return ref in _known(session)
 
 
 def _drawn(session: Any, ref: str, gates: tuple[Gate, ...]) -> None:
-    """She used a lever that moves bridges: one more of those that each of them needs."""
-    _note(session, ref, True)
+    """She used a lever that moves bridges: one more of those that each of them needs. The game may say that
+    all of them were used, whatever is known here."""
+    said = (getattr(session, "cur", None) or {}).get("hud_since") or ()
+    told = any(ALL_USED in str(line).casefold() for line in said)
+    for lever in {s.ref for gate in gates for s in gate.switches} | {ref} if told else (ref,):
+        _note(session, lever, True)
     for gate in gates:
         many = sum(_used(session, s.ref) for s in gate.switches)
         _opened(session, gate, gate.locks <= many < gate.until)
@@ -511,7 +515,7 @@ def is_open(session: Any, gate: Gate) -> bool | None:
     from vibqa.play import loot
 
     row = _known(session).get(gate.ref)
-    if row is None or (gone := loot._hours(session) - row["at"]) >= HOURS:
+    if row is None or (gone := loot._hours(session) - row["at"]) >= HOURS and not gate.locks:
         return None
     # A gate without a switch, or one that a script works too, is opened by its quest: it may stand open when
     # that has moved on (AI-573). And she may have been wrong: rt_life_05 got stuck at a wall near one, and
