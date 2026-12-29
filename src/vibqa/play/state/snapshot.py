@@ -7,6 +7,7 @@ eight hex digits without 0x, however the shim wrote them.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import IntEnum
@@ -51,6 +52,16 @@ class StackView:
     charge: float | None = None
     soul: int | None = None
     poison: str | None = None
+    name: str | None = None
+    weight: float | None = None
+    gold_value: int | None = None
+    rating: float | None = None
+    slot: str | None = None
+    skill: str | None = None
+    quest_item: bool | None = None
+    enchanted: bool | None = None
+    max_health: int | None = None
+    max_charge: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +165,20 @@ class WorldSnapshot:
         return next((view for view in self.quests or () if view.quest == wanted), None)
 
 
+def _text(value: Any) -> str | None:
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def _quantity(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _measure(value: Any) -> float | None:
+    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+        return float(value)
+    return None
+
+
 def _stacks(rows: Any) -> tuple[StackView, ...]:
     out: list[StackView] = []
     seen: dict[str, int] = {}
@@ -164,7 +189,13 @@ def _stacks(rows: Any) -> tuple[StackView, ...]:
         out.append(StackView(
             form, index, _int(r.get("ft")), _int(r.get("count")) or 0, bool(r.get("worn", r.get("equipped"))),
             _float(r.get("health")), _float(r.get("charge")), _int(r.get("soul")),
-            _form(r.get("poison")) or r.get("poison") or None))
+            _form(r.get("poison")) or r.get("poison") or None,
+            name=_text(r.get("name")), weight=_measure(r.get("weight")),
+            gold_value=_quantity(r.get("gold_value")), rating=_measure(r.get("rating")),
+            slot=_text(r.get("slot")), skill=_text(r.get("skill")),
+            quest_item=_flag(r.get("quest_item")), enchanted=_flag(r.get("enchanted")),
+            max_health=_quantity(r.get("max_health")), max_charge=_quantity(r.get("max_charge")),
+        ))
     return tuple(out)
 
 

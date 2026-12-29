@@ -104,3 +104,26 @@ def test_unlocked_door_differs_from_unreadable_door() -> None:
     unknown = s.lock("0x0000AA02")
     assert unlocked is not None and unlocked.locked is False and unlocked.lock_level is None
     assert unknown is not None and unknown.locked is None and unknown.lock_level is None
+
+
+def test_optional_runtime_stack_metadata_preserves_zero_and_false():
+    gear = dict(id="FF012345", ft=20, name="Iron", weight=0, gold_value=0, rating=2.5,
+                slot="head", skill="Heavy Armor", quest_item=0, enchanted=True,
+                max_health=100, max_charge=0)
+    bare = dict(id=gear["id"], ft=20)
+    state = WorldSnapshot.from_obs({"possessions": {"stacks": [gear, bare]}})
+    first, second = state.stacks
+    assert first.name == "Iron" and first.slot == "head" and first.skill == "Heavy Armor"
+    assert (first.weight, first.gold_value, first.rating) == (0, 0, 2.5)
+    assert first.quest_item is False and first.enchanted is True
+    assert (first.max_health, first.max_charge) == (100, 0)
+    assert all(getattr(second, key) is None for key in gear.keys() - bare.keys())
+    gear["rating"] = 1000
+    assert first.rating == 2.5 and first.index != second.index
+
+
+def test_invalid_equipment_metadata_is_unknown():
+    row = dict(id="FF000001", name={}, slot=" ", weight=float("nan"), rating=-1,
+               gold_value=True, max_charge=-3, max_health="100", skill=[])
+    stack = WorldSnapshot.from_obs({"possessions": {"items": [row]}}).stacks[0]
+    assert all(getattr(stack, key) is None for key in row.keys() - {"id"})
