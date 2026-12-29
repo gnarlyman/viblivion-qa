@@ -544,7 +544,7 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
 
     try:
         if goal_at := where():
-            if round_by := floorroute.pocket(session, session.cur, trip.goal, goal_at):
+            if round_by := floorroute.off_the_paths(session, session.cur, trip.goal, goal_at):
                 return {"outcome": "wrong_floor", "steps": 0, "frames": 0, **round_by}
             if over := trip.run_down(session.cur):
                 return {"steps": 0, "frames": 0, **over}
@@ -610,9 +610,6 @@ def _run(session: Any, leg: Callable[[], dict[str, Any]], where: Callable[[], li
             out = {**out, "outcome": "hostile_near", "hostile": foe, "hint": MET}
         if out.get("outcome") == "hp_drop" and hurting.turn_back(session):
             out = {**out, "outcome": hurting.NAME}
-        if out.get("outcome") == "stuck" and (
-                round_by := floorroute.pocket(session, session.cur, trip.goal, trip.where(), stuck=True)):
-            out = {**out, **round_by, "outcome": "wrong_floor"}
         if out.get("outcome") == "timeout" and trip.outrun():
             out = {**out, "hint": OUTRUN}
         if len(parts) == 1:

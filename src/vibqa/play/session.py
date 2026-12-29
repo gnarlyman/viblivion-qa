@@ -56,7 +56,6 @@ from vibqa.play import (
     books,
     breadcrumbs,
     breath,
-    byways,
     care,
     career,
     checkpoints,
@@ -164,7 +163,7 @@ from vibqa.play.drivers import (
 )
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, judge_ready, load_goal
-from vibqa.play.nav import outside
+from vibqa.play.nav import outside, rooms
 from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, bmp_to_webp, on_disk, render_timeline
@@ -1670,9 +1669,9 @@ class PlaySession:
                         floorroute.gated(self.nav, self.levers.walls)
                         crossings.add(self.nav, self.world,
                                       crossings.load(self.nav, self.world, esm, self.cache))
-                        ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
-                        self.levers = byways.add(self.nav, self.levers, byways.load(
+                        self.levers = rooms.add(self.nav, self.levers, rooms.load(
                             self.nav, self.world, esm, self.cache))
+                        ledges.add(self.nav, ledges.load(self.nav, esm, self.cache))
                         outside.add(self.nav, self.world, outside.load(
                             self.nav, self.world, esm, self.cache))
                         self.world.hanging(self.nav, self.ground)

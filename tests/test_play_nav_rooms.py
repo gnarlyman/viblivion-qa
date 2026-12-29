@@ -1,14 +1,16 @@
-"""AI-799: a door that stands off the paths of its room is joined to them over the ground there really is, and
-a door that she found locked for good is no way."""
+"""The floors of a place as they really are: a door off the paths is joined to them over that ground (AI-799),
+and a spot is on the floor below it. A door that she found locked for good is no way."""
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from tests.test_play_levers import _Hall
 from tests.test_play_solid import _box, _ground
-from vibqa.play import byways, floorroute, levers, navgrid, solid
+from vibqa.play import floorroute, levers, navgrid, solid
 from vibqa.play import world as W
+from vibqa.play.nav import rooms
 
 DOOR, OUT = (-792.0, 8.0, 0.0), (792.0, 8.0, 0.0)
 WALL = _box(-60, -900, -20, 900, -10, 300)
@@ -32,35 +34,40 @@ def _cave(*gates):
     return grid, nav, world, known
 
 
-def _found(monkeypatch, nav, world, still, moved=None):
-    """`still`: the ground with what can move at its place, `moved`: without it."""
-    monkeypatch.setattr(solid, "surfaces", lambda *_, rest=False: still if rest or moved is None else moved)
-    (cell, fronts), = byways.off(nav, world).items()
-    return {cell: byways.search(None, cell, fronts, nav.for_cell(cell).pts)}
+def _found(monkeypatch, grid, still, bare=None, fronts=(DOOR, OUT)):
+    """`still`: the ground with what can move at its place, `bare`: without it."""
+    monkeypatch.setattr(solid, "around", lambda *a: len(a) > 8 and a[8])
+    monkeypatch.setattr(solid, "Surfaces", lambda rest, *_: still if rest or bare is None else bare)
+    return {1: rooms.lay_out(None, 1, [tuple(p) for p in grid.pts], floorroute._whole(grid), list(fronts))}
 
 
 def _exits(nav, world):
     return [[step["ref"] for step in steps] for _, steps, _ in floorroute.ways_out(nav, world, 1, list(DOOR))]
 
 
-def test_only_a_door_off_the_paths_is_looked_at():
-    _, nav, world, _ = _cave()
-    assert byways.off(nav, world) == {1: [DOOR]} and _exits(nav, world) == []
-
-
 def test_the_ground_joins_the_door_to_the_paths(monkeypatch):
-    _, nav, world, known = _cave()
-    found = _found(monkeypatch, nav, world, _ground())
-    assert len(found[1]) == 1 and not found[1][0][4]
-    assert byways.add(nav, known, found) == known
-    assert _exits(nav, world) == [["000000A2"]] and not byways.off(nav, world)
+    grid, nav, world, known = _cave()
+    assert _exits(nav, world) == []
+    found = _found(monkeypatch, grid, _ground(_box(-60, -900, -20, 100, -10, 300)))  # round the end of a wall
+    (start, end, _, way, moves), = found[1].ways
+    assert (tuple(start), tuple(end), moves) == (DOOR, (392.0, 8.0, 0.0), False) and way
+    assert rooms.add(nav, known, found) == known
+    assert _exits(nav, world) == [["000000A2"]]
+
+
+def test_where_nothing_is_between_the_door_and_the_paths_no_way_is_needed(monkeypatch):
+    grid, nav, world, known = _cave()
+    found = _found(monkeypatch, grid, _ground())
+    assert found[1].ways == []
+    rooms.add(nav, known, found)
+    assert _exits(nav, world) == [["000000A2"]] and len(grid.pts) == 3
 
 
 def test_a_wall_with_a_known_handle_becomes_a_gate_on_the_new_way(monkeypatch):
     grid, nav, world, known = _cave(ROCK)
-    found = _found(monkeypatch, nav, world, _ground(WALL), _ground())
-    assert found[1][0][4]
-    now = byways.add(nav, known, found)
+    found = _found(monkeypatch, grid, _ground(WALL), _ground())
+    assert found[1].ways[0][4]
+    now = rooms.add(nav, known, found)
     gate, = now.cells[1]
     assert gate.first and gate.at is None and len(gate.points) == 2 and now.works[HANDLE.ref] == (gate,)
     assert grid.gates == (gate,) and known.cells[1] == (ROCK,)  # what others share stays as it was
@@ -73,44 +80,50 @@ def test_a_wall_with_a_known_handle_becomes_a_gate_on_the_new_way(monkeypatch):
     assert levers.barred(hall, DOOR) == gate and levers.doors_off(hall) == {"000000A1"}
 
 
-def test_a_wall_that_nobody_knows_how_to_move_is_no_way(monkeypatch):
+def test_behind_a_wall_is_another_floor(monkeypatch):
     grid, nav, world, known = _cave()
-    assert byways.add(nav, known, _found(monkeypatch, nav, world, _ground(WALL), _ground())) == known
+    assert rooms.add(nav, known, _found(monkeypatch, grid, _ground(WALL))) == known
     assert _exits(nav, world) == [] and len(grid.pts) == 3
+    near_the_wall = floorroute.part_at(grid, [-100.0, 8.0, 0.0])
+    assert near_the_wall == floorroute.part_at(grid, DOOR) < 0 == floorroute.part_at(grid, [60.0, 8.0, 0.0])
 
 
-@pytest.mark.parametrize("x, joined", [(-1000.0, False), (-500.0, True)])
-def test_a_way_down_only_does_not_part_what_counts_as_joined(x, joined):
+def test_a_wall_that_nobody_knows_how_to_move_is_no_new_way(monkeypatch):
     grid, nav, _, known = _cave()
-    row = [[x, 8.0, 0.0], [392.0, 8.0, 0.0], 1500.0, [[[-100.0, 8.0, 0.0], True]], False]
-    byways.add(nav, known, {1: [row]})
-    assert len(grid.pts) == (3 if joined else 5)
+    found = _found(monkeypatch, grid, _ground(WALL), _ground())
+    assert found[1].ways[0][4] and rooms.add(nav, known, found) == known and len(grid.pts) == 3
+
+
+def test_pieces_of_the_paths_on_one_floor_are_joined(monkeypatch):
+    pts = [(-592.0, 8.0, 0.0), (-392.0, 8.0, 0.0), (392.0, 8.0, 0.0), (592.0, 8.0, 0.0)]
+    for ground, parts in ((_ground(), 1), (_ground(WALL), 2)):
+        grid = navgrid.NavGrid(pts=list(pts), adj=[[1], [0], [3], [2]], z_tol=navgrid.START_Z_TOL)
+        nav = SimpleNamespace(for_cell=lambda cell, grid=grid: grid)
+        rooms.add(nav, levers.Levers({}, {}), _found(monkeypatch, grid, ground, fronts=()))
+        assert len(set(floorroute._whole(grid))) == parts
+
+
+@pytest.mark.parametrize("p, floor", [
+    ((0.0, 0.0, 0.0), "low"), ((0.0, 0.0, 90.0), "low"), ((90.0, 0.0, 0.0), "low"),
+    ((0.0, 0.0, 400.0), "high"), ((0.0, 0.0, 380.0), "high"), ((0.0, 0.0, 250.0), None),
+    ((400.0, 0.0, 0.0), None)])
+def test_a_spot_is_on_the_floor_that_it_stands_or_lies_over(p, floor):
+    floors = rooms.Floors(np.array([[0, 0, 0.0, 0], [0, 0, 400.0, 1]]), {0: [], 1: []})
+    assert floors.at(p) == {"low": 0, "high": 1, None: None}[floor]
 
 
 def test_the_search_is_made_once(tmp_path, monkeypatch):
-    _, nav, world, _ = _cave()
     master = tmp_path / "game.esm"
     master.write_bytes(b"x")
-    jobs = []
-
-    class Pool:
-        def __init__(self, *_):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            return False
-
-        def map(self, _, rows):
-            jobs.extend(row[2] for row in rows)
-            return [[[list(DOOR), list(OUT), 1.0, [], False]] for _ in rows]
-
-    monkeypatch.setattr(byways, "ProcessPoolExecutor", Pool)
+    way = [[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], 9.0, [[[5.0, 0.0, 0.0], False]], False]
+    made = {n: rooms.Room(np.full((n, 4), n, np.float32), {0: [n]}, [way] * n) for n in (1, 2)}
     monkeypatch.setattr(solid, "load", lambda *_: None)
-    first, again = (byways.load(nav, world, master, tmp_path / "cache") for _ in range(2))
-    assert jobs == [1] and first == again and list(again) == [1]
+    monkeypatch.setattr(rooms, "_bake", lambda *_: made)
+    first = rooms.load(None, None, master, tmp_path / "cache")
+    monkeypatch.setattr(rooms, "_bake", lambda *_: pytest.fail("made twice"))
+    for got in (first, rooms.load(None, None, master, tmp_path / "cache")):
+        assert list(got) == [1, 2] and all(
+            (got[n].tiles == made[n].tiles).all() and got[n][1:] == made[n][1:] for n in got)
 
 
 # --- A door to another place that is locked ---

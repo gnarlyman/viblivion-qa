@@ -4,10 +4,12 @@ from __future__ import annotations
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from vibqa.play import floorroute, navgrid, session, skills, vision
 from vibqa.play import world as atlas
+from vibqa.play.nav import rooms
 
 
 class _Grid:
@@ -121,36 +123,27 @@ def _pool(second=True):
     return s, {"cell_id": f"{TOWER:08X}", "pos": [1500.0, 0.0, 0.0], "cflags": 1, "mode": 1}
 
 
-def test_out_of_a_place_without_paths_by_the_doors_once_the_walk_has_failed():
+def _pool_floors(*nodes):
+    """The hall and the pool are two floors, with these points of the paths on them."""
+    rows = [(i, 0, 0.0, 0) for i in range(-1, 10)] + [(i, 0, 0.0, 1) for i in range(20, 26)]
+    return rooms.Floors(np.array(rows), dict(enumerate(nodes)))
+
+
+def test_out_of_a_place_without_paths_by_the_doors():
     # AI-626
-    goal = [500.0, 0.0, 0.0]
-    s, obs = _pool()
-    assert floorroute.pocket(s, obs, None, goal) is None  # nothing has failed yet
-    out = floorroute.pocket(s, obs, None, goal, stuck=True)
+    goal, s_obs = [500.0, 0.0, 0.0], [_pool(), _pool(second=False)]
+    for s, _ in s_obs:
+        floorroute.on_floors(s.nav.for_cell(TOWER), _pool_floors([0, 1]))
+    s, obs = s_obs[0]
+    out = floorroute.off_the_paths(s, obs, None, goal)
     assert [d["ref"] for d in out["door_chain"]] == ["000000A1", "000000B2"] and out["via_ref"] == "000000A1"
-    assert floorroute.pocket(s, obs, None, goal)["via_ref"] == "000000A1"  # asked before a walk
-    assert floorroute.pocket(s, obs, None, [1550.0, 0.0, 0.0]) is None  # the door beside her
+    assert floorroute.cut_off(s, obs, goal) is False
+    assert floorroute.off_the_paths(s, obs, None, [1550.0, 0.0, 0.0]) is None  # the door beside her
     catacombs = {**obs, "cell_id": f"{HALLS:08X}", "pos": [0.0, 0.0, 0.0]}
     assert [d["ref"] for d in floorroute.pending(s, catacombs)] == ["000000B2"]  # and not back to the pool
-
-    s, obs = _pool()
-    on_path = {**obs, "pos": [600.0, 0.0, 0.0]}
-    assert floorroute.pocket(s, on_path, None, goal, stuck=True) is None
-    s, obs = _pool(second=False)
-    assert floorroute.pocket(s, obs, None, goal, stuck=True) is None  # no way round: she may walk again
-    assert floorroute.pocket(s, obs, None, goal) is None and floorroute.cut_off(s, obs, goal) is False
-
-
-def test_a_dead_end_that_one_has_found_is_known_to_all(tmp_path):
-    goal = [500.0, 0.0, 0.0]
-    finder, obs = _pool()
-    finder.dir = tmp_path / "shara_01"
-    assert floorroute.pocket(finder, obs, None, goal, stuck=True)["via_ref"] == "000000A1"
-    other, obs = _pool()  # paths of her own: nothing is shared but the file
-    other.dir = tmp_path / "mazgra_01"
-    assert floorroute.pocket(other, obs, None, goal)["via_ref"] == "000000A1"
-    rows = (tmp_path / "_places" / "dead_ends.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(rows) == 1 and '"by": "shara_01"' in rows[0]
+    assert floorroute.off_the_paths(s, {**obs, "pos": [600.0, 0.0, 0.0]}, None, goal) is None  # on a path
+    s, obs = s_obs[1]
+    assert floorroute.off_the_paths(s, obs, None, goal) is None and floorroute.cut_off(s, obs, goal)
 
 
 def _sewer():

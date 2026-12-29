@@ -23,10 +23,8 @@ the gate at Chorrol has no other way in. `bridge` puts points on them (AI-586).
 from __future__ import annotations
 
 import heapq
-import json
 import math
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from vibqa.play import levers
@@ -34,9 +32,6 @@ from vibqa.play.protocol import fmt_id, is_interior, parse_hex_id
 
 PART_XY = 400.0  # a point this close (xy) to a node of a part, at its level, stands on that part
 PART_DZ = 150.0
-SHORT_OF = 1200.0  # so far from the only path of a place a door in it may be
-POCKET = 600.0  # units around a place without paths that she could not walk out of
-DEAD_ENDS = ("_places", "dead_ends.jsonl")  # beside the sessions
 DOOR_COST = 400.0  # a door costs as much as this much walking: prefer fewer transitions
 MAX_DOORS = 8
 # Two caves, a tower's keep and all its floors lie between a gate and its Sigil Stone. Where bridges have to
@@ -450,9 +445,7 @@ def stand(nav: Any, world: Any, cell: int | None, p: list[float] | tuple[float, 
     if nav is None or p is None or len(p) < 3:
         return space, None
     if space == cell:
-        grid = nav.for_cell(cell)
-        part = part_at(grid, p)
-        return space, _beside(grid, p) if part is None else part
+        return space, part_at(nav.for_cell(cell), p)
     bridge(nav, world)
     grid = nav.for_world(space)
     return space, _on_land(grid, p) if grid is not None and grid.pts else None
@@ -464,39 +457,34 @@ def apart(session: Any, obs: dict[str, Any]) -> bool:
     return bool(is_interior(obs)) or _space(getattr(session, "world", None), cell) != cell
 
 
+def on_floors(grid: Any, floors: Any) -> None:
+    """The floors of this place as they really are (see `nav.rooms`)."""
+    _CACHE[("floors", id(grid))] = (grid, floors)
+
+
 def part_at(grid: Any, p: list[float] | tuple[float, ...], whole: bool = False) -> int | None:
-    """The part `p` stands on, or None when no node is near it at its level. `whole`: shut gates or not."""
+    """The part `p` stands on. A floor that no path is on is a part of its own, below zero. Where the floor is
+    not known it is the part of the nearest node at this level, or None when none is near. `whole`: shut gates
+    or not."""
     if grid is None or not grid.pts or len(p) < 3:
         return None
-    best, best_d = None, math.inf
+    parts = (_whole if whole else _parts)(grid)
     # Beside the gate to Sel Vanua the nearest point is one behind it, and rt_life_26 counted as through.
     beyond = set() if whole else levers.behind(grid, p)
+    floors = _cached("floors", grid)
+    if floors is not None and (floor := floors.at(p)) is not None:
+        if not (on := floors.nodes.get(floor)):
+            return -2 - floor
+        if near := [i for i in on if i not in beyond]:
+            return parts[min(near, key=lambda i: math.dist(grid.pts[i], p[:3]))]
+    best, best_d = None, math.inf
     for i, q in enumerate(grid.pts):
         if abs(q[2] - p[2]) > PART_DZ or i in beyond:
             continue
         d = math.hypot(q[0] - p[0], q[1] - p[1])
         if d < best_d:
             best, best_d = i, d
-    if best is None or best_d > PART_XY:
-        return None
-    return (_whole if whole else _parts)(grid)[best]
-
-
-def _beside(grid: Any, p: list[float] | tuple[float, ...]) -> int | None:
-    """The path of a floor that has only one, when it ends short of `p`. Both doors of the Corridors of Dark
-    Salvation behind the Chorrol gate are 458 and 941 units from it (AI-586), and both on the ground floor of
-    the Chaos Stronghold 450: rt_climb_01 was sent out of the tower again, eight times (AI-621). With a second
-    path on this floor, `p` may as well be behind a wall. A pocket is a floor of its own, see `pocket`."""
-    if grid is None or not grid.pts:
-        return None
-    for i, at in enumerate(_cached("pockets", grid) or ()):
-        if math.dist(at[:2], p[:2]) <= POCKET and abs(at[2] - p[2]) <= PART_DZ:
-            return -2 - i
-    level = [(math.hypot(q[0] - p[0], q[1] - p[1]), part)
-             for q, part in zip(grid.pts, _parts(grid), strict=True) if abs(q[2] - p[2]) <= PART_DZ]
-    if len({part for _, part in level}) != 1 or min(level)[0] > SHORT_OF:
-        return None
-    return level[0][1]
+    return None if best is None or best_d > PART_XY else parts[best]
 
 
 def _doors_by_cell(world: Any) -> dict[int, list[Any]]:
@@ -741,7 +729,6 @@ def for_target(session: Any, obs: dict[str, Any], target: dict[str, Any] | None)
     cell = parse_hex_id(str(obs.get("cell_id") or obs.get("cell") or ""))
     if nav is None or world is None or cell is None or not target or not obs.get("pos"):
         return None
-    _dead_ends(session)
     ref = parse_hex_id(str(target.get("ref") or ""))
     rec = world._by_ref.get(ref) if ref is not None else None
     here = rec is not None and _space(world, rec.cell) == _space(world, cell)
@@ -761,61 +748,18 @@ def for_target(session: Any, obs: dict[str, Any], target: dict[str, Any] | None)
     }
 
 
-def _dead_ends(session: Any, new: dict[str, Any] | None = None) -> None:
-    """What any character has found of such places counts for all of them: a place is the same for everybody.
-    `new` is one more. The rest is read once in a session."""
-    home, nav = getattr(session, "dir", None), getattr(session, "nav", None)
-    if home is None or nav is None:
-        return
-    path = Path(home).parent.joinpath(*DEAD_ENDS)
-    if new is not None:
-        path.parent.mkdir(exist_ok=True)
-        with path.open("a", encoding="utf-8") as out:
-            out.write(json.dumps(new) + "\n")
-        return
-    if session.__dict__.get("_dead_ends_read"):
-        return
-    session._dead_ends_read = True
-    try:
-        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    except (OSError, ValueError):
-        return
-    for row in rows:
-        grid = nav.for_cell(parse_hex_id(row["cell"]))
-        if grid is not None and (_beside(grid, row["pos"]) or 0) >= 0:
-            _CACHE[("pockets", id(grid))] = (grid, (*(_cached("pockets", grid) or ()), tuple(row["pos"])))
+def off_the_paths(session: Any, obs: dict[str, Any], ref: str | None, goal: Any) -> dict[str, Any] | None:
+    """She stands on a floor that no path is on, and `goal` is on another: the way round by the doors, as
+    `for_target` tells it.
 
-
-def pocket(session: Any, obs: dict[str, Any], ref: str | None, goal: Any, stuck: bool = False
-           ) -> dict[str, Any] | None:
-    """She stands where no path is near and cannot walk to `goal`: the way out by the doors, as `for_target`
-    tells it. `stuck`: a walk there has just shown it, and from now on the place is a floor of its own, if
-    doors do lead round.
-
-    The door from the Catacombs of Sancre Tor opens onto a pool in the Entry Hall, 1,100 units from the paths.
-    rt_life_13 walked at them from there for four minutes, though the Catacombs have a second door to that
-    hall (AI-626)."""
+    The door from the Catacombs of Sancre Tor opens onto a pool in the Entry Hall. rt_life_13 walked at the
+    paths from there for four minutes, though the Catacombs have a second door to that hall (AI-626)."""
     nav, world, pos = getattr(session, "nav", None), getattr(session, "world", None), obs.get("pos")
-    cell = parse_hex_id(str(obs.get("cell_id") or ""))
-    if nav is None or not hasattr(world, "_by_ref") or not pos or not goal or not is_interior(obs):
+    if nav is None or not hasattr(world, "_by_ref") or not pos or not is_interior(obs):
         return None
-    _dead_ends(session)
-    grid = nav.for_cell(cell)
-    if part_at(grid, pos) is not None:
+    if (part_at(nav.for_cell(parse_hex_id(str(obs.get("cell_id") or ""))), pos) or 0) >= 0:
         return None
-    if (_beside(grid, pos) or 0) < 0:
-        return for_target(session, obs, {"ref": ref, "pos": goal})
-    if not stuck or grid is None:
-        return None
-    known, kind = _cached("pockets", grid) or (), ("pockets", id(grid))
-    _CACHE[kind] = (grid, (*known, tuple(pos[:3])))
-    out = for_target(session, obs, {"ref": ref, "pos": goal})
-    if out is None:
-        _CACHE[kind] = (grid, known)
-    else:
-        _dead_ends(session, {"cell": fmt_id(cell), "pos": [round(v) for v in pos[:3]],
-                             "by": Path(getattr(session, "dir", None) or "").name})
-    return out
+    return for_target(session, obs, {"ref": ref, "pos": goal})
 
 
 def cut_off(session: Any, obs: dict[str, Any], goal: Any) -> bool:

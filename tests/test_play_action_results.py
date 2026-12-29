@@ -73,9 +73,12 @@ def _words(e: ast.expr) -> Iterator[str]:
 
 
 def _made() -> dict[str, str]:
-    """The words the code gives as an `outcome`, as far as they stand there literally."""
+    """The words the code gives as an `outcome`, as far as they stand there literally. The soak tools only
+    read old recordings, and their own words say on purpose that nothing is known."""
     out: dict[str, str] = {}
     for path in (*sorted((SRC / "play").rglob("*.py")), *sorted((SRC / "rt_play").glob("*.py"))):
+        if path.parent.name == "soak":
+            continue
         for x in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             found: list[ast.expr] = []
             if isinstance(x, ast.Call):
