@@ -282,3 +282,26 @@ def test_what_can_move_has_a_floor_until_it_does(monkeypatch):
     solid.surfaces(placed, None, None, 7, [0.0, 0.0, 0.0], 100.0, rest=True)
     assert asked == {"rest": True}
     assert "rest=True" in inspect.getsource(edges._map)
+
+
+@pytest.mark.parametrize("east, kind, keys, held", [
+    (150.0, "duel_swing_follow", {"back"}, set()),  # farther down the rock
+    (150.0, "duel_swing_follow", {"forward"}, {"forward"}),  # up to the walkway again
+    (150.0, "walk", {"back"}, {"back"}),  # it follows a path
+    (600.0, "duel_swing_follow", {"back"}, {"back"}),  # far from every floor: she is in the air
+])
+def test_from_the_side_of_a_rock_only_the_way_back_is_free(monkeypatch, east, kind, keys, held):
+    """The shoulder of the rock in the Forbidden Grotto is too steep to be a floor on the map. Veyra stood on
+    it, every key was free, and 200 units farther down she fell into the lava, twice (AI-894)."""
+    s = _session(monkeypatch)
+    s.cur["pos"] = [east, 8.0, -40.0]
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 270.0)
+    assert _held(edges.mind(s, s.cur, _press(*keys), kind)) == held
+
+
+@pytest.mark.parametrize("top, held", [(None, {"forward"}), (-300.0, set()), (-900.0, {"forward"})])
+def test_no_fall_into_lava_is_a_short_one(monkeypatch, top, held):
+    s = _session(monkeypatch, fall=-400)
+    s.world.lava = lambda cell: top
+    monkeypatch.setattr(edges.lava, "facing", lambda obs, turn: 90.0)
+    assert _held(edges.mind(s, s.cur, _press("forward", frames=11), "walk")) == held

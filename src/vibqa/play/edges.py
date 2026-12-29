@@ -18,7 +18,12 @@ walked on in the air, where the guard saw no floor under them. They fell 1,400 a
 
 What can move is part of the floor here, where it stands until somebody uses it. The balcony before the upper
 portal of The Blood Feast comes down once the stone is taken, so it was not on the map, and fall_lab_4 was
-kept from it a hundred times (AI-795)."""
+kept from it a hundred times (AI-795).
+
+The side of a rock that is too steep to walk on is no floor either. Veyra stepped onto the shoulder of the
+one in the Forbidden Grotto, twice, and there every key was free: 200 units farther down it was over, and she
+fell into the lava (AI-894). Whoever stands on such a place goes back to the floor, and nowhere else that is
+deep. A walk is left alone there: it follows a path, and of ten such steps in 37,000 none led to a fall."""
 
 from __future__ import annotations
 
@@ -34,7 +39,9 @@ LOW = 90.0  # a jump brings her back up
 AROUND = 500.0  # units a look reaches to each side
 NEXT, KEPT = 150.0, 320.0  # from its middle: where the next one begins, and where it is of no more use
 WAIT = 0.05  # seconds a step waits for the first look at a place
-FEET = 40.0  # her own floor is nearer than this to her feet, else she is in the air or swims
+FEET = 40.0  # her own floor is nearer than this to her feet, else she is in the air, swims or is on a slope
+HOME, UPHILL = 200.0, 300.0  # from a slope: how far the floor may be that she goes back to, and how high
+TOWARD = 60.0  # degrees off the way there
 GAP = 3  # columns without a floor that she runs across
 OUT = 12  # and so many are looked at for the ground below: under a cliff that leans over there is none
 BESIDE, LONG = 40.0, 450.0  # units: a path so near has ground under it, and how long its pieces may be
@@ -108,15 +115,27 @@ def _path(grid: Any, x: float, y: float, z: float) -> float | None:
     return None
 
 
+def _home(floors: solid.Surfaces, pos: list[float]) -> float | None:
+    """The way back to the nearest floor for whoever stands on a slope beside it."""
+    n, best = math.ceil(HOME / solid.GRAIN), (HOME, 0.0, 0.0)
+    for x, y in ((i * solid.GRAIN, j * solid.GRAIN) for i in range(-n, n + 1) for j in range(-n, n + 1)):
+        if (far := math.hypot(x, y)) < best[0] and any(
+                pos[2] - FEET <= h <= pos[2] + UPHILL for h in floors.heights(pos[0] + x, pos[1] + y)):
+            best = far, x, y
+    return math.degrees(math.atan2(*best[1:])) if best[0] < HOME else None
+
+
 def fall(floors: solid.Surfaces, pos: list[float], heading: float, reach: float,
-         grid: Any = None, feet: float = FEET) -> tuple[float, list[float] | None]:
+         grid: Any = None, feet: float = FEET, slopes: bool = False) -> tuple[float, list[float] | None]:
     """How far she falls within `reach` units that way, and where to: 0 when she does not, or when nothing is
-    known. `feet`: her floor is no farther below her than this."""
+    known. `feet`: her floor is no farther below her than this. `slopes`: without one she stands on the side
+    of a rock, and only the way back to the floor is free."""
     ux, uy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
     own = floors._near(pos, FEET, feet, 1)
-    if not own:
+    if not own and (not slopes or (back := _home(floors, pos)) is None or abs(
+            (heading - back + 180.0) % 360.0 - 180.0) <= TOWARD):
         return 0.0, None
-    z, open_at, below = own[0][2], 0, None
+    z, open_at, below = own[0][2] if own else pos[2], 0, None
     for n in range(1, math.ceil(reach / solid.GRAIN) + OUT + 1):
         x, y = pos[0] + ux * n * solid.GRAIN, pos[1] + uy * n * solid.GRAIN
         if (at := floors.column(x, y)) is None:
@@ -201,16 +220,20 @@ def mind(session: Any, obs: dict[str, Any], turn: P.TurnFile, kind: str | None =
     feet = HOPPED if session.seq - getattr(session, "_blind_hop", -HOP_STEPS) < HOP_STEPS else FEET
     most, reach = solid.FALL if walks else LOW, lava.PACE * turn.frames + (0.0 if walks else MARGIN)
     yaw, grid = lava.facing(obs, turn), skills.nav_for(session, obs)
+    # Outdoors `lava.mind` has seen to that, by the height of the land
+    hot = lava.level(session, obs) if P.is_interior(obs) else None
 
     def over(keys: set[int], reach: float = reach) -> bool:
         if (off := heading(keys)) is None:
             return False
         way = yaw + off
-        down, low = fall(floors, obs["pos"], way, reach, grid, feet)
+        down, low = fall(floors, obs["pos"], way, reach, grid, feet, slopes=not walks)
         if not walks and FORWARD in keys and any(
                 fall(floors, obs["pos"], way + side, MARGIN, grid, feet)[0] > solid.FALL
                 for side in (-BESIDE_HER, BESIDE_HER)):
             return True
+        if hot is not None and low and down > LOW and low[2] < hot - lava.WADE:
+            return True  # no fall into lava is a short one (AI-894)
         return down > most and not (
             down <= solid.FALL and FORWARD in keys and low and _back_up(session, floors, low, obs["pos"]))
 
