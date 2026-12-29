@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (131)
+## Open AI Play Issues (132)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1117,6 +1117,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-894](issues/AI-894/README.md)** | AI Play / Fighting | Fixed (PR #162): steep sides of rocks and falls into lava; not yet seen at work in a career | Indoors nothing keeps a fighter off a slope above lava, and the last dry place was one in mid-fall | batch1_neutral_105 t09383 · PR #162 |
 | **[AI-895](issues/AI-895/README.md)** | AI Play / Quest | Open | After agreeing to follow somebody, loot and repair came first, and the scene of the prisoner in Paradise failed. The quest can still be finished | batch1_neutral_108 decisions 28-39 |
 | **[AI-896](issues/AI-896/README.md)** | AI Play / Inventory | Fix in PR | Elara's three stones went into three of four alike pairs of boots; one stone for each kind of piece in one go | batch1_good_103 t266, AI-891 |
+| **[AI-897](issues/AI-897/README.md)** | AI Play / Navigation | Fix in PR | Urzara fell 5,100 units (352 to 25 health): both levers had been used 24 days before, and the harness took them for new | batch1_knight_102 t2795, AI-732 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
