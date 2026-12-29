@@ -232,6 +232,9 @@ def add_play_parser(sub: Any) -> None:
     life.add_argument("--part", default="", help="Go on with this part")
     life.add_argument("--show", action="store_true", help="Print the state and leave")
 
+    ho = psub.add_parser("handover", help="Ask a running career session to hand over at its next save")
+    ho.add_argument("name", help="Career name")
+
     bc = psub.add_parser("breadcrumbs", help="Learn optional advice from audited tutorial runs")
     learn = bc.add_subparsers(dest="operation", required=True).add_parser("learn")
     learn.add_argument("sessions", nargs="+", metavar="SESSION")
@@ -741,6 +744,16 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         from vibqa.play import career
 
         return career.run(cfg, args)
+    if cmd == "handover":
+        from vibqa.play import career
+        from vibqa.play.session import sessions_root
+
+        try:
+            sid = career.ask_handover(sessions_root(cfg), args.name)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps({"career": args.name, "session_id": sid, "cmd": "handover"}))
+        return 0
     if cmd == "investigate":
         from vibqa.play.investigation import investigate
 

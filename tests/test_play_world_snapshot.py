@@ -90,3 +90,17 @@ def test_a_poison_may_come_as_a_name() -> None:
     row = {"id": "00000C35", "count": 1, "poison": "Drothmeri"}
     s = WorldSnapshot.from_obs({"possessions": {"stacks": [row]}})
     assert s.held("00000C35")[0].poison == "Drothmeri"
+
+
+def test_unlocked_door_differs_from_unreadable_door() -> None:
+    obs = {
+        "nearby": [
+            {"ref": "0x0000AA01", "base": "0x0000BB01", "ft": 24, "pos": [1.0, 2.0, 3.0], "locked": 0},
+            {"ref": "0x0000AA02", "base": "0x0000BB02", "ft": 24, "pos": [4.0, 5.0, 6.0]},
+        ]
+    }
+    s = WorldSnapshot.from_obs(obs)
+    unlocked = s.lock("0x0000AA01")
+    unknown = s.lock("0x0000AA02")
+    assert unlocked is not None and unlocked.locked is False and unlocked.lock_level is None
+    assert unknown is not None and unknown.locked is None and unknown.lock_level is None

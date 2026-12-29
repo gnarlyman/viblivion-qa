@@ -4958,11 +4958,14 @@ static void TurnAddNearby(const TurnSample& t) {
             int locked = -1, lockLevel = -1;
             uint32_t keyId = 0, linkId = 0;
             bool hasDestPos = false;
+            bool lockReadOk = false;
+            bool sawBadLockPtr = false;
             float destPos[3] = {};
             __try {
                 uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
                 uintptr_t ex = *(volatile uintptr_t*)(e.any + g_possessions.extraHead);
-                for (int guard = 0; IsValidUserPtr(ex) && guard < 64; ++guard) {
+                int guard = 0;
+                for (; IsValidUserPtr(ex) && guard < 64; ++guard) {
                     uint8_t et = *(volatile uint8_t*)(ex + g_possessions.extraType);
                     if (et == 49 && g_gt.exLock != UINT32_MAX &&
                         g_gt.lockBaseLevel != UINT32_MAX && g_gt.lockFlags != UINT32_MAX) {
@@ -4981,6 +4984,8 @@ static void TurnAddNearby(const TurnSample& t) {
                                 if (IsValidUserPtr(key))
                                     keyId = *(volatile uint32_t*)(key + g_pdb.offFormId);
                             }
+                        } else {
+                            sawBadLockPtr = true;
                         }
                     } else if (et == 50 && e.ft == 24 && g_gt.exTeleport != UINT32_MAX &&
                                g_gt.tpLinkedDoor != UINT32_MAX) {
@@ -5002,11 +5007,24 @@ static void TurnAddNearby(const TurnSample& t) {
                     }
                     ex = *(volatile uintptr_t*)(ex + g_possessions.extraNext);
                 }
+                lockReadOk = (ex == 0) && !sawBadLockPtr &&
+                             g_gt.exLock != UINT32_MAX &&
+                             g_gt.lockBaseLevel != UINT32_MAX &&
+                             g_gt.lockFlags != UINT32_MAX;
+                if (sawBadLockPtr) {
+                    locked = -1;
+                    lockLevel = -1;
+                    keyId = 0;
+                } else if (lockReadOk && locked < 0) {
+                    locked = 0;
+                }
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                locked = -1; lockLevel = -1; keyId = 0; linkId = 0; hasDestPos = false;
+                locked = -1; lockLevel = -1; keyId = 0; linkId = 0; hasDestPos = false; lockReadOk = false;
             }
             if (locked >= 0) {
-                TurnObsAdd(",\"locked\":%d,\"lock_level\":%d", locked, lockLevel);
+                TurnObsAdd(",\"locked\":%d", locked);
+                if (lockLevel >= 0)
+                    TurnObsAdd(",\"lock_level\":%d", lockLevel);
                 if (keyId)
                     TurnObsAdd(",\"key\":\"0x%08X\"", (unsigned)keyId);
             }
