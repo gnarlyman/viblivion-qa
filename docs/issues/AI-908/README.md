@@ -14,3 +14,9 @@
 
 ## Wanted
 While somebody escorts her for a quest (a package of type escort with the player as its target, at the stage where the quest stands), she follows them, and does not take the map to where they lead. Related: AI-895.
+
+## Fixed (PR #172)
+
+`guides.py` reads from the game data who leads the player at which stage of a quest, and `onward` follows them before repairs, loot and planning. Game lab on build 406, from the save right after Oreyn's talk: they followed Oreyn through Arpenia, out of the door and overland to the door of Atatar without losing health.
+
+Elara's own quest does not come back with it: Azani Blackheart is dead (stage 50), Oreyn stayed behind in Arpenia, and none of his packages brings him to Atatar any more. As far as the game data says, the ring talk cannot open for this character.
