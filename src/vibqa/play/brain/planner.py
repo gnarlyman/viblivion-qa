@@ -6,12 +6,12 @@ import math
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from threading import Lock, Thread
 
 from vibqa.play.state import WorldSnapshot
 
-from .arbiter import ArbiterDecision, BrainState, PlanStep
+from .arbiter import ArbiterDecision, BrainState, Failure, PlanStep
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +19,15 @@ class PlannerRequest:
     epoch: int
     snapshot: WorldSnapshot
     goal: str = ""
+    frames: tuple[bytes, ...] = field(default=(), repr=False)
+    failure_summary: str = ""
+    blocked: Failure | None = None
+
+    def __post_init__(self):
+        frames = tuple(self.frames)
+        if any(not isinstance(frame, bytes) or not frame for frame in frames):
+            raise ValueError("Expected nonempty encoded frames")
+        object.__setattr__(self, "frames", frames)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +104,18 @@ class AsyncPlanner:
             self._retry_at = 0.0
             return self._epoch
 
-    def request(self, snapshot: WorldSnapshot, *, goal: str = "") -> None:
+    def request(
+        self,
+        snapshot: WorldSnapshot,
+        *,
+        goal: str = "",
+        frames: Sequence[bytes] = (),
+        failure_summary: str = "",
+        blocked: Failure | None = None,
+    ) -> None:
         """Keep the latest distinct request. Repeated signals cannot extend a deadline."""
         with self._lock:
-            request = PlannerRequest(self._epoch, snapshot, goal)
+            request = PlannerRequest(self._epoch, snapshot, goal, tuple(frames), failure_summary, blocked)
             self._reset = False
             if self._flight and not self._flight.expired and request == self._flight.request:
                 self._pending = None
@@ -132,16 +149,25 @@ class AsyncPlanner:
             steps = tuple(self._plan(request))
             if not all(isinstance(step, PlanStep) for step in steps):
                 raise TypeError("Expected PlanStep sequence")
+            if steps and request.blocked:
+                first, prior = steps[0], request.blocked
+                if (first.action, first.target) == (prior.action, prior.target) and (
+                    first.approach is None or first.approach == prior.approach
+                ):
+                    raise ValueError("Planner repeated the blocked approach")
             reply = PlannerReply(request.epoch, steps)
         except Exception as exc:
             reply = PlannerReply(request.epoch, error=type(exc).__name__)
         flight.future.set_result((self._clock(), reply))
 
-    def _failed(self, now: float, error: str) -> PlannerReply:
+    def _failed(self, now: float, error: str) -> PlannerReply | None:
         self._retry_at = now + self._delay
         self._delay = min(self._cap, 2 * self._delay)
         if self._pending is not None:
             self._pending_deadline = self._retry_at + self._timeout
+            if self._pending.blocked is not None:
+                # An older error must not release the arbiter to overwrite a queued visual replan.
+                return None
         return PlannerReply(self._epoch, error=error, sequence=self._sequence)
 
     def poll(self) -> PlannerReply | None:
@@ -183,8 +209,25 @@ class AsyncPlanner:
             self._sequence += 1
             return replace(state, plan=state.plan if reply.error else reply.plan, refresh_pending=False)
 
-    def tick(self, decision: ArbiterDecision, snapshot: WorldSnapshot, *, goal: str = "") -> BrainState:
-        """Consume the arbiter's edge-triggered signal and service outstanding work every turn."""
+    def tick(
+        self,
+        decision: ArbiterDecision,
+        snapshot: WorldSnapshot,
+        *,
+        goal: str = "",
+        frames: Sequence[bytes] | Callable[[], Sequence[bytes]] = (),
+    ) -> BrainState:
+        """Only a visual escalation reads the caller's recent frame ring, oldest first."""
         if decision.request_plan:
-            self.request(snapshot, goal=goal)
+            if decision.request_vision:
+                images = frames() if callable(frames) else frames
+                self.request(
+                    snapshot,
+                    goal=goal,
+                    frames=images,
+                    failure_summary=decision.failure_summary,
+                    blocked=decision.failure,
+                )
+            else:
+                self.request(snapshot, goal=goal)
         return self.apply_reply(decision.state, self.poll())

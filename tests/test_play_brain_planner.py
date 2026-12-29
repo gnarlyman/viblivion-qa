@@ -265,3 +265,78 @@ def test_worker_start_failure_releases_pending(monkeypatch):
     reply = broker.poll()
     assert reply.error == "worker unavailable"
     assert broker.apply_reply(WAITING, reply) == BrainState(plan=(WALK,))
+
+
+def test_ordinary_refresh_never_reads_frame_ring():
+    calls = []
+
+    def provider(request):
+        calls.append(request)
+        return [WALK]
+
+    broker = AsyncPlanner(provider)
+    world = snapshot()
+    decision = Arbiter.next(BrainState(), world, obs={})
+    updated = broker.tick(decision, world, frames=lambda: pytest.fail("captured first-try frames"))
+    if updated.refresh_pending:
+        updated = broker.apply_reply(updated, receive(broker))
+    assert updated.plan == (WALK,) and calls[0].frames == () and not calls[0].failure_summary
+
+
+@pytest.mark.parametrize("text_error", [False, True])
+def test_visual_refresh_supersedes_pending_text_and_replaces_the_approach(text_error):
+    from vibqa.play.results import ActionResult, ActionStatus, Retry
+
+    world = snapshot()
+    started, release = Event(), Event()
+    requests = []
+
+    def provider(request):
+        requests.append(request)
+        if len(requests) == 1:
+            started.set()
+            assert release.wait(5)
+            if text_error:
+                raise ValueError("text plan failed")
+            return [WALK]
+        return [replace(WALK, approach="flank_left", avoid=((1, 2, 3),))]
+
+    broker = AsyncPlanner(provider, backoff_s=0.01)
+    captured = []
+
+    def capture():
+        captured.append(True)
+        return [b"before", b"current"]
+
+    try:
+        broker.request(world)
+        assert started.wait(2)
+        failed = ActionResult(ActionStatus.FAILED, retry=Retry.NOW)
+        first = Arbiter.next(BrainState(active=WALK, refresh_pending=True), world, obs={}, result=failed)
+        state = broker.tick(first, world, frames=capture)
+        assert not captured
+        second = Arbiter.next(state, world, obs={}, result=failed)
+        state = broker.tick(second, world, frames=capture)
+        assert captured == [True] and state.refresh_pending
+    finally:
+        release.set()
+    updated = broker.apply_reply(state, receive(broker))
+    assert not updated.refresh_pending and len(requests) == 2
+    assert requests[-1].frames == (b"before", b"current")
+    assert "walk" in requests[-1].failure_summary and "2 unsuccessful" in requests[-1].failure_summary
+    step = Arbiter.next(updated, world, obs={}).state.active
+    assert step.approach == "flank_left" and step.avoid == ((1, 2, 3),)
+
+
+def test_visual_provider_cannot_repeat_blocked_approach():
+    from vibqa.play.results import ActionResult, ActionStatus
+
+    broker = AsyncPlanner(lambda request: [WALK])
+    world = snapshot()
+    stalled = ActionResult(ActionStatus.DONE, goal_met=False)
+    first = Arbiter.next(BrainState(active=WALK), world, obs={}, result=stalled)
+    second = Arbiter.next(first.state, world, obs={}, result=stalled)
+    updated = broker.tick(second, world, frames=(b"view",))
+    if updated.refresh_pending:
+        updated = broker.apply_reply(updated, receive(broker))
+    assert updated.plan == () and updated.active is None and not updated.refresh_pending

@@ -4,7 +4,7 @@ import pytest
 
 from vibqa.play.brain import Arbiter, BrainState, PlanStep, Tier
 from vibqa.play.combat import FightAssessment
-from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry, Until
+from vibqa.play.results import ActionCause, ActionResult, ActionStatus, Retry, StateDelta, Until
 from vibqa.play.state import WorldSnapshot
 from vibqa.play.ui import MenuTransactions
 
@@ -107,7 +107,9 @@ def test_hijack_cancels_regardless_of_menu_owner(state):
 )
 def test_unverified_or_interrupted_step_is_held(receipt):
     decision = choose(result=receipt, cooldown=lambda step: True)
-    assert decision.tier == Tier.ACTIVE_STEP and decision.state == STATE
+    assert decision.tier == Tier.ACTIVE_STEP and replace(decision.state, failures=()) == STATE
+    assert bool(decision.state.failures) == (receipt.status == ActionStatus.DONE)
+    assert not decision.request_vision
 
 
 @pytest.mark.parametrize(
@@ -123,7 +125,9 @@ def test_unverified_or_interrupted_step_is_held(receipt):
 def test_terminal_receipt_advances_once(receipt):
     decision = choose(result=receipt)
     assert decision.tier == Tier.NEXT_PLAN_STEP and decision.action == "talk"
-    assert decision.state == BrainState(active=TALK)
+    assert replace(decision.state, failures=()) == BrainState(active=TALK)
+    assert bool(decision.state.failures) == (receipt.status in (ActionStatus.FAILED, ActionStatus.IMPOSSIBLE))
+    assert not decision.request_vision
     assert choose(decision.state).tier == Tier.ACTIVE_STEP
 
 
@@ -184,3 +188,74 @@ def test_active_transaction_can_open_from_sparse_world_observation():
     state = replace(STATE, transaction=MenuTransactions("equip", "AB"))
     assert choose(state, {"mode": 1}).action == "open_inventory"
     assert choose(state, {"mode": 2}).action == "cancel"
+
+
+@pytest.mark.parametrize("status", [ActionStatus.FAILED, ActionStatus.IMPOSSIBLE, ActionStatus.DONE])
+def test_second_unsuccessful_attempt_requests_vision_once(status):
+    receipt = ActionResult(
+        status, ActionCause.NO_ROUTE, StateDelta(moved=1.9), goal_met=False, retry=Retry.NOW
+    )
+    first = choose(result=receipt)
+    assert not first.request_vision and first.state.active == WALK
+    assert first.state.failures[0].strikes == 1
+    assert not choose(first.state).request_vision
+    second = choose(first.state, result=receipt)
+    assert second.request_vision and second.request_plan and second.state.refresh_pending
+    assert "no_route" in second.failure_summary and "AB" in second.failure_summary
+    assert second.state.active is None and second.state.plan == (TALK,)
+    assert second.action == "observe" and second.state.failures[0].strikes == 2
+    assert not choose(second.state).request_vision
+
+
+def test_buckets_targets_actions_and_progress_are_independent():
+    stuck = ActionResult(ActionStatus.DONE, goal_met=False)
+    state = STATE
+    for step, bucket in [(WALK, (1, 2)), (WALK, (1, 3)), (replace(WALK, target="X"), (1, 2)), (TALK, (1, 2))]:
+        decision = choose(replace(state, active=step), result=stuck, spatial_bucket=bucket)
+        assert not decision.request_vision
+        state = decision.state
+    assert len(state.failures) == 4
+    moved = replace(stuck, effect=StateDelta(moved=70))
+    progress = choose(replace(state, active=WALK), result=moved, spatial_bucket=(1, 2))
+    assert not progress.request_vision and len(progress.state.failures) == 3
+    retry = choose(progress.state, result=stuck, spatial_bucket=(1, 2))
+    assert not retry.request_vision
+    done = choose(retry.state, result=replace(stuck, goal_met=True), spatial_bucket=(1, 2))
+    assert len(done.state.failures) == 2 and all(e.target != "AB" for e in done.state.failures)
+
+
+def test_goal_distance_evidence_overrides_motion_and_resets_even_after_failure():
+    failed = ActionResult(ActionStatus.FAILED, retry=Retry.NOW)
+    first = choose(result=failed)
+    reset = choose(first.state, result=failed, progressed=True)
+    assert not reset.state.failures
+    moving = ActionResult(ActionStatus.DONE, effect=StateDelta(moved=120), goal_met=False)
+    loop = choose(first.state, result=moving, progressed=False)
+    assert loop.request_vision
+
+
+@pytest.mark.parametrize("obs, tier", [(dict(lava=True), Tier.SAFETY), (DIALOGUE, Tier.MENU_OR_DIALOGUE)])
+def test_escalation_survives_preemption_and_pending_text_request(obs, tier):
+    stuck = ActionResult(ActionStatus.DONE, goal_met=False)
+    first = choose(result=stuck)
+    decision = choose(replace(first.state, refresh_pending=True), obs, result=stuck)
+    assert decision.tier == tier and decision.request_plan and decision.request_vision
+
+
+def test_transaction_receipts_do_not_charge_an_unrelated_active_step():
+    tx = MenuTransactions("equip", "AB")
+    failed = ActionResult(ActionStatus.FAILED, ActionCause.UNCONFIRMED)
+    first = choose(replace(STATE, transaction=tx), transaction_result=failed)
+    second = choose(replace(first.state, transaction=tx), transaction_result=failed)
+    assert second.request_vision and second.state.active == WALK
+    assert second.state.failures[0].action == "equip"
+
+
+def test_failure_history_is_bounded_and_no_receipt_does_not_count():
+    state = STATE
+    for i in range(80):
+        state = choose(
+            state, result=ActionResult(ActionStatus.DONE, goal_met=False), spatial_bucket=(i,)
+        ).state
+    assert len(state.failures) == 32 and state.failures[0].bucket == (48,)
+    assert choose(state).state == state
