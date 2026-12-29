@@ -490,7 +490,7 @@
 
 ---
 
-## Open AI Play Issues (122)
+## Open AI Play Issues (123)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -1108,6 +1108,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-885](issues/AI-885/README.md)** | AI Play / rt-play | Open, medium | `(hour - then) % 24 >= SAME_TALK` in pilot.py: 25 hours later counts as one hour. Urzara waited a day for Sinderion's elixir and the ask was held back. | incident #43; batch1_knight_098 |
 | **[AI-886](issues/AI-886/README.md)** | AI Play / Travel | Open, medium | Travel to a Sigil Stone leads to gates that are already destroyed: 0001E8A3 at Kvatch, 00026EBA near Bruma. Seen twice, 9 and 12 decisions. | incidents #17, #35; batch1_knight_068, batch1_neutral_098 |
 | **[AI-887](issues/AI-887/README.md)** | AI Play / Quests | Open, medium: happening now | Oreyn follows Elara to Arpenia, but travel for "Azani Blackheart" still goes to the Fighters Guild in Leyawiin. Twice inside Arpenia Elara was led back out. | incidents #40, #41; batch1_good_098, batch1_good_100 |
+| **[AI-888](issues/AI-888/README.md)** | AI Play / Fighting | Open, medium | The fight went over to another enemy and killed that one; the answer does not say whom. A second case: a Dremora Archer dead in one look, alive at full health later. | incidents #21, #30; batch1_good_076, batch1_knight_083 |
 
 ## Resolved, Merged & Non-Issue Game Items (121)
 
