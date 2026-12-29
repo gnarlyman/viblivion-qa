@@ -3,6 +3,8 @@
 Veyra fought Mankar Camoran for five minutes with an empty Daedric Dagger of Frost. A blow took 15 of his
 health where it takes 40, he healed himself of 910, and nobody won. Seven filled soul gems lay in the pack.
 
+A staff that does more than her blade is filled too, when the blade does not need the soul (AI-901).
+
 The game does not allow it in a fight, so it is done before: whenever a soul fits into what is missing. The
 save tells the charge of each weapon, and the game says when it is not enough for another blow."""
 
@@ -16,12 +18,14 @@ from typing import Any, NamedTuple
 
 from vibqa import probe_saves
 from vibqa.play import esm_names as E
-from vibqa.play import foes, immunity, kit, market, sigil, skills
+from vibqa.play import foes, immunity, kit, market, sigil, skills, staffs
 from vibqa.play import protocol as P
 
 KIND = "menu_1049"
 SOULS = 0, 150, 300, 800, 1200, 1600  # iSoulLevelValue: what each size gives
 CHARGE = 0x2E  # of a thing in the save, when it is not full
+SOUL = 0x2F  # of a gem in the save, when she has filled it herself: its size
+STAR = "00000193"  # Azura's, which is not used up
 EMPTY = "does not have enough charge"
 LOW = 0.25  # so little left, and any soul will do
 UNKNOWN = 1600  # the charge of a weapon that nobody has read yet
@@ -63,6 +67,22 @@ def saved(path: Path) -> dict[str, float]:
         return {}
     return {f"{base:08X}": min(left) for base, count, stacks in items if count and (left := [
         value for stack in stacks for tag, value in stack if tag == CHARGE and math.isfinite(value)])}
+
+
+def souls(path: Path) -> dict[str, int]:
+    """What the souls give that she has caught herself. The gem has the ID of an empty one."""
+    try:
+        items, _ = probe_saves._player_contents(
+            *probe_saves._read_record(path, probe_saves._PLAYER_REF, (50,)), extras=False)
+    except (OSError, ValueError, IndexError, struct.error):
+        return {}
+    return {f"{base:08X}": SOULS[max(sizes)] for base, count, stacks in items if count and (sizes := [
+        value for stack in stacks for tag, value in stack if tag == SOUL and value in range(1, len(SOULS))])}
+
+
+def _gems(session: Any) -> dict[str, int]:
+    """What each filled gem gives, by its ID."""
+    return {**(getattr(session, "saved_souls", None) or {}), **(getattr(session, "soul_gems", None) or {})}
 
 
 def empty(obs: dict[str, Any]) -> bool:
@@ -110,31 +130,58 @@ def annotate(session: Any, view: dict[str, Any], obs: dict[str, Any]) -> None:
 
 
 def need(session: Any) -> Need | None:
-    """The weapon she fights with, when a soul in her pack fits into what it is missing."""
-    known, bound = getattr(session, "soul_gems", None) or {}, market.bound(session)
+    """The weapon she fights with, when a soul in her pack fits into what it is missing. Then her staffs."""
+    known, bound = _gems(session), market.bound(session)
     source = (getattr(session, "cur", None) or {}).get("possessions") or {}
     if not known or source.get("items_complete") is not True:
         return None
-    arms = [(w.rating, f, w) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)]
-    if not arms:
-        return None
-    _, arm, weapon = max(arms, key=lambda row: row[:2])
-    left = _charges(session).get(arm)
-    if not weapon.enchanted or left is None:
-        return None
-    full = weapon.charge or UNKNOWN
-    held = {f: known[f] for f, i in sigil._carried(session)
+    held = {f: i.get("count") or 0 for f, i in sigil._carried(session)
             if f in known and f not in bound and (i.get("count") or 0) > 0}
+    arms = [(w.rating, f, w) for f, w, _ in immunity._held(session) if w.skill == kit.weapon(session)]
+    _, arm, weapon = max(arms, key=lambda row: row[:2]) if arms else (0.0, "", None)
+    if weapon and weapon.enchanted:
+        if now := _fits(session, arm, weapon.name, weapon.charge or UNKNOWN, held):
+            return now
+        if held:  # one soul stays for it, the greatest
+            best = max(held, key=known.get)
+            held = {f: n - (f == best and f != STAR) for f, n in held.items()}
+    for staff in _staffs(session, weapon.rating if weapon else 0.0):
+        if now := _fits(session, staff.form, staff.name, staff.charge, {f: n for f, n in held.items() if n}):
+            return now
+    return None
+
+
+def _staffs(session: Any, blow: float) -> list[Any]:
+    """Those worth a soul, the best first: a shot does more than a blow, or she has taken it in hand."""
+    rods, out = getattr(session, "staffs", None) or {}, []
+    for form, item in sigil._carried(session):
+        rod = rods.get(form)
+        if rod and rod.charge and (rod.damage > blow or item.get("equipped") is True):
+            out.append(rod)
+    return sorted(out, key=lambda rod: (-rod.damage, rod.form))
+
+
+def staff_to_fill(session: Any) -> str | None:
+    """The staff that a soul in her pack is for. It is no thing to sell or to leave."""
+    now = need(session)
+    return now.weapon if now and now.weapon in (getattr(session, "staffs", None) or {}) else None
+
+
+def _fits(session: Any, arm: str, name: str, full: int, gems: dict[str, int]) -> Need | None:
+    left = _charges(session).get(arm)
+    if left is None:
+        return None
+    held = {f: _gems(session)[f] for f in gems}
     fits = [f for f, soul in held.items() if soul <= full - left]
     if not fits and left <= LOW * full:
         fits = sorted(held, key=held.get)[:1]
     names = [session.name_of(None, f) for f in sorted(fits, key=held.get, reverse=True)]
-    return Need(arm, weapon.name, full - left, [n for n in dict.fromkeys(names) if n]) if any(names) else None
+    return Need(arm, name, full - left, [n for n in dict.fromkeys(names) if n]) if any(names) else None
 
 
 def ready(session: Any) -> bool:
     obs = getattr(session, "cur", None) or {}
-    return (bool(getattr(session, "soul_gems", None)) and obs.get("mode") == 1
+    return (bool(_gems(session)) and obs.get("mode") == 1
             and session.__dict__.get("_recharge_failed", 0) < TRIES
             and not skills._hostiles(obs, skills.HOSTILE_NEAR) and need(session) is not None
             and not foes.hint(session))
@@ -155,12 +202,13 @@ class _Work(sigil._Work):
     """Through the pack to a gem, and from its menu to the weapon."""
 
     def gems(self) -> dict[str, int]:
-        known = self.s.soul_gems
+        known = _gems(self.s)
         return {f: i.get("count") or 0 for f, i in sigil._carried(self.s) if f in known}
 
     def fill(self, now: Need) -> str:
         """One soul into this weapon: "done", or where it failed."""
-        if not any(self.gem(name) for name in now.gems):
+        self.opened = next((name for name in now.gems if self.gem(name)), None)
+        if self.opened is None:
             return "gem_not_opened"
         row, had = self.scroll_to(KIND, now.name), self.gems()
         if row is None:
@@ -170,8 +218,14 @@ class _Work(sigil._Work):
         if self.pick(row["i"]) != "clicked":
             return "not_chosen"
         for _ in range(sigil.loot.OPEN_WAITS):
-            if used := next((f for f, n in had.items() if self.gems().get(f, 0) < n), None):
-                _filled(self.s, now, self.s.soul_gems[used])
+            used = next((f for f, n in had.items() if self.gems().get(f, 0) < n), None)
+            if used is None and self.opened == self.s.name_of(None, STAR) and (  # the star stays in the pack
+                    sigil.loot._menu(self.s).get("kind") != KIND):
+                used = STAR
+            if used:
+                _filled(self.s, now, _gems(self.s)[used])
+                if getattr(self.s, "saved_souls", None):
+                    self.s.saved_souls.pop(used, None)  # the next save tells of a second one
                 if (out := self.row(KIND, "Exit", "Cancel")) is not None:  # there is more to recharge
                     self.pick(out["i"])
                 return "done" if self.wait_for("inventory") else "menu_stays"
@@ -199,6 +253,7 @@ def _filled(session: Any, now: Need, soul: int) -> None:
     else:
         charges[now.weapon] = charges.get(now.weapon, 0.0) + soul
     immunity._dull(session).discard(now.weapon)
+    staffs.filled(session, now.weapon)
 
 
 def work(run: _Work) -> tuple[list[str], str | None]:

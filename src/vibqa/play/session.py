@@ -808,6 +808,7 @@ class PlaySession:
                     self.saved_spare = probe_saves.spare_health(Path(self.node["save"]))
                     self.broken_items = probe_saves.broken_gear(Path(self.node["save"]))
                     self.saved_charge = recharge.saved(Path(self.node["save"]))
+                    self.saved_souls = recharge.souls(Path(self.node["save"]))
                     self.initial_level = self.saved_stats.get("level")
                     self.initial_stats = self.saved_stats
                     self._load_fight_memory()
@@ -1828,6 +1829,7 @@ class PlaySession:
                 self._blows = self._mend_goes = 0  # wear is read now
                 self.broken_items = probe_saves.broken_gear(earned)
                 self.saved_charge = recharge.saved(earned)
+                self.saved_souls = recharge.souls(earned)
                 self.progress.practice.checkpoint(earned)
                 journal = self.saved_journal
                 if self.quest_catalog:
